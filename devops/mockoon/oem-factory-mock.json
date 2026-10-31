@@ -1,0 +1,76 @@
+{
+  "uuid": "mekong-oem-mock-env-900",
+  "lastMigration": 32,
+  "name": "Mekong Auto - OEM Factory Mock API",
+  "endpointPrefix": "api/v1/oem",
+  "latency": 50,
+  "port": 3001,
+  "hostname": "0.0.0.0",
+  "routes": [
+    {
+      "uuid": "route-recall-list",
+      "documentation": "OEM Recall Campaigns - Tra cuu danh sach chien dich trieu hoi",
+      "method": "get",
+      "endpoint": "recalls",
+      "responses": [
+        {
+          "uuid": "resp-recall-200",
+          "rules": [],
+          "statusCode": 200,
+          "label": "Danh sach 50 VIN thuoc dien trieu hoi tui khi",
+          "headers": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"campaignId\": \"RC-2026-TAKATA-01\",\n  \"campaignName\": \"Chiến dịch thay thế cụm bơm khí túi khí phía người lái\",\n  \"affectedVins\": [\n    \"MK2026VN0001001\",\n    \"MK2026VN0001002\",\n    \"MK2026VN0001003\",\n    \"MK2026VN0001037\"\n  ],\n  \"requiredPartCode\": \"AIRBAG-MODULE-01\",\n  \"laborHours\": 1.5\n}"
+        }
+      ]
+    },
+    {
+      "uuid": "route-incoming-vehicles",
+      "documentation": "OEM Incoming Vehicles - Danh sach xe nha may dang van chuyen ve dai ly",
+      "method": "get",
+      "endpoint": "incoming-vehicles",
+      "responses": [
+        {
+          "uuid": "resp-incoming-200",
+          "rules": [],
+          "statusCode": 200,
+          "label": "Danh sach xe dang ve",
+          "headers": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "[\n  {\n    \"vin\": \"MK2026VN9990101\",\n    \"model\": \"Mekong Ranger Wildtrak\",\n    \"version\": \"2.0L Bi-Turbo 4x4\",\n    \"color\": \"Đỏ Cam\",\n    \"engineNumber\": \"EN20260991\",\n    \"etaDate\": \"2026-11-15\",\n    \"status\": \"IN_TRANSIT\"\n  }\n]"
+        }
+      ]
+    },
+    {
+      "uuid": "route-warranty-claim",
+      "documentation": "OEM Warranty Claim - Gui ho so bao hanh de hang phe duyet",
+      "method": "post",
+      "endpoint": "warranty-claims",
+      "responses": [
+        {
+          "uuid": "resp-claim-created",
+          "rules": [],
+          "statusCode": 201,
+          "label": "Ho so bao hanh chap nhan thanh toan",
+          "headers": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"claimId\": \"CLM-{{faker 'string.alphanumeric' 8}}\",\n  \"status\": \"APPROVED\",\n  \"approvedAmount\": 4500000,\n  \"message\": \"Hãng xe đã phê duyệt chi trả bảo hành\"\n}"
+        }
+      ]
+    },
+    {
+      "uuid": "route-backorder-parts",
+      "documentation": "OEM Parts Order - Dat phu tung backorder len hang khi dai ly het hang",
+      "method": "post",
+      "endpoint": "parts-orders",
+      "responses": [
+        {
+          "uuid": "resp-order-created",
+          "rules": [],
+          "statusCode": 201,
+          "label": "Xac nhan don dat hang phu tung tu nha may",
+          "headers": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"orderId\": \"PO-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"status\": \"CONFIRMED\",\n  \"expectedDelivery\": \"2026-11-08\",\n  \"message\": \"Đã ghi nhận đơn đặt hàng phụ tùng chính hãng\"\n}"
+        }
+      ]
+    }
+  ]
+}
+

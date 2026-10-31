@@ -1,0 +1,27 @@
+{
+  "name": "mekong-auto-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "start": "react-native start",
+    "test": "jest",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "react": "19.2.3",
+    "react-native": "0.87.1",
+    "@react-navigation/native": "^7.0.0",
+    "@react-navigation/stack": "^7.0.0",
+    "react-native-camera-kit": "^13.0.0",
+    "@stomp/stompjs": "^7.0.0",
+    "axios": "^1.8.1"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/react": "^19.0.0",
+    "@types/react-native": "^0.73.0"
+  }
+}
+

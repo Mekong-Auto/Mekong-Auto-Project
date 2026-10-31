@@ -1,0 +1,185 @@
+version: '3.8'
+
+services:
+  # =========================================================================
+  # 1. HẠ TẦNG DỮ LIỆU & BROKER
+  # =========================================================================
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mekong-sqlserver-2022
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=MekongAuto2026!Secure
+      - MSSQL_PID=Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql/data
+      - ./mssql/init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - mekong-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: mekong-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - mekong-net
+
+  # =========================================================================
+  # 2. MOCK OEM FACTORY API (MOCKOON)
+  # =========================================================================
+  mockoon-oem:
+    image: mockoon/cli:latest
+    container_name: mekong-mockoon-oem
+    command: ["-d", "data", "--data", "/mockoon/oem-factory-mock.json", "--port", "3001"]
+    ports:
+      - "3001:3001"
+    volumes:
+      - ../mockoon/oem-factory-mock.json:/mockoon/oem-factory-mock.json:ro
+    networks:
+      - mekong-net
+
+  # =========================================================================
+  # 3. AI SERVICE (FastAPI + scikit-learn)
+  # =========================================================================
+  ai-service:
+    build:
+      context: ../../ai-service
+      dockerfile: Dockerfile
+    container_name: mekong-ai-service
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - PYTHONUNBUFFERED=1
+    networks:
+      - mekong-net
+
+  # =========================================================================
+  # 4. BACKEND SPRING BOOT MICROSERVICES (Java 21 LTS)
+  # =========================================================================
+  api-gateway:
+    build:
+      context: ../../backend
+      dockerfile: api-gateway/Dockerfile
+    container_name: mekong-api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    depends_on:
+      - identity-service
+    networks:
+      - mekong-net
+
+  identity-service:
+    build:
+      context: ../../backend
+      dockerfile: identity-service/Dockerfile
+    container_name: mekong-identity-service
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_identity;encrypt=false
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+    depends_on:
+      - sqlserver
+    networks:
+      - mekong-net
+
+  sales-service:
+    build:
+      context: ../../backend
+      dockerfile: sales-service/Dockerfile
+    container_name: mekong-sales-service
+    ports:
+      - "8082:8082"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_sales;encrypt=false
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+      - AI_SERVICE_URL=http://ai-service:8000
+    depends_on:
+      - sqlserver
+      - ai-service
+    networks:
+      - mekong-net
+
+  vehicle-service:
+    build:
+      context: ../../backend
+      dockerfile: vehicle-service/Dockerfile
+    container_name: mekong-vehicle-service
+    ports:
+      - "8083:8083"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_vehicle;encrypt=false
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+    depends_on:
+      - sqlserver
+    networks:
+      - mekong-net
+
+  workshop-service:
+    build:
+      context: ../../backend
+      dockerfile: workshop-service/Dockerfile
+    container_name: mekong-workshop-service
+    ports:
+      - "8084:8084"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_workshop;encrypt=false
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+      - OEM_MOCK_URL=http://mockoon-oem:3001
+    depends_on:
+      - sqlserver
+      - mockoon-oem
+    networks:
+      - mekong-net
+
+  parts-service:
+    build:
+      context: ../../backend
+      dockerfile: parts-service/Dockerfile
+    container_name: mekong-parts-service
+    ports:
+      - "8085:8085"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_parts;encrypt=false
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+      - OEM_MOCK_URL=http://mockoon-oem:3001
+    depends_on:
+      - sqlserver
+      - mockoon-oem
+    networks:
+      - mekong-net
+
+  finance-service:
+    build:
+      context: ../../backend
+      dockerfile: finance-service/Dockerfile
+    container_name: mekong-finance-service
+    ports:
+      - "8086:8086"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_finance;encrypt=false
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+    depends_on:
+      - sqlserver
+    networks:
+      - mekong-net
+
+volumes:
+  mssql_data:
+
+networks:
+  mekong-net:
+    driver: bridge
+
