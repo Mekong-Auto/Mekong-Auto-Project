@@ -1,5 +1,3 @@
-# Mekong Auto AI Service Dependencies
-# Python 3.12.10 compatible
 scikit-learn==1.7.2
 fastapi==0.115.8
 uvicorn[standard]==0.34.0
@@ -8,4 +6,4 @@ numpy==2.2.3
 pandas==2.2.3
 joblib==1.4.2
 pytest==8.3.4
-
+httpx==0.28.1
