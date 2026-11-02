@@ -11,8 +11,8 @@ import java.util.Optional;
 
 /**
  * Repository xử lý khóa dòng (Row-level locking / PESSIMISTIC_WRITE)
- * Tận dụng tính năng khóa dòng nâng cao của SQL Server 2022 Developer:
- * SELECT ... WITH (UPDLOCK, ROWLOCK)
+ * Tận dụng khóa bi quan trên PostgreSQL để khóa dòng VIN trong giao dịch:
+ * SELECT ... FOR UPDATE
  * Nhằm giải quyết triệt để tình huống 2 Tư vấn viên (CAR_SALES_STAFF) cùng giữ 1 số khung (VIN) đồng thời.
  */
 @Repository
@@ -22,4 +22,3 @@ public interface VehicleRepository extends JpaRepository<com.mekong.vehicle.enti
     @Query("SELECT v FROM VehicleEntity v WHERE v.vin = :vin")
     Optional<com.mekong.vehicle.entity.VehicleEntity> findByVinForUpdate(@Param("vin") String vin);
 }
-
