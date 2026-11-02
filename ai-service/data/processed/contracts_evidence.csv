@@ -1,0 +1,236 @@
+﻿contract_id,contract_code,lead_id,signed_at,status,contract_amount,rule_note
+1,CTR-SYN-0001,5,9/27/2025 10:00,READY_FOR_DELIVERY,972000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+2,CTR-SYN-0002,13,6/26/2026 9:00,COMPLETED,1389000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+3,CTR-SYN-0003,17,9/29/2025 9:00,PENDING_PAYMENT,1453000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+4,CTR-SYN-0004,18,5/22/2026 15:00,PENDING_PAYMENT,765000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+5,CTR-SYN-0005,19,9/19/2026 14:00,PENDING_PAYMENT,1395000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+6,CTR-SYN-0006,25,2/5/2025 12:00,SIGNED,1120000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+7,CTR-SYN-0007,26,5/1/2026 15:00,SIGNED,1264000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+8,CTR-SYN-0008,29,4/3/2025 8:00,SIGNED,849000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+9,CTR-SYN-0009,31,10/14/2025 9:00,PENDING_PAYMENT,1042000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+10,CTR-SYN-0010,48,7/11/2026 17:00,CANCELLED,1153000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+11,CTR-SYN-0011,51,3/27/2026 17:00,READY_FOR_DELIVERY,1337000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+12,CTR-SYN-0012,54,2/15/2026 11:00,COMPLETED,1397000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+13,CTR-SYN-0013,55,5/31/2026 13:00,SIGNED,921000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+14,CTR-SYN-0014,61,11/10/2025 15:00,READY_FOR_DELIVERY,1175000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+15,CTR-SYN-0015,62,1/4/2026 17:00,CANCELLED,1262000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+16,CTR-SYN-0016,66,8/5/2026 9:00,SIGNED,1019000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+17,CTR-SYN-0017,73,3/26/2026 9:00,COMPLETED,1455000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+18,CTR-SYN-0018,83,8/2/2025 14:00,SIGNED,721000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+19,CTR-SYN-0019,88,8/29/2026 17:00,COMPLETED,1079000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+20,CTR-SYN-0020,89,4/22/2025 12:00,SIGNED,921000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+21,CTR-SYN-0021,90,3/12/2026 13:00,COMPLETED,1426000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+22,CTR-SYN-0022,105,11/16/2025 12:00,READY_FOR_DELIVERY,849000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+23,CTR-SYN-0023,118,9/29/2025 9:00,COMPLETED,1494000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+24,CTR-SYN-0024,121,1/13/2026 17:00,SIGNED,1427000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+25,CTR-SYN-0025,130,3/16/2025 11:00,SIGNED,713000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+26,CTR-SYN-0026,133,8/7/2026 17:00,SIGNED,1167000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+27,CTR-SYN-0027,134,5/24/2026 17:00,READY_FOR_DELIVERY,727000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+28,CTR-SYN-0028,136,12/26/2025 9:00,CANCEL_REQUESTED,1321000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+29,CTR-SYN-0029,150,12/30/2025 17:00,CANCELLED,1048000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+30,CTR-SYN-0030,156,1/22/2025 13:00,READY_FOR_DELIVERY,718000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+31,CTR-SYN-0031,163,11/2/2025 9:00,SIGNED,1336000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+32,CTR-SYN-0032,164,4/7/2026 13:00,SIGNED,1353000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+33,CTR-SYN-0033,177,1/21/2026 9:00,SIGNED,1289000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+34,CTR-SYN-0034,179,10/3/2025 15:00,COMPLETED,1094000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+35,CTR-SYN-0035,184,5/26/2025 15:00,COMPLETED,1471000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+36,CTR-SYN-0036,191,11/1/2025 13:00,CANCEL_REQUESTED,1183000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+37,CTR-SYN-0037,192,8/21/2025 12:00,READY_FOR_DELIVERY,1273000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+38,CTR-SYN-0038,194,3/22/2026 15:00,SIGNED,994000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+39,CTR-SYN-0039,195,9/25/2025 8:00,READY_FOR_DELIVERY,1320000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+40,CTR-SYN-0040,204,6/4/2025 10:00,READY_FOR_DELIVERY,1084000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+41,CTR-SYN-0041,205,8/2/2026 10:00,SIGNED,1015000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+42,CTR-SYN-0042,206,12/5/2025 10:00,CANCELLED,738000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+43,CTR-SYN-0043,214,4/24/2025 12:00,PENDING_PAYMENT,790000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+44,CTR-SYN-0044,218,4/18/2026 17:00,COMPLETED,1383000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+45,CTR-SYN-0045,223,9/11/2025 16:00,PENDING_PAYMENT,1279000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+46,CTR-SYN-0046,236,2/6/2026 10:00,PENDING_PAYMENT,734000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+47,CTR-SYN-0047,240,3/27/2025 15:00,CANCELLED,1197000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+48,CTR-SYN-0048,241,3/1/2026 16:00,CANCEL_REQUESTED,900000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+49,CTR-SYN-0049,243,4/25/2025 17:00,CANCELLED,1296000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+50,CTR-SYN-0050,244,6/9/2026 14:00,SIGNED,1072000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+51,CTR-SYN-0051,252,5/3/2025 17:00,SIGNED,1477000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+52,CTR-SYN-0052,255,10/19/2025 10:00,SIGNED,942000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+53,CTR-SYN-0053,257,7/15/2025 16:00,SIGNED,664000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+54,CTR-SYN-0054,263,9/15/2026 10:00,CANCEL_REQUESTED,1178000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+55,CTR-SYN-0055,264,9/19/2026 16:00,COMPLETED,1486000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+56,CTR-SYN-0056,266,9/7/2025 16:00,READY_FOR_DELIVERY,723000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+57,CTR-SYN-0057,271,9/19/2026 15:00,SIGNED,910000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+58,CTR-SYN-0058,274,9/24/2026 13:00,COMPLETED,1080000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+59,CTR-SYN-0059,276,9/6/2025 17:00,SIGNED,1319000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+60,CTR-SYN-0060,278,3/16/2026 13:00,PENDING_PAYMENT,1380000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+61,CTR-SYN-0061,280,12/6/2025 13:00,PENDING_PAYMENT,1328000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+62,CTR-SYN-0062,284,3/16/2026 12:00,CANCELLED,1359000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+63,CTR-SYN-0063,297,8/29/2026 9:00,CANCELLED,1345000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+64,CTR-SYN-0064,305,4/19/2026 11:00,READY_FOR_DELIVERY,935000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+65,CTR-SYN-0065,307,9/12/2026 12:00,COMPLETED,1362000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+66,CTR-SYN-0066,318,4/7/2025 10:00,CANCELLED,1093000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+67,CTR-SYN-0067,321,5/16/2026 10:00,SIGNED,1490000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+68,CTR-SYN-0068,328,10/3/2025 11:00,CANCELLED,1437000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+69,CTR-SYN-0069,340,3/23/2025 13:00,PENDING_PAYMENT,691000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+70,CTR-SYN-0070,350,4/8/2025 12:00,CANCELLED,1104000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+71,CTR-SYN-0071,356,3/19/2025 13:00,SIGNED,1442000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+72,CTR-SYN-0072,357,7/22/2026 12:00,SIGNED,1340000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+73,CTR-SYN-0073,364,9/22/2025 12:00,PENDING_PAYMENT,1251000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+74,CTR-SYN-0074,369,1/15/2026 10:00,COMPLETED,1006000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+75,CTR-SYN-0075,371,11/1/2026 14:00,SIGNED,787000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+76,CTR-SYN-0076,372,5/24/2026 10:00,SIGNED,1144000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+77,CTR-SYN-0077,373,2/9/2026 15:00,READY_FOR_DELIVERY,953000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+78,CTR-SYN-0078,378,2/27/2026 16:00,CANCELLED,1104000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+79,CTR-SYN-0079,380,9/19/2026 16:00,READY_FOR_DELIVERY,915000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+80,CTR-SYN-0080,382,11/18/2025 8:00,SIGNED,1432000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+81,CTR-SYN-0081,385,4/1/2025 9:00,READY_FOR_DELIVERY,1450000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+82,CTR-SYN-0082,388,7/2/2025 14:00,READY_FOR_DELIVERY,1299000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+83,CTR-SYN-0083,389,5/5/2026 14:00,COMPLETED,1097000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+84,CTR-SYN-0084,390,1/14/2026 14:00,SIGNED,1286000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+85,CTR-SYN-0085,394,5/11/2026 15:00,READY_FOR_DELIVERY,1444000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+86,CTR-SYN-0086,403,6/26/2026 12:00,SIGNED,911000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+87,CTR-SYN-0087,409,6/19/2025 14:00,PENDING_PAYMENT,695000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+88,CTR-SYN-0088,427,9/24/2025 17:00,CANCEL_REQUESTED,1045000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+89,CTR-SYN-0089,432,12/4/2025 14:00,CANCELLED,1354000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+90,CTR-SYN-0090,434,1/24/2026 12:00,COMPLETED,1082000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+91,CTR-SYN-0091,435,9/21/2025 9:00,COMPLETED,767000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+92,CTR-SYN-0092,439,9/15/2026 13:00,PENDING_PAYMENT,1060000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+93,CTR-SYN-0093,440,10/16/2025 15:00,SIGNED,1079000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+94,CTR-SYN-0094,443,5/9/2026 17:00,COMPLETED,1120000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+95,CTR-SYN-0095,449,9/10/2025 14:00,READY_FOR_DELIVERY,909000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+96,CTR-SYN-0096,451,5/8/2026 17:00,SIGNED,797000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+97,CTR-SYN-0097,454,11/2/2025 8:00,COMPLETED,773000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+98,CTR-SYN-0098,461,11/13/2025 12:00,CANCEL_REQUESTED,948000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+99,CTR-SYN-0099,462,10/1/2026 12:00,COMPLETED,922000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+100,CTR-SYN-0100,465,5/17/2025 16:00,COMPLETED,1373000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+101,CTR-SYN-0101,466,11/23/2025 9:00,CANCELLED,1038000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+102,CTR-SYN-0102,470,2/17/2026 14:00,SIGNED,798000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+103,CTR-SYN-0103,472,4/12/2026 17:00,READY_FOR_DELIVERY,946000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+104,CTR-SYN-0104,475,5/3/2026 8:00,READY_FOR_DELIVERY,1368000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+105,CTR-SYN-0105,477,6/5/2025 8:00,COMPLETED,1082000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+106,CTR-SYN-0106,478,6/8/2026 9:00,READY_FOR_DELIVERY,1034000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+107,CTR-SYN-0107,481,3/29/2026 10:00,READY_FOR_DELIVERY,1262000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+108,CTR-SYN-0108,502,4/28/2026 15:00,PENDING_PAYMENT,1437000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+109,CTR-SYN-0109,503,4/26/2026 14:00,COMPLETED,743000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+110,CTR-SYN-0110,508,6/10/2026 12:00,SIGNED,1173000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+111,CTR-SYN-0111,515,5/19/2026 12:00,SIGNED,725000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+112,CTR-SYN-0112,524,9/10/2026 17:00,CANCEL_REQUESTED,1053000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+113,CTR-SYN-0113,526,8/19/2025 15:00,COMPLETED,912000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+114,CTR-SYN-0114,528,6/9/2026 12:00,SIGNED,695000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+115,CTR-SYN-0115,538,2/18/2026 12:00,COMPLETED,696000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+116,CTR-SYN-0116,540,11/17/2025 11:00,SIGNED,1159000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+117,CTR-SYN-0117,541,8/31/2025 13:00,SIGNED,735000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+118,CTR-SYN-0118,548,12/2/2025 10:00,SIGNED,754000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+119,CTR-SYN-0119,553,6/29/2025 17:00,SIGNED,808000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+120,CTR-SYN-0120,555,9/2/2026 11:00,SIGNED,1137000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+121,CTR-SYN-0121,558,2/19/2026 17:00,SIGNED,864000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+122,CTR-SYN-0122,563,11/18/2025 15:00,PENDING_PAYMENT,857000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+123,CTR-SYN-0123,567,6/1/2026 10:00,COMPLETED,1016000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+124,CTR-SYN-0124,569,4/11/2026 8:00,READY_FOR_DELIVERY,758000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+125,CTR-SYN-0125,572,9/24/2025 9:00,READY_FOR_DELIVERY,1065000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+126,CTR-SYN-0126,574,8/5/2026 9:00,SIGNED,1258000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+127,CTR-SYN-0127,582,2/14/2026 9:00,CANCEL_REQUESTED,1031000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+128,CTR-SYN-0128,589,6/2/2025 9:00,SIGNED,664000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+129,CTR-SYN-0129,591,4/6/2025 15:00,COMPLETED,657000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+130,CTR-SYN-0130,602,1/30/2026 16:00,SIGNED,1486000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+131,CTR-SYN-0131,605,10/25/2026 14:00,PENDING_PAYMENT,808000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+132,CTR-SYN-0132,606,2/16/2025 14:00,COMPLETED,1308000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+133,CTR-SYN-0133,608,8/21/2026 11:00,CANCEL_REQUESTED,1088000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+134,CTR-SYN-0134,619,1/23/2026 14:00,CANCELLED,824000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+135,CTR-SYN-0135,633,3/20/2026 11:00,PENDING_PAYMENT,760000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+136,CTR-SYN-0136,639,8/18/2025 8:00,PENDING_PAYMENT,1253000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+137,CTR-SYN-0137,644,10/25/2025 13:00,PENDING_PAYMENT,1384000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+138,CTR-SYN-0138,645,12/30/2025 17:00,SIGNED,678000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+139,CTR-SYN-0139,647,7/20/2026 10:00,COMPLETED,725000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+140,CTR-SYN-0140,663,2/13/2026 15:00,PENDING_PAYMENT,1373000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+141,CTR-SYN-0141,672,8/5/2025 16:00,SIGNED,1222000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+142,CTR-SYN-0142,678,11/24/2025 12:00,COMPLETED,1066000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+143,CTR-SYN-0143,680,6/13/2025 9:00,SIGNED,1011000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+144,CTR-SYN-0144,690,8/24/2026 11:00,COMPLETED,1026000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+145,CTR-SYN-0145,691,4/8/2026 15:00,SIGNED,1204000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+146,CTR-SYN-0146,695,1/31/2025 12:00,SIGNED,862000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+147,CTR-SYN-0147,697,4/18/2026 13:00,SIGNED,1000000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+148,CTR-SYN-0148,714,7/12/2026 9:00,PENDING_PAYMENT,1026000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+149,CTR-SYN-0149,718,3/24/2025 14:00,COMPLETED,682000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+150,CTR-SYN-0150,724,5/11/2026 13:00,CANCEL_REQUESTED,1488000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+151,CTR-SYN-0151,729,9/9/2025 8:00,COMPLETED,984000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+152,CTR-SYN-0152,733,6/6/2025 11:00,COMPLETED,1003000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+153,CTR-SYN-0153,734,4/28/2025 10:00,SIGNED,1160000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+154,CTR-SYN-0154,740,10/26/2025 11:00,CANCELLED,1474000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+155,CTR-SYN-0155,742,3/7/2026 9:00,SIGNED,780000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+156,CTR-SYN-0156,744,5/5/2025 16:00,CANCELLED,1274000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+157,CTR-SYN-0157,752,5/28/2026 10:00,CANCEL_REQUESTED,1499000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+158,CTR-SYN-0158,757,6/16/2026 11:00,PENDING_PAYMENT,1102000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+159,CTR-SYN-0159,765,2/15/2025 10:00,PENDING_PAYMENT,1421000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+160,CTR-SYN-0160,772,6/14/2026 11:00,CANCELLED,1186000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+161,CTR-SYN-0161,776,9/7/2026 14:00,CANCELLED,855000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+162,CTR-SYN-0162,778,4/26/2025 8:00,SIGNED,877000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+163,CTR-SYN-0163,797,4/23/2025 10:00,PENDING_PAYMENT,1234000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+164,CTR-SYN-0164,800,3/21/2026 11:00,SIGNED,1386000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+165,CTR-SYN-0165,808,7/13/2026 16:00,SIGNED,881000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+166,CTR-SYN-0166,816,7/31/2025 11:00,COMPLETED,1089000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+167,CTR-SYN-0167,828,2/2/2026 13:00,COMPLETED,762000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+168,CTR-SYN-0168,830,2/28/2025 15:00,READY_FOR_DELIVERY,903000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+169,CTR-SYN-0169,844,2/24/2025 13:00,CANCEL_REQUESTED,998000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+170,CTR-SYN-0170,846,4/3/2026 11:00,COMPLETED,1049000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+171,CTR-SYN-0171,849,2/8/2026 17:00,PENDING_PAYMENT,1422000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+172,CTR-SYN-0172,853,8/31/2025 10:00,SIGNED,754000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+173,CTR-SYN-0173,854,12/16/2025 8:00,READY_FOR_DELIVERY,1465000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+174,CTR-SYN-0174,857,3/13/2025 15:00,READY_FOR_DELIVERY,1447000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+175,CTR-SYN-0175,861,5/6/2025 14:00,SIGNED,1071000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+176,CTR-SYN-0176,878,1/20/2026 8:00,CANCELLED,1165000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+177,CTR-SYN-0177,893,8/1/2026 16:00,SIGNED,1177000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+178,CTR-SYN-0178,894,4/7/2025 17:00,PENDING_PAYMENT,902000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+179,CTR-SYN-0179,897,6/3/2026 9:00,SIGNED,1174000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+180,CTR-SYN-0180,898,9/12/2026 13:00,CANCEL_REQUESTED,1124000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+181,CTR-SYN-0181,906,2/9/2026 9:00,SIGNED,783000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+182,CTR-SYN-0182,911,5/13/2025 11:00,READY_FOR_DELIVERY,985000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+183,CTR-SYN-0183,915,2/18/2026 15:00,COMPLETED,1328000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+184,CTR-SYN-0184,916,5/29/2025 17:00,CANCEL_REQUESTED,806000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+185,CTR-SYN-0185,917,10/1/2025 14:00,COMPLETED,828000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+186,CTR-SYN-0186,920,6/30/2026 10:00,PENDING_PAYMENT,1193000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+187,CTR-SYN-0187,939,11/14/2025 13:00,PENDING_PAYMENT,1357000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+188,CTR-SYN-0188,944,6/8/2026 15:00,SIGNED,1027000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+189,CTR-SYN-0189,946,6/13/2025 13:00,SIGNED,919000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+190,CTR-SYN-0190,948,5/28/2025 13:00,READY_FOR_DELIVERY,781000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+191,CTR-SYN-0191,951,4/14/2026 16:00,CANCELLED,758000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+192,CTR-SYN-0192,952,5/11/2026 10:00,CANCEL_REQUESTED,721000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+193,CTR-SYN-0193,954,10/19/2025 16:00,SIGNED,712000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+194,CTR-SYN-0194,966,2/20/2026 16:00,CANCELLED,1306000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+195,CTR-SYN-0195,975,8/3/2025 15:00,READY_FOR_DELIVERY,651000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+196,CTR-SYN-0196,977,6/19/2026 17:00,PENDING_PAYMENT,655000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+197,CTR-SYN-0197,990,4/21/2026 14:00,SIGNED,1487000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+198,CTR-SYN-0198,991,7/25/2026 13:00,READY_FOR_DELIVERY,953000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+199,CTR-SYN-0199,997,6/12/2026 8:00,PENDING_PAYMENT,1066000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+200,CTR-SYN-0200,999,2/20/2025 12:00,SIGNED,756000000,Có signed_at hợp lệ nên converted=1; status không phủ nhận sự kiện ký.
+201,CTR-SYN-0201,1,,PENDING_SIGNATURE,854000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+202,CTR-SYN-0202,2,,CANCELLED,1335000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+203,CTR-SYN-0203,3,,PENDING_SIGNATURE,880000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+204,CTR-SYN-0204,4,,PENDING_SIGNATURE,1312000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+205,CTR-SYN-0205,6,,CANCELLED,958000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+206,CTR-SYN-0206,7,,DRAFT,940000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+207,CTR-SYN-0207,8,,CANCELLED,1479000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+208,CTR-SYN-0208,9,,PENDING_SIGNATURE,1083000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+209,CTR-SYN-0209,10,,DRAFT,1158000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+210,CTR-SYN-0210,11,,PENDING_SIGNATURE,711000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+211,CTR-SYN-0211,12,,DRAFT,1397000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+212,CTR-SYN-0212,14,,DRAFT,934000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+213,CTR-SYN-0213,15,,DRAFT,747000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+214,CTR-SYN-0214,16,,DRAFT,1132000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+215,CTR-SYN-0215,20,,DRAFT,908000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+216,CTR-SYN-0216,21,,PENDING_SIGNATURE,1145000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+217,CTR-SYN-0217,22,,DRAFT,1417000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+218,CTR-SYN-0218,23,,PENDING_SIGNATURE,1231000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+219,CTR-SYN-0219,24,,CANCELLED,1244000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+220,CTR-SYN-0220,27,,CANCELLED,874000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+221,CTR-SYN-0221,28,,PENDING_SIGNATURE,1186000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+222,CTR-SYN-0222,30,,DRAFT,751000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+223,CTR-SYN-0223,32,,CANCELLED,1435000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+224,CTR-SYN-0224,33,,PENDING_SIGNATURE,696000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+225,CTR-SYN-0225,34,,DRAFT,1499000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+226,CTR-SYN-0226,35,,DRAFT,654000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+227,CTR-SYN-0227,36,,PENDING_SIGNATURE,737000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+228,CTR-SYN-0228,37,,CANCELLED,897000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+229,CTR-SYN-0229,38,,DRAFT,1336000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+230,CTR-SYN-0230,39,,PENDING_SIGNATURE,723000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+231,CTR-SYN-0231,40,,PENDING_SIGNATURE,742000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+232,CTR-SYN-0232,41,,PENDING_SIGNATURE,1337000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+233,CTR-SYN-0233,42,,DRAFT,975000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+234,CTR-SYN-0234,43,,DRAFT,655000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
+235,CTR-SYN-0235,44,,CANCELLED,1117000000,Không có signed_at hợp lệ nên không xác nhận conversion; status đơn lẻ không đủ.
