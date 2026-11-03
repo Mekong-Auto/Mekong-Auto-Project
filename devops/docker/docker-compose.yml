@@ -4,18 +4,77 @@ services:
   # =========================================================================
   # 1. HẠ TẦNG DỮ LIỆU & BROKER
   # =========================================================================
-  sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: mekong-sqlserver-2022
+  postgres:
+    image: postgres:17-alpine
+    container_name: mekong-postgres-17
     environment:
-      - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=MekongAuto2026!Secure
-      - MSSQL_PID=Developer
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=MekongAuto2026!Secure
+      - POSTGRES_DB=postgres
     ports:
-      - "1433:1433"
+      - "5432:5432"
     volumes:
-      - mssql_data:/var/opt/mssql/data
-      - ./mssql/init-scripts:/docker-entrypoint-initdb.d
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks:
+      - mekong-net
+
+  database-init:
+    image: postgres:17-alpine
+    container_name: mekong-database-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ../../Data Mekong-Auto/postgresql:/scripts:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        for database in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
+          if ! psql -h postgres -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$$database'" | grep -q 1; then
+            psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$database"
+          fi
+          psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/00_create_databases.sql
+          case "$$database" in
+            mekong_identity) script=/scripts/01_identity.sql ;;
+            mekong_vehicle) script=/scripts/02_vehicle.sql ;;
+            mekong_sales) script=/scripts/03_sales.sql ;;
+            mekong_workshop) script=/scripts/04_workshop.sql ;;
+            mekong_parts) script=/scripts/05_parts.sql ;;
+            mekong_finance) script=/scripts/06_finance.sql ;;
+          esac
+          psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$script"
+          case "$$database" in
+            mekong_identity) migration=/scripts/migrations/001_identity.sql ;;
+            mekong_sales) migration=/scripts/migrations/002_sales.sql ;;
+            mekong_vehicle) migration=/scripts/migrations/003_vehicle.sql ;;
+            mekong_workshop) migration=/scripts/migrations/004_workshop.sql ;;
+            mekong_parts) migration=/scripts/migrations/005_parts.sql ;;
+            mekong_finance) migration=/scripts/migrations/006_finance.sql ;;
+          esac
+          psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+        done
+    environment:
+      PGPASSWORD: MekongAuto2026!Secure
+    networks:
+      - mekong-net
+
+  # Web UI for the PostgreSQL databases.
+  adminer:
+    image: adminer:latest
+    container_name: mekong-adminer
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "8087:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - mekong-net
 
@@ -82,11 +141,11 @@ services:
     ports:
       - "8081:8081"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_identity;encrypt=false
-      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_identity
+      - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
     depends_on:
-      - sqlserver
+      - postgres
     networks:
       - mekong-net
 
@@ -98,12 +157,12 @@ services:
     ports:
       - "8082:8082"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_sales;encrypt=false
-      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_sales
+      - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - AI_SERVICE_URL=http://ai-service:8000
     depends_on:
-      - sqlserver
+      - postgres
       - ai-service
     networks:
       - mekong-net
@@ -116,11 +175,11 @@ services:
     ports:
       - "8083:8083"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_vehicle;encrypt=false
-      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
+      - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
     depends_on:
-      - sqlserver
+      - postgres
     networks:
       - mekong-net
 
@@ -132,12 +191,12 @@ services:
     ports:
       - "8084:8084"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_workshop;encrypt=false
-      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_workshop
+      - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - OEM_MOCK_URL=http://mockoon-oem:3001
     depends_on:
-      - sqlserver
+      - postgres
       - mockoon-oem
     networks:
       - mekong-net
@@ -150,12 +209,12 @@ services:
     ports:
       - "8085:8085"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_parts;encrypt=false
-      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_parts
+      - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - OEM_MOCK_URL=http://mockoon-oem:3001
     depends_on:
-      - sqlserver
+      - postgres
       - mockoon-oem
     networks:
       - mekong-net
@@ -168,18 +227,17 @@ services:
     ports:
       - "8086:8086"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:sqlserver://sqlserver:1433;databaseName=mekong_finance;encrypt=false
-      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_finance
+      - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
     depends_on:
-      - sqlserver
+      - postgres
     networks:
       - mekong-net
 
 volumes:
-  mssql_data:
+  postgres_data:
 
 networks:
   mekong-net:
     driver: bridge
-
