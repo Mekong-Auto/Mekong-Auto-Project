@@ -216,6 +216,7 @@ Hợp đồng mua bán xe pháp lý.
 
 | Tên Cột | Kiểu Dữ Liệu | Ràng Buộc | Mô Tả |
 | :--- | :--- | :--- | :--- |
+| `lead_id` | UUID | FK $\rightarrow$ `leads(lead_id)` ON DELETE RESTRICT, NOT NULL | Lead phát sinh hợp đồng |
 | `contract_id` | UUID | PK, DEFAULT gen_random_uuid() | Khóa chính hợp đồng |
 | `contract_number`| VARCHAR(32) | UNIQUE, NOT NULL | Số hiệu hợp đồng (VD: `HDMB-2026-0089`) |
 | `customer_id` | UUID | FK $\rightarrow$ `customers(customer_id)` ON DELETE RESTRICT, NOT NULL | Chủ thể ký hợp đồng |
@@ -225,6 +226,7 @@ Hợp đồng mua bán xe pháp lý.
 | `paid_amount` | DECIMAL(15,2) | NOT NULL, DEFAULT 0.00 | Số tiền đã tích lũy thanh toán |
 | `contract_status`| VARCHAR(20) | NOT NULL, CHECK in ('DRAFT', 'DEPOSITED', 'DISBURSED', 'FULLY_PAID', 'CANCELLED') | Tiến độ thanh toán hợp đồng |
 | `created_at` | TIMESTAMPTZ | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời điểm lập hợp đồng |
+| `signed_at` | TIMESTAMPTZ | NULL | Thời điểm ký hợp đồng |
 
 ### 4.3 `vehicle_handovers`
 Biên bản bàn giao xe chính thức cho khách hàng.
