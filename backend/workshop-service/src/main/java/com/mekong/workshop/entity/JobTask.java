@@ -1,0 +1,55 @@
+package com.mekong.workshop.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+@Entity
+@Table(name = "job_tasks")
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class JobTask {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "task_id")
+    private UUID id;
+
+    @Column(name = "job_card_id", nullable = false)
+    private UUID jobCardId;
+
+    @Column(name = "bay_id")
+    private Short bayId;
+
+    @Column(name = "technician_id")
+    private UUID technicianId;
+
+    @Column(name = "task_name", nullable = false, length = 128)
+    private String taskName;
+
+    @Column(name = "standard_labor_hours", nullable = false)
+    private BigDecimal standardLaborHours;
+
+    @Column(name = "hourly_rate", nullable = false)
+    private BigDecimal hourlyRate;
+
+    @Column(nullable = false, length = 16)
+    private String status = "PENDING";
+
+    @Column(name = "started_at")
+    private LocalDateTime startedAt;
+
+    @Column(name = "finished_at")
+    private LocalDateTime finishedAt;
+}

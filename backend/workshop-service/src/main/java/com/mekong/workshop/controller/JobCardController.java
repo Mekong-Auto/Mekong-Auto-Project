@@ -1,0 +1,55 @@
+package com.mekong.workshop.controller;
+
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.service.JobCardService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/services/job-cards")
+public class JobCardController {
+
+    private final JobCardService jobCardService;
+
+    public JobCardController(JobCardService jobCardService) {
+        this.jobCardService = jobCardService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public JobCard create(@RequestBody JobCard jobCard) {
+        return jobCardService.create(jobCard);
+    }
+
+    @PostMapping("/from-appointment/{appointmentId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public JobCard createFromAppointment(@PathVariable UUID appointmentId, @RequestBody JobCard jobCard) {
+        return jobCardService.createFromAppointment(appointmentId, jobCard);
+    }
+
+    @GetMapping
+    public List<JobCard> getAll(@RequestParam(required = false) String vin) {
+        return vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+    }
+
+    @GetMapping("/{id}")
+    public JobCard get(@PathVariable UUID id) {
+        return jobCardService.get(id);
+    }
+
+    @PatchMapping("/{id}/status")
+    public JobCard updateStatus(@PathVariable UUID id, @RequestParam String status) {
+        return jobCardService.updateStatus(id, status);
+    }
+}

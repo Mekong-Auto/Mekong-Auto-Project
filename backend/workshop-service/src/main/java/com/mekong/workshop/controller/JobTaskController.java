@@ -1,0 +1,51 @@
+package com.mekong.workshop.controller;
+
+import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.service.JobTaskService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/services/job-cards/{jobCardId}/tasks")
+public class JobTaskController {
+
+    private final JobTaskService jobTaskService;
+
+    public JobTaskController(JobTaskService jobTaskService) {
+        this.jobTaskService = jobTaskService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public JobTask create(@PathVariable UUID jobCardId, @RequestBody JobTask task) {
+        return jobTaskService.create(jobCardId, task);
+    }
+
+    @GetMapping
+    public List<JobTask> getAll(@PathVariable UUID jobCardId) {
+        return jobTaskService.getByJobCard(jobCardId);
+    }
+
+    @PatchMapping("/{taskId}/status")
+    public JobTask updateStatus(@PathVariable UUID jobCardId,
+                                @PathVariable UUID taskId,
+                                @RequestParam String status) {
+        return jobTaskService.updateStatus(jobCardId, taskId, status);
+    }
+
+    @PatchMapping("/{taskId}/complete")
+    public JobTask complete(@PathVariable UUID jobCardId, @PathVariable UUID taskId) {
+        return jobTaskService.complete(jobCardId, taskId);
+    }
+}

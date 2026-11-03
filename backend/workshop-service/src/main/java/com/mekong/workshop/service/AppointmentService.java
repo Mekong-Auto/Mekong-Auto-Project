@@ -5,7 +5,6 @@ import com.mekong.workshop.repository.AppointmentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -16,12 +15,9 @@ public class AppointmentService {
 
     // Tạo lịch hẹn mới
     public Appointment createAppointment(Appointment appointment) {
-        // Gán trạng thái mặc định ban đầu là PENDING (Chờ xác nhận)
+        // Gán trạng thái mặc định theo constraint của cơ sở dữ liệu.
         if (appointment.getStatus() == null || appointment.getStatus().isEmpty()) {
-            appointment.setStatus("PENDING");
-        }
-        if (appointment.getCreatedAt() == null) {
-            appointment.setCreatedAt(LocalDateTime.now());
+            appointment.setStatus("BOOKED");
         }
         return appointmentRepository.save(appointment);
     }
