@@ -54,6 +54,7 @@ CREATE TABLE dbo.sales_quotations (
 );
 IF OBJECT_ID(N'dbo.sales_contracts', N'U') IS NULL
 CREATE TABLE dbo.sales_contracts (
+ lead_id UNIQUEIDENTIFIER NOT NULL,
  contract_id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY DEFAULT NEWSEQUENTIALID(),
  contract_number VARCHAR(32) NOT NULL UNIQUE,
  customer_id UNIQUEIDENTIFIER NOT NULL,
@@ -62,7 +63,8 @@ CREATE TABLE dbo.sales_contracts (
  total_price DECIMAL(15,2) NOT NULL,
  paid_amount DECIMAL(15,2) NOT NULL DEFAULT 0,
  contract_status VARCHAR(20) NOT NULL CHECK (contract_status IN ('DRAFT','DEPOSITED','DISBURSED','FULLY_PAID','CANCELLED')),
- created_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME()
+ created_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
+ signed_at DATETIME2(3) NULL,
 );
 IF OBJECT_ID(N'dbo.vehicle_handovers', N'U') IS NULL
 CREATE TABLE dbo.vehicle_handovers (
