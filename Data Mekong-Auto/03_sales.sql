@@ -18,6 +18,8 @@ CREATE TABLE dbo.leads (
  assigned_sales_staff_id UNIQUEIDENTIFIER NOT NULL,
  source VARCHAR(32) NOT NULL,
  interested_model_id INT NOT NULL,
+ budget_min DECIMAL(15,2) NULL,
+ budget_max DECIMAL(15,2) NULL,
  lead_status VARCHAR(24) NOT NULL CHECK (lead_status IN ('NEW','CONTACTED','TEST_DRIVEN','NEGOTIATING','WON','LOST')),
  ai_score DECIMAL(5,2) NOT NULL DEFAULT 0 CHECK (ai_score BETWEEN 0 AND 100),
  ai_classification VARCHAR(8) NOT NULL CHECK (ai_classification IN ('HOT','WARM','COLD')),
