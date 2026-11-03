@@ -1,4 +1,4 @@
-﻿column,meaning,notes
+column,meaning,notes
 lead_id,ID lead,Định danh; không dùng làm đặc trưng huấn luyện.
 source,Nguồn lead,Theo ENUM trong sales_leads: SHOWROOM/WEBSITE/EVENT/PHONE/REFERRAL/OTHER.
 interested_model,Dòng xe quan tâm,Tên mô hình xe giả lập; ánh xạ sang interested_model_id trong hệ thống thật.
