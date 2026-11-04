@@ -10,7 +10,7 @@
 | Phân hệ | Công nghệ lựa chọn | Mục đích & Đánh giá đáp ứng |
 | :--- | :--- | :--- |
 | **Backend & Realtime** | **Java 21 LTS + Spring Boot 3.5.16 + Spring WebSocket** | Đảm bảo đồng bộ phiên bản, hiệu năng đa luồng xử lý khóa giữ xe/phụ tùng đồng thời và realtime 25 khoang xưởng. |
-| **Cơ sở dữ liệu** | **SQL Server 2022 Developer** | Hỗ trợ mạnh mẽ Transaction & Row-level locking (`UPDLOCK, ROWLOCK`) chống bán/giữ trùng VIN. |
+| **Cơ sở dữ liệu** | **PostgreSQL 17** | Hỗ trợ transaction và khóa bi quan theo dòng (`FOR UPDATE`) chống bán/giữ trùng VIN. |
 | **Frontend Web** | **React 19.3.0 + TypeScript 5.9.3** | Xây dựng 3 Cổng Portal tập trung: Customer, Staff & Operations (Showroom, CRM, Cố vấn, 25 khoang, Kho), Admin & Executive. |
 | **Mobile App** | **React Native 0.87.1 (kèm React 19.2.3)** | Dùng chung TypeScript với Web cho Kỹ thuật viên (tại khoang), Cố vấn dịch vụ (quét VIN, chụp ảnh) và Tư vấn bán hàng. |
 | **AI / Data** | **Python 3.12.10 + scikit-learn 1.7.2 + FastAPI** | Chấm điểm khách tiềm năng Lead Scoring (Hot/Warm/Cold) & Dự báo nhu cầu 6.000 mã phụ tùng so với baseline. |
@@ -36,9 +36,15 @@
 ## 3. Hướng dẫn Khởi chạy Nhanh
 
 ```bash
-# 1. Khởi động toàn bộ hạ tầng (SQL Server 2022, Redis, Mockoon OEM Mock)
+# 1. Khởi động toàn bộ hạ tầng (PostgreSQL 17, Redis, Mockoon OEM Mock)
 cd devops/docker
-docker-compose up -d sqlserver redis mockoon-oem
+docker-compose up -d postgres database-init redis mockoon-oem
+
+# Mở giao diện quản trị CSDL trên trình duyệt:
+# http://localhost:8087
+# System: PostgreSQL
+# Server: postgres, User: postgres
+# Password: MekongAuto2026!Secure, Database: mekong_identity
 
 # 2. Khởi chạy AI Service (Python 3.12)
 cd ../../ai-service
@@ -57,4 +63,3 @@ npm run dev:staff    # Cổng tác nghiệp nhân viên
 npm run dev:customer # Cổng khách hàng
 npm run dev:admin    # Cổng quản trị & ban giám đốc
 ```
-
