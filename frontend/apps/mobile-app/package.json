@@ -1,0 +1,5 @@
+{
+  "name": "@mekong/mobile-app",
+  "private": true,
+  "scripts": { "type-check": "tsc --noEmit" }
+}

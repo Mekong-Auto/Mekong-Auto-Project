@@ -1,0 +1,5 @@
+{
+  "name": "@mekong/customer-portal",
+  "private": true,
+  "scripts": { "dev": "vite", "build": "tsc -b && vite build", "type-check": "tsc --noEmit" }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "@mekong/test-utils",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": { "type-check": "tsc --noEmit" }
+}
