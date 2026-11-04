@@ -20,9 +20,8 @@ Nền tảng chính thức của dự án:
 ## 3. Datasets hiện có
 Thư mục dữ liệu đã được chuẩn hóa theo mô hình mock dataset phục vụ training:
 
-- [ai-service/data/processed/lead_scoring_dataset.csv](ai-service/data/processed/lead_scoring_dataset.csv)
-- [ai-service/data/processed/data_dictionary.csv](ai-service/data/processed/data_dictionary.csv)
-- [ai-service/data/processed/contracts_evidence.csv](ai-service/data/processed/contracts_evidence.csv)
+- [ai-service/data/processed/lead_scoring_dataset.csv](ai-service/data/processed/mock_leads.csv)
+- [ai-service/data/processed/data_dictionary.csv](ai-service/data/processed/mock_sales_contracts.csv)
 
 ### Dataset chuẩn hóa hiện tại
 Các cột chính trong file lead scoring dataset:
@@ -100,3 +99,37 @@ pytest -q
 - Chuẩn hóa tên cột dataset theo schema Sales và business rule.
 - Loại bỏ các cột không tồn tại trong Sales schema.
 - Giữ nguyên `converted` theo `signed_at` để đảm bảo tính nhất quán với định nghĩa nghiệp vụ của dự án.
+- Hoàn tất Week 3: xây dựng baseline và mô hình Logistic Regression đầu tiên trên dataset mock đã được chuẩn hóa.
+- Lưu bảng so sánh kết quả thực thi vào [ai-service/data/processed/model_comparison_week3.csv](ai-service/data/processed/model_comparison_week3.csv).
+- Kết quả thực tế cho thấy dữ liệu hiện tại đang rất mất cân bằng, nên precision/recall/F1 đều bằng 0 dù accuracy cao.
+
+## 10. Tiến độ theo ngày
+
+### 2026-11-02
+- Đọc và rà soát cấu trúc dự án AI service, chức năng chính và ràng buộc nghiệp vụ liên quan đến lead scoring.
+- Kiểm tra sơ bộ dữ liệu mock và so sánh với schema Sales để phát hiện các cột không hợp lệ.
+- Xác định nguyên nhân sai lệch là do dataset mock cũ còn sử dụng field không có trong `03_sales.sql`.
+
+### 2026-11-03
+- Cập nhật lại mock data cho `mock_leads.csv` theo đúng field của bảng `leads` trong schema Sales.
+- Thêm mock data cho `mock_sales_contracts.csv` để hỗ trợ suy ra `converted` từ `signed_at`.
+- Điều chỉnh logic xác định nhãn: `converted = lead_id.isin(contracts['lead_id'])` thay vì dựa trên cột giả lập.
+- Rà soát lại các quy tắc business và chuẩn hóa mô tả trong README AI service.
+
+### 2026-11-04
+- Kiểm tra notebook EDA [ai-service/data/notebooks/01_eda.ipynb](ai-service/data/notebooks/01_eda.ipynb) sau khi cập nhật mock data.
+- Xóa các tham chiếu stale như `customer_age`, `vehicle_price`, `test_drive_count`, `quotation_count`, ... không tồn tại trong schema hiện hành.
+- Xác nhận dataset mock và notebook đều khớp với Sales schema chuẩn.
+- Hoàn tất kiểm tra bảo đảm `converted` được suy ra từ `sales_contracts.signed_at`, không bị lệch bởi dữ liệu giả lập.
+
+- Kết quả thực thi Week 3:
+  - DummyClassifier(strategy="most_frequent"): accuracy = 0.8, precision = 0.0, recall = 0.0, f1 = 0.0, roc_auc = 0.5
+  - LogisticRegression: accuracy = 0.8, precision = 0.0, recall = 0.0, f1 = 0.0, roc_auc = 0.5161
+- Bảng so sánh mô hình được lưu trong [ai-service/data/processed/model_comparison_week3.csv](ai-service/data/processed/model_comparison_week3.csv).
+- Kết luận: dataset hiện tại rất mất cân bằng, vì vậy model dự đoán chủ yếu là class 0; đây là mốc đánh giá ban đầu để cải thiện ở các tuần tiếp theo.
+
+## 11. Trạng thái hiện tại
+- AI service đang ở trạng thái prototype schema-aligned và đã được điều chỉnh theo business rule chuẩn của dự án.
+- Dữ liệu mock đang phù hợp với schema Sales và đã được dùng để tạo baseline, đánh giá ban đầu và notebook phân tích mô hình.
+- Tuần 3 đã đạt được mốc: có baseline và mô hình Logistic Regression đầu tiên với kết quả thực thi từ code.
+- Công việc tiếp theo: tăng cường tính cân bằng dữ liệu, thử nghiệm threshold và feature engineering, sau đó tích hợp pipeline ML vào API cho backend gọi inference.
