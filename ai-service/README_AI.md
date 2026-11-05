@@ -163,3 +163,17 @@ pytest -q
   - [ai-service/src/models/predict.py](ai-service/src/models/predict.py)
 - So sánh trước/sau feature engineering bằng cùng quy trình đánh giá, với dữ liệu thực tế và không khẳng định hiệu quả nếu mô hình chưa chứng minh được lợi thế.
 - Mục tiêu của tuần 5: chuẩn hóa quá trình feature engineering và pipeline deployment-ready, làm nền tảng cho các iteration tiếp theo về class imbalance và threshold tuning.
+
+### 2026-11-05 - 6: Đánh giá cuối cùng và chọn model
+- Kiểm tra toàn bộ quá trình train/test và xác nhận không có data leakage: tất cả feature đều phải biết được tại thời điểm chấm lead, không dùng `signed_at`, `contract_status`, `paid_amount`, `delivery_date` hay dữ liệu sau khi ký hợp đồng.
+- Dùng `train_test_split(..., stratify=y)` để tách train/test 80/20, đồng thời giữ test set làm tập đánh giá cuối cùng.
+- Với mô hình Random Forest, tuning bằng `GridSearchCV` chỉ được thực hiện trên tập train. Test set không dùng để chọn mô hình hay hyperparameter.
+- Kết quả thực thi code tuần 6 cho thấy:
+  - Majority Baseline: accuracy = 0.8000, precision = 0.0000, recall = 0.0000, f1 = 0.0000, roc_auc = 0.5000, confusion matrix = [[240, 0], [60, 0]]
+  - Logistic Regression: accuracy = 0.8000, precision = 0.0000, recall = 0.0000, f1 = 0.0000, roc_auc = 0.4625, confusion matrix = [[240, 0], [60, 0]]
+  - RandomForestClassifier: accuracy = 0.7967, precision = 0.0000, recall = 0.0000, f1 = 0.0000, roc_auc = 0.4138, confusion matrix = [[239, 1], [60, 0]]
+- So với các metric nghiệp vụ, không mô hình nào hiện tại đạt được recall dương ở ngưỡng mặc định 0.5, nghĩa là chưa có model đủ tốt để deploy trực tiếp. Dữ liệu mock vẫn rất mất cân bằng nên accuracy cao không phản ánh thực lực phân loại lead.
+- Dùng thêm time-based split để kiểm tra tính ổn định theo thời gian: Logistic Regression trên split theo thời gian cho accuracy = 0.7933, precision = 0.0000, recall = 0.0000, f1 = 0.0000, roc_auc = 0.5296, confusion matrix = [[238, 0], [62, 0]].
+- Về phân tích nghiệp vụ, `false negative` có chi phí cao vì bỏ sót khách hàng tiềm năng, trong khi `false positive` làm lãng phí thời gian Sales trên lead không chất lượng. Do đó, `Recall` và `ROC-AUC` là hai metric quan trọng hơn `Accuracy` trong bối cảnh chăm sóc lead tiềm năng.
+- Kết luận chọn model: hiện tại nên giữ `Logistic Regression` như mô hình nền để tiếp tục tối ưu vì nó dễ giải thích, ổn định và không bị thua rõ ràng so với Random Forest. Tuy nhiên, chưa chốt production model; cần thực hiện class imbalance handling, threshold tuning, và kiểm chứng trên dữ liệu thật/historical trước khi triển khai.
+- Tài liệu báo cáo và notebook đánh giá cuối cùng: [ai-service/notebooks/05_evaluation.ipynb](ai-service/notebooks/05_evaluation.ipynb), [ai-service/model_evaluation_summary.md](ai-service/model_evaluation_summary.md).
