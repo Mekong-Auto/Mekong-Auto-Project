@@ -1,0 +1,4 @@
+model,accuracy,precision,recall,f1,roc_auc
+"DummyClassifier(strategy=""most_frequent"")",0.8,0.0,0.0,0.0,0.5
+LogisticRegression,0.8,0.0,0.0,0.0,0.5161
+RandomForestClassifier,0.7933333333333333,0.25,0.016666666666666666,0.03125,0.3909722222222223

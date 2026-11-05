@@ -122,11 +122,25 @@ pytest -q
 - Xác nhận dataset mock và notebook đều khớp với Sales schema chuẩn.
 - Hoàn tất kiểm tra bảo đảm `converted` được suy ra từ `sales_contracts.signed_at`, không bị lệch bởi dữ liệu giả lập.
 
-- Kết quả thực thi Week 3:
+- Kết quả thực thi - 3:
   - DummyClassifier(strategy="most_frequent"): accuracy = 0.8, precision = 0.0, recall = 0.0, f1 = 0.0, roc_auc = 0.5
   - LogisticRegression: accuracy = 0.8, precision = 0.0, recall = 0.0, f1 = 0.0, roc_auc = 0.5161
-- Bảng so sánh mô hình được lưu trong [ai-service/data/processed/model_comparison_week3.csv](ai-service/data/processed/model_comparison_week3.csv).
+- Bảng so sánh mô hình được lưu trong [ai-service/data/processed/model_comparison3.csv](ai-service/data/processed/model_comparison3.csv).
 - Kết luận: dataset hiện tại rất mất cân bằng, vì vậy model dự đoán chủ yếu là class 0; đây là mốc đánh giá ban đầu để cải thiện ở các tuần tiếp theo.
+
+### 2026-11-04 - Random Forest benchmark
+- Xây dựng mô hình Random Forest theo cùng target, feature list và train/test split như - 3.
+- Dùng `GridSearchCV` trên tập train với các cấu hình hợp lý của `n_estimators`, `max_depth`, `min_samples_split`.
+- Không dùng test set để chọn hyperparameter; chỉ đánh giá mô hình tốt nhất trên test set sau khi tuning xong.
+- Notebook - 4 được lưu tại [ai-service/notebooks/04_random_forest.ipynb](ai-service/notebooks/04_random_forest.ipynb).
+- Kết quả thực tế từ code đã chạy:
+  - RandomForestClassifier: accuracy = 0.7933, precision = 0.25, recall = 0.0167, f1 = 0.0313, roc_auc = 0.3910
+- So sánh ba mô hình:
+  - Majority Baseline: accuracy 0.8, precision 0.0, recall 0.0, f1 0.0, roc_auc 0.5
+  - Logistic Regression: accuracy 0.8, precision 0.0, recall 0.0, f1 0.0, roc_auc 0.5161
+  - Random Forest: accuracy 0.7933, precision 0.25, recall 0.0167, f1 0.0313, roc_auc 0.3910
+- Kết luận: Random Forest không cho thấy lợi thế vượt trội trên dataset hiện tại; precision/recall/F1 vẫn thấp do dữ liệu bị mất cân bằng. Đây là dấu hiệu cho thấy cần cải thiện tỷ lệ positive và feature engineering ở tuần tiếp theo.
+- Bảng so sánh đã được lưu ở [ai-service/data/processed/model_comparison4.csv](ai-service/data/processed/model_comparison4.csv).
 
 ## 11. Trạng thái hiện tại
 - AI service đang ở trạng thái prototype schema-aligned và đã được điều chỉnh theo business rule chuẩn của dự án.
