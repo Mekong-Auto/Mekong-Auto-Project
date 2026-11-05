@@ -1,56 +1,65 @@
-# Welcome to your Expo app 👋
+# Mekong Auto - Mobile Application (SV08)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Ứng dụng di động phục vụ nhân viên hiện trường tại đại lý **Mekong Auto 3S**, bao gồm hai phân hệ chính: **Tư vấn bán hàng (Sales)** và **Cố vấn dịch vụ (Service Advisor)**.
 
-## Get started
+---
 
-1. Install dependencies
+## Công nghệ sử dụng (Tech Stack)
 
+- **Framework:** React Native (Expo SDK) + TypeScript
+- **Điều hướng (Navigation):** Expo Router (`src/app`)
+- **Thiết bị & Phần cứng:** `expo-camera` (Quét mã VIN/Barcode), `expo-image-picker` (Chụp/chọn ảnh hiện trạng xe)
+- **Kết nối API & Realtime:** `axios`, `stompjs` (WebSocket)
+
+---
+
+## Các chức năng đã hoàn thành (Completed Features)
+
+### 1. Khởi tạo & Cấu hình cốt lõi
+
+- [X] Khởi tạo cấu trúc dự án chuẩn với Expo Router (`src/app`).
+- [X] Cấu hình ẩn Header mặc định trong `_layout.tsx` để tối ưu giao diện toàn màn hình.
+- [X] Tích hợp sẵn các thư viện phần cứng và mạng (`expo-camera`, `expo-image-picker`, `axios`, `stompjs`).
+- [X] Chạy kiểm thử thành công trên Web, iPhone thật (Expo Go) và Máy ảo Android (`Medium_Phone_API_37.0`).
+
+### 2. Luồng Giao diện Mở đầu & Xác thực (UI/UX Luxury Style) - `src/app/index.tsx`
+
+- [X] **Splash Screen:** Màn hình chờ nhận diện thương hiệu `MekongAuto`.
+- [X] **Onboarding Screen:** Màn hình giới thiệu xe sang (*"Discover the Art of Luxury Car"*) kèm nút chuyển tiếp nhanh (*Get Started* / *Skip*).
+- [X] **Login Screen:** Giao diện đăng nhập (*"Welcome Back!"*) hỗ trợ ẩn/hiện mật khẩu, kiểm tra thông tin và phân luồng theo vai trò (Role-Based Access Control):
+  - Role `CAR_SALES_STAFF`: Dành cho Tư vấn bán hàng.
+  - Role `SERVICE_ADVISOR`: Dành cho Cố vấn dịch vụ.
+
+---
+
+## Các chức năng đang phát triển tiếp theo (Todo)
+
+### Phân hệ Tư vấn viên (`CAR_SALES_STAFF`)
+
+- [X] Màn hình Dashboard tra cứu kho xe theo mã VIN.
+- [X] Chức năng tạo báo giá nhanh (Quick Quote) và đăng ký lái thử.
+- [X] Chức năng khóa giữ xe (Hold VIN) theo thời gian thực.
+
+### Phân hệ Cố vấn dịch vụ (`SERVICE_ADVISOR`)
+
+- [X] Màn hình mở Camera quét mã VIN khi xe vào xưởng.
+- [X] Màn hình Checklist tiếp nhận xe kèm chụp ảnh hiện trạng (trầy xước, ODO, nhiên liệu).
+
+---
+
+## Hướng dẫn chạy dự án (How to Run)
+
+1. Di chuyển vào thư mục mobile:
    ```bash
+   cd mobile-app
+
+   Cài đặt thư viện (nếu mới clone về):
    npm install
-   ```
 
-2. Start the app
-
-   ```bash
+   Khởi động ứng dụng:
    npx expo start
+
+   Nhấn a để mở trên máy ảo Android.
+   Nhấn w để mở trên trình duyệt Web.
+   Hoặc dùng ứng dụng Expo Go trên điện thoại quét mã QR.
    ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
