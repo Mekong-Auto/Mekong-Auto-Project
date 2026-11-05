@@ -2,6 +2,8 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.dto.GenerateQuotationRequest;
+import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import org.springframework.stereotype.Service;
@@ -13,17 +15,21 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class ServiceQuotationService {
 
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
+    private final ObjectMapper objectMapper;
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
-                                   JobTaskRepository jobTaskRepository) {
+                                   JobTaskRepository jobTaskRepository,
+                                   ObjectMapper objectMapper) {
         this.quotationRepository = quotationRepository;
         this.jobTaskRepository = jobTaskRepository;
+        this.objectMapper = objectMapper;
     }
 
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
@@ -63,6 +69,42 @@ public class ServiceQuotationService {
         }
         quotation.setStatus("APPROVED");
         quotation.setCustomerApprovedAt(LocalDateTime.now());
+        return quotationRepository.save(quotation);
+    }
+
+    public ServiceQuotation generate(UUID jobCardId, GenerateQuotationRequest request) {
+        BigDecimal partsCost = request.getParts().stream()
+                .map(this::partTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        try {
+            ServiceQuotation quotation = generate(jobCardId, partsCost,
+                    request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
+            quotation.setPartsItems(objectMapper.writeValueAsString(request.getParts()));
+            return quotationRepository.save(quotation);
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid parts list", exception);
+        }
+    }
+
+    private BigDecimal partTotal(QuotationPart part) {
+        if (part.getQuantity() == null || part.getQuantity() <= 0
+                || part.getUnitPrice() == null || part.getUnitPrice().signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Part quantity must be positive and unit price must not be negative");
+        }
+        return part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity()));
+    }
+
+    public ServiceQuotation reject(UUID quotationId, String reason) {
+        ServiceQuotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+        if ("APPROVED".equals(quotation.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Approved quotation cannot be rejected");
+        }
+        quotation.setStatus("REJECTED");
+        quotation.setRejectionReason(reason == null || reason.isBlank()
+                ? "Rejected by customer" : reason.trim());
         return quotationRepository.save(quotation);
     }
 }

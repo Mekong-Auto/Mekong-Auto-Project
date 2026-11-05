@@ -52,4 +52,11 @@ public class JobCardController {
     public JobCard updateStatus(@PathVariable UUID id, @RequestParam String status) {
         return jobCardService.updateStatus(id, status);
     }
+
+    @PatchMapping("/{id}/assignment")
+    public JobCard assignPersonnel(@PathVariable UUID id,
+                                   @RequestParam(required = false) UUID serviceAdvisorId,
+                                   @RequestParam(required = false) UUID foremanId) {
+        return jobCardService.assignPersonnel(id, serviceAdvisorId, foremanId);
+    }
 }

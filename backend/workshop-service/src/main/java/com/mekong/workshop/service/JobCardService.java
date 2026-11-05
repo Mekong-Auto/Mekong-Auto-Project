@@ -3,7 +3,10 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.repository.AppointmentRepository;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.QcInspectionRepository;
+import com.mekong.workshop.entity.QcInspection;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -12,19 +15,28 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
+import java.util.Locale;
 
 @Service
 public class JobCardService {
 
     private final JobCardRepository jobCardRepository;
     private final AppointmentRepository appointmentRepository;
+    private final CustomerVehicleRepository customerVehicleRepository;
+    private final QcInspectionRepository qcInspectionRepository;
 
-    public JobCardService(JobCardRepository jobCardRepository, AppointmentRepository appointmentRepository) {
+    public JobCardService(JobCardRepository jobCardRepository,
+                          AppointmentRepository appointmentRepository,
+                          CustomerVehicleRepository customerVehicleRepository,
+                          QcInspectionRepository qcInspectionRepository) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
+        this.customerVehicleRepository = customerVehicleRepository;
+        this.qcInspectionRepository = qcInspectionRepository;
     }
 
     public JobCard create(JobCard jobCard) {
+        validateVin(jobCard.getVin());
         if (jobCard.getJobCardNumber() == null || jobCard.getJobCardNumber().isBlank()) {
             jobCard.setJobCardNumber("JC-" + LocalDateTime.now().format(DateTimeFormatter.BASIC_ISO_DATE)
                     + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -80,10 +92,61 @@ public class JobCardService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Invalid job card status: " + status);
         }
+        validateTransition(jobCard.getStatus(), normalizedStatus);
+        if ("COMPLETED".equals(normalizedStatus)) {
+            boolean passed = qcInspectionRepository.findByJobCardId(id).stream()
+                    .anyMatch(qc -> "PASSED".equals(qc.getResult()));
+            if (!passed) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Job card cannot be completed without a PASSED QC inspection");
+            }
+        }
         jobCard.setStatus(normalizedStatus);
+        if ("IN_PROGRESS".equals(normalizedStatus) && jobCard.getStartTime() == null) {
+            jobCard.setStartTime(LocalDateTime.now());
+        }
         if ("COMPLETED".equals(normalizedStatus) || "CLOSED".equals(normalizedStatus)) {
             jobCard.setEndTime(LocalDateTime.now());
         }
         return jobCardRepository.save(jobCard);
+    }
+
+    public JobCard assignPersonnel(UUID id, UUID serviceAdvisorId, UUID foremanId) {
+        JobCard jobCard = get(id);
+        if (serviceAdvisorId != null) {
+            jobCard.setServiceAdvisorId(serviceAdvisorId);
+        }
+        if (foremanId != null) {
+            jobCard.setForemanId(foremanId);
+        }
+        return jobCardRepository.save(jobCard);
+    }
+
+    private void validateTransition(String current, String next) {
+        java.util.Map<String, List<String>> allowed = java.util.Map.of(
+                "INTAKE", List.of("QUOTED"),
+                "QUOTED", List.of("CUSTOMER_APPROVED"),
+                "CUSTOMER_APPROVED", List.of("IN_PROGRESS"),
+                "IN_PROGRESS", List.of("QC_PENDING"),
+                "QC_PENDING", List.of("QC_PASSED"),
+                "QC_PASSED", List.of("PAYMENT_PENDING"),
+                "PAYMENT_PENDING", List.of("COMPLETED"),
+                "COMPLETED", List.of("CLOSED"));
+        if (!allowed.getOrDefault(current, List.of()).contains(next) && !current.equals(next)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Invalid job card transition from " + current + " to " + next);
+        }
+    }
+
+    private void validateVin(String vin) {
+        if (vin == null || vin.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN is required");
+        }
+        if (vin.length() != 17) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must contain exactly 17 characters");
+        }
+        if (!customerVehicleRepository.existsById(vin)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN not found in workshop customer vehicles");
+        }
     }
 }

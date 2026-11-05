@@ -2,6 +2,10 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.repository.QcInspectionRepository;
+import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.entity.JobCard;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -12,9 +16,12 @@ import java.util.UUID;
 public class QcInspectionService {
 
     private final QcInspectionRepository inspectionRepository;
+    private final JobCardRepository jobCardRepository;
 
-    public QcInspectionService(QcInspectionRepository inspectionRepository) {
+    public QcInspectionService(QcInspectionRepository inspectionRepository,
+                               JobCardRepository jobCardRepository) {
         this.inspectionRepository = inspectionRepository;
+        this.jobCardRepository = jobCardRepository;
     }
 
     public QcInspection create(QcInspection inspection) {

@@ -6,6 +6,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -35,6 +37,7 @@ public class QcInspection {
     private Boolean testDriveRequired = false;
 
     @Column(name = "checklist_items", nullable = false, columnDefinition = "text")
+    @JdbcTypeCode(SqlTypes.JSON)
     private String checklistItems;
 
     @Column(nullable = false, length = 8)

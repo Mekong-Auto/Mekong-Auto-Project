@@ -2,11 +2,15 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.entity.ServiceQuotation;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -15,9 +19,11 @@ import java.util.UUID;
 public class JobTaskService {
 
     private final JobTaskRepository jobTaskRepository;
+    private final ServiceQuotationRepository quotationRepository;
 
-    public JobTaskService(JobTaskRepository jobTaskRepository) {
+    public JobTaskService(JobTaskRepository jobTaskRepository, ServiceQuotationRepository quotationRepository) {
         this.jobTaskRepository = jobTaskRepository;
+        this.quotationRepository = quotationRepository;
     }
 
     public JobTask create(UUID jobCardId, JobTask task) {
@@ -64,7 +70,43 @@ public class JobTaskService {
         if ("FINISHED".equals(normalizedStatus)) {
             task.setFinishedAt(LocalDateTime.now());
         }
+        JobTask saved = jobTaskRepository.save(task);
+        if ("FINISHED".equals(normalizedStatus)) {
+            recalculateLaborAndQuotation(saved.getJobCardId());
+        }
+        return saved;
+    }
+
+    public JobTask assign(UUID jobCardId, UUID taskId, UUID technicianId, Short bayId) {
+        JobTask task = jobTaskRepository.findById(taskId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
+        if (!jobCardId.equals(task.getJobCardId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Job task does not belong to the specified job card");
+        }
+        if (technicianId != null) {
+            task.setTechnicianId(technicianId);
+        }
+        if (bayId != null) {
+            task.setBayId(bayId);
+        }
         return jobTaskRepository.save(task);
+    }
+
+    private void recalculateLaborAndQuotation(UUID jobCardId) {
+        BigDecimal laborCost = jobTaskRepository.findByJobCardId(jobCardId).stream()
+                .filter(task -> "FINISHED".equals(task.getStatus()))
+                .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        for (ServiceQuotation quotation : quotationRepository.findByJobCardId(jobCardId)) {
+            if (!"APPROVED".equals(quotation.getStatus()) && !"REJECTED".equals(quotation.getStatus())) {
+                quotation.setTotalLaborCost(laborCost);
+                quotation.setGrandTotal(laborCost.add(quotation.getTotalPartsCost()).add(quotation.getTaxAmount())
+                        .setScale(2, RoundingMode.HALF_UP));
+                quotationRepository.save(quotation);
+            }
+        }
     }
 
     public JobTask complete(UUID taskId) {

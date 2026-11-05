@@ -48,4 +48,12 @@ public class JobTaskController {
     public JobTask complete(@PathVariable UUID jobCardId, @PathVariable UUID taskId) {
         return jobTaskService.complete(jobCardId, taskId);
     }
+
+    @PatchMapping("/{taskId}/assignment")
+    public JobTask assign(@PathVariable UUID jobCardId,
+                          @PathVariable UUID taskId,
+                          @RequestParam(required = false) UUID technicianId,
+                          @RequestParam(required = false) Short bayId) {
+        return jobTaskService.assign(jobCardId, taskId, technicianId, bayId);
+    }
 }

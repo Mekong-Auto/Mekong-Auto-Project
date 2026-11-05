@@ -11,6 +11,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "warranty_claims")
@@ -35,4 +37,8 @@ public class WarrantyClaim {
 
     @Column(name = "claim_date")
     private LocalDateTime claimDate;
+
+    @Column(name = "evidence_images", columnDefinition = "jsonb", nullable = false)
+    @JdbcTypeCode(SqlTypes.JSON)
+    private String evidenceImages = "[]";
 }
