@@ -147,3 +147,19 @@ pytest -q
 - Dữ liệu mock đang phù hợp với schema Sales và đã được dùng để tạo baseline, đánh giá ban đầu và notebook phân tích mô hình.
 - Tuần 3 đã đạt được mốc: có baseline và mô hình Logistic Regression đầu tiên với kết quả thực thi từ code.
 - Công việc tiếp theo: tăng cường tính cân bằng dữ liệu, thử nghiệm threshold và feature engineering, sau đó tích hợp pipeline ML vào API cho backend gọi inference.
+
+### 2026-11-05 - 5: Feature Engineering và Pipeline
+- Hoàn thiện quy trình chuẩn hóa từ raw lead data sang model-ready dataset.
+- Rà soát các feature hiện có và loại bỏ các trường không biết được tại thời điểm chấm điểm, ví dụ `contract_id`, `deposit_paid`, `delivery_date` và các cột xuất hiện sau khi ký hợp đồng.
+- Giữ nguyên định nghĩa target `converted` từ `sales_contracts.signed_at` và tách biệt dữ liệu đã biết lúc chấm lead với dữ liệu sau ký hợp đồng.
+- Đề xuất và kiểm tra các feature có thể sinh từ dữ liệu hợp lệ như `budget_ratio`, `days_since_last_contact`, `lead_age_days`, `is_recent_contact`, `is_follow_up_soon`, `has_test_drive`, `has_quotation` khi các cột tương ứng tồn tại.
+- Thêm guard cho chia cho 0, missing value, kiểu dữ liệu và extra fields trước khi tính toán feature mới.
+- Xây dựng reusable pipeline với `ColumnTransformer`, `SimpleImputer`, `OneHotEncoder(handle_unknown='ignore')`, và `StandardScaler` cho feature số.
+- Đảm bảo mọi preprocessing chỉ fit trên train; không fit toàn bộ dataset trước khi train/test split.
+- Tạo file reusable cho training và prediction:
+  - [ai-service/src/features/build_features.py](ai-service/src/features/build_features.py)
+  - [ai-service/src/models/train_pipeline.py](ai-service/src/models/train_pipeline.py)
+  - [ai-service/src/models/train.py](ai-service/src/models/train.py)
+  - [ai-service/src/models/predict.py](ai-service/src/models/predict.py)
+- So sánh trước/sau feature engineering bằng cùng quy trình đánh giá, với dữ liệu thực tế và không khẳng định hiệu quả nếu mô hình chưa chứng minh được lợi thế.
+- Mục tiêu của tuần 5: chuẩn hóa quá trình feature engineering và pipeline deployment-ready, làm nền tảng cho các iteration tiếp theo về class imbalance và threshold tuning.
