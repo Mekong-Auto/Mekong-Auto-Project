@@ -1,4 +1,5 @@
 # TÀI LIỆU CẤU TRÚC THƯ MỤC FRONTEND MEKONG AUTO
+
 > **Phiên bản:** 1.0.0  
 > **Kiến trúc:** Monorepo (npm workspaces)  
 > **Công nghệ chủ đạo:** React 19, TypeScript, Vite 6, Tailwind CSS v4, React Router 7, TanStack Query, React Hook Form, Zod
@@ -8,6 +9,7 @@
 ## 1. TỔNG QUAN HỆ THỐNG FRONTEND
 
 Dự án Frontend của Mekong Auto được thiết kế theo mô hình **Monorepo** chia tách thành:
+
 - **`packages/*`**: Các thư viện hạt nhân dùng chung (Core packages) như types, authentication, UI components, api client, validation schema, config.
 - **`apps/*`**: Các ứng dụng đầu cuối độc lập phục vụ từng nhóm đối tượng người dùng (Khách hàng, Nhân viên đại lý 3S, Ban giám đốc / Quản trị viên, Ứng dụng di động).
 
@@ -267,15 +269,15 @@ Cổng tác nghiệp nhân viên (`apps/staff-portal`) là nơi tập trung nghi
 
 ### 3.1. Bảng phân định trách nhiệm
 
-| Tiêu chí | FE 1 - SALES (Kinh doanh) | FE 2 - SERVICE (Dịch vụ Xưởng) | FE 3 - PARTS (Phụ tùng Kho) |
-| :--- | :--- | :--- | :--- |
-| **Phụ trách chính** | Nghiệp vụ CRM, Quản lý Khách hàng tiềm năng, Lái thử, Báo giá xe & Lăn bánh, Giữ số VIN, Hợp đồng bán xe, Bàn giao xe. | Nghiệp vụ tiếp nhận xe, Lập lệnh sửa chữa (Job Card), Điều phối khoang & kỹ thuật viên, Bảng Kanban realtime, Kiểm tra chất lượng (QC), Claim bảo hành. | Tra cứu danh mục phụ tùng chính hãng, Quản lý tồn kho & vị trí bin/kệ, Cấp phát vật tư cho lệnh sửa chữa xưởng, Đặt hàng bù (Backorder) lên hãng. |
-| **Vai trò người dùng (Roles)** | `CAR_SALES_STAFF`, `SALES_MANAGER` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN` | `WAREHOUSE_STAFF` |
-| **Thư mục Module riêng** | `apps/staff-portal/src/features/sales/` | `apps/staff-portal/src/features/service/` | `apps/staff-portal/src/features/parts/` |
-| **Thư mục Màn hình (Pages)** | `apps/staff-portal/src/pages/sales/` | `apps/staff-portal/src/pages/service/` | `apps/staff-portal/src/pages/parts/` |
-| **File Route riêng** | `apps/staff-portal/src/routes/sales-routes.tsx` | `apps/staff-portal/src/routes/service-routes.tsx` | `apps/staff-portal/src/routes/parts-routes.tsx` |
-| **Microservices Backend giao tiếp** | `salesApiUrl` (Port 8082)<br/>`vehicleApiUrl` (Port 8083)<br/>AI Service (Lead scoring) | `workshopApiUrl` (Port 8084)<br/>`vehicleApiUrl` (Port 8083)<br/>WebSocket realtime (`wsUrl` Port 8084) | `partsApiUrl` (Port 8085) |
-| **Quyền hạt nhân (Permissions)** | `LEAD_VIEW`, `LEAD_CREATE`, `LEAD_UPDATE`, `QUOTE_CREATE`, `QUOTE_APPROVE` | `JOB_CARD_VIEW`, `JOB_CARD_UPDATE`, `QUOTE_CREATE` | `PARTS_VIEW`, `PARTS_ISSUE`, `BACKORDER_CREATE` |
+| Tiêu chí                            | FE 1 - SALES (Kinh doanh)                                                                                              | FE 2 - SERVICE (Dịch vụ Xưởng)                                                                                                                          | FE 3 - PARTS (Phụ tùng Kho)                                                                                                                       |
+| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Phụ trách chính**                 | Nghiệp vụ CRM, Quản lý Khách hàng tiềm năng, Lái thử, Báo giá xe & Lăn bánh, Giữ số VIN, Hợp đồng bán xe, Bàn giao xe. | Nghiệp vụ tiếp nhận xe, Lập lệnh sửa chữa (Job Card), Điều phối khoang & kỹ thuật viên, Bảng Kanban realtime, Kiểm tra chất lượng (QC), Claim bảo hành. | Tra cứu danh mục phụ tùng chính hãng, Quản lý tồn kho & vị trí bin/kệ, Cấp phát vật tư cho lệnh sửa chữa xưởng, Đặt hàng bù (Backorder) lên hãng. |
+| **Vai trò người dùng (Roles)**      | `CAR_SALES_STAFF`, `SALES_MANAGER`                                                                                     | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN`                                                                                                           | `WAREHOUSE_STAFF`                                                                                                                                 |
+| **Thư mục Module riêng**            | `apps/staff-portal/src/features/sales/`                                                                                | `apps/staff-portal/src/features/service/`                                                                                                               | `apps/staff-portal/src/features/parts/`                                                                                                           |
+| **Thư mục Màn hình (Pages)**        | `apps/staff-portal/src/pages/sales/`                                                                                   | `apps/staff-portal/src/pages/service/`                                                                                                                  | `apps/staff-portal/src/pages/parts/`                                                                                                              |
+| **File Route riêng**                | `apps/staff-portal/src/routes/sales-routes.tsx`                                                                        | `apps/staff-portal/src/routes/service-routes.tsx`                                                                                                       | `apps/staff-portal/src/routes/parts-routes.tsx`                                                                                                   |
+| **Microservices Backend giao tiếp** | `salesApiUrl` (Port 8082)<br/>`vehicleApiUrl` (Port 8083)<br/>AI Service (Lead scoring)                                | `workshopApiUrl` (Port 8084)<br/>`vehicleApiUrl` (Port 8083)<br/>WebSocket realtime (`wsUrl` Port 8084)                                                 | `partsApiUrl` (Port 8085)                                                                                                                         |
+| **Quyền hạt nhân (Permissions)**    | `LEAD_VIEW`, `LEAD_CREATE`, `LEAD_UPDATE`, `QUOTE_CREATE`, `QUOTE_APPROVE`                                             | `JOB_CARD_VIEW`, `JOB_CARD_UPDATE`, `QUOTE_CREATE`                                                                                                      | `PARTS_VIEW`, `PARTS_ISSUE`, `BACKORDER_CREATE`                                                                                                   |
 
 ---
 
@@ -284,31 +286,34 @@ Cổng tác nghiệp nhân viên (`apps/staff-portal`) là nơi tập trung nghi
 Mỗi FE chỉ được phép tạo mới và chỉnh sửa trực tiếp trong các thư mục thuộc quyền sở hữu (ownership) của mình:
 
 #### 1. Vùng riêng của FE 1 (Sales / CRM):
-* **`apps/staff-portal/src/features/sales/`**:
-  * `components/`: UI chuyên biệt cho bán xe (bảng tính giá lăn bánh, thẻ khách tiềm năng gắn nhãn Hot/Warm/Cold, bộ chọn màu phiên bản xe).
-  * `hooks/`: Quản lý query & mutation của Sales (lưu thông tin khách, lấy điểm AI).
-  * `services/`: Các hàm axios gọi đến Sales API và Vehicle Inventory API.
-  * `types.ts`: Các DTO và state chỉ phục vụ giao diện bán hàng.
-  * `schemas/`: Zod validation cho form báo giá, đặt cọc.
-* **`apps/staff-portal/src/pages/sales/`**: Các trang giao diện (Ví dụ: `LeadsPage.tsx`, `QuotationsPage.tsx`, `ContractsPage.tsx`).
-* **`apps/staff-portal/src/routes/sales-routes.tsx`**: Khai báo tuyến đường URL của mảng Sales (ví dụ: `/staff/sales/leads`, `/staff/sales/quotes`).
+
+- **`apps/staff-portal/src/features/sales/`**:
+  - `components/`: UI chuyên biệt cho bán xe (bảng tính giá lăn bánh, thẻ khách tiềm năng gắn nhãn Hot/Warm/Cold, bộ chọn màu phiên bản xe).
+  - `hooks/`: Quản lý query & mutation của Sales (lưu thông tin khách, lấy điểm AI).
+  - `services/`: Các hàm axios gọi đến Sales API và Vehicle Inventory API.
+  - `types.ts`: Các DTO và state chỉ phục vụ giao diện bán hàng.
+  - `schemas/`: Zod validation cho form báo giá, đặt cọc.
+- **`apps/staff-portal/src/pages/sales/`**: Các trang giao diện (Ví dụ: `LeadsPage.tsx`, `QuotationsPage.tsx`, `ContractsPage.tsx`).
+- **`apps/staff-portal/src/routes/sales-routes.tsx`**: Khai báo tuyến đường URL của mảng Sales (ví dụ: `/staff/sales/leads`, `/staff/sales/quotes`).
 
 #### 2. Vùng riêng của FE 2 (Service / Workshop):
-* **`apps/staff-portal/src/features/service/`**:
-  * `components/`: Bảng Kanban kéo thả công việc, sơ đồ phân bổ 25 khoang bảo dưỡng, đồng hồ bấm giờ tác vụ sửa chữa của kỹ thuật viên.
-  * `hooks/`: Quản lý trạng thái Job Card từ tiếp nhận (`INTAKE`) đến hoàn tất (`COMPLETED`).
-  * `websocket/`: Kênh kết nối WebSocket lắng nghe sự kiện chuyển đổi trạng thái tức thời trên bảng điều phối xưởng.
-  * `services/`: Các hàm axios gọi đến Workshop Service API.
-* **`apps/staff-portal/src/pages/service/`**: Các trang tiếp nhận xe, điều phối kỹ thuật, duyệt bảo hành (Ví dụ: `IntakePage.tsx`, `WorkshopBoardPage.tsx`, `JobCardDetailPage.tsx`).
-* **`apps/staff-portal/src/routes/service-routes.tsx`**: Khai báo tuyến đường URL dịch vụ (ví dụ: `/staff/service/intake`, `/staff/service/job-cards`).
+
+- **`apps/staff-portal/src/features/service/`**:
+  - `components/`: Bảng Kanban kéo thả công việc, sơ đồ phân bổ 25 khoang bảo dưỡng, đồng hồ bấm giờ tác vụ sửa chữa của kỹ thuật viên.
+  - `hooks/`: Quản lý trạng thái Job Card từ tiếp nhận (`INTAKE`) đến hoàn tất (`COMPLETED`).
+  - `websocket/`: Kênh kết nối WebSocket lắng nghe sự kiện chuyển đổi trạng thái tức thời trên bảng điều phối xưởng.
+  - `services/`: Các hàm axios gọi đến Workshop Service API.
+- **`apps/staff-portal/src/pages/service/`**: Các trang tiếp nhận xe, điều phối kỹ thuật, duyệt bảo hành (Ví dụ: `IntakePage.tsx`, `WorkshopBoardPage.tsx`, `JobCardDetailPage.tsx`).
+- **`apps/staff-portal/src/routes/service-routes.tsx`**: Khai báo tuyến đường URL dịch vụ (ví dụ: `/staff/service/intake`, `/staff/service/job-cards`).
 
 #### 3. Vùng riêng của FE 3 (Parts / Phụ tùng):
-* **`apps/staff-portal/src/features/parts/`**:
-  * `components/`: Bảng tra cứu phụ tùng kèm tồn kho, hộp thoại xác nhận xuất kho vật tư theo Job Card, form tạo phiếu đặt hàng backorder lên nhà máy.
-  * `hooks/`: Quản lý tồn kho, cảnh báo dưới định mức tồn tối thiểu (`minimumStock`).
-  * `services/`: Các hàm axios gọi đến Parts Service API.
-* **`apps/staff-portal/src/pages/parts/`**: Các trang quản lý phụ tùng (Ví dụ: `PartsCatalogPage.tsx`, `InventoryStockPage.tsx`, `BackordersPage.tsx`).
-* **`apps/staff-portal/src/routes/parts-routes.tsx`**: Khai báo tuyến đường URL phụ tùng (ví dụ: `/staff/parts/inventory`, `/staff/parts/issue`).
+
+- **`apps/staff-portal/src/features/parts/`**:
+  - `components/`: Bảng tra cứu phụ tùng kèm tồn kho, hộp thoại xác nhận xuất kho vật tư theo Job Card, form tạo phiếu đặt hàng backorder lên nhà máy.
+  - `hooks/`: Quản lý tồn kho, cảnh báo dưới định mức tồn tối thiểu (`minimumStock`).
+  - `services/`: Các hàm axios gọi đến Parts Service API.
+- **`apps/staff-portal/src/pages/parts/`**: Các trang quản lý phụ tùng (Ví dụ: `PartsCatalogPage.tsx`, `InventoryStockPage.tsx`, `BackordersPage.tsx`).
+- **`apps/staff-portal/src/routes/parts-routes.tsx`**: Khai báo tuyến đường URL phụ tùng (ví dụ: `/staff/parts/inventory`, `/staff/parts/issue`).
 
 ---
 
@@ -317,18 +322,20 @@ Mỗi FE chỉ được phép tạo mới và chỉnh sửa trực tiếp trong 
 Các thư mục và file sau đây là tài sản chung toàn đội ngũ. **Không thành viên nào được tự ý thay đổi cấu trúc mà không có sự thống nhất chung**:
 
 #### 1. Packages hạt nhân (`frontend/packages/*`):
-* **`@mekong/types`**: Định nghĩa gốc về kiểu dữ liệu dùng chung (Vehicle, Customer, JobCard, Part, Role, Permission). Khi backend thay đổi hợp đồng API, việc cập nhật file type tại đây phải được thông báo cho toàn đội.
-* **`@mekong/auth`**: Quản lý phiên đăng nhập (`useAuth`), phân quyền RBAC (`RoleGuard`, `PermissionGuard`).
-* **`@mekong/api-client`**: Quản lý cấu hình Axios interceptor, tự động đính kèm `Bearer JWT Token`, xử lý refresh token và thống nhất cấu trúc bắt lỗi HTTP.
-* **`@mekong/ui`**: Chứa toàn bộ UI Design System dùng chung: nút bấm (`Button`), ô nhập (`Input`), bảng dữ liệu (`DataTable`), hộp thoại (`Modal/Dialog`), huy hiệu trạng thái (`Badge`).
-* **`@mekong/validation`**: Chứa các schema validation nền tảng.
-* **`@mekong/config`**: Chứa cấu hình nạp biến môi trường `.env`.
+
+- **`@mekong/types`**: Định nghĩa gốc về kiểu dữ liệu dùng chung (Vehicle, Customer, JobCard, Part, Role, Permission). Khi backend thay đổi hợp đồng API, việc cập nhật file type tại đây phải được thông báo cho toàn đội.
+- **`@mekong/auth`**: Quản lý phiên đăng nhập (`useAuth`), phân quyền RBAC (`RoleGuard`, `PermissionGuard`).
+- **`@mekong/api-client`**: Quản lý cấu hình Axios interceptor, tự động đính kèm `Bearer JWT Token`, xử lý refresh token và thống nhất cấu trúc bắt lỗi HTTP.
+- **`@mekong/ui`**: Chứa toàn bộ UI Design System dùng chung: nút bấm (`Button`), ô nhập (`Input`), bảng dữ liệu (`DataTable`), hộp thoại (`Modal/Dialog`), huy hiệu trạng thái (`Badge`).
+- **`@mekong/validation`**: Chứa các schema validation nền tảng.
+- **`@mekong/config`**: Chứa cấu hình nạp biến môi trường `.env`.
 
 #### 2. Bộ khung của Staff Portal (`apps/staff-portal`):
-* **`src/layouts/StaffLayout.tsx`, `StaffHeader.tsx`, `StaffSidebar.tsx`**: Bộ khung ứng dụng. Header hiển thị user và chuông thông báo; Sidebar tự động ẩn hiện menu dựa trên Role và Permissions của nhân viên đang đăng nhập.
-* **`src/routes/staff-routes.tsx`**: File tổng hợp router. File này chỉ làm nhiệm vụ import `salesRoutes`, `serviceRoutes`, `partsRoutes` và gộp lại trong `StaffLayout`.
-* **`src/app/providers.tsx`**: Khai báo các Provider bọc toàn app (`AuthProvider`, `QueryClientProvider`, `BrowserRouter`).
-* **`src/pages/DashboardPage.tsx`**: Màn hình tổng quan sau khi đăng nhập cho toàn bộ nhân sự.
+
+- **`src/layouts/StaffLayout.tsx`, `StaffHeader.tsx`, `StaffSidebar.tsx`**: Bộ khung ứng dụng. Header hiển thị user và chuông thông báo; Sidebar tự động ẩn hiện menu dựa trên Role và Permissions của nhân viên đang đăng nhập.
+- **`src/routes/staff-routes.tsx`**: File tổng hợp router. File này chỉ làm nhiệm vụ import `salesRoutes`, `serviceRoutes`, `partsRoutes` và gộp lại trong `StaffLayout`.
+- **`src/app/providers.tsx`**: Khai báo các Provider bọc toàn app (`AuthProvider`, `QueryClientProvider`, `BrowserRouter`).
+- **`src/pages/DashboardPage.tsx`**: Màn hình tổng quan sau khi đăng nhập cho toàn bộ nhân sự.
 
 ---
 
@@ -367,13 +374,13 @@ sequenceDiagram
 ```
 
 1. **Giao tiếp giữa Service (FE 2) và Parts (FE 3)**:
-   * **Điểm nối:** Yêu cầu cấp phụ tùng vào lệnh sửa chữa (`Job Card`).
-   * **Cơ chế:** Service Advisor chọn danh sách linh kiện cần thay thế. Hệ thống gửi yêu cầu sang module Parts. FE 3 hiển thị danh sách vật tư chờ xuất kho. Khi FE 3 bấm "Xuất kho", trạng thái vật tư của Job Card được cập nhật để kỹ thuật viên (FE 2) tiến hành lắp ráp.
+   - **Điểm nối:** Yêu cầu cấp phụ tùng vào lệnh sửa chữa (`Job Card`).
+   - **Cơ chế:** Service Advisor chọn danh sách linh kiện cần thay thế. Hệ thống gửi yêu cầu sang module Parts. FE 3 hiển thị danh sách vật tư chờ xuất kho. Khi FE 3 bấm "Xuất kho", trạng thái vật tư của Job Card được cập nhật để kỹ thuật viên (FE 2) tiến hành lắp ráp.
 2. **Giao tiếp giữa Sales (FE 1) và Service (FE 2)**:
-   * **Điểm nối:** Số khung (`VIN`) và thông tin bảo hành của xe bán ra.
-   * **Cơ chế:** Khi FE 1 hoàn tất bàn giao xe, số VIN sẽ được kích hoạt bảo hành điện tử. Khi khách hàng mang xe vào xưởng, FE 2 chỉ cần nhập số VIN là tự động nạp được hồ sơ gốc từ mảng Sales.
+   - **Điểm nối:** Số khung (`VIN`) và thông tin bảo hành của xe bán ra.
+   - **Cơ chế:** Khi FE 1 hoàn tất bàn giao xe, số VIN sẽ được kích hoạt bảo hành điện tử. Khi khách hàng mang xe vào xưởng, FE 2 chỉ cần nhập số VIN là tự động nạp được hồ sơ gốc từ mảng Sales.
 3. **Giao tiếp giữa Cả 3 Phân hệ với Kế toán / Tài chính (`FINANCE_CASHIER`)**:
-   * Cả hợp đồng bán xe (Sales), hóa đơn quyết toán sửa chữa (Service), và hóa đơn bán lẻ phụ tùng tại quầy (Parts) đều kết thúc tại cổng thanh toán của Kế toán để xác nhận tiền về trước khi bàn giao xe/hàng.
+   - Cả hợp đồng bán xe (Sales), hóa đơn quyết toán sửa chữa (Service), và hóa đơn bán lẻ phụ tùng tại quầy (Parts) đều kết thúc tại cổng thanh toán của Kế toán để xác nhận tiền về trước khi bàn giao xe/hàng.
 
 ---
 
@@ -388,7 +395,7 @@ sequenceDiagram
 2. **Khi backend chưa sẵn sàng:**
    - Dùng thư mục `mocks/` nội bộ kết hợp với MSW (Mock Service Worker) để giả lập dữ liệu chuẩn đúng theo interface DTO từ `@mekong/types`. Không tự tiện bịa cấu trúc data khác chuẩn.
 3. **Khi cần component giao diện mới:**
-   - Nếu component mang tính chất nghiệp vụ đặc thù (ví dụ: *Kanban xưởng, Thẻ lead xe, Bảng tính lăn bánh*): Đặt trong `features/<tên-feature>/components/`.
+   - Nếu component mang tính chất nghiệp vụ đặc thù (ví dụ: _Kanban xưởng, Thẻ lead xe, Bảng tính lăn bánh_): Đặt trong `features/<tên-feature>/components/`.
    - Nếu component là nút bấm, bảng, ô nhập, modal tổng quát tái sử dụng được ở nhiều nơi: Đưa vào `@mekong/ui`.
 4. **Kiểm tra chất lượng trước khi tạo Pull Request:**
    ```bash
@@ -398,4 +405,3 @@ sequenceDiagram
    npm test               # Chạy toàn bộ Unit & Component tests
    npm run build          # Đảm bảo lệnh build không gặp lỗi biên dịch
    ```
-
