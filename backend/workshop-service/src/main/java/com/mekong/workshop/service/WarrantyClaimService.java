@@ -60,7 +60,7 @@ public class WarrantyClaimService {
 
     public WarrantyClaim updateStatus(Long id, String status) {
         WarrantyClaim claim = warrantyClaimRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Warranty claim not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Warranty claim not found"));
         claim.setStatus(status);
         return warrantyClaimRepository.save(claim);
     }

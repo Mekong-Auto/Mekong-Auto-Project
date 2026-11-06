@@ -25,6 +25,9 @@ public class QcInspectionService {
     }
 
     public QcInspection create(QcInspection inspection) {
+        if (inspection.getJobCardId() == null || !jobCardRepository.existsById(inspection.getJobCardId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+        }
         if (inspection.getInspectedAt() == null) {
             inspection.setInspectedAt(LocalDateTime.now());
         }

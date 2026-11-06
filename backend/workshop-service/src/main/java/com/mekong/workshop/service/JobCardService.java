@@ -93,12 +93,12 @@ public class JobCardService {
                     "Invalid job card status: " + status);
         }
         validateTransition(jobCard.getStatus(), normalizedStatus);
-        if ("COMPLETED".equals(normalizedStatus)) {
+        if (List.of("QC_PASSED", "PAYMENT_PENDING", "COMPLETED").contains(normalizedStatus)) {
             boolean passed = qcInspectionRepository.findByJobCardId(id).stream()
                     .anyMatch(qc -> "PASSED".equals(qc.getResult()));
             if (!passed) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Job card cannot be completed without a PASSED QC inspection");
+                        "Job card cannot reach " + normalizedStatus + " without a PASSED QC inspection");
             }
         }
         jobCard.setStatus(normalizedStatus);

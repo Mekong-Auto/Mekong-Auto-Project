@@ -102,7 +102,13 @@ public class JobTaskService {
         for (ServiceQuotation quotation : quotationRepository.findByJobCardId(jobCardId)) {
             if (!"APPROVED".equals(quotation.getStatus()) && !"REJECTED".equals(quotation.getStatus())) {
                 quotation.setTotalLaborCost(laborCost);
-                quotation.setGrandTotal(laborCost.add(quotation.getTotalPartsCost()).add(quotation.getTaxAmount())
+                BigDecimal totalPartsCost = quotation.getTotalPartsCost() == null
+                        ? BigDecimal.ZERO : quotation.getTotalPartsCost();
+                BigDecimal taxAmount = laborCost.add(totalPartsCost)
+                        .multiply(new BigDecimal("0.10"))
+                        .setScale(2, RoundingMode.HALF_UP);
+                quotation.setTaxAmount(taxAmount);
+                quotation.setGrandTotal(laborCost.add(totalPartsCost).add(taxAmount)
                         .setScale(2, RoundingMode.HALF_UP));
                 quotationRepository.save(quotation);
             }

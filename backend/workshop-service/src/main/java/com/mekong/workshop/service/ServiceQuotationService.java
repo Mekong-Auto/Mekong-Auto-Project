@@ -6,6 +6,7 @@ import com.mekong.workshop.dto.GenerateQuotationRequest;
 import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.JobCardRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,17 +23,23 @@ public class ServiceQuotationService {
 
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
+    private final JobCardRepository jobCardRepository;
     private final ObjectMapper objectMapper;
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
+                                   JobCardRepository jobCardRepository,
                                    ObjectMapper objectMapper) {
         this.quotationRepository = quotationRepository;
         this.jobTaskRepository = jobTaskRepository;
+        this.jobCardRepository = jobCardRepository;
         this.objectMapper = objectMapper;
     }
 
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
+        if (!jobCardRepository.existsById(jobCardId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+        }
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
@@ -73,6 +80,12 @@ public class ServiceQuotationService {
     }
 
     public ServiceQuotation generate(UUID jobCardId, GenerateQuotationRequest request) {
+        if (!jobCardRepository.existsById(jobCardId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+        }
+        if (request == null || request.getParts() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parts list is required");
+        }
         BigDecimal partsCost = request.getParts().stream()
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -82,6 +95,8 @@ public class ServiceQuotationService {
                     request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
             quotation.setPartsItems(objectMapper.writeValueAsString(request.getParts()));
             return quotationRepository.save(quotation);
+        } catch (ResponseStatusException exception) {
+            throw exception;
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid parts list", exception);
         }

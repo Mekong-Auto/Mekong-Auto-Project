@@ -22,6 +22,15 @@ public class AppointmentService {
 
     // Tạo lịch hẹn mới
     public Appointment createAppointment(Appointment appointment) {
+        if (appointment.getCustomerId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Customer ID is required");
+        }
+        if (appointment.getAppointmentDate() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Appointment date is required");
+        }
+        if (appointment.getServiceType() == null || appointment.getServiceType().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Service type is required");
+        }
         validateVin(appointment.getVin());
         // Gán trạng thái mặc định theo constraint của cơ sở dữ liệu.
         if (appointment.getStatus() == null || appointment.getStatus().isEmpty()) {
