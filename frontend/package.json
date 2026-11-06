@@ -11,7 +11,7 @@
     "dev:customer": "npm run dev --workspace=apps/customer-portal",
     "dev:staff": "npm run dev --workspace=apps/staff-portal",
     "dev:admin": "npm run dev --workspace=apps/admin-portal",
-    "build": "npm run build --workspaces",
+    "build": "npm run build --workspace=apps/customer-portal && npm run build --workspace=apps/staff-portal && npm run build --workspace=apps/admin-portal",
     "lint": "npm run lint --workspaces",
     "type-check": "npm run type-check --workspaces",
     "format": "prettier --write .",
