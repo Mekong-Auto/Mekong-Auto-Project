@@ -2,5 +2,5 @@
   "name": "@mekong/types",
   "private": true,
   "main": "src/index.ts",
-  "scripts": { "type-check": "tsc --noEmit" }
+  "scripts": { "lint": "eslint src", "type-check": "tsc --noEmit" }
 }

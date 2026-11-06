@@ -1,5 +1,6 @@
 {
   "name": "@mekong/staff-portal",
   "private": true,
-  "scripts": { "dev": "vite", "build": "tsc -b && vite build", "type-check": "tsc --noEmit" }
+  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "lint": "eslint src", "type-check": "tsc --noEmit" },
+  "dependencies": { "@mekong/api-client": "*", "@mekong/auth": "*", "@mekong/types": "*", "@mekong/ui": "*" }
 }
