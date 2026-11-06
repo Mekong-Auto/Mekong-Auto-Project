@@ -1,5 +1,4 @@
 // src/services/salesService.ts
-import axios from 'axios';
 import {
   Lead,
   VehicleInventoryItem,
@@ -7,11 +6,32 @@ import {
   SalesQuotation,
   VinReservation,
 } from '../types/database';
+import {
+  axiosClient,
+  resolveServiceUrl,
+  USE_MOCK_API,
+} from './axiosClient';
 
-const USE_MOCK_DATA = true;
-const API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
+/**
+ * Chuẩn hóa chuỗi thời gian hẹn lái thử từ Mobile sang chuẩn ISO-8601 TIMESTAMPTZ cho PostgreSQL
+ */
+const toPostgresTimestamp = (displayDate: string): string => {
+  // Nếu người dùng nhập dạng "05/11/2026 - 09:30", chuyển sang ISO-8601
+  const match = displayDate.match(
+    /(\d{1,2})\/(\d{1,2})\/(\d{4})\s*[-•]?\s*(\d{1,2}):(\d{2})/
+  );
+  if (match) {
+    const [, day, month, year, hour, minute] = match;
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(
+      2,
+      '0'
+    )}T${hour.padStart(2, '0')}:${minute}:00+07:00`;
+  }
+  const parsed = new Date(displayDate);
+  return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+};
 
-// 1. Dữ liệu giả lập Khách tiềm năng kèm điểm AI (Bảng leads - SV02 & SV09)
+// 1. Dữ liệu giả lập Khách tiềm năng kèm điểm AI (Bảng leads - mekong_sales & FastAPI SV09)
 let MOCK_LEADS: Lead[] = [
   {
     lead_id: 'lead-001',
@@ -60,8 +80,7 @@ let MOCK_LEADS: Lead[] = [
   },
 ];
 
-// 2. Dữ liệu giả lập Kho xe theo VIN (Bảng vehicle_inventory - SV03)
-// Bao gồm Tình huống 1: Chiếc bán tải màu đỏ cuối cùng trong kho & xe đang về từ hãng (INCOMING)
+// 2. Dữ liệu giả lập Kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
 let MOCK_INVENTORY: VehicleInventoryItem[] = [
   {
     vin: 'VN1PICKUP2026RED1',
@@ -116,22 +135,41 @@ let MOCK_INVENTORY: VehicleInventoryItem[] = [
 let MOCK_TEST_DRIVES: TestDriveAppointment[] = [];
 
 export const salesService = {
-  // Lấy danh sách Lead được phân công (sắp xếp theo điểm AI giảm dần)
+  // Lấy danh sách Lead được phân công (hỗ trợ cả Flat DTO và Nested DTO từ SV02 + SV09)
   async getAssignedLeads(): Promise<Lead[]> {
-    if (USE_MOCK_DATA) {
+    if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 300));
       return [...MOCK_LEADS].sort((a, b) => b.ai_score - a.ai_score);
     }
-    const res = await axios.get(`${API_BASE_URL}/sales/leads`);
-    return res.data;
+    const url = resolveServiceUrl('sales', '/sales/leads');
+    const res = await axiosClient.get<
+      Array<
+        Lead & {
+          customer?: { full_name?: string; phone?: string };
+          interested_model?: { model_name?: string };
+        }
+      >
+    >(url);
+    return res.data
+      .map((item) => ({
+        ...item,
+        customer_name:
+          item.customer_name ?? item.customer?.full_name ?? 'Khách hàng tiềm năng',
+        customer_phone: item.customer_phone ?? item.customer?.phone ?? '',
+        interested_model_name:
+          item.interested_model_name ??
+          item.interested_model?.model_name ??
+          `Mẫu xe #${item.interested_model_id}`,
+      }))
+      .sort((a, b) => b.ai_score - a.ai_score);
   },
 
-  // Đặt lịch lái thử kèm ảnh bằng lái xe (Bảng test_drive_appointments)
+  // Đặt lịch lái thử kèm ảnh bằng lái xe (Bảng test_drive_appointments - mekong_sales)
   async createTestDrive(
     payload: Omit<TestDriveAppointment, 'appointment_id' | 'status'>
   ): Promise<TestDriveAppointment> {
-    if (USE_MOCK_DATA) {
-      await new Promise((r) => setTimeout(r, 500));
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 480));
       const created: TestDriveAppointment = {
         ...payload,
         appointment_id: `td-${Date.now()}`,
@@ -143,32 +181,56 @@ export const salesService = {
       );
       return created;
     }
-    const res = await axios.post(`${API_BASE_URL}/sales/test-drives`, payload);
+    const url = resolveServiceUrl('sales', '/sales/test-drives');
+    const res = await axiosClient.post<TestDriveAppointment>(url, {
+      ...payload,
+      appointment_date: toPostgresTimestamp(payload.appointment_date),
+    });
     return res.data;
   },
 
-  // Lấy danh sách kho xe theo VIN
+  // Lấy danh sách kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
   async getVehicleInventory(): Promise<VehicleInventoryItem[]> {
-    if (USE_MOCK_DATA) {
+    if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 300));
       return [...MOCK_INVENTORY];
     }
-    const res = await axios.get(`${API_BASE_URL}/vehicles/inventory`);
-    return res.data;
+    const url = resolveServiceUrl('vehicle', '/vehicles/inventory');
+    const res = await axiosClient.get<
+      Array<
+        VehicleInventoryItem & {
+          variant?: {
+            variant_name?: string;
+            listed_price?: number;
+            model?: { model_name?: string };
+          };
+        }
+      >
+    >(url);
+    return res.data.map((car) => ({
+      ...car,
+      model_name:
+        car.model_name ?? car.variant?.model?.model_name ?? 'Mekong Motors',
+      variant_name:
+        car.variant_name ?? car.variant?.variant_name ?? `Phiên bản #${car.variant_id}`,
+      listed_price: car.listed_price ?? car.variant?.listed_price ?? 0,
+    }));
   },
 
-  // Giữ xe theo VIN (Bảng vin_reservations - Chống trùng giữ xe đồng thời)
+  // Giữ xe theo VIN (Bảng vin_reservations - Chống trùng giữ xe đồng thời TH1)
   async reserveVin(
     vin: string,
     leadId: string,
     simulateConflict = false
-  ): Promise<{ reservation?: VinReservation; conflictSuggestion?: VehicleInventoryItem }> {
-    if (USE_MOCK_DATA) {
-      await new Promise((r) => setTimeout(r, 500));
+  ): Promise<{
+    reservation?: VinReservation;
+    conflictSuggestion?: VehicleInventoryItem;
+  }> {
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 450));
       const target = MOCK_INVENTORY.find((v) => v.vin === vin);
       if (!target) throw new Error('Không tìm thấy số VIN này!');
 
-      // Mô phỏng Tình huống 1: Tư vấn viên khác vừa bấm giữ chiếc xe này trước 1 giây
       if (simulateConflict || target.status === 'HOLD') {
         MOCK_INVENTORY = MOCK_INVENTORY.map((v) =>
           v.vin === vin ? { ...v, status: 'HOLD' } : v
@@ -198,23 +260,29 @@ export const salesService = {
         },
       };
     }
-    const res = await axios.post(`${API_BASE_URL}/vehicles/reservations`, {
+
+    const url = resolveServiceUrl('vehicle', '/vehicles/reservations');
+    const res = await axiosClient.post<{
+      reservation?: VinReservation;
+      conflictSuggestion?: VehicleInventoryItem;
+    }>(url, {
       vin,
       lead_id: leadId,
     });
     return res.data;
   },
 
-  // Tạo báo giá nhanh lăn bánh (Bảng sales_quotations)
+  // Tạo báo giá nhanh lăn bánh (Bảng sales_quotations - mekong_sales SV02)
   async submitQuickQuote(payload: SalesQuotation): Promise<SalesQuotation> {
-    if (USE_MOCK_DATA) {
-      await new Promise((r) => setTimeout(r, 500));
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 450));
       return {
         ...payload,
         quotation_id: `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
       };
     }
-    const res = await axios.post(`${API_BASE_URL}/sales/quotations`, payload);
+    const url = resolveServiceUrl('sales', '/sales/quotations');
+    const res = await axiosClient.post<SalesQuotation>(url, payload);
     return res.data;
   },
 };

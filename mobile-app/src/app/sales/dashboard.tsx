@@ -1,5 +1,5 @@
 // src/app/sales/dashboard.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,11 +8,12 @@ import {
   ScrollView,
   TextInput,
   Image,
-  Alert,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 
 import {
@@ -21,15 +22,35 @@ import {
   AIClassification,
 } from '../../types/database';
 import { salesService } from '../../services/salesService';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { useLuxuryModal } from '../../components/LuxuryModal';
+import { useRefresh } from '../../hooks/useRefresh';
+import { ImageViewer } from '../../components/ImageViewer';
 
 type SalesTab = 'LEADS' | 'INVENTORY' | 'QUOTE';
+type LeadFilterType = 'ALL' | AIClassification;
 
 // Hạn mức chiết khấu tối đa nhân viên Sales được tự quyết (20 triệu VNĐ)
 const MAX_STAFF_DISCOUNT = 20000000;
-const PLATE_FEE = 20000000; // Phí biển số dự tính
+const PLATE_FEE = 20000000;
+
+/**
+ * Chuẩn hóa chuỗi tiếng Việt: bỏ dấu, chuyển chữ thường để tìm kiếm không phân biệt hoa thường/dấu
+ */
+const normalizeViText = (input?: string): string => {
+  if (!input) return '';
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+};
 
 export default function SalesDashboardScreen() {
   const router = useRouter();
+  const { showModal } = useLuxuryModal();
   const [activeTab, setActiveTab] = useState<SalesTab>('LEADS');
   const [loading, setLoading] = useState(true);
 
@@ -38,40 +59,108 @@ export default function SalesDashboardScreen() {
   const [inventory, setInventory] = useState<VehicleInventoryItem[]>([]);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
 
+  // State Bộ lọc Lead AI (Tab 1)
+  const [leadFilter, setLeadFilter] = useState<LeadFilterType>('ALL');
+
+  // State Tìm kiếm Kho VIN (Tab 2) có debounce ~250ms
+  const [vinSearchInput, setVinSearchInput] = useState('');
+  const [debouncedVinQuery, setDebouncedVinQuery] = useState('');
+
   // State Đặt lịch lái thử (Mục 4)
   const [appointmentDate, setAppointmentDate] = useState('05/11/2026 - 09:30');
   const [licenseUri, setLicenseUri] = useState<string | null>(null);
   const [submittingTD, setSubmittingTD] = useState(false);
 
+  // State xem ảnh bằng lái toàn màn hình (ImageViewer)
+  const [licenseViewerVisible, setLicenseViewerVisible] = useState(false);
+
   // State Báo giá nhanh (Mục 5)
-  const [selectedVariantCar, setSelectedVariantCar] = useState<VehicleInventoryItem | null>(null);
+  const [selectedVariantCar, setSelectedVariantCar] =
+    useState<VehicleInventoryItem | null>(null);
   const [discountInput, setDiscountInput] = useState('15000000');
   const [insuranceInput, setInsuranceInput] = useState('12000000');
   const [submittingQuote, setSubmittingQuote] = useState(false);
 
-  const loadSalesData = async () => {
-    setLoading(true);
-    try {
-      const [leadsData, invData] = await Promise.all([
-        salesService.getAssignedLeads(),
-        salesService.getVehicleInventory(),
-      ]);
-      setLeads(leadsData);
-      setInventory(invData);
-      if (!selectedLead && leadsData.length > 0) setSelectedLead(leadsData[0]);
-      if (!selectedVariantCar && invData.length > 0) setSelectedVariantCar(invData[0]);
-    } catch (error) {
-      Alert.alert('Lỗi', 'Không thể tải dữ liệu phân hệ Bán hàng.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Debounce ~250ms cho ô tìm kiếm Kho VIN
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedVinQuery(vinSearchInput);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [vinSearchInput]);
+
+  const loadSalesData = useCallback(
+    async (showSpinner = true) => {
+      if (showSpinner) setLoading(true);
+      try {
+        const [leadsData, invData] = await Promise.all([
+          salesService.getAssignedLeads(),
+          salesService.getVehicleInventory(),
+        ]);
+        setLeads(leadsData);
+        setInventory(invData);
+        setSelectedLead((prev) => prev ?? (leadsData[0] || null));
+        setSelectedVariantCar((prev) => prev ?? (invData[0] || null));
+      } catch {
+        showModal({
+          type: 'error',
+          title: 'Lỗi tải dữ liệu',
+          message: 'Không thể tải dữ liệu phân hệ Tư vấn bán hàng lúc này.',
+        });
+      } finally {
+        if (showSpinner) setLoading(false);
+      }
+    },
+    [showModal]
+  );
 
   useEffect(() => {
-    loadSalesData();
-  }, []);
+    loadSalesData(true);
+  }, [loadSalesData]);
 
-  // Chụp/Chọn ảnh Bằng lái xe cho lịch hẹn lái thử
+  // Hook Pull-to-Refresh (~800ms)
+  const { refreshing, onRefresh } = useRefresh(async () => {
+    await loadSalesData(false);
+  });
+
+  // Đếm số lượng Lead theo từng phân nhóm AI
+  const countHot = useMemo(
+    () => leads.filter((l) => l.ai_classification === 'HOT').length,
+    [leads]
+  );
+  const countWarm = useMemo(
+    () => leads.filter((l) => l.ai_classification === 'WARM').length,
+    [leads]
+  );
+  const countCold = useMemo(
+    () => leads.filter((l) => l.ai_classification === 'COLD').length,
+    [leads]
+  );
+
+  // Danh sách Lead sau khi lọc theo chip
+  const filteredLeads = useMemo(() => {
+    if (leadFilter === 'ALL') return leads;
+    return leads.filter((l) => l.ai_classification === leadFilter);
+  }, [leads, leadFilter]);
+
+  // Danh sách Kho VIN sau khi lọc theo từ khóa (Màu xe, Dòng xe, Đuôi số VIN)
+  const filteredInventory = useMemo(() => {
+    const normQuery = normalizeViText(debouncedVinQuery);
+    if (!normQuery) return inventory;
+    return inventory.filter((car) => {
+      const haystack = normalizeViText(
+        `${car.vin} ${car.model_name ?? ''} ${car.variant_name ?? ''} ${car.color}`
+      );
+      return haystack.includes(normQuery);
+    });
+  }, [inventory, debouncedVinQuery]);
+
+  const handleToggleLeadChip = (target: LeadFilterType) => {
+    // Cho phép chạm lại vào chip đang chọn để bỏ chọn và quay về 'ALL'
+    setLeadFilter((prev) => (prev === target ? 'ALL' : target));
+  };
+
+  // Chọn ảnh Bằng lái xe từ thư viện
   const handlePickLicensePhoto = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
@@ -82,10 +171,15 @@ export default function SalesDashboardScreen() {
     }
   };
 
+  // Chụp ảnh Bằng lái xe bằng Camera
   const handleTakeLicensePhoto = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Cấp quyền', 'Cần quyền Camera để chụp ảnh bằng lái xe của khách.');
+      showModal({
+        type: 'error',
+        title: 'Cần cấp quyền Camera',
+        message: 'Vui lòng cấp quyền Camera để chụp ảnh bằng lái xe của khách hàng.',
+      });
       return;
     }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
@@ -97,14 +191,20 @@ export default function SalesDashboardScreen() {
   // Gửi yêu cầu đặt lịch lái thử
   const handleScheduleTestDrive = async () => {
     if (!selectedLead) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng chọn khách hàng tiềm năng (Lead)!');
+      showModal({
+        type: 'error',
+        title: 'Chưa chọn khách hàng',
+        message: 'Vui lòng chạm chọn một khách hàng tiềm năng (Lead) trong danh sách!',
+      });
       return;
     }
     if (!licenseUri) {
-      Alert.alert(
-        'Bắt buộc theo CSDL',
-        'Vui lòng chụp hoặc đính kèm ảnh Bằng lái xe hợp lệ (license_image_url) trước khi đặt lịch lái thử!'
-      );
+      showModal({
+        type: 'error',
+        title: 'Bắt buộc theo CSDL',
+        message:
+          'Vui lòng chụp hoặc đính kèm ảnh Bằng lái xe hợp lệ (license_image_url) trước khi đặt lịch lái thử!',
+      });
       return;
     }
 
@@ -112,7 +212,7 @@ export default function SalesDashboardScreen() {
     try {
       const testDriveCar =
         inventory.find((v) => v.status === 'TEST_DRIVE') || inventory[0];
-      await salesService.createTestDrive({
+      const created = await salesService.createTestDrive({
         lead_id: selectedLead.lead_id,
         customer_id: selectedLead.customer_id || 'cust-temp',
         vehicle_inventory_id: testDriveCar.vin,
@@ -121,13 +221,39 @@ export default function SalesDashboardScreen() {
         license_image_url: licenseUri,
         feedback_notes: `Khách ${selectedLead.customer_name} đăng ký lái thử ngoài showroom`,
       });
-      await loadSalesData();
-      Alert.alert(
-        'Đặt lịch lái thử thành công',
-        `Khách hàng: ${selectedLead.customer_name}\nXe lái thử: ${testDriveCar.vin}\nThời gian: ${appointmentDate}\nTrạng thái Lead đã cập nhật sang: TEST_DRIVEN.`
-      );
-    } catch (error) {
-      Alert.alert('Lỗi', 'Không thể tạo lịch hẹn lái thử.');
+      await loadSalesData(false);
+
+      showModal({
+        type: 'success',
+        title: 'Đặt lịch lái thử thành công',
+        message:
+          'Lịch hẹn đã được ghi nhận và trạng thái khách hàng chuyển sang TEST_DRIVEN.',
+        receipt: {
+          code: created.appointment_id.toUpperCase(),
+          badgeText: 'SCHEDULED',
+          primaryLabel: 'Khách hàng lái thử',
+          primaryValue: `${selectedLead.customer_name} • ${
+            selectedLead.customer_phone ?? ''
+          }`,
+          rows: [
+            { label: 'Xe lái thử (VIN)', value: testDriveCar.vin },
+            {
+              label: 'Dòng xe',
+              value: `${testDriveCar.model_name ?? ''} ${
+                testDriveCar.variant_name ?? ''
+              }`.trim(),
+            },
+            { label: 'Thời gian hẹn', value: appointmentDate, highlight: true },
+            { label: 'Bằng lái đính kèm', value: 'Đã xác thực (1 ảnh)' },
+          ],
+        },
+      });
+    } catch {
+      showModal({
+        type: 'error',
+        title: 'Lỗi đặt lịch lái thử',
+        message: 'Không thể tạo lịch hẹn lái thử lúc này.',
+      });
     } finally {
       setSubmittingTD(false);
     }
@@ -136,7 +262,11 @@ export default function SalesDashboardScreen() {
   // Xử lý Giữ VIN & Tình huống 1 (Tranh chấp giữ xe đồng thời)
   const handleHoldVin = async (car: VehicleInventoryItem, simulateConflict = false) => {
     if (!selectedLead) {
-      Alert.alert('Chọn khách hàng', 'Vui lòng chọn khách hàng trước khi giữ VIN.');
+      showModal({
+        type: 'error',
+        title: 'Chưa chọn khách hàng',
+        message: 'Vui lòng chọn khách hàng trước khi thực hiện khóa giữ VIN.',
+      });
       return;
     }
     try {
@@ -145,39 +275,82 @@ export default function SalesDashboardScreen() {
         selectedLead.lead_id,
         simulateConflict
       );
-      await loadSalesData();
+      await loadSalesData(false);
 
       if (result.conflictSuggestion) {
         const alt = result.conflictSuggestion;
-        Alert.alert(
-          '⚠️ CẢNH BÁO TRÙNG VIN (Tình huống 1)',
-          `Chiếc xe ${car.vin} (${car.color}) vừa được Tư vấn viên khác khóa giữ thành công cách đây vài giây!\n\n💡 GỢI Ý TỰ ĐỘNG TỪ HỆ THỐNG:\nHiện có xe cùng phiên bản đang về từ hãng:\n• Số VIN: ${alt.vin}\n• Tình trạng: ${alt.location}\n\nBạn có muốn Đặt giữ chỗ trước (PRE_ORDER_INCOMING) cho khách ${selectedLead.customer_name} không?`,
-          [
-            { text: 'Đóng', style: 'cancel' },
+        const altPrice = alt.listed_price ?? 0;
+        showModal({
+          type: 'confirm',
+          title: 'Cảnh báo trùng VIN (Tình huống 1)',
+          message: `Chiếc xe ${car.vin} (${car.color}) vừa được Tư vấn viên khác khóa giữ thành công cách đây vài giây!\n\nHệ thống tự động tìm thấy xe cùng phiên bản đang về kho. Bạn có muốn giữ chỗ trước (PRE_ORDER_INCOMING) cho khách ${selectedLead.customer_name} không?`,
+          receipt: {
+            code: alt.vin,
+            badgeText: 'INCOMING • ĐỀ XUẤT',
+            primaryLabel: 'Phiên bản thay thế tương đương',
+            primaryValue: `${alt.model_name ?? 'Mekong'} • ${
+              alt.variant_name ?? 'Tiêu chuẩn'
+            }`,
+            rows: [
+              { label: 'Màu sắc', value: alt.color ?? 'Tiêu chuẩn' },
+              { label: 'Vị trí hiện tại', value: alt.location ?? 'Đang vận chuyển' },
+              {
+                label: 'Giá niêm yết',
+                value: `${altPrice.toLocaleString('vi-VN')} đ`,
+                highlight: true,
+              },
+            ],
+          },
+          actions: [
+            { label: 'Đóng', variant: 'secondary' },
             {
-              text: 'Giữ xe đang về ngay',
+              label: 'Giữ xe đang về ngay',
+              variant: 'primary',
               onPress: () => handleHoldVin(alt, false),
             },
-          ]
-        );
+          ],
+        });
         return;
       }
 
       if (result.reservation) {
-        Alert.alert(
-          '🔒 Đã gửi lệnh Giữ VIN thành công',
-          `Số VIN: ${result.reservation.vin}\nKhách hàng: ${selectedLead.customer_name}\nLoại giữ: ${result.reservation.hold_type}\nTrạng thái: ${result.reservation.status}\nHiệu lực: ${result.reservation.expires_at}`
-        );
+        showModal({
+          type: 'success',
+          title: 'Đã khóa giữ VIN thành công',
+          message: 'Số khung đã được tạm khóa trên toàn hệ thống đại lý 3S.',
+          receipt: {
+            code: result.reservation.reservation_id.toUpperCase(),
+            badgeText: result.reservation.hold_type,
+            primaryLabel: 'Khách hàng đứng tên giữ xe',
+            primaryValue: `${selectedLead.customer_name} (${
+              selectedLead.customer_phone ?? ''
+            })`,
+            rows: [
+              { label: 'Số khung (VIN)', value: result.reservation.vin, highlight: true },
+              {
+                label: 'Mẫu xe',
+                value: `${car.model_name ?? 'Mekong'} • ${car.color}`,
+              },
+              { label: 'Trạng thái cọc', value: result.reservation.status },
+              { label: 'Thời hạn hiệu lực', value: result.reservation.expires_at },
+            ],
+          },
+        });
       }
-    } catch (error: any) {
-      Alert.alert('Lỗi', error.message || 'Không thể giữ VIN.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể giữ VIN lúc này.';
+      showModal({
+        type: 'error',
+        title: 'Lỗi khóa giữ VIN',
+        message: msg,
+      });
     }
   };
 
   // Tính toán Báo giá nhanh lăn bánh (Bảng sales_quotations)
-  const basePrice = selectedVariantCar?.listed_price || 0;
+  const basePrice = selectedVariantCar?.listed_price ?? 0;
   const discountAmount = Number(discountInput) || 0;
-  const registrationFee = Math.round(basePrice * 0.1); // Thuế trước bạ 10%
+  const registrationFee = Math.round(basePrice * 0.1);
   const insuranceFee = Number(insuranceInput) || 0;
   const totalRollingPrice =
     basePrice - discountAmount + registrationFee + insuranceFee + PLATE_FEE;
@@ -201,28 +374,78 @@ export default function SalesDashboardScreen() {
         approval_status: approvalStatus,
       });
 
-      Alert.alert(
-        requiresManagerApproval
-          ? 'Đã gửi trình Trưởng phòng (SALES_MANAGER)'
+      showModal({
+        type: 'success',
+        title: requiresManagerApproval
+          ? 'Đã trình Trưởng phòng duyệt'
           : 'Tạo Báo giá nhanh thành công',
-        `Mã báo giá: ${created.quotation_id}\nKhách hàng: ${selectedLead.customer_name}\nTổng lăn bánh: ${totalRollingPrice.toLocaleString('vi-VN')} đ\nTrạng thái: ${approvalStatus}${
-          requiresManagerApproval
-            ? '\n(Do chiết khấu vượt hạn mức 20 triệu VNĐ của nhân viên)'
-            : ''
-        }`
-      );
-    } catch (error) {
-      Alert.alert('Lỗi', 'Không thể tạo báo giá.');
+        message: requiresManagerApproval
+          ? 'Mức chiết khấu vượt hạn mức 20 triệu VNĐ nên phiếu đã chuyển sang trạng thái PENDING chờ SALES_MANAGER phê duyệt.'
+          : 'Phiếu báo giá lăn bánh nằm trong hạn mức tự quyết và đã được phê duyệt tự động.',
+        receipt: {
+          code: created.quotation_id ?? 'QT-2026',
+          badgeText: approvalStatus,
+          primaryLabel: 'Khách hàng nhận báo giá',
+          primaryValue: `${selectedLead.customer_name} • ${selectedLead.ai_classification}`,
+          rows: [
+            {
+              label: 'Phiên bản xe',
+              value: `${selectedVariantCar.model_name ?? ''} ${
+                selectedVariantCar.variant_name ?? ''
+              }`.trim(),
+            },
+            {
+              label: 'Giá niêm yết',
+              value: `${basePrice.toLocaleString('vi-VN')} đ`,
+            },
+            {
+              label: 'Chiết khấu áp dụng',
+              value: `- ${discountAmount.toLocaleString('vi-VN')} đ`,
+            },
+            {
+              label: 'Thuế trước bạ (10%) + Biển + BH',
+              value: `${(registrationFee + insuranceFee + PLATE_FEE).toLocaleString('vi-VN')} đ`,
+            },
+            {
+              label: 'TỔNG GIÁ LĂN BÁNH',
+              value: `${totalRollingPrice.toLocaleString('vi-VN')} đ`,
+              highlight: true,
+            },
+          ],
+        },
+      });
+    } catch {
+      showModal({
+        type: 'error',
+        title: 'Lỗi tạo báo giá',
+        message: 'Không thể khởi tạo phiếu báo giá lúc này.',
+      });
     } finally {
       setSubmittingQuote(false);
     }
   };
 
+  const handleConfirmLogout = () => {
+    showModal({
+      type: 'confirm',
+      title: 'Đăng xuất phiên Tư vấn viên?',
+      message: 'Bạn có chắc chắn muốn đăng xuất khỏi phân hệ Tư vấn bán hàng?',
+      actions: [
+        { label: 'Ở lại', variant: 'secondary' },
+        {
+          label: 'Đăng xuất',
+          variant: 'danger',
+          onPress: () => router.replace('/' as Href),
+        },
+      ],
+    });
+  };
+
   const renderAIBadge = (cls: AIClassification, score: number) => {
     if (cls === 'HOT') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: '#FEE2E2' }]}>
-          <Text style={[styles.aiBadgeText, { color: '#DC2626' }]}>
+        <View style={[styles.aiBadge, { backgroundColor: COLORS.errorBg }]}>
+          <Text style={[styles.aiBadgeText, { color: COLORS.error }]}>
             🔥 HOT • {score}đ
           </Text>
         </View>
@@ -230,31 +453,38 @@ export default function SalesDashboardScreen() {
     }
     if (cls === 'WARM') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: '#FEF3C7' }]}>
-          <Text style={[styles.aiBadgeText, { color: '#D97706' }]}>
+        <View style={[styles.aiBadge, { backgroundColor: COLORS.warningBg }]}>
+          <Text style={[styles.aiBadgeText, { color: COLORS.warningBright }]}>
             ⚡ WARM • {score}đ
           </Text>
         </View>
       );
     }
     return (
-      <View style={[styles.aiBadge, { backgroundColor: '#E0F2FE' }]}>
-        <Text style={[styles.aiBadgeText, { color: '#0284C7' }]}>
+      <View style={[styles.aiBadge, { backgroundColor: COLORS.infoBg }]}>
+        <Text style={[styles.aiBadgeText, { color: COLORS.info }]}>
           ❄️ COLD • {score}đ
         </Text>
       </View>
     );
   };
 
+  const leadChips: { key: LeadFilterType; label: string }[] = [
+    { key: 'ALL', label: `Tất cả (${leads.length})` },
+    { key: 'HOT', label: `🔥 HOT (${countHot})` },
+    { key: 'WARM', label: `⚡ WARM (${countWarm})` },
+    { key: 'COLD', label: `❄️ COLD (${countCold})` },
+  ];
+
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* HEADER */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandText}>🛞 MekongAuto</Text>
+          <Text style={styles.brandText}>🛞 MekongAuto 3S</Text>
           <Text style={styles.roleBadge}>CAR SALES STAFF • TƯ VẤN BÁN HÀNG</Text>
         </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={() => router.replace('/')}>
+        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
           <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
       </View>
@@ -273,7 +503,9 @@ export default function SalesDashboardScreen() {
           style={[styles.tabItem, activeTab === 'INVENTORY' && styles.tabItemActive]}
           onPress={() => setActiveTab('INVENTORY')}
         >
-          <Text style={[styles.tabText, activeTab === 'INVENTORY' && styles.tabTextActive]}>
+          <Text
+            style={[styles.tabText, activeTab === 'INVENTORY' && styles.tabTextActive]}
+          >
             2. Kho VIN & Giữ xe
           </Text>
         </TouchableOpacity>
@@ -288,52 +520,124 @@ export default function SalesDashboardScreen() {
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1A56DB" style={{ marginTop: 40 }} />
+        <ActivityIndicator size="large" color={COLORS.blue} style={{ marginTop: 40 }} />
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[COLORS.blue, COLORS.text]}
+              tintColor={COLORS.blue}
+              title="Đang đồng bộ danh sách Lead AI & Kho VIN..."
+              titleColor={COLORS.muted}
+            />
+          }
+        >
           {/* ========================================================= */}
           {/* TAB 1: DANH SÁCH LEAD CHẤM ĐIỂM AI & ĐẶT LỊCH LÁI THỬ     */}
           {/* ========================================================= */}
           {activeTab === 'LEADS' && (
             <>
-              <View style={styles.card}>
+              <View style={[styles.card, SHADOWS.card]}>
                 <Text style={styles.sectionTitle}>
                   Khách tiềm năng được giao (AI Lead Scoring)
                 </Text>
                 <Text style={styles.subHint}>
-                  Chạm vào một khách hàng để chọn thao tác Lái thử / Giữ VIN / Báo giá:
+                  Lọc nhanh theo mức độ ưu tiên AI (chạm lại để bỏ lọc):
                 </Text>
 
-                {leads.map((lead) => {
-                  const isSelected = selectedLead?.lead_id === lead.lead_id;
-                  return (
+                {/* THANH CHIP LỌC NHANH HOT / WARM / COLD */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipFilterRow}
+                >
+                  {leadChips.map((chip) => {
+                    const isActive = leadFilter === chip.key;
+                    return (
+                      <TouchableOpacity
+                        key={chip.key}
+                        style={[
+                          styles.filterChip,
+                          isActive && styles.filterChipActive,
+                        ]}
+                        onPress={() => handleToggleLeadChip(chip.key)}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            isActive && styles.filterChipTextActive,
+                          ]}
+                        >
+                          {chip.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {filteredLeads.length === 0 ? (
+                  <View style={styles.emptyStateBox}>
+                    <Ionicons
+                      name="people-outline"
+                      size={34}
+                      color={COLORS.placeholder}
+                    />
+                    <Text style={styles.emptyStateTitle}>
+                      Không có khách hàng trong nhóm {leadFilter}
+                    </Text>
+                    <Text style={styles.emptyStateSub}>
+                      Hãy chạm nút bên dưới để hiển thị lại toàn bộ danh sách Lead.
+                    </Text>
                     <TouchableOpacity
-                      key={lead.lead_id}
-                      style={[styles.leadItem, isSelected && styles.leadItemSelected]}
-                      onPress={() => setSelectedLead(lead)}
+                      style={styles.resetFilterBtn}
+                      onPress={() => setLeadFilter('ALL')}
                     >
-                      <View style={styles.leadTopRow}>
-                        <Text style={styles.leadName}>{lead.customer_name}</Text>
-                        {renderAIBadge(lead.ai_classification, lead.ai_score)}
-                      </View>
-                      <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
-                      <View style={styles.leadMetaRow}>
-                        <Text style={styles.leadMeta}>📞 {lead.customer_phone}</Text>
-                        <Text style={styles.leadStatusTag}>Trạng thái: {lead.lead_status}</Text>
-                      </View>
+                      <Text style={styles.resetFilterBtnText}>Xem tất cả Lead</Text>
                     </TouchableOpacity>
-                  );
-                })}
+                  </View>
+                ) : (
+                  filteredLeads.map((lead) => {
+                    const isSelected = selectedLead?.lead_id === lead.lead_id;
+                    return (
+                      <TouchableOpacity
+                        key={lead.lead_id}
+                        style={[
+                          styles.leadItem,
+                          isSelected && styles.leadItemSelected,
+                        ]}
+                        onPress={() => setSelectedLead(lead)}
+                      >
+                        <View style={styles.leadTopRow}>
+                          <Text style={styles.leadName}>{lead.customer_name}</Text>
+                          {renderAIBadge(lead.ai_classification, lead.ai_score)}
+                        </View>
+                        <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
+                        <View style={styles.leadMetaRow}>
+                          <Text style={styles.leadMeta}>📞 {lead.customer_phone}</Text>
+                          <Text style={styles.leadStatusTag}>
+                            Trạng thái: {lead.lead_status}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
               </View>
 
-              {/* FORM ĐẶT LỊCH LÁI THỬ KÈM CHỤP ẢNH BẰNG LÁI */}
               {selectedLead && (
-                <View style={styles.card}>
+                <View style={[styles.card, SHADOWS.card]}>
                   <Text style={styles.sectionTitle}>
                     Đặt lịch lái thử cho: {selectedLead.customer_name}
                   </Text>
 
-                  <Text style={styles.fieldLabel}>Thời gian hẹn lái thử (appointment_date)</Text>
+                  <Text style={styles.fieldLabel}>
+                    Thời gian hẹn lái thử (appointment_date)
+                  </Text>
                   <TextInput
                     style={styles.inputBox}
                     value={appointmentDate}
@@ -344,16 +648,37 @@ export default function SalesDashboardScreen() {
                     Ảnh bằng lái xe hợp lệ (license_image_url) *
                   </Text>
                   <View style={styles.photoRow}>
-                    <TouchableOpacity style={styles.photoBtn} onPress={handleTakeLicensePhoto}>
+                    <TouchableOpacity
+                      style={styles.photoBtn}
+                      onPress={handleTakeLicensePhoto}
+                    >
                       <Text style={styles.photoBtnText}>📸 Chụp bằng lái</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.photoBtnOutline} onPress={handlePickLicensePhoto}>
+                    <TouchableOpacity
+                      style={styles.photoBtnOutline}
+                      onPress={handlePickLicensePhoto}
+                    >
                       <Text style={styles.photoBtnOutlineText}>🖼️ Chọn ảnh mẫu</Text>
                     </TouchableOpacity>
                   </View>
 
                   {licenseUri && (
-                    <Image source={{ uri: licenseUri }} style={styles.licensePreview} />
+                    <TouchableOpacity
+                      activeOpacity={0.88}
+                      style={styles.licensePreviewWrap}
+                      onPress={() => setLicenseViewerVisible(true)}
+                    >
+                      <Image
+                        source={{ uri: licenseUri }}
+                        style={styles.licensePreview}
+                      />
+                      <View style={styles.licenseOverlayBadge}>
+                        <Ionicons name="expand-outline" size={14} color={COLORS.white} />
+                        <Text style={styles.licenseOverlayText}>
+                          Chạm để phóng to kiểm tra GPLX
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
                   )}
 
                   <TouchableOpacity
@@ -371,97 +696,150 @@ export default function SalesDashboardScreen() {
           )}
 
           {/* ========================================================= */}
-          {/* TAB 2: TRA CỨU KHO XE THEO VIN & KHÓA GIỮ XE (HOLD VIN)    */}
+          {/* TAB 2: TRA CỨU KHO XE THEO VIN & KHÓA GIỮ XE              */}
           {/* ========================================================= */}
           {activeTab === 'INVENTORY' && (
-            <View style={styles.card}>
+            <View style={[styles.card, SHADOWS.card]}>
               <Text style={styles.sectionTitle}>Tồn kho theo số khung (VIN)</Text>
               <Text style={styles.subHint}>
                 Đang thao tác giữ xe cho khách:{' '}
-                <Text style={{ fontWeight: '800', color: '#1A56DB' }}>
+                <Text style={{ fontWeight: '800', color: COLORS.brandBlue }}>
                   {selectedLead?.customer_name}
                 </Text>
               </Text>
 
-              {inventory.map((car) => {
-                const isHeld = car.status === 'HOLD';
-                const isIncoming = car.status === 'INCOMING';
-                return (
-                  <View key={car.vin} style={styles.vinCard}>
-                    <View style={styles.leadTopRow}>
-                      <Text style={styles.vinCode}>{car.vin}</Text>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          isHeld
-                            ? { backgroundColor: '#FEE2E2' }
-                            : isIncoming
-                            ? { backgroundColor: '#FEF3C7' }
-                            : { backgroundColor: '#DCFCE7' },
-                        ]}
-                      >
-                        <Text
+              {/* Ô TÌM KIẾM NHANH KHO VIN (DEBOUNCE 250MS, KHÔNG DẤU) */}
+              <View style={styles.searchBarWrap}>
+                <Ionicons name="search-outline" size={18} color={COLORS.muted} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Tìm theo màu xe (đỏ, trắng), dòng xe hoặc đuôi VIN..."
+                  placeholderTextColor={COLORS.placeholder}
+                  value={vinSearchInput}
+                  onChangeText={setVinSearchInput}
+                  autoCapitalize="none"
+                />
+                {vinSearchInput.length > 0 && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setVinSearchInput('');
+                      setDebouncedVinQuery('');
+                    }}
+                    hitSlop={10}
+                  >
+                    <Ionicons
+                      name="close-circle"
+                      size={18}
+                      color={COLORS.muted}
+                    />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {filteredInventory.length === 0 ? (
+                <View style={styles.emptyStateBox}>
+                  <Ionicons
+                    name="car-sport-outline"
+                    size={36}
+                    color={COLORS.placeholder}
+                  />
+                  <Text style={styles.emptyStateTitle}>
+                    Không tìm thấy xe khớp với &ldquo;{vinSearchInput}&rdquo;
+                  </Text>
+                  <Text style={styles.emptyStateSub}>
+                    Thử tìm bằng từ khóa khác (VD: &ldquo;Raptor&rdquo;, &ldquo;do&rdquo;, &ldquo;RED1&rdquo;, &ldquo;Hybrid&rdquo;).
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.resetFilterBtn}
+                    onPress={() => {
+                      setVinSearchInput('');
+                      setDebouncedVinQuery('');
+                    }}
+                  >
+                    <Text style={styles.resetFilterBtnText}>Xoá bộ lọc tìm kiếm</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                filteredInventory.map((car) => {
+                  const isHeld = car.status === 'HOLD';
+                  const isIncoming = car.status === 'INCOMING';
+                  return (
+                    <View key={car.vin} style={styles.vinCard}>
+                      <View style={styles.leadTopRow}>
+                        <Text style={styles.vinCode}>{car.vin}</Text>
+                        <View
                           style={[
-                            styles.statusPillText,
+                            styles.statusPill,
                             isHeld
-                              ? { color: '#B91C1C' }
+                              ? { backgroundColor: COLORS.errorBg }
                               : isIncoming
-                              ? { color: '#B45309' }
-                              : { color: '#15803D' },
+                              ? { backgroundColor: COLORS.warningBg }
+                              : { backgroundColor: COLORS.successBg },
                           ]}
                         >
-                          {car.status}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <Text style={styles.carTitle}>
-                      {car.model_name} • {car.variant_name}
-                    </Text>
-                    <Text style={styles.carMeta}>🎨 Màu: {car.color}</Text>
-                    <Text style={styles.carMeta}>📍 Vị trí: {car.location}</Text>
-                    <Text style={styles.carPrice}>
-                      Giá niêm yết: {car.listed_price?.toLocaleString('vi-VN')} đ
-                    </Text>
-
-                    {!isHeld && car.status !== 'TEST_DRIVE' && (
-                      <View style={styles.holdBtnRow}>
-                        <TouchableOpacity
-                          style={styles.holdBtn}
-                          onPress={() => handleHoldVin(car, false)}
-                        >
-                          <Text style={styles.holdBtnText}>
-                            🔒 {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
-                          </Text>
-                        </TouchableOpacity>
-
-                        {/* Nút demo Tình huống 1 trong đề tài */}
-                        {car.vin === 'VN1PICKUP2026RED1' && (
-                          <TouchableOpacity
-                            style={styles.conflictBtn}
-                            onPress={() => handleHoldVin(car, true)}
+                          <Text
+                            style={[
+                              styles.statusPillText,
+                              isHeld
+                                ? { color: COLORS.error }
+                                : isIncoming
+                                ? { color: COLORS.warning }
+                                : { color: COLORS.success },
+                            ]}
                           >
-                            <Text style={styles.conflictBtnText}>
-                              ⚡ Test Trùng VIN (TH1)
+                            {car.status}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.carTitle}>
+                        {car.model_name} • {car.variant_name}
+                      </Text>
+                      <Text style={styles.carMeta}>🎨 Màu: {car.color}</Text>
+                      <Text style={styles.carMeta}>📍 Vị trí: {car.location}</Text>
+                      <Text style={styles.carPrice}>
+                        Giá niêm yết: {(car.listed_price ?? 0).toLocaleString('vi-VN')} đ
+                      </Text>
+
+                      {!isHeld && car.status !== 'TEST_DRIVE' && (
+                        <View style={styles.holdBtnRow}>
+                          <TouchableOpacity
+                            style={styles.holdBtn}
+                            onPress={() => handleHoldVin(car, false)}
+                          >
+                            <Text style={styles.holdBtnText}>
+                              🔒 {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
                             </Text>
                           </TouchableOpacity>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
+
+                          {car.vin === 'VN1PICKUP2026RED1' && (
+                            <TouchableOpacity
+                              style={styles.conflictBtn}
+                              onPress={() => handleHoldVin(car, true)}
+                            >
+                              <Text style={styles.conflictBtnText}>
+                                ⚡ Test Trùng VIN (TH1)
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })
+              )}
             </View>
           )}
 
           {/* ========================================================= */}
-          {/* TAB 3: BÁO GIÁ NHANH LĂN BÁNH & KIỂM TRA HẠN MỨC DUYỆT     */}
+          {/* TAB 3: BÁO GIÁ NHANH LĂN BÁNH                             */}
           {/* ========================================================= */}
           {activeTab === 'QUOTE' && (
-            <View style={styles.card}>
+            <View style={[styles.card, SHADOWS.card]}>
               <Text style={styles.sectionTitle}>Tính Báo giá nhanh lăn bánh</Text>
               <Text style={styles.subHint}>
-                Khách hàng: {selectedLead?.customer_name} ({selectedLead?.ai_classification})
+                Khách hàng: {selectedLead?.customer_name} (
+                {selectedLead?.ai_classification})
               </Text>
 
               <Text style={styles.fieldLabel}>Chọn phiên bản xe báo giá</Text>
@@ -477,10 +855,11 @@ export default function SalesDashboardScreen() {
                   <Text
                     style={[
                       styles.variantSelectText,
-                      selectedVariantCar?.vin === car.vin && { color: '#FFF' },
+                      selectedVariantCar?.vin === car.vin && { color: COLORS.white },
                     ]}
                   >
-                    {car.model_name} - {car.variant_name} ({car.listed_price?.toLocaleString('vi-VN')}đ)
+                    {car.model_name} - {car.variant_name} (
+                    {(car.listed_price ?? 0).toLocaleString('vi-VN')}đ)
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -513,24 +892,29 @@ export default function SalesDashboardScreen() {
                 onChangeText={setInsuranceInput}
               />
 
-              {/* BẢNG TỔNG HỢP CHI PHÍ LĂN BÁNH */}
               <View style={styles.quoteSummary}>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Giá niêm yết (base_price):</Text>
-                  <Text style={styles.summaryVal}>{basePrice.toLocaleString('vi-VN')} đ</Text>
+                  <Text style={styles.summaryVal}>
+                    {basePrice.toLocaleString('vi-VN')} đ
+                  </Text>
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Chiết khấu (discount_amount):</Text>
-                  <Text style={[styles.summaryVal, { color: '#DC2626' }]}>
+                  <Text style={[styles.summaryVal, { color: COLORS.error }]}>
                     - {discountAmount.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Thuế trước bạ tạm tính (10%):</Text>
-                  <Text style={styles.summaryVal}>{registrationFee.toLocaleString('vi-VN')} đ</Text>
+                  <Text style={styles.summaryVal}>
+                    {registrationFee.toLocaleString('vi-VN')} đ
+                  </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Bảo hiểm + Phí đăng ký biển số:</Text>
+                  <Text style={styles.summaryLabel}>
+                    Bảo hiểm + Phí đăng ký biển số:
+                  </Text>
                   <Text style={styles.summaryVal}>
                     {(insuranceFee + PLATE_FEE).toLocaleString('vi-VN')} đ
                   </Text>
@@ -558,200 +942,344 @@ export default function SalesDashboardScreen() {
           )}
         </ScrollView>
       )}
+
+      {/* TRÌNH XEM ẢNH BẰNG LÁI XE TOÀN MÀN HÌNH */}
+      <ImageViewer
+        visible={licenseViewerVisible}
+        images={licenseUri ? [licenseUri] : []}
+        title={`Giấy phép lái xe • ${selectedLead?.customer_name ?? ''}`}
+        onClose={() => setLicenseViewerVisible(false)}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F5F6FA' },
+  safeArea: { flex: 1, backgroundColor: COLORS.surface },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: SPACING.xl,
     paddingVertical: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: '#EAEAEA',
+    borderBottomColor: COLORS.border,
   },
-  brandText: { fontSize: 18, fontWeight: '800', color: '#111' },
-  roleBadge: { fontSize: 11, fontWeight: '700', color: '#B45309', marginTop: 2 },
+  brandText: { fontSize: 18, fontWeight: '800', color: COLORS.text },
+  roleBadge: { fontSize: 11, fontWeight: '700', color: COLORS.warning, marginTop: 2 },
   logoutBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#F1F2F6',
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.bg,
   },
-  logoutText: { fontSize: 12, fontWeight: '600', color: '#333' },
+  logoutText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
 
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 8,
     gap: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#EAEAEA',
+    borderBottomColor: COLORS.border,
   },
   tabItem: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.bg,
     alignItems: 'center',
   },
-  tabItemActive: { backgroundColor: '#111111' },
-  tabText: { fontSize: 12, fontWeight: '700', color: '#475569' },
-  tabTextActive: { color: '#FFFFFF' },
+  tabItemActive: { backgroundColor: COLORS.text },
+  tabText: { fontSize: 12, fontWeight: '700', color: COLORS.muted },
+  tabTextActive: { color: COLORS.white },
 
-  scrollContent: { padding: 16, paddingBottom: 40 },
+  scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.card,
+    padding: SPACING.lg,
+    marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: '#ECEEF2',
+    borderColor: COLORS.border,
   },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: '#111', marginBottom: 4 },
-  subHint: { fontSize: 12, color: '#64748B', marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginBottom: 4 },
+  subHint: { fontSize: 12, color: COLORS.muted, marginBottom: SPACING.sm },
+
+  chipFilterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: SPACING.md,
+  },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.borderInput,
+  },
+  filterChipActive: {
+    backgroundColor: COLORS.text,
+    borderColor: COLORS.text,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.muted,
+  },
+  filterChipTextActive: {
+    color: COLORS.white,
+  },
+
+  searchBarWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.inputBg,
+    borderWidth: 1,
+    borderColor: COLORS.borderInput,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 12,
+    height: 46,
+    marginBottom: 14,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+
+  emptyStateBox: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 16,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 4,
+  },
+  emptyStateTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  emptyStateSub: {
+    fontSize: 12,
+    color: COLORS.muted,
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  resetFilterBtn: {
+    marginTop: 12,
+    backgroundColor: COLORS.text,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+  },
+  resetFilterBtnText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
 
   leadItem: {
     padding: 14,
-    borderRadius: 12,
+    borderRadius: RADIUS.lg,
     borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    borderColor: COLORS.borderInput,
     marginBottom: 10,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceSubtle,
   },
-  leadItemSelected: { borderColor: '#1A56DB', backgroundColor: '#EFF6FF' },
-  leadTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  leadName: { fontSize: 15, fontWeight: '800', color: '#1E293B' },
-  aiBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  leadItemSelected: {
+    borderColor: COLORS.brandBlue,
+    backgroundColor: COLORS.brandBlueSoft,
+  },
+  leadTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  leadName: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  aiBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.xs },
   aiBadgeText: { fontSize: 11, fontWeight: '800' },
-  leadCar: { fontSize: 13, fontWeight: '600', color: '#1A56DB', marginTop: 4 },
-  leadMetaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
-  leadMeta: { fontSize: 12, color: '#64748B' },
-  leadStatusTag: { fontSize: 11, fontWeight: '700', color: '#475569' },
+  leadCar: { fontSize: 13, fontWeight: '600', color: COLORS.brandBlue, marginTop: 4 },
+  leadMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  leadMeta: { fontSize: 12, color: COLORS.muted },
+  leadStatusTag: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
 
-  fieldLabel: { fontSize: 12, fontWeight: '700', color: '#334155', marginTop: 12, marginBottom: 6 },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 12,
+    marginBottom: 6,
+  },
   inputBox: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceSubtle,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
+    borderColor: COLORS.borderInput,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 12,
     height: 44,
     fontSize: 14,
     fontWeight: '600',
-    color: '#111',
+    color: COLORS.text,
   },
   photoRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
     height: 42,
-    backgroundColor: '#111',
-    borderRadius: 10,
+    backgroundColor: COLORS.text,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  photoBtnText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
+  photoBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
   photoBtnOutline: {
     flex: 1,
     height: 42,
     borderWidth: 1,
-    borderColor: '#111',
-    borderRadius: 10,
+    borderColor: COLORS.text,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  photoBtnOutlineText: { color: '#111', fontSize: 12, fontWeight: '700' },
-  licensePreview: { width: '100%', height: 140, borderRadius: 10, marginTop: 10 },
+  photoBtnOutlineText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
+
+  licensePreviewWrap: {
+    marginTop: 10,
+    position: 'relative',
+    borderRadius: RADIUS.md,
+    overflow: 'hidden',
+  },
+  licensePreview: {
+    width: '100%',
+    height: 150,
+    borderRadius: RADIUS.md,
+  },
+  licenseOverlayBadge: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  licenseOverlayText: {
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
 
   primaryBtn: {
     marginTop: 18,
     height: 48,
-    backgroundColor: '#1A56DB',
-    borderRadius: 12,
+    backgroundColor: COLORS.blue,
+    borderRadius: RADIUS.lg,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  primaryBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
 
   vinCard: {
     padding: 14,
-    borderRadius: 12,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: COLORS.borderInput,
     marginBottom: 12,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceSubtle,
   },
-  vinCode: { fontSize: 14, fontWeight: '800', color: '#111' },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  vinCode: { fontSize: 14, fontWeight: '800', color: COLORS.text },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.xs },
   statusPillText: { fontSize: 11, fontWeight: '800' },
-  carTitle: { fontSize: 14, fontWeight: '700', color: '#1A56DB', marginTop: 6 },
-  carMeta: { fontSize: 12, color: '#475569', marginTop: 2 },
-  carPrice: { fontSize: 13, fontWeight: '800', color: '#111', marginTop: 6 },
+  carTitle: { fontSize: 14, fontWeight: '700', color: COLORS.brandBlue, marginTop: 6 },
+  carMeta: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  carPrice: { fontSize: 13, fontWeight: '800', color: COLORS.text, marginTop: 6 },
   holdBtnRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   holdBtn: {
     flex: 1,
     height: 40,
-    backgroundColor: '#111',
-    borderRadius: 8,
+    backgroundColor: COLORS.text,
+    borderRadius: RADIUS.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  holdBtnText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
+  holdBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
   conflictBtn: {
     flex: 1,
     height: 40,
-    backgroundColor: '#FEE2E2',
+    backgroundColor: COLORS.errorBg,
     borderWidth: 1,
-    borderColor: '#EF4444',
-    borderRadius: 8,
+    borderColor: COLORS.errorBright,
+    borderRadius: RADIUS.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  conflictBtnText: { color: '#B91C1C', fontSize: 12, fontWeight: '800' },
+  conflictBtnText: { color: COLORS.error, fontSize: 12, fontWeight: '800' },
 
   variantSelectBtn: {
     padding: 12,
-    borderRadius: 10,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: COLORS.borderInput,
     marginBottom: 6,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceSubtle,
   },
-  variantSelectBtnActive: { backgroundColor: '#111', borderColor: '#111' },
-  variantSelectText: { fontSize: 12, fontWeight: '700', color: '#1E293B' },
+  variantSelectBtnActive: { backgroundColor: COLORS.text, borderColor: COLORS.text },
+  variantSelectText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
 
   warningBox: {
     marginTop: 8,
     padding: 10,
-    borderRadius: 8,
-    backgroundColor: '#FEF2F2',
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.errorSoft,
     borderWidth: 1,
-    borderColor: '#F87171',
+    borderColor: COLORS.errorBright,
   },
-  warningText: { fontSize: 11, color: '#B91C1C', fontWeight: '600', lineHeight: 16 },
+  warningText: {
+    fontSize: 11,
+    color: COLORS.error,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
 
   quoteSummary: {
     marginTop: 16,
     padding: 14,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.surfaceSubtle,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: COLORS.borderInput,
   },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-  summaryLabel: { fontSize: 12, color: '#64748B' },
-  summaryVal: { fontSize: 12, fontWeight: '700', color: '#1E293B' },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  summaryLabel: { fontSize: 12, color: COLORS.muted },
+  summaryVal: { fontSize: 12, fontWeight: '700', color: COLORS.text },
   summaryTotalRow: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#CBD5E1',
+    borderTopColor: COLORS.line,
   },
-  totalLabel: { fontSize: 14, fontWeight: '800', color: '#111' },
-  totalVal: { fontSize: 16, fontWeight: '800', color: '#1A56DB' },
+  totalLabel: { fontSize: 14, fontWeight: '800', color: COLORS.text },
+  totalVal: { fontSize: 16, fontWeight: '800', color: COLORS.brandBlue },
 });

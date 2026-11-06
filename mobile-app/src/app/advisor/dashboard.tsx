@@ -1,5 +1,5 @@
-// src/app/(advisor)/index.tsx
-import React, { useState } from 'react';
+// src/app/advisor/dashboard.tsx
+import React, { useCallback, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,23 +8,28 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
-  Alert,
   ActivityIndicator,
   Modal,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
 import { CustomerVehicle, RecallAlert } from '../../types/database';
 import { workshopService } from '../../services/workshopService';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { useLuxuryModal } from '../../components/LuxuryModal';
+import { useRefresh } from '../../hooks/useRefresh';
+import { ImageViewer } from '../../components/ImageViewer';
 
-const FUEL_LEVELS = ['1/4', '1/2', '3/4', 'Full'];
+const FUEL_LEVELS = ['1/4', '1/2', '3/4', 'Đầy bình'];
 const MILESTONES = [5000, 10000, 20000, 40000];
 
 export default function ServiceAdvisorIntakeScreen() {
   const router = useRouter();
+  const { showModal } = useLuxuryModal();
   const [permission, requestPermission] = useCameraPermissions();
 
   // State tra cứu VIN & Camera
@@ -42,48 +47,77 @@ export default function ServiceAdvisorIntakeScreen() {
   const [intakeImages, setIntakeImages] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
+  // State xem ảnh phóng to toàn màn hình (ImageViewer)
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
+
   // Xử lý tra cứu số VIN và kiểm tra triệu hồi
-  const handleLookupVin = async (vinToSearch?: string) => {
-    const targetVin = (vinToSearch ?? vinInput).trim().toUpperCase();
-    if (targetVin.length < 5) {
-      Alert.alert('Lỗi', 'Vui lòng nhập hoặc quét mã số khung (VIN) hợp lệ!');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const [vehicleData, recallData] = await Promise.all([
-        workshopService.getVehicleByVin(targetVin),
-        workshopService.checkRecallByVin(targetVin),
-      ]);
-
-      setVehicle(vehicleData);
-      setRecallAlert(recallData);
-      setIntakeOdometer(String(vehicleData.current_mileage + 150));
-
-      // Nếu xe thuộc diện triệu hồi, tự động gắn hạng mục triệu hồi vào mô tả ban đầu
-      if (recallData && !recallData.is_serviced) {
-        setInitialSymptoms(
-          `[TRIỆU HỒI ${recallData.campaign_code}] ${recallData.title}. Kiểm tra bảo dưỡng định kỳ.`
-        );
-      } else {
-        setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
+  const handleLookupVin = useCallback(
+    async (vinToSearch?: string) => {
+      const targetVin = (vinToSearch ?? vinInput).trim().toUpperCase();
+      if (targetVin.length < 5) {
+        showModal({
+          type: 'error',
+          title: 'Mã VIN chưa hợp lệ',
+          message: 'Vui lòng nhập hoặc quét mã số khung (VIN) hợp lệ trước khi tra cứu!',
+        });
+        return;
       }
-    } catch (error: any) {
-      setVehicle(null);
-      setRecallAlert(null);
-      Alert.alert('Không tìm thấy', error.message || 'Lỗi khi tra cứu hồ sơ VIN');
-    } finally {
-      setLoading(false);
+
+      setLoading(true);
+      try {
+        const [vehicleData, recallData] = await Promise.all([
+          workshopService.getVehicleByVin(targetVin),
+          workshopService.checkRecallByVin(targetVin),
+        ]);
+
+        setVehicle(vehicleData);
+        setRecallAlert(recallData);
+        setIntakeOdometer(String(vehicleData.current_mileage + 150));
+
+        if (recallData && !recallData.is_serviced) {
+          setInitialSymptoms(
+            `[TRIỆU HỒI ${recallData.campaign_code}] ${recallData.title}. Kiểm tra bảo dưỡng định kỳ.`
+          );
+        } else {
+          setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
+        }
+      } catch (err: unknown) {
+        setVehicle(null);
+        setRecallAlert(null);
+        const errorMessage =
+          err instanceof Error
+            ? err.message
+            : 'Lỗi khi tra cứu hồ sơ VIN trong hệ thống.';
+        showModal({
+          type: 'error',
+          title: 'Không tìm thấy hồ sơ VIN',
+          message: errorMessage,
+        });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [vinInput, showModal]
+  );
+
+  // Hook Pull-to-Refresh (~800ms)
+  const { refreshing, onRefresh } = useRefresh(async () => {
+    if (vinInput.trim().length >= 5) {
+      await handleLookupVin(vinInput);
     }
-  };
+  });
 
   // Mở Camera quét Barcode / QR số VIN
   const handleOpenScanner = async () => {
     if (!permission?.granted) {
       const res = await requestPermission();
       if (!res.granted) {
-        Alert.alert('Cấp quyền', 'Vui lòng cấp quyền Camera để quét mã VIN trên khung xe.');
+        showModal({
+          type: 'error',
+          title: 'Cần cấp quyền Camera',
+          message: 'Vui lòng cấp quyền Camera để quét mã vạch số VIN trên khung xe.',
+        });
         return;
       }
     }
@@ -94,7 +128,11 @@ export default function ServiceAdvisorIntakeScreen() {
   const handleTakePhoto = async () => {
     const camPerm = await ImagePicker.requestCameraPermissionsAsync();
     if (!camPerm.granted) {
-      Alert.alert('Cấp quyền', 'Cần cấp quyền Camera để chụp ảnh hiện trạng xe.');
+      showModal({
+        type: 'error',
+        title: 'Cần cấp quyền Camera',
+        message: 'Vui lòng cấp quyền Camera để chụp ảnh hiện trạng thân vỏ xe.',
+      });
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -106,7 +144,7 @@ export default function ServiceAdvisorIntakeScreen() {
     }
   };
 
-  // Chọn ảnh hiện trạng xe từ Thư viện (Tiện khi test trên máy ảo/Web)
+  // Chọn ảnh hiện trạng xe từ Thư viện
   const handlePickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
@@ -123,22 +161,36 @@ export default function ServiceAdvisorIntakeScreen() {
     setIntakeImages((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const handleOpenImageViewer = (index: number) => {
+    setViewerIndex(index);
+    setViewerVisible(true);
+  };
+
   // Gửi phiếu tiếp nhận xe lên Backend (POST /api/v1/services/reception)
   const handleSubmitIntake = async () => {
     if (!vehicle) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng tra cứu hoặc quét mã VIN trước!');
+      showModal({
+        type: 'error',
+        title: 'Thiếu thông tin phương tiện',
+        message: 'Vui lòng tra cứu hoặc quét mã VIN trước khi lập Lệnh sửa chữa!',
+      });
       return;
     }
     const odoNumber = Number(intakeOdometer);
     if (!intakeOdometer || isNaN(odoNumber) || odoNumber < vehicle.current_mileage) {
-      Alert.alert(
-        'Số ODO không hợp lệ',
-        `Số km vào xưởng phải lớn hơn hoặc bằng mốc gần nhất (${vehicle.current_mileage} km).`
-      );
+      showModal({
+        type: 'error',
+        title: 'Số ODO không hợp lệ',
+        message: `Số km thực tế vào xưởng phải lớn hơn hoặc bằng mốc gần nhất trong lịch sử (${vehicle.current_mileage.toLocaleString('vi-VN')} km).`,
+      });
       return;
     }
     if (!initialSymptoms.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập yêu cầu hoặc triệu chứng khách mô tả!');
+      showModal({
+        type: 'error',
+        title: 'Thiếu yêu cầu khách hàng',
+        message: 'Vui lòng nhập yêu cầu bảo dưỡng hoặc triệu chứng khách hàng mô tả!',
+      });
       return;
     }
 
@@ -154,12 +206,38 @@ export default function ServiceAdvisorIntakeScreen() {
         status: 'INTAKE',
       });
 
-      Alert.alert(
-        'Tiếp nhận thành công',
-        `Đã mở Lệnh sửa chữa: ${response.job_card_number}\nSố VIN: ${vehicle.vin}\nSố ảnh đính kèm: ${intakeImages.length} ảnh`,
-        [
+      showModal({
+        type: 'success',
+        title: 'Tiếp nhận thành công',
+        message:
+          'Lệnh sửa chữa (Job Card) đã được khởi tạo và điều phối xuống khoang kỹ thuật.',
+        receipt: {
+          code: response.job_card_number,
+          badgeText: 'INTAKE • BAY-03',
+          primaryLabel: 'Biển số & Chủ sở hữu',
+          primaryValue: `${vehicle.license_plate} • ${vehicle.customer_name}`,
+          rows: [
+            { label: 'Số khung (VIN)', value: vehicle.vin },
+            { label: 'Mẫu xe', value: vehicle.model },
+            {
+              label: 'Số ODO vào xưởng',
+              value: `${odoNumber.toLocaleString('vi-VN')} km`,
+            },
+            {
+              label: 'Mốc bảo dưỡng / Nhiên liệu',
+              value: `${selectedMilestone / 1000}k km • Bình ${fuelLevel}`,
+            },
+            {
+              label: 'Ảnh hiện trạng đính kèm',
+              value: `${intakeImages.length} ảnh`,
+              highlight: true,
+            },
+          ],
+        },
+        actions: [
           {
-            text: 'Tiếp nhận xe mới',
+            label: 'Tiếp nhận xe mới',
+            variant: 'primary',
             onPress: () => {
               setVehicle(null);
               setRecallAlert(null);
@@ -167,13 +245,33 @@ export default function ServiceAdvisorIntakeScreen() {
               setInitialSymptoms('');
             },
           },
-        ]
-      );
-    } catch (error) {
-      Alert.alert('Lỗi', 'Không thể tạo lệnh sửa chữa lúc này.');
+        ],
+      });
+    } catch {
+      showModal({
+        type: 'error',
+        title: 'Lỗi khởi tạo Job Card',
+        message: 'Không thể tạo lệnh sửa chữa lúc này. Vui lòng thử lại.',
+      });
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleConfirmLogout = () => {
+    showModal({
+      type: 'confirm',
+      title: 'Đăng xuất ca làm việc?',
+      message: 'Bạn có chắc chắn muốn thoát khỏi phiên làm việc của Cố vấn dịch vụ?',
+      actions: [
+        { label: 'Ở lại', variant: 'secondary' },
+        {
+          label: 'Đăng xuất',
+          variant: 'danger',
+          onPress: () => router.replace('/' as Href),
+        },
+      ],
+    });
   };
 
   return (
@@ -184,20 +282,33 @@ export default function ServiceAdvisorIntakeScreen() {
           <Text style={styles.brandText}>🛞 MekongAuto 3S</Text>
           <Text style={styles.roleBadge}>SERVICE ADVISOR • TIẾP NHẬN XƯỞNG</Text>
         </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={() => router.replace('/')}>
+        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
           <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[COLORS.blue, COLORS.text]}
+            tintColor={COLORS.blue}
+            title="Đang đồng bộ dữ liệu hồ sơ VIN..."
+            titleColor={COLORS.muted}
+          />
+        }
+      >
         {/* KHU VỰC 1: QUÉT & TRA CỨU MÃ VIN */}
-        <View style={styles.card}>
+        <View style={[styles.card, SHADOWS.card]}>
           <Text style={styles.sectionTitle}>1. Định danh phương tiện (VIN 17 ký tự)</Text>
           <View style={styles.vinRow}>
             <TextInput
               style={styles.vinInput}
               placeholder="Nhập hoặc quét mã VIN..."
-              placeholderTextColor="#999"
+              placeholderTextColor={COLORS.placeholder}
               value={vinInput}
               onChangeText={setVinInput}
               autoCapitalize="characters"
@@ -208,7 +319,6 @@ export default function ServiceAdvisorIntakeScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Gợi ý chọn nhanh VIN mẫu để test */}
           <View style={styles.quickVinRow}>
             <Text style={styles.quickLabel}>Test nhanh:</Text>
             <TouchableOpacity
@@ -237,14 +347,14 @@ export default function ServiceAdvisorIntakeScreen() {
             disabled={loading}
           >
             {loading ? (
-              <ActivityIndicator color="#FFF" />
+              <ActivityIndicator color={COLORS.white} />
             ) : (
               <Text style={styles.lookupBtnText}>Kiểm tra Hồ sơ VIN & Triệu hồi</Text>
             )}
           </TouchableOpacity>
         </View>
 
-        {/* CẢNH BÁO TRIỆU HỒI ĐỎ (NẾU XE THUỘC DIỆN RECALL) */}
+        {/* CẢNH BÁO TRIỆU HỒI ĐỎ */}
         {recallAlert && !recallAlert.is_serviced && (
           <View style={styles.recallBanner}>
             <Text style={styles.recallTitle}>
@@ -260,7 +370,7 @@ export default function ServiceAdvisorIntakeScreen() {
 
         {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE */}
         {vehicle && (
-          <View style={styles.card}>
+          <View style={[styles.card, SHADOWS.card]}>
             <Text style={styles.sectionTitle}>2. Hồ sơ xe & Chủ sở hữu</Text>
             <View style={styles.infoGrid}>
               <View style={styles.infoItem}>
@@ -269,7 +379,9 @@ export default function ServiceAdvisorIntakeScreen() {
               </View>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>ODO gần nhất</Text>
-                <Text style={styles.infoValue}>{vehicle.current_mileage.toLocaleString()} km</Text>
+                <Text style={styles.infoValue}>
+                  {vehicle.current_mileage.toLocaleString('vi-VN')} km
+                </Text>
               </View>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>Khách hàng</Text>
@@ -288,7 +400,7 @@ export default function ServiceAdvisorIntakeScreen() {
 
         {/* KHU VỰC 3: CHECKLIST TIẾP NHẬN & CHỤP ẢNH HIỆN TRẠNG */}
         {vehicle && (
-          <View style={styles.card}>
+          <View style={[styles.card, SHADOWS.card]}>
             <Text style={styles.sectionTitle}>3. Checklist Tiếp nhận & Lập Job Card</Text>
 
             <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
@@ -298,6 +410,7 @@ export default function ServiceAdvisorIntakeScreen() {
               value={intakeOdometer}
               onChangeText={setIntakeOdometer}
               placeholder="VD: 10000"
+              placeholderTextColor={COLORS.placeholder}
             />
 
             <Text style={styles.fieldLabel}>Đề xuất mốc bảo dưỡng định kỳ</Text>
@@ -343,7 +456,9 @@ export default function ServiceAdvisorIntakeScreen() {
               ))}
             </View>
 
-            <Text style={styles.fieldLabel}>Hình ảnh hiện trạng xe / vết trầy xước (intake_images)</Text>
+            <Text style={styles.fieldLabel}>
+              Hình ảnh hiện trạng xe / vết trầy xước (intake_images)
+            </Text>
             <View style={styles.photoActionRow}>
               <TouchableOpacity style={styles.photoBtn} onPress={handleTakePhoto}>
                 <Text style={styles.photoBtnText}>📸 Chụp ảnh mới</Text>
@@ -354,22 +469,41 @@ export default function ServiceAdvisorIntakeScreen() {
             </View>
 
             {intakeImages.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.imageScroll}>
-                {intakeImages.map((uri, idx) => (
-                  <View key={idx} style={styles.thumbWrapper}>
-                    <Image source={{ uri }} style={styles.thumbImage} />
-                    <TouchableOpacity
-                      style={styles.removeImgBtn}
-                      onPress={() => handleRemoveImage(idx)}
-                    >
-                      <Text style={styles.removeImgText}>✕</Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </ScrollView>
+              <>
+                <Text style={styles.zoomHint}>
+                  🔍 Chạm vào ảnh bất kỳ để mở toàn màn hình & phóng to kiểm tra vết xước:
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.imageScroll}
+                >
+                  {intakeImages.map((uri, idx) => (
+                    <View key={`${uri}-${idx}`} style={styles.thumbWrapper}>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => handleOpenImageViewer(idx)}
+                      >
+                        <Image source={{ uri }} style={styles.thumbImage} />
+                        <View style={styles.zoomBadge}>
+                          <Text style={styles.zoomBadgeText}>🔍 Phóng to</Text>
+                        </View>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.removeImgBtn}
+                        onPress={() => handleRemoveImage(idx)}
+                      >
+                        <Text style={styles.removeImgText}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </ScrollView>
+              </>
             )}
 
-            <Text style={styles.fieldLabel}>Yêu cầu khách hàng / Triệu chứng ban đầu *</Text>
+            <Text style={styles.fieldLabel}>
+              Yêu cầu khách hàng / Triệu chứng ban đầu *
+            </Text>
             <TextInput
               style={[styles.inputBox, styles.textArea]}
               multiline
@@ -377,6 +511,7 @@ export default function ServiceAdvisorIntakeScreen() {
               value={initialSymptoms}
               onChangeText={setInitialSymptoms}
               placeholder="Ghi nhận vết xước, tiếng kêu lạ hoặc yêu cầu bảo dưỡng..."
+              placeholderTextColor={COLORS.placeholder}
             />
 
             <TouchableOpacity
@@ -385,7 +520,7 @@ export default function ServiceAdvisorIntakeScreen() {
               disabled={submitting}
             >
               {submitting ? (
-                <ActivityIndicator color="#FFF" />
+                <ActivityIndicator color={COLORS.white} />
               ) : (
                 <Text style={styles.submitBtnText}>Lập Lệnh Sửa Chữa (Job Card) →</Text>
               )}
@@ -393,6 +528,15 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* TRÌNH XEM ẢNH PHÓNG TO TOÀN MÀN HÌNH */}
+      <ImageViewer
+        visible={viewerVisible}
+        images={intakeImages}
+        initialIndex={viewerIndex}
+        title={`Ảnh hiện trạng xe ${vehicle?.license_plate ?? ''}`}
+        onClose={() => setViewerVisible(false)}
+      />
 
       {/* MODAL CAMERA QUÉT BARCODE / QR SỐ VIN */}
       <Modal visible={isScanning} animationType="slide">
@@ -420,110 +564,126 @@ export default function ServiceAdvisorIntakeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F5F6FA' },
+  safeArea: { flex: 1, backgroundColor: COLORS.surface },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: SPACING.xl,
     paddingVertical: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: '#EAEAEA',
+    borderBottomColor: COLORS.border,
   },
-  brandText: { fontSize: 18, fontWeight: '800', color: '#111' },
-  roleBadge: { fontSize: 11, fontWeight: '700', color: '#1A56DB', marginTop: 2 },
+  brandText: { fontSize: 18, fontWeight: '800', color: COLORS.text },
+  roleBadge: { fontSize: 11, fontWeight: '700', color: COLORS.brandBlue, marginTop: 2 },
   logoutBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#F1F2F6',
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.bg,
   },
-  logoutText: { fontSize: 12, fontWeight: '600', color: '#333' },
+  logoutText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
 
-  scrollContent: { padding: 16, paddingBottom: 40 },
+  scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.card,
+    padding: SPACING.lg,
+    marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: '#ECEEF2',
+    borderColor: COLORS.border,
   },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#111', marginBottom: 12 },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginBottom: SPACING.md,
+  },
 
   vinRow: { flexDirection: 'row', gap: 10 },
   vinInput: {
     flex: 1,
     height: 48,
-    backgroundColor: '#F7F8FA',
+    backgroundColor: COLORS.inputBg,
     borderWidth: 1,
-    borderColor: '#E2E5EC',
-    borderRadius: 12,
+    borderColor: COLORS.borderInput,
+    borderRadius: RADIUS.lg,
     paddingHorizontal: 14,
     fontSize: 15,
-    fontWeight: '600',
-    color: '#111',
+    fontWeight: '700',
+    color: COLORS.text,
   },
   scanBtn: {
-    backgroundColor: '#111111',
-    paddingHorizontal: 16,
-    borderRadius: 12,
+    backgroundColor: COLORS.text,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.lg,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  scanBtnText: { color: '#FFF', fontWeight: '700', fontSize: 14 },
+  scanBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 14 },
 
   quickVinRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
-  quickLabel: { fontSize: 12, color: '#666' },
+  quickLabel: { fontSize: 12, color: COLORS.muted },
   chip: {
-    backgroundColor: '#EEF2FF',
+    backgroundColor: COLORS.brandBlueSoft,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: RADIUS.sm,
   },
-  chipText: { fontSize: 12, color: '#1A56DB', fontWeight: '600' },
+  chipText: { fontSize: 12, color: COLORS.brandBlue, fontWeight: '700' },
 
   lookupBtn: {
     marginTop: 14,
     height: 48,
-    backgroundColor: '#1A56DB',
-    borderRadius: 12,
+    backgroundColor: COLORS.blue,
+    borderRadius: RADIUS.lg,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  lookupBtnText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
+  lookupBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '700' },
 
   recallBanner: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: COLORS.errorSoft,
     borderWidth: 1.5,
-    borderColor: '#EF4444',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
+    borderColor: COLORS.errorBright,
+    borderRadius: RADIUS.card,
+    padding: SPACING.lg,
+    marginBottom: SPACING.lg,
   },
-  recallTitle: { color: '#B91C1C', fontWeight: '800', fontSize: 14, marginBottom: 4 },
-  recallName: { color: '#111', fontWeight: '700', fontSize: 15, marginBottom: 4 },
-  recallDesc: { color: '#4B5563', fontSize: 13, lineHeight: 18 },
-  recallAutoTag: { marginTop: 8, color: '#15803D', fontWeight: '700', fontSize: 12 },
+  recallTitle: { color: COLORS.error, fontWeight: '800', fontSize: 14, marginBottom: 4 },
+  recallName: { color: COLORS.text, fontWeight: '700', fontSize: 15, marginBottom: 4 },
+  recallDesc: { color: COLORS.muted, fontSize: 13, lineHeight: 18 },
+  recallAutoTag: { marginTop: 8, color: COLORS.success, fontWeight: '700', fontSize: 12 },
 
   infoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  infoItem: { width: '47%', backgroundColor: '#F8FAFC', padding: 10, borderRadius: 10 },
-  infoLabel: { fontSize: 11, color: '#64748B', marginBottom: 2 },
-  infoValue: { fontSize: 14, fontWeight: '700', color: '#1E293B' },
-  infoValueHighlight: { fontSize: 15, fontWeight: '800', color: '#1A56DB' },
-  modelSubText: { marginTop: 10, fontSize: 13, fontWeight: '600', color: '#475569' },
+  infoItem: {
+    width: '47%',
+    backgroundColor: COLORS.surfaceSubtle,
+    padding: 10,
+    borderRadius: RADIUS.md,
+  },
+  infoLabel: { fontSize: 11, color: COLORS.muted, marginBottom: 2 },
+  infoValue: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  infoValueHighlight: { fontSize: 15, fontWeight: '800', color: COLORS.brandBlue },
+  modelSubText: { marginTop: 10, fontSize: 13, fontWeight: '600', color: COLORS.muted },
 
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: '#334155', marginTop: 14, marginBottom: 8 },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 14,
+    marginBottom: 8,
+  },
   inputBox: {
-    backgroundColor: '#F7F8FA',
+    backgroundColor: COLORS.inputBg,
     borderWidth: 1,
-    borderColor: '#E2E5EC',
-    borderRadius: 12,
+    borderColor: COLORS.borderInput,
+    borderRadius: RADIUS.lg,
     paddingHorizontal: 14,
     height: 48,
     fontSize: 15,
-    color: '#111',
+    color: COLORS.text,
   },
   textArea: { height: 84, paddingTop: 12, textAlignVertical: 'top' },
 
@@ -531,71 +691,91 @@ const styles = StyleSheet.create({
   optionPill: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: '#E2E5EC',
+    borderColor: COLORS.borderInput,
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.surfaceSubtle,
   },
-  optionPillActive: { backgroundColor: '#111111', borderColor: '#111111' },
-  optionPillText: { fontSize: 13, fontWeight: '600', color: '#475569' },
-  optionPillTextActive: { color: '#FFFFFF' },
+  optionPillActive: { backgroundColor: COLORS.text, borderColor: COLORS.text },
+  optionPillText: { fontSize: 13, fontWeight: '600', color: COLORS.muted },
+  optionPillTextActive: { color: COLORS.white, fontWeight: '700' },
 
   photoActionRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
     height: 44,
-    backgroundColor: '#111',
-    borderRadius: 10,
+    backgroundColor: COLORS.text,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  photoBtnText: { color: '#FFF', fontWeight: '600', fontSize: 13 },
+  photoBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 13 },
   photoBtnOutline: {
     flex: 1,
     height: 44,
     borderWidth: 1,
-    borderColor: '#111',
-    borderRadius: 10,
+    borderColor: COLORS.text,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  photoBtnOutlineText: { color: '#111', fontWeight: '600', fontSize: 13 },
+  photoBtnOutlineText: { color: COLORS.text, fontWeight: '700', fontSize: 13 },
 
-  imageScroll: { marginTop: 12 },
+  zoomHint: {
+    fontSize: 11,
+    color: COLORS.muted,
+    marginTop: 10,
+    fontWeight: '600',
+  },
+  imageScroll: { marginTop: 8 },
   thumbWrapper: { marginRight: 10, position: 'relative' },
-  thumbImage: { width: 80, height: 80, borderRadius: 10 },
+  thumbImage: { width: 88, height: 88, borderRadius: RADIUS.md },
+  zoomBadge: {
+    position: 'absolute',
+    bottom: 4,
+    left: 4,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADIUS.xs,
+  },
+  zoomBadgeText: {
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: '700',
+  },
   removeImgBtn: {
     position: 'absolute',
     top: 4,
     right: 4,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.75)',
     width: 22,
     height: 22,
     borderRadius: 11,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  removeImgText: { color: '#FFF', fontSize: 11, fontWeight: 'bold' },
+  removeImgText: { color: COLORS.white, fontSize: 11, fontWeight: 'bold' },
 
   submitBtn: {
     marginTop: 22,
     height: 52,
-    backgroundColor: '#1A56DB',
-    borderRadius: 14,
+    backgroundColor: COLORS.blue,
+    borderRadius: RADIUS.xl,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  submitBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  submitBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '700' },
 
   scannerContainer: { flex: 1, backgroundColor: '#000' },
   scannerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     padding: 20,
-    backgroundColor: '#111',
+    backgroundColor: COLORS.text,
   },
-  scannerTitle: { color: '#FFF', fontWeight: '700', fontSize: 15 },
-  closeScannerText: { color: '#EF4444', fontWeight: '700', fontSize: 15 },
+  scannerTitle: { color: COLORS.white, fontWeight: '700', fontSize: 15 },
+  closeScannerText: { color: COLORS.errorBright, fontWeight: '700', fontSize: 15 },
   cameraPreview: { flex: 1 },
 });
