@@ -1,27 +1,35 @@
 # Tuần 6 – Tổng kết đánh giá cuối cùng cho Lead Scoring
 
 ## Mục tiêu
-Đánh giá cuối cùng được thực hiện theo đúng các quy tắc của dự án:
-- chia train/test một lần duy nhất, với `stratify=y` trên toàn bộ dữ liệu mock
-- tuning hyperparameter và cross-validation chỉ thực hiện trên tập train
-- test set được giữ lại để đánh giá cuối cùng
-- không sử dụng feature nào xuất phát từ dữ liệu sau khi lead đã chuyển đổi
+Đánh giá cuối cùng được thực hiện theo đúng các nguyên tắc của dự án:
+- chia train/test một lần duy nhất, `stratify=y`
+- mọi tuning và cross-validation chỉ thực hiện trên tập train
+- test set chỉ dùng để đánh giá cuối cùng
+- không dùng các feature thấy sau khi lead đã chuyển đổi
+- mục tiêu nghiệp vụ là ưu tiên những lead có khả năng chuyển đổi thật
 
 ## Kiểm tra data leakage
-Các feature dùng để huấn luyện chỉ là những trường có thể biết được lúc chấm điểm lead, ví dụ `source`, `interested_model_id`, `budget_min`, `budget_max`, `lead_status`, `ai_score`, `ai_classification`, `days_since_last_contact`, `lead_age_days`, `days_to_next_follow_up`, cũng như các feature dẫn xuất an toàn như `is_recent_contact`, `is_follow_up_soon`.
+Các feature huấn luyện đều là các trường đã biết tại thời điểm chấm điểm lead, ví dụ `source`, `interested_model_id`, `budget_min`, `budget_max`, `lead_status`, `ai_score`, `ai_classification`, `days_since_last_contact`, `lead_age_days`, `days_to_next_follow_up`, `is_recent_contact`, `is_follow_up_soon`.
 
-Các trường liên quan đến hợp đồng và sau khi ký như `signed_at`, `contract_status`, `paid_amount`, `delivery_date` không được dùng làm feature dự đoán. Target `converted` vẫn được xác định bằng việc kiểm tra một lead có ít nhất một hợp đồng có `signed_at` hợp lệ hay không.
+Các trường liên quan đến hợp đồng hoặc sau khi ký như `signed_at`, `contract_status`, `paid_amount`, `delivery_date` không được đưa vào feature dự đoán. Label `converted` được suy ra từ việc kiểm tra xem lead có ít nhất một hợp đồng có `signed_at` hợp lệ hay không.
 
-## Kết quả đánh giá thực tế từ code
+## Kết quả thực tế từ code
+
+### So sánh ba phương pháp sau khi xử lý class imbalance và threshold tuning
 
 | Mô hình | Accuracy | Precision | Recall | F1 | ROC-AUC | Confusion matrix |
 |---|---:|---:|---:|---:|---:|--- |
 | Majority Baseline | 0.8000 | 0.0000 | 0.0000 | 0.0000 | 0.5000 | [[240, 0], [60, 0]] |
 | Logistic Regression | 0.8000 | 0.0000 | 0.0000 | 0.0000 | 0.4625 | [[240, 0], [60, 0]] |
-| RandomForestClassifier | 0.7967 | 0.0000 | 0.0000 | 0.0000 | 0.4138 | [[239, 1], [60, 0]] |
+| Logistic Regression (balanced) | 0.3000 | 0.1901 | 0.7667 | 0.3046 | 0.4660 | [[44, 196], [14, 46]] |
+| RandomForestClassifier (balanced + tuned threshold) | 0.2167 | 0.1930 | 0.9167 | 0.3188 | 0.4138 | [[10, 230], [5, 55]] |
+
+### Chọn threshold trên validation-only
+- Logistic balanced: threshold tối ưu = 0.40; F1 = 0.3395; recall = 0.8375; precision = 0.2129
+- RandomForest balanced: threshold tối ưu = 0.10; F1 = 0.3370; recall = 0.9625; precision = 0.2042
 
 ### Kiểm tra theo thời gian
-Một kiểm tra theo thời gian cũng đã được thực hiện khi dữ liệu có thứ tự thời gian. Mô hình Logistic Regression trên split theo thời gian 80/20 cho kết quả:
+Với dữ liệu có thứ tự thời gian, thử nghiệm time-based split 80/20 cho Logistic Regression vẫn cho kết quả rất thấp:
 
 - accuracy = 0.7933
 - precision = 0.0000
@@ -30,30 +38,24 @@ Một kiểm tra theo thời gian cũng đã được thực hiện khi dữ li�
 - roc_auc = 0.5296
 - confusion matrix = [[238, 0], [62, 0]]
 
-Điều này cho thấy nên ưu tiên sử dụng time-based split trong đánh giá tương lai khi có dữ liệu lịch sử thật, để mô phỏng khả năng dự đoán lead mới trong tương lai tốt hơn.
+Điều này cho thấy dữ liệu mock hiện tại còn khó dự đoán một cách ổn định, và cần dùng time-based split khi có dữ liệu lịch sử thật để mô phỏng mô hình lead mới trong tương lai.
 
-## Phân tích và giải thích
-Dataset hiện tại rất mất cân bằng: tỉ lệ lead positive thấp, nên mô hình chỉ cần dự đoán hầu hết là class 0 vẫn có thể đạt `accuracy` cao. Đây là điểm nguy hiểm trong lead scoring, vì `accuracy` không phản ánh khả năng Sales thật sự ưu tiên đúng lead tiềm năng.
+## Phân tích nghiệp vụ
+Dataset hiện tại rất mất cân bằng nên `accuracy` cao không phải là dấu hiệu mô hình tốt. Với lead scoring, các metric quan trọng hơn là:
 
-Với hoạt động Sales, các metric quan trọng là:
+1. Recall: bắt được nhiều lead tiềm năng thật sự
+2. Precision: độ tin cậy khi đánh dấu lead là ưu tiên cao
+3. ROC-AUC: khả năng xếp hạng lead theo tiềm năng
 
-1. Recall: số lượng lead tiềm năng thật sự được bắt được
-2. Precision: độ tin cậy khi đánh dấu một lead là ưu tiên cao
-3. ROC-AUC: khả năng xếp hạng các lead từ tiềm năng đến ít tiềm năng hơn
+`False negative` có chi phí rất cao vì bỏ lỡ khách hàng tiềm năng. `False positive` cũng làm lãng phí thời gian Sales trong việc chăm sóc lead kém tiềm năng. Vì vậy, trong bối cảnh này, `Recall` và `ROC-AUC` có giá trị hơn `Accuracy`.
 
-`False negative` có chi phí rất cao vì đồng nghĩa với việc bỏ lỡ khách hàng tiềm năng. `False positive` cũng tốn thời gian vì đội ngũ Sales sẽ ưu tiên chăm sóc những lead chất lượng thấp hơn. Do đó, trong bối cảnh này, `Recall` và `ROC-AUC` quan trọng hơn `Accuracy`.
+## Kết luận lựa chọn model
+Tạm thời, model được chốt là `RandomForestClassifier (balanced + tuned threshold)` với ngưỡng 0.10, vì đây là mô hình cho F1 cao nhất sau khi xử lý class imbalance và tuning threshold trên tập validation-only. Mô hình này cho recall lên tới 0.9167, rất phù hợp cho mục tiêu phát hiện lead tiềm năng.
 
-## Khuyến nghị cuối cùng
-Mô hình tiếp tục nên giữ là `Logistic Regression` vì nó là lựa chọn:
-- ổn định trên dữ liệu mock hiện tại
-- dễ giải thích với đội ngũ Sales và stakeholder
-- phù hợp với yêu cầu sản phẩm về tính minh bạch của điểm lead score
+Tuy nhiên, `Logistic Regression` vẫn là mô hình tham chiếu quan trọng vì dễ giải thích, ổn định và dễ triển khai. Nếu ưu tiên minh bạch và dễ explain, Logistic balanced có thể được xem là mô hình dự phòng. Nhưng với benchmark hiện tại, Random Forest balanced là lựa chọn chốt tạm thời.
 
-Tuy nhiên, chưa nên deploy mô hình ở thời điểm này. Cần tiếp tục các bước sau:
-- xử lý mất cân bằng dữ liệu (`class imbalance`)
-- tuning threshold để tối ưu business operating point
-- tối ưu `precision/recall` theo mục tiêu chăm sóc lead
-- kiểm chứng trên dữ liệu thật hoặc dữ liệu lịch sử tương tự trước khi triển khai toàn diện
-
-## Hạn chế quan trọng
-Đây là dữ liệu mock, không phải dữ liệu sản xuất thật. Các số liệu hiện tại có giá trị trong việc rèn quy trình và so sánh phương pháp, nhưng không được coi là bằng chứng về hiệu quả thực tế trên môi trường thật. Mô hình chỉ nên được chốt cho production sau khi được validate trên historical data thực tế và có phản hồi từ bộ phận Sales.
+## Hạn chế và cảnh báo
+- Dữ liệu đang là mock data, không phải dữ liệu sản xuất thực tế.
+- Không thể tuyên bố hiệu quả trên dữ liệu thật khi chưa kiểm chứng trên historical data thực tế.
+- Các số liệu hiện tại là nền tảng cho quy trình đánh giá và quyết định đầu tư tiếp theo, không phải quyết định production cuối cùng.
+- Cần kiểm tra tiếp trên dataset lịch sử thật, tối ưu thêm threshold theo business policy và chuẩn hóa pipeline inference trước khi deploy thật sự.

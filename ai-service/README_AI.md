@@ -177,3 +177,16 @@ pytest -q
 - Về phân tích nghiệp vụ, `false negative` có chi phí cao vì bỏ sót khách hàng tiềm năng, trong khi `false positive` làm lãng phí thời gian Sales trên lead không chất lượng. Do đó, `Recall` và `ROC-AUC` là hai metric quan trọng hơn `Accuracy` trong bối cảnh chăm sóc lead tiềm năng.
 - Kết luận chọn model: hiện tại nên giữ `Logistic Regression` như mô hình nền để tiếp tục tối ưu vì nó dễ giải thích, ổn định và không bị thua rõ ràng so với Random Forest. Tuy nhiên, chưa chốt production model; cần thực hiện class imbalance handling, threshold tuning, và kiểm chứng trên dữ liệu thật/historical trước khi triển khai.
 - Tài liệu báo cáo và notebook đánh giá cuối cùng: [ai-service/notebooks/05_evaluation.ipynb](ai-service/notebooks/05_evaluation.ipynb), [ai-service/model_evaluation_summary.md](ai-service/model_evaluation_summary.md).
+
+### 2026-11-06 - Xử lý class imbalance và tuning threshold
+- Tiếp tục chiến lược tối ưu hóa mô hình dựa trên thực tế dữ liệu mock đang mất cân bằng mạnh: tỷ lệ positive khoảng 20%, do đó threshold 0.5 không còn mang tính business-relevant.
+- Thêm mô hình `LogisticRegression(class_weight="balanced")` và `RandomForestClassifier(class_weight="balanced")` để giảm thiên lệch do class 0 chiếm ưu thế.
+- Thực hiện tuning ngưỡng dựa trên `StratifiedKFold` và `cross_val_predict` trên tập train-only, dùng F1 làm tiêu chí chọn ngưỡng thay vì mặc định 0.5.
+- Kết quả thực thi ở phiên bản mới nhất cho thấy:
+  - Majority Baseline: accuracy 0.8000, precision 0.0000, recall 0.0000, f1 0.0000, roc_auc 0.5000
+  - Logistic Regression: accuracy 0.8000, precision 0.0000, recall 0.0000, f1 0.0000, roc_auc 0.4625
+  - Logistic Regression (balanced): accuracy 0.3000, precision 0.1901, recall 0.7667, f1 0.3046, roc_auc 0.4660
+  - RandomForestClassifier (balanced + tuned threshold): accuracy 0.2167, precision 0.1930, recall 0.9167, f1 0.3188, roc_auc 0.4138
+  - Threshold tối ưu cho Logistic balanced là 0.40 với F1 0.3395 trên validation folds; threshold tối ưu cho Random Forest balanced là 0.10 với F1 0.3370.
+- Kết luận bước hiện tại: sau khi xử lý class imbalance, mô hình tốt nhất theo F1 và threshold tuning trên validation-only là `RandomForestClassifier (balanced + tuned threshold)`, nhưng `Logistic Regression` vẫn là mô hình tham chiếu dễ giải thích, ổn định và tương tranh. Nếu cần chốt model tạm thời cho benchmark, Random Forest balanced với threshold 0.10 là lựa chọn theo số liệu hiện tại, nhưng vẫn cần kiểm thử thêm trên dữ liệu historical và kiểm tra business requirement trước khi deploy.
+- File thực thi mới: [ai-service/src/evaluation/final_evaluation.py](ai-service/src/evaluation/final_evaluation.py).

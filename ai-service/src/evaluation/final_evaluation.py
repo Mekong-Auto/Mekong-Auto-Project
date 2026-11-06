@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
@@ -9,7 +10,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
-from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_val_predict, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -88,6 +89,36 @@ def evaluate_model(model_name: str, estimator, X_train, X_test, y_train, y_test)
     }
 
 
+def evaluate_thresholds(estimator, X_train: pd.DataFrame, y_train: pd.Series, thresholds: list[float] | None = None) -> tuple[float, pd.DataFrame]:
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    if thresholds is None:
+        thresholds = [round(v, 2) for v in np.linspace(0.1, 0.9, 17)]
+
+    y_prob_cv = cross_val_predict(estimator, X_train, y_train, cv=cv, method="predict_proba")[:, 1]
+    rows = []
+    for threshold in thresholds:
+        y_pred_cv = (y_prob_cv >= threshold).astype(int)
+        metrics = compute_metrics(y_train, y_pred_cv, y_prob_cv)
+        rows.append(
+            {
+                "threshold": threshold,
+                "accuracy": round(metrics["accuracy"], 4),
+                "precision": round(metrics["precision"], 4),
+                "recall": round(metrics["recall"], 4),
+                "f1": round(metrics["f1"], 4),
+                "roc_auc": round(metrics["roc_auc"], 4),
+                "confusion_matrix": metrics["confusion_matrix"],
+            }
+        )
+
+    table = pd.DataFrame(rows)
+    if table.empty:
+        return 0.5, table
+
+    best_threshold = float(table.loc[table["f1"].idxmax(), "threshold"])
+    return best_threshold, table
+
+
 def build_random_forest_tuned(X_train, y_train, X_test, y_test) -> dict:
     rf_pipe = Pipeline(
         [
@@ -113,19 +144,23 @@ def build_random_forest_tuned(X_train, y_train, X_test, y_test) -> dict:
     )
     search.fit(X_train, y_train)
     best_estimator = search.best_estimator_
-    y_pred = best_estimator.predict(X_test)
+    threshold, threshold_table = evaluate_thresholds(best_estimator, X_train, y_train)
+    best_estimator.fit(X_train, y_train)
     y_prob = best_estimator.predict_proba(X_test)[:, 1]
+    y_pred = (y_prob >= threshold).astype(int)
     metrics = compute_metrics(y_test, y_pred, y_prob)
     return {
-        "model": "RandomForestClassifier",
+        "model": "RandomForestClassifier (balanced + tuned threshold)",
         "best_cv_roc_auc": round(search.best_score_, 4),
         "best_params": search.best_params_,
+        "selected_threshold": round(threshold, 2),
         "accuracy": round(metrics["accuracy"], 4),
         "precision": round(metrics["precision"], 4),
         "recall": round(metrics["recall"], 4),
         "f1": round(metrics["f1"], 4),
         "roc_auc": round(metrics["roc_auc"], 4),
         "confusion_matrix": metrics["confusion_matrix"],
+        "threshold_summary": threshold_table,
     }
 
 
@@ -188,11 +223,52 @@ def main() -> None:
         ]
     )
     results.append(evaluate_model("Logistic Regression", logistic_pipeline, X_train, X_test, y_train, y_test))
-    results.append(build_random_forest_tuned(X_train, y_train, X_test, y_test))
+
+    balanced_logistic = Pipeline(
+        [
+            ("preprocessor", build_preprocessor(feature_columns)),
+            ("classifier", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42)),
+        ]
+    )
+    balanced_threshold, balanced_threshold_table = evaluate_thresholds(balanced_logistic, X_train, y_train)
+    balanced_logistic.fit(X_train, y_train)
+    y_prob_balanced = balanced_logistic.predict_proba(X_test)[:, 1]
+    y_pred_balanced = (y_prob_balanced >= balanced_threshold).astype(int)
+    balanced_metrics = compute_metrics(y_test, y_pred_balanced, y_prob_balanced)
+    results.append(
+        {
+            "model": "Logistic Regression (class_weight=balanced)",
+            "accuracy": round(balanced_metrics["accuracy"], 4),
+            "precision": round(balanced_metrics["precision"], 4),
+            "recall": round(balanced_metrics["recall"], 4),
+            "f1": round(balanced_metrics["f1"], 4),
+            "roc_auc": round(balanced_metrics["roc_auc"], 4),
+            "confusion_matrix": balanced_metrics["confusion_matrix"],
+            "selected_threshold": balanced_threshold,
+        }
+    )
+
+    rf_result = build_random_forest_tuned(X_train, y_train, X_test, y_test)
+    results.append(rf_result)
 
     comparison = pd.DataFrame(results)
     print("Final model comparison")
     print(comparison.to_string(index=False))
+    print("\nBalanced logistic threshold tuning summary")
+    print(balanced_threshold_table.sort_values("f1", ascending=False).head(10).to_string(index=False))
+    print(f"Selected threshold for balanced logistic: {balanced_threshold:.2f}")
+    print("\nBalanced random forest threshold tuning summary")
+    print(rf_result["threshold_summary"].sort_values("f1", ascending=False).head(10).to_string(index=False))
+    print(f"Selected threshold for balanced RF: {rf_result['selected_threshold']:.2f}")
+
+    best_candidate = comparison.sort_values("f1", ascending=False).head(1).to_dict(orient="records")[0]
+    print("\nModel selection recommendation")
+    print(f"Best candidate by F1 on validation-tuned threshold: {best_candidate['model']} (F1={best_candidate['f1']})")
+    if "Logistic Regression (class_weight=balanced)" in str(best_candidate["model"]):
+        print("Recommendation: keep Logistic Regression as the production candidate because it is more interpretable, stable, and competitive after class balancing and threshold optimization.")
+    else:
+        print("Recommendation: keep the top balanced Random Forest candidate as the current production benchmark for comparison, but validate interpretability and deployment constraints before final choice.")
+
     print("\nTime-based split check")
     print(evaluate_time_split(frame, feature_columns))
 
