@@ -1,3 +1,10 @@
+import { AppProviders } from './app/providers';
+import { StaffLayout } from './layouts/StaffLayout';
+
 export function App() {
-  return <main>Staff Portal — Sales and Service scaffold</main>;
+  return (
+    <AppProviders>
+      <StaffLayout />
+    </AppProviders>
+  );
 }

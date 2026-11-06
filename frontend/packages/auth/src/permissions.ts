@@ -1,3 +1,23 @@
-export type Permission = string;
+export type Permission =
+  | 'LEAD_VIEW'
+  | 'LEAD_CREATE'
+  | 'LEAD_UPDATE'
+  | 'QUOTE_CREATE'
+  | 'QUOTE_APPROVE'
+  | 'JOB_CARD_VIEW'
+  | 'JOB_CARD_UPDATE'
+  | 'PARTS_VIEW'
+  | 'PARTS_ISSUE'
+  | 'BACKORDER_CREATE'
+  | 'PAYMENT_CONFIRM'
+  | 'USER_MANAGE';
 
-export const permissionsByRole: Record<string, Permission[]> = {};
+export const permissionsByRole: Record<string, Permission[]> = {
+  CAR_SALES_STAFF: ['LEAD_VIEW', 'LEAD_CREATE', 'LEAD_UPDATE', 'QUOTE_CREATE'],
+  SERVICE_ADVISOR: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE', 'QUOTE_CREATE'],
+  FOREMAN_QC: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE'],
+  TECHNICIAN: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE'],
+  WAREHOUSE_STAFF: ['PARTS_VIEW', 'PARTS_ISSUE', 'BACKORDER_CREATE'],
+  FINANCE_CASHIER: ['PAYMENT_CONFIRM'],
+  SYSTEM_ADMIN: ['USER_MANAGE'],
+};

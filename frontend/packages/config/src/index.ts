@@ -1,3 +1,5 @@
 export const appConfig = {
-  imageBasePath: "/images"
+  imageBasePath: '/images',
 };
+
+export * from './env';

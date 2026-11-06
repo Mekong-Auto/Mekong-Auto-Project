@@ -3,4 +3,18 @@ export interface ApiErrorResponse {
   code: string;
   message: string;
   path?: string;
+  details?: Record<string, string | string[]>;
+}
+
+export interface PaginationMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  message?: string;
+  meta?: PaginationMeta;
 }
