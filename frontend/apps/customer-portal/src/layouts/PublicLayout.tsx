@@ -1,1 +1,3 @@
-export function PublicLayout() { return <>{/* Public layout */}</>; }
+export function PublicLayout() {
+  return <>{/* Public layout */}</>;
+}

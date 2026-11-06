@@ -1,1 +1,3 @@
-export function CustomerLayout() { return <>{/* Customer layout */}</>; }
+export function CustomerLayout() {
+  return <>{/* Customer layout */}</>;
+}

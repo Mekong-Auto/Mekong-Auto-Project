@@ -1,1 +1,3 @@
-export function AdminLayout() { return <>{/* Admin layout */}</>; }
+export function AdminLayout() {
+  return <>{/* Admin layout */}</>;
+}

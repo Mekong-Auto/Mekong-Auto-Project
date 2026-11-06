@@ -1,1 +1,3 @@
-export function StaffLayout() { return <>{/* Staff layout */}</>; }
+export function StaffLayout() {
+  return <>{/* Staff layout */}</>;
+}

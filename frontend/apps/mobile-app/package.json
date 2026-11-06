@@ -1,6 +1,13 @@
 {
   "name": "@mekong/mobile-app",
   "private": true,
-  "scripts": { "lint": "eslint src", "type-check": "tsc --noEmit" },
-  "dependencies": { "@mekong/api-client": "*", "@mekong/auth": "*", "@mekong/types": "*" }
+  "scripts": {
+    "lint": "eslint src",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mekong/api-client": "*",
+    "@mekong/auth": "*",
+    "@mekong/types": "*"
+  }
 }

@@ -2,6 +2,7 @@
   "name": "mekong-auto-frontend-monorepo",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -20,19 +21,39 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
-    "@vitejs/plugin-react": "^4.0.0",
-    "eslint": "^9.0.0",
-    "eslint-plugin-react-hooks": "^5.0.0",
-    "eslint-plugin-react-refresh": "^0.4.0",
-    "prettier": "^3.0.0",
-    "typescript": "5.9.3",
-    "typescript-eslint": "^8.0.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
+    "@tailwindcss/vite": "^4.3.4",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.8",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "husky": "^9.1.7",
+    "jsdom": "^29.1.1",
+    "lint-staged": "^16.4.0",
+    "msw": "^2.15.0",
+    "playwright": "^1.65.0",
+    "prettier": "^3.9.10",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "^4.3.4",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.72.1",
     "vite": "^6.2.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.106.1",
+    "axios": "^1.21.0",
+    "date-fns": "^4.4.0",
+    "lucide-react": "^1.70.0",
+    "react-hook-form": "^7.91.0",
+    "react-router-dom": "^7.18.5",
+    "zod": "^4.6.7",
+    "zustand": "^5.0.16"
   }
 }
-

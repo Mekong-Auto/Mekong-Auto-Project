@@ -9,7 +9,8 @@ export interface FrontendEnv {
 }
 
 const read = (key: string, fallback: string): string => {
-  const value = import.meta.env[key] as string | undefined;
+  const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
+  const value = meta.env?.[key];
   return value ?? fallback;
 };
 

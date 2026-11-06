@@ -1,1 +1,3 @@
-export function StaffHeader() { return <header>{/* Header */}</header>; }
+export function StaffHeader() {
+  return <header>{/* Header */}</header>;
+}

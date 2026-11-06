@@ -2,5 +2,8 @@
   "name": "@mekong/ui",
   "private": true,
   "main": "src/index.ts",
-  "scripts": { "lint": "eslint src", "type-check": "tsc --noEmit" }
+  "scripts": {
+    "lint": "eslint src",
+    "type-check": "tsc --noEmit"
+  }
 }
