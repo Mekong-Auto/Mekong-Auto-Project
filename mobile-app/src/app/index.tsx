@@ -1,8 +1,10 @@
 // src/app/index.tsx
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Animated,
   Image,
   KeyboardAvoidingView,
+  PanResponder,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -22,6 +24,85 @@ import { useLuxuryModal } from '../components/LuxuryModal';
 const CAR_IMAGE = require('../../assets/images/car.png');
 
 type Step = 'splash' | 'onboarding' | 'login';
+
+// --- NÚT VUỐT ĐỂ BẮT ĐẦU: kéo chấm xanh sang dấu tích để chuyển màn hình ---
+const THUMB_SIZE = 44;
+const TRACK_PADDING = 6;
+const SWIPE_THRESHOLD = 0.8; // kéo qua 80% quãng đường là hoàn thành
+
+function SwipeToStart({ label, onComplete }: { label: string; onComplete: () => void }) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const translateX = useRef(new Animated.Value(0)).current;
+  const completedRef = useRef(false);
+
+  // PanResponder chỉ được tạo 1 lần nên dùng ref để luôn đọc được giá trị mới nhất
+  const maxX = Math.max(trackWidth - THUMB_SIZE - TRACK_PADDING * 2, 0);
+  const maxXRef = useRef(0);
+  maxXRef.current = maxX;
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const springBack = () =>
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      bounciness: 6,
+    }).start();
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => {
+        if (completedRef.current) return;
+        translateX.setValue(Math.min(Math.max(g.dx, 0), maxXRef.current));
+      },
+      onPanResponderRelease: (_, g) => {
+        if (completedRef.current) return;
+        const max = maxXRef.current;
+        if (max > 0 && g.dx >= max * SWIPE_THRESHOLD) {
+          completedRef.current = true;
+          Animated.timing(translateX, {
+            toValue: max,
+            duration: 120,
+            useNativeDriver: true,
+          }).start(() => onCompleteRef.current());
+        } else {
+          springBack();
+        }
+      },
+      onPanResponderTerminate: () => {
+        if (!completedRef.current) springBack();
+      },
+    })
+  ).current;
+
+  const labelOpacity = translateX.interpolate({
+    inputRange: [0, maxX || 1],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+
+  return (
+    <View style={styles.swipeTrack} onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}>
+      <Animated.Text style={[styles.swipeLabel, { opacity: labelOpacity }]} pointerEvents="none">
+        {label}
+      </Animated.Text>
+
+      <View style={styles.swipeCheck} pointerEvents="none">
+        <Ionicons name="checkmark" size={18} color={COLORS.text} />
+      </View>
+
+      <Animated.View
+        style={[styles.swipeThumb, { transform: [{ translateX }] }]}
+        {...panResponder.panHandlers}
+      >
+        <Ionicons name="car-sport-outline" size={20} color={COLORS.white} />
+      </Animated.View>
+    </View>
+  );
+}
 
 export default function LuxuryAuthScreen() {
   const [step, setStep] = useState<Step>('splash');
@@ -95,19 +176,7 @@ export default function LuxuryAuthScreen() {
           <Image source={CAR_IMAGE} style={styles.carImage} resizeMode="contain" />
         </View>
 
-        <TouchableOpacity
-          style={styles.getStarted}
-          activeOpacity={0.85}
-          onPress={() => setStep('login')}
-        >
-          <View style={styles.getStartedLeft}>
-            <Ionicons name="car-sport-outline" size={20} color={COLORS.white} />
-          </View>
-          <Text style={styles.getStartedText}>Bắt đầu phiên làm việc</Text>
-          <View style={styles.getStartedRight}>
-            <Ionicons name="checkmark" size={18} color={COLORS.text} />
-          </View>
-        </TouchableOpacity>
+        <SwipeToStart label="Vuốt để bắt đầu" onComplete={() => setStep('login')} />
       </SafeAreaView>
     );
   }
@@ -309,36 +378,41 @@ const styles = StyleSheet.create({
     aspectRatio: 436 / 232,
     marginRight: -48,
   },
-  getStarted: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  swipeTrack: {
+    height: THUMB_SIZE + TRACK_PADDING * 2,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.round,
     marginHorizontal: SPACING.xl,
     marginBottom: SPACING.xl,
-    padding: 6,
+    justifyContent: 'center',
   },
-  getStartedLeft: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  swipeLabel: {
+    textAlign: 'center',
+    fontSize: 14,
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  swipeThumb: {
+    position: 'absolute',
+    left: TRACK_PADDING,
+    top: TRACK_PADDING,
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
+    borderRadius: THUMB_SIZE / 2,
     backgroundColor: COLORS.blue,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  getStartedRight: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  swipeCheck: {
+    position: 'absolute',
+    right: TRACK_PADDING,
+    top: TRACK_PADDING,
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
+    borderRadius: THUMB_SIZE / 2,
     backgroundColor: COLORS.pillSurface,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  getStartedText: {
-    fontSize: 14,
-    color: COLORS.text,
-    fontWeight: '700',
   },
 
   // Login
