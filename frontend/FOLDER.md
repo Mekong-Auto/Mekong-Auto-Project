@@ -1,135 +1,282 @@
+# Chuẩn tổ chức thư mục Frontend — Mekong Auto
 
-## 3.1. Cây thư mục có chú thích từng file
+Tài liệu này là chuẩn chính thức để tổ chức toàn bộ frontend Mekong Auto từ đầu đến cuối dự án. Cấu trúc dành cho monorepo React + TypeScript, gồm customer portal, staff portal, admin portal và mobile app.
 
-### Ký hiệu
+## 1. Đánh giá cấu trúc hiện tại
 
-- `[ĐÃ CÓ]`: file hiện đã tồn tại trong repository.
-- `[CẦN TẠO]`: file cần tạo khi bắt đầu triển khai phần tương ứng.
-- `[TÙY CHỌN]`: chỉ tạo nếu dự án thực sự cần.
-- `[PHÁT SINH]`: có thể thêm file mới bên trong thư mục khi nghiệp vụ mở rộng.
+Cấu trúc hiện tại đi đúng hướng vì đã tách `apps/`, `packages/` và có một `staff-portal` dùng chung. Tuy nhiên cần chuẩn hóa thêm:
+
+- `parts` phải là module độc lập trong `staff-portal`, không đặt lẫn trong `service`.
+- Ba FE phải có ownership rõ: FE 1 phụ trách Sales, FE 2 Service, FE 3 Parts.
+- Phải quy định ranh giới giữa `app`, `page`, `feature`, `package` và `shared`.
+- Các module phải có cấu trúc nội bộ thống nhất để dễ phát triển và bàn giao.
+
+## 2. Cây thư mục chuẩn
 
 ```text
 frontend/
-├── package.json                         # [ĐÃ CÓ] Workspace, script và dependency gốc.
-├── package-lock.json                    # [TỰ SINH] npm tạo sau lần npm install đầu tiên.
-├── tsconfig.base.json                   # [CẦN TẠO] Cấu hình TypeScript dùng chung cho mọi app/package.
-├── vite.config.ts                       # [CẦN TẠO] Cấu hình Vite chung nếu nhóm dùng config dùng chung.
-├── eslint.config.js                     # [CẦN TẠO] Quy tắc lint chung.
-├── prettier.config.js                   # [CẦN TẠO] Quy tắc format chung.
-├── .editorconfig                        # [CẦN TẠO] Quy tắc xuống dòng, indent và encoding.
-├── .env.example                         # [CẦN TẠO] Danh sách biến môi trường mẫu, không chứa secret.
-├── README.md                            # [CẦN TẠO] Hướng dẫn cài đặt, chạy và build frontend.
-├── FRONTEND_TEAM_CONVENTION.md          # [ĐÃ CÓ] Quy ước kiến trúc và làm việc của frontend.
-│
 ├── apps/
-│   ├── customer-portal/                 # [CẦN TẠO] Cổng khách hàng.
-│   │   ├── package.json                 # [CẦN TẠO] Dependency và script riêng của app.
-│   │   ├── index.html                   # [CẦN TẠO] HTML entry của Vite.
+│   ├── customer-portal/
 │   │   └── src/
-│   │       ├── main.tsx                 # [CẦN TẠO] Điểm khởi động React.
-│   │       ├── App.tsx                  # [CẦN TẠO] Root component và provider của app.
-│   │       ├── routes/                  # [ĐÃ TẠO] Khai báo route customer.
-│   │       │   └── customer-routes.tsx  # [CẦN TẠO] Route catalogue, lái thử, bảo hành.
-│   │       ├── layouts/                 # [ĐÃ TẠO] Layout public và customer đăng nhập.
-│   │       │   ├── PublicLayout.tsx     # [CẦN TẠO] Header/footer cho trang công khai.
-│   │       │   └── CustomerLayout.tsx   # [CẦN TẠO] Sidebar/header của khách hàng.
-│   │       ├── pages/                   # [ĐÃ TẠO] Mỗi file là một màn hình.
-│   │       │   └── *.tsx                # [PHÁT SINH] Trang mới khi thêm nghiệp vụ customer.
-│   │       ├── features/                # [ĐÃ TẠO] Module nghiệp vụ customer.
-│   │       │   └── */                   # [PHÁT SINH] vehicles, test-drive, warranty...
-│   │       └── styles/                  # [ĐÃ TẠO] Style riêng của app nếu cần.
-│   │
-│   ├── staff-portal/                    # [CẦN TẠO] App chung của SV06 và SV07.
-│   │   ├── package.json                 # [CẦN TẠO] Dependency và script riêng của staff portal.
-│   │   ├── index.html                   # [CẦN TẠO] HTML entry.
+│   │       ├── app/              # Bootstrap, providers, cấu hình app
+│   │       ├── routes/           # Route customer
+│   │       ├── layouts/          # PublicLayout, CustomerLayout
+│   │       ├── pages/            # Màn hình theo route
+│   │       └── features/         # vehicles, test-drives, warranty...
+│   ├── staff-portal/
 │   │   └── src/
-│   │       ├── main.tsx                 # [CẦN TẠO] Điểm khởi động staff portal.
-│   │       ├── App.tsx                  # [CẦN TẠO] Root provider và layout.
-│   │       ├── routes/                  # [ĐÃ TẠO] Route chung, Sales và Service.
-│   │       │   ├── staff-routes.tsx     # [CẦN TẠO] Route dashboard và route dùng chung.
-│   │       │   ├── sales-routes.tsx     # [CẦN TẠO] Route thuộc SV06.
-│   │       │   └── service-routes.tsx   # [CẦN TẠO] Route thuộc SV07.
-│   │       ├── layouts/                 # [ĐÃ TẠO] Khung giao diện nhân viên.
-│   │       │   ├── StaffLayout.tsx      # [CẦN TẠO] Layout chính sau đăng nhập.
-│   │       │   ├── StaffHeader.tsx      # [CẦN TẠO] Header, user menu, notification.
-│   │       │   └── StaffSidebar.tsx     # [CẦN TẠO] Menu lọc theo role/permission.
-│   │       ├── pages/                   # [ĐÃ TẠO] Page theo route.
-│   │       │   ├── DashboardPage.tsx    # [CẦN TẠO] Dashboard chung nếu cần.
-│   │       │   ├── sales/               # [ĐÃ TẠO] Ownership của SV06.
-│   │       │   │   └── *.tsx            # [PHÁT SINH] Lead, quote, VIN 360...
-│   │       │   └── service/             # [ĐÃ TẠO] Ownership của SV07.
-│   │       │       └── *.tsx            # [PHÁT SINH] Job Card, Kanban, Parts...
-│   │       ├── features/                # [ĐÃ TẠO] Logic nghiệp vụ theo module.
-│   │       │   ├── sales/               # [ĐÃ TẠO] Logic Sales/CRM của SV06.
-│   │       │   │   └── */                # [PHÁT SINH] components, hooks, services...
-│   │       │   └── service/             # [ĐÃ TẠO] Logic Service/Parts của SV07.
-│   │       │       ├── appointments/    # [ĐÃ TẠO] Lịch hẹn.
-│   │       │       ├── job-cards/       # [ĐÃ TẠO] Lệnh sửa chữa.
-│   │       │       ├── tasks/           # [ĐÃ TẠO] Công việc kỹ thuật.
-│   │       │       ├── kanban/          # [ĐÃ TẠO] Điều phối 25 khoang.
-│   │       │       ├── quotations/      # [ĐÃ TẠO] Báo giá dịch vụ.
-│   │       │       ├── parts/           # [ĐÃ TẠO] Phụ tùng và tồn kho.
-│   │       │       ├── qc/              # [ĐÃ TẠO] Kiểm tra chất lượng.
-│   │       │       ├── warranty/        # [ĐÃ TẠO] Claim bảo hành.
-│   │       │       ├── websocket/       # [ĐÃ TẠO] Cập nhật realtime.
-│   │       │       └── shared/          # [ĐÃ TẠO] Helper riêng cho Service.
-│   │       └── styles/                  # [ĐÃ TẠO] Style riêng nếu UI chung chưa đủ.
-│   │
-│   ├── admin-portal/                    # [CẦN TẠO] Quản trị, báo cáo, audit log.
-│   │   └── src/                         # [PHÁT SINH] Tương tự customer/staff.
-│   │
-│   └── mobile-app/                      # [CẦN TẠO] App riêng cho SV08.
-│       └── src/                         # [PHÁT SINH] Kỹ thuật viên và cố vấn dịch vụ.
-│
+│   │       ├── app/              # Bootstrap, providers, cấu hình app
+│   │       ├── routes/           # Route chung và route module
+│   │       ├── layouts/          # StaffLayout, Header, Sidebar
+│   │       ├── pages/            # Page mỏng, chỉ ghép feature
+│   │       ├── features/
+│   │       │   ├── sales/        # FE 1 — Sales & CRM
+│   │       │   ├── service/      # FE 2 — Workshop & Warranty
+│   │       │   ├── parts/        # FE 3 — Parts & Inventory
+│   │       │   └── dashboard/    # Dashboard staff dùng chung
+│   │       └── shared/           # Chỉ dùng trong staff-portal
+│   ├── admin-portal/
+│   │   └── src/
+│   │       ├── app/
+│   │       ├── routes/
+│   │       ├── layouts/
+│   │       ├── pages/
+│   │       └── features/         # users, roles, reports, audit-logs...
+│   └── mobile-app/
+│       └── src/
+│           ├── app/
+│           ├── navigation/
+│           ├── screens/
+│           ├── features/
+│           └── shared/
 ├── packages/
-│   ├── ui/                              # [ĐÃ TẠO] Component giao diện dùng chung.
-│   │   └── src/                         # [CẦN TẠO] Button, Table, Modal, Badge...
-│   ├── auth/                            # [ĐÃ TẠO] Login, token, role và permission.
-│   │   └── src/                         # [CẦN TẠO] AuthProvider, guards, roles.
-│   ├── api-client/                      # [ĐÃ TẠO] Axios instance và API modules.
-│   │   └── src/                         # [CẦN TẠO] auth-api, workshop-api, parts-api...
-│   ├── types/                           # [ĐÃ TẠO] DTO, interface và enum dùng chung.
-│   │   └── src/                         # [CẦN TẠO] vehicle, sales, workshop, parts...
-│   ├── validation/                      # [ĐÃ TẠO] Schema Zod cho form.
-│   │   └── src/                         # [CẦN TẠO] Schema auth, sales, workshop...
-│   ├── config/                          # [ĐÃ TẠO] Environment, navigation, constants.
-│   │   └── src/                         # [CẦN TẠO] Không hard-code URL trong page.
-│   └── test-utils/                      # [ĐÃ TẠO] Mock provider và helper test.
-│       └── src/                         # [CẦN TẠO] Fixture builder, render helper.
-│
+│   ├── ui/                       # Button, Table, Modal, Badge...
+│   ├── auth/                     # Session, token, role, permission
+│   ├── api-client/               # HTTP client, interceptor, API modules
+│   ├── types/                    # DTO, enum, type dùng chung
+│   ├── validation/               # Zod schema dùng chung
+│   ├── config/                   # Environment, constants, feature flags
+│   ├── test-utils/               # Render helper, fixture, mock provider
+│   └── assets/                   # Logo, icon, font dùng chung nếu cần
 ├── public/
-│   └── images/                          # [ĐÃ CÓ] Tài nguyên hình ảnh catalogue.
-│       ├── Toyota_Camry/                # [ĐÃ CÓ] Ảnh Camry, brochure và source.
-│       ├── Toyota_Corolla_Cross/        # [ĐÃ CÓ] Ảnh Corolla Cross.
-│       └── Toyota_Hilux/                # [ĐÃ CÓ] Ảnh Hilux.
-│
-└── tests/
-    ├── e2e/                             # [ĐÃ TẠO] Test luồng từ login đến hoàn tất nghiệp vụ.
-    ├── integration/                     # [ĐÃ TẠO] Test page/API/permission kết hợp.
-    └── fixtures/                        # [ĐÃ TẠO] Dữ liệu test và mock response.
+│   └── images/                   # Catalogue, brochure, ảnh sản phẩm
+├── tests/
+│   ├── e2e/
+│   ├── integration/
+│   └── fixtures/
+├── FOLDER.md
+├── FRONTEND_TEAM_CONVENTION.md
+├── package.json
+├── tsconfig.base.json
+├── vite.config.ts
+├── eslint.config.js
+├── prettier.config.js
+└── .env.example
 ```
 
-### Các file có thể phát sinh thêm
+Không cần tạo trước mọi file. Chỉ tạo file khi bắt đầu tính năng, nhưng phải đặt đúng vị trí.
 
-Cây trên là khung kiến trúc, không phải danh sách file cuối cùng. Trong quá trình làm dự án chắc chắn sẽ phát sinh thêm file, nhưng phải phát sinh **bên trong đúng module**. Ví dụ:
+## 3. Phân công ba FE
+
+`staff-portal` là một ứng dụng duy nhất. Không tạo ba app riêng và không tạo ba bản sao layout/sidebar.
+
+| FE | Ownership | Thư mục chính |
+|---|---|---|
+| FE 1 | Sales & CRM | `features/sales`, `pages/sales`, `routes/sales-routes.tsx` |
+| FE 2 | Service & Warranty | `features/service`, `pages/service`, `routes/service-routes.tsx` |
+| FE 3 | Parts & Inventory | `features/parts`, `pages/parts`, `routes/parts-routes.tsx` |
+
+Các thư mục sau là shared ownership, phải review trước khi sửa:
+
+- `staff-portal/src/app`
+- `staff-portal/src/routes`
+- `staff-portal/src/layouts`
+- `packages/ui`, `auth`, `api-client`, `types`, `validation`
+
+Mỗi FE được sửa sâu trong module của mình. Nếu cần thay đổi package dùng chung hoặc module của FE khác, phải trao đổi và ghi rõ trong PR.
+
+## 4. Cấu trúc bên trong mỗi feature
+
+Ví dụ:
 
 ```text
 features/service/job-cards/
-├── components/JobCardTable.tsx          # Bảng danh sách Job Card.
-├── components/JobCardForm.tsx           # Form tạo/cập nhật Job Card.
-├── hooks/useJobCards.ts                  # TanStack Query hook.
-├── services/job-card-api.ts              # Hàm gọi API qua api-client.
-├── schemas/job-card-schema.ts            # Zod schema của form.
-├── types.ts                              # Type chỉ dùng riêng cho feature.
-└── index.ts                              # Public exports của feature.
+├── components/          # UI chỉ phục vụ Job Card
+├── hooks/               # useJobCards, useJobCardDetail
+├── services/            # API mapping của feature
+├── schemas/             # Zod schema cho form
+├── mocks/               # Mock riêng nếu cần
+├── types.ts             # Type cục bộ
+├── constants.ts         # Hằng số cục bộ
+└── index.ts             # Public exports
 ```
 
-Không cần tạo trước mọi file trong cây. Chỉ tạo file khi bắt đầu làm chức năng tương ứng. Tuy nhiên, không tự ý đổi tầng kiến trúc hoặc đặt file nghiệp vụ vào `packages/ui`, `public` hay thư mục của module khác.
+Áp dụng tương tự cho `sales/leads`, `service/appointments`, `parts/inventory`, `parts/backorders`.
 
-### Phân biệt file tự tạo và file tự sinh
+- `components/`: component có kiến thức nghiệp vụ như `JobCardTable`, `LeadPipeline`, `PartsStockTable`.
+- `hooks/`: hook lấy dữ liệu và điều phối logic; dùng API qua `packages/api-client`.
+- `services/`: request/response mapping và hàm gọi API của feature.
+- `schemas/`: validation form bằng Zod.
+- `types.ts`, `constants.ts`: chỉ dành cho feature; không tạo lại enum dùng chung.
+- `index.ts`: export public, hạn chế import sâu vào nội bộ.
 
-- `package.json`, `tsconfig.base.json`, `vite.config.ts`, ESLint, Prettier và `.env.example`: nhóm frontend tự tạo/chốt.
-- `package-lock.json`: npm tự sinh; không tự viết thủ công.
-- `main.tsx`, `App.tsx`, route, layout, page, component, hook, API module và type: lập trình viên tự tạo.
-- Ảnh trong `public/images`: tài nguyên đã có, chỉ thêm ảnh mới khi cần và phải giữ quy ước đường dẫn.
-- File build như `dist/`, cache và log: không đưa vào source control.
+## 5. Vai trò từng thư mục
+
+### `apps/`
+
+Chứa sản phẩm có thể chạy độc lập. App có entry point, package, route và layout riêng; logic dùng chung đưa vào `packages/`.
+
+### `pages/`
+
+Mỗi file là một màn hình/route. Page phải mỏng: đọc params, ghép feature và bố trí layout; không chứa toàn bộ API/nghiệp vụ.
+
+### `routes/`
+
+Khai báo URL, protected route và permission của route. Không viết UI nghiệp vụ trong route.
+
+### `layouts/`
+
+Chứa khung giao diện, header, sidebar, breadcrumb và outlet. Không đặt logic riêng của Sales, Service hoặc Parts.
+
+### `shared/`
+
+Helper hoặc component chỉ dùng trong một app. Nếu dùng từ hai app trở lên, chuyển sang `packages/`.
+
+### `packages/ui/`
+
+Component thuần giao diện: `Button`, `DataTable`, `Modal`, `StatusBadge`, `ConfirmDialog`. Không đặt component nghiệp vụ như `JobCardTable` ở đây.
+
+### `packages/api-client/`
+
+HTTP client, interceptor, API module và error mapping. Component không gọi Axios trực tiếp.
+
+### `packages/types/`
+
+DTO, enum và type được dùng từ hai module/app trở lên. Đây là nguồn chuẩn cho trạng thái Job Card, Task, role và API response.
+
+### `packages/auth/`
+
+Session, access token, refresh token, role, permission, `ProtectedRoute` và permission guard.
+
+### `packages/validation/`
+
+Schema dùng chung. Schema chỉ dùng một feature để trong feature đó.
+
+### `packages/config/`
+
+Environment, URL service, route constants và feature flags.
+
+### `public/`
+
+File tĩnh truy cập bằng URL như ảnh catalogue, logo, brochure. Không đặt code, API response hay secret.
+
+## 6. Route staff chuẩn
+
+```text
+/staff
+/staff/sales/leads
+/staff/sales/customers
+/staff/sales/test-drives
+/staff/sales/quotes
+/staff/sales/vin-holds
+/staff/sales/vin-360
+/staff/service/appointments
+/staff/service/reception
+/staff/service/job-cards
+/staff/service/kanban
+/staff/service/tasks
+/staff/service/qc
+/staff/service/warranty-claims
+/staff/parts/catalog
+/staff/parts/inventory
+/staff/parts/job-card-issues
+/staff/parts/backorders
+/staff/parts/counter-sales
+```
+
+Route Parts phải nằm trong `parts-routes.tsx`, không đặt vào `service-routes.tsx` chỉ vì Parts phục vụ xưởng.
+
+## 7. Quy tắc import
+
+Luồng phụ thuộc được phép:
+
+```text
+app/page → feature → packages
+app/page → packages
+packages → packages nền tảng phù hợp
+```
+
+Không được:
+
+- Feature Sales import file nội bộ của Service hoặc Parts.
+- Component gọi Axios trực tiếp.
+- `packages/ui` import ngược vào `apps/`.
+- Tạo vòng phụ thuộc giữa package.
+- Copy component dùng chung vào từng module.
+
+## 8. Quy ước đặt tên
+
+- Thư mục: `kebab-case`, ví dụ `job-cards`, `backorders`.
+- Component: `PascalCase.tsx`, ví dụ `JobCardTable.tsx`.
+- Hook: `use` + camelCase, ví dụ `useJobCards.ts`.
+- API/service: `kebab-case`, ví dụ `job-card-api.ts`.
+- Schema: `kebab-case-schema.ts`.
+- Type dùng chung đặt ở `packages/types`; type cục bộ đặt trong `types.ts`.
+- Không dùng tên mơ hồ như `utils2`, `common-new`, `misc`.
+
+## 9. Quy tắc dữ liệu và API
+
+- Frontend dùng camelCase; snake_case của backend chuyển đổi tại API client.
+- Ngày giờ truyền ISO-8601, hiển thị theo timezone Việt Nam.
+- Tiền truyền dạng number, chỉ format VND ở lớp hiển thị.
+- Trạng thái backend là nguồn sự thật; frontend không tự thêm trạng thái nghiệp vụ.
+- DTO dùng chung phải đặt trong `packages/types`.
+- API chưa có contract chính thức phải đánh dấu TBD và dùng mock đúng shape.
+- JSON text như `intakeImages`, `checklistItems` phải serialize/deserialize tập trung.
+
+## 10. Test
+
+```text
+features/<module>/**/__tests__/       # Unit/component gần code
+tests/integration/                    # Page + API + permission
+tests/e2e/                            # Luồng xuyên hệ thống
+tests/fixtures/                       # Mock dùng chung
+```
+
+Mỗi feature tối thiểu kiểm tra loading, empty, error, success, forbidden, validation và permission. Luồng chính: Appointment → Job Card → Task → cấp Parts → Backorder nếu thiếu hàng → QC → thanh toán → bàn giao.
+
+## 11. Quy trình tạo tính năng mới
+
+1. Xác định portal, module ownership và route.
+2. Kiểm tra DTO, enum, permission và API contract.
+3. Tạo feature folder đúng module.
+4. Tạo service, hook, schema và component.
+5. Tạo page mỏng và đăng ký route.
+6. Thêm loading/empty/error/success/forbidden state.
+7. Viết test.
+8. Chạy type-check, lint, test và build.
+9. Cập nhật tài liệu nếu thay đổi route, DTO, permission hoặc API.
+
+## 12. Checklist trước khi merge
+
+- [ ] Code nằm đúng ownership của FE.
+- [ ] Không tạo app riêng cho Sales, Service hoặc Parts.
+- [ ] Không gọi API trực tiếp trong JSX.
+- [ ] Không tạo enum trùng.
+- [ ] Không copy component dùng chung.
+- [ ] Có permission guard.
+- [ ] Có đầy đủ các trạng thái UI.
+- [ ] Không hard-code URL hoặc secret.
+- [ ] Có test phù hợp.
+- [ ] Đã chạy lint, type-check, test và build.
+
+## 13. Nguyên tắc quyết định nhanh
+
+- Chỉ dùng trong một feature → đặt trong feature đó.
+- Dùng trong nhiều feature của một app → đặt trong `src/shared`.
+- Dùng từ hai app trở lên → đặt trong `packages/`.
+- Có kiến thức nghiệp vụ → đặt trong feature, không đặt vào `packages/ui`.
+- Là bootstrap, route hoặc layout → đặt ở cấp app.
+
+Với cấu trúc này, ba FE có thể phát triển song song trên cùng `staff-portal`, giảm xung đột code và vẫn đủ khả năng mở rộng toàn bộ hệ thống Mekong Auto.
+
