@@ -18,6 +18,8 @@ CREATE TABLE dbo.leads (
  assigned_sales_staff_id UNIQUEIDENTIFIER NOT NULL,
  source VARCHAR(32) NOT NULL,
  interested_model_id INT NOT NULL,
+ budget_min DECIMAL(15,2) NULL,
+ budget_max DECIMAL(15,2) NULL,
  lead_status VARCHAR(24) NOT NULL CHECK (lead_status IN ('NEW','CONTACTED','TEST_DRIVEN','NEGOTIATING','WON','LOST')),
  ai_score DECIMAL(5,2) NOT NULL DEFAULT 0 CHECK (ai_score BETWEEN 0 AND 100),
  ai_classification VARCHAR(8) NOT NULL CHECK (ai_classification IN ('HOT','WARM','COLD')),
@@ -54,6 +56,7 @@ CREATE TABLE dbo.sales_quotations (
 );
 IF OBJECT_ID(N'dbo.sales_contracts', N'U') IS NULL
 CREATE TABLE dbo.sales_contracts (
+ lead_id UNIQUEIDENTIFIER NOT NULL,
  contract_id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY DEFAULT NEWSEQUENTIALID(),
  contract_number VARCHAR(32) NOT NULL UNIQUE,
  customer_id UNIQUEIDENTIFIER NOT NULL,
@@ -62,7 +65,8 @@ CREATE TABLE dbo.sales_contracts (
  total_price DECIMAL(15,2) NOT NULL,
  paid_amount DECIMAL(15,2) NOT NULL DEFAULT 0,
  contract_status VARCHAR(20) NOT NULL CHECK (contract_status IN ('DRAFT','DEPOSITED','DISBURSED','FULLY_PAID','CANCELLED')),
- created_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME()
+ created_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
+ signed_at DATETIME2(3) NULL,
 );
 IF OBJECT_ID(N'dbo.vehicle_handovers', N'U') IS NULL
 CREATE TABLE dbo.vehicle_handovers (
