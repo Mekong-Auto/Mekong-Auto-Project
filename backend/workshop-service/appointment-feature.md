@@ -67,6 +67,8 @@ Response mong đợi:
 }
 ```
 
+Khi chạy trên Docker, service sử dụng PostgreSQL qua hostname `postgres`, Mock OEM qua `http://mockoon-oem:3001` và lắng nghe cổng nội bộ `8084`.
+
 ## 3. Danh sách API
 
 Base URL:
@@ -134,6 +136,36 @@ http://localhost:8084/api/v1/services
 
 ## 4. Quy tắc trạng thái
 
+### Luồng xử lý dịch vụ
+
+Luồng nghiệp vụ chính của module:
+
+```text
+Appointment
+  -> Job Card
+  -> Job Task
+  -> Service Quotation
+  -> Thực hiện sửa chữa
+  -> QC Inspection
+  -> Thanh toán/Hoàn tất Job Card
+```
+
+Khi chuyển Appointment sang Job Card:
+
+1. Job Card lấy VIN từ Appointment.
+2. Job Card lấy thông tin khách hàng liên quan.
+3. Service Advisor có thể tiếp tục tạo công việc và báo giá.
+4. Job Task được gán kỹ thuật viên và khoang sửa chữa.
+5. QC Inspection bắt buộc đạt `PASSED` trước khi Job Card có thể hoàn tất.
+
+Các thành phần dữ liệu dạng danh sách có cấu trúc phức tạp được lưu dưới dạng JSONB:
+
+| Trường | Phân hệ |
+| --- | --- |
+| `checklist_items` | QC Inspection |
+| `parts_items` | Service Quotation |
+| `evidence_images` | Warranty Claim |
+
 ### Appointment
 
 Các trạng thái hợp lệ: `BOOKED`, `ARRIVED`, `RESCHEDULED`, `CANCELLED`.
@@ -185,6 +217,8 @@ Các trạng thái hợp lệ: `DRAFT`, `SENT_TO_CUSTOMER`, `PARTIALLY_APPROVED`
 | `user` | `password` | `ROLE_USER` |
 | `advisor` | `password` | `ROLE_SERVICE_ADVISOR` |
 | `technician` | `password` | `ROLE_TECHNICIAN` |
+| `customer` | `password` | `ROLE_CUSTOMER` |
+| `foreman` | `password` | `ROLE_FOREMAN_QC` |
 
 Tài khoản trên là tài khoản in-memory dành cho môi trường phát triển và demo. Khi triển khai production cần thay bằng nguồn người dùng/JWT của hệ thống identity.
 
