@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 
 class LeadScoreRequest(BaseModel):
@@ -44,3 +44,8 @@ class LeadScoreResponse(BaseModel):
     probability: float
     level: Literal["HOT", "WARM", "COLD"]
     model_version: str
+
+    @computed_field
+    @property
+    def segment(self) -> str:
+        return self.level.title()
