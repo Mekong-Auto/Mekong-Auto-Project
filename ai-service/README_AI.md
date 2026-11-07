@@ -190,3 +190,62 @@ pytest -q
   - Threshold tối ưu cho Logistic balanced là 0.40 với F1 0.3395 trên validation folds; threshold tối ưu cho Random Forest balanced là 0.10 với F1 0.3370.
 - Kết luận bước hiện tại: sau khi xử lý class imbalance, mô hình tốt nhất theo F1 và threshold tuning trên validation-only là `RandomForestClassifier (balanced + tuned threshold)`, nhưng `Logistic Regression` vẫn là mô hình tham chiếu dễ giải thích, ổn định và tương tranh. Nếu cần chốt model tạm thời cho benchmark, Random Forest balanced với threshold 0.10 là lựa chọn theo số liệu hiện tại, nhưng vẫn cần kiểm thử thêm trên dữ liệu historical và kiểm tra business requirement trước khi deploy.
 - File thực thi mới: [ai-service/src/evaluation/final_evaluation.py](ai-service/src/evaluation/final_evaluation.py).
+
+### 2026-11-06 - 7: API độc lập FastAPI cho model đã chốt
+- Tổ chức lại mã nguồn thành các phần rõ ràng:
+  - training: [ai-service/src/models/train_final_model.py](ai-service/src/models/train_final_model.py)
+  - model artifact: [ai-service/models](ai-service/models)
+  - API schema: [ai-service/app/api/schemas.py](ai-service/app/api/schemas.py)
+  - API service: [ai-service/app/services/lead_scoring_service.py](ai-service/app/services/lead_scoring_service.py)
+  - endpoint: [ai-service/app/main.py](ai-service/app/main.py)
+  - tests: [ai-service/tests/test_api.py](ai-service/tests/test_api.py)
+- Mô hình đã chốt là `RandomForestClassifier` với `class_weight="balanced"`, lưu dưới dạng một `Pipeline` scikit-learn hoàn chỉnh bằng `joblib` để prediction dùng đúng đúng quy trình train.
+- API độc lập chạy không cần PostgreSQL hay ASP.NET.
+- Endpoint: `POST /api/ai/lead-score`
+- Response trả về `lead_id`, `probability`, `level`, `model_version`.
+- Threshold cho `HOT/WARM/COLD` được đặt trong cấu hình có thể chỉnh sửa, không phải ngưỡng tối ưu đã được chứng minh.
+- Validation kiểm tra: input rỗng, missing values, category không hợp lệ, category chưa từng gặp trong train, và lỗi model loading.
+
+### Hướng dẫn chạy local
+```bash
+cd ai-service
+python -m venv .venv312
+.venv312\Scripts\activate
+pip install -r requirements.txt
+python src/models/train_final_model.py
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Sau khi chạy, truy cập Swagger UI tại:
+- http://localhost:8000/docs
+- http://localhost:8000/redoc
+
+### Ví dụ request mẫu
+```json
+{
+  "lead_id": "LEAD-1001",
+  "source": "Website",
+  "interested_model_id": "Model-A",
+  "budget_min": 600000000,
+  "budget_max": 900000000,
+  "lead_status": "Qualified",
+  "ai_score": 82,
+  "ai_classification": "High",
+  "budget_ratio": 0.67,
+  "days_since_last_contact": 4,
+  "lead_age_days": 15,
+  "days_to_next_follow_up": 2,
+  "has_test_drive": 1,
+  "has_quotation": 1,
+  "is_recent_contact": 1,
+  "is_follow_up_soon": 1
+}
+```
+
+### Tiêu chí nghiệm thu cuối tuần
+- Model được train và lưu thành pipeline duy nhất bằng `joblib`.
+- API có endpoint `POST /api/ai/lead-score` và trả về `probability`, `level`, `model_version`.
+- Input sai bị reject bằng HTTP 400/422.
+- Chạy local độc lập trên dữ liệu mẫu mà không cần PostgreSQL hoặc ASP.NET.
+- Unit test cơ bản cho health check, request hợp lệ và request không hợp lệ chạy thành công.
+- Dữ liệu mock được dùng như công cụ kiểm thử, nhưng chưa tuyên bố hiệu quả thực tế trên dữ liệu thật.

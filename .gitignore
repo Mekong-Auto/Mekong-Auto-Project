@@ -11,6 +11,8 @@
 *$py.class
 **/.pytest_cache/
 .venv/
+.venv*/
+**/.venv*/
 env/
 venv/
 ENV/

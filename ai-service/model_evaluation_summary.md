@@ -1,4 +1,4 @@
-# Tuần 6 – Tổng kết đánh giá cuối cùng cho Lead Scoring
+# Tổng kết đánh giá cuối cùng cho Lead Scoring
 
 ## Mục tiêu
 Đánh giá cuối cùng được thực hiện theo đúng các nguyên tắc của dự án:
