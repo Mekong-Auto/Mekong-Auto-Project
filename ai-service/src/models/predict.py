@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import joblib
 import pandas as pd
 
 from src.features.build_features import add_business_features
 
-MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "lead_scoring_logistic_pipeline.joblib"
+MODEL_PATH = PROJECT_ROOT / "models" / "lead_scoring_logistic_pipeline.joblib"
 
 
 def predict_lead(model_path: str | Path = MODEL_PATH, lead_row: dict | pd.DataFrame | None = None) -> float | list[float]:
