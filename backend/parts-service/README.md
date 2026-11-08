@@ -31,36 +31,28 @@ Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và C
 - `com.mekong.parts.common.exception.GlobalExceptionHandler`: Bắt lỗi tập trung và trả mã HTTP thích hợp.
 - `com.mekong.parts.config.CorsConfig`: Cấu hình CORS chặt chẽ, chỉ cho phép các origin phát triển nội bộ (`localhost:3000`, `localhost:5173`, `localhost:5174`).
 - `com.mekong.parts.controller.DatabaseHealthController`: Endpoint xác nhận kết nối cơ sở dữ liệu thật `GET /api/v1/parts/health`.
-- `com.mekong.parts.PartsServiceApplicationTests`: Kiểm thử tích hợp tự động xác minh kết nối PostgreSQL, sự tồn tại của 8 bảng và kiểm tra không có dữ liệu giả.
 
-### 4. Kiểm thử và chạy dịch vụ
-- Build và chạy kiểm thử tự động:
+### 4. Chiến lược Phân tách Kiểm thử & CI (Testing & CI Strategy)
+Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữa Unit Test và Integration Test:
+- **Unit Tests (`*Test.java`):** Chạy thông qua `maven-surefire-plugin` ở pha `test`. Không phụ thuộc vào database bên ngoài, giúp CI chung của dự án (`.github/workflows/backend-ci.yml`) luôn PASS.
+  - File: `com.mekong.parts.common.response.ApiResponseUnitTest`.
+- **Integration Tests (`*IT.java`):** Chạy thông qua `maven-failsafe-plugin` ở pha `integration-test` / `verify`. Kết nối trực tiếp vào PostgreSQL 17 thật để xác minh schema 8 bảng và 0 bản ghi.
+  - File: `com.mekong.parts.PartsDatabaseIntegrationIT`.
+- **Dedicated CI Workflow (`.github/workflows/parts-ci.yml`):**
+  - Khởi tạo service container `postgres:17-alpine` với mật khẩu riêng biệt cho CI (`parts_ci_secure_2026`).
+  - Tự động nạp schema 8 bảng trống từ các file SQL chuẩn của dự án (`00_create_databases.sql`, `05_parts.sql`, `migrations/005_parts.sql`).
+  - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện.
+
+### 5. Hướng dẫn Chạy Kiểm thử ở Môi trường Local
+- **Chạy riêng Unit Test (không cần database):**
   ```bash
-  SPRING_DATASOURCE_PASSWORD='<db_password>' mvn -f backend/pom.xml -pl parts-service -am clean test
+  mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-- Kiểm tra endpoint xác nhận kết nối:
+- **Chạy toàn bộ Unit Test & Integration Test (yêu cầu PostgreSQL Docker đang chạy):**
+  ```bash
+  SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
+  ```
+- **Kiểm tra endpoint sức khỏe cơ sở dữ liệu:**
   ```bash
   curl http://localhost:8085/api/v1/parts/health
-  ```
-  Phản hồi mẫu:
-  ```json
-  {
-    "success": true,
-    "message": "Kết nối PostgreSQL thật thành công",
-    "data": {
-      "database": "mekong_parts",
-      "tableCount": 8,
-      "tables": [
-        "job_card_parts",
-        "part_counter_sale_items",
-        "part_counter_sales",
-        "part_inventory",
-        "part_substitutes",
-        "parts",
-        "parts_po_items",
-        "parts_purchase_orders"
-      ],
-      "status": "UP"
-    }
-  }
   ```

@@ -9,8 +9,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
-class PartsServiceApplicationTests {
+@SpringBootTest(classes = PartsServiceApplication.class)
+class PartsDatabaseIntegrationIT {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
