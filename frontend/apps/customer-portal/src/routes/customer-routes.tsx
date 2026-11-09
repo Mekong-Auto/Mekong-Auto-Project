@@ -1,2 +1,47 @@
-// Route customer sẽ được khai báo tại đây khi cài React Router.
-export const customerRoutes = [];
+import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
+import { PublicLayout } from '../layouts/PublicLayout';
+import { CustomerLayout } from '../layouts/CustomerLayout';
+import { HomePage } from '../pages/HomePage';
+import { VehicleCatalogPage } from '../pages/VehicleCatalogPage';
+import { VehicleDetailPage } from '../pages/VehicleDetailPage';
+import { TestDrivePage } from '../pages/TestDrivePage';
+import { ServiceBookingPage } from '../pages/ServiceBookingPage';
+import { VinLookupPage } from '../pages/VinLookupPage';
+import { RepairTrackingPage } from '../pages/RepairTrackingPage';
+import { WarrantyPage } from '../pages/WarrantyPage';
+import { ReviewPage } from '../pages/ReviewPage';
+import { LoginPage } from '../pages/LoginPage';
+import { NotFoundPage } from '../pages/NotFoundPage';
+
+/** Toàn bộ route của Customer Portal — khớp bảng route trong FRONTEND_TEAM_CONVENTION §9. */
+export const customerRoutes: RouteObject[] = [
+  { path: '/', element: <Navigate to="/customer" replace /> },
+  { path: '/login', element: <LoginPage /> },
+
+  {
+    element: <PublicLayout />,
+    children: [
+      { path: '/customer', element: <HomePage /> },
+      { path: '/customer/vehicles', element: <VehicleCatalogPage /> },
+      { path: '/customer/vehicles/camry-hev', element: <Navigate to="/customer/vehicles/camry" replace /> },
+      { path: '/customer/vehicles/:modelCode', element: <VehicleDetailPage /> },
+      { path: '/customer/test-drives', element: <TestDrivePage /> },
+      { path: '/customer/service-bookings', element: <ServiceBookingPage /> },
+      { path: '/customer/vin-lookup', element: <VinLookupPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+
+  {
+    element: <CustomerLayout />,
+    children: [
+      { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
+      { path: '/customer/warranty', element: <WarrantyPage /> },
+      { path: '/customer/reviews', element: <ReviewPage /> },
+    ],
+  },
+];
+
+export function CustomerRoutes() {
+  return useRoutes(customerRoutes);
+}
