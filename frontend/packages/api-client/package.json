@@ -1,0 +1,13 @@
+{
+  "name": "@mekong/api-client",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": {
+    "lint": "eslint src",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mekong/config": "*",
+    "@mekong/types": "*"
+  }
+}

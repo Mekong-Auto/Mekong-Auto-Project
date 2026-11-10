@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./apps/customer-portal" },
+    { "path": "./apps/staff-portal" },
+    { "path": "./apps/admin-portal" }
+  ]
+}
