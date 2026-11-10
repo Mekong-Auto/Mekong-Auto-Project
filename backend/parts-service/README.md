@@ -2,6 +2,8 @@
 
 Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và Cấp phát xưởng dịch vụ.
 
+---
+
 ## Feature 1: Kết nối PostgreSQL thật cho Spare Parts Backend
 
 ### 1. Mục tiêu và kết quả
@@ -32,18 +34,61 @@ Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và C
 - `com.mekong.parts.config.CorsConfig`: Cấu hình CORS chặt chẽ, chỉ cho phép các origin phát triển nội bộ (`localhost:3000`, `localhost:5173`, `localhost:5174`).
 - `com.mekong.parts.controller.DatabaseHealthController`: Endpoint xác nhận kết nối cơ sở dữ liệu thật `GET /api/v1/parts/health`.
 
-### 4. Chiến lược Phân tách Kiểm thử & CI (Testing & CI Strategy)
+---
+
+## Feature 2: Parts Catalog - Danh mục Phụ tùng & Tồn kho
+
+### 1. Dữ liệu Danh mục Phụ tùng (`mekong_parts_6000sp.sql`)
+- Phân hệ đã tích hợp thành công 6.000 mã phụ tùng Toyota/Lexus chuẩn và 6.000 bản ghi tồn kho tương ứng từ `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql`.
+- Đã đồng bộ Sequence khóa chính của bảng `part_inventory` (`inventory_id`) lên giá trị `18000`.
+
+### 2. Mô hình Thực thể JPA (Entity Layer)
+Ánh xạ chuẩn xác với schema PostgreSQL với `ddl-auto: validate`:
+- **`com.mekong.parts.entity.Part`** (ánh xạ bảng `public.parts`):
+  - `partId` (`UUID`): Khóa chính, tự sinh qua `gen_random_uuid()`.
+  - `partNumber` (`String`, 64 ký tự, Unique): Mã định danh phụ tùng (ví dụ: `PT-000001`).
+  - `partName` (`String`, 128 ký tự): Tên phụ tùng và dòng xe tương thích.
+  - `unit` (`String`, 16 ký tự): Đơn vị tính (Bộ, Cái, Cặp, Bình, Can, Sợi, ...).
+  - `unitCost` (`BigDecimal(15,2)`): Giá vốn nhập kho (Check `unit_cost >= 0`).
+  - `retailPrice` (`BigDecimal(15,2)`): Giá niêm yết bán lẻ (Check `retail_price >= unit_cost`).
+  - `warrantyMonths` (`Short`): Thời hạn bảo hành tính theo tháng (kiểu `smallint` / `int2` trong PostgreSQL).
+  - `minSafetyStock` (`Integer`): Định mức tồn kho an toàn tối thiểu.
+- **`com.mekong.parts.entity.PartInventory`** (ánh xạ bảng `public.part_inventory`):
+  - `inventoryId` (`Integer`): Khóa chính tự sinh Identity.
+  - `partId` (`UUID`, Unique): UUID phụ tùng tương ứng.
+  - `warehouseLocation` (`String`, 64 ký tự): Vị trí lưu kho (kệ, dãy, ngăn).
+  - `quantityOnHand` (`Integer`): Số lượng phụ tùng thực tế có trong kho.
+  - `quantityReserved` (`Integer`): Số lượng phụ tùng đang bị giữ chỗ cho đơn dịch vụ / đơn bán lẻ.
+  - `quantityAvailable` (`Integer`): Cột `STORED GENERATED` trong PostgreSQL (`quantity_on_hand - quantity_reserved`). Được cấu hình `insertable = false, updatable = false` để Hibernate không can thiệp ghi đè.
+
+### 3. Tầng Truy xuất Dữ liệu (Repository Layer)
+- **`com.mekong.parts.repository.PartRepository`**:
+  - `findByPartNumber(String partNumber)`: Tìm kiếm chính xác phụ tùng theo mã định danh duy nhất.
+  - `existsByPartNumber(String partNumber)`: Kiểm tra mã phụ tùng đã tồn tại hay chưa.
+  - `findByPartNameContainingIgnoreCase(...)`: Tìm kiếm phụ tùng theo tên hỗ trợ phân trang `Pageable`.
+  - `findByPartNumberContainingIgnoreCase(...)`: Tìm kiếm phụ tùng theo mã hỗ trợ phân trang `Pageable`.
+- **`com.mekong.parts.repository.PartInventoryRepository`**:
+  - `findByPartId(UUID partId)`: Tra cứu số lượng tồn kho và vị trí lưu kho theo UUID phụ tùng.
+  - `existsByPartId(UUID partId)`: Kiểm tra phụ tùng đã có bản ghi kho hàng chưa.
+  - `findByWarehouseLocation(String warehouseLocation)`: Danh sách phụ tùng theo vị trí kho.
+
+---
+
+## Chiến lược Phân tách Kiểm thử & CI (Testing & CI Strategy)
 Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữa Unit Test và Integration Test:
 - **Unit Tests (`*Test.java`):** Chạy thông qua `maven-surefire-plugin` ở pha `test`. Không phụ thuộc vào database bên ngoài, giúp CI chung của dự án (`.github/workflows/backend-ci.yml`) luôn PASS.
-  - File: `com.mekong.parts.common.response.ApiResponseUnitTest`.
-- **Integration Tests (`*IT.java`):** Chạy thông qua `maven-failsafe-plugin` ở pha `integration-test` / `verify`. Kết nối trực tiếp vào PostgreSQL 17 thật để xác minh schema 8 bảng và 0 bản ghi.
-  - File: `com.mekong.parts.PartsDatabaseIntegrationIT`.
+  - `com.mekong.parts.common.response.ApiResponseUnitTest`.
+- **Integration Tests (`*IT.java`):** Chạy thông qua `maven-failsafe-plugin` ở pha `integration-test` / `verify`. Kết nối trực tiếp vào PostgreSQL 17 thật:
+  - `com.mekong.parts.PartsDatabaseIntegrationIT`: Xác minh kết nối cơ sở dữ liệu thật, kiểm tra đủ 8 bảng phân hệ phụ tùng.
+  - `com.mekong.parts.repository.PartsCatalogRepositoryIT`: Xác thực toàn diện mapping JPA Entity với PostgreSQL thật, thực hiện thao tác lưu và truy vấn trong các `@Transactional` test biệt lập (tự động rollback), đảm bảo không làm sai lệch hay xóa mất 6.000 bản ghi dữ liệu thật trên database local.
 - **Dedicated CI Workflow (`.github/workflows/parts-ci.yml`):**
   - Khởi tạo service container `postgres:17-alpine` với mật khẩu riêng biệt cho CI (`parts_ci_secure_2026`).
-  - Tự động nạp schema 8 bảng trống từ các file SQL chuẩn của dự án (`00_create_databases.sql`, `05_parts.sql`, `migrations/005_parts.sql`).
+  - Tự động nạp schema 8 bảng từ các file SQL chuẩn của dự án (`00_create_databases.sql`, `05_parts.sql`, `migrations/005_parts.sql`).
   - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện.
 
-### 5. Hướng dẫn Chạy Kiểm thử ở Môi trường Local
+---
+
+## Hướng dẫn Chạy Kiểm thử ở Môi trường Local
 - **Chạy riêng Unit Test (không cần database):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
