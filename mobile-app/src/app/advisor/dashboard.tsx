@@ -14,12 +14,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
 import { CustomerVehicle, RecallAlert } from '../../types/database';
 import { workshopService } from '../../services/workshopService';
-import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -279,10 +280,11 @@ export default function ServiceAdvisorIntakeScreen() {
       {/* HEADER */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandText}>🛞 MekongAuto 3S</Text>
+          <Text style={styles.brandText}>MekongAuto <Text style={styles.brandAccent}>3S</Text></Text>
           <Text style={styles.roleBadge}>SERVICE ADVISOR • TIẾP NHẬN XƯỞNG</Text>
         </View>
         <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
+          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
           <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
       </View>
@@ -294,28 +296,34 @@ export default function ServiceAdvisorIntakeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[COLORS.blue, COLORS.text]}
-            tintColor={COLORS.blue}
+            colors={[COLORS.brand600, COLORS.ink]}
+            tintColor={COLORS.brand600}
             title="Đang đồng bộ dữ liệu hồ sơ VIN..."
             titleColor={COLORS.muted}
           />
         }
       >
         {/* KHU VỰC 1: QUÉT & TRA CỨU MÃ VIN */}
-        <View style={[styles.card, SHADOWS.card]}>
-          <Text style={styles.sectionTitle}>1. Định danh phương tiện (VIN 17 ký tự)</Text>
+        <View style={[styles.heroCard, SHADOWS.card]}>
+          <Text style={styles.eyebrow}>BƯỚC 1 · ĐỊNH DANH PHƯƠNG TIỆN</Text>
+          <Text style={styles.sectionTitle}>Định danh phương tiện (VIN 17 ký tự)</Text>
+
           <View style={styles.vinRow}>
-            <TextInput
-              style={styles.vinInput}
-              placeholder="Nhập hoặc quét mã VIN..."
-              placeholderTextColor={COLORS.placeholder}
-              value={vinInput}
-              onChangeText={setVinInput}
-              autoCapitalize="characters"
-              maxLength={17}
-            />
+            <View style={styles.vinInputWrap}>
+              <Ionicons name="keypad-outline" size={16} color={COLORS.muted} />
+              <TextInput
+                style={styles.vinInput}
+                placeholder="Nhập hoặc quét mã VIN..."
+                placeholderTextColor={COLORS.placeholder}
+                value={vinInput}
+                onChangeText={setVinInput}
+                autoCapitalize="characters"
+                maxLength={17}
+              />
+            </View>
             <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
-              <Text style={styles.scanBtnText}>📷 Quét</Text>
+              <Ionicons name="scan-outline" size={16} color={COLORS.white} />
+              <Text style={styles.scanBtnText}>Quét</Text>
             </TouchableOpacity>
           </View>
 
@@ -349,29 +357,39 @@ export default function ServiceAdvisorIntakeScreen() {
             {loading ? (
               <ActivityIndicator color={COLORS.white} />
             ) : (
-              <Text style={styles.lookupBtnText}>Kiểm tra Hồ sơ VIN & Triệu hồi</Text>
+              <>
+                <Ionicons name="search" size={16} color={COLORS.white} />
+                <Text style={styles.lookupBtnText}>Kiểm tra Hồ sơ VIN & Triệu hồi</Text>
+              </>
             )}
           </TouchableOpacity>
         </View>
 
-        {/* CẢNH BÁO TRIỆU HỒI ĐỎ */}
+        {/* CẢNH BÁO TRIỆU HỒI */}
         {recallAlert && !recallAlert.is_serviced && (
           <View style={styles.recallBanner}>
-            <Text style={styles.recallTitle}>
-              ⚠️ CẢNH BÁO TRIỆU HỒI HÃNG ({recallAlert.campaign_code})
-            </Text>
+            <View style={styles.recallHeaderRow}>
+              <Ionicons name="warning" size={16} color={COLORS.warning} />
+              <Text style={styles.recallTitle}>
+                CẢNH BÁO TRIỆU HỒI HÃNG ({recallAlert.campaign_code})
+              </Text>
+            </View>
             <Text style={styles.recallName}>{recallAlert.title}</Text>
             <Text style={styles.recallDesc}>{recallAlert.description}</Text>
-            <Text style={styles.recallAutoTag}>
-              ✓ Đã tự động đính kèm hạng mục triệu hồi vào phiếu tiếp nhận
-            </Text>
+            <View style={styles.recallAutoTagWrap}>
+              <Ionicons name="checkmark-circle" size={13} color={COLORS.success} />
+              <Text style={styles.recallAutoTag}>
+                Đã tự động đính kèm hạng mục triệu hồi vào phiếu tiếp nhận
+              </Text>
+            </View>
           </View>
         )}
 
         {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE */}
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.sectionTitle}>2. Hồ sơ xe & Chủ sở hữu</Text>
+            <Text style={styles.eyebrow}>BƯỚC 2 · HỒ SƠ XE</Text>
+            <Text style={styles.sectionTitle}>Hồ sơ xe & Chủ sở hữu</Text>
             <View style={styles.infoGrid}>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>Biển số xe</Text>
@@ -401,7 +419,8 @@ export default function ServiceAdvisorIntakeScreen() {
         {/* KHU VỰC 3: CHECKLIST TIẾP NHẬN & CHỤP ẢNH HIỆN TRẠNG */}
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.sectionTitle}>3. Checklist Tiếp nhận & Lập Job Card</Text>
+            <Text style={styles.eyebrow}>BƯỚC 3 · LẬP JOB CARD</Text>
+            <Text style={styles.sectionTitle}>Checklist Tiếp nhận & Lập Job Card</Text>
 
             <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
             <TextInput
@@ -461,10 +480,12 @@ export default function ServiceAdvisorIntakeScreen() {
             </Text>
             <View style={styles.photoActionRow}>
               <TouchableOpacity style={styles.photoBtn} onPress={handleTakePhoto}>
-                <Text style={styles.photoBtnText}>📸 Chụp ảnh mới</Text>
+                <Ionicons name="camera-outline" size={15} color={COLORS.white} />
+                <Text style={styles.photoBtnText}>Chụp ảnh mới</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.photoBtnOutline} onPress={handlePickImage}>
-                <Text style={styles.photoBtnOutlineText}>🖼️ Chọn từ thư viện</Text>
+                <Ionicons name="images-outline" size={15} color={COLORS.text} />
+                <Text style={styles.photoBtnOutlineText}>Chọn từ thư viện</Text>
               </TouchableOpacity>
             </View>
 
@@ -522,7 +543,10 @@ export default function ServiceAdvisorIntakeScreen() {
               {submitting ? (
                 <ActivityIndicator color={COLORS.white} />
               ) : (
-                <Text style={styles.submitBtnText}>Lập Lệnh Sửa Chữa (Job Card) →</Text>
+                <>
+                  <Text style={styles.submitBtnText}>Lập Lệnh Sửa Chữa (Job Card)</Text>
+                  <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                </>
               )}
             </TouchableOpacity>
           </View>
@@ -564,7 +588,7 @@ export default function ServiceAdvisorIntakeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface },
+  safeArea: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -573,183 +597,289 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.line,
   },
-  brandText: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  roleBadge: { fontSize: 11, fontWeight: '700', color: COLORS.brandBlue, marginTop: 2 },
+  brandText: {
+    fontFamily: FONTS.bold,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: COLORS.text,
+  },
+  brandAccent: { color: COLORS.brand600 },
+  roleBadge: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    color: COLORS.brand600,
+    marginTop: 3,
+  },
   logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.bg,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.mist,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  logoutText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  logoutText: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.text },
 
   scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
+
+  // Thẻ hero tra cứu VIN (phong cách portal: nền mist + ô nhập trắng dạng pill)
+  heroCard: {
+    backgroundColor: COLORS.mist,
+    borderRadius: RADIUS.card,
+    padding: SPACING.lg,
+    marginBottom: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.card,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.line,
+  },
+  eyebrow: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    color: COLORS.muted,
+    marginBottom: 6,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontFamily: FONTS.bold,
+    fontSize: 17,
+    lineHeight: 23,
     fontWeight: '800',
+    letterSpacing: -0.3,
     color: COLORS.text,
     marginBottom: SPACING.md,
   },
 
   vinRow: { flexDirection: 'row', gap: 10 },
+  vinInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 50,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+  },
   vinInput: {
     flex: 1,
-    height: 48,
-    backgroundColor: COLORS.inputBg,
-    borderWidth: 1,
-    borderColor: COLORS.borderInput,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 14,
-    fontSize: 15,
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
     fontWeight: '700',
+    letterSpacing: 0.5,
     color: COLORS.text,
   },
   scanBtn: {
-    backgroundColor: COLORS.text,
-    paddingHorizontal: SPACING.lg,
-    borderRadius: RADIUS.lg,
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.ink,
+    paddingHorizontal: 16,
+    borderRadius: RADIUS.pill,
   },
-  scanBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 14 },
+  scanBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontWeight: '700', fontSize: 13 },
 
-  quickVinRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
-  quickLabel: { fontSize: 12, color: COLORS.muted },
+  quickVinRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  quickLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
   chip: {
-    backgroundColor: COLORS.brandBlueSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  chipText: { fontSize: 12, color: COLORS.brandBlue, fontWeight: '700' },
+  chipText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.text, fontWeight: '700' },
 
   lookupBtn: {
-    marginTop: 14,
-    height: 48,
-    backgroundColor: COLORS.blue,
-    borderRadius: RADIUS.lg,
+    marginTop: 16,
+    height: 52,
+    backgroundColor: COLORS.brand600,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 8,
+    ...SHADOWS.card,
   },
-  lookupBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '700' },
+  lookupBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 14, fontWeight: '700' },
 
+  // Cảnh báo triệu hồi (phong cách portal: amber-50 / amber-200)
   recallBanner: {
-    backgroundColor: COLORS.errorSoft,
-    borderWidth: 1.5,
-    borderColor: COLORS.errorBright,
+    backgroundColor: COLORS.warningSoft,
+    borderWidth: 1,
+    borderColor: COLORS.warningBg,
     borderRadius: RADIUS.card,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
   },
-  recallTitle: { color: COLORS.error, fontWeight: '800', fontSize: 14, marginBottom: 4 },
-  recallName: { color: COLORS.text, fontWeight: '700', fontSize: 15, marginBottom: 4 },
-  recallDesc: { color: COLORS.muted, fontSize: 13, lineHeight: 18 },
-  recallAutoTag: { marginTop: 8, color: COLORS.success, fontWeight: '700', fontSize: 12 },
-
-  infoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  infoItem: {
-    width: '47%',
-    backgroundColor: COLORS.surfaceSubtle,
-    padding: 10,
-    borderRadius: RADIUS.md,
+  recallHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  recallTitle: {
+    fontFamily: FONTS.bold,
+    color: COLORS.warning,
+    fontWeight: '800',
+    fontSize: 12,
+    letterSpacing: 0.4,
+    flexShrink: 1,
   },
-  infoLabel: { fontSize: 11, color: COLORS.muted, marginBottom: 2 },
-  infoValue: { fontSize: 14, fontWeight: '700', color: COLORS.text },
-  infoValueHighlight: { fontSize: 15, fontWeight: '800', color: COLORS.brandBlue },
-  modelSubText: { marginTop: 10, fontSize: 13, fontWeight: '600', color: COLORS.muted },
+  recallName: {
+    fontFamily: FONTS.bold,
+    color: COLORS.text,
+    fontWeight: '800',
+    fontSize: 15,
+    marginTop: 6,
+  },
+  recallDesc: {
+    fontFamily: FONTS.regular,
+    color: COLORS.muted,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 4,
+  },
+  recallAutoTagWrap: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10 },
+  recallAutoTag: { fontFamily: FONTS.semibold, color: COLORS.success, fontWeight: '700', fontSize: 12 },
+
+  infoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  infoItem: {
+    width: '47.5%',
+    backgroundColor: COLORS.mist,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  infoLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    color: COLORS.muted,
+    marginBottom: 4,
+  },
+  infoValue: { fontFamily: FONTS.semibold, fontSize: 14, fontWeight: '700', color: COLORS.text },
+  infoValueHighlight: { fontFamily: FONTS.bold, fontSize: 15, fontWeight: '800', color: COLORS.brand600 },
+  modelSubText: {
+    marginTop: 12,
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.muted,
+  },
 
   fieldLabel: {
+    fontFamily: FONTS.semibold,
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.text,
-    marginTop: 14,
+    marginTop: 16,
     marginBottom: 8,
   },
   inputBox: {
-    backgroundColor: COLORS.inputBg,
+    backgroundColor: COLORS.mist,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
     borderRadius: RADIUS.lg,
     paddingHorizontal: 14,
-    height: 48,
-    fontSize: 15,
+    height: 50,
+    fontFamily: FONTS.regular,
+    fontSize: 14,
     color: COLORS.text,
   },
-  textArea: { height: 84, paddingTop: 12, textAlignVertical: 'top' },
+  textArea: { height: 86, paddingTop: 12, textAlignVertical: 'top' },
 
   optionRow: { flexDirection: 'row', gap: 8 },
   optionPill: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
+    paddingVertical: 11,
+    borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
     alignItems: 'center',
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
   },
-  optionPillActive: { backgroundColor: COLORS.text, borderColor: COLORS.text },
-  optionPillText: { fontSize: 13, fontWeight: '600', color: COLORS.muted },
+  optionPillActive: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
+  optionPillText: { fontFamily: FONTS.semibold, fontSize: 13, fontWeight: '600', color: COLORS.muted },
   optionPillTextActive: { color: COLORS.white, fontWeight: '700' },
 
   photoActionRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
-    height: 44,
-    backgroundColor: COLORS.text,
-    borderRadius: RADIUS.md,
+    height: 46,
+    backgroundColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  photoBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 13 },
+  photoBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontWeight: '700', fontSize: 13 },
   photoBtnOutline: {
     flex: 1,
-    height: 44,
+    height: 46,
     borderWidth: 1,
-    borderColor: COLORS.text,
-    borderRadius: RADIUS.md,
+    borderColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  photoBtnOutlineText: { color: COLORS.text, fontWeight: '700', fontSize: 13 },
+  photoBtnOutlineText: { fontFamily: FONTS.semibold, color: COLORS.text, fontWeight: '700', fontSize: 13 },
 
   zoomHint: {
+    fontFamily: FONTS.regular,
     fontSize: 11,
     color: COLORS.muted,
-    marginTop: 10,
+    marginTop: 12,
     fontWeight: '600',
   },
-  imageScroll: { marginTop: 8 },
+  imageScroll: { marginTop: 10 },
   thumbWrapper: { marginRight: 10, position: 'relative' },
-  thumbImage: { width: 88, height: 88, borderRadius: RADIUS.md },
+  thumbImage: {
+    width: 88,
+    height: 88,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
   zoomBadge: {
     position: 'absolute',
-    bottom: 4,
-    left: 4,
-    backgroundColor: 'rgba(0,0,0,0.68)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: RADIUS.xs,
+    bottom: 6,
+    left: 6,
+    backgroundColor: 'rgba(10,12,16,0.68)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
   },
   zoomBadgeText: {
+    fontFamily: FONTS.semibold,
     color: COLORS.white,
     fontSize: 9,
     fontWeight: '700',
   },
   removeImgBtn: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    top: 5,
+    right: 5,
+    backgroundColor: 'rgba(10,12,16,0.75)',
     width: 22,
     height: 22,
     borderRadius: 11,
@@ -759,23 +889,27 @@ const styles = StyleSheet.create({
   removeImgText: { color: COLORS.white, fontSize: 11, fontWeight: 'bold' },
 
   submitBtn: {
-    marginTop: 22,
-    height: 52,
-    backgroundColor: COLORS.blue,
-    borderRadius: RADIUS.xl,
+    marginTop: 24,
+    height: 54,
+    backgroundColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 8,
+    ...SHADOWS.card,
   },
-  submitBtnText: { color: COLORS.white, fontSize: 16, fontWeight: '700' },
+  submitBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 15, fontWeight: '700' },
 
   scannerContainer: { flex: 1, backgroundColor: '#000' },
   scannerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     padding: 20,
-    backgroundColor: COLORS.text,
+    backgroundColor: COLORS.ink,
   },
-  scannerTitle: { color: COLORS.white, fontWeight: '700', fontSize: 15 },
-  closeScannerText: { color: COLORS.errorBright, fontWeight: '700', fontSize: 15 },
+  scannerTitle: { fontFamily: FONTS.semibold, color: COLORS.white, fontWeight: '700', fontSize: 14 },
+  closeScannerText: { fontFamily: FONTS.semibold, color: COLORS.errorBright, fontWeight: '700', fontSize: 14 },
   cameraPreview: { flex: 1 },
 });

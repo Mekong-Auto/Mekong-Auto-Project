@@ -22,7 +22,7 @@ import {
   AIClassification,
 } from '../../types/database';
 import { salesService } from '../../services/salesService';
-import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -444,7 +444,7 @@ export default function SalesDashboardScreen() {
   const renderAIBadge = (cls: AIClassification, score: number) => {
     if (cls === 'HOT') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: COLORS.errorBg }]}>
+        <View style={[styles.aiBadge, { backgroundColor: COLORS.errorSoft }]}>
           <Text style={[styles.aiBadgeText, { color: COLORS.error }]}>
             🔥 HOT • {score}đ
           </Text>
@@ -453,7 +453,7 @@ export default function SalesDashboardScreen() {
     }
     if (cls === 'WARM') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: COLORS.warningBg }]}>
+        <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
           <Text style={[styles.aiBadgeText, { color: COLORS.warningBright }]}>
             ⚡ WARM • {score}đ
           </Text>
@@ -481,10 +481,11 @@ export default function SalesDashboardScreen() {
       {/* HEADER */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandText}>🛞 MekongAuto 3S</Text>
+          <Text style={styles.brandText}>MekongAuto <Text style={styles.brandAccent}>3S</Text></Text>
           <Text style={styles.roleBadge}>CAR SALES STAFF • TƯ VẤN BÁN HÀNG</Text>
         </View>
         <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
+          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
           <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
       </View>
@@ -520,7 +521,7 @@ export default function SalesDashboardScreen() {
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color={COLORS.blue} style={{ marginTop: 40 }} />
+        <ActivityIndicator size="large" color={COLORS.brand600} style={{ marginTop: 40 }} />
       ) : (
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -530,8 +531,8 @@ export default function SalesDashboardScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.blue, COLORS.text]}
-              tintColor={COLORS.blue}
+              colors={[COLORS.brand600, COLORS.ink]}
+              tintColor={COLORS.brand600}
               title="Đang đồng bộ danh sách Lead AI & Kho VIN..."
               titleColor={COLORS.muted}
             />
@@ -543,8 +544,9 @@ export default function SalesDashboardScreen() {
           {activeTab === 'LEADS' && (
             <>
               <View style={[styles.card, SHADOWS.card]}>
+                <Text style={styles.eyebrow}>AI LEAD SCORING</Text>
                 <Text style={styles.sectionTitle}>
-                  Khách tiềm năng được giao (AI Lead Scoring)
+                  Khách tiềm năng được giao
                 </Text>
                 <Text style={styles.subHint}>
                   Lọc nhanh theo mức độ ưu tiên AI (chạm lại để bỏ lọc):
@@ -631,6 +633,7 @@ export default function SalesDashboardScreen() {
 
               {selectedLead && (
                 <View style={[styles.card, SHADOWS.card]}>
+                  <Text style={styles.eyebrow}>ĐẶT LỊCH LÁI THỬ</Text>
                   <Text style={styles.sectionTitle}>
                     Đặt lịch lái thử cho: {selectedLead.customer_name}
                   </Text>
@@ -652,13 +655,15 @@ export default function SalesDashboardScreen() {
                       style={styles.photoBtn}
                       onPress={handleTakeLicensePhoto}
                     >
-                      <Text style={styles.photoBtnText}>📸 Chụp bằng lái</Text>
+                      <Ionicons name="camera-outline" size={15} color={COLORS.white} />
+                      <Text style={styles.photoBtnText}>Chụp bằng lái</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.photoBtnOutline}
                       onPress={handlePickLicensePhoto}
                     >
-                      <Text style={styles.photoBtnOutlineText}>🖼️ Chọn ảnh mẫu</Text>
+                      <Ionicons name="images-outline" size={15} color={COLORS.text} />
+                      <Text style={styles.photoBtnOutlineText}>Chọn ảnh mẫu</Text>
                     </TouchableOpacity>
                   </View>
 
@@ -686,9 +691,14 @@ export default function SalesDashboardScreen() {
                     onPress={handleScheduleTestDrive}
                     disabled={submittingTD}
                   >
-                    <Text style={styles.primaryBtnText}>
-                      {submittingTD ? 'Đang xử lý...' : 'Xác nhận Lịch Lái Thử →'}
-                    </Text>
+                    {submittingTD ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <>
+                        <Text style={styles.primaryBtnText}>Xác nhận Lịch Lái Thử</Text>
+                        <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                      </>
+                    )}
                   </TouchableOpacity>
                 </View>
               )}
@@ -700,10 +710,11 @@ export default function SalesDashboardScreen() {
           {/* ========================================================= */}
           {activeTab === 'INVENTORY' && (
             <View style={[styles.card, SHADOWS.card]}>
+              <Text style={styles.eyebrow}>KHO XE • VIN INVENTORY</Text>
               <Text style={styles.sectionTitle}>Tồn kho theo số khung (VIN)</Text>
               <Text style={styles.subHint}>
                 Đang thao tác giữ xe cho khách:{' '}
-                <Text style={{ fontWeight: '800', color: COLORS.brandBlue }}>
+                <Text style={{ fontFamily: FONTS.bold, fontWeight: '800', color: COLORS.brand600 }}>
                   {selectedLead?.customer_name}
                 </Text>
               </Text>
@@ -771,10 +782,10 @@ export default function SalesDashboardScreen() {
                           style={[
                             styles.statusPill,
                             isHeld
-                              ? { backgroundColor: COLORS.errorBg }
+                              ? { backgroundColor: COLORS.errorSoft }
                               : isIncoming
-                              ? { backgroundColor: COLORS.warningBg }
-                              : { backgroundColor: COLORS.successBg },
+                              ? { backgroundColor: COLORS.warningSoft }
+                              : { backgroundColor: COLORS.successSoft },
                           ]}
                         >
                           <Text
@@ -807,8 +818,9 @@ export default function SalesDashboardScreen() {
                             style={styles.holdBtn}
                             onPress={() => handleHoldVin(car, false)}
                           >
+                            <Ionicons name="lock-closed" size={14} color={COLORS.white} />
                             <Text style={styles.holdBtnText}>
-                              🔒 {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
+                              {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
                             </Text>
                           </TouchableOpacity>
 
@@ -836,6 +848,7 @@ export default function SalesDashboardScreen() {
           {/* ========================================================= */}
           {activeTab === 'QUOTE' && (
             <View style={[styles.card, SHADOWS.card]}>
+              <Text style={styles.eyebrow}>SALES QUOTATION</Text>
               <Text style={styles.sectionTitle}>Tính Báo giá nhanh lăn bánh</Text>
               <Text style={styles.subHint}>
                 Khách hàng: {selectedLead?.customer_name} (
@@ -876,8 +889,9 @@ export default function SalesDashboardScreen() {
 
               {requiresManagerApproval && (
                 <View style={styles.warningBox}>
+                  <Ionicons name="warning" size={15} color={COLORS.warning} />
                   <Text style={styles.warningText}>
-                    ⚠️ Mức giảm giá vượt hạn mức 20 triệu VNĐ! Hệ thống sẽ tự động gắn cờ
+                    Mức giảm giá vượt hạn mức 20 triệu VNĐ! Hệ thống sẽ tự động gắn cờ
                     requires_manager_approval = true và chuyển trạng thái sang PENDING chờ
                     SALES_MANAGER phê duyệt.
                   </Text>
@@ -932,11 +946,18 @@ export default function SalesDashboardScreen() {
                 onPress={handleCreateQuote}
                 disabled={submittingQuote}
               >
-                <Text style={styles.primaryBtnText}>
-                  {requiresManagerApproval
-                    ? 'Gửi Yêu cầu Duyệt Chiết Khấu →'
-                    : 'Xuất Báo Giá Nhanh Cho Khách →'}
-                </Text>
+                {submittingQuote ? (
+                  <ActivityIndicator color={COLORS.white} />
+                ) : (
+                  <>
+                    <Text style={styles.primaryBtnText}>
+                      {requiresManagerApproval
+                        ? 'Gửi Yêu cầu Duyệt Chiết Khấu'
+                        : 'Xuất Báo Giá Nhanh Cho Khách'}
+                    </Text>
+                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                  </>
+                )}
               </TouchableOpacity>
             </View>
           )}
@@ -955,7 +976,7 @@ export default function SalesDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface },
+  safeArea: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -964,36 +985,57 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.line,
   },
-  brandText: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  roleBadge: { fontSize: 11, fontWeight: '700', color: COLORS.warning, marginTop: 2 },
+  brandText: {
+    fontFamily: FONTS.bold,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: COLORS.text,
+  },
+  brandAccent: { color: COLORS.brand600 },
+  roleBadge: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    color: COLORS.warning,
+    marginTop: 3,
+  },
   logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.bg,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.mist,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  logoutText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  logoutText: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.text },
 
   tabBar: {
     flexDirection: 'row',
     backgroundColor: COLORS.white,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
+    paddingVertical: 10,
     gap: 8,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.line,
   },
   tabItem: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.bg,
+    paddingVertical: 11,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.mist,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  tabItemActive: { backgroundColor: COLORS.text },
-  tabText: { fontSize: 12, fontWeight: '700', color: COLORS.muted },
+  tabItemActive: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
+  tabText: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.muted },
   tabTextActive: { color: COLORS.white },
 
   scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
@@ -1003,10 +1045,26 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.line,
   },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.text, marginBottom: 4 },
-  subHint: { fontSize: 12, color: COLORS.muted, marginBottom: SPACING.sm },
+  eyebrow: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    color: COLORS.muted,
+    marginBottom: 6,
+  },
+  sectionTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: COLORS.text,
+    marginBottom: 4,
+  },
+  subHint: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted, marginBottom: SPACING.sm },
 
   chipFilterRow: {
     flexDirection: 'row',
@@ -1014,18 +1072,19 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.md,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.mist,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
   },
   filterChipActive: {
-    backgroundColor: COLORS.text,
-    borderColor: COLORS.text,
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
   },
   filterChipText: {
+    fontFamily: FONTS.semibold,
     fontSize: 12,
     fontWeight: '700',
     color: COLORS.muted,
@@ -1037,17 +1096,18 @@ const styles = StyleSheet.create({
   searchBarWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.inputBg,
+    backgroundColor: COLORS.mist,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 12,
-    height: 46,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    height: 48,
     marginBottom: 14,
     gap: 8,
   },
   searchInput: {
     flex: 1,
+    fontFamily: FONTS.regular,
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.text,
@@ -1057,13 +1117,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 28,
     paddingHorizontal: 16,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.line,
     marginTop: 4,
   },
   emptyStateTitle: {
+    fontFamily: FONTS.bold,
     fontSize: 14,
     fontWeight: '800',
     color: COLORS.text,
@@ -1071,6 +1132,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   emptyStateSub: {
+    fontFamily: FONTS.regular,
     fontSize: 12,
     color: COLORS.muted,
     textAlign: 'center',
@@ -1079,12 +1141,13 @@ const styles = StyleSheet.create({
   },
   resetFilterBtn: {
     marginTop: 12,
-    backgroundColor: COLORS.text,
+    backgroundColor: COLORS.ink,
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: RADIUS.pill,
   },
   resetFilterBtnText: {
+    fontFamily: FONTS.semibold,
     color: COLORS.white,
     fontSize: 12,
     fontWeight: '700',
@@ -1093,33 +1156,40 @@ const styles = StyleSheet.create({
   leadItem: {
     padding: 14,
     borderRadius: RADIUS.lg,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderInput,
+    borderWidth: 1,
+    borderColor: COLORS.line,
     marginBottom: 10,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
   },
   leadItemSelected: {
-    borderColor: COLORS.brandBlue,
-    backgroundColor: COLORS.brandBlueSoft,
+    borderColor: COLORS.brand200,
+    backgroundColor: COLORS.brand50,
   },
   leadTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  leadName: { fontSize: 15, fontWeight: '800', color: COLORS.text },
-  aiBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.xs },
-  aiBadgeText: { fontSize: 11, fontWeight: '800' },
-  leadCar: { fontSize: 13, fontWeight: '600', color: COLORS.brandBlue, marginTop: 4 },
+  leadName: { fontFamily: FONTS.bold, fontSize: 15, fontWeight: '800', color: COLORS.text },
+  aiBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.pill },
+  aiBadgeText: { fontFamily: FONTS.bold, fontSize: 11, fontWeight: '800' },
+  leadCar: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.brand600,
+    marginTop: 4,
+  },
   leadMetaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 6,
   },
-  leadMeta: { fontSize: 12, color: COLORS.muted },
-  leadStatusTag: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  leadMeta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  leadStatusTag: { fontFamily: FONTS.semibold, fontSize: 11, fontWeight: '700', color: COLORS.muted },
 
   fieldLabel: {
+    fontFamily: FONTS.semibold,
     fontSize: 12,
     fontWeight: '700',
     color: COLORS.text,
@@ -1127,12 +1197,13 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   inputBox: {
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
-    borderRadius: RADIUS.md,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.lg,
     paddingHorizontal: 12,
-    height: 44,
+    height: 46,
+    fontFamily: FONTS.regular,
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.text,
@@ -1140,34 +1211,39 @@ const styles = StyleSheet.create({
   photoRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
-    height: 42,
-    backgroundColor: COLORS.text,
-    borderRadius: RADIUS.md,
+    height: 44,
+    backgroundColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  photoBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  photoBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 12, fontWeight: '700' },
   photoBtnOutline: {
     flex: 1,
-    height: 42,
+    height: 44,
     borderWidth: 1,
-    borderColor: COLORS.text,
-    borderRadius: RADIUS.md,
+    borderColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  photoBtnOutlineText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
+  photoBtnOutlineText: { fontFamily: FONTS.semibold, color: COLORS.text, fontSize: 12, fontWeight: '700' },
 
   licensePreviewWrap: {
     marginTop: 10,
     position: 'relative',
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
   licensePreview: {
     width: '100%',
     height: 150,
-    borderRadius: RADIUS.md,
   },
   licenseOverlayBadge: {
     position: 'absolute',
@@ -1176,12 +1252,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: 'rgba(10,12,16,0.72)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
   },
   licenseOverlayText: {
+    fontFamily: FONTS.semibold,
     color: COLORS.white,
     fontSize: 11,
     fontWeight: '700',
@@ -1189,72 +1266,88 @@ const styles = StyleSheet.create({
 
   primaryBtn: {
     marginTop: 18,
-    height: 48,
-    backgroundColor: COLORS.blue,
-    borderRadius: RADIUS.lg,
+    height: 50,
+    backgroundColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 8,
+    ...SHADOWS.card,
   },
-  primaryBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
+  primaryBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 14, fontWeight: '700' },
 
   vinCard: {
     padding: 14,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
     marginBottom: 12,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
   },
-  vinCode: { fontSize: 14, fontWeight: '800', color: COLORS.text },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: RADIUS.xs },
-  statusPillText: { fontSize: 11, fontWeight: '800' },
-  carTitle: { fontSize: 14, fontWeight: '700', color: COLORS.brandBlue, marginTop: 6 },
-  carMeta: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  carPrice: { fontSize: 13, fontWeight: '800', color: COLORS.text, marginTop: 6 },
+  vinCode: { fontFamily: FONTS.bold, fontSize: 14, fontWeight: '800', color: COLORS.text },
+  statusPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: RADIUS.pill },
+  statusPillText: { fontFamily: FONTS.bold, fontSize: 11, fontWeight: '800' },
+  carTitle: {
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.brand600,
+    marginTop: 6,
+  },
+  carMeta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  carPrice: { fontFamily: FONTS.bold, fontSize: 13, fontWeight: '800', color: COLORS.text, marginTop: 6 },
   holdBtnRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   holdBtn: {
     flex: 1,
-    height: 40,
-    backgroundColor: COLORS.text,
-    borderRadius: RADIUS.sm,
+    height: 42,
+    backgroundColor: COLORS.ink,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  holdBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  holdBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 12, fontWeight: '700' },
   conflictBtn: {
     flex: 1,
-    height: 40,
-    backgroundColor: COLORS.errorBg,
+    height: 42,
+    backgroundColor: COLORS.errorSoft,
     borderWidth: 1,
     borderColor: COLORS.errorBright,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.pill,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  conflictBtnText: { color: COLORS.error, fontSize: 12, fontWeight: '800' },
+  conflictBtnText: { fontFamily: FONTS.bold, color: COLORS.error, fontSize: 12, fontWeight: '800' },
 
   variantSelectBtn: {
     padding: 12,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
     marginBottom: 6,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
   },
-  variantSelectBtnActive: { backgroundColor: COLORS.text, borderColor: COLORS.text },
-  variantSelectText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  variantSelectBtnActive: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
+  variantSelectText: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.text },
 
   warningBox: {
     marginTop: 8,
     padding: 10,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.errorSoft,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
-    borderColor: COLORS.errorBright,
+    borderColor: COLORS.warningBg,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
   },
   warningText: {
+    flex: 1,
+    fontFamily: FONTS.regular,
     fontSize: 11,
-    color: COLORS.error,
+    color: COLORS.warning,
     fontWeight: '600',
     lineHeight: 16,
   },
@@ -1263,23 +1356,23 @@ const styles = StyleSheet.create({
     marginTop: 16,
     padding: 14,
     borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
   },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 6,
   },
-  summaryLabel: { fontSize: 12, color: COLORS.muted },
-  summaryVal: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  summaryLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  summaryVal: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.text },
   summaryTotalRow: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
-  totalLabel: { fontSize: 14, fontWeight: '800', color: COLORS.text },
-  totalVal: { fontSize: 16, fontWeight: '800', color: COLORS.brandBlue },
+  totalLabel: { fontFamily: FONTS.bold, fontSize: 14, fontWeight: '800', color: COLORS.text },
+  totalVal: { fontFamily: FONTS.bold, fontSize: 16, fontWeight: '800', color: COLORS.brand600 },
 });

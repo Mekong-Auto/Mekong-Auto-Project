@@ -21,7 +21,7 @@ import {
   SocketConnectionState,
   ServiceProgressEvent,
 } from '../../services/socketService';
-import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 
@@ -250,20 +250,20 @@ export default function TechnicianDashboardScreen() {
       case 'IN_PROGRESS':
         return (
           <View style={[styles.badge, { backgroundColor: COLORS.brandBlueSoft }]}>
-            <Text style={[styles.badgeText, { color: COLORS.brandBlue }]}>
+            <Text style={[styles.badgeText, { color: COLORS.brand600 }]}>
               ● ĐANG SỬA CHỮA
             </Text>
           </View>
         );
       case 'PAUSED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.warningBg }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.warningSoft }]}>
             <Text style={[styles.badgeText, { color: COLORS.warning }]}>⏸ TẠM DỪNG</Text>
           </View>
         );
       case 'FINISHED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.successBg }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.successSoft }]}>
             <Text style={[styles.badgeText, { color: COLORS.success }]}>
               ✓ ĐÃ XONG (CHỜ QC)
             </Text>
@@ -271,7 +271,7 @@ export default function TechnicianDashboardScreen() {
         );
       default:
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.bg }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.mist }]}>
             <Text style={[styles.badgeText, { color: COLORS.muted }]}>
               ⏳ CHỜ NHẬN VIỆC
             </Text>
@@ -299,7 +299,7 @@ export default function TechnicianDashboardScreen() {
       {/* HEADER */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandText}>🛞 MekongAuto 3S</Text>
+          <Text style={styles.brandText}>MekongAuto <Text style={styles.brandAccent}>3S</Text></Text>
           <View style={styles.roleSubRow}>
             <Text style={styles.roleBadge}>TECHNICIAN • 25 KHOANG</Text>
             <View style={styles.wsPill}>
@@ -309,6 +309,7 @@ export default function TechnicianDashboardScreen() {
           </View>
         </View>
         <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
+          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
           <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
       </View>
@@ -332,7 +333,9 @@ export default function TechnicianDashboardScreen() {
             },
           ]}
         >
-          <Ionicons name="flash" size={16} color={COLORS.white} />
+          <View style={styles.toastIconWrap}>
+            <Ionicons name="flash" size={14} color={COLORS.white} />
+          </View>
           <Text style={styles.toastText}>{realtimeToast}</Text>
         </Animated.View>
       )}
@@ -344,8 +347,8 @@ export default function TechnicianDashboardScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[COLORS.blue, COLORS.text]}
-            tintColor={COLORS.blue}
+            colors={[COLORS.brand600, COLORS.ink]}
+            tintColor={COLORS.brand600}
             title="Đang làm mới tiến độ 25 khoang xưởng..."
             titleColor={COLORS.muted}
           />
@@ -368,21 +371,23 @@ export default function TechnicianDashboardScreen() {
               Mô phỏng sự kiện STOMP từ kênh /ws/service-progress đẩy xuống khoang
             </Text>
           </View>
-          <Ionicons name="add-circle" size={22} color={COLORS.blue} />
+          <Ionicons name="add-circle" size={22} color={COLORS.brand600} />
         </TouchableOpacity>
 
         {/* 3 Ô THỐNG KÊ BẤM ĐƯỢC TRỰC TIẾP ĐỂ LỌC */}
         <View style={styles.statsRow}>
           <TouchableOpacity
             activeOpacity={0.75}
-            style={[styles.statBox, filter === 'WAITING' && styles.statBoxActiveDark]}
+            style={[styles.statBox, SHADOWS.card, filter === 'WAITING' && styles.statBoxActiveDark]}
             onPress={() => setFilter(filter === 'WAITING' ? 'ALL' : 'WAITING')}
           >
-            <Text style={styles.statNumber}>{countWaiting}</Text>
+            <Text style={[styles.statNumber, filter === 'WAITING' && styles.statNumberActiveDark]}>
+              {countWaiting}
+            </Text>
             <Text
               style={[
                 styles.statLabel,
-                filter === 'WAITING' && { color: COLORS.text, fontWeight: '700' },
+                filter === 'WAITING' && styles.statLabelActiveDark,
               ]}
             >
               Chờ làm
@@ -393,17 +398,18 @@ export default function TechnicianDashboardScreen() {
             activeOpacity={0.75}
             style={[
               styles.statBox,
+              SHADOWS.card,
               filter === 'IN_PROGRESS' && styles.statBoxActiveBlue,
             ]}
             onPress={() => setFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS')}
           >
-            <Text style={[styles.statNumber, { color: COLORS.brandBlue }]}>
+            <Text style={[styles.statNumber, { color: COLORS.brand600 }]}>
               {countInProgress}
             </Text>
             <Text
               style={[
                 styles.statLabel,
-                { color: COLORS.brandBlue },
+                { color: COLORS.brand600 },
                 filter === 'IN_PROGRESS' && { fontWeight: '800' },
               ]}
             >
@@ -413,7 +419,11 @@ export default function TechnicianDashboardScreen() {
 
           <TouchableOpacity
             activeOpacity={0.75}
-            style={[styles.statBox, filter === 'FINISHED' && styles.statBoxActiveGreen]}
+            style={[
+              styles.statBox,
+              SHADOWS.card,
+              filter === 'FINISHED' && styles.statBoxActiveGreen,
+            ]}
             onPress={() => setFilter(filter === 'FINISHED' ? 'ALL' : 'FINISHED')}
           >
             <Text style={[styles.statNumber, { color: COLORS.success }]}>
@@ -453,9 +463,10 @@ export default function TechnicianDashboardScreen() {
 
         {/* DANH SÁCH LỆNH SỬA CHỮA TẠI KHOANG */}
         {loading ? (
-          <ActivityIndicator size="large" color={COLORS.blue} style={{ marginTop: 40 }} />
+          <ActivityIndicator size="large" color={COLORS.brand600} style={{ marginTop: 40 }} />
         ) : filteredTasks.length === 0 ? (
           <View style={styles.emptyBox}>
+            <Ionicons name="checkmark-done-outline" size={34} color={COLORS.placeholder} />
             <Text style={styles.emptyText}>
               Không có hạng mục công việc nào trong trạng thái này.
             </Text>
@@ -478,8 +489,9 @@ export default function TechnicianDashboardScreen() {
               >
                 <View style={styles.cardTopRow}>
                   <View style={styles.bayTag}>
+                    <Ionicons name="build-outline" size={12} color={COLORS.white} />
                     <Text style={styles.bayTagText}>
-                      🔧 {task.bay_number ?? `BAY-${task.bay_id}`}
+                      {task.bay_number ?? `BAY-${task.bay_id}`}
                     </Text>
                   </View>
                   {renderStatusBadge(task.status)}
@@ -521,7 +533,7 @@ export default function TechnicianDashboardScreen() {
                 </View>
 
                 {isUpdating ? (
-                  <ActivityIndicator color={COLORS.blue} style={{ marginTop: 12 }} />
+                  <ActivityIndicator color={COLORS.brand600} style={{ marginTop: 12 }} />
                 ) : (
                   <View style={styles.actionRow}>
                     {(task.status === 'DISPATCHED' ||
@@ -531,8 +543,8 @@ export default function TechnicianDashboardScreen() {
                         style={styles.startBtn}
                         onPress={() => handleStatusChange(task, 'IN_PROGRESS')}
                       >
+                        <Ionicons name="play" size={14} color={COLORS.white} />
                         <Text style={styles.startBtnText}>
-                          ▶{' '}
                           {task.status === 'PAUSED'
                             ? 'Tiếp tục sửa chữa'
                             : 'Bắt đầu thực hiện'}
@@ -552,8 +564,9 @@ export default function TechnicianDashboardScreen() {
                           style={styles.finishBtn}
                           onPress={() => handleStatusChange(task, 'FINISHED')}
                         >
+                          <Ionicons name="checkmark" size={15} color={COLORS.white} />
                           <Text style={styles.finishBtnText}>
-                            ✓ Hoàn thành (Chuyển QC)
+                            Hoàn thành (Chuyển QC)
                           </Text>
                         </TouchableOpacity>
                       </>
@@ -570,7 +583,7 @@ export default function TechnicianDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface },
+  safeArea: { flex: 1, backgroundColor: COLORS.bg },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -579,23 +592,36 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.line,
   },
-  brandText: { fontSize: 18, fontWeight: '800', color: COLORS.text },
+  brandText: {
+    fontFamily: FONTS.bold,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: COLORS.text,
+  },
+  brandAccent: { color: COLORS.brand600 },
   roleSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     marginTop: 3,
   },
-  roleBadge: { fontSize: 11, fontWeight: '700', color: COLORS.success },
+  roleBadge: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    color: COLORS.success,
+  },
   wsPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     backgroundColor: COLORS.successSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.successBg,
@@ -607,31 +633,46 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.success,
   },
   wsPillText: {
+    fontFamily: FONTS.bold,
     fontSize: 9,
     fontWeight: '800',
     color: COLORS.success,
   },
   logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.bg,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.mist,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  logoutText: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  logoutText: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.text },
 
   toastBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.text,
+    backgroundColor: COLORS.ink,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.sm,
     paddingHorizontal: 14,
     paddingVertical: 11,
     borderRadius: RADIUS.lg,
   },
+  toastIconWrap: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.brand600,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   toastText: {
     flex: 1,
+    fontFamily: FONTS.semibold,
     color: COLORS.white,
     fontSize: 12,
     fontWeight: '700',
@@ -642,27 +683,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: COLORS.white,
-    borderWidth: 1.5,
-    borderColor: COLORS.brandBlueBorder,
+    backgroundColor: COLORS.brand50,
+    borderWidth: 1,
+    borderColor: COLORS.brand200,
     borderRadius: RADIUS.card,
-    padding: 13,
+    padding: 14,
     marginBottom: 14,
   },
   realtimeSimIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.blue,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: COLORS.brand600,
     justifyContent: 'center',
     alignItems: 'center',
   },
   realtimeSimTitle: {
+    fontFamily: FONTS.bold,
     fontSize: 13,
     fontWeight: '800',
     color: COLORS.text,
   },
   realtimeSimSub: {
+    fontFamily: FONTS.regular,
     fontSize: 11,
     color: COLORS.muted,
     marginTop: 2,
@@ -673,33 +716,54 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.xl,
-    paddingVertical: 12,
+    paddingVertical: 14,
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  statBoxActiveDark: { borderColor: COLORS.text, backgroundColor: COLORS.bg },
+  statBoxActiveDark: { borderColor: COLORS.ink, backgroundColor: COLORS.ink },
   statBoxActiveBlue: {
-    borderColor: COLORS.brandBlue,
-    backgroundColor: COLORS.brandBlueSoft,
+    borderColor: COLORS.brand200,
+    backgroundColor: COLORS.brand50,
   },
   statBoxActiveGreen: {
-    borderColor: COLORS.success,
+    borderColor: COLORS.successBg,
     backgroundColor: COLORS.successSoft,
   },
-  statNumber: { fontSize: 22, fontWeight: '800', color: COLORS.text },
-  statLabel: { fontSize: 12, color: COLORS.muted, marginTop: 2, fontWeight: '600' },
+  statNumber: { fontFamily: FONTS.bold, fontSize: 22, fontWeight: '800', color: COLORS.text },
+  statNumberActiveDark: { color: COLORS.white },
+  statLabel: {
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    color: COLORS.muted,
+    marginTop: 3,
+    fontWeight: '600',
+  },
+  statLabelActiveDark: { color: 'rgba(255,255,255,0.75)' },
 
-  filterRow: { flexDirection: 'row', gap: 6, marginBottom: SPACING.lg },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: COLORS.mist,
+    borderRadius: RADIUS.pill,
+    padding: 4,
+    marginBottom: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
   filterTab: {
     flex: 1,
     paddingVertical: 9,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.borderInput,
+    borderRadius: RADIUS.pill,
     alignItems: 'center',
   },
-  filterTabActive: { backgroundColor: COLORS.text },
-  filterTabText: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
+  filterTabActive: { backgroundColor: COLORS.ink },
+  filterTabText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.muted,
+  },
   filterTabTextActive: { color: COLORS.white, fontWeight: '700' },
 
   taskCard: {
@@ -708,10 +772,10 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.line,
   },
   taskCardHighlighted: {
-    borderColor: COLORS.blue,
+    borderColor: COLORS.brand600,
     borderWidth: 2,
   },
   cardTopRow: {
@@ -721,14 +785,17 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.md,
   },
   bayTag: {
-    backgroundColor: COLORS.text,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.ink,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.sm,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
   },
-  bayTagText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
-  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.sm },
-  badgeText: { fontSize: 11, fontWeight: '800' },
+  bayTagText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.pill },
+  badgeText: { fontFamily: FONTS.bold, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
 
   vehicleRow: {
     flexDirection: 'row',
@@ -736,21 +803,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: SPACING.md,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.line,
   },
-  plateText: { fontSize: 18, fontWeight: '800', color: COLORS.brandBlue },
-  vinSubText: { fontSize: 12, color: COLORS.muted, fontWeight: '600', marginTop: 2 },
-  jcNumber: { fontSize: 13, fontWeight: '700', color: COLORS.text },
-  laborHours: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  plateText: { fontFamily: FONTS.bold, fontSize: 18, fontWeight: '800', color: COLORS.brand600 },
+  vinSubText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.muted,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  jcNumber: { fontFamily: FONTS.semibold, fontSize: 13, fontWeight: '700', color: COLORS.text },
+  laborHours: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted, marginTop: 2 },
 
   taskDescBox: {
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.mist,
     padding: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     marginTop: SPACING.md,
   },
-  taskDescLabel: { fontSize: 11, fontWeight: '700', color: COLORS.muted, marginBottom: 4 },
-  taskDescText: { fontSize: 14, fontWeight: '600', color: COLORS.text, lineHeight: 20 },
+  taskDescLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    color: COLORS.muted,
+    marginBottom: 5,
+  },
+  taskDescText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+    lineHeight: 20,
+  },
 
   timeRow: {
     flexDirection: 'row',
@@ -758,40 +845,44 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     paddingHorizontal: 4,
   },
-  timeText: { fontSize: 12, color: COLORS.muted },
-  timeBold: { fontWeight: '700', color: COLORS.text },
+  timeText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  timeBold: { fontFamily: FONTS.semibold, fontWeight: '700', color: COLORS.text },
 
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   startBtn: {
     flex: 1,
     height: 46,
-    backgroundColor: COLORS.blue,
-    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.brand600,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  startBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
+  startBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 13, fontWeight: '700' },
   pauseBtn: {
     flex: 1,
     height: 46,
     borderWidth: 1.5,
     borderColor: COLORS.warningBright,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.pill,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: COLORS.warningSoft,
   },
-  pauseBtnText: { color: COLORS.warning, fontSize: 13, fontWeight: '700' },
+  pauseBtnText: { fontFamily: FONTS.semibold, color: COLORS.warning, fontSize: 13, fontWeight: '700' },
   finishBtn: {
     flex: 1.5,
     height: 46,
     backgroundColor: COLORS.success,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.pill,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    gap: 6,
   },
-  finishBtnText: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
+  finishBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 13, fontWeight: '700' },
 
-  emptyBox: { padding: 32, alignItems: 'center' },
-  emptyText: { color: COLORS.muted, fontSize: 14 },
+  emptyBox: { padding: 32, alignItems: 'center', gap: 10 },
+  emptyText: { fontFamily: FONTS.regular, color: COLORS.muted, fontSize: 14, textAlign: 'center' },
 });

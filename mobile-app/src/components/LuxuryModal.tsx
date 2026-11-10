@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 
 export type LuxuryModalType = 'success' | 'error' | 'confirm';
 
@@ -134,14 +134,14 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   const renderHeaderIcon = (type: LuxuryModalType) => {
     if (type === 'success') {
       return (
-        <View style={[styles.iconCircle, { backgroundColor: COLORS.successBg }]}>
+        <View style={[styles.iconCircle, { backgroundColor: COLORS.successSoft }]}>
           <Ionicons name="checkmark-sharp" size={28} color={COLORS.success} />
         </View>
       );
     }
     if (type === 'error') {
       return (
-        <View style={[styles.iconCircle, { backgroundColor: COLORS.errorBg }]}>
+        <View style={[styles.iconCircle, { backgroundColor: COLORS.errorSoft }]}>
           <Ionicons name="alert-outline" size={28} color={COLORS.error} />
         </View>
       );
@@ -203,7 +203,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                 },
               ]}
             >
-              {/* Biểu tượng trạng thái phía trên */}
+              {/* Biểu tượng trạng thái + tiêu đề */}
               <View style={styles.headerWrap}>
                 {renderHeaderIcon(modalOptions.type)}
                 <Text style={styles.brandCaption}>MEKONG AUTO 3S • SYSTEM</Text>
@@ -221,7 +221,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                 >
                   <View style={styles.receiptCard}>
                     <View style={styles.receiptHeader}>
-                      <View>
+                      <View style={styles.receiptHeaderText}>
                         <Text style={styles.receiptCodeLabel}>MÃ PHIẾU ĐIỆN TỬ</Text>
                         <Text style={styles.receiptCodeValue}>
                           {modalOptions.receipt.code}
@@ -346,7 +346,7 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.xxl,
     paddingBottom: SPACING.xl,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.line,
   },
   headerWrap: {
     alignItems: 'center',
@@ -358,23 +358,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
   brandCaption: {
+    fontFamily: FONTS.bold,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.2,
+    letterSpacing: 1.6,
     color: COLORS.muted,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   titleText: {
-    fontSize: 20,
+    fontFamily: FONTS.bold,
+    fontSize: 21,
     fontWeight: '800',
+    letterSpacing: -0.3,
     color: COLORS.text,
     textAlign: 'center',
-    lineHeight: 26,
+    lineHeight: 27,
   },
   messageText: {
     marginTop: SPACING.sm,
+    fontFamily: FONTS.regular,
     fontSize: 13,
     lineHeight: 19,
     color: COLORS.muted,
@@ -387,39 +393,48 @@ const styles = StyleSheet.create({
     marginTop: SPACING.lg,
   },
   receiptCard: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.mist,
+    borderRadius: RADIUS.xl,
     padding: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
+    borderColor: COLORS.line,
   },
   receiptHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: SPACING.md,
+  },
+  receiptHeaderText: {
+    flexShrink: 1,
   },
   receiptCodeLabel: {
+    fontFamily: FONTS.bold,
     fontSize: 10,
     fontWeight: '700',
     color: COLORS.muted,
-    letterSpacing: 0.6,
+    letterSpacing: 1.1,
   },
   receiptCodeValue: {
+    fontFamily: FONTS.bold,
     fontSize: 16,
     fontWeight: '800',
+    letterSpacing: -0.2,
     color: COLORS.text,
-    marginTop: 2,
+    marginTop: 3,
   },
   receiptBadge: {
-    backgroundColor: COLORS.text,
+    backgroundColor: COLORS.ink,
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.sm,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
   },
   receiptBadgeText: {
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 10,
     fontWeight: '800',
+    letterSpacing: 0.4,
   },
   dashedDivider: {
     height: 1,
@@ -431,23 +446,27 @@ const styles = StyleSheet.create({
   primaryBox: {
     backgroundColor: COLORS.white,
     padding: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.line,
   },
   primaryLabel: {
-    fontSize: 11,
+    fontFamily: FONTS.bold,
+    fontSize: 10,
     color: COLORS.muted,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
   },
   primaryValue: {
+    fontFamily: FONTS.bold,
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.brandBlue,
-    marginTop: 2,
+    marginTop: 3,
   },
   rowsContainer: {
-    gap: 8,
+    gap: 9,
   },
   receiptRow: {
     flexDirection: 'row',
@@ -456,12 +475,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   rowLabel: {
+    fontFamily: FONTS.regular,
     fontSize: 12,
     color: COLORS.muted,
     fontWeight: '500',
     flex: 1,
   },
   rowValue: {
+    fontFamily: FONTS.semibold,
     fontSize: 12,
     color: COLORS.text,
     fontWeight: '700',
@@ -480,6 +501,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   timestampText: {
+    fontFamily: FONTS.regular,
     fontSize: 11,
     color: COLORS.muted,
     fontWeight: '600',
@@ -494,22 +516,27 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   actionBtn: {
-    height: 48,
+    height: 50,
     borderRadius: RADIUS.pill,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
+    borderWidth: 1,
   },
   actionBtnPrimary: {
-    backgroundColor: COLORS.text,
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
   },
   actionBtnDanger: {
     backgroundColor: COLORS.error,
+    borderColor: COLORS.error,
   },
   actionBtnSecondary: {
-    backgroundColor: COLORS.pillSurface,
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.line,
   },
   actionBtnText: {
+    fontFamily: FONTS.semibold,
     fontSize: 14,
     fontWeight: '700',
   },

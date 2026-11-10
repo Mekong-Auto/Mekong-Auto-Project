@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -86,6 +86,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       setCurrentIndex(safeIdx);
       resetTransform(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, initialIndex, images.length]);
 
   const handleToggleDoubleTapZoom = () => {
@@ -194,7 +195,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <StatusBar barStyle="light-content" backgroundColor="#000000" />
+      <StatusBar barStyle="light-content" />
       <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
         {/* Thanh công cụ phía trên */}
         <View style={styles.topBar}>
@@ -305,7 +306,7 @@ const styles = StyleSheet.create({
     paddingTop: 48,
     paddingHorizontal: SPACING.xl,
     paddingBottom: SPACING.md,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(10,12,16,0.72)',
     zIndex: 10,
   },
   titleWrap: {
@@ -313,12 +314,15 @@ const styles = StyleSheet.create({
     marginRight: SPACING.md,
   },
   topTitle: {
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 15,
     fontWeight: '800',
+    letterSpacing: -0.2,
   },
   topSub: {
-    color: COLORS.placeholder,
+    fontFamily: FONTS.regular,
+    color: 'rgba(255,255,255,0.55)',
     fontSize: 11,
     marginTop: 2,
   },
@@ -331,12 +335,15 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   closeBtn: {
     backgroundColor: 'rgba(239,68,68,0.85)',
+    borderColor: 'transparent',
   },
   canvasArea: {
     flex: 1,
@@ -355,13 +362,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.lg,
     paddingBottom: 34,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(10,12,16,0.72)',
   },
   navBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
@@ -370,6 +379,7 @@ const styles = StyleSheet.create({
     opacity: 0.35,
   },
   navBtnText: {
+    fontFamily: FONTS.semibold,
     color: COLORS.white,
     fontSize: 12,
     fontWeight: '700',
@@ -386,6 +396,6 @@ const styles = StyleSheet.create({
   },
   dotActive: {
     width: 18,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.brand300,
   },
 });
