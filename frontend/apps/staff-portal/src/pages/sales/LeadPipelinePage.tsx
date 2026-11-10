@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { leadSchema } from '@mekong/validation';
 import {
   ArrowUpRight,
   CalendarDays,
@@ -27,6 +29,13 @@ const defaultLeadVehicleImage = new URL(
 ).href;
 
 type LeadFilter = 'ALL' | string;
+type CreateLeadFormValues = {
+  fullName: string;
+  phone: string;
+  email: string;
+  source: string;
+  interestedVehicle: string;
+};
 
 const statusClassNames: Record<string, string> = {
   'Mới': 'new',
@@ -44,27 +53,93 @@ function getInitials(name: string) {
 }
 
 export function LeadPipelinePage() {
+  const [leads, setLeads] = useState<LeadPipelineDemoRecord[]>(leadsDemo);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<LeadFilter>('ALL');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const filterMenuRef = useRef<HTMLDivElement>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const createForm = useForm<CreateLeadFormValues>({
+    defaultValues: { fullName: '', phone: '', email: '', source: '', interestedVehicle: '' },
+  });
   const normalizedSearch = search.trim().toLocaleLowerCase('vi');
-  const statuses = [...new Set(leadsDemo.map((lead) => lead.status))];
-  const filteredLeads = leadsDemo.filter((lead) => {
+  const statuses = [...new Set(leads.map((lead) => lead.status))];
+  const sources = [...new Set(leads.map((lead) => lead.source))];
+  const vehicles = [...new Set(leads.map((lead) => lead.interestedVehicle).filter(Boolean))];
+  const filteredLeads = leads.filter((lead) => {
     const matchesSearch = [lead.id, lead.customerId, lead.customerName, lead.customerPhone, lead.source, lead.interestedVehicle]
       .some((value) => value.toLocaleLowerCase('vi').includes(normalizedSearch));
     const matchesStatus = statusFilter === 'ALL' || lead.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
-  const selectedLead = leadsDemo.find((lead) => lead.id === selectedLeadId) ?? null;
+  const selectedLead = leads.find((lead) => lead.id === selectedLeadId) ?? null;
   const metrics = [
-    { label: 'Tổng Lead', value: leadsDemo.length, icon: UsersRound, tone: 'blue' },
-    { label: 'Lead mới', value: leadsDemo.filter((lead) => lead.status === 'Mới').length, icon: Plus, tone: 'green' },
-    { label: 'Đang tư vấn', value: leadsDemo.filter((lead) => lead.status === 'Đang tư vấn').length, icon: Phone, tone: 'orange' },
-    { label: 'Đã chuyển đổi', value: leadsDemo.filter((lead) => lead.status === 'Đã chuyển đổi').length, icon: ArrowUpRight, tone: 'purple' },
+    { label: 'Tổng Lead', value: leads.length, icon: UsersRound, tone: 'blue' },
+    { label: 'Lead mới', value: leads.filter((lead) => lead.status === 'Mới').length, icon: Plus, tone: 'green' },
+    { label: 'Đang tư vấn', value: leads.filter((lead) => lead.status === 'Đang tư vấn').length, icon: Phone, tone: 'orange' },
+    { label: 'Đã chuyển đổi', value: leads.filter((lead) => lead.status === 'Đã chuyển đổi').length, icon: ArrowUpRight, tone: 'purple' },
   ];
+
+  const createLead = createForm.handleSubmit((values) => {
+    const parsedLead = leadSchema.safeParse({
+      fullName: values.fullName.trim(),
+      phone: values.phone.trim(),
+      source: values.source,
+    });
+
+    if (!parsedLead.success) {
+      for (const issue of parsedLead.error.issues) {
+        const field = issue.path[0];
+        const message = field === 'fullName'
+          ? 'Vui lòng nhập họ tên khách hàng.'
+          : field === 'phone'
+            ? 'Số điện thoại cần có ít nhất 8 ký tự.'
+            : 'Vui lòng chọn nguồn Lead.';
+
+        if (field === 'fullName' || field === 'phone' || field === 'source') {
+          createForm.setError(field, { type: 'schema', message });
+        }
+      }
+      return;
+    }
+
+    const createdAt = new Date();
+    const timestamp = createdAt.getTime();
+    const dateLabel = new Intl.DateTimeFormat('vi-VN').format(createdAt);
+    const timeLabel = new Intl.DateTimeFormat('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(createdAt);
+    const leadId = `LD-DEMO-${timestamp}`;
+    const newLead: LeadPipelineDemoRecord = {
+      id: leadId,
+      customerId: `CUS-DEMO-${timestamp}`,
+      customerName: parsedLead.data.fullName,
+      customerPhone: parsedLead.data.phone,
+      customerEmail: values.email.trim() || undefined,
+      interestedVehicle: values.interestedVehicle || 'Chưa chọn xe',
+      assignedTo: 'Chưa phân công',
+      receivedOn: dateLabel,
+      source: parsedLead.data.source,
+      status: 'Mới',
+      avatarTone: 'blue',
+      activities: [{
+        id: `${leadId}-1`,
+        at: `${dateLabel} ${timeLabel}`,
+        description: 'Lead mới tạo trên giao diện demo',
+      }],
+    };
+
+    setLeads((currentLeads) => [newLead, ...currentLeads]);
+    setSearch('');
+    setStatusFilter('ALL');
+    setSelectedLeadId(newLead.id);
+    setIsCreateDialogOpen(false);
+    createForm.reset();
+  });
 
   useEffect(() => {
     if (!isFilterOpen) return undefined;
@@ -104,8 +179,10 @@ export function LeadPipelinePage() {
           <span className="lead-demo-badge">DEMO · Dữ liệu minh họa</span>
           <button
             className="lead-page__create"
-            disabled
-            title="Chưa có API contract để tạo Lead"
+            onClick={() => {
+              createForm.reset();
+              setIsCreateDialogOpen(true);
+            }}
             type="button"
           >
             <Plus aria-hidden="true" size={17} />
@@ -137,7 +214,7 @@ export function LeadPipelinePage() {
           <div className="lead-list-panel__heading">
             <div>
               <h2>Danh sách khách hàng</h2>
-              <span>Hiển thị {filteredLeads.length} / {leadsDemo.length} Lead demo</span>
+              <span>Hiển thị {filteredLeads.length} / {leads.length} Lead demo</span>
             </div>
           </div>
 
@@ -179,11 +256,11 @@ export function LeadPipelinePage() {
                     onClick={() => { setStatusFilter('ALL'); setIsFilterOpen(false); }}
                     type="button"
                   >
-                    <span>Tất cả</span><span>{leadsDemo.length}</span>
+                    <span>Tất cả</span><span>{leads.length}</span>
                     {statusFilter === 'ALL' && <Check aria-hidden="true" size={15} />}
                   </button>
                   {statuses.map((status) => {
-                    const count = leadsDemo.filter((lead) => lead.status === status).length;
+                    const count = leads.filter((lead) => lead.status === status).length;
                     const isSelected = statusFilter === status;
                     return (
                       <button
@@ -222,7 +299,6 @@ export function LeadPipelinePage() {
                 <span aria-hidden="true" className={`lead-avatar lead-avatar--${lead.avatarTone}`}>{getInitials(lead.customerName)}</span>
                 <span className="lead-row__main">
                   <strong>{lead.customerName}</strong>
-                  <span>{lead.id} <i /> {lead.customerPhone}</span>
                   <small><CarFront aria-hidden="true" size={13} />{lead.interestedVehicle}<i />{lead.source}</small>
                 </span>
                 <span className={`lead-status lead-status--${statusClassNames[lead.status] ?? 'other'}`}>{lead.status}</span>
@@ -243,6 +319,108 @@ export function LeadPipelinePage() {
           <LeadDetailPanel lead={selectedLead} onClose={() => setSelectedLeadId(null)} />
         )}
       </div>
+
+      {isCreateDialogOpen && (
+        <div
+          className="lead-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsCreateDialogOpen(false);
+              createForm.reset();
+            }
+          }}
+        >
+          <section aria-labelledby="lead-create-title" aria-modal="true" className="lead-create-dialog" role="dialog">
+            <header className="lead-create-dialog__heading">
+              <div>
+                <span className="lead-create-dialog__icon"><Plus aria-hidden="true" size={19} /></span>
+                <div>
+                  <p>SALES &amp; CRM · DEMO</p>
+                  <h2 id="lead-create-title">Tạo Lead mới</h2>
+                </div>
+              </div>
+              <button
+                aria-label="Đóng form tạo Lead"
+                className="lead-detail-panel__close"
+                onClick={() => {
+                  setIsCreateDialogOpen(false);
+                  createForm.reset();
+                }}
+                type="button"
+              >
+                <X size={17} />
+              </button>
+            </header>
+
+            <p className="lead-create-dialog__note"><Info aria-hidden="true" size={15} />Hồ sơ sau khi thêm chỉ tồn tại trong phiên demo này.</p>
+
+            <form className="lead-create-form" onSubmit={createLead} noValidate>
+              <label>
+                <span>Họ và tên <b>*</b></span>
+                <input
+                  {...createForm.register('fullName', { required: 'Vui lòng nhập họ tên khách hàng.' })}
+                  aria-invalid={Boolean(createForm.formState.errors.fullName)}
+                  autoFocus
+                  placeholder="Nhập họ tên khách hàng"
+                />
+                {createForm.formState.errors.fullName && <small>{createForm.formState.errors.fullName.message}</small>}
+              </label>
+
+              <div className="lead-create-form__row">
+                <label>
+                  <span>Số điện thoại <b>*</b></span>
+                  <input
+                    {...createForm.register('phone', {
+                      required: 'Vui lòng nhập số điện thoại.',
+                      minLength: { value: 8, message: 'Số điện thoại cần có ít nhất 8 ký tự.' },
+                    })}
+                    aria-invalid={Boolean(createForm.formState.errors.phone)}
+                    inputMode="tel"
+                    placeholder="Ví dụ: 0901 234 567"
+                  />
+                  {createForm.formState.errors.phone && <small>{createForm.formState.errors.phone.message}</small>}
+                </label>
+                <label>
+                  <span>Email</span>
+                  <input {...createForm.register('email')} autoComplete="email" placeholder="name@example.com" type="email" />
+                </label>
+              </div>
+
+              <div className="lead-create-form__row">
+                <label>
+                  <span>Nguồn Lead <b>*</b></span>
+                  <select {...createForm.register('source', { required: 'Vui lòng chọn nguồn Lead.' })} aria-invalid={Boolean(createForm.formState.errors.source)}>
+                    <option value="">Chọn nguồn</option>
+                    {sources.map((source) => <option key={source} value={source}>{source}</option>)}
+                  </select>
+                  {createForm.formState.errors.source && <small>{createForm.formState.errors.source.message}</small>}
+                </label>
+                <label>
+                  <span>Xe quan tâm</span>
+                  <select {...createForm.register('interestedVehicle')}>
+                    <option value="">Chọn mẫu xe</option>
+                    {vehicles.map((vehicle) => <option key={vehicle} value={vehicle}>{vehicle}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              <footer className="lead-create-form__actions">
+                <button
+                  className="lead-create-form__cancel"
+                  onClick={() => {
+                    setIsCreateDialogOpen(false);
+                    createForm.reset();
+                  }}
+                  type="button"
+                >
+                  Hủy
+                </button>
+                <button className="lead-page__create" type="submit"><Plus aria-hidden="true" size={16} />Thêm Lead demo</button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
@@ -264,7 +442,7 @@ function LeadDetailPanel({ lead, onClose }: { lead: LeadPipelineDemoRecord; onCl
           <h3>{lead.customerName}</h3>
           <p>{lead.id}</p>
           <a href={`tel:${lead.customerPhone}`}><Phone aria-hidden="true" size={14} />{lead.customerPhone}</a>
-          <a href={`mailto:${lead.customerEmail}`}><Mail aria-hidden="true" size={14} />{lead.customerEmail}</a>
+          {lead.customerEmail && <a href={`mailto:${lead.customerEmail}`}><Mail aria-hidden="true" size={14} />{lead.customerEmail}</a>}
           <span className="lead-detail-profile__interest"><CarFront aria-hidden="true" size={15} />Quan tâm: <strong>{lead.interestedVehicle}</strong></span>
         </div>
         <div className="lead-detail-vehicle">
