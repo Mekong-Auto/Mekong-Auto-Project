@@ -213,6 +213,7 @@
   min-height: 100vh;
   flex-direction: column;
   margin-left: 168px;
+  zoom: 1.05;
 }
 
 .sales-header {
@@ -486,6 +487,7 @@
     width: 100%;
     min-height: 0;
     margin: 0;
+    zoom: 1;
   }
 
   .sales-shell {

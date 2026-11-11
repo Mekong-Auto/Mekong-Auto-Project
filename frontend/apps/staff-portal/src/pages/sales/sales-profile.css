@@ -20,3 +20,57 @@
 .sales-profile-security header { justify-content: flex-start; }.sales-profile-security__row { display: flex; align-items: center; justify-content: space-between; padding: 13px 0 0; color: #637793; font-size: 10px; }.sales-profile-security__row + .sales-profile-security__row { margin-top: 12px; border-top: 1px solid #edf1f7; }.sales-profile-security__row b { padding: 4px 7px; border-radius: 5px; color: #1d986f; background: #e5f8ef; font-size: 9px; }.sales-profile-security__row button { padding: 0; border: 0; color: #287cf0; background: none; font-size: 9px; font-weight: 700; }
 @media (max-width: 900px) { .sales-profile-hero { align-items: flex-start; flex-direction: column; gap: 24px; }.sales-profile-hero__stats { width: 100%; padding: 0; }.sales-profile-grid { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .sales-profile-page { padding: 18px 13px 28px; }.sales-profile-page__heading { align-items: flex-start; flex-direction: column; }.sales-profile-hero { padding: 21px; }.sales-profile-name-row { align-items: flex-start; flex-direction: column; gap: 6px; }.sales-profile-hero__stats { gap: 8px; justify-content: space-between; }.sales-profile-hero__stats div { min-width: 0; padding-left: 10px; }.sales-profile-contact-grid,.sales-profile-awards { grid-template-columns: 1fr; }.sales-profile-card { padding: 16px; } }
+
+.sales-profile-page,
+.sales-profile-page * {
+  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+}
+
+.sales-profile-page {
+  font-size: 13px;
+}
+
+.sales-profile-page__eyebrow {
+  font-size: 11px;
+}
+
+.sales-profile-page__heading > div > p:last-child {
+  font-size: 13px;
+}
+
+.sales-profile-role {
+  font-size: 13px;
+}
+
+.sales-profile-location {
+  font-size: 11px;
+}
+
+.sales-profile-name-row h2 {
+  font-size: 24px;
+}
+
+.sales-profile-card h2 {
+  font-size: 15px;
+}
+
+.sales-profile-card header p,
+.sales-profile-contact-grid dt,
+.sales-profile-progress small,
+.sales-profile-awards small {
+  font-size: 11px;
+}
+
+.sales-profile-contact-grid dd {
+  font-size: 13px;
+}
+
+.sales-profile-metrics span,
+.sales-profile-metrics small,
+.sales-profile-progress > div:first-child {
+  font-size: 11px;
+}
+
+.sales-profile-awards strong {
+  font-size: 12px;
+}
