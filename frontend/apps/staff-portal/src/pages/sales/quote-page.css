@@ -71,3 +71,100 @@
   .quote-detail-columns { grid-template-columns: 1fr; }
   .quote-kanban { grid-template-columns: 1fr; }
 }
+
+.quote-create-page { min-height: calc(100vh - 64px); padding: 14px 22px 26px; background: #f3f7fd; color: #122347; }
+.quote-create-page * { box-sizing: border-box; }
+.quote-create-page button, .quote-create-page input, .quote-create-page select { font: inherit; }
+.quote-create-page__top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.quote-create-page__top > div > p { display: flex; align-items: center; gap: 4px; margin: 0 0 5px; color: #647693; font-size: 10px; }
+.quote-create-page__top > button { display: inline-flex; min-height: 36px; align-items: center; gap: 5px; padding: 0 12px; border: 1px solid #dfe7f3; border-radius: 8px; color: #536783; background: #fff; font-size: 10px; font-weight: 700; }
+.quote-create-title { display: flex; align-items: center; gap: 10px; }
+.quote-create-title > span { display: grid; width: 43px; height: 43px; place-items: center; border-radius: 11px; color: #fff; background: #126be0; }
+.quote-create-title h1 { margin: 0; color: #132a51; font-family: Manrope,'DM Sans',sans-serif; font-size: 22px; }
+.quote-create-title small { color: #647693; font-size: 10px; }
+.quote-create-steps { display: flex; min-height: 52px; align-items: center; justify-content: center; gap: 11px; margin-bottom: 12px; padding: 0 20px; border: 1px solid #e1e9f4; border-radius: 11px; background: #fff; }
+.quote-create-steps > div { display: flex; align-items: center; gap: 7px; color: #536783; font-size: 10px; white-space: nowrap; }
+.quote-create-steps b { display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid #b8c8dd; border-radius: 50%; color: #536783; background: #fff; }
+.quote-create-steps .is-active { color: #1463d9; font-weight: 700; }
+.quote-create-steps .is-active b { border-color: #1463d9; color: #fff; background: #1463d9; }
+.quote-create-steps i { display: block; width: 65px; height: 1px; background: #9fb3d0; }
+.quote-create-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 13px; align-items: start; }
+.quote-create-main { display: grid; gap: 9px; }
+.quote-create-card, .quote-create-summary { border: 1px solid #e1e9f4; border-radius: 11px; background: #fff; box-shadow: 0 4px 14px rgb(27 55 96 / 4%); }
+.quote-create-card { padding: 11px 13px; }
+.quote-create-card > header { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 9px; }
+.quote-create-card > header b { display: grid; width: 20px; height: 20px; place-items: center; border-radius: 50%; color: #fff; background: #146be2; font-size: 10px; }
+.quote-create-card > header h2 { margin: 0; color: #1d3358; font-size: 13px; }
+.quote-create-card > header h2 small { color: #71819a; font-size: 9px; font-weight: 400; }
+.quote-create-card > header button { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; border: 0; color: #146be2; background: transparent; font-size: 9px; font-weight: 700; }
+.quote-customer-selected { display: flex; min-height: 68px; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid #dfe9f7; border-radius: 8px; background: #fbfdff; }
+.quote-create-avatar { display: grid; width: 45px; height: 45px; place-items: center; border-radius: 50%; color: #fff; background: linear-gradient(145deg,#8ec2f8,#357ee2); font-weight: 800; }
+.quote-customer-selected > div:nth-child(2) { display: grid; flex: 1; gap: 3px; }
+.quote-customer-selected strong { color: #263b5e; font-size: 11px; }
+.quote-customer-selected span { display: flex; align-items: center; gap: 4px; color: #647693; font-size: 9px; }
+.quote-customer-selected em { align-self: flex-start; padding: 5px 8px; border-radius: 999px; color: #b27819; background: #fff1d2; font-size: 8px; font-style: normal; font-weight: 700; }
+.quote-create-tabs { display: flex; border-bottom: 1px solid #e6edf6; }
+.quote-create-tabs button { flex: 1; min-height: 28px; border: 0; color: #71819a; background: transparent; font-size: 9px; font-weight: 700; }
+.quote-create-tabs button.is-active { color: #146be2; border-bottom: 2px solid #146be2; }
+.quote-vehicle-options { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; padding: 10px 0; }
+.quote-vehicle-options button { position: relative; display: grid; gap: 4px; padding: 7px; border: 1px solid #e1e9f4; border-radius: 8px; color: #334967; background: #f7faff; text-align: center; }
+.quote-vehicle-options button.is-selected { border-color: #146be2; box-shadow: 0 0 0 2px rgb(20 107 226 / 12%); }
+.quote-vehicle-options button > svg { position: absolute; top: 5px; right: 5px; color: #146be2; }
+.quote-vehicle-options strong { font-size: 9px; }.quote-vehicle-options small { color: #536783; font-size: 8px; }
+.quote-vehicle-art { display: grid; height: 52px; place-items: center; border-radius: 6px; color: #a9484f; background: #edf2f8; }.quote-vehicle-art--silver { color: #7d8b9b; }.quote-vehicle-art--gray { color: #526170; }
+.quote-config-row { display: flex; align-items: end; gap: 18px; padding-top: 2px; }.quote-config-row label { position: relative; display: grid; min-width: 190px; gap: 4px; color: #647693; font-size: 9px; }.quote-config-row select { width: 100%; min-height: 31px; padding: 0 27px 0 8px; border: 1px solid #cddcf0; border-radius: 7px; color: #344967; outline: 0; background: #fff; font-size: 10px; }.quote-config-row label > svg { position: absolute; right: 8px; bottom: 8px; color: #71819a; }.quote-config-row > span { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 7px; color: #1d986f; font-size: 9px; font-weight: 700; }
+.quote-accessories { display: grid; grid-template-columns: repeat(5,1fr); gap: 8px; }.quote-accessories button { position: relative; display: grid; min-height: 85px; place-items: center; gap: 4px; padding: 8px 5px; border: 1px solid #e1e9f4; border-radius: 8px; color: #344967; background: #f7faff; text-align: center; }.quote-accessories button.is-selected { border-color: #146be2; background: #f0f6ff; }.quote-accessories button > svg { color: #7a8da8; }.quote-accessories strong { font-size: 8px; }.quote-accessories small { color: #344967; font-size: 8px; font-weight: 700; }.quote-accessory-check { position: absolute; top: 6px; left: 6px; display: grid; width: 13px; height: 13px; place-items: center; border: 1px solid #aec1db; border-radius: 3px; color: #fff; background: #fff; font-size: 9px; }.is-selected .quote-accessory-check { border-color: #146be2; background: #146be2; }.quote-accessory-more { color: #146be2!important; }.quote-accessory-more > svg { color: #146be2!important; }
+.quote-create-footer { display: flex; gap: 8px; padding-top: 1px; }.quote-create-footer button { display: inline-flex; min-height: 37px; flex: 1; align-items: center; justify-content: center; gap: 6px; border: 1px solid #146be2; border-radius: 8px; color: #146be2; background: #fff; font-size: 10px; font-weight: 700; }.quote-create-footer button:last-child { color: #fff; background: #146be2; }
+.quote-create-summary { overflow: hidden; }.quote-create-summary > header { display: flex; align-items: center; justify-content: space-between; min-height: 43px; padding: 0 13px; color: #fff; background: #102d60; }.quote-create-summary > header > div { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }.quote-create-summary > header span { padding: 4px 7px; border-radius: 999px; color: #ffe083; background: rgb(255 255 255 / 13%); font-size: 8px; }.quote-summary-vehicle { padding: 12px 13px 10px; color: #fff; background: linear-gradient(135deg,#102d60,#1d4b8d); }.quote-summary-car { display: grid; height: 88px; place-items: center; color: #d6e5f7; }.quote-summary-vehicle h2 { margin: 0; font-size: 18px; }.quote-summary-vehicle p { margin: 4px 0 0; color: #dbe8f8; font-size: 9px; }.quote-summary-lines { padding: 8px 13px; }.quote-summary-lines > div { padding: 5px 0; }.quote-summary-lines strong { font-size: 9px; }.quote-summary-total { display: flex; align-items: center; justify-content: space-between; margin: 0 8px; padding: 11px 8px; border-radius: 8px; color: #263b5e; background: #e7f0ff; font-size: 11px; font-weight: 800; }.quote-summary-total strong { color: #1463d9; font-size: 17px; }.quote-summary-deposit { display: grid; gap: 4px; margin: 10px 8px; padding: 10px; border-radius: 8px; color: #24599d; background: #dceaff; }.quote-summary-deposit small { font-size: 8px; }.quote-summary-deposit strong { font-size: 17px; }.quote-summary-deposit span { color: #647693; font-size: 8px; }.quote-summary-note { display: grid; gap: 4px; margin: 8px; padding: 10px; border-radius: 8px; color: #536783; background: #edf3ff; font-size: 9px; }.quote-summary-note strong { color: #a16d13; }
+@media (max-width: 1050px) { .quote-create-layout { grid-template-columns: 1fr; }.quote-create-summary { order: -1; } }
+@media (max-width: 700px) { .quote-create-page { padding: 13px 12px 24px; }.quote-create-steps { justify-content: flex-start; overflow-x: auto; }.quote-create-steps i { width: 22px; }.quote-create-steps > div { font-size: 9px; }.quote-vehicle-options { grid-template-columns: repeat(2,1fr); }.quote-config-row { align-items: stretch; flex-direction: column; gap: 8px; }.quote-config-row label { min-width: 0; }.quote-accessories { grid-template-columns: repeat(2,1fr); }.quote-customer-selected { align-items: flex-start; flex-wrap: wrap; }.quote-customer-selected em { margin-left: 55px; } }
+
+.quote-create-overlay {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(12 31 65 / 48%);
+  backdrop-filter: blur(2px);
+}
+
+.quote-create-overlay .quote-create-page {
+  width: min(1120px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 18px 20px 22px;
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 14px;
+  background: #f3f7fd;
+  box-shadow: 0 24px 70px rgb(9 28 62 / 35%);
+}
+
+.quote-create-overlay .quote-create-page__top {
+  position: sticky;
+  z-index: 2;
+  top: -18px;
+  margin: -18px -20px 12px;
+  padding: 14px 20px 10px;
+  background: rgb(243 247 253 / 96%);
+  backdrop-filter: blur(8px);
+}
+
+@media (max-width: 700px) {
+  .quote-create-overlay {
+    padding: 8px;
+  }
+
+  .quote-create-overlay .quote-create-page {
+    max-height: calc(100vh - 16px);
+    padding: 14px 12px 18px;
+    border-radius: 12px;
+  }
+
+  .quote-create-overlay .quote-create-page__top {
+    top: -14px;
+    margin: -14px -12px 10px;
+    padding: 11px 12px 9px;
+  }
+}

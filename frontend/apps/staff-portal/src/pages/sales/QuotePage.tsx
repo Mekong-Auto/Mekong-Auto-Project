@@ -5,17 +5,19 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  ChevronDown,
   Eye,
   FileCheck2,
   FileText,
   Filter,
+  MapPin,
   Mail,
   MoreHorizontal,
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   WalletCards,
-  X,
 } from 'lucide-react';
 import './quote-page.css';
 
@@ -101,7 +103,16 @@ export function QuotePage() {
         </aside>
       </div>
 
-      {isCreateOpen && <div className="quote-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCreateOpen(false); }}><section className="quote-modal" role="dialog" aria-modal="true" aria-labelledby="create-quote-title"><header><div><Plus size={18} /><h2 id="create-quote-title">Tạo báo giá mới</h2></div><button aria-label="Đóng" onClick={() => setIsCreateOpen(false)} type="button"><X size={17} /></button></header><p>Chọn khách hàng và mẫu xe để bắt đầu báo giá.</p><label>Khách hàng<input placeholder="Tìm khách hàng..." /></label><label>Mẫu xe<select><option>Toyota Camry 2.5HV</option><option>Toyota Corolla Cross 1.8V</option><option>Toyota Fortuner Legender</option></select></label><div className="quote-modal__actions"><button onClick={() => setIsCreateOpen(false)} type="button">Hủy</button><button className="quote-create-button" onClick={() => setIsCreateOpen(false)} type="button"><Plus size={15} />Tạo báo giá</button></div></section></div>}
+      {isCreateOpen && (
+        <div
+          className="quote-create-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsCreateOpen(false);
+          }}
+        >
+          <CreateQuoteView onBack={() => setIsCreateOpen(false)} />
+        </div>
+      )}
     </main>
   );
 }
@@ -120,3 +131,39 @@ function Line({ label, value }: { label: string; value: string }) { return <div>
 function InfoItem({ label, value }: { label: string; value: string }) { return <div className="quote-info-item"><span>{label}</span><strong>{value}</strong></div>; }
 function TimelineItem({ label, date, done, current }: { label: string; date: string; done?: boolean; current?: boolean }) { return <div className={`quote-timeline__item${done ? ' is-done' : ''}${current ? ' is-current' : ''}`}><i /><div><strong>{label}</strong><small>{date}</small></div></div>; }
 function UserRoundInline() { return <span className="quote-inline-user">♙</span>; }
+
+function CreateQuoteView({ onBack }: { onBack: () => void }) {
+  const [selectedVehicle, setSelectedVehicle] = useState('Mazda CX-5');
+  const [selectedAccessory, setSelectedAccessory] = useState<string[]>([]);
+  const vehicles = [
+    { name: 'Mazda CX-5', price: '749.000.000 đ', tone: 'red' },
+    { name: 'Mazda CX-8', price: '949.000.000 đ', tone: 'silver' },
+    { name: 'Mazda 6', price: '769.000.000 đ', tone: 'gray' },
+    { name: 'Mazda 3', price: '669.000.000 đ', tone: 'red' },
+  ];
+  const accessories = [
+    ['Phim cách nhiệt', '8.000.000 đ'],
+    ['Camera hành trình', '4.500.000 đ'],
+    ['Thảm sàn cao cấp', '2.000.000 đ'],
+    ['Bảo hiểm thân vỏ', '12.000.000 đ'],
+  ];
+  const accessoryTotal = selectedAccessory.reduce((total, item) => total + Number(item.replace(/\./g, '').replace(/\D/g, '')), 0);
+  const total = 749000000 + accessoryTotal + 12000000 + 74900000 + 15000000;
+
+  return <main className="quote-create-page">
+    <header className="quote-create-page__top"><div><p>Quotations <ChevronRight size={13} /> Tạo báo giá mới</p><div className="quote-create-title"><span><FileText size={22} /></span><div><h1>Tạo báo giá mới</h1><small>Tư vấn và cấu hình báo giá cho khách hàng</small></div></div></div><button onClick={onBack} type="button"><ChevronRight size={15} />Quay lại</button></header>
+    <nav className="quote-create-steps">{['Thông tin khách hàng', 'Chọn xe & cấu hình', 'Phụ kiện & dịch vụ', 'Tổng quan & xác nhận'].map((step, index) => <div className={index === 0 ? 'is-active' : ''} key={step}><b>{index + 1}</b><span>{step}</span>{index < 3 && <i />}</div>)}</nav>
+    <div className="quote-create-layout">
+      <section className="quote-create-main">
+        <section className="quote-create-card"><header><b>1</b><h2>Thông tin khách hàng</h2><button type="button">Chọn khách hàng khác <ChevronRight size={14} /></button></header><div className="quote-customer-selected"><div className="quote-create-avatar">TN</div><div><strong>Trần Thị Bích Ngọc</strong><span><PhoneInline /> 0909 123 456</span><span><Mail size={12} /> ngoc.tran@email.com</span><span><MapPin size={12} /> 123 Nguyễn Văn Cừ, P. An Bình, TP. Biên Hòa</span></div><em>Khách hàng thân thiết</em></div></section>
+        <section className="quote-create-card"><header><b>2</b><h2>Chọn xe &amp; cấu hình</h2></header><div className="quote-create-tabs"><button className="is-active" type="button">Dòng xe</button><button type="button">Phiên bản</button><button type="button">Màu sắc</button></div><div className="quote-vehicle-options">{vehicles.map((vehicle) => <button className={selectedVehicle === vehicle.name ? 'is-selected' : ''} key={vehicle.name} onClick={() => setSelectedVehicle(vehicle.name)} type="button"><span className={`quote-vehicle-art quote-vehicle-art--${vehicle.tone}`}><CarFront size={35} /></span><strong>{vehicle.name}</strong><small>Từ {vehicle.price}</small>{selectedVehicle === vehicle.name && <CheckCircle2 size={16} />}</button>)}</div><div className="quote-config-row"><label>Phiên bản<select><option>Premium</option><option>Standard</option></select><ChevronDown size={14} /></label><label>Màu sắc<select><option>🔴 Soul Red Crystal</option><option>⚪ Snowflake White</option></select><ChevronDown size={14} /></label><span><CheckCircle2 size={14} />Còn xe trong kho</span></div></section>
+        <section className="quote-create-card"><header><b>3</b><h2>Phụ kiện &amp; dịch vụ <small>(Tùy chọn)</small></h2><button type="button">Xem tất cả <ChevronRight size={14} /></button></header><div className="quote-accessories">{accessories.map(([name, price]) => <button className={selectedAccessory.includes(price) ? 'is-selected' : ''} key={name} onClick={() => setSelectedAccessory((current) => current.includes(price) ? current.filter((value) => value !== price) : [...current, price])} type="button"><span className="quote-accessory-check">{selectedAccessory.includes(price) ? '✓' : ''}</span><CarFront size={27} /><strong>{name}</strong><small>{price}</small></button>)}<button className="quote-accessory-more" type="button"><Plus size={24} /><span>Khác ...</span></button></div></section>
+        <footer className="quote-create-footer"><button onClick={onBack} type="button"><FileText size={15} />Lưu nháp</button><button className="quote-create-button" onClick={onBack} type="button"><SendIcon />Tạo báo giá &amp; xem chi tiết <ChevronRight size={15} /></button></footer>
+      </section>
+      <aside className="quote-create-summary"><header><div><Sparkles size={16} />Tổng quan báo giá</div><span>✦ Dự thảo</span></header><div className="quote-summary-vehicle"><div className="quote-summary-car"><CarFront size={74} /></div><h2>{selectedVehicle}</h2><p>🔴 Soul Red Crystal</p></div><div className="quote-summary-lines"><Line label="Giá xe (niêm yết)" value="749.000.000 đ" /><Line label="Phụ kiện & dịch vụ" value={`${(12500000 + accessoryTotal).toLocaleString('vi-VN')} đ`} /><Line label="Khuyến mãi" value="- 20.000.000 đ" /><Line label="Bảo hiểm" value="12.000.000 đ" /><Line label="Phí trước bạ (ước tính)" value="74.900.000 đ" /><Line label="Đăng ký & khác" value="15.000.000 đ" /></div><div className="quote-summary-total"><span>Tổng giá trị</span><strong>{total.toLocaleString('vi-VN')} đ</strong></div><div className="quote-summary-deposit"><small>🪙 Khách cần thanh toán (dự kiến)</small><strong>323.400.000 đ</strong><span>Đặt cọc tối thiểu: 50.000.000 đ</span></div><div className="quote-summary-note"><strong>💡 Lưu ý</strong><span>Giá và ưu đãi có thể thay đổi theo chính sách của đại lý và hãng xe.</span></div></aside>
+    </div>
+  </main>;
+}
+
+function PhoneInline() { return <span className="quote-inline-phone">☎</span>; }
+function SendIcon() { return <span className="quote-send-icon">➤</span>; }
