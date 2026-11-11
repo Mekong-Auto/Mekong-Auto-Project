@@ -237,17 +237,164 @@ Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữ
 
 ---
 
-## Hướng dẫn Chạy Kiểm thử ở Môi trường Local
-- **Chạy riêng Unit Test (không cần database):**
+## Hướng Dẫn Cài Đặt, Chạy và Kiểm Thử Backend Dành Cho QA (Quickstart for QA)
+
+Tài liệu hướng dẫn từng bước dành cho Kỹ sư Kiểm thử phần mềm (QA) clone mã nguồn về máy mới và triển khai dịch vụ Spare Parts Backend từ đầu.
+
+> [!NOTE]
+> Địa chỉ `localhost` chỉ có thể truy cập được các dịch vụ đang chạy trên cùng một máy nội bộ. Nếu chạy database trên Docker hoặc máy ảo, đảm bảo port 5432 và 8085 được ánh xạ trực tiếp ra máy host.
+
+### Bước 1: Yêu cầu môi trường (Prerequisites)
+Đảm bảo máy kiểm thử đã cài đặt các công cụ sau:
+- **Git** (khuyến nghị >= 2.30): `git --version`
+- **JDK 21** (Temurin / OpenJDK 21): `java -version`
+- **Apache Maven** (khuyến nghị >= 3.9): `mvn -version`
+- **Docker & Docker Compose** (Docker Desktop đang chạy): `docker compose version`
+
+### Bước 2: Clone repository và checkout đúng branch
+Mở terminal và di chuyển vào thư mục làm việc:
+```bash
+git clone <REPOSITORY_URL>
+cd Mekong-Auto-Project
+git checkout feature/parts-backend
+git status
+```
+*Xác nhận bạn đang ở đúng nhánh `feature/parts-backend` và working tree sạch sẽ.*
+
+### Bước 3: Khởi động PostgreSQL 17 bằng Docker Compose
+Dự án đã định nghĩa sẵn cấu hình PostgreSQL 17 và service khởi tạo schema trong `devops/docker/docker-compose.yml`. Khởi động bằng lệnh:
+```bash
+docker compose -f devops/docker/docker-compose.yml up -d postgres database-init
+```
+- Container `mekong-postgres-17` sẽ mở cổng `5432:5432`.
+- Container `database-init` sẽ tự động chờ PostgreSQL sẵn sàng và thực thi khởi tạo database.
+
+### Bước 4: Khởi tạo database mekong_parts và schema 8 bảng
+- **Nếu đã chạy `database-init` ở Bước 3:** Service này tự động tạo database `mekong_parts` và chạy các file SQL schema:
+  1. `Data Mekong-Auto/postgresql/00_create_databases.sql`
+  2. `Data Mekong-Auto/postgresql/05_parts.sql`
+  3. `Data Mekong-Auto/postgresql/migrations/005_parts.sql`
+- **Nếu muốn khởi tạo thủ công bằng lệnh `psql` (hoặc không dùng `database-init`):**
+  ```bash
+  psql -h localhost -p 5432 -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
+  psql -h localhost -p 5432 -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
+  psql -h localhost -p 5432 -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
+  psql -h localhost -p 5432 -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/005_parts.sql"
+  ```
+  *(Khi được hỏi mật khẩu, nhập mật khẩu database đã cấu hình trong môi trường của bạn, ví dụ: `MekongAuto2026!Secure` theo cấu hình docker-compose của dự án).*
+
+### Bước 5: Kiểm tra database trước khi import dữ liệu 6.000 phụ tùng
+> [!IMPORTANT]
+> **KHÔNG RESET DATABASE** và **KHÔNG IMPORT LẶP LẠI** nếu database đã có dữ liệu. Hãy kiểm tra số lượng bản ghi thực tế trước:
+```bash
+docker exec -i mekong-postgres-17 psql -U postgres -d mekong_parts -c "SELECT count(*) AS total_parts FROM parts;"
+```
+- Nếu `total_parts` trả về `0`: Database đang ở trạng thái nguyên bản sạch sẽ, chuyển sang **Bước 6**.
+- Nếu `total_parts` đã có dữ liệu (ví dụ `6000`): **BỎ QUA Bước 6** và chuyển thẳng tới **Bước 7** để tránh lỗi xung đột khóa chính hoặc trùng dữ liệu.
+
+### Bước 6: Import file SQL dữ liệu kiểm thử (Nếu database chưa có dữ liệu)
+Nạp bộ dữ liệu 6.000 mã phụ tùng Toyota/Lexus phục vụ kiểm thử từ file `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql`:
+```bash
+# Nạp trực tiếp qua Docker container:
+docker exec -i mekong-postgres-17 psql -U postgres -d mekong_parts < backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql
+```
+*(Hoặc dùng psql từ máy host nếu có cài sẵn client: `psql -h localhost -p 5432 -U postgres -d mekong_parts -f backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql`)*.
+
+Sau khi import xong, xác nhận lại:
+```bash
+docker exec -i mekong-postgres-17 psql -U postgres -d mekong_parts -c "SELECT count(*) FROM parts; SELECT count(*) FROM part_inventory;"
+```
+*Kết quả phải trả về đúng `6000` cho cả 2 bảng.*
+
+### Bước 7: Cấu hình biến môi trường và chạy Spring Boot (Port 8085)
+Backend không hardcode mật khẩu trong mã nguồn. Thiết lập biến môi trường `SPRING_DATASOURCE_PASSWORD` và khởi động ứng dụng:
+
+- **Trên macOS / Linux:**
+  ```bash
+  SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service spring-boot:run
+  ```
+- **Trên Windows PowerShell:**
+  ```powershell
+  $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
+  mvn -f backend/pom.xml -pl parts-service spring-boot:run
+  ```
+*(Ghi chú: Thay `MekongAuto2026!Secure` bằng mật khẩu thực tế nếu bạn tùy biến cấu hình database. Bạn cũng có thể `cd backend/parts-service` rồi chạy `mvn spring-boot:run`).*
+
+Khi thấy dòng log sau xuất hiện, dịch vụ đã sẵn sàng nhận request trên cổng `8085`:
+```text
+Started PartsServiceApplication in ... seconds (process running for ...)
+```
+
+### Bước 8: Kiểm tra API health và 3 API Parts Catalog
+Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các API:
+
+1. **Kiểm tra Health và kết nối PostgreSQL:**
+   ```bash
+   curl -s http://localhost:8085/api/v1/parts/health
+   ```
+   *Kết quả mong đợi: `status: "UP"`, `database: "mekong_parts"`, `tableCount: 8`.*
+
+2. **API 1: Danh sách phụ tùng phân trang và sắp xếp:**
+   ```bash
+   curl -s "http://localhost:8085/api/v1/parts?page=0&size=5&sort=retailPrice,desc"
+   ```
+   *Kết quả mong đợi: Trả về 5 phụ tùng có giá niêm yết cao nhất, kèm trường `stockStatus` và thông tin phân trang `totalElements: 6000`.*
+
+3. **API 2: Tra cứu nhanh theo mã phụ tùng (SKU):**
+   ```bash
+   curl -s "http://localhost:8085/api/v1/parts/code/PT-000001"
+   ```
+   *Kết quả mong đợi: Trả về chi tiết phụ tùng `[Corolla Cross] Bộ má phanh trước chính hãng - Akebono` kèm vị trí kho và số lượng tồn.*
+
+4. **API 3: Tra cứu chi tiết theo UUID phụ tùng:**
+   *Lấy giá trị `partId` từ kết quả của API 1 hoặc API 2 (không hardcode UUID giữa các máy):*
+   ```bash
+   # Cách 1: Copy partId từ response API 1 rồi dán vào URL:
+   curl -s "http://localhost:8085/api/v1/parts/<PART_ID_LAY_TU_API_1>"
+
+   # Cách 2: Tự động trích xuất partId bằng curl + grep (trên Linux/macOS):
+   SAMPLE_ID=$(curl -s "http://localhost:8085/api/v1/parts?size=1" | grep -o '"partId":"[^"]*' | head -1 | cut -d'"' -f4)
+   curl -s "http://localhost:8085/api/v1/parts/${SAMPLE_ID}"
+   ```
+
+### Bước 9: Chạy Unit Tests và Integration Tests
+- **Chạy riêng 22 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-- **Chạy toàn bộ Unit Test & Integration Test (yêu cầu PostgreSQL Docker đang chạy):**
+  *Kết quả: 22 tests PASS (Surefire).*
+
+- **Chạy toàn bộ 36 bài Test (gồm 22 Unit Tests + 14 Integration Tests kết nối PostgreSQL 17 thật):**
+  - macOS / Linux:
+    ```bash
+    SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
+    ```
+  - Windows PowerShell:
+    ```powershell
+    $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
+    mvn -f backend/pom.xml -pl parts-service -am clean verify
+    ```
+  *Kết quả: 36 tests PASS (22 Surefire + 14 Failsafe).*
+
+### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
+- **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.
+- **Dừng hạ tầng Docker:**
   ```bash
-  SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
+  docker compose -f devops/docker/docker-compose.yml down
   ```
-- **Kiểm tra endpoint API danh mục:**
-  ```bash
-  curl -s "http://localhost:8085/api/v1/parts?size=5"
-  curl -s "http://localhost:8085/api/v1/parts/code/PT-000001"
-  ```
+
+#### Xử lý lỗi thường gặp:
+1. **Lỗi `Port 8085 is already in use`:**
+   - *Nguyên nhân:* Có một tiến trình parts-service cũ đang chiếm dụng port 8085.
+   - *Khắc phục:*
+     - macOS/Linux: Tìm PID bằng `lsof -i :8085` và tắt bằng `kill -9 <PID>`.
+     - Windows PowerShell: `netstat -ano | findstr :8085` và tắt bằng `Stop-Process -Id <PID> -Force`.
+2. **Lỗi `SchemaManagementException: Schema-validation: missing table [public.parts]`:**
+   - *Nguyên nhân:* Spring Boot cấu hình `ddl-auto: validate` để bảo vệ schema, ứng dụng sẽ báo lỗi ngay nếu database chưa được tạo đủ 8 bảng.
+   - *Khắc phục:* Chạy lại Bước 3 (`database-init`) hoặc Bước 4 để nạp đủ schema 8 bảng trước khi khởi động ứng dụng.
+3. **Lỗi `PSQLException: Connection to localhost:5432 refused`:**
+   - *Nguyên nhân:* Container PostgreSQL chưa khởi động hoặc chưa sẵn sàng.
+   - *Khắc phục:* Kiểm tra `docker ps`, đảm bảo container `mekong-postgres-17` đang ở trạng thái `healthy` (hoặc `Up`).
+4. **Lỗi `password authentication failed for user "postgres"`:**
+   - *Nguyên nhân:* Chưa truyền biến môi trường `SPRING_DATASOURCE_PASSWORD` hoặc mật khẩu không khớp.
+   - *Khắc phục:* Đảm bảo export đúng mật khẩu trước khi chạy lệnh `mvn spring-boot:run` (mặc định: `MekongAuto2026!Secure`).
