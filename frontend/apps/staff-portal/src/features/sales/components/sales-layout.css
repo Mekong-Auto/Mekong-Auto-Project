@@ -26,10 +26,10 @@
   position: fixed;
   z-index: 5;
   display: flex;
-  width: 190px;
+  width: 168px;
   height: 100vh;
   flex-direction: column;
-  padding: 12px 8px 0;
+  padding: 14px 0 0;
   color: #eaf1ff;
   background:
     radial-gradient(ellipse at 10% 80%, rgb(42 82 128 / 42%), transparent 40%),
@@ -46,15 +46,17 @@
   min-height: 48px;
   flex: 0 0 auto;
   align-items: center;
-  gap: 10px;
-  padding: 0 7px 10px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 7px 13px;
+  text-align: center;
   border-bottom: 1px solid rgb(255 255 255 / 13%);
 }
 
 .sales-sidebar__brand-mark {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 45px;
+  height: 45px;
   flex: 0 0 auto;
   place-items: center;
   border: 1.5px solid rgb(255 255 255 / 82%);
@@ -62,8 +64,8 @@
 }
 
 .sales-sidebar__brand-mark svg {
-  width: 22px;
-  height: 22px;
+  width: 31px;
+  height: 31px;
 }
 
 .sales-sidebar__brand strong,
@@ -73,29 +75,37 @@
 
 .sales-sidebar__brand strong {
   font-family: Manrope, sans-serif;
-  font-size: 13px;
-  letter-spacing: -.3px;
+  font-size: 15px;
+  letter-spacing: -.4px;
 }
 
 .sales-sidebar__brand small {
   margin-top: 2px;
   color: #bdcbe2;
+  font-size: 8px;
+}
+
+.sales-sidebar__section-label {
+  margin: 12px 14px 5px;
+  color: #d3def0;
   font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .3px;
 }
 
 .sales-sidebar__nav {
   display: grid;
   gap: 3px;
-  margin-top: 10px;
+  margin-top: 0;
 }
 
 .sales-sidebar__link {
   display: flex;
-  min-height: 34px;
+  min-height: 36px;
   align-items: center;
   gap: 10px;
-  padding: 0 10px;
-  border-radius: 8px;
+  padding: 0 14px;
+  border-radius: 0 8px 8px 0;
   color: #d3def0;
   font-size: 11px;
   font-weight: 500;
@@ -140,8 +150,28 @@
   min-height: 130px;
   flex: 1 1 130px;
   overflow: hidden;
-  margin: auto -8px 0;
+  margin: auto 0 0;
   background: #52718d;
+}
+
+.sales-sidebar__utility {
+  display: grid;
+  gap: 4px;
+  margin: 14px 14px 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(255 255 255 / 16%);
+}
+
+.sales-sidebar__utility a {
+  min-height: 31px;
+  padding: 8px 4px;
+  color: #d3def0;
+  font-size: 10px;
+  text-decoration: none;
+}
+
+.sales-sidebar__utility a:hover {
+  color: #fff;
 }
 
 .sales-sidebar__showroom-art {
@@ -179,10 +209,10 @@
 
 .sales-main {
   display: flex;
-  width: calc(100% - 190px);
+  width: calc(100% - 168px);
   min-height: 100vh;
   flex-direction: column;
-  margin-left: 190px;
+  margin-left: 168px;
 }
 
 .sales-header {

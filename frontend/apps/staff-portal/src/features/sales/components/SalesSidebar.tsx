@@ -120,10 +120,11 @@ export function SalesSidebar() {
         <div className="sales-sidebar__brand">
           <span aria-hidden="true" className="sales-sidebar__brand-mark"><CarFront /></span>
           <div>
-            <strong>Mekong Auto 3S</strong>
-            <small>Sales &amp; CRM</small>
+            <strong>MEKONG AUTO</strong>
+            <small>Drive Your Better Life</small>
           </div>
         </div>
+        <p className="sales-sidebar__section-label">SALES STAFF</p>
         <nav aria-label="Nghiệp vụ kinh doanh" className="sales-sidebar__nav">
           {visibleNavigation.map(({ label, path, icon: Icon }) => (
             <NavLink
@@ -137,6 +138,10 @@ export function SalesSidebar() {
             </NavLink>
           ))}
         </nav>
+        <div className="sales-sidebar__utility">
+          <a href="/staff/sales/profile">Thông tin cá nhân</a>
+          <a href="/login">Đăng xuất</a>
+        </div>
         <div className="sales-sidebar__showroom">
           <ShowroomIllustration />
           <div className="sales-sidebar__showroom-caption">

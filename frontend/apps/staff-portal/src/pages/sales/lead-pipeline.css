@@ -345,6 +345,43 @@
     padding: 18px 14px 24px;
   }
 
+  .lead-page--detail-open .lead-workspace {
+    align-items: stretch;
+  }
+
+  .lead-page--detail-open .lead-detail-panel {
+    display: flex;
+    min-height: 100%;
+    flex-direction: column;
+  }
+
+  .lead-page--detail-open .lead-detail__profile {
+    flex: 0 0 auto;
+  }
+
+  .lead-page--detail-open .lead-history {
+    flex: 1 1 auto;
+    min-height: 150px;
+  }
+
+  .lead-page--detail-open .lead-history__item {
+    min-height: 40px;
+  }
+
+  .lead-page--detail-open .lead-detail__actions {
+    margin-top: auto;
+  }
+
+  @media (max-width: 1050px) {
+    .lead-page--detail-open .lead-detail-panel {
+      min-height: 0;
+    }
+
+    .lead-page--detail-open .lead-history {
+      min-height: 0;
+    }
+  }
+
   .lead-page__heading {
     align-items: flex-start;
     flex-direction: column;

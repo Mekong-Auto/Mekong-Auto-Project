@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Clock3,
   ChevronDown,
-  Eye,
   FileCheck2,
   FileText,
   Filter,
@@ -36,12 +35,11 @@ interface QuoteRecord {
 }
 
 const quotes: QuoteRecord[] = [
-  { id: 'Q-2026-0014', customer: 'Nguyễn Minh Anh', vehicle: 'Toyota Camry 2.5HV', total: '1.542.000.000 đ', created: '10/11/2026', expires: '10 ngày', status: 'Đang xem xét', salesperson: 'Trần Quốc Bảo' },
-  { id: 'Q-2026-0013', customer: 'Trần Hoàng Nam', vehicle: 'Toyota Corolla Cross 1.8V', total: '868.000.000 đ', created: '09/11/2026', expires: '9 ngày', status: 'Đã chấp nhận', salesperson: 'Nguyễn Hải Yến' },
-  { id: 'Q-2026-0012', customer: 'Lê Thu Hà', vehicle: 'Toyota Yaris Cross', total: '738.000.000 đ', created: '09/11/2026', expires: '8 ngày', status: 'Đang xem xét', salesperson: 'Trần Quốc Bảo' },
-  { id: 'Q-2026-0011', customer: 'Phạm Đức Long', vehicle: 'Toyota Hilux 2.8 4x4', total: '1.105.000.000 đ', created: '08/11/2026', expires: '7 ngày', status: 'Bản nháp', salesperson: 'Nguyễn Hải Yến' },
-  { id: 'Q-2026-0010', customer: 'Võ Ngọc Mai', vehicle: 'Toyota Camry 2.0Q', total: '1.280.000.000 đ', created: '08/11/2026', expires: 'Đã hết hạn', status: 'Đã hết hạn', salesperson: 'Trần Quốc Bảo' },
-  { id: 'Q-2026-0009', customer: 'Đặng Quốc Huy', vehicle: 'Toyota Fortuner Legender', total: '1.459.000.000 đ', created: '07/11/2026', expires: '5 ngày', status: 'Đã chấp nhận', salesperson: 'Nguyễn Hải Yến' },
+  { id: 'QT-2025-028', customer: 'Nguyễn Văn A', vehicle: 'Mazda CX-5', total: '1.089.000.000 đ', created: '10/11/2025', expires: '7 ngày', status: 'Đang xem xét', salesperson: 'Nguyễn Thị Mai' },
+  { id: 'QT-2025-027', customer: 'Trần Thị B', vehicle: 'Mazda 3', total: '669.000.000 đ', created: '09/11/2025', expires: '6 ngày', status: 'Đã chấp nhận', salesperson: 'Nguyễn Thị Mai' },
+  { id: 'QT-2025-026', customer: 'Lê Văn C', vehicle: 'Mazda CX-8', total: '949.000.000 đ', created: '08/11/2025', expires: '5 ngày', status: 'Đang xem xét', salesperson: 'Nguyễn Thị Mai' },
+  { id: 'QT-2025-025', customer: 'Phạm Thị D', vehicle: 'Mazda 2', total: '589.000.000 đ', created: '07/11/2025', expires: 'Đã hết hạn', status: 'Đã hết hạn', salesperson: 'Nguyễn Thị Mai' },
+  { id: 'QT-2025-024', customer: 'Hoàng Văn E', vehicle: 'Mazda BT-50', total: '849.000.000 đ', created: '06/11/2025', expires: '4 ngày', status: 'Đã chấp nhận', salesperson: 'Nguyễn Thị Mai' },
 ];
 
 const tabs: Array<{ key: QuoteTab; label: string; icon: typeof FileText }> = [
@@ -122,7 +120,7 @@ function Metric({ label, value, hint, icon: Icon, tone }: { label: string; value
 }
 
 function QuoteTabContent({ activeTab, quote }: { activeTab: QuoteTab; quote: QuoteRecord }) {
-  if (activeTab === 'Quote') return <div className="quote-content"><div className="quote-section-title">Chi tiết giá <span>Trạng thái &amp; thời hạn</span></div><div className="quote-detail-columns"><div><div className="quote-line-items"><Line label="Giá xe (niêm yết)" value="1.480.000.000 đ" /><Line label="Phụ kiện" value="32.000.000 đ" /><Line label="Bảo hiểm" value="9.000.000 đ" /><Line label="Phí trước bạ (ước tính)" value="30.000.000 đ" /><Line label="Đăng ký & khác" value="—" /></div><div className="quote-total-line"><span>Tổng cộng</span><strong>{quote.total}</strong></div></div><div className="quote-timeline"><TimelineItem label="Tạo báo giá" date={`${quote.created} · 14:30`} done /><TimelineItem label="Gửi khách hàng" date={`${quote.created} · 15:00`} done /><TimelineItem label="Chờ phản hồi" date="Hạn phản hồi: 17/11/2026" current /><TimelineItem label="Hết hạn" date="20/11/2026" /></div></div><div className="quote-detail-actions quote-detail-actions--inline"><button type="button"><Eye size={15} />Xem trước</button><button type="button"><FileText size={15} />In báo giá</button><button className="quote-primary-action" type="button">Chỉnh sửa</button></div></div>;
+  if (activeTab === 'Quote') return <div className="quote-content"><div className="quote-section-title">Chi tiết giá <span>Trạng thái &amp; thời hạn</span></div><div className="quote-detail-columns"><div><div className="quote-line-items"><Line label="Giá xe (niêm yết)" value="1.480.000.000 đ" /><Line label="Phụ kiện" value="32.000.000 đ" /><Line label="Bảo hiểm" value="9.000.000 đ" /><Line label="Phí trước bạ (ước tính)" value="30.000.000 đ" /><Line label="Đăng ký & khác" value="—" /></div><div className="quote-total-line"><span>Tổng cộng</span><strong>{quote.total}</strong></div></div><div className="quote-timeline"><TimelineItem label="Tạo báo giá" date={`${quote.created} · 14:30`} done /><TimelineItem label="Gửi khách hàng" date={`${quote.created} · 15:00`} done /><TimelineItem label="Chờ phản hồi" date="Hạn phản hồi: 17/11/2026" current /><TimelineItem label="Hết hạn" date="20/11/2026" /></div></div><div className="quote-detail-actions quote-detail-actions--inline"><button className="quote-primary-action" type="button">Chỉnh sửa</button></div></div>;
   const content: Record<Exclude<QuoteTab, 'Quote'>, { title: string; rows: Array<[string, string]> }> = { Contract: { title: 'Thông tin hợp đồng', rows: [['Số hợp đồng', 'Chưa phát hành'], ['Tài liệu', 'Chưa có tài liệu'], ['Trạng thái ký', 'Chờ tạo hợp đồng']] }, Deposit: { title: 'Thông tin đặt cọc', rows: [['Số tiền đặt cọc', 'Chưa ghi nhận'], ['Ngày thanh toán', '—'], ['Phương thức', '—'], ['Trạng thái', 'Chưa thanh toán']] }, Financing: { title: 'Hồ sơ vay', rows: [['Ngân hàng', 'Chưa chọn ngân hàng'], ['Hồ sơ vay', 'Chưa tải hồ sơ'], ['Trạng thái duyệt', 'Chưa nộp'], ['Tiến độ', '0%']] }, PDI: { title: 'Kiểm tra trước bàn giao', rows: [['Checklist ngoại thất', 'Chưa kiểm tra'], ['Nội thất & tiện nghi', 'Chưa kiểm tra'], ['Mức nhiên liệu', 'Chưa ghi nhận'], ['Kết quả', 'Chưa thực hiện']] }, Delivery: { title: 'Lịch bàn giao', rows: [['Ngày bàn giao', 'Chưa đặt lịch'], ['Người nhận xe', quote.customer], ['Biên bản bàn giao', 'Chưa tạo'], ['Trạng thái', 'Chờ sắp lịch']] } };
   return <div className="quote-tab-placeholder"><span><ShieldCheck size={25} /></span><h3>{content[activeTab].title}</h3>{content[activeTab].rows.map(([label, value]) => <InfoItem key={label} label={label} value={value} />)}<button type="button"><Plus size={14} />Cập nhật thông tin</button></div>;
 }
@@ -152,7 +150,6 @@ function CreateQuoteView({ onBack }: { onBack: () => void }) {
 
   return <main className="quote-create-page">
     <header className="quote-create-page__top"><div><p>Quotations <ChevronRight size={13} /> Tạo báo giá mới</p><div className="quote-create-title"><span><FileText size={22} /></span><div><h1>Tạo báo giá mới</h1><small>Tư vấn và cấu hình báo giá cho khách hàng</small></div></div></div><button onClick={onBack} type="button"><ChevronRight size={15} />Quay lại</button></header>
-    <nav className="quote-create-steps">{['Thông tin khách hàng', 'Chọn xe & cấu hình', 'Phụ kiện & dịch vụ', 'Tổng quan & xác nhận'].map((step, index) => <div className={index === 0 ? 'is-active' : ''} key={step}><b>{index + 1}</b><span>{step}</span>{index < 3 && <i />}</div>)}</nav>
     <div className="quote-create-layout">
       <section className="quote-create-main">
         <section className="quote-create-card"><header><b>1</b><h2>Thông tin khách hàng</h2><button type="button">Chọn khách hàng khác <ChevronRight size={14} /></button></header><div className="quote-customer-selected"><div className="quote-create-avatar">TN</div><div><strong>Trần Thị Bích Ngọc</strong><span><PhoneInline /> 0909 123 456</span><span><Mail size={12} /> ngoc.tran@email.com</span><span><MapPin size={12} /> 123 Nguyễn Văn Cừ, P. An Bình, TP. Biên Hòa</span></div><em>Khách hàng thân thiết</em></div></section>

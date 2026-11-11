@@ -51,7 +51,7 @@ export function LeadPipelinePage() {
     leadsDemo.map((lead) => [lead.id, initialPipelineStage(lead.status)]),
   ) as Record<string, PipelineStage>);
   const [search, setSearch] = useState('');
-  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(leadsDemo[0]?.id ?? null);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [activityTargetId, setActivityTargetId] = useState(leadsDemo[0]?.id ?? '');
   const [activityNote, setActivityNote] = useState('');
   const [statusFilter, setStatusFilter] = useState<LeadStatusFilter>('ALL');

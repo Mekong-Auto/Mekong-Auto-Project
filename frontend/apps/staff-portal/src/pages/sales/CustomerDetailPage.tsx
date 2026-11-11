@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   CalendarDays,
@@ -37,7 +38,7 @@ export function CustomerDetailPage() {
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [segmentFilter, setSegmentFilter] = useState('ALL');
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(customersDemo[0]?.id ?? null);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const normalizedSearch = search.trim().toLocaleLowerCase('vi');
   const sources = [...new Set(customers.map((customer) => customer.acquisitionSource))];
   const filteredCustomers = customers.filter((customer) => {
@@ -215,7 +216,7 @@ function CustomerProfile({ customer }: { customer: CustomerCrmDemoRecord }) {
 
       <div className="customer-profile__actions">
         <a href={`tel:${customer.phone}`}><Phone aria-hidden="true" size={15} />Gọi điện</a>
-        <a href="#customer-appointment"><CalendarDays size={15} />Đặt lịch</a>
+        <Link to="/staff/sales/test-drives"><CalendarDays size={15} />Đặt lịch</Link>
         <a href={customer.email ? `mailto:${customer.email}` : '#'}><MessageCircle size={15} />Gửi SMS</a>
       </div>
     </aside>
