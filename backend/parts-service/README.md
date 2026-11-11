@@ -82,6 +82,7 @@ Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và C
   - `NO_INVENTORY_RECORD`: Chưa có dữ liệu kho (xử lý an toàn, không sinh mock data).
 - **`com.mekong.parts.dto.PartSummaryDTO`**: Dữ liệu tóm tắt phục vụ bảng danh mục (Catalog Table View).
 - **`com.mekong.parts.dto.PartDetailDTO`**: Dữ liệu đầy đủ kèm giá vốn, bảo hành và vị trí lưu kho.
+- **`com.mekong.parts.dto.PageResponse<T>`**: Đối tượng chuẩn hóa bọc dữ liệu phân trang (`content`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last`).
 
 ### 5. Tầng Nghiệp vụ (Service Layer - `PartCatalogService`)
 - Triển khai tại `com.mekong.parts.service.impl.PartCatalogServiceImpl`:
@@ -93,18 +94,146 @@ Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và C
 
 ---
 
+## Tài Liệu REST API Danh Mục Phụ Tùng (Parts Catalog API Contract)
+
+Áp dụng cho Frontend (Staff Portal) tích hợp vào phân hệ Spare Parts:
+
+### 1. `GET /api/v1/parts` — Danh sách phụ tùng phân trang & tìm kiếm
+
+* **Mục đích:** Hiển thị danh mục phụ tùng xe dạng bảng kèm thông tin tồn kho và trạng thái.
+* **Query Parameters:**
+  | Tên tham số | Kiểu dữ liệu | Bắt buộc | Mặc định | Giới hạn / Mô tả |
+  | :--- | :--- | :---: | :---: | :--- |
+  | `keyword` | `String` | Không | `null` | Từ khóa tìm kiếm theo mã (`partNumber`) hoặc tên (`partName`). |
+  | `page` | `Integer` | Không | `0` | Số thứ tự trang (bắt đầu từ `0`). Không được < 0. |
+  | `size` | `Integer` | Không | `20` | Số bản ghi mỗi trang. Giới hạn `1 <= size <= 100`. |
+  | `sort` | `String` | Không | `partNumber,asc` | Sắp xếp: `<tên_cột>,<asc\|desc>`. Các cột hỗ trợ: `partNumber`, `partName`, `retailPrice`, `unitCost`, `warrantyMonths`, `minSafetyStock`, `unit`, `partId`. |
+
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts?keyword=Corolla&page=0&size=20&sort=retailPrice,desc
+  ```
+
+* **Ví dụ Response (HTTP 200 OK):**
+  ```json
+  {
+    "success": true,
+    "message": "Lấy danh mục phụ tùng thành công",
+    "data": {
+      "content": [
+        {
+          "partId": "757ace36-a22f-48e9-bcfd-dc42b092e9c8",
+          "partNumber": "PT-000001",
+          "partName": "[Corolla Cross] Bộ má phanh trước chính hãng - Akebono",
+          "unit": "Bộ",
+          "retailPrice": 1850000.0,
+          "quantityOnHand": 28,
+          "quantityReserved": 0,
+          "quantityAvailable": 28,
+          "minSafetyStock": 10,
+          "stockStatus": "IN_STOCK"
+        }
+      ],
+      "page": 0,
+      "size": 20,
+      "totalElements": 6000,
+      "totalPages": 300,
+      "first": true,
+      "last": false
+    },
+    "timestamp": "2026-11-11T07:46:14.07696"
+  }
+  ```
+
+---
+
+### 2. `GET /api/v1/parts/{id}` — Chi tiết phụ tùng theo UUID
+
+* **Mục đích:** Xem đầy đủ thông số kỹ thuật, giá vốn, bảo hành và vị trí lưu kho khi click vào từng phụ tùng.
+* **Path Variable:** `id` (`UUID`) — Ví dụ: `757ace36-a22f-48e9-bcfd-dc42b092e9c8`.
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts/757ace36-a22f-48e9-bcfd-dc42b092e9c8
+  ```
+* **Ví dụ Response (HTTP 200 OK):**
+  ```json
+  {
+    "success": true,
+    "message": "Lấy chi tiết phụ tùng thành công",
+    "data": {
+      "partId": "757ace36-a22f-48e9-bcfd-dc42b092e9c8",
+      "partNumber": "PT-000001",
+      "partName": "[Corolla Cross] Bộ má phanh trước chính hãng - Akebono",
+      "unit": "Bộ",
+      "unitCost": 1350000.0,
+      "retailPrice": 1850000.0,
+      "warrantyMonths": 12,
+      "warehouseLocation": "KHO-D-50-K4",
+      "quantityOnHand": 28,
+      "quantityReserved": 0,
+      "quantityAvailable": 28,
+      "minSafetyStock": 10,
+      "stockStatus": "IN_STOCK"
+    },
+    "timestamp": "2026-11-11T07:46:22.823136"
+  }
+  ```
+
+---
+
+### 3. `GET /api/v1/parts/code/{partNumber}` — Tra cứu chi tiết theo mã phụ tùng
+
+* **Mục đích:** Tra cứu nhanh khi quét mã barcode hoặc nhập SKU trên quầy POS.
+* **Path Variable:** `partNumber` (`String`) — Ví dụ: `PT-000001`.
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts/code/PT-000001
+  ```
+* **Response:** Cấu trúc tương tự endpoint chi tiết theo UUID (HTTP 200 OK).
+
+---
+
+### 4. Quy ước Mã Lỗi HTTP (Error Handling Contract)
+
+Mọi phản hồi lỗi đều tuân thủ envelope `ApiResponse<Void>`:
+```json
+{
+  "success": false,
+  "message": "Chi tiết thông điệp lỗi",
+  "data": null,
+  "timestamp": "2026-11-11T..."
+}
+```
+
+* **HTTP 400 Bad Request:**
+  * Kích thước trang `size > 100` hoặc `<= 0`.
+  * Chỉ số trang `page < 0`.
+  * Trường sắp xếp `sort` không thuộc danh sách hỗ trợ (ví dụ: `?sort=fakeColumn,asc`).
+  * Chiều sắp xếp khác `asc` hoặc `desc`.
+  * Định dạng UUID sai cú pháp (ví dụ: `GET /api/v1/parts/invalid-uuid`).
+* **HTTP 404 Not Found:**
+  * Không tìm thấy phụ tùng theo `id` hoặc `partNumber` tương ứng.
+* **HTTP 500 Internal Server Error:**
+  * Lỗi máy chủ không mong muốn.
+
+---
+
 ## Chiến lược Phân tách Kiểm thử & CI (Testing & CI Strategy)
 Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữa Unit Test và Integration Test:
 - **Unit Tests (`*Test.java`):** Chạy thông qua `maven-surefire-plugin` ở pha `test`. Không phụ thuộc vào database bên ngoài, giúp CI chung của dự án (`.github/workflows/backend-ci.yml`) luôn PASS.
-  - `com.mekong.parts.common.response.ApiResponseUnitTest`.
-  - `com.mekong.parts.service.PartCatalogServiceUnitTest`: 10 bài test cô lập kiểm thử toàn diện logic nghiệp vụ, phân trang, tìm kiếm, tính toán tồn kho, validation và xử lý ngoại lệ bằng Mockito.
+  - `com.mekong.parts.common.response.ApiResponseUnitTest`: 2 tests.
+  - `com.mekong.parts.service.PartCatalogServiceUnitTest`: 10 tests kiểm thử logic service, validation, tính toán trạng thái tồn kho bằng Mockito.
+  - `com.mekong.parts.controller.PartCatalogControllerUnitTest`: 10 tests kiểm thử controller, route, status code HTTP (200, 400, 404), serialization JSON bằng MockMvc độc lập.
+  - **Tổng cộng: 22 Unit Tests.**
 - **Integration Tests (`*IT.java`):** Chạy thông qua `maven-failsafe-plugin` ở pha `integration-test` / `verify`. Kết nối trực tiếp vào PostgreSQL 17 thật:
-  - `com.mekong.parts.PartsDatabaseIntegrationIT`: Xác minh kết nối cơ sở dữ liệu thật, kiểm tra đủ 8 bảng phân hệ phụ tùng.
-  - `com.mekong.parts.repository.PartsCatalogRepositoryIT`: Xác thực toàn diện mapping JPA Entity với PostgreSQL thật, thực hiện thao tác lưu và truy vấn trong các `@Transactional` test biệt lập (tự động rollback), hoàn toàn độc lập với dữ liệu sẵn có, không phụ thuộc cứng mã PT-000001, đảm bảo không làm sai lệch hay xóa mất 6.000 bản ghi dữ liệu thật trên database local.
+  - `com.mekong.parts.PartsDatabaseIntegrationIT`: Xác minh kết nối cơ sở dữ liệu thật, kiểm tra đủ 8 bảng phân hệ phụ tùng (2 tests).
+  - `com.mekong.parts.repository.PartsCatalogRepositoryIT`: Xác thực toàn diện mapping JPA Entity với PostgreSQL thật, thực hiện thao tác lưu và truy vấn trong các `@Transactional` test biệt lập (tự động rollback), hoàn toàn độc lập với dữ liệu sẵn có, không phụ thuộc cứng mã PT-000001 (5 tests).
+  - `com.mekong.parts.controller.PartCatalogControllerIT`: Kiểm thử tích hợp toàn diện REST API qua mạng MockMvc trên database PostgreSQL thật, kiểm thử phân trang thật, tìm kiếm thật và các mã lỗi 400/404 (7 tests).
+  - **Tổng cộng: 14 Integration Tests.**
 - **Dedicated CI Workflow (`.github/workflows/parts-ci.yml`):**
   - Khởi tạo service container `postgres:17-alpine` với mật khẩu riêng biệt cho CI (`parts_ci_secure_2026`).
   - Tự động nạp schema 8 bảng từ các file SQL chuẩn của dự án (`00_create_databases.sql`, `05_parts.sql`, `migrations/005_parts.sql`).
-  - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện.
+  - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện (36 tests).
 
 ---
 
@@ -117,7 +246,8 @@ Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữ
   ```bash
   SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
   ```
-- **Kiểm tra endpoint sức khỏe cơ sở dữ liệu:**
+- **Kiểm tra endpoint API danh mục:**
   ```bash
-  curl http://localhost:8085/api/v1/parts/health
+  curl -s "http://localhost:8085/api/v1/parts?size=5"
+  curl -s "http://localhost:8085/api/v1/parts/code/PT-000001"
   ```
