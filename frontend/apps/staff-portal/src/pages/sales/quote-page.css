@@ -26,3 +26,48 @@
 .quote-modal-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(17 37 74 / 35%); }.quote-modal { width: min(440px,100%); padding: 20px; border-radius: 13px; background: #fff; box-shadow: 0 20px 60px rgb(17 37 74 / 25%); }.quote-modal header { display: flex; justify-content: space-between; }.quote-modal header > div { display: flex; align-items: center; gap: 8px; color: #287cf0; }.quote-modal h2 { margin: 0; color: #1c3155; font-size: 16px; }.quote-modal header button { border: 0; color: #71819a; background: transparent; }.quote-modal > p { margin: 7px 0 17px; color: #71819a; font-size: 11px; }.quote-modal label { display: grid; gap: 6px; margin-bottom: 13px; color: #536783; font-size: 10px; font-weight: 700; }.quote-modal input,.quote-modal select { min-height: 38px; padding: 0 10px; border: 1px solid #dfe7f3; border-radius: 7px; color: #344967; outline: 0; }.quote-modal__actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 6px; }.quote-modal__actions > button:first-child { padding: 0 12px; border: 1px solid #dfe7f3; border-radius: 7px; color: #536783; background: #fff; }
 @media (max-width: 1050px) { .quote-workspace { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .quote-page { padding: 14px 12px 24px; }.quote-page__heading { align-items: flex-start; flex-direction: column; }.quote-page__heading-actions { width: 100%; justify-content: space-between; }.quote-metrics { grid-template-columns: 1fr 1fr; gap: 8px; }.quote-toolbar { align-items: stretch; flex-direction: column; }.quote-select,.quote-filter-button { justify-content: space-between; }.quote-table__head { display: none; }.quote-row { grid-template-columns: 1fr 30px; gap: 5px; }.quote-row > :not(.quote-customer):not(svg) { display: none; }.quote-customer { grid-column: 1; }.quote-row > svg { grid-column: 2; grid-row: 1; }.quote-info-grid { grid-template-columns: 1fr; } }
+
+.quote-list-heading__actions { display: flex; align-items: center; gap: 8px; }
+.quote-view-toggle { display: flex; padding: 2px; border: 1px solid #dfe7f3; border-radius: 9px; background: #f7faff; }
+.quote-view-toggle button { display: inline-flex; min-height: 28px; align-items: center; gap: 5px; padding: 0 9px; border: 0; border-radius: 7px; color: #71819a; background: transparent; font-size: 9px; font-weight: 700; }
+.quote-view-toggle button.is-active { color: #287cf0; background: #fff; box-shadow: 0 2px 6px rgb(27 55 96 / 9%); }
+.quote-detail-heading__actions { display: flex; align-items: center; gap: 8px; }
+.quote-detail-heading__actions > button { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid #e1e8f2; border-radius: 7px; color: #71819a; background: #fff; }
+.quote-valid { display: inline-flex; min-height: 25px; align-items: center; gap: 4px; padding: 0 9px; border-radius: 999px; color: #1d986f; background: #e7f8f0; font-size: 9px; font-weight: 700; }
+.quote-detail-vehicle { display: grid; width: 150px; height: 84px; flex: 0 0 auto; place-items: center; border-radius: 9px; color: #637793; background: linear-gradient(145deg,#f3f7fc,#dfe9f6); }
+.quote-detail-customer { align-items: center; }
+.quote-detail-customer > div:nth-child(2) { flex: 1; }
+.quote-detail-customer h3 { font-size: 16px; }
+.quote-detail-customer p { display: flex; align-items: center; gap: 4px; }
+.quote-detail-customer p b { color: #263b5e; }
+.quote-detail-price { display: grid; min-width: 145px; padding: 10px 12px; border-radius: 9px; background: #e8f1ff; }
+.quote-detail-price small { color: #536783; font-size: 9px; }
+.quote-detail-price strong { color: #1463d9; font-size: 17px; }
+.quote-detail-price span { color: #1463d9; font-size: 9px; }
+.quote-section-title { display: flex; justify-content: space-between; margin-bottom: 8px; padding-left: 8px; border-left: 3px solid #287cf0; color: #263b5e; font-size: 12px; font-weight: 800; }
+.quote-section-title span { padding-left: 30px; }
+.quote-detail-columns { display: grid; grid-template-columns: 1.15fr .85fr; gap: 15px; }
+.quote-timeline { padding-left: 9px; border-left: 1px solid #dfe7f3; }
+.quote-timeline__item { position: relative; display: flex; gap: 8px; min-height: 42px; }
+.quote-timeline__item > i { position: relative; z-index: 1; width: 10px; height: 10px; flex: 0 0 auto; margin-left: -15px; border: 2px solid #d7e1ef; border-radius: 50%; background: #fff; }
+.quote-timeline__item.is-done > i { border-color: #287cf0; background: #287cf0; }
+.quote-timeline__item.is-current > i { border-color: #f2a13c; background: #f2a13c; }
+.quote-timeline__item div { display: grid; gap: 2px; margin-top: -3px; }
+.quote-timeline__item strong { color: #344967; font-size: 9px; }
+.quote-timeline__item small { color: #8090a7; font-size: 8px; }
+.quote-detail-actions--inline { margin-top: 12px; }
+.quote-kanban { display: grid; grid-template-columns: repeat(3,1fr); gap: 9px; padding: 12px; background: #f7faff; }
+.quote-kanban > section { min-height: 260px; padding: 8px; border: 1px solid #e5ebf5; border-radius: 9px; background: #fff; }
+.quote-kanban section > header { display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid #edf1f7; color: #536783; font-size: 10px; }
+.quote-kanban section > header b { display: grid; min-width: 20px; height: 20px; place-items: center; border-radius: 50%; color: #287cf0; background: #e6f0ff; font-size: 9px; }
+.quote-kanban section > button { display: grid; width: 100%; gap: 4px; margin-top: 8px; padding: 9px; border: 1px solid #edf1f7; border-radius: 7px; color: #344967; background: #fff; text-align: left; }
+.quote-kanban section > button:hover { border-color: #9fc5f3; background: #f4f8ff; }
+.quote-kanban section > button strong { font-size: 10px; }.quote-kanban section > button small { color: #71819a; font-size: 8px; }.quote-kanban section > button em { color: #287cf0; font-size: 9px; font-style: normal; font-weight: 700; }
+
+@media (max-width: 760px) {
+  .quote-list-heading__actions { width: 100%; justify-content: space-between; }
+  .quote-detail-customer { align-items: flex-start; flex-wrap: wrap; }
+  .quote-detail-price { width: 100%; }
+  .quote-detail-columns { grid-template-columns: 1fr; }
+  .quote-kanban { grid-template-columns: 1fr; }
+}
