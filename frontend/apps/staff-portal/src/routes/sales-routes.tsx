@@ -5,6 +5,7 @@ import { SectionPlaceholder } from '../features/sales/components/SectionPlacehol
 import { SalesDashboardPage } from '../pages/sales/SalesDashboardPage';
 import { LeadPipelinePage } from '../pages/sales/LeadPipelinePage';
 import { CustomerDetailPage } from '../pages/sales/CustomerDetailPage';
+import { QuotePage } from '../pages/sales/QuotePage';
 
 const TestDrivePage = lazy(() => import('../pages/sales/TestDrivePage').then((module) => ({
   default: module.TestDrivePage,
@@ -13,6 +14,8 @@ const TestDrivePage = lazy(() => import('../pages/sales/TestDrivePage').then((mo
 // Route module Sales/CRM — ownership của SV06.
 const salesSections = [
   { path: 'quotations', title: 'Báo giá' },
+  { path: 'vin-hold', title: 'VIN Hold' },
+  { path: 'vin-360', title: 'VIN 360' },
   { path: 'contracts', title: 'Hợp đồng' },
   { path: 'deposits', title: 'Đặt cọc' },
   { path: 'financing-registration-fees', title: 'Vay & Phí đăng ký' },
@@ -38,7 +41,8 @@ export const salesRoutes: RouteObject[] = [
           </Suspense>
         ),
       },
-      ...salesSections.map(({ path, title }) => ({
+      { path: 'quotations', element: <QuotePage /> },
+      ...salesSections.filter(({ path }) => path !== 'quotations').map(({ path, title }) => ({
         path,
         element: <SectionPlaceholder title={title} />,
       })),

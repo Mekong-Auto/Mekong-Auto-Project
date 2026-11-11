@@ -1,35 +1,35 @@
 import { useState } from 'react';
+import { useAuth } from '@mekong/auth';
+import type { Permission, Role } from '@mekong/auth';
 import {
-  BadgePercent,
+  BadgeCheck,
   CarFront,
-  CircleHelp,
-  FileCheck2,
   FileText,
-  HandCoins,
   LayoutDashboard,
   Menu,
-  Settings,
-  Truck,
+  ScanSearch,
   Users,
   X,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
-const primaryNavigation = [
+interface SalesNavigationItem {
+  label: string;
+  path: string;
+  icon: typeof LayoutDashboard;
+  permission?: Permission;
+}
+
+const salesRoles: Role[] = ['CAR_SALES_STAFF', 'SALES_MANAGER'];
+
+const primaryNavigation: SalesNavigationItem[] = [
   { label: 'Dashboard', path: '/staff/sales/dashboard', icon: LayoutDashboard },
-  { label: 'Leads', path: '/staff/sales/leads', icon: Users },
+  { label: 'Leads', path: '/staff/sales/leads', icon: Users, permission: 'LEAD_VIEW' },
   { label: 'Khách hàng', path: '/staff/sales/customers', icon: Users },
   { label: 'Lái thử', path: '/staff/sales/test-drives', icon: CarFront },
-  { label: 'Báo giá', path: '/staff/sales/quotations', icon: FileText },
-  { label: 'Hợp đồng', path: '/staff/sales/contracts', icon: FileCheck2 },
-  { label: 'Đặt cọc', path: '/staff/sales/deposits', icon: HandCoins },
-  { label: 'Vay & Phí đăng ký', path: '/staff/sales/financing-registration-fees', icon: BadgePercent },
-  { label: 'Giao xe', path: '/staff/sales/delivery', icon: Truck },
-];
-
-const utilityNavigation = [
-  { label: 'Cài đặt', path: '/staff/sales/settings', icon: Settings },
-  { label: 'Trợ giúp', path: '/staff/sales/help', icon: CircleHelp },
+  { label: 'Báo giá', path: '/staff/sales/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
+  { label: 'VIN Hold', path: '/staff/sales/vin-hold', icon: BadgeCheck },
+  { label: 'VIN 360', path: '/staff/sales/vin-360', icon: ScanSearch },
 ];
 
 function ShowroomIllustration() {
@@ -80,6 +80,13 @@ function ShowroomIllustration() {
 
 export function SalesSidebar() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const { user } = useAuth();
+  const visibleNavigation = user
+    ? primaryNavigation.filter((item) => (
+      user.roles.some((role) => salesRoles.includes(role as Role))
+      && (!item.permission || user.permissions.includes(item.permission))
+    ))
+    : primaryNavigation;
 
   const closeMenu = () => setIsMobileOpen(false);
 
@@ -118,21 +125,7 @@ export function SalesSidebar() {
           </div>
         </div>
         <nav aria-label="Nghiệp vụ kinh doanh" className="sales-sidebar__nav">
-          {primaryNavigation.map(({ label, path, icon: Icon }) => (
-            <NavLink
-              className={({ isActive }) => `sales-sidebar__link${isActive ? ' sales-sidebar__link--active' : ''}`}
-              key={path}
-              onClick={closeMenu}
-              to={path}
-            >
-              <Icon aria-hidden="true" size={18} />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-        <div className="sales-sidebar__divider" />
-        <nav aria-label="Tiện ích" className="sales-sidebar__bottom">
-          {utilityNavigation.map(({ label, path, icon: Icon }) => (
+          {visibleNavigation.map(({ label, path, icon: Icon }) => (
             <NavLink
               className={({ isActive }) => `sales-sidebar__link${isActive ? ' sales-sidebar__link--active' : ''}`}
               key={path}
