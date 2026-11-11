@@ -10,6 +10,7 @@ import { Logo } from './Logo';
 const links = [
   { to: '/customer', label: 'Trang chủ', end: true },
   { to: '/customer/vehicles', label: 'Dòng xe' },
+  { to: '/customer/parts', label: 'Phụ tùng' },
   { to: '/customer/test-drives', label: 'Lái thử' },
   { to: '/customer/service-bookings', label: 'Đặt lịch dịch vụ' },
   { to: '/customer/vin-lookup', label: 'Tra cứu VIN' },
