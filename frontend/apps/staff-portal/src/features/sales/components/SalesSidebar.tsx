@@ -139,7 +139,7 @@ export function SalesSidebar() {
           ))}
         </nav>
         <div className="sales-sidebar__utility">
-          <a href="/staff/sales/profile">Thông tin cá nhân</a>
+          <NavLink onClick={closeMenu} to="/staff/sales/profile">Thông tin cá nhân</NavLink>
           <a href="/login">Đăng xuất</a>
         </div>
         <div className="sales-sidebar__showroom">

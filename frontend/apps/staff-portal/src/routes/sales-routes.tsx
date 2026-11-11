@@ -8,6 +8,7 @@ import { CustomerDetailPage } from '../pages/sales/CustomerDetailPage';
 import { QuotePage } from '../pages/sales/QuotePage';
 import { VinHoldPage } from '../pages/sales/VinHoldPage';
 import { Vin360Page } from '../pages/sales/Vin360Page';
+import { SalesProfilePage } from '../pages/sales/SalesProfilePage';
 
 const TestDrivePage = lazy(() => import('../pages/sales/TestDrivePage').then((module) => ({
   default: module.TestDrivePage,
@@ -46,6 +47,7 @@ export const salesRoutes: RouteObject[] = [
       { path: 'quotations', element: <QuotePage /> },
       { path: 'vin-hold', element: <VinHoldPage /> },
       { path: 'vin-360', element: <Vin360Page /> },
+      { path: 'profile', element: <SalesProfilePage /> },
       ...salesSections.filter(({ path }) => path !== 'quotations').map(({ path, title }) => ({
         path,
         element: <SectionPlaceholder title={title} />,
