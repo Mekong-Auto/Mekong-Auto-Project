@@ -1,0 +1,36 @@
+import { useMemo, useState } from 'react';
+import { CalendarDays, CarFront, CheckCircle2, Clock3, Eye, FileText, Filter, Plus, Search, ShieldAlert, X, XCircle } from 'lucide-react';
+import './vin-pages.css';
+
+type HoldStatus = 'Đang chờ duyệt' | 'Đã duyệt' | 'Từ chối' | 'Hết hạn';
+interface VinHoldRecord { id: string; vin: string; vehicle: string; customer: string; requested: string; expires: string; status: HoldStatus; }
+const holds: VinHoldRecord[] = [
+  { id: 'VH-2026-001', vin: 'J M Z K F 1 2 3 4 5 6 7', vehicle: 'Toyota Camry', customer: 'Nguyễn Minh Anh', requested: '10/11/2026', expires: '17/11/2026', status: 'Đang chờ duyệt' },
+  { id: 'VH-2026-002', vin: 'J M Z B P 7 6 5 4 3 2 1', vehicle: 'Toyota Corolla Cross', customer: 'Trần Hoàng Nam', requested: '09/11/2026', expires: '16/11/2026', status: 'Đã duyệt' },
+  { id: 'VH-2026-003', vin: 'J M Z K G 9 8 7 6 5 4 3', vehicle: 'Toyota Yaris Cross', customer: 'Lê Thu Hà', requested: '08/11/2026', expires: '15/11/2026', status: 'Từ chối' },
+  { id: 'VH-2026-004', vin: 'J M Z K F 1 1 1 2 2 2 2', vehicle: 'Toyota Camry', customer: 'Phạm Đức Long', requested: '07/11/2026', expires: '14/11/2026', status: 'Đã duyệt' },
+  { id: 'VH-2026-005', vin: 'J M Z B P 3 3 3 4 4 4 4', vehicle: 'Toyota Hilux', customer: 'Hoàng Văn E', requested: '06/11/2026', expires: '13/11/2026', status: 'Hết hạn' },
+];
+
+export function VinHoldPage() {
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('ALL');
+  const [selectedId, setSelectedId] = useState(holds[0].id);
+  const [createOpen, setCreateOpen] = useState(false);
+  const selected = holds.find((item) => item.id === selectedId) ?? holds[0];
+  const filtered = useMemo(() => holds.filter((item) => `${item.vin} ${item.vehicle} ${item.customer}`.toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi')) && (status === 'ALL' || item.status === status)), [query, status]);
+
+  return <main className="vin-page">
+    <header className="vin-page__heading"><div className="vin-page__heading-copy"><span className="vin-page__heading-icon"><CarFront size={24} /></span><div><p>SALES &gt; VIN HOLD</p><h1>VIN Hold Management</h1><span>Yêu cầu giữ xe nhanh chóng, theo dõi trạng thái dễ dàng.</span></div></div><button className="vin-primary-button" onClick={() => setCreateOpen(true)} type="button"><Plus size={17} />Yêu cầu giữ xe</button></header>
+    <section className="vin-banner"><div><strong>Giữ đúng chiếc xe khách hàng mong muốn</strong><span>Gửi yêu cầu và theo dõi phản hồi từ Vehicle Service.</span></div><CarFront size={74} /></section>
+    <section className="vin-metrics"><VinMetric label="Tổng yêu cầu" value="48" hint="↑ 12%" tone="blue" icon={CarFront} /><VinMetric label="Đang chờ duyệt" value="12" hint="↑ 2%" tone="orange" icon={Clock3} /><VinMetric label="Đã duyệt" value="28" hint="↑ 8%" tone="green" icon={CheckCircle2} /><VinMetric label="Từ chối" value="8" hint="↓ 1%" tone="red" icon={XCircle} /></section>
+    <div className="vin-workspace"><section className="vin-list-panel"><header className="vin-list-heading"><div><h2><FileText size={17} />Danh sách yêu cầu VIN Hold</h2><span>Hiển thị {filtered.length} / 48 yêu cầu</span></div></header><div className="vin-toolbar"><label className="vin-search"><Search size={16} /><input aria-label="Tìm VIN" onChange={(event) => setQuery(event.target.value)} placeholder="Tìm kiếm VIN, khách hàng..." value={query} /></label><label className="vin-select"><select aria-label="Lọc trạng thái" onChange={(event) => setStatus(event.target.value)} value={status}><option value="ALL">Tất cả trạng thái</option>{(['Đang chờ duyệt', 'Đã duyệt', 'Từ chối', 'Hết hạn'] as HoldStatus[]).map((value) => <option key={value}>{value}</option>)}</select></label><button className="vin-filter-button" type="button"><Filter size={15} />Bộ lọc</button></div><div className="vin-table-head"><span>#</span><span>VIN</span><span>Dòng xe</span><span>Khách hàng</span><span>Ngày yêu cầu</span><span>Thời hạn</span><span>Trạng thái</span><span /></div><div className="vin-table">{filtered.map((item, index) => <button className={`vin-row${item.id === selectedId ? ' is-selected' : ''}`} key={item.id} onClick={() => setSelectedId(item.id)} type="button"><span>{index + 1}</span><strong className="vin-code">{item.vin}</strong><span>{item.vehicle}</span><span>{item.customer}</span><span>{item.requested}</span><span>{item.expires}</span><span className={`vin-status vin-status--${item.status === 'Đã duyệt' ? 'approved' : item.status === 'Đang chờ duyệt' ? 'pending' : item.status === 'Từ chối' ? 'rejected' : 'expired'}`}><i />{item.status}</span><Eye size={15} /></button>)}</div><footer className="vin-pagination">Hiển thị 1–{filtered.length} / 48 kết quả <span><button type="button">←</button><b>1</b><button type="button">2</button><button type="button">3</button><button type="button">→</button></span></footer></section><VinHoldDetail item={selected} /></div>
+    {createOpen && <div className="vin-modal-backdrop"><section className="vin-modal" role="dialog" aria-modal="true"><header><h2>Yêu cầu giữ xe</h2><button aria-label="Đóng" onClick={() => setCreateOpen(false)} type="button"><X size={17} /></button></header><p>Yêu cầu sẽ được gửi đến Backend để kiểm tra và phản hồi. Không mặc định là đã được duyệt.</p><label>VIN hoặc dòng xe<input placeholder="Nhập VIN / chọn dòng xe" /></label><label>Khách hàng<input placeholder="Tìm khách hàng" /></label><div><button onClick={() => setCreateOpen(false)} type="button">Hủy</button><button className="vin-primary-button" onClick={() => setCreateOpen(false)} type="button"><Plus size={15} />Gửi yêu cầu</button></div></section></div>}
+  </main>;
+}
+
+function VinHoldDetail({ item }: { item: VinHoldRecord }) {
+  return <aside className="vin-detail-panel"><header><div><FileText size={17} /><h2>Chi tiết yêu cầu VIN Hold</h2></div><span className={`vin-status vin-status--${item.status === 'Đã duyệt' ? 'approved' : 'pending'}`}><i />{item.status}</span></header><div className="vin-car-preview"><CarFront size={68} /><div><h3>{item.vehicle}</h3><p>VIN: <b>{item.vin}</b></p><p><CalendarDays size={13} />Ngày yêu cầu: {item.requested}</p><p><Clock3 size={13} />Thời hạn: {item.expires}</p></div></div><div className="vin-timeline"><Timeline label="Gửi yêu cầu" date={item.requested} done /><Timeline label="Đang xử lý" date="Vehicle Service đang phản hồi" done={item.status !== 'Đang chờ duyệt'} /><Timeline label="Đã duyệt" date={item.status === 'Đã duyệt' ? item.requested : 'Chưa có phản hồi'} done={item.status === 'Đã duyệt'} /><Timeline label="Hoàn tất" date="Chờ bước tiếp theo" /></div><div className="vin-detail-note"><ShieldAlert size={15} /><span>Chỉ hiển thị trạng thái phản hồi. Không tự thay đổi tồn kho hoặc trạng thái VIN.</span></div></aside>;
+}
+function Timeline({ label, date, done }: { label: string; date: string; done?: boolean }) { return <div className={done ? 'is-done' : ''}><i /><strong>{label}</strong><small>{date}</small></div>; }
+function VinMetric({ label, value, hint, tone, icon: Icon }: { label: string; value: string; hint: string; tone: string; icon: typeof CarFront }) { return <article className={`vin-metric vin-metric--${tone}`}><span><Icon size={20} /></span><div><small>{label}</small><strong>{value}</strong><em>{hint}</em></div></article>; }
