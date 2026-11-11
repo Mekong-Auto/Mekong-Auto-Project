@@ -12,6 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -44,7 +45,7 @@ class PartsCatalogRepositoryIT {
                 .unit("Cái")
                 .unitCost(new BigDecimal("150000.00"))
                 .retailPrice(new BigDecimal("210000.00"))
-                .warrantyMonths(12)
+                .warrantyMonths((short) 12)
                 .minSafetyStock(5)
                 .build();
 
@@ -91,7 +92,7 @@ class PartsCatalogRepositoryIT {
     void testPaginationQuery() {
         Page<Part> page = partRepository.findAll(PageRequest.of(0, 10));
         assertNotNull(page, "Kết quả phân trang không được null");
-        assertTrue(page.getSize() == 10, "Kích thước trang phải là 10");
+        assertEquals(10, page.getSize(), "Kích thước trang phải là 10");
         assertTrue(page.getTotalElements() >= 0, "Tổng số lượng bản ghi >= 0");
 
         Page<Part> searchPage = partRepository.findByPartNameContainingIgnoreCase("Brake", PageRequest.of(0, 5));
@@ -99,21 +100,47 @@ class PartsCatalogRepositoryIT {
     }
 
     @Test
-    @DisplayName("Kiểm tra đọc dữ liệu nếu môi trường có sẵn dữ liệu (Local 6000 phụ tùng)")
-    void testReadRealDataWhenAvailable() {
-        long totalParts = partRepository.count();
-        if (totalParts > 0) {
-            // Môi trường Local đã import 6000 phụ tùng
-            Optional<Part> sample = partRepository.findByPartNumber("PT-000001");
-            assertTrue(sample.isPresent(), "Phụ tùng PT-000001 phải tồn tại trên database local");
-            assertNotNull(sample.get().getPartId());
-            assertNotNull(sample.get().getPartName());
-            assertTrue(sample.get().getRetailPrice().compareTo(sample.get().getUnitCost()) >= 0);
+    @Transactional
+    @DisplayName("Kiểm tra batch query findByPartIdIn chống N+1 query và searchByKeyword trong transaction cô lập")
+    void testBatchInventoryAndKeywordSearchIsolated() {
+        // Tạo 2 bản ghi phụ tùng cô lập
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 6);
+        Part p1 = partRepository.saveAndFlush(Part.builder()
+                .partNumber("BATCH-1-" + uniqueSuffix)
+                .partName("Lọc gió Toyota " + uniqueSuffix)
+                .unit("Cái")
+                .unitCost(new BigDecimal("120000.00"))
+                .retailPrice(new BigDecimal("180000.00"))
+                .warrantyMonths((short) 6)
+                .minSafetyStock(5)
+                .build());
 
-            Optional<PartInventory> inventorySample = partInventoryRepository.findByPartId(sample.get().getPartId());
-            assertTrue(inventorySample.isPresent(), "Tồn kho của PT-000001 phải tồn tại");
-            assertNotNull(inventorySample.get().getWarehouseLocation());
-            assertTrue(inventorySample.get().getQuantityOnHand() >= inventorySample.get().getQuantityReserved());
-        }
+        Part p2 = partRepository.saveAndFlush(Part.builder()
+                .partNumber("BATCH-2-" + uniqueSuffix)
+                .partName("Bugi Denso " + uniqueSuffix)
+                .unit("Cái")
+                .unitCost(new BigDecimal("80000.00"))
+                .retailPrice(new BigDecimal("120000.00"))
+                .warrantyMonths((short) 12)
+                .minSafetyStock(10)
+                .build());
+
+        // Tạo tồn kho cho p1
+        partInventoryRepository.saveAndFlush(PartInventory.builder()
+                .partId(p1.getPartId())
+                .warehouseLocation("KHO-BATCH-A")
+                .quantityOnHand(30)
+                .quantityReserved(5)
+                .build());
+
+        // 1. Kiểm tra batch query findByPartIdIn
+        List<PartInventory> batchInventories = partInventoryRepository.findByPartIdIn(List.of(p1.getPartId(), p2.getPartId()));
+        assertNotNull(batchInventories);
+        assertEquals(1, batchInventories.size(), "Chỉ có p1 có bản ghi tồn kho");
+        assertEquals(p1.getPartId(), batchInventories.get(0).getPartId());
+
+        // 2. Kiểm tra searchByKeyword (tìm theo suffix duy nhất)
+        Page<Part> searchResult = partRepository.searchByKeyword(uniqueSuffix, PageRequest.of(0, 10));
+        assertEquals(2, searchResult.getTotalElements(), "Phải tìm thấy đúng 2 phụ tùng vừa tạo với suffix duy nhất");
     }
 }

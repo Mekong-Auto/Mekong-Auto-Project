@@ -4,6 +4,7 @@ import com.mekong.parts.entity.PartInventory;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,4 +29,9 @@ public interface PartInventoryRepository extends JpaRepository<PartInventory, In
      * Tìm danh sách tồn kho theo vị trí kho hàng.
      */
     List<PartInventory> findByWarehouseLocation(String warehouseLocation);
+
+    /**
+     * Lấy danh sách tồn kho hàng loạt theo danh sách partId để chống N+1 query.
+     */
+    List<PartInventory> findByPartIdIn(Collection<UUID> partIds);
 }

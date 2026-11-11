@@ -4,6 +4,8 @@ import com.mekong.parts.entity.Part;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -34,4 +36,10 @@ public interface PartRepository extends JpaRepository<Part, UUID> {
      * Tìm kiếm phụ tùng theo mã có phân trang (không phân biệt hoa/thường).
      */
     Page<Part> findByPartNumberContainingIgnoreCase(String keyword, Pageable pageable);
+
+    /**
+     * Tìm kiếm linh hoạt theo từ khóa xuất hiện trong mã HOẶC tên phụ tùng.
+     */
+    @Query("SELECT p FROM Part p WHERE LOWER(p.partNumber) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.partName) LIKE LOWER(CONCAT('%', :keyword, '%'))")
+    Page<Part> searchByKeyword(@Param("keyword") String keyword, Pageable pageable);
 }
