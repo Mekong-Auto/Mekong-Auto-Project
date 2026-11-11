@@ -23,7 +23,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import type { PartSummaryDTO, PartDetailDTO } from '@mekong/types';
-import { getParts, getPartDetailById } from '../services/parts';
+import { getParts, getPartDetailById, getPartImageUrl } from '../services/parts';
 import { cn } from '../lib/cn';
 import { formatVND } from '../lib/format';
 import { Container, Eyebrow } from '../components/ui/Section';
@@ -142,6 +142,22 @@ export function PartsCatalogPage() {
     return partName.replace(/^\[(.*?)\]\s*/, '');
   };
 
+  // Tự động cuộn mượt về đầu danh mục phụ tùng khi đổi bộ lọc hoặc phân trang
+  const scrollToCatalogTop = () => {
+    const anchor = document.getElementById('catalog-scroll-anchor');
+    if (anchor) {
+      const anchorTop = anchor.getBoundingClientRect().top + window.scrollY - 60;
+      if (window.scrollY > anchorTop) {
+        window.scrollTo({
+          top: anchorTop,
+          behavior: 'smooth',
+        });
+      }
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-white text-ink">
       {/* 1. HERO SECTION SANG TRỌNG CHUẨN THƯƠNG HIỆU MEKONG AUTO TOYOTA */}
@@ -248,6 +264,9 @@ export function PartsCatalogPage() {
         </Container>
       </section>
 
+      {/* Điểm neo cuộn về đầu danh mục phụ tùng */}
+      <div id="catalog-scroll-anchor" className="scroll-mt-[58px]" />
+
       {/* 2. THANH TÌM KIẾM & BỘ LỌC DÒNG XE THÔNG MINH (STICKY TOOLBAR) */}
       <section id="catalog-search" className="sticky top-[58px] z-30 border-b border-line bg-white/95 backdrop-blur-xl shadow-xs">
         <Container className="py-3.5">
@@ -287,6 +306,7 @@ export function PartsCatalogPage() {
                   onChange={(e) => {
                     setSortOption(e.target.value);
                     setPage(0);
+                    scrollToCatalogTop();
                   }}
                   className="h-11 rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink shadow-xs focus:border-brand-500 focus:outline-none"
                 >
@@ -310,12 +330,13 @@ export function PartsCatalogPage() {
                   onClick={() => {
                     setSelectedModel(model);
                     setPage(0);
+                    scrollToCatalogTop();
                   }}
                   className={cn(
                     'shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-all',
                     selectedModel === model
-                      ? 'bg-ink text-white shadow-xs'
-                      : 'border border-line bg-white text-muted hover:border-slate-300 hover:text-ink',
+                      ? 'bg-ink text-white shadow-sm ring-1 ring-ink/20 font-bold'
+                      : 'border border-line/80 bg-white text-muted hover:border-slate-300 hover:bg-slate-50 hover:text-ink',
                   )}
                 >
                   {model}
@@ -335,12 +356,13 @@ export function PartsCatalogPage() {
                   onClick={() => {
                     setSelectedCategory(cat.label);
                     setPage(0);
+                    scrollToCatalogTop();
                   }}
                   className={cn(
-                    'shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-all',
+                    'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-all',
                     selectedCategory === cat.label
-                      ? 'bg-brand-600 text-white shadow-xs'
-                      : 'bg-mist text-ink-2 hover:bg-mist-2',
+                      ? 'bg-ink text-white shadow-sm ring-1 ring-ink/20 font-bold'
+                      : 'border border-line/80 bg-white text-muted hover:border-slate-300 hover:bg-slate-50 hover:text-ink',
                   )}
                 >
                   {cat.label}
@@ -410,6 +432,7 @@ export function PartsCatalogPage() {
                   setSelectedModel('Tất cả dòng xe');
                   setSelectedCategory('Tất cả danh mục');
                   setPage(0);
+                  scrollToCatalogTop();
                 }}
               >
                 Đặt lại bộ lọc
@@ -440,8 +463,18 @@ export function PartsCatalogPage() {
                         </span>
                       </div>
 
+                      {/* Ảnh minh hoạ phụ tùng */}
+                      <div className="relative mt-3 flex h-36 w-full items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-b from-slate-50 to-mist/60 p-3 transition-colors group-hover:bg-brand-50/20">
+                        <img
+                          src={getPartImageUrl(part.partName)}
+                          alt={title}
+                          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105 select-none"
+                          loading="lazy"
+                        />
+                      </div>
+
                       {/* Tên linh kiện */}
-                      <h3 className="mt-3.5 text-[15px] font-bold leading-snug text-ink transition-colors group-hover:text-brand-600">
+                      <h3 className="mt-3.5 text-[15px] font-bold leading-snug text-ink transition-colors group-hover:text-brand-600 line-clamp-2">
                         {title}
                       </h3>
 
@@ -504,7 +537,10 @@ export function PartsCatalogPage() {
                   size="sm"
                   className="h-9 px-3 text-xs"
                   disabled={data.first || isFetching}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  onClick={() => {
+                    setPage((p) => Math.max(0, p - 1));
+                    scrollToCatalogTop();
+                  }}
                 >
                   Trang trước
                 </Button>
@@ -521,7 +557,10 @@ export function PartsCatalogPage() {
                       <button
                         key={pNum}
                         type="button"
-                        onClick={() => setPage(pNum)}
+                        onClick={() => {
+                          setPage(pNum);
+                          scrollToCatalogTop();
+                        }}
                         className={cn(
                           'size-8 rounded-full text-xs font-bold transition-all',
                           data.page === pNum
@@ -540,7 +579,10 @@ export function PartsCatalogPage() {
                   size="sm"
                   className="h-9 px-3 text-xs"
                   disabled={data.last || isFetching}
-                  onClick={() => setPage((p) => p + 1)}
+                  onClick={() => {
+                    setPage((p) => p + 1);
+                    scrollToCatalogTop();
+                  }}
                 >
                   Trang sau
                 </Button>
@@ -550,59 +592,174 @@ export function PartsCatalogPage() {
         </Container>
       </section>
 
-      {/* 5. VÌ SAO NÊN CHỌN PHỤ TÙNG CHÍNH HÃNG TẠI MEKONG AUTO (TRUST BANNER) */}
-      <section className="border-t border-line bg-mist/60 py-16 lg:py-20">
+      {/* 5. VÌ SAO NÊN CHỌN PHỤ TÙNG CHÍNH HÃNG TẠI MEKONG AUTO (SHOWCASE XE SẮC NÉT & TIÊU CHUẨN 3S) */}
+      <section className="border-t border-line/80 bg-gradient-to-b from-slate-50 via-white to-slate-50/60 py-20 lg:py-24">
         <Container>
-          <div className="mx-auto max-w-2xl text-center">
-            <Eyebrow tone="brand">Tiêu chuẩn dịch vụ đại lý 3S</Eyebrow>
-            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
-              An Tâm Tuyệt Đối Với Phụ Tùng Chính Hãng.
+          {/* Header tiêu đề tiêu chuẩn dịch vụ đại lý 3S */}
+          <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
+            {/* Huy hiệu Badge sang trọng chuẩn thương hiệu */}
+            <div className="inline-flex items-center gap-2 rounded-full border border-brand-200/80 bg-brand-50/70 px-4 py-1.5 shadow-xs backdrop-blur-xs">
+              <span className="size-2 rounded-full bg-brand-600 animate-pulse" />
+              <span className="text-[11px] font-bold tracking-[0.18em] text-brand-700 uppercase">
+                Tiêu chuẩn dịch vụ đại lý 3S · Mekong Auto
+              </span>
+            </div>
+
+            {/* Tiêu đề chính trau chuốt typography: Chữ mực sâu kết hợp điểm nhấn dải màu thương hiệu */}
+            <h2 className="mt-4 text-[clamp(2rem,3.8vw,3rem)] leading-[1.12] font-extrabold tracking-[-0.035em] text-ink">
+              An tâm tuyệt đối với
+              <br className="hidden sm:inline" />
+              <span className="ml-0 sm:ml-2.5 bg-gradient-to-r from-brand-700 via-brand-600 to-brand-500 bg-clip-text text-transparent">
+                phụ tùng Toyota chính hãng
+              </span>
             </h2>
-            <p className="mt-3 text-sm text-muted">
-              Mỗi phụ tùng thay thế tại Mekong Auto đều được ghi nhận trực tiếp vào hồ sơ điện tử theo số
-              khung (VIN), đảm bảo giữ nguyên giá trị xe và quyền lợi bảo hành chính hãng.
+
+            {/* Mô tả phụ: Chữ ngắt dòng chuẩn xác, không bị rớt chữ đơn lẻ hay dấu ngoặc */}
+            <p className="mt-4 max-w-2xl text-[14.5px] leading-relaxed text-muted/90 sm:text-base text-pretty">
+              100% phụ tùng thay thế đều được kiểm định xuất xưởng từ Toyota Motor, đồng bộ lịch sử trực tiếp
+              vào sổ điện tử theo số định danh VIN và áp dụng chế độ bảo hành chính hãng toàn cầu.
             </p>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-3xl border border-line bg-white p-6 shadow-xs">
-              <div className="flex size-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-                <ShieldCheck size={22} />
+          <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+            {/* Cột trái: Thẻ hình ảnh xe Toyota Hilux sắc nét nguyên bản, không bị che mờ */}
+            <div className="flex flex-col overflow-hidden rounded-4xl border border-line bg-white shadow-xs transition-all duration-300 hover:border-slate-300 hover:shadow-xl group lg:col-span-6">
+              {/* Khung ảnh xe sắc nét 100%, giữ nguyên tỉ lệ 16:10 tự nhiên không méo ảnh */}
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
+                <img
+                  src="/images/catalog/hilux-trust-banner.webp"
+                  alt="Toyota Hilux phụ tùng và dịch vụ chính hãng Mekong Auto"
+                  className="size-full object-cover transition-transform duration-700 group-hover:scale-105 select-none"
+                  loading="eager"
+                />
+
+                {/* Huy hiệu trên ảnh xe */}
+                <div className="absolute top-4 left-4">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm backdrop-blur-md">
+                    <Car size={13} className="text-brand-600" /> Toyota Hilux Adventure
+                  </span>
+                </div>
+
+                <div className="absolute bottom-4 right-4">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/40 bg-black/60 px-3 py-1 text-[11px] font-semibold text-white shadow-sm backdrop-blur-md">
+                    Hình ảnh thực tế xe chính hãng
+                  </span>
+                </div>
               </div>
-              <h3 className="mt-4 text-base font-bold text-ink">100% Xuất Xưởng Toyota</h3>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                Có tem chống hàng giả, mã vạch QR truy xuất xuất xứ từ các nhà máy Toyota toàn cầu.
-              </p>
+
+              {/* Phần thông tin bên dưới ảnh: Thông thoáng, sang trọng, không che lấp xe */}
+              <div className="flex flex-1 flex-col justify-between p-6 sm:p-7">
+                <div>
+                  <div className="flex items-center justify-between text-xs font-bold tracking-wider text-brand-600 uppercase">
+                    <span>Khung Gầm & Hệ Dẫn Động 4x4</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold lowercase">
+                      <CheckCircle2 size={13} /> sẵn phụ tùng tại xưởng
+                    </span>
+                  </div>
+                  <h3 className="mt-2.5 text-xl font-extrabold text-ink sm:text-2xl">
+                    Vững Vàng Mọi Địa Hình Với Linh Kiện Chuẩn Hãng
+                  </h3>
+                  <p className="mt-2 text-xs sm:text-sm leading-relaxed text-muted">
+                    Toàn bộ linh kiện hệ thống giảm xóc, rô-tuyn, phanh đĩa và lọc nhớt cho các dòng xe bán tải & SUV luôn sẵn sàng tại xưởng dịch vụ Mekong Auto, đảm bảo lắp ráp chuẩn xác theo thông số Toyota.
+                  </p>
+                </div>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line/70 pt-5">
+                  <Link
+                    to="/customer/service-bookings"
+                    className={buttonStyles({ variant: 'brand', size: 'md' })}
+                  >
+                    Đặt lịch bảo dưỡng định kỳ
+                    <ArrowRight size={15} />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedModel('Hilux');
+                      setPage(0);
+                      scrollToCatalogTop();
+                    }}
+                    className={buttonStyles({ variant: 'outline', size: 'md' })}
+                  >
+                    Xem phụ tùng Hilux
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div className="rounded-3xl border border-line bg-white p-6 shadow-xs">
-              <div className="flex size-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-                <Wrench size={22} />
+            {/* Cột phải: 4 Trụ cột cam kết dịch vụ (Lưới 2x2 cân đối, chữ không bao giờ bị ngắt dòng) */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-6">
+              {/* Thẻ 1 */}
+              <div className="flex flex-col justify-between rounded-3xl border border-line bg-white p-5 sm:p-6 shadow-xs transition-all duration-300 hover:border-brand-200 hover:shadow-lg">
+                <div>
+                  <div className="flex size-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                    <ShieldCheck size={22} />
+                  </div>
+                  <h4 className="mt-4 text-[15px] font-bold text-ink tracking-tight leading-snug">
+                    <span className="inline-block">100% Xuất Xưởng</span> <span className="inline-block">Toyota</span>
+                  </h4>
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    Có tem chống hàng giả, mã vạch QR truy xuất nguồn gốc từ các nhà máy Toyota toàn cầu.
+                  </p>
+                </div>
+                <div className="mt-5 flex items-center gap-1.5 border-t border-line/70 pt-3 text-[11px] font-semibold text-blue-700">
+                  <CheckCircle2 size={12} /> Tiêu chuẩn OEM chính hãng
+                </div>
               </div>
-              <h3 className="mt-4 text-base font-bold text-ink">Xưởng Dịch Vụ 25 Khoang</h3>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                Thiết bị kiểm định cân bằng động, máy chẩn đoán điện tử GTS chuyên dụng cho xe Toyota.
-              </p>
-            </div>
 
-            <div className="rounded-3xl border border-line bg-white p-6 shadow-xs">
-              <div className="flex size-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-                <CalendarCheck size={22} />
+              {/* Thẻ 2: Xưởng Dịch Vụ 25 Khoang (Được bảo vệ không bị ngắt chữ Dịch Vụ) */}
+              <div className="flex flex-col justify-between rounded-3xl border border-line bg-white p-5 sm:p-6 shadow-xs transition-all duration-300 hover:border-brand-200 hover:shadow-lg">
+                <div>
+                  <div className="flex size-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+                    <Wrench size={22} />
+                  </div>
+                  <h4 className="mt-4 text-[15px] font-bold text-ink tracking-tight leading-snug">
+                    <span className="inline-block">Xưởng Dịch Vụ</span> <span className="inline-block">25 Khoang</span>
+                  </h4>
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    Thiết bị kiểm định cân bằng động, máy chẩn đoán điện tử GTS chuyên dụng cho xe Toyota.
+                  </p>
+                </div>
+                <div className="mt-5 flex items-center gap-1.5 border-t border-line/70 pt-3 text-[11px] font-semibold text-emerald-700">
+                  <CheckCircle2 size={12} /> Kỹ thuật viên đạt chuẩn hãng
+                </div>
               </div>
-              <h3 className="mt-4 text-base font-bold text-ink">Bảo Hành Minh Bạch</h3>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                Bảo hành từ 12 đến 36 tháng hoặc 20.000 km. Đổi mới 1:1 nếu có lỗi kỹ thuật từ nhà sản xuất.
-              </p>
-            </div>
 
-            <div className="rounded-3xl border border-line bg-white p-6 shadow-xs">
-              <div className="flex size-11 items-center justify-center rounded-2xl bg-purple-50 text-purple-600">
-                <Sparkles size={22} />
+              {/* Thẻ 3 */}
+              <div className="flex flex-col justify-between rounded-3xl border border-line bg-white p-5 sm:p-6 shadow-xs transition-all duration-300 hover:border-brand-200 hover:shadow-lg">
+                <div>
+                  <div className="flex size-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+                    <CalendarCheck size={22} />
+                  </div>
+                  <h4 className="mt-4 text-[15px] font-bold text-ink tracking-tight leading-snug">
+                    <span className="inline-block">Bảo Hành</span> <span className="inline-block">Minh Bạch</span>
+                  </h4>
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    Bảo hành từ 12 đến 36 tháng hoặc 20.000 km. Đổi mới 1:1 nếu có lỗi kỹ thuật từ nhà sản xuất.
+                  </p>
+                </div>
+                <div className="mt-5 flex items-center gap-1.5 border-t border-line/70 pt-3 text-[11px] font-semibold text-amber-700">
+                  <CheckCircle2 size={12} /> Cam kết bảo hành chính ngạch
+                </div>
               </div>
-              <h3 className="mt-4 text-base font-bold text-ink">Lưu Vết Sổ Điện Tử</h3>
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                Đồng bộ lịch sử thay thế phụ tùng lên ứng dụng di động và cổng tra cứu khách hàng Mekong Auto.
-              </p>
+
+              {/* Thẻ 4 */}
+              <div className="flex flex-col justify-between rounded-3xl border border-line bg-white p-5 sm:p-6 shadow-xs transition-all duration-300 hover:border-brand-200 hover:shadow-lg">
+                <div>
+                  <div className="flex size-11 items-center justify-center rounded-2xl bg-purple-50 text-purple-600">
+                    <Sparkles size={22} />
+                  </div>
+                  <h4 className="mt-4 text-[15px] font-bold text-ink tracking-tight leading-snug">
+                    <span className="inline-block">Lưu Vết</span> <span className="inline-block">Sổ Điện Tử</span>
+                  </h4>
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    Đồng bộ lịch sử thay thế phụ tùng lên ứng dụng di động và cổng tra cứu khách hàng Mekong Auto.
+                  </p>
+                </div>
+                <div className="mt-5 flex items-center gap-1.5 border-t border-line/70 pt-3 text-[11px] font-semibold text-purple-700">
+                  <CheckCircle2 size={12} /> Tra cứu theo số VIN 24/7
+                </div>
+              </div>
             </div>
           </div>
         </Container>
@@ -627,17 +784,28 @@ export function PartsCatalogPage() {
               </div>
             ) : partDetail ? (
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-ink-2 uppercase">
-                    <Car size={12} className="text-brand-600" /> {extractCarModel(partDetail.partName)}
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-muted">{partDetail.partNumber}</span>
-                </div>
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                  <div className="flex h-36 w-full sm:w-40 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-slate-50 to-mist/60 p-3 border border-line">
+                    <img
+                      src={getPartImageUrl(partDetail.partName)}
+                      alt={cleanPartName(partDetail.partName)}
+                      className="h-full w-full object-contain select-none"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-ink-2 uppercase">
+                        <Car size={12} className="text-brand-600" /> {extractCarModel(partDetail.partName)}
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-muted">{partDetail.partNumber}</span>
+                    </div>
 
-                <h2 className="mt-3 text-2xl font-extrabold text-ink">
-                  {cleanPartName(partDetail.partName)}
-                </h2>
-                <p className="mt-1 text-xs text-muted">Phụ tùng chính hãng đạt chứng nhận kiểm định chất lượng Toyota</p>
+                    <h2 className="mt-2 text-xl sm:text-2xl font-extrabold text-ink">
+                      {cleanPartName(partDetail.partName)}
+                    </h2>
+                    <p className="mt-1 text-xs text-muted">Phụ tùng chính hãng đạt chứng nhận kiểm định chất lượng Toyota</p>
+                  </div>
+                </div>
 
                 {/* Các thông số kỹ thuật phục vụ người dùng */}
                 <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -715,17 +883,26 @@ export function PartsCatalogPage() {
                 <h3 className="mt-2 text-2xl font-extrabold text-ink">Thông tin đặt phụ tùng</h3>
 
                 {/* Linh kiện đã chọn */}
-                <div className="mt-4 rounded-2xl border border-line bg-mist/60 p-4">
-                  <div className="flex items-center justify-between text-xs text-muted font-mono">
-                    <span>{orderPart.partNumber}</span>
-                    <span className="font-bold text-emerald-700">Chính hãng</span>
+                <div className="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-mist/60 p-3.5">
+                  <div className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 border border-line">
+                    <img
+                      src={getPartImageUrl(orderPart.partName)}
+                      alt={cleanPartName(orderPart.partName)}
+                      className="size-full object-contain select-none"
+                    />
                   </div>
-                  <div className="mt-1 font-bold text-ink">{cleanPartName(orderPart.partName)}</div>
-                  <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-2 text-xs">
-                    <span className="text-muted">Giá niêm yết:</span>
-                    <span className="font-extrabold text-ink tabular-nums">
-                      {formatVND(orderPart.retailPrice)}
-                    </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between text-xs text-muted font-mono">
+                      <span>{orderPart.partNumber}</span>
+                      <span className="font-bold text-emerald-700">Chính hãng</span>
+                    </div>
+                    <div className="mt-1 font-bold text-ink truncate">{cleanPartName(orderPart.partName)}</div>
+                    <div className="mt-1 flex items-center justify-between border-t border-line/60 pt-1.5 text-xs">
+                      <span className="text-muted">Giá niêm yết:</span>
+                      <span className="font-extrabold text-ink tabular-nums">
+                        {formatVND(orderPart.retailPrice)}
+                      </span>
+                    </div>
                   </div>
                 </div>
 

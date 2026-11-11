@@ -48,17 +48,17 @@ export function Navbar() {
     <>
       <header
         className={cn(
-          'fixed inset-x-0 top-0 z-50 transition-all duration-500',
+          'fixed inset-x-0 top-0 z-50 py-3 transition-colors duration-300',
           solid
-            ? 'border-b border-line/80 bg-white/85 py-2.5 backdrop-blur-xl'
-            : 'border-b border-transparent py-4',
+            ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
+            : 'border-b border-transparent bg-transparent',
         )}
       >
         <div className="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-12">
           <Link to="/customer" className="flex items-center" aria-label="Mekong Auto — trang chủ">
             <Logo
               mono={!solid}
-              className={cn('transition-all duration-500', solid ? 'h-8' : 'h-9')}
+              className="h-8 transition-opacity duration-300"
             />
           </Link>
 

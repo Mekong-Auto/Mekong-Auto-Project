@@ -119,3 +119,47 @@ export async function getPartDetailByNumber(partNumber: string): Promise<PartDet
   const found = FALLBACK_PARTS.find((p) => p.partNumber.toLowerCase() === partNumber.toLowerCase());
   return found ?? null;
 }
+
+/**
+ * Trả về ảnh minh hoạ vector chất lượng cao theo chủng loại của 6.000 linh kiện Toyota
+ */
+export function getPartImageUrl(partName?: string): string {
+  if (!partName) return '/images/parts/toyota-box.svg';
+  const lower = partName.toLowerCase();
+
+  if (lower.includes('phanh') || lower.includes('guốc')) {
+    return '/images/parts/brake-pads.svg';
+  }
+  if (lower.includes('lọc nhớt') || lower.includes('lọc dầu')) {
+    return '/images/parts/oil-filter.svg';
+  }
+  if (lower.includes('lọc gió') || lower.includes('lọc cabin') || lower.includes('lọc điều hòa')) {
+    return '/images/parts/air-filter.svg';
+  }
+  if (lower.includes('bugi')) {
+    return '/images/parts/spark-plug.svg';
+  }
+  if (lower.includes('giảm xóc') || lower.includes('phuộc')) {
+    return '/images/parts/shock-absorber.svg';
+  }
+  if (lower.includes('bơm nước') || lower.includes('bơm')) {
+    return '/images/parts/water-pump.svg';
+  }
+  if (lower.includes('ắc quy') || lower.includes('ac quy')) {
+    return '/images/parts/battery.svg';
+  }
+  if (lower.includes('gạt mưa')) {
+    return '/images/parts/wiper.svg';
+  }
+  if (lower.includes('bóng đèn') || lower.includes('đèn')) {
+    return '/images/parts/headlight.svg';
+  }
+  if (lower.includes('curoa') || lower.includes('dây đai')) {
+    return '/images/parts/belt.svg';
+  }
+  if (lower.includes('dầu') || lower.includes('nước làm mát') || lower.includes('coolant')) {
+    return '/images/parts/fluids.svg';
+  }
+
+  return '/images/parts/toyota-box.svg';
+}
