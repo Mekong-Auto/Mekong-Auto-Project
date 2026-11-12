@@ -76,7 +76,7 @@ python src/models/train_final_model.py
 
 ### 6.3 Chạy API
 ```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --reload-dir app --host 0.0.0.0 --port 8000
 ```
 
 ### 6.4 Kiểm thử

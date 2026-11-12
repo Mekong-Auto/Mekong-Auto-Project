@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 
 class LeadScoreRequest(BaseModel):
@@ -37,6 +37,12 @@ class LeadScoreRequest(BaseModel):
         if not normalized:
             raise ValueError("Category value cannot be empty")
         return normalized
+
+    @model_validator(mode="after")
+    def validate_budget_range(self) -> "LeadScoreRequest":
+        if self.budget_min > self.budget_max:
+            raise ValueError("budget_min cannot be greater than budget_max")
+        return self
 
 
 class LeadScoreResponse(BaseModel):

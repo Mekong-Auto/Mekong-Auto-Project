@@ -59,6 +59,17 @@ def add_business_features(df: pd.DataFrame, reference_ts: pd.Timestamp | str | N
                 pd.to_numeric(frame[source_col], errors="coerce").fillna(0) > 0
             ).astype(int)
 
+    if "has_test_drive" not in frame.columns and "lead_status" in frame.columns:
+        frame["has_test_drive"] = (
+            frame["lead_status"].astype(str).str.upper().eq("TEST_DRIVEN")
+            | frame["lead_status"].astype(str).str.upper().eq("TEST_DRIVE")
+        ).astype(int)
+
+    if "has_quotation" not in frame.columns and "lead_status" in frame.columns:
+        frame["has_quotation"] = (
+            frame["lead_status"].astype(str).str.upper().isin({"NEGOTIATING", "TEST_DRIVEN", "TEST_DRIVE", "WON"})
+        ).astype(int)
+
     # Calibrated optional features when historical activity columns are available.
     if "days_since_last_contact" in frame.columns:
         frame["is_recent_contact"] = (frame["days_since_last_contact"] <= 14).astype(int)

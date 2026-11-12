@@ -42,9 +42,69 @@ def test_lead_score_success() -> None:
     assert "model_version" in data
 
 
-def test_lead_score_rejects_invalid_category() -> None:
+def test_empty_payload_is_rejected() -> None:
+    response = client.post("/api/ai/lead-score", json={})
+    assert response.status_code in {400, 422}, response.text
+
+
+def test_budget_min_cannot_exceed_budget_max() -> None:
     payload = {
         "lead_id": "LEAD-2002",
+        "source": "Website",
+        "interested_model_id": "Model-A",
+        "budget_min": 900000000.0,
+        "budget_max": 500000000.0,
+        "lead_status": "Qualified",
+        "ai_score": 74.0,
+        "ai_classification": "High",
+        "budget_ratio": 0.62,
+        "days_since_last_contact": 6,
+        "lead_age_days": 12,
+        "days_to_next_follow_up": 4,
+        "has_test_drive": 0,
+        "has_quotation": 0,
+        "is_recent_contact": 0,
+        "is_follow_up_soon": 1,
+    }
+
+    response = client.post("/api/ai/lead-score", json=payload)
+    assert response.status_code == 422, response.text
+
+
+def test_business_flags_change_probability() -> None:
+    base_payload = {
+        "lead_id": "LEAD-2003",
+        "source": "Website",
+        "interested_model_id": "Model-A",
+        "budget_min": 500000000.0,
+        "budget_max": 800000000.0,
+        "lead_status": "Qualified",
+        "ai_score": 68.0,
+        "ai_classification": "Medium",
+        "budget_ratio": 0.62,
+        "days_since_last_contact": 6,
+        "lead_age_days": 12,
+        "days_to_next_follow_up": 4,
+        "has_test_drive": 0,
+        "has_quotation": 0,
+        "is_recent_contact": 0,
+        "is_follow_up_soon": 1,
+    }
+
+    response_a = client.post("/api/ai/lead-score", json=base_payload)
+    response_b = client.post(
+        "/api/ai/lead-score",
+        json={**base_payload, "lead_id": "LEAD-2004", "has_test_drive": 1, "has_quotation": 1},
+    )
+
+    assert response_a.status_code == 200, response_a.text
+    assert response_b.status_code == 200, response_b.text
+    assert response_a.json()["probability"] != response_b.json()["probability"]
+
+
+def test_lead_score_rejects_invalid_category() -> None:
+    payload = {
+        "lead_id": "LEAD-2005",
         "source": "UnknownChannel",
         "interested_model_id": "Model-A",
         "budget_min": 500000000.0,

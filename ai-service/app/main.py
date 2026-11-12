@@ -120,10 +120,13 @@ def _handle_prediction(payload: LeadScoreRequest) -> LeadScoreResponse:
 
 @app.post("/api/ai/lead-score", response_model=LeadScoreResponse)
 def score_lead(payload: dict) -> LeadScoreResponse:
+    if payload is None or not isinstance(payload, dict) or not payload:
+        raise HTTPException(status_code=422, detail=[{"loc": ["body"], "msg": "Request body cannot be empty", "type": "value_error.missing"}])
+
     try:
         normalized = _coerce_legacy_payload(payload)
     except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _handle_prediction(normalized)
