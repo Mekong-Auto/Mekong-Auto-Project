@@ -193,7 +193,71 @@ Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và C
 
 ---
 
-### 4. Quy ước Mã Lỗi HTTP (Error Handling Contract)
+### 4. `GET /api/v1/parts/inventory` — Tra cứu tồn kho phụ tùng đa tiêu chí (Inventory View)
+
+* **Mục đích:** Cung cấp cho Thủ kho và Quản lý Kho góc nhìn vận hành thực tế: theo dõi tồn vật lý (`quantityOnHand`), số đang giữ chỗ (`quantityReserved`), số khả dụng (`quantityAvailable`), vị trí kệ lưu kho (`warehouseLocation`) và trạng thái tồn kho chuẩn hóa (`stockStatus`).
+* **Query Parameters:**
+  | Tên tham số | Kiểu dữ liệu | Bắt buộc | Mặc định | Mô tả |
+  | :--- | :---: | :---: | :---: | :--- |
+  | `status` | `String` | Không | `null` | Lọc theo trạng thái: `IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`. |
+  | `location` | `String` | Không | `null` | Lọc theo vị trí kệ kho (tìm gần đúng, ví dụ: `KHO-A`, `KHO-B-44`). |
+  | `keyword` | `String` | Không | `null` | Tìm kiếm theo mã phụ tùng hoặc tên phụ tùng. |
+  | `page` | `Integer` | Không | `0` | Số trang (bắt đầu từ 0). |
+  | `size` | `Integer` | Không | `20` | Kích thước trang (tối đa 100). |
+  | `sort` | `String` | Không | `partNumber,asc` | Sắp xếp: `<cột>,<asc\|desc>`. Hỗ trợ: `partNumber`, `partName`, `warehouseLocation`, `quantityOnHand`, `quantityReserved`, `quantityAvailable`, `retailPrice`, `minSafetyStock`. |
+
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts/inventory?status=LOW_STOCK&location=KHO-A&page=0&size=20&sort=quantityAvailable,asc
+  ```
+
+* **Ví dụ Response (HTTP 200 OK):**
+  ```json
+  {
+    "success": true,
+    "message": "Tra cứu tồn kho thành công",
+    "data": {
+      "content": [
+        {
+          "partId": "0c936a71-1f22-4893-9902-f6c038fda46e",
+          "partNumber": "PT-004377",
+          "partName": "[Corolla Cross] Bóng đèn pha Halogen tăng sáng 150% - Denso",
+          "unit": "Cái",
+          "retailPrice": 420000.0,
+          "warehouseLocation": "KHO-A-17-K4",
+          "quantityOnHand": 13,
+          "quantityReserved": 4,
+          "quantityAvailable": 9,
+          "minSafetyStock": 10,
+          "stockStatus": "LOW_STOCK"
+        }
+      ],
+      "page": 0,
+      "size": 20,
+      "totalElements": 188,
+      "totalPages": 10,
+      "first": true,
+      "last": false
+    },
+    "timestamp": "2026-11-13T00:05:00.000"
+  }
+  ```
+
+---
+
+### 5. `GET /api/v1/parts/inventory/low-stock` — Báo cáo Cảnh báo thiếu hụt linh kiện / Sắp hết hàng
+
+* **Mục đích:** Endpoint chuyên biệt cho Dashboard Thủ kho và Bộ phận Mua hàng (Procurement), tự động lọc các phụ tùng có `quantityAvailable <= minSafetyStock` để kịp thời lập kế hoạch đặt hàng OEM hoặc nhập thêm phụ tùng.
+* **Query Parameters:** `location`, `keyword`, `page`, `size`, `sort` (mặc định ưu tiên hàng còn ít nhất lên trước: `quantityAvailable,asc`).
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts/inventory/low-stock?page=0&size=50
+  ```
+* **Response:** Cấu trúc tương tự `GET /api/v1/parts/inventory` (HTTP 200 OK).
+
+---
+
+### 6. Quy ước Mã Lỗi HTTP (Error Handling Contract)
 
 Mọi phản hồi lỗi đều tuân thủ envelope `ApiResponse<Void>`:
 ```json
@@ -224,16 +288,23 @@ Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữ
   - `com.mekong.parts.common.response.ApiResponseUnitTest`: 2 tests.
   - `com.mekong.parts.service.PartCatalogServiceUnitTest`: 10 tests kiểm thử logic service, validation, tính toán trạng thái tồn kho bằng Mockito.
   - `com.mekong.parts.controller.PartCatalogControllerUnitTest`: 10 tests kiểm thử controller, route, status code HTTP (200, 400, 404), serialization JSON bằng MockMvc độc lập.
-  - **Tổng cộng: 22 Unit Tests.**
+  - `com.mekong.parts.dto.StockInboundRequestDTOValidationTest`: 9 tests kiểm thử Bean Validation và mapping DTO nhập kho.
+  - `com.mekong.parts.service.StockCostCalculatorUnitTest`: 10 tests kiểm thử công thức giá vốn bình quân gia quyền pure function, làm tròn nửa lên, ràng buộc CHECK constraint và tràn số nguyên.
+  - `com.mekong.parts.service.StockInboundServiceUnitTest`: 7 tests kiểm thử tính thử preview, cơ chế khóa bi quan Part -> PartInventory và chốt chặn an toàn `UnsupportedOperationException`.
+  - `com.mekong.parts.service.PartInventoryServiceUnitTest`: 9 tests kiểm thử logic nghiệp vụ tra cứu tồn kho, lọc theo status, location, cảnh báo low-stock và validation phân trang/sắp xếp.
+  - `com.mekong.parts.controller.PartInventoryControllerUnitTest`: 6 tests kiểm thử REST endpoints tồn kho (`/api/v1/parts/inventory` và `/api/v1/parts/inventory/low-stock`) qua MockMvc độc lập.
+  - **Tổng cộng: 63 Unit Tests.**
 - **Integration Tests (`*IT.java`):** Chạy thông qua `maven-failsafe-plugin` ở pha `integration-test` / `verify`. Kết nối trực tiếp vào PostgreSQL 17 thật:
   - `com.mekong.parts.PartsDatabaseIntegrationIT`: Xác minh kết nối cơ sở dữ liệu thật, kiểm tra đủ 8 bảng phân hệ phụ tùng (2 tests).
   - `com.mekong.parts.repository.PartsCatalogRepositoryIT`: Xác thực toàn diện mapping JPA Entity với PostgreSQL thật, thực hiện thao tác lưu và truy vấn trong các `@Transactional` test biệt lập (tự động rollback), hoàn toàn độc lập với dữ liệu sẵn có, không phụ thuộc cứng mã PT-000001 (5 tests).
   - `com.mekong.parts.controller.PartCatalogControllerIT`: Kiểm thử tích hợp toàn diện REST API qua mạng MockMvc trên database PostgreSQL thật, kiểm thử phân trang thật, tìm kiếm thật và các mã lỗi 400/404 (7 tests).
-  - **Tổng cộng: 14 Integration Tests.**
+  - `com.mekong.parts.repository.StockInboundRepositoryLockIT`: Kiểm thử cơ chế khóa bi quan `PESSIMISTIC_WRITE` trên PostgreSQL 17 thật cho `PartRepository` và `PartInventoryRepository` (5 tests).
+  - `com.mekong.parts.repository.PartInventoryIT`: Kiểm thử tra cứu tồn kho, lọc theo `LOW_STOCK` (188 bản ghi), `IN_STOCK` (5.812 bản ghi), tìm kiếm theo vị trí kho `KHO-A`, từ khóa `Camry`, cảnh báo sắp hết hàng và sắp xếp trên database thật (7 tests).
+  - **Tổng cộng: 26 Integration Tests.**
 - **Dedicated CI Workflow (`.github/workflows/parts-ci.yml`):**
   - Khởi tạo service container `postgres:17-alpine` với mật khẩu riêng biệt cho CI (`parts_ci_secure_2026`).
   - Tự động nạp schema 8 bảng từ các file SQL chuẩn của dự án (`00_create_databases.sql`, `05_parts.sql`, `migrations/005_parts.sql`).
-  - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện (36 tests).
+  - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện (**89 tests PASS 100%**).
 
 ---
 
