@@ -4,10 +4,13 @@ import type { Permission, Role } from '@mekong/auth';
 import {
   BadgeCheck,
   CarFront,
+  FileCheck2,
   FileText,
   LayoutDashboard,
   Menu,
   ScanSearch,
+  Truck,
+  WalletCards,
   Users,
   X,
 } from 'lucide-react';
@@ -28,6 +31,9 @@ const primaryNavigation: SalesNavigationItem[] = [
   { label: 'Khách hàng', path: '/staff/sales/customers', icon: Users },
   { label: 'Lái thử', path: '/staff/sales/test-drives', icon: CarFront },
   { label: 'Báo giá', path: '/staff/sales/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
+  { label: 'Hợp đồng', path: '/staff/sales/contracts', icon: FileCheck2 },
+  { label: 'Đặt cọc & TT', path: '/staff/sales/deposits', icon: WalletCards },
+  { label: 'Bàn giao xe', path: '/staff/sales/delivery', icon: Truck },
   { label: 'VIN Hold', path: '/staff/sales/vin-hold', icon: BadgeCheck },
   { label: 'VIN 360', path: '/staff/sales/vin-360', icon: ScanSearch },
 ];

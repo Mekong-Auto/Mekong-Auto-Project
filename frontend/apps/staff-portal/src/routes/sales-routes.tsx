@@ -9,6 +9,10 @@ import { QuotePage } from '../pages/sales/QuotePage';
 import { VinHoldPage } from '../pages/sales/VinHoldPage';
 import { Vin360Page } from '../pages/sales/Vin360Page';
 import { SalesProfilePage } from '../pages/sales/SalesProfilePage';
+import { SalesWorkflowPage } from '../pages/sales/SalesWorkflowPage';
+import { ContractPage } from '../pages/sales/ContractPage';
+import { ContractCreatePage } from '../pages/sales/ContractCreatePage';
+import { DepositPage } from '../pages/sales/DepositPage';
 
 const TestDrivePage = lazy(() => import('../pages/sales/TestDrivePage').then((module) => ({
   default: module.TestDrivePage,
@@ -19,10 +23,6 @@ const salesSections = [
   { path: 'quotations', title: 'Báo giá' },
   { path: 'vin-hold', title: 'VIN Hold' },
   { path: 'vin-360', title: 'VIN 360' },
-  { path: 'contracts', title: 'Hợp đồng' },
-  { path: 'deposits', title: 'Đặt cọc' },
-  { path: 'financing-registration-fees', title: 'Vay & Phí đăng ký' },
-  { path: 'delivery', title: 'Giao xe' },
   { path: 'settings', title: 'Cài đặt' },
   { path: 'help', title: 'Trợ giúp' },
 ];
@@ -45,6 +45,10 @@ export const salesRoutes: RouteObject[] = [
         ),
       },
       { path: 'quotations', element: <QuotePage /> },
+      { path: 'contracts', element: <ContractPage /> },
+      { path: 'contracts/new', element: <ContractCreatePage /> },
+      { path: 'deposits', element: <DepositPage /> },
+      { path: 'delivery', element: <SalesWorkflowPage type="delivery" /> },
       { path: 'vin-hold', element: <VinHoldPage /> },
       { path: 'vin-360', element: <Vin360Page /> },
       { path: 'profile', element: <SalesProfilePage /> },

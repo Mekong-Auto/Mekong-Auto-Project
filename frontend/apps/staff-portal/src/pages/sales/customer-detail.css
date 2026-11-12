@@ -41,7 +41,7 @@
 .customer-source-filter { display: none; }
 .customer-filter-button { display: inline-flex; min-height: 35px; align-items: center; gap: 5px; padding: 0 9px; border: 1px solid #e1e8f2; border-radius: 8px; color: #536783; background: #fff; font-size: 10px; font-weight: 600; }
 .customer-table__head { display: grid; grid-template-columns: 1.45fr .83fr 1.2fr .72fr .85fr .82fr 25px; gap: 8px; align-items: center; min-height: 34px; padding: 0 13px 0 34px; color: #536783; background: #f5f8fc; font-size: 10px; font-weight: 700; }
-.customer-table { padding: 0 8px; }
+.customer-table { min-height: 490px; padding: 0 8px; }
 .customer-table .customer-row { display: grid; grid-template-columns: 17px 30px 1.25fr .83fr 1.2fr .72fr .85fr .82fr 25px; gap: 8px; min-height: 52px; align-items: center; padding: 6px; border-bottom: 1px solid #edf1f7; border-radius: 0; }
 .customer-table .customer-row:hover, .customer-table .customer-row--selected { background: #eef5ff; }
 .customer-table .customer-avatar { width: 30px; height: 30px; font-size: 9px; }
@@ -65,9 +65,9 @@
 .customer-status--pending { color: #d27518; background: #fff2df; }
 .customer-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .customer-table .customer-row__chevron { color: #71819a; }
-.customer-pagination { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px; color: #647693; font-size: 10px; }
+.customer-pagination { display: flex; align-items: center; justify-content: flex-end; min-height: 48px; padding: 8px; color: #647693; font-size: 10px; }
 .customer-pagination > span { display: flex; align-items: center; gap: 4px; }
-.customer-pagination button, .customer-pagination b { display: inline-grid; width: 25px; height: 25px; place-items: center; border: 1px solid #e1e8f2; border-radius: 6px; color: #536783; background: #fff; font-size: 10px; font-weight: 600; }
+.customer-pagination button { display: inline-grid; width: 31px; height: 31px; place-items: center; border: 1px solid #e1e8f2; border-radius: 7px; color: #536783; background: #fff; font-size: 15px; font-weight: 600; }
 .customer-pagination b { color: #fff; border-color: #287cf0; background: #287cf0; }
 .customer-profile { padding: 0 15px 13px; }
 .customer-profile__heading { min-height: 55px; }

@@ -209,11 +209,12 @@
 
 .sales-main {
   display: flex;
-  width: calc(100% - 168px);
+  width: auto;
+  flex: 1 1 auto;
   min-height: 100vh;
+  min-width: 0;
   flex-direction: column;
   margin-left: 168px;
-  zoom: 1.05;
 }
 
 .sales-header {
@@ -329,9 +330,77 @@
   font-size: 10px;
 }
 
+/* Keep every Sales screen readable and visually consistent. */
+.sales-shell,
+.sales-shell * {
+  font-family: 'Segoe UI', Arial, sans-serif !important;
+}
+
+.sales-shell :where(p, span, small, label, button, input, select, textarea, th, td, dt, dd, time, strong, em, b, a) {
+  font-size: max(12px, 1em);
+}
+
+.sales-shell :where(input, select, textarea, button) {
+  line-height: 1.35;
+}
+
+.sales-shell :where(small, .quote-page__eyebrow, .sales-workflow-heading p, .delivery-heading p, .receipt-breadcrumb) {
+  font-size: max(11px, 1em);
+}
+
+.sales-shell :where(.quote-status, .quote-type, .receipt-type-pill, .receipt-table-status, .delivery-status, .delivery-payment, .delivery-pdi, .sales-workflow-status) {
+  font-size: max(11px, 1em);
+}
+
+/* Lists use the available width; pagination keeps navigation only. */
+.sales-shell :where(.customer-list-panel, .quote-list-panel, .vin-list-panel, .receipt-list-card) {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Keep the main work area filled consistently across Sales list screens. */
+.sales-shell :where(.customer-workspace, .quote-workspace, .vin-workspace, .receipt-workspace, .lead-workspace, .sales-workflow-layout, .delivery-layout, .contract-layout) {
+  min-height: calc(100vh - 270px);
+  align-items: stretch;
+}
+
+.sales-shell :where(.customer-list-panel, .quote-list-panel, .vin-list-panel, .receipt-list-card, .lead-list-panel, .sales-workflow-list, .delivery-list-card, .contract-list-card) {
+  height: 100%;
+}
+
+.sales-shell :where(.customer-pagination, .quote-pagination, .vin-pagination, .receipt-list-footer) {
+  justify-content: flex-end;
+  min-height: 48px;
+}
+
+.sales-shell :where(.customer-pagination > span, .quote-pagination > span, .vin-pagination > span, .receipt-list-footer > span) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sales-shell :where(.customer-pagination button, .quote-pagination button, .vin-pagination button, .receipt-list-footer button) {
+  display: inline-grid;
+  width: 31px;
+  height: 31px;
+  place-items: center;
+  margin-left: 0;
+  border: 1px solid #dfe8f3;
+  border-radius: 7px;
+  color: #536783;
+  background: #fff;
+  font-size: 15px;
+}
+
+.sales-shell :where(.customer-pagination b, .quote-pagination b, .vin-pagination b) {
+  display: none;
+}
+
 @media (max-width: 1160px) {
   .sales-main {
-    width: calc(100% - 76px);
+    width: auto;
+    flex: 1 1 auto;
+    min-width: 0;
     margin-left: 76px;
   }
 
@@ -370,6 +439,11 @@
 }
 
 @media (max-width: 760px) {
+  .sales-main {
+    width: 100%;
+    margin-left: 0;
+  }
+
   .sales-sidebar-mobile-bar {
     position: sticky;
     z-index: 8;

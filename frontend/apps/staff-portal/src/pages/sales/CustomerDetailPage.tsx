@@ -155,7 +155,7 @@ export function CustomerDetailPage() {
               </div>
             )}
           </div>
-          <footer className="customer-pagination">Hiển thị 1–{filteredCustomers.length} / 2.450 khách hàng <span><button type="button">←</button><b>1</b><button type="button">2</button><button type="button">3</button><span>…</span><button type="button">272</button><button type="button">→</button></span></footer>
+          <footer className="customer-pagination"><span><button aria-label="Trang trước" type="button">←</button><button aria-label="Trang sau" type="button">→</button></span></footer>
         </section>
 
         {selectedCustomer && (
