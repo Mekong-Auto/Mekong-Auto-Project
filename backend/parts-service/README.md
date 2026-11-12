@@ -299,7 +299,7 @@ Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữ
   - `com.mekong.parts.repository.PartsCatalogRepositoryIT`: Xác thực toàn diện mapping JPA Entity với PostgreSQL thật, thực hiện thao tác lưu và truy vấn trong các `@Transactional` test biệt lập (tự động rollback), hoàn toàn độc lập với dữ liệu sẵn có, không phụ thuộc cứng mã PT-000001 (5 tests).
   - `com.mekong.parts.controller.PartCatalogControllerIT`: Kiểm thử tích hợp toàn diện REST API qua mạng MockMvc trên database PostgreSQL thật, kiểm thử phân trang thật, tìm kiếm thật và các mã lỗi 400/404 (7 tests).
   - `com.mekong.parts.repository.StockInboundRepositoryLockIT`: Kiểm thử cơ chế khóa bi quan `PESSIMISTIC_WRITE` trên PostgreSQL 17 thật cho `PartRepository` và `PartInventoryRepository` (5 tests).
-  - `com.mekong.parts.repository.PartInventoryIT`: Kiểm thử tra cứu tồn kho, lọc theo `LOW_STOCK` (188 bản ghi), `IN_STOCK` (5.812 bản ghi), tìm kiếm theo vị trí kho `KHO-A`, từ khóa `Camry`, cảnh báo sắp hết hàng và sắp xếp trên database thật (7 tests).
+  - `com.mekong.parts.repository.PartInventoryIT`: Kiểm thử tra cứu tồn kho, lọc theo `LOW_STOCK`, `IN_STOCK`, `OUT_OF_STOCK`, tìm kiếm theo vị trí kho `KHO-A`, từ khóa `Camry`, cảnh báo sắp hết hàng và sắp xếp trên database thật qua các fixture giao dịch biệt lập (`@Transactional`), độc lập dữ liệu seed (7 tests).
   - **Tổng cộng: 26 Integration Tests.**
 - **Dedicated CI Workflow (`.github/workflows/parts-ci.yml`):**
   - Khởi tạo service container `postgres:17-alpine` với mật khẩu riêng biệt cho CI (`parts_ci_secure_2026`).
@@ -327,10 +327,13 @@ Mở terminal và di chuyển vào thư mục làm việc:
 ```bash
 git clone <REPOSITORY_URL>
 cd Mekong-Auto-Project
-git checkout feature/parts-backend
+git checkout feature/parts-stock-inbound
 git status
 ```
-*Xác nhận bạn đang ở đúng nhánh `feature/parts-backend` và working tree sạch sẽ.*
+*Xác nhận bạn đang ở đúng nhánh `feature/parts-stock-inbound` và working tree sạch sẽ.*
+
+> [!NOTE]
+> Nhánh `feature/parts-backend` (commit `e28a695`) là mốc hoàn thành Parts Catalog đã được QA nghiệm thu trước đó. Nhánh `feature/parts-stock-inbound` được tách từ mốc này để phát triển tiếp 2 API Tra cứu Tồn kho (`/inventory` và `/inventory/low-stock`) cùng cấu trúc nghiệp vụ Nhập kho an toàn.
 
 ### Bước 3: Khởi động PostgreSQL 17 bằng Docker Compose
 Dự án đã định nghĩa sẵn cấu hình PostgreSQL 17 và service khởi tạo schema trong `devops/docker/docker-compose.yml`. Khởi động bằng lệnh:
@@ -396,7 +399,7 @@ Khi thấy dòng log sau xuất hiện, dịch vụ đã sẵn sàng nhận requ
 Started PartsServiceApplication in ... seconds (process running for ...)
 ```
 
-### Bước 8: Kiểm tra API health và 3 API Parts Catalog
+### Bước 8: Kiểm tra API health, 3 API Parts Catalog và 2 API Tồn kho (5 GET APIs)
 Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các API:
 
 1. **Kiểm tra Health và kết nối PostgreSQL:**
@@ -409,7 +412,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
    ```bash
    curl -s "http://localhost:8085/api/v1/parts?page=0&size=5&sort=retailPrice,desc"
    ```
-   *Kết quả mong đợi: Trả về 5 phụ tùng có giá niêm yết cao nhất, kèm trường `stockStatus` và thông tin phân trang `totalElements: 6000`.*
+   *Kết quả mong đợi: Trả về 5 phụ tùng có giá niêm yết cao nhất, kèm trường `stockStatus` và thông tin phân trang `totalElements: 6000` (trên bộ dữ liệu mẫu 6.000 phụ tùng).*
 
 3. **API 2: Tra cứu nhanh theo mã phụ tùng (SKU):**
    ```bash
@@ -428,14 +431,62 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
    curl -s "http://localhost:8085/api/v1/parts/${SAMPLE_ID}"
    ```
 
+5. **API 4: Tra cứu tồn kho phụ tùng đa tiêu chí (Inventory View):**
+   - *Tra cứu cơ bản phân trang:*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory?page=0&size=5"
+     ```
+   - *Lọc theo trạng thái LOW_STOCK (trên bộ dữ liệu mẫu 6.000 phụ tùng có 188 bản ghi):*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory?status=LOW_STOCK&page=0&size=5"
+     ```
+   - *Lọc theo trạng thái OUT_OF_STOCK (trên bộ dữ liệu mẫu 6.000 phụ tùng có 0 bản ghi do toàn bộ có tồn > 0):*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory?status=OUT_OF_STOCK"
+     ```
+   - *Lọc kết hợp vị trí kho và sắp xếp theo số lượng khả dụng giảm dần:*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory?location=KHO-A&sort=quantityAvailable,desc&size=5"
+     ```
+   - *Tìm kiếm linh hoạt theo từ khóa (mã SKU hoặc tên dòng xe):*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory?keyword=Camry&size=5"
+     ```
+   - *Kiểm tra Bean Validation & Whitelist (kỳ vọng HTTP 400 Bad Request):*
+     ```bash
+     # Sắp xếp theo cột không hợp lệ:
+     curl -i -s "http://localhost:8085/api/v1/parts/inventory?sort=invalidColumn,asc"
+
+     # Trạng thái tồn kho không hợp lệ:
+     curl -i -s "http://localhost:8085/api/v1/parts/inventory?status=UNKNOWN_STATUS"
+     ```
+
+6. **API 5: Cảnh báo thiếu hụt linh kiện / Sắp hết hàng (Low-Stock Alert):**
+   - *Mục đích:* Endpoint chuyên dụng cho Dashboard Thủ kho và Bộ phận Mua hàng (Procurement). Tự động truy vấn tất cả phụ tùng có `quantityAvailable <= minSafetyStock` (bao gồm cả trạng thái `LOW_STOCK` và `OUT_OF_STOCK`), mặc định ưu tiên sắp xếp tăng dần theo số lượng khả dụng (`quantityAvailable,asc`) để các phụ tùng cạn kiệt nhất hiển thị đầu tiên.
+   - *Gọi cảnh báo sắp hết hàng (mặc định ưu tiên hàng còn ít nhất):*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory/low-stock?page=0&size=10"
+     ```
+   - *Kết hợp lọc theo khu vực kho:*
+     ```bash
+     curl -s "http://localhost:8085/api/v1/parts/inventory/low-stock?location=KHO-A&size=5"
+     ```
+
+> [!NOTE]
+> Các con số cụ thể trong tài liệu như **6.000 phụ tùng**, **188 LOW_STOCK**, **5.812 IN_STOCK**, **0 OUT_OF_STOCK** là kết quả thống kê dựa trên bộ dữ liệu mẫu khởi tạo `mekong_parts_6000sp.sql`. Đây là số liệu tham chiếu kiểm thử cho tập dữ liệu seed hiện tại, không phải là ràng buộc cứng của hệ thống. Nếu database chạy trên môi trường dữ liệu khác, các con số này sẽ phản ánh chính xác theo dữ liệu thực tế của database đó.
+
+> [!WARNING]
+> **Lưu ý về chức năng Nhập kho (Stock Inbound):**
+> Nghiệp vụ nhập kho hiện mới hoàn thành tầng DTO, công thức tính giá vốn bình quân gia quyền `StockCostCalculator`, cơ chế khóa bi quan `PESSIMISTIC_WRITE` và skeleton của `StockInboundService`. Phương thức `importStock()` đang được khóa an toàn bằng `UnsupportedOperationException`, chưa mở endpoint REST `POST` ra bên ngoài và tuyệt đối không ghi đè dữ liệu vào database PostgreSQL thật. Chức năng nhập kho thật sẽ được kích hoạt sau khi nhóm dự án thống nhất thiết kế bảng lưu vết lịch sử giao dịch kho (Audit Log / Transaction History).
+
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 22 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 63 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả: 22 tests PASS (Surefire).*
+  *Kết quả mong đợi: 63 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 36 bài Test (gồm 22 Unit Tests + 14 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 89 bài Test (gồm 63 Unit Tests + 26 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -445,7 +496,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả: 36 tests PASS (22 Surefire + 14 Failsafe).*
+  *Kết quả mong đợi: 89 tests PASS (63 Surefire + 26 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.
