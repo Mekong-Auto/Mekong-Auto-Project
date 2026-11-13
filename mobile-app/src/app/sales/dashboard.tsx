@@ -89,16 +89,11 @@ const resolveInventoryImageSource = (
   if (remoteUrl.length > 0) {
     return { uri: remoteUrl };
   }
-
   const combinedText = `${car.model_name ?? ''} ${car.variant_name ?? ''}`;
   const bodyType = detectVehicleBodyType(combinedText);
 
-  if (bodyType === 'PICKUP') {
-    return { uri: MODEL_CATALOG_URLS.PICKUP };
-  }
-  if (bodyType === 'SUV') {
-    return { uri: MODEL_CATALOG_URLS.SUV };
-  }
+  if (bodyType === 'PICKUP') return { uri: MODEL_CATALOG_URLS.PICKUP };
+  if (bodyType === 'SUV') return { uri: MODEL_CATALOG_URLS.SUV };
   return FALLBACK_CAR_IMAGE;
 };
 
@@ -614,7 +609,6 @@ export default function SalesDashboardScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* HEADER */}
       <View style={styles.header}>
         <View style={{ flex: 1, marginRight: 10 }}>
           <Text style={styles.brandText}>
@@ -628,7 +622,6 @@ export default function SalesDashboardScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* THANH CHUYỂN 3 NGHIỆP VỤ CHÍNH CỦA SALES */}
       <View style={styles.tabBar}>
         <TouchableOpacity
           style={[styles.tabItem, activeTab === 'LEADS' && styles.tabItemActive]}
@@ -681,9 +674,6 @@ export default function SalesDashboardScreen() {
             />
           }
         >
-          {/* ========================================================= */}
-          {/* TAB 1: DANH SÁCH LEAD CHẤM ĐIỂM AI & ĐẶT LỊCH LÁI THỬ     */}
-          {/* ========================================================= */}
           {activeTab === 'LEADS' && (
             <>
               <View style={[styles.card, SHADOWS.card]}>
@@ -760,7 +750,6 @@ export default function SalesDashboardScreen() {
                           {renderAIBadge(lead.ai_classification, lead.ai_score)}
                         </View>
 
-                        {/* THANH XÁC SUẤT CHỐT ĐƠN AI TRỰC QUAN */}
                         <View style={styles.aiScoreTrack}>
                           <View
                             style={[
@@ -775,7 +764,6 @@ export default function SalesDashboardScreen() {
 
                         <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
 
-                        {/* HÀNG LIÊN HỆ NHANH 1 CHẠM (GỌI ĐIỆN + SMS + TRẠNG THÁI) */}
                         <View style={styles.leadMetaRow}>
                           <View style={styles.leadQuickContactWrap}>
                             <TouchableOpacity
@@ -890,9 +878,6 @@ export default function SalesDashboardScreen() {
             </>
           )}
 
-          {/* ========================================================= */}
-          {/* TAB 2: TRA CỨU KHO XE THEO VIN & KHÓA GIỮ XE              */}
-          {/* ========================================================= */}
           {activeTab === 'INVENTORY' && (
             <View style={[styles.card, SHADOWS.card]}>
               <Text style={styles.eyebrow}>KHO XE • VIN INVENTORY</Text>
@@ -993,7 +978,6 @@ export default function SalesDashboardScreen() {
                         </View>
                       </View>
 
-                      {/* SHOWCASE HÌNH XE ĐỘNG THEO DÒNG TRÊN THẺ KHO VIN */}
                       <View style={styles.vinCarShowcaseRow}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.carTitle}>
@@ -1022,7 +1006,7 @@ export default function SalesDashboardScreen() {
                         <Image
                           source={carImgSource}
                           style={styles.vinCarThumb}
-                          resizeMode="cover"
+                          resizeMode="contain"
                         />
                       </View>
 
@@ -1068,9 +1052,6 @@ export default function SalesDashboardScreen() {
             </View>
           )}
 
-          {/* ========================================================= */}
-          {/* TAB 3: BÁO GIÁ NHANH LĂN BÁNH                             */}
-          {/* ========================================================= */}
           {activeTab === 'QUOTE' && (
             <View style={[styles.card, SHADOWS.card]}>
               <Text style={styles.eyebrow}>SALES QUOTATION</Text>
@@ -1101,7 +1082,7 @@ export default function SalesDashboardScreen() {
                     <Image
                       source={quoteCarImgSource}
                       style={styles.quoteCarThumb}
-                      resizeMode="cover"
+                      resizeMode="contain"
                     />
                     <View style={{ flex: 1 }}>
                       <Text
@@ -1674,8 +1655,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   vinCarThumb: {
-    width: 96,
-    height: 56,
+    width: 104,
+    height: 62,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -1787,8 +1768,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
   },
   quoteCarThumb: {
-    width: 66,
-    height: 40,
+    width: 72,
+    height: 44,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.white,
     borderWidth: 1,

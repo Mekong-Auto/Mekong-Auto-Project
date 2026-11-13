@@ -96,23 +96,13 @@ const resolveVehicleImageSource = (
   if (forceLocalFallback) {
     return FALLBACK_CAR_IMAGE;
   }
-
-  // 1. Ưu tiên tuyệt đối ảnh xe thực tế do API Backend trả về (nếu có)
   const remoteUrl = (vehicle.image_url ?? vehicle.imageUrl ?? '').trim();
   if (remoteUrl.length > 0) {
     return { uri: remoteUrl };
   }
-
-  // 2. Tự động chọn đúng kiểu dáng xe theo thông số Model (Pickup / SUV Cross / Sedan)
   const bodyType = detectVehicleBodyType(vehicle.model);
-  if (bodyType === 'PICKUP') {
-    return { uri: MODEL_CATALOG_URLS.PICKUP };
-  }
-  if (bodyType === 'SUV') {
-    return { uri: MODEL_CATALOG_URLS.SUV };
-  }
-
-  // 3. Với dòng Sedan mặc định dùng ảnh tách nền local sắc nét
+  if (bodyType === 'PICKUP') return { uri: MODEL_CATALOG_URLS.PICKUP };
+  if (bodyType === 'SUV') return { uri: MODEL_CATALOG_URLS.SUV };
   return FALLBACK_CAR_IMAGE;
 };
 
@@ -137,7 +127,6 @@ export default function ServiceAdvisorIntakeScreen() {
   const { showModal } = useLuxuryModal();
   const [permission, requestPermission] = useCameraPermissions();
 
-  // State tra cứu VIN & Camera
   const [vinInput, setVinInput] = useState('VN1MEKONG20260001');
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -145,7 +134,6 @@ export default function ServiceAdvisorIntakeScreen() {
   const [recallAlert, setRecallAlert] = useState<RecallAlert | null>(null);
   const [imgFallback, setImgFallback] = useState(false);
 
-  // State Form Tiếp nhận (Bảng job_cards)
   const [intakeOdometer, setIntakeOdometer] = useState('');
   const [selectedMilestone, setSelectedMilestone] = useState<number>(10000);
   const [fuelLevel, setFuelLevel] = useState('1/2');
@@ -155,7 +143,6 @@ export default function ServiceAdvisorIntakeScreen() {
   const [imageZoneLabels, setImageZoneLabels] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
-  // State xem ảnh phóng to toàn màn hình (ImageViewer)
   const [viewerVisible, setViewerVisible] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
 
@@ -427,7 +414,6 @@ export default function ServiceAdvisorIntakeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* HEADER */}
       <View style={styles.header}>
         <View style={{ flex: 1, marginRight: 10 }}>
           <Text style={styles.brandText}>
@@ -455,7 +441,6 @@ export default function ServiceAdvisorIntakeScreen() {
           />
         }
       >
-        {/* THANH TIẾN TRÌNH 3 BƯỚC TRỰC QUAN */}
         <View style={styles.stepperBar}>
           {[
             { step: 1, label: 'Định danh VIN', done: true },
@@ -500,7 +485,6 @@ export default function ServiceAdvisorIntakeScreen() {
           ))}
         </View>
 
-        {/* KHU VỰC 1: QUÉT & TRA CỨU MÃ VIN */}
         <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
             <View>
@@ -577,7 +561,6 @@ export default function ServiceAdvisorIntakeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* CẢNH BÁO TRIỆU HỒI */}
         {recallAlert && !recallAlert.is_serviced && (
           <View style={styles.recallBanner}>
             <View style={styles.recallHeaderRow}>
@@ -597,7 +580,6 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE KÈM ẢNH ĐỘNG THEO MODEL & NÚT GỌI 1 CHẠM */}
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
             <View style={styles.digitalTwinShowcase}>
@@ -614,7 +596,7 @@ export default function ServiceAdvisorIntakeScreen() {
                   source={resolveVehicleImageSource(vehicle, imgFallback)}
                   onError={() => setImgFallback(true)}
                   style={styles.digitalTwinCarImg}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 <View style={styles.bodyTypeTag}>
                   <Text style={styles.bodyTypeTagText}>
@@ -637,7 +619,6 @@ export default function ServiceAdvisorIntakeScreen() {
               </View>
             </View>
 
-            {/* THANH LIÊN HỆ KHÁCH HÀNG 1 CHẠM (CALL & SMS) */}
             <View style={styles.customerContactRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.infoLabel}>Số điện thoại liên hệ</Text>
@@ -660,7 +641,6 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {/* KHU VỰC 3: CHECKLIST TIẾP NHẬN & CHỤP ẢNH HIỆN TRẠNG */}
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
             <Text style={styles.eyebrow}>BƯỚC 3 · LẬP LỆNH SỬA CHỮA</Text>
@@ -712,7 +692,6 @@ export default function ServiceAdvisorIntakeScreen() {
               </Text>
             </View>
 
-            {/* THANH ĐỒNG HỒ BÁO XĂNG TRỰC QUAN */}
             <View style={styles.fuelGaugeTrack}>
               <View
                 style={[
@@ -752,7 +731,6 @@ export default function ServiceAdvisorIntakeScreen() {
               ))}
             </View>
 
-            {/* SƠ ĐỒ CHỌN VÙNG THÂN VỎ TRẦY XƯỚC (WALKAROUND ZONES) */}
             <View style={styles.photoHeaderRow}>
               <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>
                 Vùng kiểm tra thân vỏ & Ảnh hiện trạng
@@ -867,7 +845,6 @@ export default function ServiceAdvisorIntakeScreen() {
         )}
       </ScrollView>
 
-      {/* TRÌNH XEM ẢNH PHÓNG TO TOÀN MÀN HÌNH */}
       <ImageViewer
         visible={viewerVisible}
         images={intakeImages}
@@ -876,7 +853,6 @@ export default function ServiceAdvisorIntakeScreen() {
         onClose={() => setViewerVisible(false)}
       />
 
-      {/* MODAL CAMERA QUÉT BARCODE / QR SỐ VIN */}
       <Modal visible={isScanning} animationType="slide">
         <SafeAreaView style={styles.scannerContainer}>
           <View style={styles.scannerHeader}>
@@ -1240,8 +1216,8 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   digitalTwinCarImg: {
-    width: 116,
-    height: 70,
+    width: 124,
+    height: 76,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -1512,7 +1488,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(36, 85, 235, 0.88)',
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: RADIUS.pill,
+    borderRadius: 6,
   },
   zoneTagOnThumbText: {
     fontFamily: FONTS.bold,
