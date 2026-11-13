@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Image,
   StyleSheet,
   Text,
   View,
@@ -14,8 +15,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { JobTask, JobTaskStatus } from '../../types/database';
-import { workshopService } from '../../services/workshopService';
+import { JobTaskStatus } from '../../types/database';
+import {
+  workshopService,
+  TechnicianJobTask,
+} from '../../services/workshopService';
 import {
   socketService,
   SocketConnectionState,
@@ -23,6 +27,7 @@ import {
 } from '../../services/socketService';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
+import { ImageViewer } from '../../components/ImageViewer';
 import { useRefresh } from '../../hooks/useRefresh';
 
 type FilterType = 'ALL' | 'WAITING' | 'IN_PROGRESS' | 'FINISHED';
@@ -30,10 +35,16 @@ type FilterType = 'ALL' | 'WAITING' | 'IN_PROGRESS' | 'FINISHED';
 export default function TechnicianDashboardScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
-  const [tasks, setTasks] = useState<JobTask[]>([]);
+  const [tasks, setTasks] = useState<TechnicianJobTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('ALL');
+
+  // State mở trình xem ảnh toàn màn hình (ImageViewer) cho Kỹ thuật viên
+  const [viewerImages, setViewerImages] = useState<string[]>([]);
+  const [viewerIndex, setViewerIndex] = useState<number>(0);
+  const [viewerVisible, setViewerVisible] = useState<boolean>(false);
+  const [viewerTitle, setViewerTitle] = useState<string>('');
 
   // State kết nối WebSocket & hiệu ứng Realtime
   const [socketState, setSocketState] =
@@ -43,6 +54,21 @@ export default function TechnicianDashboardScreen() {
 
   const toastAnim = useRef(new Animated.Value(0)).current;
   const newCardAnim = useRef(new Animated.Value(1)).current;
+
+  const openIntakeImageViewer = (
+    images: string[],
+    index: number,
+    task: TechnicianJobTask
+  ) => {
+    setViewerImages(images);
+    setViewerIndex(index);
+    setViewerTitle(
+      `${task.license_plate ?? 'Xe xưởng'} • ${
+        task.job_card_number ?? task.job_card_id
+      }`
+    );
+    setViewerVisible(true);
+  };
 
   const triggerRealtimeFeedback = useCallback(
     (event: ServiceProgressEvent) => {
@@ -140,7 +166,10 @@ export default function TechnicianDashboardScreen() {
     socketService.simulateForemanDispatch();
   };
 
-  const executeStatusChange = async (task: JobTask, nextStatus: JobTaskStatus) => {
+  const executeStatusChange = async (
+    task: TechnicianJobTask,
+    nextStatus: JobTaskStatus
+  ) => {
     setUpdatingId(task.task_id);
     try {
       const updated = await workshopService.updateTaskStatus(
@@ -167,6 +196,12 @@ export default function TechnicianDashboardScreen() {
               { label: 'Số khung (VIN)', value: updated.vin ?? 'Đang cập nhật' },
               { label: 'Hạng mục thực hiện', value: updated.task_name },
               {
+                label: 'Ảnh hiện trạng tiếp nhận',
+                value: updated.intake_images?.length
+                  ? `Đã đối chiếu ${updated.intake_images.length} ảnh`
+                  : 'Không có ảnh đính kèm',
+              },
+              {
                 label: 'Giờ công định mức',
                 value: `${updated.standard_labor_hours} giờ`,
               },
@@ -192,7 +227,10 @@ export default function TechnicianDashboardScreen() {
     }
   };
 
-  const handleStatusChange = (task: JobTask, nextStatus: JobTaskStatus) => {
+  const handleStatusChange = (
+    task: TechnicianJobTask,
+    nextStatus: JobTaskStatus
+  ) => {
     if (nextStatus === 'FINISHED') {
       showModal({
         type: 'confirm',
@@ -299,7 +337,9 @@ export default function TechnicianDashboardScreen() {
       {/* HEADER */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.brandText}>MekongAuto <Text style={styles.brandAccent}>3S</Text></Text>
+          <Text style={styles.brandText}>
+            MekongAuto <Text style={styles.brandAccent}>3S</Text>
+          </Text>
           <View style={styles.roleSubRow}>
             <Text style={styles.roleBadge}>TECHNICIAN • 25 KHOANG</Text>
             <View style={styles.wsPill}>
@@ -378,10 +418,19 @@ export default function TechnicianDashboardScreen() {
         <View style={styles.statsRow}>
           <TouchableOpacity
             activeOpacity={0.75}
-            style={[styles.statBox, SHADOWS.card, filter === 'WAITING' && styles.statBoxActiveDark]}
+            style={[
+              styles.statBox,
+              SHADOWS.card,
+              filter === 'WAITING' && styles.statBoxActiveDark,
+            ]}
             onPress={() => setFilter(filter === 'WAITING' ? 'ALL' : 'WAITING')}
           >
-            <Text style={[styles.statNumber, filter === 'WAITING' && styles.statNumberActiveDark]}>
+            <Text
+              style={[
+                styles.statNumber,
+                filter === 'WAITING' && styles.statNumberActiveDark,
+              ]}
+            >
               {countWaiting}
             </Text>
             <Text
@@ -401,7 +450,9 @@ export default function TechnicianDashboardScreen() {
               SHADOWS.card,
               filter === 'IN_PROGRESS' && styles.statBoxActiveBlue,
             ]}
-            onPress={() => setFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS')}
+            onPress={() =>
+              setFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS')
+            }
           >
             <Text style={[styles.statNumber, { color: COLORS.brand600 }]}>
               {countInProgress}
@@ -463,10 +514,18 @@ export default function TechnicianDashboardScreen() {
 
         {/* DANH SÁCH LỆNH SỬA CHỮA TẠI KHOANG */}
         {loading ? (
-          <ActivityIndicator size="large" color={COLORS.brand600} style={{ marginTop: 40 }} />
+          <ActivityIndicator
+            size="large"
+            color={COLORS.brand600}
+            style={{ marginTop: 40 }}
+          />
         ) : filteredTasks.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Ionicons name="checkmark-done-outline" size={34} color={COLORS.placeholder} />
+            <Ionicons
+              name="checkmark-done-outline"
+              size={34}
+              color={COLORS.placeholder}
+            />
             <Text style={styles.emptyText}>
               Không có hạng mục công việc nào trong trạng thái này.
             </Text>
@@ -476,6 +535,7 @@ export default function TechnicianDashboardScreen() {
             const isUpdating = updatingId === task.task_id;
             const isHighlighted = highlightedTaskId === task.task_id;
             const CardWrapper = isHighlighted ? Animated.View : View;
+            const intakeImages = task.intake_images ?? [];
 
             return (
               <CardWrapper
@@ -516,10 +576,83 @@ export default function TechnicianDashboardScreen() {
                   </View>
                 </View>
 
+                {/* THÔNG SỐ ODO & MỨC NHIÊN LIỆU LÚC TIẾP NHẬN (NẾU CÓ) */}
+                {(task.mileage_at_intake !== undefined || task.fuel_level) && (
+                  <View style={styles.intakeMetaRow}>
+                    {task.mileage_at_intake !== undefined && (
+                      <View style={styles.intakeMetaChip}>
+                        <Ionicons
+                          name="speedometer-outline"
+                          size={13}
+                          color={COLORS.muted}
+                        />
+                        <Text style={styles.intakeMetaText}>
+                          ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
+                        </Text>
+                      </View>
+                    )}
+                    {task.fuel_level && (
+                      <View style={styles.intakeMetaChip}>
+                        <Ionicons
+                          name="water-outline"
+                          size={13}
+                          color={COLORS.muted}
+                        />
+                        <Text style={styles.intakeMetaText}>
+                          Nhiên liệu: {task.fuel_level}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
+
                 <View style={styles.taskDescBox}>
-                  <Text style={styles.taskDescLabel}>Hạng mục công việc được giao:</Text>
+                  <Text style={styles.taskDescLabel}>
+                    Hạng mục công việc được giao:
+                  </Text>
                   <Text style={styles.taskDescText}>{task.task_name}</Text>
                 </View>
+
+                {/* HÌNH ẢNH HIỆN TRẠNG XE / VẾT TRẦY XƯỚC TỪ CỐ VẤN DỊCH VỤ */}
+                {intakeImages.length > 0 && (
+                  <View style={styles.intakeGalleryBox}>
+                    <View style={styles.intakeGalleryHeader}>
+                      <Ionicons
+                        name="images-outline"
+                        size={14}
+                        color={COLORS.brand600}
+                      />
+                      <Text style={styles.intakeGalleryTitle}>
+                        Ảnh hiện trạng tiếp nhận ({intakeImages.length} ảnh)
+                      </Text>
+                    </View>
+                    <Text style={styles.intakeGalleryHint}>
+                      🔍 Chạm vào ảnh bất kỳ để mở toàn màn hình & phóng to kiểm tra
+                      vết xước:
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.intakeThumbRow}
+                    >
+                      {intakeImages.map((uri, idx) => (
+                        <TouchableOpacity
+                          key={`${task.task_id}-img-${idx}`}
+                          activeOpacity={0.85}
+                          style={styles.intakeThumbWrap}
+                          onPress={() =>
+                            openIntakeImageViewer(intakeImages, idx, task)
+                          }
+                        >
+                          <Image source={{ uri }} style={styles.intakeThumb} />
+                          <View style={styles.zoomBadge}>
+                            <Text style={styles.zoomBadgeText}>🔍 Phóng to</Text>
+                          </View>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
 
                 <View style={styles.timeRow}>
                   <Text style={styles.timeText}>
@@ -533,7 +666,10 @@ export default function TechnicianDashboardScreen() {
                 </View>
 
                 {isUpdating ? (
-                  <ActivityIndicator color={COLORS.brand600} style={{ marginTop: 12 }} />
+                  <ActivityIndicator
+                    color={COLORS.brand600}
+                    style={{ marginTop: 12 }}
+                  />
                 ) : (
                   <View style={styles.actionRow}>
                     {(task.status === 'DISPATCHED' ||
@@ -578,6 +714,15 @@ export default function TechnicianDashboardScreen() {
           })
         )}
       </ScrollView>
+
+      {/* TRÌNH XEM ẢNH TOÀN MÀN HÌNH & PHÓNG TO (DÙNG CHUNG COMPONENT IMAGEVIEWER) */}
+      <ImageViewer
+        visible={viewerVisible}
+        images={viewerImages}
+        initialIndex={viewerIndex}
+        title={viewerTitle}
+        onClose={() => setViewerVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -649,7 +794,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
   },
-  logoutText: { fontFamily: FONTS.semibold, fontSize: 12, fontWeight: '700', color: COLORS.text },
+  logoutText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
 
   toastBanner: {
     flexDirection: 'row',
@@ -730,7 +880,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.successBg,
     backgroundColor: COLORS.successSoft,
   },
-  statNumber: { fontFamily: FONTS.bold, fontSize: 22, fontWeight: '800', color: COLORS.text },
+  statNumber: {
+    fontFamily: FONTS.bold,
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
   statNumberActiveDark: { color: COLORS.white },
   statLabel: {
     fontFamily: FONTS.regular,
@@ -793,9 +948,19 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
   },
-  bayTagText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  bayTagText: {
+    fontFamily: FONTS.semibold,
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
   badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.pill },
-  badgeText: { fontFamily: FONTS.bold, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  badgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
 
   vehicleRow: {
     flexDirection: 'row',
@@ -805,7 +970,12 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.line,
   },
-  plateText: { fontFamily: FONTS.bold, fontSize: 18, fontWeight: '800', color: COLORS.brand600 },
+  plateText: {
+    fontFamily: FONTS.bold,
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.brand600,
+  },
   vinSubText: {
     fontFamily: FONTS.regular,
     fontSize: 12,
@@ -813,8 +983,42 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
-  jcNumber: { fontFamily: FONTS.semibold, fontSize: 13, fontWeight: '700', color: COLORS.text },
-  laborHours: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  jcNumber: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  laborHours: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.muted,
+    marginTop: 2,
+  },
+
+  intakeMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: SPACING.md,
+  },
+  intakeMetaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.mist,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  intakeMetaText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
 
   taskDescBox: {
     backgroundColor: COLORS.mist,
@@ -839,6 +1043,66 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 
+  intakeGalleryBox: {
+    marginTop: SPACING.md,
+    padding: SPACING.md,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  intakeGalleryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  intakeGalleryTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  intakeGalleryHint: {
+    fontFamily: FONTS.regular,
+    fontSize: 11,
+    color: COLORS.muted,
+    marginTop: 3,
+    marginBottom: 10,
+  },
+  intakeThumbRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  intakeThumbWrap: {
+    width: 82,
+    height: 82,
+    borderRadius: RADIUS.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist,
+  },
+  intakeThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  zoomBadge: {
+    position: 'absolute',
+    bottom: 4,
+    left: 4,
+    right: 4,
+    backgroundColor: 'rgba(10, 12, 16, 0.72)',
+    paddingVertical: 2,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  zoomBadgeText: {
+    fontFamily: FONTS.bold,
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+
   timeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -859,7 +1123,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  startBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 13, fontWeight: '700' },
+  startBtnText: {
+    fontFamily: FONTS.semibold,
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   pauseBtn: {
     flex: 1,
     height: 46,
@@ -870,7 +1139,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.warningSoft,
   },
-  pauseBtnText: { fontFamily: FONTS.semibold, color: COLORS.warning, fontSize: 13, fontWeight: '700' },
+  pauseBtnText: {
+    fontFamily: FONTS.semibold,
+    color: COLORS.warning,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   finishBtn: {
     flex: 1.5,
     height: 46,
@@ -881,8 +1155,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  finishBtnText: { fontFamily: FONTS.semibold, color: COLORS.white, fontSize: 13, fontWeight: '700' },
+  finishBtnText: {
+    fontFamily: FONTS.semibold,
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
 
   emptyBox: { padding: 32, alignItems: 'center', gap: 10 },
-  emptyText: { fontFamily: FONTS.regular, color: COLORS.muted, fontSize: 14, textAlign: 'center' },
+  emptyText: {
+    fontFamily: FONTS.regular,
+    color: COLORS.muted,
+    fontSize: 14,
+    textAlign: 'center',
+  },
 });

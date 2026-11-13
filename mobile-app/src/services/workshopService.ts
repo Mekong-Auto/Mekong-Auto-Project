@@ -13,6 +13,28 @@ import {
 } from './axiosClient';
 
 /**
+ * Mở rộng kiểu JobTask để mang theo dữ liệu đối chiếu tiếp nhận từ Cố vấn dịch vụ
+ * (ảnh vết trầy xước intake_images, số ODO và mức nhiên liệu lúc vào xưởng)
+ */
+export type TechnicianJobTask = JobTask & {
+  intake_images?: string[];
+  mileage_at_intake?: number;
+  fuel_level?: string;
+};
+
+/**
+ * Mở rộng kiểu payload tiếp nhận xe để tương thích mọi tên trường ODO trong JobCard
+ */
+export type ReceptionPayload = Partial<JobCard> & {
+  mileage_at_intake?: number;
+  odo_in?: number;
+  mileage_in?: number;
+  current_mileage?: number;
+  intake_images?: string[];
+  fuel_level?: string;
+};
+
+/**
  * Chuẩn hóa chuỗi thời gian TIMESTAMPTZ (ISO-8601 từ PostgreSQL) về giờ HH:mm hiển thị trên Mobile
  */
 const formatTimeDisplay = (rawTime?: string | null): string | null => {
@@ -66,7 +88,7 @@ const MOCK_RECALLS: Record<string, RecallAlert> = {
 };
 
 // Danh sách công việc tại khoang xưởng của Kỹ thuật viên (Bảng job_tasks & service_bays)
-let MOCK_TECH_TASKS: JobTask[] = [
+let MOCK_TECH_TASKS: TechnicianJobTask[] = [
   {
     task_id: 'task-001',
     job_card_id: 'jc-uuid-1024',
@@ -83,6 +105,9 @@ let MOCK_TECH_TASKS: JobTask[] = [
     status: 'DISPATCHED',
     started_at: null,
     finished_at: null,
+    mileage_at_intake: 9850,
+    fuel_level: '3/4',
+    intake_images: [],
   },
   {
     task_id: 'task-002',
@@ -99,6 +124,9 @@ let MOCK_TECH_TASKS: JobTask[] = [
     status: 'IN_PROGRESS',
     started_at: '08:30',
     finished_at: null,
+    mileage_at_intake: 20400,
+    fuel_level: '1/2',
+    intake_images: [],
   },
 ];
 
@@ -140,7 +168,7 @@ export const workshopService = {
 
   // 3. Gửi phiếu tiếp nhận xe (Lập Job Card): POST /api/v1/services/reception (SV04)
   async createReception(
-    payload: Partial<JobCard>
+    payload: ReceptionPayload
   ): Promise<{ job_card_number: string }> {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 550));
@@ -148,7 +176,14 @@ export const workshopService = {
       const jobCardNumber = `JC-2026-${randomNum}`;
       const vehicleInfo = payload.vin ? MOCK_VEHICLES[payload.vin] : undefined;
 
-      const newTask: JobTask = {
+      const resolvedMileage =
+        payload.mileage_at_intake ??
+        payload.odo_in ??
+        payload.mileage_in ??
+        payload.current_mileage ??
+        vehicleInfo?.current_mileage;
+
+      const newTask: TechnicianJobTask = {
         task_id: `task-${randomNum}`,
         job_card_id: `jc-uuid-${randomNum}`,
         job_card_number: jobCardNumber,
@@ -164,6 +199,9 @@ export const workshopService = {
         status: 'DISPATCHED',
         started_at: null,
         finished_at: null,
+        intake_images: payload.intake_images ? [...payload.intake_images] : [],
+        mileage_at_intake: resolvedMileage,
+        fuel_level: payload.fuel_level,
       };
       MOCK_TECH_TASKS = [newTask, ...MOCK_TECH_TASKS];
 
@@ -175,13 +213,13 @@ export const workshopService = {
   },
 
   // 4. Lấy danh sách công việc của Kỹ thuật viên tại khoang xưởng
-  async getTechnicianTasks(): Promise<JobTask[]> {
+  async getTechnicianTasks(): Promise<TechnicianJobTask[]> {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 320));
       return [...MOCK_TECH_TASKS];
     }
     const url = resolveServiceUrl('workshop', '/services/job-cards/technician-tasks');
-    const res = await axiosClient.get<JobTask[]>(url);
+    const res = await axiosClient.get<TechnicianJobTask[]>(url);
     return res.data.map((item) => ({
       ...item,
       started_at: formatTimeDisplay(item.started_at),
@@ -190,7 +228,7 @@ export const workshopService = {
   },
 
   // 5. Thêm nhanh Task mới được đẩy về từ WebSocket (/ws/service-progress)
-  prependRealtimeTask(newTask: JobTask): JobTask[] {
+  prependRealtimeTask(newTask: TechnicianJobTask): TechnicianJobTask[] {
     const exists = MOCK_TECH_TASKS.some((t) => t.task_id === newTask.task_id);
     if (!exists) {
       MOCK_TECH_TASKS = [newTask, ...MOCK_TECH_TASKS];
@@ -203,7 +241,7 @@ export const workshopService = {
     taskId: string,
     jobCardId: string,
     newStatus: JobTaskStatus
-  ): Promise<JobTask> {
+  ): Promise<TechnicianJobTask> {
     const nowIso = new Date().toISOString();
     const nowTime = formatTimeDisplay(nowIso);
 
@@ -230,7 +268,7 @@ export const workshopService = {
       'workshop',
       `/services/job-cards/${jobCardId}/status`
     );
-    const res = await axiosClient.put<JobTask>(url, {
+    const res = await axiosClient.put<TechnicianJobTask>(url, {
       task_id: taskId,
       status: newStatus,
       timestamp: nowIso,
