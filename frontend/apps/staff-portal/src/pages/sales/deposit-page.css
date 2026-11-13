@@ -13,7 +13,7 @@
 .receipt-transaction-row:hover,.receipt-transaction-row.is-selected{background:#edf5ff}
 .receipt-transaction-row>strong,.receipt-transaction-row>span,.receipt-transaction-row>time{min-width:0;font-size:8px}
 .receipt-transaction-row>strong:first-child{color:#2879e9}
-.receipt-table-customer{display:flex;align-items:center;gap:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.receipt-table-customer{display:flex;align-items:center;gap:5px;min-width:0}.receipt-table-customer>span,.receipt-contract-cell{display:grid;min-width:0;gap:2px;overflow:hidden}.receipt-table-customer b,.receipt-contract-cell b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:8px}.receipt-table-customer small,.receipt-contract-cell small{overflow:hidden;color:#7890ae;text-overflow:ellipsis;white-space:nowrap;font-size:7px}
 .receipt-table-customer i{display:grid;flex:none;width:22px;height:22px;place-items:center;border-radius:50%;color:#fff;background:#6c9ed9;font-size:8px;font-style:normal}
 .receipt-type-pill,.receipt-table-status{width:max-content;padding:4px 6px;border-radius:6px;font-size:7px;font-style:normal;font-weight:800;white-space:nowrap}
 .receipt-type-pill.is-deposit{color:#2879e9;background:#e6f0ff}

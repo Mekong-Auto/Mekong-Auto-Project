@@ -74,3 +74,43 @@
 .sales-profile-awards strong {
   font-size: 12px;
 }
+
+.sales-profile-modal-backdrop{position:fixed;z-index:40;inset:0;display:grid;place-items:center;padding:20px;background:rgb(17 37 74 / 38%)}
+.sales-profile-modal{width:min(720px,100%);max-height:calc(100vh - 40px);overflow:auto;border-radius:14px;background:#fff;box-shadow:0 24px 70px rgb(18 42 79 / 25%)}
+.sales-profile-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:20px;border-bottom:1px solid #edf1f7}
+.sales-profile-modal>header p{margin:0 0 5px;color:#8190a8;font-size:9px;font-weight:800;letter-spacing:1px}
+.sales-profile-modal>header h2{margin:0;color:#1c3155;font-size:18px}
+.sales-profile-modal>header span{display:block;margin-top:5px;color:#8290a4;font-size:10px}
+.sales-profile-modal>header>button{border:0;color:#71819a;background:transparent;cursor:pointer}
+.sales-profile-form{display:grid;grid-template-columns:90px 1fr;gap:20px;padding:20px}
+.sales-profile-form__avatar{display:grid;width:76px;height:76px;place-items:center;border-radius:50%;color:#287cf0;background:#e8f2ff;font-size:21px;font-weight:800}
+.sales-profile-form__fields{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.sales-profile-form label{display:grid;gap:6px;color:#536783;font-size:10px;font-weight:800}
+.sales-profile-form input,.sales-profile-form select,.sales-profile-form textarea{width:100%;padding:9px 10px;border:1px solid #dfe7f3;border-radius:7px;color:#344967;background:#fff;outline:0;font-size:11px}
+.sales-profile-form textarea{min-height:70px;resize:vertical}
+.sales-profile-form input:focus,.sales-profile-form select:focus,.sales-profile-form textarea:focus{border-color:#287cf0;box-shadow:0 0 0 3px rgb(40 124 240 / 10%)}
+.sales-profile-form__wide{grid-column:1/-1}
+.sales-profile-modal>footer{display:flex;justify-content:flex-end;gap:8px;padding:13px 20px;border-top:1px solid #edf1f7;background:#fafcff}
+.sales-profile-modal>footer button{display:inline-flex;min-height:34px;align-items:center;gap:6px;padding:0 13px;border:1px solid #dfe7f3;border-radius:7px;color:#536783;background:#fff;font-size:10px;font-weight:700}
+.sales-profile-modal>footer .sales-profile-modal__primary{border-color:#287cf0;color:#fff;background:#287cf0}
+.sales-profile-report-modal{width:min(820px,100%)}
+.sales-profile-report-actions{display:flex;align-items:center;gap:8px}
+.sales-profile-report-actions>button:first-child{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;border:1px solid #dfe7f3;border-radius:7px;color:#536783;background:#fff;font-size:9px}
+.sales-profile-report-body{display:grid;gap:16px;padding:20px}
+.sales-profile-report-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sales-profile-report-kpis article{padding:13px;border:1px solid #e6edf6;border-radius:9px;background:#f8faff}
+.sales-profile-report-kpis small,.sales-profile-report-kpis span{display:block;color:#8290a4;font-size:9px}
+.sales-profile-report-kpis strong{display:block;margin:7px 0 4px;color:#1f3a64;font-size:19px}
+.sales-profile-report-kpis span{color:#1d986f;font-size:8px}
+.sales-profile-report-chart,.sales-profile-report-table{padding:15px;border:1px solid #e5ebf5;border-radius:9px}
+.sales-profile-report-section-title{display:flex;justify-content:space-between;align-items:flex-start}
+.sales-profile-report-section-title h3,.sales-profile-report-table h3{margin:0;color:#21375d;font-size:12px}
+.sales-profile-report-section-title span{display:block;margin-top:4px;color:#8290a4;font-size:9px}
+.sales-profile-report-section-title>strong{color:#287cf0;font-size:20px}
+.sales-profile-report-track{height:10px;margin:17px 0 7px;overflow:hidden;border-radius:99px;background:#e9f0f8}
+.sales-profile-report-track span{display:block;width:78%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4c9cf4,#287cf0)}
+.sales-profile-report-legend{display:flex;justify-content:space-between;color:#8290a4;font-size:9px}.sales-profile-report-legend b{color:#334b70}
+.sales-profile-report-table>div{display:grid;grid-template-columns:1fr 110px 140px;gap:10px;align-items:center;min-height:36px;border-top:1px solid #edf1f7;color:#71819a;font-size:10px}
+.sales-profile-report-table>div:first-of-type{margin-top:10px;color:#8290a4;background:#f8faff;font-size:9px;font-weight:700}
+.sales-profile-report-table>div>*{padding:0 9px}.sales-profile-report-table strong{color:#1d986f}
+@media(max-width:620px){.sales-profile-form{grid-template-columns:1fr}.sales-profile-form__avatar{margin:auto}.sales-profile-form__fields{grid-template-columns:1fr}.sales-profile-report-kpis{grid-template-columns:1fr 1fr}.sales-profile-report-table>div{grid-template-columns:1fr 70px 95px}.sales-profile-report-actions>button:first-child{display:none}}

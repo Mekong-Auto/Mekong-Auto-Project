@@ -107,6 +107,62 @@ const profiles: PaymentProfile[] = [
     nextDue: 'Chưa có lịch',
     transactions: [],
   },
+  {
+    code: 'HD-2026-004',
+    customer: 'Hoàng Văn E',
+    phone: '0908 456 789',
+    email: 'hoangvane@gmail.com',
+    address: '18 Trần Hưng Đạo, Ninh Kiều, Cần Thơ',
+    vehicle: 'Mazda BT-50 · 3.0 Premium · Trắng',
+    quote: 'QT-2025-024',
+    contract: 'HD-2026-004',
+    total: 849000000,
+    confirmed: 300000000,
+    pending: 0,
+    status: 'paying',
+    nextDue: '18/12/2026',
+    transactions: [
+      { code: 'DC-2026-003', type: 'Đặt cọc', amount: 150000000, date: '06/11/2026 · 10:20', method: 'Chuyển khoản · BIDV', status: 'confirmed', note: 'Đã đối soát Finance' },
+      { code: 'TT-2026-018', type: 'Thanh toán đợt 1', amount: 150000000, date: '11/11/2026 · 14:10', method: 'Chuyển khoản · BIDV', status: 'confirmed', note: 'Đã đối soát Finance' },
+    ],
+  },
+  {
+    code: 'HD-2026-005',
+    customer: 'Đỗ Minh K',
+    phone: '0918 456 222',
+    email: 'dominhk@gmail.com',
+    address: '56 Nguyễn Văn Linh, Cái Răng, Cần Thơ',
+    vehicle: 'Mazda CX-30 · 2.0 Premium · Đỏ pha lê',
+    quote: 'QT-2025-023',
+    contract: 'HD-2026-005',
+    total: 789000000,
+    confirmed: 50000000,
+    pending: 0,
+    status: 'paying',
+    nextDue: '22/12/2026',
+    transactions: [
+      { code: 'DC-2026-004', type: 'Đặt cọc', amount: 50000000, date: '05/11/2026 · 16:45', method: 'Quét QR · Vietcombank', status: 'confirmed', note: 'Đã đối soát Finance' },
+    ],
+  },
+  {
+    code: 'HD-2026-006',
+    customer: 'Nguyễn Thu H',
+    phone: '0945 789 123',
+    email: 'nguyenthuh@gmail.com',
+    address: '90 Võ Văn Kiệt, Bình Thủy, Cần Thơ',
+    vehicle: 'Mazda CX-5 · 2.0 Luxury · Xanh Deep Crystal',
+    quote: 'QT-2025-022',
+    contract: 'HD-2026-006',
+    total: 949000000,
+    confirmed: 949000000,
+    pending: 0,
+    status: 'paid',
+    nextDue: 'Đã hoàn tất',
+    transactions: [
+      { code: 'DC-2026-005', type: 'Đặt cọc', amount: 100000000, date: '04/11/2026 · 09:00', method: 'Chuyển khoản · ACB', status: 'confirmed', note: 'Đã đối soát Finance' },
+      { code: 'TT-2026-019', type: 'Thanh toán tất toán', amount: 849000000, date: '10/11/2026 · 11:35', method: 'Chuyển khoản · ACB', status: 'confirmed', note: 'Đã đối soát Finance' },
+    ],
+  },
 ];
 
 const money = (value: number) => `${value.toLocaleString('vi-VN')} đ`;
@@ -149,7 +205,7 @@ export function DepositPage() {
     <header className="receipt-heading"><div><div className="receipt-breadcrumb">Sales <span>›</span> Đặt cọc & Thanh toán</div><h1><span><WalletCards size={21} /></span>Đặt cọc & Thanh toán</h1><small>Theo dõi hồ sơ thanh toán, phiếu thu và lịch sử giao dịch của khách hàng</small></div><div className="receipt-heading-actions"><label className="receipt-date"><CalendarDays size={14} />Tháng 11, 2026<ChevronDown size={13} /></label><button className="receipt-primary" onClick={() => setModal('payment')} type="button"><Plus size={15} />Ghi nhận thanh toán</button></div></header>
     <section className="receipt-kpis"><Kpi icon={<CircleDollarSign />} label="Tổng tiền đã thu" value={money(totalConfirmed)} hint="Đã Finance xác nhận" /><Kpi icon={<Clock3 />} label="Chờ xác nhận" value={money(totalPending)} hint="Đang chờ Finance" tone="orange" /><Kpi icon={<WalletCards />} label="Còn phải thu" value={money(totalRemaining)} hint="Theo hồ sơ thanh toán" tone="green" /><Kpi icon={<FileText />} label="Hợp đồng đang thu" value="12" hint="3 hồ sơ hiển thị" tone="pink" /></section>
     <div className="receipt-workspace receipt-profile-workspace">
-      <section className="receipt-list-card receipt-transactions-card"><nav className="receipt-tabs"><button className={activeTab === 'all' ? 'is-active' : ''} onClick={() => setActiveTab('all')} type="button"><Receipt size={13} />Tất cả ({transactions.length})</button><button className={activeTab === 'deposit' ? 'is-active' : ''} onClick={() => setActiveTab('deposit')} type="button">Đặt cọc ({transactions.filter((item) => item.type === 'Đặt cọc').length})</button><button className={activeTab === 'payment' ? 'is-active' : ''} onClick={() => setActiveTab('payment')} type="button">Thanh toán ({transactions.filter((item) => item.type !== 'Đặt cọc').length})</button><button className={activeTab === 'expired' ? 'is-active' : ''} onClick={() => setActiveTab('expired')} type="button">Chờ xác nhận ({transactions.filter((item) => item.status === 'pending').length})</button></nav><div className="receipt-filters"><label><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo mã phiếu, khách hàng, hợp đồng..." /></label><button>Trạng thái <ChevronDown size={13} /></button><button>Phương thức <ChevronDown size={13} /></button><button>Thời gian <ChevronDown size={13} /></button></div><div className="receipt-table-head"><span>Mã phiếu</span><span>Khách hàng</span><span>Hợp đồng</span><span>Loại giao dịch</span><span>Số tiền</span><span>Ngày tạo</span><span>Trạng thái</span><span /></div><div className="receipt-transaction-table">{filtered.map((item) => <button className={`receipt-transaction-row${item.profile.code === selected.code ? ' is-selected' : ''}`} key={item.code} onClick={() => setSelectedCode(item.profile.code)} type="button"><strong>{item.code}</strong><span className="receipt-table-customer"><i>{item.profile.customer.slice(0, 1)}</i>{item.profile.customer}</span><span>{item.profile.contract}</span><em className={`receipt-type-pill is-${item.type === 'Đặt cọc' ? 'deposit' : 'payment'}`}>{item.type}</em><strong>{money(item.amount)}</strong><time>{item.date.split(' · ')[0]}</time><em className={`receipt-table-status is-${item.status}`}>{item.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ xác nhận'}</em><span>•••</span></button>)}</div><footer className="receipt-list-footer"><span><button aria-label="Trang trước" type="button">←</button><button aria-label="Trang sau" type="button">→</button></span></footer></section>
+      <section className="receipt-list-card receipt-transactions-card"><nav className="receipt-tabs"><button className={activeTab === 'all' ? 'is-active' : ''} onClick={() => setActiveTab('all')} type="button"><Receipt size={13} />Tất cả ({transactions.length})</button><button className={activeTab === 'deposit' ? 'is-active' : ''} onClick={() => setActiveTab('deposit')} type="button">Đặt cọc ({transactions.filter((item) => item.type === 'Đặt cọc').length})</button><button className={activeTab === 'payment' ? 'is-active' : ''} onClick={() => setActiveTab('payment')} type="button">Thanh toán ({transactions.filter((item) => item.type !== 'Đặt cọc').length})</button><button className={activeTab === 'expired' ? 'is-active' : ''} onClick={() => setActiveTab('expired')} type="button">Chờ xác nhận ({transactions.filter((item) => item.status === 'pending').length})</button></nav><div className="receipt-filters"><label><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo mã phiếu, khách hàng, hợp đồng..." /></label><button>Trạng thái <ChevronDown size={13} /></button><button>Phương thức <ChevronDown size={13} /></button><button>Thời gian <ChevronDown size={13} /></button></div><div className="receipt-table-head"><span>Mã phiếu</span><span>Khách hàng</span><span>Hợp đồng</span><span>Loại giao dịch</span><span>Số tiền</span><span>Ngày tạo</span><span>Trạng thái</span><span /></div><div className="receipt-transaction-table">{filtered.map((item) => <button className={`receipt-transaction-row${item.profile.code === selected.code ? ' is-selected' : ''}`} key={item.code} onClick={() => setSelectedCode(item.profile.code)} type="button"><strong>{item.code}</strong><span className="receipt-table-customer"><i>{item.profile.customer.slice(0, 1)}</i><span><b>{item.profile.customer}</b><small>{item.profile.phone} · {item.profile.email}</small></span></span><span className="receipt-contract-cell"><b>{item.profile.contract}</b><small>{item.profile.vehicle}</small></span><em className={`receipt-type-pill is-${item.type === 'Đặt cọc' ? 'deposit' : 'payment'}`}>{item.type}</em><strong>{money(item.amount)}</strong><time>{item.date.split(' · ')[0]}</time><em className={`receipt-table-status is-${item.status}`}>{item.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ xác nhận'}</em><span>•••</span></button>)}</div><footer className="receipt-list-footer"><span><button aria-label="Trang trước" type="button">←</button><button aria-label="Trang sau" type="button">→</button></span></footer></section>
       <PaymentProfilePanel profile={selected} onPayment={() => setModal('payment')} onSchedule={() => setModal('schedule')} onReceipt={() => setModal('receipt')} />
     </div>
     {modal && <PaymentModal type={modal} profile={selected} onClose={() => setModal(null)} />}

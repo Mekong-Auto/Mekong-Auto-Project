@@ -22,8 +22,6 @@ import {
 } from 'lucide-react';
 import './contract-page.css';
 
-type ContractTab = 'overview' | 'parties' | 'vehicle' | 'documents';
-
 const contract = {
   code: 'HD-2026-001',
   quote: 'QT-2026-028',
@@ -54,76 +52,88 @@ const activity = [
 ];
 
 export function ContractPage() {
-  const [tab, setTab] = useState<ContractTab>('overview');
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isSendOpen, setIsSendOpen] = useState(false);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const navigate = useNavigate();
-  const [isEditing, setIsEditing] = useState(false);
   const [notice, setNotice] = useState('');
 
   const showNotice = (message: string) => {
     setNotice(message);
     window.setTimeout(() => setNotice(''), 2600);
   };
+  const selectContract = (code: string) => {
+    setSelectedCode(code);
+    setIsPreviewOpen(true);
+  };
 
-  if (!selectedCode) {
-    return <ContractListScreen navigate={navigate} onSelect={setSelectedCode} />;
-  }
+  if (!selectedCode) return <ContractListScreen navigate={navigate} onSelect={selectContract} />;
 
   return (
-    <main className="contract-page">
+    <>
+      <ContractListScreen navigate={navigate} onSelect={selectContract} />
       {notice && <div className="contract-toast"><CheckCircle2 size={16} />{notice}</div>}
-      <header className="contract-heading">
-        <div>
-          <button className="contract-back-link" onClick={() => setSelectedCode(null)} type="button">← Danh sách hợp đồng</button>
-          <p>SALES / CONTRACTS / DETAIL</p>
-          <h1><span><FileCheck2 size={22} /></span>Hợp đồng</h1>
-          <small>Quản lý hợp đồng phát sinh từ báo giá <b>{contract.quote}</b></small>
-        </div>
-        <div className="contract-heading__actions">
-          <button className="contract-button contract-button--secondary" onClick={() => setIsPreviewOpen(true)} type="button"><Eye size={15} />Xem bản hợp đồng</button>
-          <button className="contract-button contract-button--secondary" onClick={() => setIsSendOpen(true)} type="button"><Send size={15} />Gửi khách hàng</button>
-          <button className="contract-button contract-button--primary" onClick={() => navigate('/staff/sales/contracts/new')} type="button"><Plus size={16} />Tạo hợp đồng</button>
-        </div>
-      </header>
-
-      <section className="contract-card contract-summary">
-        <div><small>MÃ HỢP ĐỒNG</small><strong>{contract.code}</strong></div>
-        <div><small>TRẠNG THÁI</small><b className="contract-badge contract-badge--warning">Chờ duyệt</b></div>
-        <div><small>NGÀY TẠO</small><strong>12/11/2026</strong></div>
-        <div><small>PHIÊN BẢN</small><strong>v1.0</strong></div>
-        <button className="contract-icon-button" aria-label="Chỉnh sửa hợp đồng" onClick={() => setIsEditing((value) => !value)} type="button"><Edit3 size={16} /></button>
-      </section>
-
-      <nav className="contract-tabs" aria-label="Các nhóm thông tin hợp đồng">
-        {([
-          ['overview', 'Tổng quan'],
-          ['parties', 'Thông tin các bên'],
-          ['vehicle', 'Xe & giá trị'],
-          ['documents', 'Tài liệu'],
-        ] as Array<[ContractTab, string]>).map(([key, label]) => <button className={tab === key ? 'is-active' : ''} key={key} onClick={() => setTab(key)} type="button">{label}</button>)}
-      </nav>
-
-      <div className="contract-content contract-content--full">
-        <section className="contract-main">
-          {tab === 'overview' && <OverviewSection isEditing={isEditing} onNotice={showNotice} />}
-          {tab === 'parties' && <PartiesSection isEditing={isEditing} />}
-          {tab === 'vehicle' && <VehicleSection onNotice={showNotice} />}
-          {tab === 'documents' && <DocumentsSection onNotice={showNotice} />}
-          {tab === 'overview' && <ActivitySection />}
-        </section>
-      </div>
-      {isPreviewOpen && <ContractPreview onClose={() => setIsPreviewOpen(false)} onNotice={showNotice} />}
+      {isPreviewOpen && <ContractPreview code={selectedCode} onClose={() => { setIsPreviewOpen(false); setSelectedCode(null); }} onNotice={showNotice} onSend={() => { setIsPreviewOpen(false); setIsSendOpen(true); }} />}
       {isSendOpen && <SendContractModal onClose={() => setIsSendOpen(false)} onNotice={showNotice} />}
-    </main>
+    </>
   );
+}
+
+function UnifiedContractDetail({ code, isEditing, onNotice }: { code: string; isEditing: boolean; onNotice: (message: string) => void }) {
+  return <article className="contract-unified-sheet">
+    <header className="contract-unified-sheet__heading">
+      <div><p>HỢP ĐỒNG MUA BÁN XE Ô TÔ</p><h2>{code}</h2><span>Liên kết báo giá: {contract.quote} · Ngày tạo: 12/11/2026</span></div>
+      <b className="contract-badge contract-badge--warning">Chờ duyệt</b>
+    </header>
+
+    <section className="contract-unified-section">
+      <h3>1. Thông tin các bên</h3>
+      <div className="contract-unified-table">
+        <div><span>Bên bán</span><strong>Công ty TNHH Mekong Auto</strong><small>MST 0312345678 · Đại diện: Trần Minh Đức, Tổng giám đốc</small></div>
+        <div><span>Bên mua</span><strong>{contract.customer}</strong><small>{contract.customerType} · CCCD {contract.idNumber} · {contract.phone} · {contract.email}</small><small>{contract.address}</small></div>
+      </div>
+    </section>
+
+    <section className="contract-unified-section">
+      <h3>2. Đối tượng hợp đồng</h3>
+      <div className="contract-unified-table contract-unified-table--vehicle">
+        <div><span>Dòng xe / phiên bản</span><strong>Mazda · {contract.vehicle} · {contract.version}</strong></div>
+        <div><span>Màu sắc</span><strong>Ngoại thất: {contract.exterior} · Nội thất: {contract.interior}</strong></div>
+        <div><span>VIN / số động cơ</span><strong>{contract.vin} · Chưa xác định</strong><small>VIN được bổ sung sau khi kho xe phân bổ.</small></div>
+        <div><span>Phụ kiện đi kèm</span><strong>Phim cách nhiệt, thảm sàn 3D</strong></div>
+      </div>
+    </section>
+
+    <section className="contract-unified-section">
+      <h3>3. Giá trị và điều khoản thanh toán</h3>
+      <div className="contract-unified-price-table"><div><span>Giá xe</span><strong>{contract.carPrice}</strong></div><div><span>Phụ kiện và dịch vụ</span><strong>{contract.accessories}</strong></div><div><span>Khuyến mãi / chiết khấu</span><strong>{contract.discount}</strong></div><div className="is-total"><span>Tổng giá trị hợp đồng</span><strong>{contract.total}</strong></div><div><span>Đặt cọc tối thiểu</span><strong>{contract.deposit}</strong></div><div><span>Còn phải thanh toán</span><strong>{contract.remaining}</strong></div></div>
+      <div className="contract-payment-rule"><strong>Quy định thanh toán</strong><span>Phương thức: Chuyển khoản ngân hàng</span><span>Thời hạn: Thanh toán phần còn lại trước thời điểm nhận xe</span><span>Điều kiện xác nhận: Finance/Kế toán xác nhận đủ tiền</span></div>
+    </section>
+
+    <section className="contract-unified-section">
+      <h3>4. Giao xe và hồ sơ</h3>
+      <div className="contract-unified-table contract-unified-table--vehicle"><div><span>Ngày bàn giao dự kiến</span><strong>25/11/2026</strong></div><div><span>Địa điểm</span><strong>Showroom Mekong Auto - Quận 1</strong></div><div><span>Điều kiện giao xe</span><strong>Hoàn tất thanh toán và hồ sơ đăng ký</strong></div><div><span>Trạng thái ký</span><strong>Chưa phát hành · Chờ khách xác nhận</strong></div></div>
+    </section>
+
+    <section className="contract-unified-section contract-unified-section--signatures">
+      <h3>5. Xác nhận và lịch sử</h3>
+      <div className="contract-unified-signatures"><div><span>ĐẠI DIỆN BÊN BÁN</span><strong>Trần Minh Đức</strong><small>Chưa ký / chờ duyệt</small></div><div><span>ĐẠI DIỆN BÊN MUA</span><strong>{contract.customer}</strong><small>Chưa ký / chờ xác nhận</small></div></div>
+      <ol className="contract-unified-history"><li><b>12/11/2026 · 10:15</b><span>Hệ thống cập nhật trạng thái: Chờ duyệt</span></li><li><b>12/11/2026 · 09:43</b><span>Đồng bộ thông tin từ báo giá {contract.quote}</span></li><li><b>12/11/2026 · 09:42</b><span>{contract.owner} tạo bản nháp hợp đồng</span></li></ol>
+    </section>
+
+    {isEditing && <div className="contract-warning"><AlertTriangle size={17} /><div><strong>Chế độ chỉnh sửa đang bật</strong><p>Chỉ cập nhật thông tin hợp đồng; dữ liệu CRM và báo giá gốc không bị ghi đè.</p></div><button onClick={() => onNotice('Đã ghi nhận thay đổi riêng cho hợp đồng')} type="button">Xác nhận</button></div>}
+  </article>;
 }
 
 const contractRows = [
   { code: 'HD-2026-001', customer: 'Nguyễn Văn A', vehicle: 'Mazda CX-5 · 2.0 Premium', status: 'Chờ duyệt', date: '12/11/2026', value: '904.000.000 đ', quote: 'QT-2026-028', tone: 'warning' },
   { code: 'HD-2026-002', customer: 'Trần Thị B', vehicle: 'Mazda 3 · 1.5 Luxury', status: 'Đã ký', date: '10/11/2026', value: '735.000.000 đ', quote: 'QT-2026-026', tone: 'done' },
   { code: 'HD-2026-003', customer: 'Phạm Minh K', vehicle: 'Mazda CX-30 · Premium', status: 'Bản nháp', date: '08/11/2026', value: '849.000.000 đ', quote: 'QT-2026-024', tone: 'draft' },
+  { code: 'HD-2026-004', customer: 'Hoàng Văn E', vehicle: 'Mazda BT-50 · 3.0 Premium', status: 'Đã ký', date: '06/11/2026', value: '849.000.000 đ', quote: 'QT-2025-024', tone: 'done' },
+  { code: 'HD-2026-005', customer: 'Đỗ Minh K', vehicle: 'Mazda CX-30 · 2.0 Premium', status: 'Chờ duyệt', date: '05/11/2026', value: '789.000.000 đ', quote: 'QT-2025-023', tone: 'warning' },
+  { code: 'HD-2026-006', customer: 'Nguyễn Thu H', vehicle: 'Mazda CX-5 · 2.0 Luxury', status: 'Đã ký', date: '04/11/2026', value: '949.000.000 đ', quote: 'QT-2025-022', tone: 'done' },
+  { code: 'HD-2026-007', customer: 'Võ Quốc T', vehicle: 'Mazda 6 · 2.0 Premium', status: 'Bản nháp', date: '03/11/2026', value: '899.000.000 đ', quote: 'QT-2025-021', tone: 'draft' },
+  { code: 'HD-2026-008', customer: 'Phan Ngọc L', vehicle: 'Mazda CX-8 · 2.5 Signature', status: 'Đã ký', date: '02/11/2026', value: '1.149.000.000 đ', quote: 'QT-2025-020', tone: 'done' },
 ];
 
 function ContractListScreen({ navigate, onSelect }: { navigate: ReturnType<typeof useNavigate>; onSelect: (code: string) => void }) {
@@ -136,8 +146,8 @@ function ContractListScreen({ navigate, onSelect }: { navigate: ReturnType<typeo
   </main>;
 }
 
-function ContractPreview({ onClose, onNotice }: { onClose: () => void; onNotice: (message: string) => void }) {
-  return <div className="contract-preview-backdrop"><section className="contract-preview-modal"><header className="contract-preview-toolbar"><div><p>XEM TRƯỚC VĂN BẢN</p><h2>Hợp đồng mua bán xe · {contract.code}</h2></div><div><button className="contract-button contract-button--secondary" onClick={() => window.print()} type="button"><Printer size={15} />In / Lưu PDF</button><button className="contract-icon-button" aria-label="Đóng bản xem trước" onClick={onClose} type="button"><X size={17} /></button></div></header><div className="contract-print-scroll"><article className="contract-print-sheet">
+function ContractPreview({ code, onClose, onNotice, onSend }: { code: string; onClose: () => void; onNotice: (message: string) => void; onSend: () => void }) {
+  return <div className="contract-preview-backdrop"><section className="contract-preview-modal"><header className="contract-preview-toolbar"><div><p>CHI TIẾT HỢP ĐỒNG · KHỔ A4</p><h2>Hợp đồng mua bán xe · {code}</h2></div><div><button className="contract-button contract-button--secondary" onClick={() => window.print()} type="button"><Printer size={15} />In hợp đồng</button><button className="contract-button contract-button--secondary" onClick={() => { onNotice('Đã mở hộp thoại tải PDF. Chọn Save as PDF để lưu file.'); window.print(); }} type="button"><Download size={15} />Tải PDF</button><button className="contract-button contract-button--primary" onClick={onSend} type="button"><Send size={15} />Gửi khách hàng</button><button className="contract-icon-button" aria-label="Đóng bản xem trước" onClick={onClose} type="button"><X size={17} /></button></div></header><div className="contract-print-scroll"><article className="contract-print-sheet">
     <div className="contract-print-brand"><div className="contract-print-logo">M</div><div><strong>MEKONG AUTO</strong><small>ĐẠI LÝ Ô TÔ CHÍNH HÃNG</small></div><div className="contract-print-meta">Số: {contract.code}<br />Phiên bản: 1.0</div></div>
     <div className="contract-print-title"><h1>HỢP ĐỒNG MUA BÁN XE Ô TÔ</h1><p>Số: {contract.code} / HĐMB-MA</p></div>
     <p className="contract-print-centered">Căn cứ Bộ luật Dân sự và các quy định pháp luật hiện hành;<br />Căn cứ nhu cầu và sự thỏa thuận của các bên;</p>
