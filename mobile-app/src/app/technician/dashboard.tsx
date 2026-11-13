@@ -72,16 +72,15 @@ export default function TechnicianDashboardScreen() {
 
   const triggerRealtimeFeedback = useCallback(
     (event: ServiceProgressEvent) => {
-      // Rung xúc giác nhẹ báo có lệnh mới từ Quản đốc
       try {
         Vibration.vibrate(60);
       } catch {
-        // Bỏ qua nếu máy ảo không hỗ trợ rung
+        // Ignore on emulator without vibration
       }
 
       setHighlightedTaskId(event.task.task_id);
       setRealtimeToast(
-        `${event.dispatchedBy} vừa giao việc mới tại ${
+        `${event.dispatchedBy} vừa giao việc tại ${
           event.task.bay_number ?? `BAY-${event.task.bay_id}`
         } (${event.task.license_plate})`
       );
@@ -134,7 +133,6 @@ export default function TechnicianDashboardScreen() {
     [showModal]
   );
 
-  // Khởi tạo dữ liệu và kết nối STOMP/WebSocket (/ws/service-progress)
   useEffect(() => {
     void fetchTasks(true);
     void socketService.connect();
@@ -161,7 +159,6 @@ export default function TechnicianDashboardScreen() {
     await fetchTasks(false);
   });
 
-  // Xử lý bấm nút Giả lập Quản đốc giao việc mới (Realtime)
   const handleSimulateRealtimeDispatch = () => {
     socketService.simulateForemanDispatch();
   };
@@ -199,14 +196,14 @@ export default function TechnicianDashboardScreen() {
                 label: 'Ảnh hiện trạng tiếp nhận',
                 value: updated.intake_images?.length
                   ? `Đã đối chiếu ${updated.intake_images.length} ảnh`
-                  : 'Không có ảnh đính kèm',
+                  : 'Không đính kèm ảnh',
               },
               {
                 label: 'Giờ công định mức',
                 value: `${updated.standard_labor_hours} giờ`,
               },
               {
-                label: 'Thời gian bắt đầu / kết thúc',
+                label: 'Bắt đầu / Kết thúc',
                 value: `${updated.started_at || '--:--'} → ${
                   updated.finished_at || '--:--'
                 }`,
@@ -262,7 +259,7 @@ export default function TechnicianDashboardScreen() {
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => router.replace('/' as Href),
+          onPress: () => router.replace('/?step=login' as Href),
         },
       ],
     });
@@ -327,16 +324,16 @@ export default function TechnicianDashboardScreen() {
 
   const socketLabel =
     socketState === 'CONNECTED'
-      ? 'WS LIVE • /ws/service-progress'
+      ? 'WS LIVE'
       : socketState === 'MOCK_READY'
-      ? 'WS MOCK • /ws/service-progress'
-      : 'WS ĐANG KẾT NỐI...';
+      ? 'WS REALTIME'
+      : 'CONNECTING';
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* HEADER */}
+      {/* HEADER ĐÃ FIX KHÔNG TRÀN NÚT ĐĂNG XUẤT */}
       <View style={styles.header}>
-        <View>
+        <View style={styles.headerLeft}>
           <Text style={styles.brandText}>
             MekongAuto <Text style={styles.brandAccent}>3S</Text>
           </Text>
@@ -405,10 +402,10 @@ export default function TechnicianDashboardScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.realtimeSimTitle}>
-              ⚡ Giả lập Quản đốc giao việc mới (Realtime)
+              ⚡ Giả lập Quản đốc giao việc (Realtime)
             </Text>
             <Text style={styles.realtimeSimSub}>
-              Mô phỏng sự kiện STOMP từ kênh /ws/service-progress đẩy xuống khoang
+              Nhận lệnh điều phối tức thì qua WebSocket
             </Text>
           </View>
           <Ionicons name="add-circle" size={22} color={COLORS.brand600} />
@@ -558,11 +555,11 @@ export default function TechnicianDashboardScreen() {
                 </View>
 
                 <View style={styles.vehicleRow}>
-                  <View>
+                  <View style={{ flex: 1, marginRight: 8 }}>
                     <Text style={styles.plateText}>
                       {task.license_plate ?? 'Chưa cấp biển'}
                     </Text>
-                    <Text style={styles.vinSubText}>
+                    <Text style={styles.vinSubText} numberOfLines={1}>
                       VIN: {task.vin ?? 'Đang cập nhật'}
                     </Text>
                   </View>
@@ -576,7 +573,7 @@ export default function TechnicianDashboardScreen() {
                   </View>
                 </View>
 
-                {/* THÔNG SỐ ODO & MỨC NHIÊN LIỆU LÚC TIẾP NHẬN (NẾU CÓ) */}
+                {/* THÔNG SỐ ODO & MỨC NHIÊN LIỆU LÚC TIẾP NHẬN */}
                 {(task.mileage_at_intake !== undefined || task.fuel_level) && (
                   <View style={styles.intakeMetaRow}>
                     {task.mileage_at_intake !== undefined && (
@@ -584,7 +581,7 @@ export default function TechnicianDashboardScreen() {
                         <Ionicons
                           name="speedometer-outline"
                           size={13}
-                          color={COLORS.muted}
+                          color={COLORS.brand600}
                         />
                         <Text style={styles.intakeMetaText}>
                           ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
@@ -596,10 +593,10 @@ export default function TechnicianDashboardScreen() {
                         <Ionicons
                           name="water-outline"
                           size={13}
-                          color={COLORS.muted}
+                          color={COLORS.brand600}
                         />
                         <Text style={styles.intakeMetaText}>
-                          Nhiên liệu: {task.fuel_level}
+                          Xăng: {task.fuel_level}
                         </Text>
                       </View>
                     )}
@@ -613,23 +610,25 @@ export default function TechnicianDashboardScreen() {
                   <Text style={styles.taskDescText}>{task.task_name}</Text>
                 </View>
 
-                {/* HÌNH ẢNH HIỆN TRẠNG XE / VẾT TRẦY XƯỚC TỪ CỐ VẤN DỊCH VỤ */}
+                {/* HÌNH ẢNH HIỆN TRẠNG XE TỪ CỐ VẤN DỊCH VỤ */}
                 {intakeImages.length > 0 && (
                   <View style={styles.intakeGalleryBox}>
                     <View style={styles.intakeGalleryHeader}>
-                      <Ionicons
-                        name="images-outline"
-                        size={14}
-                        color={COLORS.brand600}
-                      />
-                      <Text style={styles.intakeGalleryTitle}>
-                        Ảnh hiện trạng tiếp nhận ({intakeImages.length} ảnh)
+                      <View style={styles.intakeGalleryLeft}>
+                        <Ionicons
+                          name="images-outline"
+                          size={14}
+                          color={COLORS.brand600}
+                        />
+                        <Text style={styles.intakeGalleryTitle}>
+                          Ảnh tiếp nhận ({intakeImages.length})
+                        </Text>
+                      </View>
+                      <Text style={styles.intakeGalleryHint}>
+                        Chạm để phóng to
                       </Text>
                     </View>
-                    <Text style={styles.intakeGalleryHint}>
-                      🔍 Chạm vào ảnh bất kỳ để mở toàn màn hình & phóng to kiểm tra
-                      vết xước:
-                    </Text>
+
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -715,7 +714,6 @@ export default function TechnicianDashboardScreen() {
         )}
       </ScrollView>
 
-      {/* TRÌNH XEM ẢNH TOÀN MÀN HÌNH & PHÓNG TO (DÙNG CHUNG COMPONENT IMAGEVIEWER) */}
       <ImageViewer
         visible={viewerVisible}
         images={viewerImages}
@@ -733,11 +731,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: 14,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 13,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.line,
+  },
+  headerLeft: {
+    flex: 1,
+    marginRight: 10,
   },
   brandText: {
     fontFamily: FONTS.bold,
@@ -750,14 +752,15 @@ const styles = StyleSheet.create({
   roleSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
     marginTop: 3,
   },
   roleBadge: {
     fontFamily: FONTS.bold,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.2,
+    letterSpacing: 1,
     color: COLORS.success,
   },
   wsPill: {
@@ -765,8 +768,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     backgroundColor: COLORS.successSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.successBg,
@@ -787,12 +790,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.mist,
     borderWidth: 1,
     borderColor: COLORS.line,
+    flexShrink: 0,
   },
   logoutText: {
     fontFamily: FONTS.semibold,
@@ -837,13 +841,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.brand200,
     borderRadius: RADIUS.card,
-    padding: 14,
+    padding: 13,
     marginBottom: 14,
   },
   realtimeSimIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     backgroundColor: COLORS.brand600,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1053,6 +1057,12 @@ const styles = StyleSheet.create({
   },
   intakeGalleryHeader: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  intakeGalleryLeft: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
@@ -1066,8 +1076,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 11,
     color: COLORS.muted,
-    marginTop: 3,
-    marginBottom: 10,
   },
   intakeThumbRow: {
     flexDirection: 'row',

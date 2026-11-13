@@ -223,7 +223,12 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                     <View style={styles.receiptHeader}>
                       <View style={styles.receiptHeaderText}>
                         <Text style={styles.receiptCodeLabel}>MÃ PHIẾU ĐIỆN TỬ</Text>
-                        <Text style={styles.receiptCodeValue}>
+                        <Text
+                          style={styles.receiptCodeValue}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.78}
+                        >
                           {modalOptions.receipt.code}
                         </Text>
                       </View>
@@ -250,19 +255,26 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                     <View style={styles.dashedDivider} />
 
                     <View style={styles.rowsContainer}>
-                      {modalOptions.receipt.rows.map((row, index) => (
-                        <View key={`${row.label}-${index}`} style={styles.receiptRow}>
-                          <Text style={styles.rowLabel}>{row.label}</Text>
-                          <Text
-                            style={[
-                              styles.rowValue,
-                              row.highlight && styles.rowValueHighlight,
-                            ]}
-                          >
-                            {row.value}
-                          </Text>
-                        </View>
-                      ))}
+                      {modalOptions.receipt.rows.map((row, index) => {
+                        const isSingleTokenCode =
+                          !row.value.includes(' ') && row.value.length >= 14;
+                        return (
+                          <View key={`${row.label}-${index}`} style={styles.receiptRow}>
+                            <Text style={styles.rowLabel}>{row.label}</Text>
+                            <Text
+                              style={[
+                                styles.rowValue,
+                                row.highlight && styles.rowValueHighlight,
+                              ]}
+                              numberOfLines={isSingleTokenCode ? 1 : 2}
+                              adjustsFontSizeToFit={isSingleTokenCode}
+                              minimumFontScale={0.8}
+                            >
+                              {row.value}
+                            </Text>
+                          </View>
+                        );
+                      })}
                     </View>
 
                     <View style={styles.dashedDivider} />
@@ -335,14 +347,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.backdrop,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
   },
   modalContainer: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 410,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.modal,
-    paddingHorizontal: SPACING.xxl,
+    paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.xxl,
     paddingBottom: SPACING.xl,
     borderWidth: 1,
@@ -352,9 +364,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   iconCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: SPACING.md,
@@ -371,12 +383,12 @@ const styles = StyleSheet.create({
   },
   titleText: {
     fontFamily: FONTS.bold,
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '800',
     letterSpacing: -0.3,
     color: COLORS.text,
     textAlign: 'center',
-    lineHeight: 27,
+    lineHeight: 26,
   },
   messageText: {
     marginTop: SPACING.sm,
@@ -386,10 +398,8 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     textAlign: 'center',
   },
-
-  // Receipt Card Styles
   receiptScroll: {
-    maxHeight: 290,
+    maxHeight: 300,
     marginTop: SPACING.lg,
   },
   receiptCard: {
@@ -403,10 +413,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   receiptHeaderText: {
-    flexShrink: 1,
+    flex: 1,
   },
   receiptCodeLabel: {
     fontFamily: FONTS.bold,
@@ -417,7 +427,7 @@ const styles = StyleSheet.create({
   },
   receiptCodeValue: {
     fontFamily: FONTS.bold,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: -0.2,
     color: COLORS.text,
@@ -466,20 +476,20 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   rowsContainer: {
-    gap: 9,
+    gap: 10,
   },
   receiptRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 12,
+    alignItems: 'center',
+    gap: 8,
   },
   rowLabel: {
     fontFamily: FONTS.regular,
     fontSize: 12,
     color: COLORS.muted,
     fontWeight: '500',
-    flex: 1,
+    flex: 0.9,
   },
   rowValue: {
     fontFamily: FONTS.semibold,
@@ -487,10 +497,10 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontWeight: '700',
     textAlign: 'right',
-    flex: 1.2,
+    flex: 1.5,
   },
   rowValueHighlight: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: COLORS.brandBlue,
   },
@@ -506,8 +516,6 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontWeight: '600',
   },
-
-  // Action Buttons
   actionsRow: {
     marginTop: SPACING.xl,
   },

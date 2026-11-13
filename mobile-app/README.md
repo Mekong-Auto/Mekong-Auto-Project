@@ -1,4 +1,3 @@
-
 # 🛞 Mekong Auto 3S — Ứng dụng Di động Nội bộ (Staff Mobile App - SV08)
 
 Ứng dụng di động đa nền tảng (**React Native + Expo Router + TypeScript**) thuộc hệ thống quản lý đại lý ô tô chính hãng **Mekong Auto 3S (Sales – Service – Spare Parts)** tại Đồng Nai.
@@ -43,14 +42,14 @@
 
 Ứng dụng Mobile giao tiếp với hệ thống Backend thông qua **API Gateway** (hoặc cấu hình port rời cho từng Microservice trong `.env`) tương ứng với 6 cơ sở dữ liệu PostgreSQL độc lập:
 
-| Phân hệ Microservice           | Database Đích     | Phụ trách      | Các Endpoint & Kênh kết nối từ Mobile App                                                                                                                                                                          |
-| :------------------------------- | :------------------ | :--------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/login` (JWT Token & RBAC Roles)                                                                                                                                                                    |
+| Phân hệ Microservice           | Database Đích     | Phụ trách      | Các Endpoint & Kênh kết nối từ Mobile App                                                                                                                                                                        |
+| :------------------------------- | :------------------ | :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/login` (JWT Token & RBAC Roles)                                                                                                                                                                  |
 | **2. Sales & CRM Service** | `mekong_sales`    | SV02 + SV09 (AI) | `GET /api/v1/sales/leadsPOST /api/v1/sales/test-drives``POST /api/v1/sales/quotations`                                                                                                                              |
-| **3. Vehicle Service**     | `mekong_vehicle`  | SV03             | `GET /api/v1/vehicles/inventoryPOST /api/v1/vehicles/reservations`                                                                                                                                                    |
+| **3. Vehicle Service**     | `mekong_vehicle`  | SV03             | `GET /api/v1/vehicles/inventoryPOST /api/v1/vehicles/reservations`                                                                                                                                                  |
 | **4. Workshop Service**    | `mekong_workshop` | SV04 (Bình)     | `GET /api/v1/vehicles/{vin}POST /api/v1/services/reception``GET /api/v1/services/job-cards/technician-tasksPUT /api/v1/services/job-cards/{id}/status`**WebSocket:** `ws://<HOST>:8080/ws/service-progress` |
-| **5. Spare Parts Service** | `mekong_parts`    | SV05             | Đồng bộ trạng thái vật tư qua lệnh sửa chữa (`job_card_parts`)                                                                                                                                              |
-| **6. Finance & Recall**    | `mekong_finance`  | SV04 (Bình)     | `GET /api/v1/services/recalls/check/{vin}`                                                                                                                                                                            |
+| **5. Spare Parts Service** | `mekong_parts`    | SV05             | Đồng bộ trạng thái vật tư qua lệnh sửa chữa (`job_card_parts`)                                                                                                                                            |
+| **6. Finance & Recall**    | `mekong_finance`  | SV04 (Bình)     | `GET /api/v1/services/recalls/check/{vin}`                                                                                                                                                                          |
 
 ---
 
@@ -64,4 +63,5 @@ Mở Terminal và di chuyển vào thư mục `mobile-app`:
 cd mobile-app
 npm install
 npx expo install expo-secure-store
+npx expo start
 ```
