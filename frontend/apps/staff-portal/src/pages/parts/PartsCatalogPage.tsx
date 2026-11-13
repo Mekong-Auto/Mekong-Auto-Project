@@ -11,9 +11,10 @@ export function PartsCatalogPage() {
   const [sort, setSort] = useState('partNumber,asc');
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
 
-  const { data, isPending, isFetching, refetch } = useQuery({
+  const { data, isPending, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['staff-parts-catalog', keyword, page, size, sort],
     queryFn: () => fetchParts({ keyword, page, size, sort }),
+    retry: false,
   });
 
   const { data: detail } = useQuery({
@@ -111,6 +112,26 @@ export function PartsCatalogPage() {
                 <td colSpan={7} className="py-12 text-center text-slate-500">
                   <RefreshCw className="mx-auto size-6 animate-spin text-red-600" />
                   <p className="mt-2 text-xs">Đang nạp dữ liệu từ backend...</p>
+                </td>
+              </tr>
+            ) : isError ? (
+              <tr>
+                <td colSpan={7} className="py-12 text-center text-red-600">
+                  <AlertTriangle className="mx-auto size-8 text-red-600" />
+                  <p className="mt-2 text-sm font-bold">Lỗi kết nối máy chủ phụ tùng (parts-service:8085)</p>
+                  <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+                    {error instanceof Error
+                      ? error.message
+                      : 'Không thể kết nối đến dịch vụ parts-service. Vui lòng đảm bảo backend đang hoạt động.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => refetch()}
+                    disabled={isFetching}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-red-700"
+                  >
+                    <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} /> Thử kết nối lại
+                  </button>
                 </td>
               </tr>
             ) : data?.content && data.content.length > 0 ? (
