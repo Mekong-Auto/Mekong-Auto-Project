@@ -10,6 +10,7 @@ import {
   Image,
   ActivityIndicator,
   RefreshControl,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, useRouter } from 'expo-router';
@@ -28,6 +29,8 @@ import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
+
+const CAR_IMAGE = require('../../../assets/images/car.png');
 
 type SalesTab = 'LEADS' | 'INVENTORY' | 'QUOTE';
 type LeadFilterType = 'ALL' | AIClassification;
@@ -117,11 +120,32 @@ export default function SalesDashboardScreen() {
   const [insuranceInput, setInsuranceInput] = useState('12000000');
   const [submittingQuote, setSubmittingQuote] = useState(false);
 
-  // Tự động cuộn về đầu trang mỗi khi đổi Tab
   const handleSwitchTab = (nextTab: SalesTab) => {
     setActiveTab(nextTab);
     requestAnimationFrame(() => {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
+    });
+  };
+
+  const handleCallLead = (phone?: string) => {
+    if (!phone) return;
+    Linking.openURL(`tel:${phone}`).catch(() => {
+      showModal({
+        type: 'error',
+        title: 'Không thể mở trình gọi điện',
+        message: `Số điện thoại khách hàng: ${phone}`,
+      });
+    });
+  };
+
+  const handleSmsLead = (phone?: string) => {
+    if (!phone) return;
+    Linking.openURL(`sms:${phone}`).catch(() => {
+      showModal({
+        type: 'error',
+        title: 'Không thể mở trình nhắn tin',
+        message: `Số điện thoại khách hàng: ${phone}`,
+      });
     });
   };
 
@@ -194,7 +218,6 @@ export default function SalesDashboardScreen() {
     });
   }, [inventory, debouncedVinQuery]);
 
-  // Lọc danh sách Phiên bản xe duy nhất (không bị trùng lặp 2 xe cùng mẫu ở Tab Báo giá)
   const uniqueQuoteVariants = useMemo(() => {
     const seen = new Set<string>();
     return inventory.filter((car) => {
@@ -608,7 +631,6 @@ export default function SalesDashboardScreen() {
                 <Text style={styles.eyebrow}>AI LEAD SCORING</Text>
                 <Text style={styles.sectionTitle}>Khách hàng tiềm năng</Text>
 
-                {/* THANH CHIP LỌC NHANH VỪA KHÍT MÀN HÌNH (KHÔNG BỊ CẮT CHỮ COLD) */}
                 <View style={styles.chipFilterRow}>
                   {leadChips.map((chip) => {
                     const isActive = leadFilter === chip.key;
@@ -693,8 +715,31 @@ export default function SalesDashboardScreen() {
                         </View>
 
                         <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
+
+                        {/* HÀNG LIÊN HỆ NHANH 1 CHẠM (GỌI ĐIỆN + SMS + TRẠNG THÁI) */}
                         <View style={styles.leadMetaRow}>
-                          <Text style={styles.leadMeta}>📞 {lead.customer_phone}</Text>
+                          <View style={styles.leadQuickContactWrap}>
+                            <TouchableOpacity
+                              style={styles.callChipBtn}
+                              onPress={() => handleCallLead(lead.customer_phone)}
+                            >
+                              <Ionicons name="call" size={12} color={COLORS.white} />
+                              <Text style={styles.callChipBtnText}>
+                                {lead.customer_phone}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.smsChipBtn}
+                              onPress={() => handleSmsLead(lead.customer_phone)}
+                            >
+                              <Ionicons
+                                name="chatbubble-ellipses-outline"
+                                size={13}
+                                color={COLORS.text}
+                              />
+                            </TouchableOpacity>
+                          </View>
+
                           <View style={styles.leadStatusPill}>
                             <Text style={styles.leadStatusTag}>
                               {formatLeadStatusVi(lead.lead_status)}
@@ -888,28 +933,37 @@ export default function SalesDashboardScreen() {
                         </View>
                       </View>
 
-                      <Text style={styles.carTitle}>
-                        {car.model_name} • {car.variant_name}
-                      </Text>
-
-                      <View style={styles.carSpecRow}>
-                        <View style={styles.carSpecChip}>
-                          <View
-                            style={[
-                              styles.colorSwatchDot,
-                              { backgroundColor: swatchColor },
-                            ]}
-                          />
-                          <Text style={styles.carSpecText}>{car.color}</Text>
+                      {/* SHOWCASE HÌNH XE CẮT NỀN TRÊN THẺ KHO VIN */}
+                      <View style={styles.vinCarShowcaseRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.carTitle}>
+                            {car.model_name} • {car.variant_name}
+                          </Text>
+                          <View style={styles.carSpecRow}>
+                            <View style={styles.carSpecChip}>
+                              <View
+                                style={[
+                                  styles.colorSwatchDot,
+                                  { backgroundColor: swatchColor },
+                                ]}
+                              />
+                              <Text style={styles.carSpecText}>{car.color}</Text>
+                            </View>
+                            <View style={styles.carSpecChip}>
+                              <Ionicons
+                                name="location-outline"
+                                size={13}
+                                color={COLORS.muted}
+                              />
+                              <Text style={styles.carSpecText}>{car.location}</Text>
+                            </View>
+                          </View>
                         </View>
-                        <View style={styles.carSpecChip}>
-                          <Ionicons
-                            name="location-outline"
-                            size={13}
-                            color={COLORS.muted}
-                          />
-                          <Text style={styles.carSpecText}>{car.location}</Text>
-                        </View>
+                        <Image
+                          source={CAR_IMAGE}
+                          style={styles.vinCarThumb}
+                          resizeMode="contain"
+                        />
                       </View>
 
                       <View style={styles.carPriceRow}>
@@ -982,6 +1036,11 @@ export default function SalesDashboardScreen() {
                     ]}
                     onPress={() => setSelectedVariantCar(car)}
                   >
+                    <Image
+                      source={CAR_IMAGE}
+                      style={styles.quoteCarThumb}
+                      resizeMode="contain"
+                    />
                     <View style={{ flex: 1 }}>
                       <Text
                         style={[
@@ -1356,18 +1415,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 10,
   },
-  leadMeta: {
+  leadQuickContactWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  callChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.ink,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  callChipBtnText: {
     fontFamily: FONTS.semibold,
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.text,
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  smsChipBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   leadStatusPill: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -1521,17 +1604,27 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   statusPillText: { fontFamily: FONTS.bold, fontSize: 10, fontWeight: '800' },
+
+  vinCarShowcaseRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  vinCarThumb: {
+    width: 96,
+    height: 56,
+  },
   carTitle: {
     fontFamily: FONTS.semibold,
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.brand600,
-    marginTop: 6,
   },
   carSpecRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     marginTop: 8,
   },
   carSpecChip: {
@@ -1540,7 +1633,7 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: COLORS.white,
     paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -1615,8 +1708,8 @@ const styles = StyleSheet.create({
   variantSelectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 13,
+    gap: 10,
+    padding: 12,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -1626,6 +1719,10 @@ const styles = StyleSheet.create({
   variantSelectBtnActive: {
     backgroundColor: COLORS.ink,
     borderColor: COLORS.ink,
+  },
+  quoteCarThumb: {
+    width: 66,
+    height: 40,
   },
   variantSelectText: {
     fontFamily: FONTS.bold,

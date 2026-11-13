@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Modal,
   RefreshControl,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, useRouter } from 'expo-router';
@@ -25,6 +26,8 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 
+const CAR_IMAGE = require('../../../assets/images/car.png');
+
 const FUEL_LEVELS = [
   { label: '1/4', percent: 25 },
   { label: '1/2', percent: 50 },
@@ -32,6 +35,14 @@ const FUEL_LEVELS = [
   { label: 'Đầy bình', percent: 100 },
 ];
 const MILESTONES = [5000, 10000, 20000, 40000];
+
+const BODY_ZONES = [
+  { id: 'FRONT', label: 'Cản trước', icon: 'car-outline' as const },
+  { id: 'REAR', label: 'Cản sau', icon: 'car-sport-outline' as const },
+  { id: 'LEFT', label: 'Sườn trái', icon: 'swap-horizontal-outline' as const },
+  { id: 'RIGHT', label: 'Sườn phải', icon: 'swap-horizontal-outline' as const },
+  { id: 'WHEEL', label: 'Mâm & Lốp', icon: 'disc-outline' as const },
+];
 
 export default function ServiceAdvisorIntakeScreen() {
   const router = useRouter();
@@ -49,8 +60,10 @@ export default function ServiceAdvisorIntakeScreen() {
   const [intakeOdometer, setIntakeOdometer] = useState('');
   const [selectedMilestone, setSelectedMilestone] = useState<number>(10000);
   const [fuelLevel, setFuelLevel] = useState('1/2');
+  const [selectedZones, setSelectedZones] = useState<string[]>(['Cản trước']);
   const [initialSymptoms, setInitialSymptoms] = useState('');
   const [intakeImages, setIntakeImages] = useState<string[]>([]);
+  const [imageZoneLabels, setImageZoneLabels] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // State xem ảnh phóng to toàn màn hình (ImageViewer)
@@ -59,6 +72,39 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const currentFuelPercent =
     FUEL_LEVELS.find((f) => f.label === fuelLevel)?.percent ?? 50;
+
+  const activeZoneLabel =
+    selectedZones.length > 0 ? selectedZones[selectedZones.length - 1] : 'Thân vỏ';
+
+  const handleToggleZone = (zoneLabel: string) => {
+    setSelectedZones((prev) =>
+      prev.includes(zoneLabel)
+        ? prev.filter((z) => z !== zoneLabel)
+        : [...prev, zoneLabel]
+    );
+  };
+
+  const handleCallCustomer = (phone?: string) => {
+    if (!phone) return;
+    Linking.openURL(`tel:${phone}`).catch(() => {
+      showModal({
+        type: 'error',
+        title: 'Không thể mở trình gọi điện',
+        message: `Số điện thoại khách hàng: ${phone}`,
+      });
+    });
+  };
+
+  const handleSmsCustomer = (phone?: string) => {
+    if (!phone) return;
+    Linking.openURL(`sms:${phone}`).catch(() => {
+      showModal({
+        type: 'error',
+        title: 'Không thể mở trình nhắn tin',
+        message: `Số điện thoại khách hàng: ${phone}`,
+      });
+    });
+  };
 
   const handleLookupVin = useCallback(
     async (vinToSearch?: string) => {
@@ -146,6 +192,7 @@ export default function ServiceAdvisorIntakeScreen() {
     });
     if (!result.canceled && result.assets[0]?.uri) {
       setIntakeImages((prev) => [...prev, result.assets[0].uri]);
+      setImageZoneLabels((prev) => [...prev, activeZoneLabel]);
     }
   };
 
@@ -157,12 +204,15 @@ export default function ServiceAdvisorIntakeScreen() {
     });
     if (!result.canceled && result.assets.length > 0) {
       const uris = result.assets.map((a) => a.uri);
+      const zoneTags = uris.map(() => activeZoneLabel);
       setIntakeImages((prev) => [...prev, ...uris]);
+      setImageZoneLabels((prev) => [...prev, ...zoneTags]);
     }
   };
 
   const handleRemoveImage = (index: number) => {
     setIntakeImages((prev) => prev.filter((_, idx) => idx !== index));
+    setImageZoneLabels((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleOpenImageViewer = (index: number) => {
@@ -197,6 +247,12 @@ export default function ServiceAdvisorIntakeScreen() {
       return;
     }
 
+    const zonePrefix =
+      selectedZones.length > 0 ? `[Vị trí kiểm tra: ${selectedZones.join(', ')}] ` : '';
+    const finalSymptoms = initialSymptoms.startsWith('[Vị trí')
+      ? initialSymptoms
+      : `${zonePrefix}${initialSymptoms}`;
+
     setSubmitting(true);
     try {
       const response = await workshopService.createReception({
@@ -206,7 +262,7 @@ export default function ServiceAdvisorIntakeScreen() {
         mileage_at_intake: odoNumber,
         fuel_level: fuelLevel,
         intake_images: intakeImages,
-        initial_symptoms: initialSymptoms,
+        initial_symptoms: finalSymptoms,
         status: 'INTAKE',
       });
 
@@ -232,8 +288,8 @@ export default function ServiceAdvisorIntakeScreen() {
               value: `${selectedMilestone / 1000}k km • Bình ${fuelLevel}`,
             },
             {
-              label: 'Ảnh hiện trạng đính kèm',
-              value: `${intakeImages.length} ảnh`,
+              label: 'Vùng kiểm tra & Ảnh',
+              value: `${selectedZones.length} vùng • ${intakeImages.length} ảnh`,
               highlight: true,
             },
           ],
@@ -246,6 +302,7 @@ export default function ServiceAdvisorIntakeScreen() {
               setVehicle(null);
               setRecallAlert(null);
               setIntakeImages([]);
+              setImageZoneLabels([]);
               setInitialSymptoms('');
             },
           },
@@ -450,25 +507,29 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE */}
+        {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE KÈM HÌNH XE DIGITAL TWIN & NÚT GỌI 1 CHẠM */}
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <View style={styles.vehicleHeaderBanner}>
-              <View style={styles.carAvatar}>
-                <Ionicons name="car-sport" size={22} color={COLORS.brand600} />
-              </View>
+            <View style={styles.digitalTwinShowcase}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.eyebrow}>BƯỚC 2 · HỒ SƠ PHƯƠNG TIỆN</Text>
-                <Text style={styles.vehicleModelTitle}>
-                  {vehicle.model} ({vehicle.production_year})
-                </Text>
+                <Text style={styles.eyebrow}>BƯỚC 2 · VEHICLE DIGITAL TWIN</Text>
+                <Text style={styles.vehicleModelTitle}>{vehicle.model}</Text>
+                <View style={styles.plateBadgeWrap}>
+                  <Text style={styles.plateBadgeText}>{vehicle.license_plate}</Text>
+                  <Text style={styles.yearBadgeText}>SX {vehicle.production_year}</Text>
+                </View>
               </View>
+              <Image
+                source={CAR_IMAGE}
+                style={styles.digitalTwinCarImg}
+                resizeMode="contain"
+              />
             </View>
 
             <View style={styles.infoGrid}>
               <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>Biển kiểm soát</Text>
-                <Text style={styles.infoValueHighlight}>{vehicle.license_plate}</Text>
+                <Text style={styles.infoLabel}>Chủ sở hữu</Text>
+                <Text style={styles.infoValue}>{vehicle.customer_name}</Text>
               </View>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>ODO lịch sử</Text>
@@ -476,14 +537,27 @@ export default function ServiceAdvisorIntakeScreen() {
                   {vehicle.current_mileage.toLocaleString('vi-VN')} km
                 </Text>
               </View>
-              <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>Chủ sở hữu</Text>
-                <Text style={styles.infoValue}>{vehicle.customer_name}</Text>
+            </View>
+
+            {/* THANH LIÊN HỆ KHÁCH HÀNG 1 CHẠM (CALL & SMS) */}
+            <View style={styles.customerContactRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.infoLabel}>Số điện thoại liên hệ</Text>
+                <Text style={styles.phoneText}>{vehicle.customer_phone}</Text>
               </View>
-              <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>Điện thoại</Text>
-                <Text style={styles.infoValue}>{vehicle.customer_phone}</Text>
-              </View>
+              <TouchableOpacity
+                style={styles.quickActionCircle}
+                onPress={() => handleCallCustomer(vehicle.customer_phone)}
+              >
+                <Ionicons name="call" size={16} color={COLORS.white} />
+                <Text style={styles.quickActionCircleText}>Gọi ngay</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.quickActionOutline}
+                onPress={() => handleSmsCustomer(vehicle.customer_phone)}
+              >
+                <Ionicons name="chatbubble-ellipses-outline" size={16} color={COLORS.text} />
+              </TouchableOpacity>
             </View>
           </View>
         )}
@@ -580,17 +654,50 @@ export default function ServiceAdvisorIntakeScreen() {
               ))}
             </View>
 
+            {/* SƠ ĐỒ CHỌN VÙNG THÂN VỎ TRẦY XƯỚC (WALKAROUND ZONES) */}
             <View style={styles.photoHeaderRow}>
               <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>
-                Ảnh hiện trạng & vết trầy xước
+                Vùng kiểm tra thân vỏ & Ảnh hiện trạng
               </Text>
-              <Text style={styles.photoCountTag}>{intakeImages.length} ảnh</Text>
+              <Text style={styles.photoCountTag}>
+                Đang chọn: {activeZoneLabel}
+              </Text>
+            </View>
+
+            <View style={styles.zoneWrapRow}>
+              {BODY_ZONES.map((z) => {
+                const isZoneSelected = selectedZones.includes(z.label);
+                return (
+                  <TouchableOpacity
+                    key={z.id}
+                    style={[
+                      styles.zoneChip,
+                      isZoneSelected && styles.zoneChipActive,
+                    ]}
+                    onPress={() => handleToggleZone(z.label)}
+                  >
+                    <Ionicons
+                      name={z.icon}
+                      size={13}
+                      color={isZoneSelected ? COLORS.white : COLORS.muted}
+                    />
+                    <Text
+                      style={[
+                        styles.zoneChipText,
+                        isZoneSelected && styles.zoneChipTextActive,
+                      ]}
+                    >
+                      {z.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             <View style={styles.photoActionRow}>
               <TouchableOpacity style={styles.photoBtn} onPress={handleTakePhoto}>
                 <Ionicons name="camera-outline" size={16} color={COLORS.white} />
-                <Text style={styles.photoBtnText}>Chụp ảnh mới</Text>
+                <Text style={styles.photoBtnText}>Chụp ({activeZoneLabel})</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.photoBtnOutline} onPress={handlePickImage}>
                 <Ionicons name="images-outline" size={16} color={COLORS.text} />
@@ -611,6 +718,11 @@ export default function ServiceAdvisorIntakeScreen() {
                       onPress={() => handleOpenImageViewer(idx)}
                     >
                       <Image source={{ uri }} style={styles.thumbImage} />
+                      <View style={styles.zoneTagOnThumb}>
+                        <Text style={styles.zoneTagOnThumbText}>
+                          {imageZoneLabels[idx] || 'Thân vỏ'}
+                        </Text>
+                      </View>
                       <View style={styles.zoomBadge}>
                         <Text style={styles.zoomBadgeText}>🔍 Phóng to</Text>
                       </View>
@@ -980,32 +1092,60 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  vehicleHeaderBanner: {
+  digitalTwinShowcase: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 14,
-  },
-  carAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: COLORS.brand50,
+    backgroundColor: COLORS.mist,
+    borderRadius: RADIUS.lg,
+    padding: 12,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: COLORS.brand200,
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderColor: COLORS.line,
   },
   vehicleModelTitle: {
     fontFamily: FONTS.bold,
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.text,
+    marginTop: 2,
+  },
+  plateBadgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+  },
+  plateBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.white,
+    backgroundColor: COLORS.brand600,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  yearBadgeText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.muted,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  digitalTwinCarImg: {
+    width: 118,
+    height: 68,
+    marginLeft: 6,
   },
 
-  infoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  infoGrid: { flexDirection: 'row', gap: 10 },
   infoItem: {
-    width: '47.5%',
+    flex: 1,
     backgroundColor: COLORS.mist,
     padding: 12,
     borderRadius: RADIUS.md,
@@ -1027,11 +1167,47 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.text,
   },
-  infoValueHighlight: {
+  customerContactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    backgroundColor: COLORS.mist,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  phoneText: {
     fontFamily: FONTS.bold,
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.brand600,
+  },
+  quickActionCircle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.success,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+  },
+  quickActionCircleText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  quickActionOutline: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
   fieldLabel: {
@@ -1134,8 +1310,39 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 11,
     fontWeight: '800',
+    color: COLORS.brand600,
+  },
+  zoneWrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  zoneChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.mist,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  zoneChipActive: {
+    backgroundColor: COLORS.brand600,
+    borderColor: COLORS.brand600,
+  },
+  zoneChipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 11,
+    fontWeight: '700',
     color: COLORS.muted,
   },
+  zoneChipTextActive: {
+    color: COLORS.white,
+  },
+
   photoActionRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
@@ -1151,7 +1358,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     color: COLORS.white,
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 12,
   },
   photoBtnOutline: {
     flex: 1,
@@ -1168,25 +1375,40 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     color: COLORS.text,
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 12,
   },
 
   imageScroll: { marginTop: 12 },
   thumbWrapper: { marginRight: 10, position: 'relative' },
   thumbImage: {
-    width: 88,
-    height: 88,
+    width: 92,
+    height: 92,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
+  zoneTagOnThumb: {
+    position: 'absolute',
+    top: 5,
+    left: 5,
+    backgroundColor: 'rgba(36, 85, 235, 0.88)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  zoneTagOnThumbText: {
+    fontFamily: FONTS.bold,
+    color: COLORS.white,
+    fontSize: 8,
+    fontWeight: '800',
+  },
   zoomBadge: {
     position: 'absolute',
-    bottom: 6,
-    left: 6,
+    bottom: 5,
+    left: 5,
     backgroundColor: 'rgba(10,12,16,0.72)',
     paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: RADIUS.pill,
   },
   zoomBadgeText: {
