@@ -1,4 +1,8 @@
-# Workshop Service - Quản lý dịch vụ và bảo hành
+# Workshop Service
+
+> **Tài liệu kỹ thuật, API và hướng dẫn kiểm thử QA**
+
+`workshop-service` quản lý quy trình dịch vụ tại xưởng, từ đặt hẹn và tiếp nhận xe đến sửa chữa, kiểm tra chất lượng, báo giá và hỗ trợ Checkout.
 
 ## Thông tin module
 
@@ -6,41 +10,43 @@
 | --- | --- |
 | Người thực hiện | Bình (SV04) |
 | Nhánh Git | `feature/workshop-service` |
-| Cổng chạy | `8084` |
+| Cổng | `8084` |
 | Công nghệ | Java 21, Spring Boot 3.5.16, PostgreSQL 17 |
 | Database | `mekong_workshop` |
-| Triển khai | Docker |
+| Môi trường phát triển | Docker Compose, PostgreSQL, Mockoon |
+| Cập nhật tài liệu | 2026-11-13 |
 
-## 1. Trạng thái phát triển
+## 1. Phạm vi và trạng thái
 
-Module `workshop-service` đã hoàn thiện 6 phân hệ nghiệp vụ cốt lõi:
+Các tính năng dưới đây mô tả phạm vi hiện có, không đồng nghĩa mọi luồng đã được tích hợp end-to-end hoặc sẵn sàng production.
 
-### Dữ liệu xe cơ bản
+### Dữ liệu xe mẫu
 
-Dữ liệu xe cơ bản (Seed Data & Mock Data)
+VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `customer_vehicles` ở các luồng tạo Job Card. Dữ liệu seed gồm:
 
-Khóa ngoại & Validation VIN: Tự động kiểm tra tính tồn tại của mã VIN trong CSDL mekong_workshop trước khi khởi tạo Đặt hẹn hay Lệnh sửa chữa.
-
-Dữ liệu mẫu 3 dòng xe chủ đạo:
-
-Toyota Vios (Sedan 5 chỗ) - VIN Mẫu: RL4BZ3CDX00000001
-
-Toyota Fortuner (SUV 7 chỗ) - VIN Mẫu: RL4BZ3CDX00000002
-
-Toyota Hilux (Bán tải Pick-up 5 chỗ) - VIN Mẫu: RL4BZ3CDX00000003
-
-### Các phân hệ nghiệp vụ
-
-| Phân hệ | Chức năng đã hoàn thiện |
+| Dòng xe | VIN mẫu |
 | --- | --- |
-| Appointments | Tạo mới, xem danh sách, lọc theo VIN, cập nhật `RESCHEDULED` hoặc `CANCELLED`, chuyển sang Job Card tự động lấy VIN và khách hàng. |
-| Job Cards | Tạo trực tiếp hoặc từ Appointment, kiểm tra luồng trạng thái, gán cố vấn dịch vụ và đội trưởng, tự động cập nhật thời gian. |
-| Job Tasks | Thêm công việc, gán kỹ thuật viên và khoang sửa chữa, cập nhật trạng thái, tính lại tiền công. |
-| Service Quotations | Lưu danh mục phụ tùng dạng JSONB, tính tiền công/phụ tùng/thuế/tổng tiền, duyệt và từ chối báo giá. |
-| QC Inspections | Lưu checklist dạng JSONB, ghi nhận `PASSED/FAILED`, khóa hoàn tất Job Card khi chưa có QC đạt. |
-| Warranty Claims | Kiểm tra VIN và ngày hết hạn bảo hành, lưu minh chứng lỗi dạng JSONB. |
+| Toyota Vios | `RL4BZ3CDX00000001` |
+| Toyota Fortuner | `RL4BZ3CDX00000002` |
+| Toyota Hilux | `RL4BZ3CDX00000003` |
+
+### Tính năng hiện có
+
+| Phân hệ | Phạm vi hiện có | Trạng thái |
+| --- | --- | --- |
+| Appointments | Tạo, xem, lọc theo VIN, cập nhật trạng thái; tạo Job Card từ lịch hẹn. | MVP |
+| Job Cards | Tạo, truy vấn, gán nhân sự và quản lý trạng thái. | MVP |
+| Job Tasks | Tạo task, cập nhật trạng thái, gán kỹ thuật viên/khoang và tính lại tiền công. | MVP |
+| Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, duyệt hoặc từ chối. | MVP |
+| QC Inspections | Lưu checklist JSONB và kết quả `PASSED`/`FAILED`; QC đạt là điều kiện cho các bước cuối quy trình. | MVP |
+| Warranty Claims | Tạo/cập nhật yêu cầu bảo hành, kiểm tra VIN và thời hạn bảo hành, lưu minh chứng JSONB. | MVP |
+| Tra cứu triệu hồi | Tra cứu chiến dịch OEM theo VIN; giới hạn khách hàng theo xe thuộc tài khoản. | Mock OEM |
+| Điều phối thông minh | Chặn gán trùng tài nguyên đang bận; kiểm tra khoang tồn tại và đang hoạt động. | MVP; chưa chống tranh chấp đồng thời |
+| Checkout | Kiểm tra báo giá duyệt và QC đạt, chuyển sang `PAYMENT_PENDING`, trả Invoice DTO. | MVP; chưa lưu invoice hoặc xác nhận thanh toán |
 
 ## 2. Khởi chạy
+
+Các lệnh dưới đây chạy từ thư mục gốc repository. Docker Engine phải đang hoạt động.
 
 ```bash
 cd devops/docker
@@ -49,16 +55,16 @@ docker compose build workshop-service
 docker compose up -d workshop-service
 ```
 
-### Kiểm tra trạng thái service
+### Xác minh service đã sẵn sàng
 
-Khi chưa đăng nhập, endpoint `/` yêu cầu xác thực Basic Auth.
+Endpoint `/` yêu cầu Basic Auth. Khi chạy trên Docker, Workshop kết nối PostgreSQL qua hostname `postgres`, OEM Mock qua `http://mockoon-oem:3001` và lắng nghe cổng nội bộ `8084`.
 
 ```http
 GET /
 Authorization: Basic base64(username:password)
 ```
 
-Response mong đợi:
+Response mong đợi sau khi xác thực:
 
 ```json
 {
@@ -67,7 +73,11 @@ Response mong đợi:
 }
 ```
 
-Khi chạy trên Docker, service sử dụng PostgreSQL qua hostname `postgres`, Mock OEM qua `http://mockoon-oem:3001` và lắng nghe cổng nội bộ `8084`.
+Có thể kiểm tra container bằng:
+
+```bash
+docker compose ps workshop-service postgres mockoon-oem
+```
 
 ## 3. Danh sách API
 
@@ -79,71 +89,131 @@ http://localhost:8084/api/v1/services
 
 ### Appointments
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `POST` | `/appointments` | Tạo lịch hẹn |
-| `GET` | `/appointments` | Lấy danh sách |
-| `GET` | `/appointments?vin={vin}` | Lọc theo VIN |
-| `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Cập nhật trạng thái |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/appointments` | Tạo lịch hẹn | `200` |
+| `GET` | `/appointments` | Lấy danh sách | `200` |
+| `GET` | `/appointments?vin={vin}` | Lọc theo VIN | `200` |
+| `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Cập nhật trạng thái | `200` |
 
 ### Job Cards
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `POST` | `/job-cards` | Tạo Job Card |
-| `POST` | `/job-cards/from-appointment/{appointmentId}` | Tạo Job Card từ Appointment; VIN và customer được lấy từ Appointment |
-| `GET` | `/job-cards` | Lấy danh sách Job Card |
-| `GET` | `/job-cards?vin={vin}` | Lọc Job Card theo VIN |
-| `GET` | `/job-cards/{id}` | Lấy chi tiết Job Card |
-| `PATCH` | `/job-cards/{id}/status?status={status}` | Cập nhật trạng thái |
-| `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán Service Advisor và Foreman |
-| `POST` | `/job-cards/{id}/checkout` | Kiểm tra báo giá đã duyệt và QC đạt, chuyển Job Card sang `PAYMENT_PENDING`, trả Invoice DTO |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/job-cards` | Tạo Job Card | `201` |
+| `POST` | `/job-cards/from-appointment/{appointmentId}` | Tạo Job Card từ Appointment; VIN và khách hàng lấy từ Appointment | `201` |
+| `GET` | `/job-cards` | Lấy danh sách Job Card | `200` |
+| `GET` | `/job-cards?vin={vin}` | Lọc Job Card theo VIN | `200` |
+| `GET` | `/job-cards/{id}` | Lấy chi tiết Job Card | `200` |
+| `PATCH` | `/job-cards/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
+| `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán cố vấn dịch vụ và quản đốc | `200` |
+| `POST` | `/job-cards/{id}/checkout` | Checkout Job Card; không cần request body | `200` |
 
-Checkout hiện tạo Invoice DTO từ báo giá đã duyệt trong Workshop; không nhận tổng tiền từ request body và chưa ghi hóa đơn vào Finance. Gọi lại khi Job Card đã ở `PAYMENT_PENDING` hoặc `COMPLETED` trả lại cùng dữ liệu hóa đơn tổng hợp, không tạo bản ghi mới. Xác nhận thanh toán và tích hợp lưu hóa đơn với Finance chưa nằm trong MVP này.
+#### Checkout (MVP)
+
+**Endpoint:** `POST /api/v1/services/job-cards/{id}/checkout`
+
+**Quyền:** `SERVICE_ADVISOR`, `FOREMAN_QC`
+
+**Request body:** Không yêu cầu.
+
+**Điều kiện lần gọi đầu**
+
+1. Job Card đang ở trạng thái `QC_PASSED`.
+2. Có ít nhất một báo giá của Job Card ở trạng thái `APPROVED`.
+3. Có phiếu QC của Job Card với kết quả `PASSED`.
+
+Nếu có nhiều báo giá đã duyệt, backend chọn báo giá có `customerApprovedAt` mới nhất.
+
+**Kết quả**
+
+- Thành công trả HTTP `200`, chuyển Job Card sang `PAYMENT_PENDING` và trả Invoice DTO.
+- Các giá trị tiền được lấy từ báo giá đã duyệt trong database; không nhận tổng tiền từ client.
+- Nếu Job Card đã ở `PAYMENT_PENDING` hoặc `COMPLETED`, endpoint trả DTO được dựng lại từ Job Card và báo giá đã duyệt. Không tạo bản ghi invoice mới.
+- DTO chưa được lưu bền vững ở Workshop hoặc Finance. Idempotency hiện áp dụng cho phản hồi API, không phải một hóa đơn tài chính đã phát hành.
+- Checkout không xác nhận thanh toán và không tự chuyển trạng thái sang `COMPLETED`. `finance-service` chưa được tích hợp.
+
+**Request mẫu**
+
+```http
+POST /api/v1/services/job-cards/{jobCardId}/checkout
+Authorization: Basic base64(advisor:password)
+```
+
+Không gửi request body. Response mẫu:
+
+```json
+{
+  "invoiceNumber": "SRV-JC-20261113-ABC12345",
+  "jobCardId": "11111111-1111-1111-1111-111111111111",
+  "quotationId": "22222222-2222-2222-2222-222222222222",
+  "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "subtotal": 150.00,
+  "taxAmount": 15.00,
+  "totalAmount": 165.00
+}
+```
+
+**Lỗi dự kiến**
+
+| Điều kiện | HTTP | `message` |
+| --- | --- | --- |
+| Không có báo giá `APPROVED` | `400` | `Checkout requires a customer-approved quotation` |
+| Không có QC `PASSED` | `400` | `Checkout requires a PASSED QC inspection` |
+| Job Card không ở `QC_PASSED`, `PAYMENT_PENDING` hoặc `COMPLETED` | `400` | `Job card must be QC_PASSED before checkout` |
+| Chưa đăng nhập / không đủ quyền | `401` / `403` | Lỗi xác thực/phân quyền |
+
+**Lệnh gọi mẫu** (thay `{jobCardId}` bằng UUID thực tế):
+
+```powershell
+curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/job-cards/{jobCardId}/checkout"
+```
 
 ### Job Tasks
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `POST` | `/job-cards/{jobCardId}/tasks` | Thêm công việc |
-| `GET` | `/job-cards/{jobCardId}/tasks` | Lấy danh sách công việc |
-| `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/status?status={status}` | Cập nhật trạng thái |
-| `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/complete` | Hoàn thành công việc |
-| `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/assignment?technicianId={id}&bayId={bay}` | Gán kỹ thuật viên và khoang sửa chữa |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/job-cards/{jobCardId}/tasks` | Thêm công việc | `201` |
+| `GET` | `/job-cards/{jobCardId}/tasks` | Lấy danh sách công việc | `200` |
+| `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/status?status={status}` | Cập nhật trạng thái | `200` |
+| `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/complete` | Hoàn thành công việc | `200` |
+| `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/assignment?technicianId={id}&bayId={bay}` | Gán kỹ thuật viên và khoang sửa chữa | `200` |
 
 ### Service Quotations
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `POST` | `/job-cards/{jobCardId}/quotations?partsCost={amount}&taxRate={rate}` | Tạo báo giá từ tổng chi phí phụ tùng |
-| `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết |
-| `GET` | `/job-cards/{jobCardId}/quotations` | Lấy báo giá của Job Card |
-| `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá |
-| `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/job-cards/{jobCardId}/quotations?partsCost={amount}&taxRate={rate}` | Tạo báo giá từ tổng chi phí phụ tùng | `200` |
+| `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết | `200` |
+| `GET` | `/job-cards/{jobCardId}/quotations` | Lấy báo giá của Job Card | `200` |
+| `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
+| `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
 
 ### QC Inspections
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `POST` | `/job-cards/{jobCardId}/qc-inspections` | Tạo phiếu QC |
-| `GET` | `/job-cards/{jobCardId}/qc-inspections` | Lấy danh sách phiếu QC |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/job-cards/{jobCardId}/qc-inspections` | Tạo phiếu QC | `201` |
+| `GET` | `/job-cards/{jobCardId}/qc-inspections` | Lấy danh sách phiếu QC | `200` |
 
 ### Warranty Claims
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `POST` | `/warranty-claims` | Tạo yêu cầu bảo hành |
-| `GET` | `/warranty-claims` | Lấy danh sách yêu cầu |
-| `GET` | `/warranty-claims?vin={vin}` | Lọc yêu cầu theo VIN |
-| `PATCH` | `/warranty-claims/{id}/status?status={status}` | Cập nhật trạng thái |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/warranty-claims` | Tạo yêu cầu bảo hành | `201` |
+| `GET` | `/warranty-claims` | Lấy danh sách yêu cầu | `200` |
+| `GET` | `/warranty-claims?vin={vin}` | Lọc yêu cầu theo VIN | `200` |
+| `PATCH` | `/warranty-claims/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
 
 ### Tra cứu triệu hồi
 
-| Method | Endpoint | Mô tả |
-| --- | --- | --- |
-| `GET` | `/recalls/check/{vin}` | Tra cứu chiến dịch triệu hồi từ OEM theo VIN; khách hàng chỉ được tra cứu xe thuộc tài khoản của mình. Trả `recallFound` cùng chi tiết chiến dịch khi xe bị ảnh hưởng. |
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `GET` | `/recalls/check/{vin}` | Tra cứu chiến dịch triệu hồi từ OEM theo VIN; khách hàng chỉ được tra cứu xe thuộc tài khoản của mình. Trả `recallFound` cùng chi tiết chiến dịch khi xe bị ảnh hưởng. | `200` |
 
 Khi nhân viên quét/nhập VIN ở màn hình tiếp nhận, frontend cần gọi API này trước khi lập Job Card và hiển thị cảnh báo cùng mã chiến dịch, phụ tùng yêu cầu và số giờ công nếu `recallFound=true`. Nếu OEM không truy cập được hoặc trả dữ liệu không hợp lệ, API trả lỗi `502`; không được hiểu lỗi này là xe không thuộc diện triệu hồi. Cấu hình URL qua `OEM_MOCK_URL`.
+
+API hiện chuẩn hóa VIN thành chữ hoa và kiểm tra đủ 17 ký tự; chưa kiểm tra tập ký tự VIN chuẩn. Mock OEM trả về một chiến dịch. Dùng VIN `RL4BZ3CDX00000001` cho kịch bản recall demo; một số VIN mẫu OEM còn lại trong fixture không đủ 17 ký tự và không dùng được qua API này.
 
 Response mẫu khi có chiến dịch:
 
@@ -162,35 +232,35 @@ Response mẫu khi có chiến dịch:
 }
 ```
 
-## 4. Quy tắc trạng thái
+## 4. Luồng nghiệp vụ và trạng thái
 
 ### Phạm vi dữ liệu tài khoản khách hàng demo
 
 Tài khoản Basic Auth `customer` chỉ được xem lệnh sửa chữa và báo giá thuộc `customer_id` được cấu hình trong `WORKSHOP_DEMO_CUSTOMER_ID` (mặc định trùng với khách hàng mẫu trong `workshop_seed.sql`). Các tài khoản khách hàng không được liên kết với chủ xe sẽ bị từ chối, không được xem danh sách toàn hệ thống. Khi tích hợp xác thực với `identity-service`, cần thay ánh xạ demo này bằng `customer_id` lấy từ thông tin định danh đã xác thực.
 
-Chạy kiểm thử backend bằng `mvn -f backend/pom.xml -pl workshop-service -am test`.
-
 ### Luồng xử lý dịch vụ
 
-Luồng nghiệp vụ chính của module:
+Luồng nghiệp vụ chính:
 
 ```text
 Appointment
   -> Job Card
-  -> Job Task
-  -> Service Quotation
+  -> Job Task / Service Quotation
   -> Thực hiện sửa chữa
-  -> QC Inspection
-  -> Thanh toán/Hoàn tất Job Card
+  -> QC Inspection (PASSED)
+  -> Checkout
+  -> PAYMENT_PENDING
+  -> COMPLETED
+  -> CLOSED
 ```
 
-Khi chuyển Appointment sang Job Card:
+Khi tạo Job Card từ Appointment:
 
-1. Job Card lấy VIN từ Appointment.
-2. Job Card lấy thông tin khách hàng liên quan.
-3. Service Advisor có thể tiếp tục tạo công việc và báo giá.
-4. Job Task được gán kỹ thuật viên và khoang sửa chữa.
-5. QC Inspection bắt buộc đạt `PASSED` trước khi Job Card có thể hoàn tất.
+1. VIN và `customerId` được lấy từ Appointment.
+2. Service Advisor tạo Job Task và báo giá.
+3. Job Task có thể được gán kỹ thuật viên và khoang sửa chữa.
+4. QC Inspection phải đạt `PASSED` trước các bước cuối quy trình.
+5. Checkout tạo Invoice DTO và đưa Job Card sang `PAYMENT_PENDING`; xác nhận thanh toán chưa được triển khai.
 
 Các thành phần dữ liệu dạng danh sách có cấu trúc phức tạp được lưu dưới dạng JSONB:
 
@@ -216,11 +286,13 @@ INTAKE -> QUOTED -> CUSTOMER_APPROVED -> IN_PROGRESS
        -> COMPLETED -> CLOSED
 ```
 
-Hệ thống chặn trạng thái nhảy cóc. Trạng thái mặc định: `INTAKE`. Khi chuyển sang `COMPLETED` hoặc `CLOSED`, backend tự cập nhật `endTime`.
+Trạng thái mặc định là `INTAKE`. API cập nhật trạng thái kiểm tra các chuyển tiếp hợp lệ và yêu cầu có QC `PASSED` khi chuyển sang `QC_PASSED`, `PAYMENT_PENDING` hoặc `COMPLETED`. Khi chuyển sang `COMPLETED` hoặc `CLOSED`, backend tự cập nhật `endTime`.
+
+> **Giới hạn cần lưu ý khi QA:** API `PATCH /job-cards/{id}/status` vẫn cho phép người có quyền chuyển từ `QC_PASSED` sang `PAYMENT_PENDING` hoặc từ `PAYMENT_PENDING` sang `COMPLETED`, miễn là có QC đạt. API này hiện chưa kiểm tra báo giá đã duyệt hoặc xác nhận thanh toán. Vì vậy, dùng endpoint Checkout để kiểm tra đúng điều kiện báo giá; không xem việc đổi trạng thái trực tiếp là bằng chứng đã thanh toán.
 
 ### Job Task
 
-Các trạng thái hợp lệ:
+Các trạng thái được chấp nhận:
 
 ```text
 PENDING -> DISPATCHED -> IN_PROGRESS -> FINISHED
@@ -233,6 +305,30 @@ PENDING -> DISPATCHED -> IN_PROGRESS -> FINISHED
 - Chuyển sang `IN_PROGRESS`: tự đặt `startedAt`.
 - Chuyển sang `FINISHED`: tự đặt `finishedAt`.
 - Khi `FINISHED`: tính lại tổng tiền công của các báo giá chưa duyệt/từ chối.
+- Backend kiểm tra giá trị trạng thái hợp lệ; sơ đồ trên mô tả luồng nghiệp vụ thông thường, không phải mọi cạnh chuyển trạng thái đều được cưỡng chế.
+
+#### Điều phối thông minh (MVP)
+
+API gán tài nguyên:
+
+```http
+PATCH /api/v1/services/job-cards/{jobCardId}/tasks/{taskId}/assignment?technicianId={uuid}&bayId={short}
+```
+
+1. Chỉ tài nguyên có trong request mới được kiểm tra/cập nhật; có thể gán riêng technician, riêng bay hoặc cả hai.
+2. Technician hoặc bay đang được task khác ở trạng thái `DISPATCHED`, `IN_PROGRESS` hoặc `PAUSED` sử dụng sẽ bị từ chối.
+3. Task đang cập nhật được loại khỏi truy vấn xung đột để tránh tự xung đột.
+4. Bay phải tồn tại trong `service_bays` và có `is_active=true`.
+5. MVP chưa xác thực technician có tồn tại qua Identity Service.
+6. Kiểm tra trùng được thực hiện trước khi lưu, chưa có khóa/constraint chống hai yêu cầu đồng thời cùng chiếm tài nguyên.
+
+Thông báo lỗi:
+
+| Điều kiện | HTTP | `message` |
+| --- | --- | --- |
+| Technician đang có task chiếm dụng | `400` | `Kỹ thuật viên đang bận` |
+| Bay đang có task chiếm dụng | `400` | `Khoang sửa chữa đang bận` |
+| Bay không tồn tại hoặc inactive | `400` | `Khoang sửa chữa không tồn tại hoặc không hoạt động` |
 
 ### Service Quotation
 
@@ -256,9 +352,95 @@ Các trạng thái hợp lệ: `DRAFT`, `SENT_TO_CUSTOMER`, `PARTIALLY_APPROVED`
 
 Tài khoản trên là tài khoản in-memory dành cho môi trường phát triển và demo. Khi triển khai production cần thay bằng nguồn người dùng/JWT của hệ thống identity.
 
+### Quyền theo API
+
+| Nhóm API | Quyền được cấp |
+| --- | --- |
+| Tạo Appointment | `USER`, `SERVICE_ADVISOR` |
+| Xem Appointment | `USER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Cập nhật Appointment | `SERVICE_ADVISOR` |
+| Tra cứu Recall | `CUSTOMER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Tạo Job Card | `SERVICE_ADVISOR` |
+| Xem Job Card | `CUSTOMER`, `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
+| Cập nhật trạng thái/gán nhân sự Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Checkout Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Tạo báo giá | `SERVICE_ADVISOR` |
+| Xem báo giá | `CUSTOMER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Duyệt/từ chối báo giá | `CUSTOMER`, `SERVICE_ADVISOR` |
+| Tạo Job Task | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Xem/cập nhật Job Task | `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
+| Tạo phiếu QC | `FOREMAN_QC`, `SERVICE_ADVISOR` |
+| Xem phiếu QC | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN` |
+| Tạo Warranty Claim | `USER`, `SERVICE_ADVISOR` |
+| Xem Warranty Claim | `USER`, `CUSTOMER`, `SERVICE_ADVISOR` |
+| Cập nhật Warranty Claim | `SERVICE_ADVISOR` |
+
+Các API không nêu riêng ở bảng trên vẫn yêu cầu đăng nhập theo cấu hình mặc định; cần kiểm tra SecurityConfig nếu thêm endpoint mới.
+
 ## 6. Payload mẫu
 
-### Tạo báo giá từ danh sách phụ tùng
+Các ví dụ dưới đây dùng dữ liệu demo. Thay UUID mẫu bằng ID hợp lệ trong môi trường QA.
+
+### Tạo Appointment
+
+```http
+POST /api/v1/services/appointments
+```
+
+```json
+{
+  "vin": "RL4BZ3CDX00000001",
+  "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+  "appointmentDate": "2026-11-20T09:30:00",
+  "mileageMilestone": 15000,
+  "serviceType": "GENERAL_REPAIR",
+  "status": "BOOKED"
+}
+```
+
+`serviceType` hợp lệ: `PERIODIC_MAINTENANCE`, `RECALL`, `GENERAL_REPAIR`. `status` có thể bỏ qua để dùng mặc định `BOOKED`.
+
+### Tạo Job Card từ Appointment
+
+```http
+POST /api/v1/services/job-cards/from-appointment/{appointmentId}
+```
+
+Body mẫu (VIN và khách hàng được lấy từ Appointment):
+
+```json
+{
+  "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+  "foremanId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+  "intakeOdometer": 15000,
+  "fuelLevel": "HALF",
+  "intakeImages": "[]",
+  "initialSymptoms": "Bảo dưỡng định kỳ",
+  "serviceType": "GENERAL_REPAIR"
+}
+```
+
+### Tạo Job Task
+
+```json
+{
+  "taskName": "Thay dầu động cơ",
+  "standardLaborHours": 1.50,
+  "hourlyRate": 300000,
+  "status": "PENDING"
+}
+```
+
+```http
+POST /api/v1/services/job-cards/{jobCardId}/tasks
+```
+
+### Tạo Service Quotation từ danh sách phụ tùng
+
+```http
+POST /api/v1/services/job-cards/{jobCardId}/quotations/details
+```
 
 ```json
 {
@@ -274,24 +456,40 @@ Tài khoản trên là tài khoản in-memory dành cho môi trường phát tri
 }
 ```
 
-Endpoint:
+### Tạo QC Inspection
 
 ```http
-POST /api/v1/services/job-cards/{jobCardId}/quotations/details
+POST /api/v1/services/job-cards/{jobCardId}/qc-inspections
 ```
 
-### Tạo yêu cầu bảo hành
+```json
+{
+  "inspectorId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+  "testDriveRequired": false,
+  "checklistItems": "[]",
+  "result": "PASSED",
+  "failureReason": null
+}
+```
+
+`checklistItems` được gửi dưới dạng chuỗi JSON. `result` nhận `PASSED` hoặc `FAILED`.
+
+### Tạo Warranty Claim
+
+```http
+POST /api/v1/services/warranty-claims
+```
 
 ```json
 {
   "vin": "RL4BZ3CDX00000001",
   "customerName": "Khách hàng mẫu",
   "issueDescription": "Mô tả lỗi xe",
-  "evidenceImages": "[\"https://.../anh-loi-1.jpg\"]"
+  "evidenceImages": "[\"https://example.test/anh-loi-1.jpg\"]"
 }
 ```
 
-Backend kiểm tra VIN tồn tại và ngày hết hạn bảo hành trên xe tương ứng.
+Backend kiểm tra VIN tồn tại và thời hạn bảo hành trên xe tương ứng. `evidenceImages` được gửi dưới dạng chuỗi JSON.
 
 ## 7. JSON lỗi chuẩn
 
@@ -299,29 +497,54 @@ Backend kiểm tra VIN tồn tại và ngày hết hạn bảo hành trên xe t�
 {
   "status": 409,
   "message": "Job card cannot be completed without a PASSED QC inspection",
-  "timestamp": "2026-11-05T11:49:31.585"
+  "timestamp": "2026-11-13T10:49:31.585"
 }
 ```
 
-Các mã lỗi phổ biến:
+`timestamp` là thời điểm phát sinh lỗi theo giờ server. Các mã lỗi thường gặp:
 
 | HTTP status | Ý nghĩa |
 | --- | --- |
 | `400` | VIN không hợp lệ, payload hoặc trạng thái không hợp lệ |
 | `401` | Thiếu/chưa đúng thông tin đăng nhập |
 | `403` | Không đủ quyền truy cập |
-| `409` | Vi phạm luồng nghiệp vụ hoặc duyệt trạng thái |
+| `404` | Không tìm thấy tài nguyên hoặc tài nguyên không thuộc khách hàng hiện tại |
+| `409` | Vi phạm chuyển trạng thái hoặc quy tắc duyệt |
 | `422` | VIN hợp lệ nhưng ngoài thời hạn bảo hành |
+| `502` | OEM không truy cập được hoặc trả dữ liệu không hợp lệ |
 | `500` | Lỗi nội bộ máy chủ |
 
-## 8. Kiểm tra đã thực hiện
+## 8. Kiểm tra và hướng dẫn QA
 
-- Maven `clean test`: build thành công.
-- Workshop container chạy ổn định trên cổng `8084`.
-- VIN hợp lệ trả dữ liệu thành công; VIN sai hoặc không tồn tại trả `400`.
-- Báo giá chi tiết từ danh sách phụ tùng trả `200`.
-- Job Card chuyển sang `COMPLETED` khi chưa có QC đạt trả `409`.
-- Migration `007_workshop_completion.sql` đã chuyển các trường sau sang JSONB:
-  - `checklist_items`
-  - `parts_items`
-  - `evidence_images`
+Lệnh chạy toàn bộ unit test Workshop:
+
+```powershell
+mvn -f backend\pom.xml -pl workshop-service -am clean test
+```
+
+Tại lần xác minh code ngày **2026-11-13**, lệnh trên chạy thành công với **23 tests, 0 failures, 0 errors, 0 skipped**. Các test Checkout nằm trong `JobCardServiceTest` (điều kiện QC, tạo DTO/chuyển trạng thái, idempotency) và `JobCardControllerTest` (controller delegate). Điều phối MVP có 4 test trong `JobTaskServiceTest` (kỹ thuật viên bận, khoang bận, cập nhật task hiện tại, khoang không hoạt động).
+
+Đây là unit test dùng mock repository, không thay thế kiểm thử tích hợp HTTP + PostgreSQL. Khi QA kiểm thử thủ công, cần chuẩn bị dữ liệu Job Card, báo giá, phiếu QC và bay trong database.
+
+#### Checklist QA
+
+| # | Kịch bản | Kết quả mong đợi |
+| --- | --- | --- |
+| 1 | Checkout Job Card `QC_PASSED`, có báo giá `APPROVED` và QC `PASSED`. | HTTP `200`; trả Invoice DTO; trạng thái thành `PAYMENT_PENDING`. |
+| 2 | Checkout thiếu báo giá duyệt hoặc thiếu QC đạt. | HTTP `400`; trạng thái Job Card không đổi. |
+| 3 | Gọi Checkout lại khi Job Card ở `PAYMENT_PENDING`, rồi kiểm tra khi ở `COMPLETED`. | HTTP `200`; trả cùng dữ liệu invoice DTO. Không có invoice record để kiểm tra vì MVP chưa lưu hóa đơn. |
+| 4 | Gửi thêm field `total_amount` không đúng trong body. | Backend không dùng giá trị client gửi; tổng tiền phản hồi vẫn lấy từ báo giá đã duyệt trong database. |
+| 5 | Gán technician/bay đang được task khác ở trạng thái chiếm dụng. | HTTP `400` với thông báo tài nguyên đang bận. |
+| 6 | Gán lại tài nguyên hiện có cho chính task đó. | Không tự phát hiện xung đột với chính task. |
+| 7 | Gán bay không tồn tại hoặc `is_active=false`. | HTTP `400`. |
+| 8 | Gọi API không đăng nhập hoặc bằng role không được cấp quyền. | HTTP `401` hoặc `403` tương ứng. |
+
+Để kiểm thử điều phối, lấy `bay_id` đang hoạt động từ `service_bays`. Cần có hai task khác nhau để xác nhận một task đang chiếm dụng tài nguyên sẽ chặn task còn lại.
+
+#### Lưu ý về migration
+
+Migration `007_workshop_completion.sql` chuyển các trường sau sang JSONB:
+
+- `checklist_items`
+- `parts_items`
+- `evidence_images`
