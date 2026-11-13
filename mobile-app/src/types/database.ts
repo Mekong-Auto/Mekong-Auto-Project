@@ -34,6 +34,9 @@ export interface CustomerVehicle {
   model: string;
   production_year: number;
   current_mileage: number;
+  color?: string;      // Màu sơn thực tế từ DB
+  image_url?: string;  // URL ảnh xe từ Backend (nếu có)
+  imageUrl?: string;   // Tương thích chuẩn camelCase từ @mekong/types
 }
 
 export type JobCardStatus =
@@ -140,6 +143,8 @@ export interface VehicleInventoryItem {
   status: VehicleInventoryStatus;
   location: string;
   pdi_status: 'PENDING' | 'PASSED' | 'FAILED';
+  image_url?: string;  // URL ảnh xe từ Backend (nếu có)
+  imageUrl?: string;   // Tương thích chuẩn camelCase từ @mekong/types 
 }
 
 export interface TestDriveAppointment {

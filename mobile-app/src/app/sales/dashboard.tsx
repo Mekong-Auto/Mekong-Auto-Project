@@ -8,6 +8,7 @@ import {
   ScrollView,
   TextInput,
   Image,
+  ImageSourcePropType,
   ActivityIndicator,
   RefreshControl,
   Linking,
@@ -30,13 +31,23 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 
-const CAR_IMAGE = require('../../../assets/images/car.png');
+const FALLBACK_CAR_IMAGE = require('../../../assets/images/car.png');
 
-type SalesTab = 'LEADS' | 'INVENTORY' | 'QUOTE';
-type LeadFilterType = 'ALL' | AIClassification;
+type VehicleBodyType = 'PICKUP' | 'SUV' | 'SEDAN';
 
-const MAX_STAFF_DISCOUNT = 20000000;
-const PLATE_FEE = 20000000;
+type ExtendedInventoryItem = VehicleInventoryItem & {
+  image_url?: string | null;
+  imageUrl?: string | null;
+};
+
+const MODEL_CATALOG_URLS: Record<VehicleBodyType, string> = {
+  PICKUP:
+    'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=800&q=80',
+  SUV:
+    'https://images.unsplash.com/photo-1568844293986-8d0400bd4745?auto=format&fit=crop&w=800&q=80',
+  SEDAN:
+    'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=800&q=80',
+};
 
 const normalizeViText = (input?: string): string => {
   if (!input) return '';
@@ -47,6 +58,48 @@ const normalizeViText = (input?: string): string => {
     .replace(/Đ/g, 'd')
     .toLowerCase()
     .trim();
+};
+
+const detectVehicleBodyType = (modelText?: string): VehicleBodyType => {
+  const norm = normalizeViText(modelText);
+  if (
+    norm.includes('pickup') ||
+    norm.includes('hilux') ||
+    norm.includes('raptor') ||
+    norm.includes('ban tai') ||
+    norm.includes('4x4')
+  ) {
+    return 'PICKUP';
+  }
+  if (
+    norm.includes('cross') ||
+    norm.includes('suv') ||
+    norm.includes('hev') ||
+    norm.includes('hybrid')
+  ) {
+    return 'SUV';
+  }
+  return 'SEDAN';
+};
+
+const resolveInventoryImageSource = (
+  car: ExtendedInventoryItem
+): ImageSourcePropType => {
+  const remoteUrl = (car.image_url ?? car.imageUrl ?? '').trim();
+  if (remoteUrl.length > 0) {
+    return { uri: remoteUrl };
+  }
+
+  const combinedText = `${car.model_name ?? ''} ${car.variant_name ?? ''}`;
+  const bodyType = detectVehicleBodyType(combinedText);
+
+  if (bodyType === 'PICKUP') {
+    return { uri: MODEL_CATALOG_URLS.PICKUP };
+  }
+  if (bodyType === 'SUV') {
+    return { uri: MODEL_CATALOG_URLS.SUV };
+  }
+  return FALLBACK_CAR_IMAGE;
 };
 
 const formatLeadStatusVi = (status: LeadStatus): string => {
@@ -91,6 +144,12 @@ const getColorSwatchHex = (colorName: string): string => {
   if (norm.includes('xanh')) return '#2563eb';
   return '#64748b';
 };
+
+type SalesTab = 'LEADS' | 'INVENTORY' | 'QUOTE';
+type LeadFilterType = 'ALL' | AIClassification;
+
+const MAX_STAFF_DISCOUNT = 20000000;
+const PLATE_FEE = 20000000;
 
 export default function SalesDashboardScreen() {
   const router = useRouter();
@@ -903,6 +962,7 @@ export default function SalesDashboardScreen() {
                   const isHeld = car.status === 'HOLD';
                   const isIncoming = car.status === 'INCOMING';
                   const swatchColor = getColorSwatchHex(car.color);
+                  const carImgSource = resolveInventoryImageSource(car);
 
                   return (
                     <View key={car.vin} style={styles.vinCard}>
@@ -933,7 +993,7 @@ export default function SalesDashboardScreen() {
                         </View>
                       </View>
 
-                      {/* SHOWCASE HÌNH XE CẮT NỀN TRÊN THẺ KHO VIN */}
+                      {/* SHOWCASE HÌNH XE ĐỘNG THEO DÒNG TRÊN THẺ KHO VIN */}
                       <View style={styles.vinCarShowcaseRow}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.carTitle}>
@@ -960,9 +1020,9 @@ export default function SalesDashboardScreen() {
                           </View>
                         </View>
                         <Image
-                          source={CAR_IMAGE}
+                          source={carImgSource}
                           style={styles.vinCarThumb}
-                          resizeMode="contain"
+                          resizeMode="cover"
                         />
                       </View>
 
@@ -1027,6 +1087,8 @@ export default function SalesDashboardScreen() {
               {uniqueQuoteVariants.map((car) => {
                 const isSelected =
                   selectedVariantCar?.variant_id === car.variant_id;
+                const quoteCarImgSource = resolveInventoryImageSource(car);
+
                 return (
                   <TouchableOpacity
                     key={car.vin}
@@ -1037,9 +1099,9 @@ export default function SalesDashboardScreen() {
                     onPress={() => setSelectedVariantCar(car)}
                   >
                     <Image
-                      source={CAR_IMAGE}
+                      source={quoteCarImgSource}
                       style={styles.quoteCarThumb}
-                      resizeMode="contain"
+                      resizeMode="cover"
                     />
                     <View style={{ flex: 1 }}>
                       <Text
@@ -1614,6 +1676,10 @@ const styles = StyleSheet.create({
   vinCarThumb: {
     width: 96,
     height: 56,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
   carTitle: {
     fontFamily: FONTS.semibold,
@@ -1723,6 +1789,10 @@ const styles = StyleSheet.create({
   quoteCarThumb: {
     width: 66,
     height: 40,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
   variantSelectText: {
     fontFamily: FONTS.bold,

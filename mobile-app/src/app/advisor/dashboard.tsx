@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
+  ImageSourcePropType,
   ActivityIndicator,
   Modal,
   RefreshControl,
@@ -26,7 +27,94 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 
-const CAR_IMAGE = require('../../../assets/images/car.png');
+const FALLBACK_CAR_IMAGE = require('../../../assets/images/car.png');
+
+type VehicleBodyType = 'PICKUP' | 'SUV' | 'SEDAN';
+
+type ExtendedVehicle = CustomerVehicle & {
+  color?: string;
+  image_url?: string | null;
+  imageUrl?: string | null;
+};
+
+const MODEL_CATALOG_URLS: Record<VehicleBodyType, string> = {
+  PICKUP:
+    'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=800&q=80',
+  SUV:
+    'https://images.unsplash.com/photo-1568844293986-8d0400bd4745?auto=format&fit=crop&w=800&q=80',
+  SEDAN:
+    'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=800&q=80',
+};
+
+const normalizeModelText = (val?: string): string => {
+  if (!val) return '';
+  return val
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase();
+};
+
+const detectVehicleBodyType = (modelText?: string): VehicleBodyType => {
+  const norm = normalizeModelText(modelText);
+  if (
+    norm.includes('pickup') ||
+    norm.includes('hilux') ||
+    norm.includes('raptor') ||
+    norm.includes('ban tai') ||
+    norm.includes('4x4')
+  ) {
+    return 'PICKUP';
+  }
+  if (
+    norm.includes('cross') ||
+    norm.includes('suv') ||
+    norm.includes('hev') ||
+    norm.includes('hybrid')
+  ) {
+    return 'SUV';
+  }
+  return 'SEDAN';
+};
+
+const getBodyTypeLabelVi = (bodyType: VehicleBodyType): string => {
+  switch (bodyType) {
+    case 'PICKUP':
+      return 'Bán tải 4x4';
+    case 'SUV':
+      return 'SUV / Crossover';
+    default:
+      return 'Sedan Hạng D';
+  }
+};
+
+const resolveVehicleImageSource = (
+  vehicle: ExtendedVehicle,
+  forceLocalFallback: boolean
+): ImageSourcePropType => {
+  if (forceLocalFallback) {
+    return FALLBACK_CAR_IMAGE;
+  }
+
+  // 1. Ưu tiên tuyệt đối ảnh xe thực tế do API Backend trả về (nếu có)
+  const remoteUrl = (vehicle.image_url ?? vehicle.imageUrl ?? '').trim();
+  if (remoteUrl.length > 0) {
+    return { uri: remoteUrl };
+  }
+
+  // 2. Tự động chọn đúng kiểu dáng xe theo thông số Model (Pickup / SUV Cross / Sedan)
+  const bodyType = detectVehicleBodyType(vehicle.model);
+  if (bodyType === 'PICKUP') {
+    return { uri: MODEL_CATALOG_URLS.PICKUP };
+  }
+  if (bodyType === 'SUV') {
+    return { uri: MODEL_CATALOG_URLS.SUV };
+  }
+
+  // 3. Với dòng Sedan mặc định dùng ảnh tách nền local sắc nét
+  return FALLBACK_CAR_IMAGE;
+};
 
 const FUEL_LEVELS = [
   { label: '1/4', percent: 25 },
@@ -53,8 +141,9 @@ export default function ServiceAdvisorIntakeScreen() {
   const [vinInput, setVinInput] = useState('VN1MEKONG20260001');
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [vehicle, setVehicle] = useState<CustomerVehicle | null>(null);
+  const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
   const [recallAlert, setRecallAlert] = useState<RecallAlert | null>(null);
+  const [imgFallback, setImgFallback] = useState(false);
 
   // State Form Tiếp nhận (Bảng job_cards)
   const [intakeOdometer, setIntakeOdometer] = useState('');
@@ -119,6 +208,7 @@ export default function ServiceAdvisorIntakeScreen() {
       }
 
       setLoading(true);
+      setImgFallback(false);
       try {
         const [vehicleData, recallData] = await Promise.all([
           workshopService.getVehicleByVin(targetVin),
@@ -507,7 +597,7 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE KÈM HÌNH XE DIGITAL TWIN & NÚT GỌI 1 CHẠM */}
+        {/* KHU VỰC 2: THÔNG TIN HỒ SƠ XE KÈM ẢNH ĐỘNG THEO MODEL & NÚT GỌI 1 CHẠM */}
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
             <View style={styles.digitalTwinShowcase}>
@@ -519,11 +609,19 @@ export default function ServiceAdvisorIntakeScreen() {
                   <Text style={styles.yearBadgeText}>SX {vehicle.production_year}</Text>
                 </View>
               </View>
-              <Image
-                source={CAR_IMAGE}
-                style={styles.digitalTwinCarImg}
-                resizeMode="contain"
-              />
+              <View style={styles.carThumbContainer}>
+                <Image
+                  source={resolveVehicleImageSource(vehicle, imgFallback)}
+                  onError={() => setImgFallback(true)}
+                  style={styles.digitalTwinCarImg}
+                  resizeMode="cover"
+                />
+                <View style={styles.bodyTypeTag}>
+                  <Text style={styles.bodyTypeTagText}>
+                    {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
+                  </Text>
+                </View>
+              </View>
             </View>
 
             <View style={styles.infoGrid}>
@@ -1137,10 +1235,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
   },
+  carThumbContainer: {
+    alignItems: 'center',
+    marginLeft: 8,
+  },
   digitalTwinCarImg: {
-    width: 118,
-    height: 68,
-    marginLeft: 6,
+    width: 116,
+    height: 70,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  bodyTypeTag: {
+    marginTop: 4,
+    backgroundColor: COLORS.ink,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+  },
+  bodyTypeTagText: {
+    fontFamily: FONTS.bold,
+    fontSize: 9,
+    fontWeight: '800',
+    color: COLORS.white,
   },
 
   infoGrid: { flexDirection: 'row', gap: 10 },
@@ -1394,7 +1512,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(36, 85, 235, 0.88)',
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: RADIUS.pill,
   },
   zoneTagOnThumbText: {
     fontFamily: FONTS.bold,
