@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
-  Building2,
   CalendarDays,
   CarFront,
   ChevronRight,
@@ -26,13 +25,18 @@ import { customersDemo } from '../../features/sales/mocks/customers-demo';
 import type { CustomerCrmDemoRecord } from '../../features/sales/types';
 import './customer-detail.css';
 
-const defaultCustomerVehicleImage = new URL(
-  '../../../../../public/images/Toyota_Camry/Camry_25HV_2024/exterior/camry-2.jpg',
-  import.meta.url,
-).href;
-
 function getInitials(name: string) {
   return name.split(' ').slice(-2).map((part) => part[0]).join('').toLocaleUpperCase('vi');
+}
+
+function getVehicleImage(vehicle: string) {
+  if (vehicle.includes('Corolla Cross')) {
+    return '/images/Toyota_Corolla_Cross/General_Illustrations_2023/exterior/1793700058171_281827867772496932_2633334277917370694_0a25214f0cbf28cb08591026d1ba307b.jpg';
+  }
+  if (vehicle.includes('Hilux')) {
+    return '/images/Toyota_Hilux/28_4x4_AT_Adventure_2024/exterior/20221010124839-1.jpeg';
+  }
+  return '/images/Toyota_Camry/Camry_25HV_2024/exterior/camry-2.jpg';
 }
 
 export function CustomerDetailPage() {
@@ -197,7 +201,7 @@ function Field({ label, required, wide, children }: { label: string; required?: 
 }
 
 function CustomerProfile({ customer }: { customer: CustomerCrmDemoRecord }) {
-  const vehicleImage = defaultCustomerVehicleImage;
+  const lastInteractionDate = customer.interactions[0]?.at.split(' ')[0] ?? customer.lastContactLabel.split(',')[0];
 
   return (
     <aside aria-label={`Hồ sơ khách hàng ${customer.fullName}`} className="customer-profile">
@@ -216,23 +220,21 @@ function CustomerProfile({ customer }: { customer: CustomerCrmDemoRecord }) {
           <span className="customer-profile__interest"><CarFront aria-hidden="true" size={15} />Quan tâm: <strong>{customer.interestedVehicle}</strong></span>
         </div>
         <div className="customer-profile__vehicle">
-          <img alt={`${customer.interestedVehicle} — ảnh tạm`} src={vehicleImage} />
-          <span>{customer.interestedVehicle}</span>
+          <img src={getVehicleImage(customer.interestedVehicle)} alt={`Ảnh ${customer.interestedVehicle}`} />
         </div>
-        <nav className="customer-profile__tabs"><button className="is-active" type="button">Tổng quan</button><button type="button">Lịch sử</button><button type="button">Xe quan tâm</button><button type="button">Ghi chú</button></nav>
       </div>
 
       <dl className="customer-profile__meta">
         <div><dt><CalendarDays aria-hidden="true" size={14} />Ngày tạo KH</dt><dd>15/03/2025</dd></div>
         <div><dt><ArrowUpRight aria-hidden="true" size={14} />Phân khúc</dt><dd>VIP</dd></div>
         <div><dt><Info aria-hidden="true" size={14} />Nguồn</dt><dd>{customer.acquisitionSource}</dd></div>
-        <div><dt><Clock3 aria-hidden="true" size={14} />Lần cuối tương tác</dt><dd>{customer.lastContactLabel}</dd></div>
+        <div><dt><Clock3 aria-hidden="true" size={14} />Lần cuối tương tác</dt><dd>{lastInteractionDate}</dd></div>
         <div><dt><UsersRound aria-hidden="true" size={14} />Nhân viên phụ trách</dt><dd>{customer.assignedSalesperson}</dd></div>
       </dl>
 
       <section className="customer-history">
         <h3><CarFront aria-hidden="true" size={16} />Xe quan tâm gần nhất</h3>
-        <div className="customer-profile__vehicle-summary"><img alt={customer.interestedVehicle} src={vehicleImage} /><div><strong>{customer.interestedVehicle}</strong><span>Phiên bản 1.8V</span><a href="#customer-vehicle">Xem chi tiết →</a></div></div>
+        <div className="customer-profile__vehicle-summary"><CarFront aria-hidden="true" size={20} /><div><strong>{customer.interestedVehicle}</strong><span>Phiên bản 1.8V</span></div></div>
         <h3 className="customer-history-heading"><Clock3 aria-hidden="true" size={16} />Lịch sử tương tác <span>DEMO</span></h3>
         <ol>
           {customer.interactions.map((interaction, index) => (

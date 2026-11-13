@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   Award,
-  BarChart3,
   BriefcaseBusiness,
   CalendarDays,
   CheckCircle2,

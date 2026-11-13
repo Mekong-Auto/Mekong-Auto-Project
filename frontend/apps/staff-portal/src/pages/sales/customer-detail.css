@@ -75,6 +75,7 @@
 .customer-profile__edit { display: inline-flex; min-height: 29px; align-items: center; gap: 5px; padding: 0 10px; border: 1px solid #a9c9f5; border-radius: 7px; color: #287cf0; background: #fff; font-size: 10px; font-weight: 700; }
 .customer-profile__close { display: none; }
 .customer-profile__identity { min-height: 143px; padding: 12px 0 10px; }
+.customer-profile__identity{min-height:125px;padding:20px 0 18px}.customer-profile__contact{flex:1}
 .customer-avatar--large { width: 92px; height: 92px; font-size: 22px; }
 .customer-profile__contact h3 { font-size: 17px; }
 .customer-profile__contact > p { font-size: 10px; }
@@ -95,9 +96,11 @@
 .customer-profile__vehicle-summary strong { color: #263b5e; font-size: 12px; }
 .customer-profile__vehicle-summary span { color: #71819a; font-size: 10px; }
 .customer-profile__vehicle-summary a { color: #287cf0; font-size: 10px; font-weight: 700; text-decoration: none; }
+.customer-profile__vehicle-summary>svg { flex:0 0 auto; color:#287cf0; }
 .customer-history-heading { padding-top: 9px; border-top: 1px solid #edf1f7; }
 .customer-profile__actions { grid-template-columns: repeat(3, 1fr); gap: 7px; padding-top: 10px; }
 .customer-profile__actions a, .customer-profile__actions button { min-height: 36px; justify-content: center; border-color: #a9c9f5; color: #287cf0; background: #fff; font-size: 10px; }
+.customer-profile__actions a{min-width:0;gap:6px;white-space:nowrap;overflow:hidden}
 .customer-profile__actions a:first-child { color: #287cf0; background: #eef5ff; }
 @media (max-width: 1050px) { .customer-page--detail-open .customer-workspace { grid-template-columns: 1fr; } }
 @media (max-width: 760px) {
@@ -342,7 +345,7 @@
 }
 
 .customer-page--detail-open .customer-workspace {
-  grid-template-columns: minmax(0, 1fr) minmax(390px, .98fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(420px, .85fr);
 }
 
 .customer-list-panel,

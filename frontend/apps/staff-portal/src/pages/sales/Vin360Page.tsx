@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, CarFront, CheckCircle2, Copy, Gauge, History, Printer, QrCode, RotateCw, Search, Settings, ShieldCheck, Wrench } from 'lucide-react';
+import { Activity, CarFront, Copy, Gauge, History, Printer, QrCode, RotateCw, Search, Settings, ShieldCheck, Wrench } from 'lucide-react';
 import './vin-pages.css';
 
 const vehicle = {
