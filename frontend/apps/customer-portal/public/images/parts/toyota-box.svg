@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </radialGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)" rx="24"/>
+  <ellipse cx="200" cy="245" rx="125" ry="16" fill="#94a3b8" opacity="0.3" filter="blur(8px)"/>
+  <!-- Isometric Red Toyota Parts Packaging Box -->
+  <g filter="url(#sh)" transform="translate(90, 65)">
+    <!-- Top Face -->
+    <path d="M110,15 L205,55 L110,95 L15,55 Z" fill="#ef4444" stroke="#b91c1c" stroke-width="1.5"/>
+    <!-- Left Face -->
+    <path d="M15,55 L110,95 L110,185 L15,145 Z" fill="#b91c1c" stroke="#991b1b" stroke-width="1.5"/>
+    <!-- Right Face -->
+    <path d="M110,95 L205,55 L205,145 L110,185 Z" fill="#dc2626" stroke="#991b1b" stroke-width="1.5"/>
+    <!-- Toyota Pattern on Top -->
+    <text x="60" y="55" fill="#ffffff" font-size="12" font-weight="bold" font-family="sans-serif" transform="rotate(20 60 55)">TOYOTA</text>
+    <!-- Label on Right Face -->
+    <polygon points="125,98 190,72 190,135 125,160" fill="#ffffff"/>
+    <text x="130" y="116" fill="#dc2626" font-size="9" font-weight="900" font-family="sans-serif" transform="rotate(-20 130 116)">GENUINE PARTS</text>
+    <line x1="130" y1="124" x2="180" y2="104" stroke="#0f172a" stroke-width="2" stroke-dasharray="2,2"/>
+  </g>
+  <rect x="26" y="22" width="120" height="24" rx="12" fill="#fee2e2" stroke="#fecaca"/>
+  <text x="34" y="38" fill="#b91c1c" font-size="10" font-weight="bold" font-family="sans-serif">TOYOTA GENUINE PARTS</text>
+</svg>

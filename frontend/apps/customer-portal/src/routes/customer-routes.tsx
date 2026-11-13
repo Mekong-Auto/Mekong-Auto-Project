@@ -7,6 +7,7 @@ import { VehicleDetailPage } from '../pages/VehicleDetailPage';
 import { TestDrivePage } from '../pages/TestDrivePage';
 import { ServiceBookingPage } from '../pages/ServiceBookingPage';
 import { VinLookupPage } from '../pages/VinLookupPage';
+import { PartsCatalogPage } from '../pages/PartsCatalogPage';
 import { RepairTrackingPage } from '../pages/RepairTrackingPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
@@ -28,6 +29,7 @@ export const customerRoutes: RouteObject[] = [
       { path: '/customer/test-drives', element: <TestDrivePage /> },
       { path: '/customer/service-bookings', element: <ServiceBookingPage /> },
       { path: '/customer/vin-lookup', element: <VinLookupPage /> },
+      { path: '/customer/parts', element: <PartsCatalogPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

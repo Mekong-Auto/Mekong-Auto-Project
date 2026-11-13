@@ -1,0 +1,58 @@
+name: Spare Parts CI - PostgreSQL Integration
+
+on:
+  push:
+    paths:
+      - 'backend/parts-service/**'
+      - '.github/workflows/parts-ci.yml'
+  pull_request:
+    paths:
+      - 'backend/parts-service/**'
+      - '.github/workflows/parts-ci.yml'
+
+jobs:
+  parts-integration-test:
+    name: Test with PostgreSQL 17
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: parts_ci_secure_2026
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Initialize mekong_parts Empty Schema
+        run: |
+          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
+          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
+          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
+          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/005_parts.sql"
+
+      - name: Run Maven Verify (Unit & PostgreSQL Integration Tests)
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/mekong_parts
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: parts_ci_secure_2026
+        run: |
+          cd backend
+          mvn clean verify -pl parts-service -am
