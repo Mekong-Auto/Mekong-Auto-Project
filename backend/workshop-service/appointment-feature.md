@@ -134,6 +134,31 @@ http://localhost:8084/api/v1/services
 | `GET` | `/warranty-claims?vin={vin}` | Lọc yêu cầu theo VIN |
 | `PATCH` | `/warranty-claims/{id}/status?status={status}` | Cập nhật trạng thái |
 
+### Tra cứu triệu hồi
+
+| Method | Endpoint | Mô tả |
+| --- | --- | --- |
+| `GET` | `/recalls/check/{vin}` | Tra cứu chiến dịch triệu hồi từ OEM theo VIN; khách hàng chỉ được tra cứu xe thuộc tài khoản của mình. Trả `recallFound` cùng chi tiết chiến dịch khi xe bị ảnh hưởng. |
+
+Khi nhân viên quét/nhập VIN ở màn hình tiếp nhận, frontend cần gọi API này trước khi lập Job Card và hiển thị cảnh báo cùng mã chiến dịch, phụ tùng yêu cầu và số giờ công nếu `recallFound=true`. Nếu OEM không truy cập được hoặc trả dữ liệu không hợp lệ, API trả lỗi `502`; không được hiểu lỗi này là xe không thuộc diện triệu hồi. Cấu hình URL qua `OEM_MOCK_URL`.
+
+Response mẫu khi có chiến dịch:
+
+```json
+{
+  "vin": "RL4BZ3CDX00000001",
+  "recallFound": true,
+  "campaigns": [
+    {
+      "campaignId": "RC-2026-TAKATA-01",
+      "campaignName": "Chiến dịch thay thế cụm bơm khí túi khí phía người lái",
+      "requiredPartCode": "AIRBAG-MODULE-01",
+      "laborHours": 1.5
+    }
+  ]
+}
+```
+
 ## 4. Quy tắc trạng thái
 
 ### Phạm vi dữ liệu tài khoản khách hàng demo

@@ -17,9 +17,9 @@
           "uuid": "resp-recall-200",
           "rules": [],
           "statusCode": 200,
-          "label": "Danh sach 50 VIN thuoc dien trieu hoi tui khi",
+          "label": "Danh sach VIN thuoc dien trieu hoi tui khi",
           "headers": [{ "key": "Content-Type", "value": "application/json" }],
-          "body": "{\n  \"campaignId\": \"RC-2026-TAKATA-01\",\n  \"campaignName\": \"Chiến dịch thay thế cụm bơm khí túi khí phía người lái\",\n  \"affectedVins\": [\n    \"MK2026VN0001001\",\n    \"MK2026VN0001002\",\n    \"MK2026VN0001003\",\n    \"MK2026VN0001037\"\n  ],\n  \"requiredPartCode\": \"AIRBAG-MODULE-01\",\n  \"laborHours\": 1.5\n}"
+          "body": "{\n  \"campaignId\": \"RC-2026-TAKATA-01\",\n  \"campaignName\": \"Chiến dịch thay thế cụm bơm khí túi khí phía người lái\",\n  \"affectedVins\": [\n    \"RL4BZ3CDX00000001\",\n    \"MK2026VN0001001\",\n    \"MK2026VN0001002\",\n    \"MK2026VN0001003\",\n    \"MK2026VN0001037\"\n  ],\n  \"requiredPartCode\": \"AIRBAG-MODULE-01\",\n  \"laborHours\": 1.5\n}"
         }
       ]
     },
@@ -73,4 +73,3 @@
     }
   ]
 }
-

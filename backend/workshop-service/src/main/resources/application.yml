@@ -6,6 +6,8 @@ server:
 workshop:
   demo:
     customer-id: ${WORKSHOP_DEMO_CUSTOMER_ID:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}
+  oem:
+    base-url: ${OEM_MOCK_URL:http://localhost:3001}
 
 spring:
   datasource:
