@@ -2,20 +2,23 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
-import com.mekong.workshop.entity.QcInspection;
+import com.mekong.workshop.repository.ServiceQuotationRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
-import java.util.Locale;
 
 @Service
 public class JobCardService {
@@ -24,15 +27,18 @@ public class JobCardService {
     private final AppointmentRepository appointmentRepository;
     private final CustomerVehicleRepository customerVehicleRepository;
     private final QcInspectionRepository qcInspectionRepository;
+    private final ServiceQuotationRepository serviceQuotationRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
                           CustomerVehicleRepository customerVehicleRepository,
-                          QcInspectionRepository qcInspectionRepository) {
+                          QcInspectionRepository qcInspectionRepository,
+                          ServiceQuotationRepository serviceQuotationRepository) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
         this.customerVehicleRepository = customerVehicleRepository;
         this.qcInspectionRepository = qcInspectionRepository;
+        this.serviceQuotationRepository = serviceQuotationRepository;
     }
 
     public JobCard create(JobCard jobCard) {
@@ -125,6 +131,49 @@ public class JobCardService {
             jobCard.setEndTime(LocalDateTime.now());
         }
         return jobCardRepository.save(jobCard);
+    }
+
+    @Transactional
+    public InvoiceDTO checkout(UUID id) {
+        JobCard jobCard = get(id);
+        ServiceQuotation approvedQuotation = serviceQuotationRepository
+                .findByJobCardIdAndStatus(id, "APPROVED").stream()
+                .max(Comparator.comparing(
+                        ServiceQuotation::getCustomerApprovedAt,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Checkout requires a customer-approved quotation"));
+
+        if ("PAYMENT_PENDING".equals(jobCard.getStatus()) || "COMPLETED".equals(jobCard.getStatus())) {
+            return createInvoiceDto(jobCard, approvedQuotation);
+        }
+
+        boolean qcPassed = qcInspectionRepository.findByJobCardId(id).stream()
+                .anyMatch(qc -> "PASSED".equals(qc.getResult()));
+        if (!qcPassed) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Checkout requires a PASSED QC inspection");
+        }
+
+        if (!"QC_PASSED".equals(jobCard.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Job card must be QC_PASSED before checkout");
+        }
+
+        jobCard.setStatus("PAYMENT_PENDING");
+        jobCardRepository.save(jobCard);
+        return createInvoiceDto(jobCard, approvedQuotation);
+    }
+
+    private InvoiceDTO createInvoiceDto(JobCard jobCard, ServiceQuotation quotation) {
+        return new InvoiceDTO(
+                "SRV-" + jobCard.getJobCardNumber(),
+                jobCard.getId(),
+                quotation.getId(),
+                jobCard.getCustomerId(),
+                quotation.getTotalLaborCost().add(quotation.getTotalPartsCost()),
+                quotation.getTaxAmount(),
+                quotation.getGrandTotal());
     }
 
     public JobCard assignPersonnel(UUID id, UUID serviceAdvisorId, UUID foremanId) {

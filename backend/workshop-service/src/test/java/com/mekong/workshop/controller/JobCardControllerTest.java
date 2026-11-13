@@ -1,6 +1,7 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.service.JobCardService;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -42,6 +43,20 @@ class JobCardControllerTest {
 
         assertSame(expected, actual);
         verify(jobCardService).getByCustomerIdAndVin(customerId, "RL4BZ3CDX00000001");
+    }
+
+    @Test
+    void checkoutDelegatesToServiceAndReturnsInvoiceDto() {
+        UUID jobCardId = UUID.randomUUID();
+        InvoiceDTO expected = new InvoiceDTO(
+                "SRV-JC-001", jobCardId, UUID.randomUUID(), UUID.randomUUID(),
+                java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(11));
+        when(jobCardService.checkout(jobCardId)).thenReturn(expected);
+
+        InvoiceDTO actual = controller.checkout(jobCardId);
+
+        assertSame(expected, actual);
+        verify(jobCardService).checkout(jobCardId);
     }
 
     private UsernamePasswordAuthenticationToken customerAuthentication(UUID customerId) {

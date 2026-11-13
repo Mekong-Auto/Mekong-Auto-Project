@@ -1,6 +1,7 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
@@ -60,6 +61,11 @@ public class JobCardController {
     @PatchMapping("/{id}/status")
     public JobCard updateStatus(@PathVariable UUID id, @RequestParam String status) {
         return jobCardService.updateStatus(id, status);
+    }
+
+    @PostMapping("/{id}/checkout")
+    public InvoiceDTO checkout(@PathVariable UUID id) {
+        return jobCardService.checkout(id);
     }
 
     @PatchMapping("/{id}/assignment")

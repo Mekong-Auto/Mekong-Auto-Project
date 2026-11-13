@@ -97,6 +97,9 @@ http://localhost:8084/api/v1/services
 | `GET` | `/job-cards/{id}` | Lấy chi tiết Job Card |
 | `PATCH` | `/job-cards/{id}/status?status={status}` | Cập nhật trạng thái |
 | `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán Service Advisor và Foreman |
+| `POST` | `/job-cards/{id}/checkout` | Kiểm tra báo giá đã duyệt và QC đạt, chuyển Job Card sang `PAYMENT_PENDING`, trả Invoice DTO |
+
+Checkout hiện tạo Invoice DTO từ báo giá đã duyệt trong Workshop; không nhận tổng tiền từ request body và chưa ghi hóa đơn vào Finance. Gọi lại khi Job Card đã ở `PAYMENT_PENDING` hoặc `COMPLETED` trả lại cùng dữ liệu hóa đơn tổng hợp, không tạo bản ghi mới. Xác nhận thanh toán và tích hợp lưu hóa đơn với Finance chưa nằm trong MVP này.
 
 ### Job Tasks
 

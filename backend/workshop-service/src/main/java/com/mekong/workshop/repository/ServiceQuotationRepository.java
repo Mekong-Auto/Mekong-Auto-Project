@@ -8,4 +8,6 @@ import java.util.UUID;
 
 public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotation, UUID> {
     List<ServiceQuotation> findByJobCardId(UUID jobCardId);
+
+    List<ServiceQuotation> findByJobCardIdAndStatus(UUID jobCardId, String status);
 }
