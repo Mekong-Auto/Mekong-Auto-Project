@@ -11,4 +11,8 @@ import java.util.UUID;
 public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
 
     List<JobTask> findByJobCardId(UUID jobCardId);
+
+    boolean existsByTechnicianIdAndStatusInAndIdNot(UUID technicianId, List<String> statuses, UUID taskId);
+
+    boolean existsByBayIdAndStatusInAndIdNot(Short bayId, List<String> statuses, UUID taskId);
 }

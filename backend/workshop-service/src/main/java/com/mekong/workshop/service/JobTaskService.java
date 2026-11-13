@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
 import org.springframework.http.HttpStatus;
@@ -18,12 +19,19 @@ import java.util.UUID;
 @Service
 public class JobTaskService {
 
+    private static final List<String> RESOURCE_OCCUPYING_STATUSES =
+            List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+
     private final JobTaskRepository jobTaskRepository;
     private final ServiceQuotationRepository quotationRepository;
+    private final ServiceBayRepository serviceBayRepository;
 
-    public JobTaskService(JobTaskRepository jobTaskRepository, ServiceQuotationRepository quotationRepository) {
+    public JobTaskService(JobTaskRepository jobTaskRepository,
+                          ServiceQuotationRepository quotationRepository,
+                          ServiceBayRepository serviceBayRepository) {
         this.jobTaskRepository = jobTaskRepository;
         this.quotationRepository = quotationRepository;
+        this.serviceBayRepository = serviceBayRepository;
     }
 
     public JobTask create(UUID jobCardId, JobTask task) {
@@ -83,6 +91,18 @@ public class JobTaskService {
         if (!jobCardId.equals(task.getJobCardId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Job task does not belong to the specified job card");
+        }
+        if (bayId != null && !serviceBayRepository.existsByIdAndActiveTrue(bayId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Khoang sửa chữa không tồn tại hoặc không hoạt động");
+        }
+        if (technicianId != null && jobTaskRepository.existsByTechnicianIdAndStatusInAndIdNot(
+                technicianId, RESOURCE_OCCUPYING_STATUSES, taskId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Kỹ thuật viên đang bận");
+        }
+        if (bayId != null && jobTaskRepository.existsByBayIdAndStatusInAndIdNot(
+                bayId, RESOURCE_OCCUPYING_STATUSES, taskId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoang sửa chữa đang bận");
         }
         if (technicianId != null) {
             task.setTechnicianId(technicianId);
