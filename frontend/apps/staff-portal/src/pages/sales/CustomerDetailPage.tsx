@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
+  Building2,
   CalendarDays,
   CarFront,
   ChevronRight,
@@ -16,8 +17,10 @@ import {
   Plus,
   Phone,
   Search,
+  Save,
   UserRound,
   UsersRound,
+  X,
 } from 'lucide-react';
 import { customersDemo } from '../../features/sales/mocks/customers-demo';
 import type { CustomerCrmDemoRecord } from '../../features/sales/types';
@@ -39,6 +42,8 @@ export function CustomerDetailPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [segmentFilter, setSegmentFilter] = useState('ALL');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [notice, setNotice] = useState('');
   const normalizedSearch = search.trim().toLocaleLowerCase('vi');
   const sources = [...new Set(customers.map((customer) => customer.acquisitionSource))];
   const filteredCustomers = customers.filter((customer) => {
@@ -60,6 +65,7 @@ export function CustomerDetailPage() {
   ];
 
   return (
+    <>
     <main className={`customer-page${selectedCustomer ? ' customer-page--detail-open' : ''}`}>
       <header className="customer-page__heading">
         <div className="customer-page__heading-copy">
@@ -100,7 +106,7 @@ export function CustomerDetailPage() {
               <h2>Danh sách khách hàng</h2>
               <span>Quản lý thông tin khách hàng toàn diện</span>
             </div>
-            <div className="customer-list-panel__actions"><button type="button"><Download size={15} />Xuất Excel</button><button className="customer-add-button" type="button"><Plus size={16} />Thêm khách hàng</button></div>
+            <div className="customer-list-panel__actions"><button type="button"><Download size={15} />Xuất Excel</button><button className="customer-add-button" onClick={() => setIsCreateOpen(true)} type="button"><Plus size={16} />Thêm khách hàng</button></div>
           </div>
 
           <div className="customer-list-toolbar">
@@ -163,7 +169,31 @@ export function CustomerDetailPage() {
         )}
       </div>
     </main>
+      {notice && <div className="customer-toast" role="status">{notice}</div>}
+      {isCreateOpen && <CreateCustomerModal onClose={() => setIsCreateOpen(false)} onSaved={() => { setIsCreateOpen(false); setNotice('Đã lưu khách hàng vào danh sách demo'); window.setTimeout(() => setNotice(''), 2600); }} />}
+    </>
   );
+}
+
+function CreateCustomerModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [customerType, setCustomerType] = useState<'personal' | 'business'>('personal');
+
+  return <div className="customer-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <form className="customer-create-modal" onSubmit={(event) => { event.preventDefault(); onSaved(); }}>
+      <header><div><p>SALES &amp; CRM</p><h2>Thêm khách hàng</h2><span>Tạo hồ sơ khách hàng mới trong CRM</span></div><button aria-label="Đóng" onClick={onClose} type="button"><X size={18} /></button></header>
+      <div className="customer-create-body">
+        <section className="customer-form-section"><h3><span>01</span>Thông tin cơ bản</h3><div className="customer-form-grid"><Field label="Loại khách hàng" required><select value={customerType} onChange={(event) => setCustomerType(event.target.value as 'personal' | 'business')}><option value="personal">Cá nhân</option><option value="business">Doanh nghiệp</option></select></Field><Field label="Mã khách hàng"><input defaultValue="Tự động tạo" readOnly /></Field>{customerType === 'personal' ? <><Field label="Họ và tên" required><input placeholder="Nhập họ và tên khách hàng" required /></Field><Field label="Số điện thoại" required><input placeholder="090xxxxxxxx" required /></Field><Field label="Email"><input placeholder="example@email.com" type="email" /></Field><Field label="Ngày sinh"><input placeholder="dd/mm/yyyy" type="date" /></Field><Field label="Giới tính"><select defaultValue=""><option value="" disabled>Chọn giới tính</option><option>Nam</option><option>Nữ</option><option>Khác</option></select></Field></> : <><Field label="Tên doanh nghiệp" required><input placeholder="Nhập tên doanh nghiệp" required /></Field><Field label="Mã số thuế" required><input placeholder="Nhập mã số thuế" required /></Field><Field label="Người đại diện" required><input placeholder="Nhập họ tên người đại diện" required /></Field><Field label="Chức vụ"><input placeholder="Giám đốc / Tổng giám đốc" /></Field><Field label="Số điện thoại" required><input placeholder="090xxxxxxxx" required /></Field><Field label="Email doanh nghiệp"><input placeholder="contact@company.com" type="email" /></Field></>}</div></section>
+        <section className="customer-form-section"><h3><span>02</span>{customerType === 'personal' ? 'Thông tin giấy tờ' : 'Thông tin pháp lý'}</h3><div className="customer-form-grid">{customerType === 'personal' ? <><Field label="Loại giấy tờ"><select defaultValue="CCCD"><option>CCCD</option><option>Hộ chiếu</option></select></Field><Field label="Số giấy tờ"><input placeholder="Nhập số giấy tờ" /></Field></> : <><Field label="Loại giấy tờ"><select defaultValue="Mã số thuế"><option>Mã số thuế</option><option>Giấy phép kinh doanh</option></select></Field><Field label="Số giấy tờ"><input placeholder="Nhập số giấy phép / mã số thuế" /></Field></>}</div></section>
+        <section className="customer-form-section"><h3><span>03</span>Địa chỉ khách hàng</h3><div className="customer-form-grid"><Field label="Tỉnh / Thành phố"><select defaultValue=""><option value="" disabled>Chọn tỉnh / thành phố</option><option>TP. Hồ Chí Minh</option><option>Đồng Nai</option><option>Bình Dương</option></select></Field><Field label="Phường / Xã"><select defaultValue=""><option value="" disabled>Chọn phường / xã</option><option>Phường Bến Nghé</option><option>Phường An Bình</option></select></Field><Field label="Địa chỉ chi tiết" wide><input placeholder="Số nhà, tên đường..." /></Field></div></section>
+        <section className="customer-form-section"><h3><span>04</span>Thông tin kinh doanh</h3><div className="customer-form-grid"><Field label="Nguồn khách hàng" required><select defaultValue="" required><option value="" disabled>Chọn nguồn khách hàng</option><option>Website</option><option>Facebook</option><option>Giới thiệu</option><option>Showroom</option></select></Field><Field label="Nhân viên phụ trách"><select defaultValue=""><option value="">Chọn nhân viên Sale</option><option>Nguyễn Thị Mai</option><option>Nguyễn Văn Minh</option></select></Field><Field label="Phân loại khách hàng"><select defaultValue="Khách hàng tiềm năng"><option>Khách hàng tiềm năng</option><option>Khách hàng đang tư vấn</option><option>Khách hàng thân thiết</option></select></Field></div></section>
+      </div>
+      <footer><button onClick={onClose} type="button">Hủy</button><button className="customer-create-submit" type="submit"><Save size={15} />Lưu khách hàng</button></footer>
+    </form>
+  </div>;
+}
+
+function Field({ label, required, wide, children }: { label: string; required?: boolean; wide?: boolean; children: React.ReactNode }) {
+  return <label className={`customer-form-field${wide ? ' is-wide' : ''}`}><span>{label}{required && <b>*</b>}</span>{children}</label>;
 }
 
 function CustomerProfile({ customer }: { customer: CustomerCrmDemoRecord }) {
