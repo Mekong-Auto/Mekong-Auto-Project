@@ -63,13 +63,15 @@ public class ServiceQuotationService {
         return quotationRepository.save(quotation);
     }
 
-    public List<ServiceQuotation> getByJobCard(UUID jobCardId) {
+    public List<ServiceQuotation> getByJobCard(UUID jobCardId, UUID customerId) {
+        validateCustomerOwnership(jobCardId, customerId);
         return quotationRepository.findByJobCardId(jobCardId);
     }
 
-    public ServiceQuotation approve(UUID quotationId) {
+    public ServiceQuotation approve(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+        validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Only DRAFT, SENT_TO_CUSTOMER, or PARTIALLY_APPROVED quotations can be approved");
@@ -111,9 +113,10 @@ public class ServiceQuotationService {
         return part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity()));
     }
 
-    public ServiceQuotation reject(UUID quotationId, String reason) {
+    public ServiceQuotation reject(UUID quotationId, String reason, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+        validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if ("APPROVED".equals(quotation.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Approved quotation cannot be rejected");
         }
@@ -121,5 +124,17 @@ public class ServiceQuotationService {
         quotation.setRejectionReason(reason == null || reason.isBlank()
                 ? "Rejected by customer" : reason.trim());
         return quotationRepository.save(quotation);
+    }
+
+    private void validateCustomerOwnership(UUID jobCardId, UUID customerId) {
+        if (customerId == null) {
+            return;
+        }
+        boolean ownsJobCard = jobCardRepository.findById(jobCardId)
+                .map(jobCard -> customerId.equals(jobCard.getCustomerId()))
+                .orElse(false);
+        if (!ownsJobCard) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+        }
     }
 }

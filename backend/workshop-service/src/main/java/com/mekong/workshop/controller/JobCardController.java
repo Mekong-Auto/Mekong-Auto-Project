@@ -2,7 +2,9 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.service.JobCardService;
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,13 +41,20 @@ public class JobCardController {
     }
 
     @GetMapping
-    public List<JobCard> getAll(@RequestParam(required = false) String vin) {
+    public List<JobCard> getAll(@RequestParam(required = false) String vin, Authentication authentication) {
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        if (customerId != null) {
+            return vin == null || vin.isBlank()
+                    ? jobCardService.getByCustomerId(customerId)
+                    : jobCardService.getByCustomerIdAndVin(customerId, vin);
+        }
         return vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
     }
 
     @GetMapping("/{id}")
-    public JobCard get(@PathVariable UUID id) {
-        return jobCardService.get(id);
+    public JobCard get(@PathVariable UUID id, Authentication authentication) {
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        return customerId == null ? jobCardService.get(id) : jobCardService.get(id, customerId);
     }
 
     @PatchMapping("/{id}/status")
@@ -59,4 +68,5 @@ public class JobCardController {
                                    @RequestParam(required = false) UUID foremanId) {
         return jobCardService.assignPersonnel(id, serviceAdvisorId, foremanId);
     }
+
 }

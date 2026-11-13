@@ -76,9 +76,25 @@ public class JobCardService {
         return jobCardRepository.findByVin(vin);
     }
 
+    public List<JobCard> getByCustomerId(UUID customerId) {
+        return jobCardRepository.findByCustomerId(customerId);
+    }
+
+    public List<JobCard> getByCustomerIdAndVin(UUID customerId, String vin) {
+        return jobCardRepository.findByCustomerIdAndVin(customerId, vin);
+    }
+
     public JobCard get(UUID id) {
         return jobCardRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found"));
+    }
+
+    public JobCard get(UUID id, UUID customerId) {
+        JobCard jobCard = get(id);
+        if (!jobCard.getCustomerId().equals(customerId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+        }
+        return jobCard;
     }
 
     public JobCard updateStatus(UUID id, String status) {

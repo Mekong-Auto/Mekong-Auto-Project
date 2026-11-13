@@ -96,7 +96,7 @@ services:
   mockoon-oem:
     image: mockoon/cli:latest
     container_name: mekong-mockoon-oem
-    command: ["-d", "data", "--data", "/mockoon/oem-factory-mock.json", "--port", "3001"]
+    command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
     ports:
       - "3001:3001"
     volumes:

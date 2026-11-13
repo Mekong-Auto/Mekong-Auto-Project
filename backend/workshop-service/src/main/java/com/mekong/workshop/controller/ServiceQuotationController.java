@@ -3,6 +3,8 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.GenerateQuotationRequest;
 import com.mekong.workshop.service.ServiceQuotationService;
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,18 +42,20 @@ public class ServiceQuotationController {
     }
 
     @GetMapping("/job-cards/{jobCardId}/quotations")
-    public List<ServiceQuotation> getByJobCard(@PathVariable UUID jobCardId) {
-        return quotationService.getByJobCard(jobCardId);
+    public List<ServiceQuotation> getByJobCard(@PathVariable UUID jobCardId, Authentication authentication) {
+        return quotationService.getByJobCard(jobCardId, WorkshopCustomerIdentity.customerId(authentication));
     }
 
     @PatchMapping("/quotations/{quotationId}/approve")
-    public ServiceQuotation approve(@PathVariable UUID quotationId) {
-        return quotationService.approve(quotationId);
+    public ServiceQuotation approve(@PathVariable UUID quotationId, Authentication authentication) {
+        return quotationService.approve(quotationId, WorkshopCustomerIdentity.customerId(authentication));
     }
 
     @PatchMapping("/quotations/{quotationId}/reject")
     public ServiceQuotation reject(@PathVariable UUID quotationId,
-                                   @RequestParam(required = false) String reason) {
-        return quotationService.reject(quotationId, reason);
+                                   @RequestParam(required = false) String reason,
+                                   Authentication authentication) {
+        return quotationService.reject(
+                quotationId, reason, WorkshopCustomerIdentity.customerId(authentication));
     }
 }

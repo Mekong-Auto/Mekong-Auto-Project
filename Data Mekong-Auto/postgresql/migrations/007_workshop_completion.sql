@@ -5,12 +5,26 @@ ALTER TABLE public.service_appointments
     ADD CONSTRAINT service_appointments_status_check
     CHECK (status IN ('BOOKED','ARRIVED','CANCELLED','RESCHEDULED'));
 
-ALTER TABLE public.qc_inspections
-    ALTER COLUMN checklist_items TYPE JSONB
-    USING CASE
-        WHEN checklist_items IS NULL OR btrim(checklist_items) = '' THEN '[]'::jsonb
-        ELSE checklist_items::jsonb
-    END;
+DO $$
+DECLARE
+    checklist_data_type TEXT;
+BEGIN
+    SELECT data_type
+      INTO checklist_data_type
+      FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'qc_inspections'
+       AND column_name = 'checklist_items';
+
+    IF checklist_data_type IS NOT NULL AND checklist_data_type <> 'jsonb' THEN
+        ALTER TABLE public.qc_inspections
+            ALTER COLUMN checklist_items TYPE JSONB
+            USING CASE
+                WHEN checklist_items IS NULL OR btrim(checklist_items::text) = '' THEN '[]'::jsonb
+                ELSE checklist_items::text::jsonb
+            END;
+    END IF;
+END $$;
 
 ALTER TABLE public.service_quotations
     ADD COLUMN IF NOT EXISTS parts_items JSONB NOT NULL DEFAULT '[]'::jsonb,

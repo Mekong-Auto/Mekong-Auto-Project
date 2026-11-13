@@ -136,6 +136,12 @@ http://localhost:8084/api/v1/services
 
 ## 4. Quy tắc trạng thái
 
+### Phạm vi dữ liệu tài khoản khách hàng demo
+
+Tài khoản Basic Auth `customer` chỉ được xem lệnh sửa chữa và báo giá thuộc `customer_id` được cấu hình trong `WORKSHOP_DEMO_CUSTOMER_ID` (mặc định trùng với khách hàng mẫu trong `workshop_seed.sql`). Các tài khoản khách hàng không được liên kết với chủ xe sẽ bị từ chối, không được xem danh sách toàn hệ thống. Khi tích hợp xác thực với `identity-service`, cần thay ánh xạ demo này bằng `customer_id` lấy từ thông tin định danh đã xác thực.
+
+Chạy kiểm thử backend bằng `mvn -f backend/pom.xml -pl workshop-service -am test`.
+
 ### Luồng xử lý dịch vụ
 
 Luồng nghiệp vụ chính của module:

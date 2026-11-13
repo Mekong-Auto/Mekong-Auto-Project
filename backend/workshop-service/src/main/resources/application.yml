@@ -3,6 +3,10 @@ server:
   error:
     include-message: always
 
+workshop:
+  demo:
+    customer-id: ${WORKSHOP_DEMO_CUSTOMER_ID:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}
+
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/mekong_workshop
