@@ -1,0 +1,142 @@
+package com.mekong.parts.controller;
+
+import com.mekong.parts.common.response.ApiResponse;
+import com.mekong.parts.dto.PageResponse;
+import com.mekong.parts.dto.PartDetailDTO;
+import com.mekong.parts.dto.PartSummaryDTO;
+import com.mekong.parts.service.PartCatalogService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * REST Controller cung cấp API tra cứu danh mục và chi tiết phụ tùng xe.
+ */
+@RestController
+@RequestMapping("/api/v1/parts")
+public class PartCatalogController {
+
+    public static final Set<String> ALLOWED_SORT_PROPERTIES = Set.of(
+            "partNumber", "partName", "retailPrice", "unitCost",
+            "warrantyMonths", "minSafetyStock", "unit", "partId"
+    );
+
+    private final PartCatalogService partCatalogService;
+
+    public PartCatalogController(PartCatalogService partCatalogService) {
+        this.partCatalogService = partCatalogService;
+    }
+
+    /**
+     * GET /api/v1/parts
+     * Lấy danh sách phụ tùng có phân trang và tìm kiếm theo từ khóa.
+     *
+     * @param keyword Từ khóa tìm kiếm theo mã hoặc tên (tùy chọn)
+     * @param page    Số trang (bắt đầu từ 0, mặc định 0)
+     * @param size    Số phần tử mỗi trang (mặc định 20, tối đa 100)
+     * @param sort    Tiêu chí sắp xếp (mặc định partNumber,asc)
+     */
+    @GetMapping
+    public ResponseEntity<ApiResponse<PageResponse<PartSummaryDTO>>> getParts(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestParam(value = "sort", defaultValue = "partNumber,asc") String[] sort
+    ) {
+        Sort validatedSort = parseAndValidateSort(sort);
+        Pageable pageable = PageRequest.of(page, size, validatedSort);
+
+        Page<PartSummaryDTO> pageResult = partCatalogService.getPartsCatalog(keyword, pageable);
+        PageResponse<PartSummaryDTO> response = PageResponse.from(pageResult);
+
+        return ResponseEntity.ok(ApiResponse.ok("Lấy danh mục phụ tùng thành công", response));
+    }
+
+    /**
+     * GET /api/v1/parts/{id}
+     * Lấy thông tin chi tiết phụ tùng theo UUID.
+     *
+     * @param id UUID định danh của phụ tùng
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<PartDetailDTO>> getPartById(@PathVariable("id") UUID id) {
+        PartDetailDTO detail = partCatalogService.getPartDetailById(id);
+        return ResponseEntity.ok(ApiResponse.ok("Lấy chi tiết phụ tùng thành công", detail));
+    }
+
+    /**
+     * GET /api/v1/parts/code/{partNumber}
+     * Tra cứu nhanh chi tiết phụ tùng theo mã phụ tùng (partNumber).
+     *
+     * @param partNumber Mã định danh phụ tùng (ví dụ: PT-000001)
+     */
+    @GetMapping("/code/{partNumber}")
+    public ResponseEntity<ApiResponse<PartDetailDTO>> getPartByPartNumber(@PathVariable("partNumber") String partNumber) {
+        PartDetailDTO detail = partCatalogService.getPartDetailByPartNumber(partNumber);
+        return ResponseEntity.ok(ApiResponse.ok("Tra cứu phụ tùng thành công", detail));
+    }
+
+    private Sort parseAndValidateSort(String[] sortParams) {
+        if (sortParams == null || sortParams.length == 0) {
+            return Sort.by(Sort.Direction.ASC, "partNumber");
+        }
+
+        // Trường hợp Spring MVC tách chuỗi "prop,dir" thành 2 phần tử ["partNumber", "asc"]
+        if (sortParams.length == 2 && !sortParams[0].contains(",") && !sortParams[1].contains(",")) {
+            String prop = sortParams[0].trim();
+            String dirStr = sortParams[1].trim();
+            validateSortProperty(prop);
+            if (dirStr.equalsIgnoreCase("asc") || dirStr.equalsIgnoreCase("desc")) {
+                Sort.Direction dir = dirStr.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
+                return Sort.by(new Sort.Order(dir, prop));
+            } else {
+                throw new IllegalArgumentException("Chiều sắp xếp không hợp lệ: '" + dirStr + "'. Hỗ trợ: asc, desc");
+            }
+        }
+
+        List<Sort.Order> orders = new ArrayList<>();
+        for (String param : sortParams) {
+            if (param == null || param.trim().isEmpty()) {
+                continue;
+            }
+            String[] parts = param.split(",");
+            String property = parts[0].trim();
+            validateSortProperty(property);
+
+            Sort.Direction direction = Sort.Direction.ASC;
+            if (parts.length > 1) {
+                String dirStr = parts[1].trim();
+                if (dirStr.equalsIgnoreCase("desc")) {
+                    direction = Sort.Direction.DESC;
+                } else if (dirStr.equalsIgnoreCase("asc")) {
+                    direction = Sort.Direction.ASC;
+                } else {
+                    throw new IllegalArgumentException("Chiều sắp xếp không hợp lệ: '" + dirStr + "'. Hỗ trợ: asc, desc");
+                }
+            }
+            orders.add(new Sort.Order(direction, property));
+        }
+
+        return orders.isEmpty() ? Sort.by(Sort.Direction.ASC, "partNumber") : Sort.by(orders);
+    }
+
+    private void validateSortProperty(String property) {
+        if (!ALLOWED_SORT_PROPERTIES.contains(property)) {
+            throw new IllegalArgumentException(String.format(
+                    "Trường sắp xếp không hợp lệ: '%s'. Các trường được hỗ trợ: %s",
+                    property, ALLOWED_SORT_PROPERTIES));
+        }
+    }
+}

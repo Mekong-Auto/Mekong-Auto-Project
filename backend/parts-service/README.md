@@ -1,0 +1,400 @@
+# Phân Hệ Spare Parts Service - Mekong Auto 3S
+
+Dịch vụ Backend quản lý Phụ tùng, Kho linh kiện, Bán lẻ POS và Cấp phát xưởng dịch vụ.
+
+---
+
+## Feature 1: Kết nối PostgreSQL thật cho Spare Parts Backend
+
+### 1. Mục tiêu và kết quả
+- Kết nối thành công tới cơ sở dữ liệu thật `mekong_parts` trên PostgreSQL 17 (chạy qua Docker Compose).
+- Xác minh toàn bộ 8 bảng của phân hệ phụ tùng đã sẵn sàng và ban đầu có đúng **0 bản ghi** (hoàn toàn không có dữ liệu giả / mock data / seed data):
+  1. `parts`
+  2. `part_inventory`
+  3. `job_card_parts`
+  4. `parts_purchase_orders`
+  5. `parts_po_items`
+  6. `part_substitutes`
+  7. `part_counter_sales`
+  8. `part_counter_sale_items`
+
+### 2. Cấu hình Spring Boot (`application.yml`)
+- Cổng dịch vụ: `8085`
+- Kết nối cơ sở dữ liệu qua biến môi trường (không hardcode mật khẩu):
+  - `SPRING_DATASOURCE_URL`: `jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:mekong_parts}`
+  - `SPRING_DATASOURCE_USERNAME`: `${DB_USER:postgres}`
+  - `SPRING_DATASOURCE_PASSWORD`: `${DB_PASSWORD}`
+  - `OEM_MOCK_URL`: `${OEM_MOCK_URL:http://localhost:3001}` (Cổng Hãng giả lập Mockoon)
+- Cấu hình Hibernate: `ddl-auto: validate` đảm bảo an toàn tuyệt đối, không tự ý can thiệp hoặc thay đổi schema cơ sở dữ liệu.
+
+### 3. Cấu trúc mã nguồn khởi tạo
+- `com.mekong.parts.PartsServiceApplication`: Entrypoint ứng dụng Spring Boot 3 / Java 21.
+- `com.mekong.parts.common.response.ApiResponse<T>`: Chuẩn hóa envelope JSON phản hồi RESTful.
+- `com.mekong.parts.common.exception.GlobalExceptionHandler`: Bắt lỗi tập trung và trả mã HTTP thích hợp (400, 404, 500).
+- `com.mekong.parts.config.CorsConfig`: Cấu hình CORS chặt chẽ, chỉ cho phép các origin phát triển nội bộ (`localhost:3000`, `localhost:5173`, `localhost:5174`).
+- `com.mekong.parts.controller.DatabaseHealthController`: Endpoint xác nhận kết nối cơ sở dữ liệu thật `GET /api/v1/parts/health`.
+
+---
+
+## Feature 2: Parts Catalog - Danh mục Phụ tùng & Tồn kho
+
+### 1. Dữ liệu Danh mục Phụ tùng (`mekong_parts_6000sp.sql`)
+- Phân hệ đã tích hợp thành công 6.000 mã phụ tùng Toyota/Lexus chuẩn và 6.000 bản ghi tồn kho tương ứng từ `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql`.
+- Đã đồng bộ Sequence khóa chính của bảng `part_inventory` (`inventory_id`) lên giá trị `18000`.
+
+### 2. Mô hình Thực thể JPA (Entity Layer)
+Ánh xạ chuẩn xác với schema PostgreSQL với `ddl-auto: validate`:
+- **`com.mekong.parts.entity.Part`** (ánh xạ bảng `public.parts`):
+  - `partId` (`UUID`): Khóa chính, tự sinh qua `gen_random_uuid()`.
+  - `partNumber` (`String`, 64 ký tự, Unique): Mã định danh phụ tùng (ví dụ: `PT-000001`).
+  - `partName` (`String`, 128 ký tự): Tên phụ tùng và dòng xe tương thích.
+  - `unit` (`String`, 16 ký tự): Đơn vị tính (Bộ, Cái, Cặp, Bình, Can, Sợi, ...).
+  - `unitCost` (`BigDecimal(15,2)`): Giá vốn nhập kho (Check `unit_cost >= 0`).
+  - `retailPrice` (`BigDecimal(15,2)`): Giá niêm yết bán lẻ (Check `retail_price >= unit_cost`).
+  - `warrantyMonths` (`Short`): Thời hạn bảo hành tính theo tháng (kiểu `smallint` / `int2` trong PostgreSQL).
+  - `minSafetyStock` (`Integer`): Định mức tồn kho an toàn tối thiểu.
+- **`com.mekong.parts.entity.PartInventory`** (ánh xạ bảng `public.part_inventory`):
+  - `inventoryId` (`Integer`): Khóa chính tự sinh Identity.
+  - `partId` (`UUID`, Unique): UUID phụ tùng tương ứng.
+  - `warehouseLocation` (`String`, 64 ký tự): Vị trí lưu kho (kệ, dãy, ngăn).
+  - `quantityOnHand` (`Integer`): Số lượng phụ tùng thực tế có trong kho.
+  - `quantityReserved` (`Integer`): Số lượng phụ tùng đang bị giữ chỗ cho đơn dịch vụ / đơn bán lẻ.
+  - `quantityAvailable` (`Integer`): Cột `STORED GENERATED` trong PostgreSQL (`quantity_on_hand - quantity_reserved`). Được cấu hình `insertable = false, updatable = false` để Hibernate không can thiệp ghi đè.
+
+### 3. Tầng Truy xuất Dữ liệu (Repository Layer)
+- **`com.mekong.parts.repository.PartRepository`**:
+  - `findByPartNumber(String partNumber)`: Tìm kiếm chính xác phụ tùng theo mã định danh duy nhất.
+  - `existsByPartNumber(String partNumber)`: Kiểm tra mã phụ tùng đã tồn tại hay chưa.
+  - `findByPartNameContainingIgnoreCase(...)`: Tìm kiếm phụ tùng theo tên hỗ trợ phân trang `Pageable`.
+  - `findByPartNumberContainingIgnoreCase(...)`: Tìm kiếm phụ tùng theo mã hỗ trợ phân trang `Pageable`.
+  - `searchByKeyword(String keyword, Pageable pageable)`: Tìm kiếm linh hoạt xuất hiện trong mã HOẶC tên phụ tùng.
+- **`com.mekong.parts.repository.PartInventoryRepository`**:
+  - `findByPartId(UUID partId)`: Tra cứu số lượng tồn kho và vị trí lưu kho theo UUID phụ tùng.
+  - `existsByPartId(UUID partId)`: Kiểm tra phụ tùng đã có bản ghi kho hàng chưa.
+  - `findByWarehouseLocation(String warehouseLocation)`: Danh sách phụ tùng theo vị trí kho.
+  - `findByPartIdIn(Collection<UUID> partIds)`: Batch lookup danh sách tồn kho theo tập UUID trang hiện tại, triệt tiêu N+1 query.
+
+### 4. Tầng Đối tượng Truyền tải Dữ liệu (DTO Layer)
+- **`com.mekong.parts.dto.StockStatus`**: Enum thể hiện trạng thái tồn kho chuẩn hóa:
+  - `IN_STOCK`: Còn hàng sẵn sàng (`quantityAvailable > minSafetyStock`).
+  - `LOW_STOCK`: Sắp hết hàng, chạm hoặc dưới mức tối thiểu (`0 < quantityAvailable <= minSafetyStock`).
+  - `OUT_OF_STOCK`: Hết hàng (`quantityAvailable <= 0`).
+  - `NO_INVENTORY_RECORD`: Chưa có dữ liệu kho (xử lý an toàn, không sinh mock data).
+- **`com.mekong.parts.dto.PartSummaryDTO`**: Dữ liệu tóm tắt phục vụ bảng danh mục (Catalog Table View).
+- **`com.mekong.parts.dto.PartDetailDTO`**: Dữ liệu đầy đủ kèm giá vốn, bảo hành và vị trí lưu kho.
+- **`com.mekong.parts.dto.PageResponse<T>`**: Đối tượng chuẩn hóa bọc dữ liệu phân trang (`content`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last`).
+
+### 5. Tầng Nghiệp vụ (Service Layer - `PartCatalogService`)
+- Triển khai tại `com.mekong.parts.service.impl.PartCatalogServiceImpl`:
+  - **Phân trang & Tìm kiếm:** Phân trang trực tiếp tại database (LIMIT/OFFSET), không bao giờ load 6.000 bản ghi lên RAM.
+  - **Chống N+1 Query:** Thu thập danh sách `partId` của trang kết quả (ví dụ 20 ID), thực hiện đúng 1 truy vấn `findByPartIdIn` nạp thông tin kho vào Map để ánh xạ O(1). Tổng số query cho mỗi request luôn cố định là **2**.
+  - **Sắp xếp ổn định (Deterministic Sort):** Tự động bổ sung `partNumber ASC` khi phân trang để tránh hiện tượng trùng lặp/bỏ sót dòng giữa các trang trên PostgreSQL.
+  - **Validation chặt chẽ:** Kiểm tra `page >= 0`, `0 < size <= 100`, kiểm tra chuỗi tìm kiếm rỗng/khoảng trắng.
+  - **Tra cứu chi tiết:** `getPartDetailById` và `getPartDetailByPartNumber` kèm ném ngoại lệ `ResourceNotFoundException` (HTTP 404).
+
+---
+
+## Tài Liệu REST API Danh Mục Phụ Tùng (Parts Catalog API Contract)
+
+Áp dụng cho Frontend (Staff Portal) tích hợp vào phân hệ Spare Parts:
+
+### 1. `GET /api/v1/parts` — Danh sách phụ tùng phân trang & tìm kiếm
+
+* **Mục đích:** Hiển thị danh mục phụ tùng xe dạng bảng kèm thông tin tồn kho và trạng thái.
+* **Query Parameters:**
+  | Tên tham số | Kiểu dữ liệu | Bắt buộc | Mặc định | Giới hạn / Mô tả |
+  | :--- | :--- | :---: | :---: | :--- |
+  | `keyword` | `String` | Không | `null` | Từ khóa tìm kiếm theo mã (`partNumber`) hoặc tên (`partName`). |
+  | `page` | `Integer` | Không | `0` | Số thứ tự trang (bắt đầu từ `0`). Không được < 0. |
+  | `size` | `Integer` | Không | `20` | Số bản ghi mỗi trang. Giới hạn `1 <= size <= 100`. |
+  | `sort` | `String` | Không | `partNumber,asc` | Sắp xếp: `<tên_cột>,<asc\|desc>`. Các cột hỗ trợ: `partNumber`, `partName`, `retailPrice`, `unitCost`, `warrantyMonths`, `minSafetyStock`, `unit`, `partId`. |
+
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts?keyword=Corolla&page=0&size=20&sort=retailPrice,desc
+  ```
+
+* **Ví dụ Response (HTTP 200 OK):**
+  ```json
+  {
+    "success": true,
+    "message": "Lấy danh mục phụ tùng thành công",
+    "data": {
+      "content": [
+        {
+          "partId": "757ace36-a22f-48e9-bcfd-dc42b092e9c8",
+          "partNumber": "PT-000001",
+          "partName": "[Corolla Cross] Bộ má phanh trước chính hãng - Akebono",
+          "unit": "Bộ",
+          "retailPrice": 1850000.0,
+          "quantityOnHand": 28,
+          "quantityReserved": 0,
+          "quantityAvailable": 28,
+          "minSafetyStock": 10,
+          "stockStatus": "IN_STOCK"
+        }
+      ],
+      "page": 0,
+      "size": 20,
+      "totalElements": 6000,
+      "totalPages": 300,
+      "first": true,
+      "last": false
+    },
+    "timestamp": "2026-11-11T07:46:14.07696"
+  }
+  ```
+
+---
+
+### 2. `GET /api/v1/parts/{id}` — Chi tiết phụ tùng theo UUID
+
+* **Mục đích:** Xem đầy đủ thông số kỹ thuật, giá vốn, bảo hành và vị trí lưu kho khi click vào từng phụ tùng.
+* **Path Variable:** `id` (`UUID`) — Ví dụ: `757ace36-a22f-48e9-bcfd-dc42b092e9c8`.
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts/757ace36-a22f-48e9-bcfd-dc42b092e9c8
+  ```
+* **Ví dụ Response (HTTP 200 OK):**
+  ```json
+  {
+    "success": true,
+    "message": "Lấy chi tiết phụ tùng thành công",
+    "data": {
+      "partId": "757ace36-a22f-48e9-bcfd-dc42b092e9c8",
+      "partNumber": "PT-000001",
+      "partName": "[Corolla Cross] Bộ má phanh trước chính hãng - Akebono",
+      "unit": "Bộ",
+      "unitCost": 1350000.0,
+      "retailPrice": 1850000.0,
+      "warrantyMonths": 12,
+      "warehouseLocation": "KHO-D-50-K4",
+      "quantityOnHand": 28,
+      "quantityReserved": 0,
+      "quantityAvailable": 28,
+      "minSafetyStock": 10,
+      "stockStatus": "IN_STOCK"
+    },
+    "timestamp": "2026-11-11T07:46:22.823136"
+  }
+  ```
+
+---
+
+### 3. `GET /api/v1/parts/code/{partNumber}` — Tra cứu chi tiết theo mã phụ tùng
+
+* **Mục đích:** Tra cứu nhanh khi quét mã barcode hoặc nhập SKU trên quầy POS.
+* **Path Variable:** `partNumber` (`String`) — Ví dụ: `PT-000001`.
+* **Ví dụ Request:**
+  ```http
+  GET /api/v1/parts/code/PT-000001
+  ```
+* **Response:** Cấu trúc tương tự endpoint chi tiết theo UUID (HTTP 200 OK).
+
+---
+
+### 4. Quy ước Mã Lỗi HTTP (Error Handling Contract)
+
+Mọi phản hồi lỗi đều tuân thủ envelope `ApiResponse<Void>`:
+```json
+{
+  "success": false,
+  "message": "Chi tiết thông điệp lỗi",
+  "data": null,
+  "timestamp": "2026-11-11T..."
+}
+```
+
+* **HTTP 400 Bad Request:**
+  * Kích thước trang `size > 100` hoặc `<= 0`.
+  * Chỉ số trang `page < 0`.
+  * Trường sắp xếp `sort` không thuộc danh sách hỗ trợ (ví dụ: `?sort=fakeColumn,asc`).
+  * Chiều sắp xếp khác `asc` hoặc `desc`.
+  * Định dạng UUID sai cú pháp (ví dụ: `GET /api/v1/parts/invalid-uuid`).
+* **HTTP 404 Not Found:**
+  * Không tìm thấy phụ tùng theo `id` hoặc `partNumber` tương ứng.
+* **HTTP 500 Internal Server Error:**
+  * Lỗi máy chủ không mong muốn.
+
+---
+
+## Chiến lược Phân tách Kiểm thử & CI (Testing & CI Strategy)
+Dịch vụ áp dụng chuẩn Maven Lifecycle để phân tách rõ ràng giữa Unit Test và Integration Test:
+- **Unit Tests (`*Test.java`):** Chạy thông qua `maven-surefire-plugin` ở pha `test`. Không phụ thuộc vào database bên ngoài, giúp CI chung của dự án (`.github/workflows/backend-ci.yml`) luôn PASS.
+  - `com.mekong.parts.common.response.ApiResponseUnitTest`: 2 tests.
+  - `com.mekong.parts.service.PartCatalogServiceUnitTest`: 10 tests kiểm thử logic service, validation, tính toán trạng thái tồn kho bằng Mockito.
+  - `com.mekong.parts.controller.PartCatalogControllerUnitTest`: 10 tests kiểm thử controller, route, status code HTTP (200, 400, 404), serialization JSON bằng MockMvc độc lập.
+  - **Tổng cộng: 22 Unit Tests.**
+- **Integration Tests (`*IT.java`):** Chạy thông qua `maven-failsafe-plugin` ở pha `integration-test` / `verify`. Kết nối trực tiếp vào PostgreSQL 17 thật:
+  - `com.mekong.parts.PartsDatabaseIntegrationIT`: Xác minh kết nối cơ sở dữ liệu thật, kiểm tra đủ 8 bảng phân hệ phụ tùng (2 tests).
+  - `com.mekong.parts.repository.PartsCatalogRepositoryIT`: Xác thực toàn diện mapping JPA Entity với PostgreSQL thật, thực hiện thao tác lưu và truy vấn trong các `@Transactional` test biệt lập (tự động rollback), hoàn toàn độc lập với dữ liệu sẵn có, không phụ thuộc cứng mã PT-000001 (5 tests).
+  - `com.mekong.parts.controller.PartCatalogControllerIT`: Kiểm thử tích hợp toàn diện REST API qua mạng MockMvc trên database PostgreSQL thật, kiểm thử phân trang thật, tìm kiếm thật và các mã lỗi 400/404 (7 tests).
+  - **Tổng cộng: 14 Integration Tests.**
+- **Dedicated CI Workflow (`.github/workflows/parts-ci.yml`):**
+  - Khởi tạo service container `postgres:17-alpine` với mật khẩu riêng biệt cho CI (`parts_ci_secure_2026`).
+  - Tự động nạp schema 8 bảng từ các file SQL chuẩn của dự án (`00_create_databases.sql`, `05_parts.sql`, `migrations/005_parts.sql`).
+  - Thực thi lệnh `mvn clean verify -pl parts-service -am` để kiểm thử toàn diện (36 tests).
+
+---
+
+## Hướng Dẫn Cài Đặt, Chạy và Kiểm Thử Backend Dành Cho QA (Quickstart for QA)
+
+Tài liệu hướng dẫn từng bước dành cho Kỹ sư Kiểm thử phần mềm (QA) clone mã nguồn về máy mới và triển khai dịch vụ Spare Parts Backend từ đầu.
+
+> [!NOTE]
+> Địa chỉ `localhost` chỉ có thể truy cập được các dịch vụ đang chạy trên cùng một máy nội bộ. Nếu chạy database trên Docker hoặc máy ảo, đảm bảo port 5432 và 8085 được ánh xạ trực tiếp ra máy host.
+
+### Bước 1: Yêu cầu môi trường (Prerequisites)
+Đảm bảo máy kiểm thử đã cài đặt các công cụ sau:
+- **Git** (khuyến nghị >= 2.30): `git --version`
+- **JDK 21** (Temurin / OpenJDK 21): `java -version`
+- **Apache Maven** (khuyến nghị >= 3.9): `mvn -version`
+- **Docker & Docker Compose** (Docker Desktop đang chạy): `docker compose version`
+
+### Bước 2: Clone repository và checkout đúng branch
+Mở terminal và di chuyển vào thư mục làm việc:
+```bash
+git clone <REPOSITORY_URL>
+cd Mekong-Auto-Project
+git checkout feature/parts-backend
+git status
+```
+*Xác nhận bạn đang ở đúng nhánh `feature/parts-backend` và working tree sạch sẽ.*
+
+### Bước 3: Khởi động PostgreSQL 17 bằng Docker Compose
+Dự án đã định nghĩa sẵn cấu hình PostgreSQL 17 và service khởi tạo schema trong `devops/docker/docker-compose.yml`. Khởi động bằng lệnh:
+```bash
+docker compose -f devops/docker/docker-compose.yml up -d postgres database-init
+```
+- Container `mekong-postgres-17` sẽ mở cổng `5432:5432`.
+- Container `database-init` sẽ tự động chờ PostgreSQL sẵn sàng và thực thi khởi tạo database.
+
+### Bước 4: Khởi tạo database mekong_parts và schema 8 bảng
+- **Nếu đã chạy `database-init` ở Bước 3:** Service này tự động tạo database `mekong_parts` và chạy các file SQL schema:
+  1. `Data Mekong-Auto/postgresql/00_create_databases.sql`
+  2. `Data Mekong-Auto/postgresql/05_parts.sql`
+  3. `Data Mekong-Auto/postgresql/migrations/005_parts.sql`
+- **Nếu muốn khởi tạo thủ công bằng lệnh `psql` (hoặc không dùng `database-init`):**
+  ```bash
+  psql -h localhost -p 5432 -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
+  psql -h localhost -p 5432 -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
+  psql -h localhost -p 5432 -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
+  psql -h localhost -p 5432 -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/005_parts.sql"
+  ```
+  *(Khi được hỏi mật khẩu, nhập mật khẩu database đã cấu hình trong môi trường của bạn, ví dụ: `MekongAuto2026!Secure` theo cấu hình docker-compose của dự án).*
+
+### Bước 5: Kiểm tra database trước khi import dữ liệu 6.000 phụ tùng
+> [!IMPORTANT]
+> **KHÔNG RESET DATABASE** và **KHÔNG IMPORT LẶP LẠI** nếu database đã có dữ liệu. Hãy kiểm tra số lượng bản ghi thực tế trước:
+```bash
+docker exec -i mekong-postgres-17 psql -U postgres -d mekong_parts -c "SELECT count(*) AS total_parts FROM parts;"
+```
+- Nếu `total_parts` trả về `0`: Database đang ở trạng thái nguyên bản sạch sẽ, chuyển sang **Bước 6**.
+- Nếu `total_parts` đã có dữ liệu (ví dụ `6000`): **BỎ QUA Bước 6** và chuyển thẳng tới **Bước 7** để tránh lỗi xung đột khóa chính hoặc trùng dữ liệu.
+
+### Bước 6: Import file SQL dữ liệu kiểm thử (Nếu database chưa có dữ liệu)
+Nạp bộ dữ liệu 6.000 mã phụ tùng Toyota/Lexus phục vụ kiểm thử từ file `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql`:
+```bash
+# Nạp trực tiếp qua Docker container:
+docker exec -i mekong-postgres-17 psql -U postgres -d mekong_parts < backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql
+```
+*(Hoặc dùng psql từ máy host nếu có cài sẵn client: `psql -h localhost -p 5432 -U postgres -d mekong_parts -f backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql`)*.
+
+Sau khi import xong, xác nhận lại:
+```bash
+docker exec -i mekong-postgres-17 psql -U postgres -d mekong_parts -c "SELECT count(*) FROM parts; SELECT count(*) FROM part_inventory;"
+```
+*Kết quả phải trả về đúng `6000` cho cả 2 bảng.*
+
+### Bước 7: Cấu hình biến môi trường và chạy Spring Boot (Port 8085)
+Backend không hardcode mật khẩu trong mã nguồn. Thiết lập biến môi trường `SPRING_DATASOURCE_PASSWORD` và khởi động ứng dụng:
+
+- **Trên macOS / Linux:**
+  ```bash
+  SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service spring-boot:run
+  ```
+- **Trên Windows PowerShell:**
+  ```powershell
+  $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
+  mvn -f backend/pom.xml -pl parts-service spring-boot:run
+  ```
+*(Ghi chú: Thay `MekongAuto2026!Secure` bằng mật khẩu thực tế nếu bạn tùy biến cấu hình database. Bạn cũng có thể `cd backend/parts-service` rồi chạy `mvn spring-boot:run`).*
+
+Khi thấy dòng log sau xuất hiện, dịch vụ đã sẵn sàng nhận request trên cổng `8085`:
+```text
+Started PartsServiceApplication in ... seconds (process running for ...)
+```
+
+### Bước 8: Kiểm tra API health và 3 API Parts Catalog
+Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các API:
+
+1. **Kiểm tra Health và kết nối PostgreSQL:**
+   ```bash
+   curl -s http://localhost:8085/api/v1/parts/health
+   ```
+   *Kết quả mong đợi: `status: "UP"`, `database: "mekong_parts"`, `tableCount: 8`.*
+
+2. **API 1: Danh sách phụ tùng phân trang và sắp xếp:**
+   ```bash
+   curl -s "http://localhost:8085/api/v1/parts?page=0&size=5&sort=retailPrice,desc"
+   ```
+   *Kết quả mong đợi: Trả về 5 phụ tùng có giá niêm yết cao nhất, kèm trường `stockStatus` và thông tin phân trang `totalElements: 6000`.*
+
+3. **API 2: Tra cứu nhanh theo mã phụ tùng (SKU):**
+   ```bash
+   curl -s "http://localhost:8085/api/v1/parts/code/PT-000001"
+   ```
+   *Kết quả mong đợi: Trả về chi tiết phụ tùng `[Corolla Cross] Bộ má phanh trước chính hãng - Akebono` kèm vị trí kho và số lượng tồn.*
+
+4. **API 3: Tra cứu chi tiết theo UUID phụ tùng:**
+   *Lấy giá trị `partId` từ kết quả của API 1 hoặc API 2 (không hardcode UUID giữa các máy):*
+   ```bash
+   # Cách 1: Copy partId từ response API 1 rồi dán vào URL:
+   curl -s "http://localhost:8085/api/v1/parts/<PART_ID_LAY_TU_API_1>"
+
+   # Cách 2: Tự động trích xuất partId bằng curl + grep (trên Linux/macOS):
+   SAMPLE_ID=$(curl -s "http://localhost:8085/api/v1/parts?size=1" | grep -o '"partId":"[^"]*' | head -1 | cut -d'"' -f4)
+   curl -s "http://localhost:8085/api/v1/parts/${SAMPLE_ID}"
+   ```
+
+### Bước 9: Chạy Unit Tests và Integration Tests
+- **Chạy riêng 22 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+  ```bash
+  mvn -f backend/pom.xml -pl parts-service -am clean test
+  ```
+  *Kết quả: 22 tests PASS (Surefire).*
+
+- **Chạy toàn bộ 36 bài Test (gồm 22 Unit Tests + 14 Integration Tests kết nối PostgreSQL 17 thật):**
+  - macOS / Linux:
+    ```bash
+    SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
+    ```
+  - Windows PowerShell:
+    ```powershell
+    $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
+    mvn -f backend/pom.xml -pl parts-service -am clean verify
+    ```
+  *Kết quả: 36 tests PASS (22 Surefire + 14 Failsafe).*
+
+### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
+- **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.
+- **Dừng hạ tầng Docker:**
+  ```bash
+  docker compose -f devops/docker/docker-compose.yml down
+  ```
+
+#### Xử lý lỗi thường gặp:
+1. **Lỗi `Port 8085 is already in use`:**
+   - *Nguyên nhân:* Có một tiến trình parts-service cũ đang chiếm dụng port 8085.
+   - *Khắc phục:*
+     - macOS/Linux: Tìm PID bằng `lsof -i :8085` và tắt bằng `kill -9 <PID>`.
+     - Windows PowerShell: `netstat -ano | findstr :8085` và tắt bằng `Stop-Process -Id <PID> -Force`.
+2. **Lỗi `SchemaManagementException: Schema-validation: missing table [public.parts]`:**
+   - *Nguyên nhân:* Spring Boot cấu hình `ddl-auto: validate` để bảo vệ schema, ứng dụng sẽ báo lỗi ngay nếu database chưa được tạo đủ 8 bảng.
+   - *Khắc phục:* Chạy lại Bước 3 (`database-init`) hoặc Bước 4 để nạp đủ schema 8 bảng trước khi khởi động ứng dụng.
+3. **Lỗi `PSQLException: Connection to localhost:5432 refused`:**
+   - *Nguyên nhân:* Container PostgreSQL chưa khởi động hoặc chưa sẵn sàng.
+   - *Khắc phục:* Kiểm tra `docker ps`, đảm bảo container `mekong-postgres-17` đang ở trạng thái `healthy` (hoặc `Up`).
+4. **Lỗi `password authentication failed for user "postgres"`:**
+   - *Nguyên nhân:* Chưa truyền biến môi trường `SPRING_DATASOURCE_PASSWORD` hoặc mật khẩu không khớp.
+   - *Khắc phục:* Đảm bảo export đúng mật khẩu trước khi chạy lệnh `mvn spring-boot:run` (mặc định: `MekongAuto2026!Secure`).
