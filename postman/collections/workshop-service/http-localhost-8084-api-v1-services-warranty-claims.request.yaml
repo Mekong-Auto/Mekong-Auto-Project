@@ -1,0 +1,24 @@
+$kind: http-request
+name: http://localhost:8084/api/v1/services/warranty-claims
+description: ""
+url: http://localhost:8084/api/v1/services/warranty-claims
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"vin\": \"RL4BZ3CDX00000003\",\r
+
+    \  \"customerName\": \"Khách hàng mẫu\",\r
+
+    \  \"issueDescription\": \"Mô tả lỗi xe\",\r
+
+    \  \"evidenceImages\": \"[\\\"https://example.com/anh-loi-1.jpg\\\"]\"\r
+
+    }"
+auth:
+  type: basic
+  credentials:
+    username: advisor
+    password: password
+order: 8000
