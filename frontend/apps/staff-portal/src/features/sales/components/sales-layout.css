@@ -338,6 +338,19 @@
   font-family: 'Segoe UI', Arial, sans-serif !important;
 }
 
+.sales-data-source {
+  display: inline-block;
+  margin-top: 5px;
+  color: #71819a;
+  font-size: 11px !important;
+}
+
+.sales-action-feedback {
+  margin: 0 0 10px;
+  color: #1d7b55;
+  font-size: 12px !important;
+}
+
 .sales-shell :where(p, span, small, label, button, input, select, textarea, th, td, dt, dd, time, strong, em, b, a) {
   font-size: max(12px, 1em);
 }

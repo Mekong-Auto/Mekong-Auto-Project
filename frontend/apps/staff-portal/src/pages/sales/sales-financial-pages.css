@@ -35,102 +35,6 @@
   font-size: 13px;
 }
 
-.sales-financial-api-status {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid #f1d8a8;
-  border-radius: 8px;
-  color: #93691f;
-  background: #fff8e9;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.sales-financial-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  margin-bottom: 16px;
-  padding: 13px 15px;
-  border: 1px solid #f0dfbd;
-  border-radius: 10px;
-  color: #785d2a;
-  background: #fffaf0;
-}
-
-.sales-financial-notice > svg {
-  flex: 0 0 auto;
-  margin-top: 1px;
-}
-
-.sales-financial-notice strong {
-  color: #634b20;
-  font-size: 13px;
-}
-
-.sales-financial-notice p {
-  margin: 3px 0 0;
-  color: #826f4c;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.sales-financial-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.sales-financial-metric {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 14px;
-  border: 1px solid #e8edf5;
-  border-radius: 11px;
-  background: #fff;
-  box-shadow: 0 3px 12px rgb(23 49 85 / 3%);
-}
-
-.sales-financial-metric__icon {
-  display: grid;
-  width: 35px;
-  height: 35px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 9px;
-  color: #3175cc;
-  background: #edf5ff;
-}
-
-.sales-financial-metric > div {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-
-.sales-financial-metric small {
-  color: #75839a;
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.sales-financial-metric strong {
-  color: #273d60;
-  font-size: 20px;
-  line-height: 1.1;
-}
-
-.sales-financial-metric > div > span {
-  color: #9aa5b5;
-  font-size: 10px;
-}
-
 .sales-financial-panel {
   min-width: 0;
   margin-bottom: 16px;
@@ -223,141 +127,8 @@
   font-size: 12px;
 }
 
-.sales-financial-table__empty span {
-  color: #8997aa;
-  font-size: 11px;
-}
-
-.sales-financing-sections {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.sales-financing-section {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid #edf1f6;
-  border-radius: 8px;
-  background: #fbfcfe;
-}
-
-.sales-financing-section > span {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 8px;
-  color: #3978c6;
-  background: #edf5ff;
-}
-
-.sales-financing-section h3 {
-  margin: 0;
-  color: #314969;
-  font-size: 12px;
-}
-
-.sales-financing-section p {
-  margin: 4px 0 0;
-  color: #8390a3;
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.sales-financial-privacy-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 13px 0 0;
-  color: #75859b;
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.sales-financial-privacy-note svg {
-  flex: 0 0 auto;
-  color: #5781b4;
-}
-
-.sales-registration-notice {
-  border-color: #d7e5f6;
-  color: #3d6087;
-  background: #f4f8fe;
-}
-
-.sales-registration-notice strong {
-  color: #294d77;
-}
-
-.sales-registration-notice p {
-  color: #657f9f;
-}
-
-.sales-registration-legend {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.sales-registration-legend article {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 11px;
-  border: 1px solid #edf1f6;
-  border-radius: 8px;
-  background: #fbfcfe;
-}
-
-.sales-registration-legend__icon {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 8px;
-}
-
-.sales-registration-legend__icon.is-collection {
-  color: #2778bd;
-  background: #eaf5ff;
-}
-
-.sales-registration-legend__icon.is-disbursement {
-  color: #a56d25;
-  background: #fff5e5;
-}
-
-.sales-registration-legend__icon.is-reconciliation {
-  color: #647a99;
-  background: #eff2f7;
-}
-
-.sales-registration-legend strong {
-  color: #354d6c;
-  font-size: 12px;
-}
-
-.sales-registration-legend p {
-  margin: 4px 0 0;
-  color: #8390a3;
-  font-size: 10px;
-  line-height: 1.45;
-}
-
 .sales-registration-table {
   min-width: 900px;
-}
-
-@media (max-width: 1020px) {
-  .sales-financial-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 760px) {
@@ -380,35 +151,12 @@
     line-height: 1.45;
   }
 
-  .sales-financial-metrics {
-    gap: 8px;
-  }
-
-  .sales-financial-metric {
-    gap: 8px;
-    padding: 11px;
-  }
-
-  .sales-financial-metric__icon {
-    width: 30px;
-    height: 30px;
-  }
-
   .sales-financial-panel {
     padding: 13px;
-  }
-
-  .sales-financing-sections,
-  .sales-registration-legend {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 420px) {
-  .sales-financial-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .sales-financial-panel__heading {
     flex-direction: column;
   }

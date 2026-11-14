@@ -26,6 +26,7 @@ export function SalesProfilePage() {
         <div>
           <p className="sales-profile-page__eyebrow">SALES STAFF / ACCOUNT</p>
           <h1>Thông tin cá nhân</h1>
+          <small className="sales-data-source">Dữ liệu mẫu</small>
           <p>Quản lý hồ sơ, hiệu suất và thông tin tài khoản của bạn.</p>
         </div>
         <button className="sales-profile-page__edit" onClick={() => setModal('edit')} type="button"><Edit3 size={15} /> Chỉnh sửa hồ sơ</button>

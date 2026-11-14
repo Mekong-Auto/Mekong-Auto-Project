@@ -91,7 +91,7 @@ AI phải đối chiếu lại với working tree hiện tại trước khi code
 | `Vin360Page.tsx` | Tra cứu hồ sơ VIN |
 | `SalesProfilePage.tsx` | Hồ sơ nhân viên Sales |
 
-Các file CSS hiện có gồm `dashboard.css`, `lead-pipeline.css`, `customer-detail.css`, `test-drive.css`, `quote-page.css`, `contract-page.css`, `contract-create-page.css`, `deposit-page.css`, `sales-workflow.css`, `vin-pages.css`, `sales-profile.css`.
+Các file CSS theo trang hiện có gồm `dashboard.css`, `lead-pipeline.css`, `customer-detail.css`, `test-drive.css`, `quotation-page.css`, `contract-page.css`, `contract-create-page.css`, `deposit-page.css`, `sales-workflow.css`, `vin-pages.css`, `vin-hold-page.css`, `sales-profile.css`, `sales-financial-pages.css`.
 
 **Không tạo trang trùng chức năng.** Ưu tiên mở rộng trang/component hiện có. Chỉ tạo trang mới cho chức năng thực sự chưa có và sau khi kiểm tra route/API.
 

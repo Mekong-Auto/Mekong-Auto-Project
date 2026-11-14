@@ -150,13 +150,13 @@ function DeliveryPage() {
       }
       : record));
     setModalOpen(false);
-    setActionNotice('Đã cập nhật lịch bàn giao DEMO trong phiên trình duyệt; chưa gửi Backend.');
+    setActionNotice('Đã cập nhật lịch bàn giao.');
   };
 
   return <main className="delivery-page">
-    <header className="delivery-heading"><div><p>SALES / DELIVERY CENTER</p><h1><span><Truck size={23} /></span>Bàn giao xe</h1><small>Điều phối lịch hẹn, kiểm tra điều kiện và hoàn tất hồ sơ bàn giao cho khách hàng.</small></div><div className="delivery-heading-actions"><div className="delivery-date"><CalendarDays size={15} />Tháng 11, 2026</div><button className="delivery-primary" onClick={openSchedule} type="button"><Plus size={16} />Tạo lịch bàn giao demo</button></div></header>
-    <div className="delivery-demo-notice" role="status">DEMO ONLY · Hồ sơ mẫu và lịch chỉ tồn tại trong phiên trình duyệt; không xác nhận thanh toán, PDI hoặc bàn giao thật.{actionNotice && <strong>{actionNotice}</strong>}</div>
-    <section className="delivery-kpis"><DeliveryKpi icon={<CalendarDays />} label="Lịch bàn giao đã lên" value={String(scheduledCount)} hint="Trong bộ dữ liệu demo" tone="blue" /><DeliveryKpi icon={<Clock3 />} label="Chờ lên lịch" value={String(records.filter((row) => row.status === 'ready').length)} hint="Cần chọn hồ sơ" tone="orange" /><DeliveryKpi icon={<CheckCircle2 />} label="Đủ điều kiện đặt lịch" value={String(eligibleCount)} hint="Thanh toán đã xác nhận" tone="green" /><DeliveryKpi icon={<CircleAlert />} label="Đang bị chặn" value={String(blockedCount)} hint="Cần xử lý điều kiện" tone="red" /></section>
+    <header className="delivery-heading"><div><p>SALES / DELIVERY CENTER</p><h1><span><Truck size={23} /></span>Bàn giao xe</h1><small className="sales-data-source">Dữ liệu mẫu</small><small>Điều phối lịch hẹn, kiểm tra điều kiện và hoàn tất hồ sơ bàn giao cho khách hàng.</small></div><div className="delivery-heading-actions"><div className="delivery-date"><CalendarDays size={15} />Tháng 11, 2026</div><button className="delivery-primary" onClick={openSchedule} type="button"><Plus size={16} />Tạo lịch bàn giao</button></div></header>
+    {actionNotice && <p className="sales-action-feedback" role="status">{actionNotice}</p>}
+    <section className="delivery-kpis"><DeliveryKpi icon={<CalendarDays />} label="Lịch bàn giao đã lên" value={String(scheduledCount)} hint="Đã lên lịch" tone="blue" /><DeliveryKpi icon={<Clock3 />} label="Chờ lên lịch" value={String(records.filter((row) => row.status === 'ready').length)} hint="Cần chọn hồ sơ" tone="orange" /><DeliveryKpi icon={<CheckCircle2 />} label="Đủ điều kiện đặt lịch" value={String(eligibleCount)} hint="Thanh toán đã xác nhận" tone="green" /><DeliveryKpi icon={<CircleAlert />} label="Đang bị chặn" value={String(blockedCount)} hint="Cần xử lý điều kiện" tone="red" /></section>
     <div className={`delivery-layout${selected ? ' delivery-layout--detail-open' : ''}`}><section className="delivery-list-card"><header><div><h2>Danh sách hồ sơ bàn giao</h2><small>{filtered.length} hồ sơ cần theo dõi</small></div><label><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mã, khách hàng, hợp đồng..." /></label></header><div className="delivery-list-tabs"><button aria-pressed={activeFilter === 'all'} className={activeFilter === 'all' ? 'is-active' : ''} onClick={() => setActiveFilter('all')} type="button">Tất cả <b>{records.length}</b></button><button aria-pressed={activeFilter === 'ready'} className={activeFilter === 'ready' ? 'is-active' : ''} onClick={() => setActiveFilter('ready')} type="button">Sẵn sàng <b>{records.filter((row) => row.status === 'ready').length}</b></button><button aria-pressed={activeFilter === 'scheduled'} className={activeFilter === 'scheduled' ? 'is-active' : ''} onClick={() => setActiveFilter('scheduled')} type="button">Đã lên lịch <b>{scheduledCount}</b></button><button aria-pressed={activeFilter === 'blocked'} className={activeFilter === 'blocked' ? 'is-active' : ''} onClick={() => setActiveFilter('blocked')} type="button">Bị chặn <b>{blockedCount}</b></button></div><div className="delivery-table-head"><span>Hồ sơ</span><span>Khách hàng & xe</span><span>Thanh toán</span><span>VIN</span><span>Lịch hẹn</span></div>{filtered.length ? filtered.map((row) => <button className={`delivery-row${row.code === selectedCode ? ' is-selected' : ''}`} key={row.code} onClick={() => setSelectedCode((current) => current === row.code ? null : row.code)} type="button"><span><strong>{row.code}</strong><small>{row.contract}</small></span><span><b>{row.customer}</b><small>{row.vehicle}</small></span><em className={`delivery-payment is-${row.payment === 'Đã thanh toán đủ' ? 'ready' : 'blocked'}`}>{row.payment}</em><span className="delivery-vin-cell">{row.vin}</span><time>{row.appointment}</time></button>) : <p className="delivery-empty-state">Không có hồ sơ bàn giao phù hợp bộ lọc.</p>}</section>{selected && <DeliveryDetail record={selected} statusLabel={statusLabel[selected.status]} onSchedule={openSchedule} />}</div>
     {modalOpen && selected && <DeliveryModal record={selected} onClose={() => setModalOpen(false)} onSave={saveSchedule} />}
   </main>;
@@ -189,7 +189,7 @@ function DeliveryDetail({ record, statusLabel, onSchedule }: { record: DeliveryR
         <div>
           <small>ĐIỀU KIỆN THANH TOÁN</small>
           <strong>{record.payment}</strong>
-          <span>{isBlocked ? 'Chưa thể lên lịch bàn giao' : canSchedule ? 'Đủ điều kiện tạo lịch demo' : 'Lịch đã lên hoặc chưa đủ điều kiện'}</span>
+          <span>{isBlocked ? 'Chưa thể lên lịch bàn giao' : canSchedule ? 'Đủ điều kiện tạo lịch' : 'Lịch đã lên hoặc chưa đủ điều kiện'}</span>
         </div>
       </div>
       <div className="delivery-checklist">
@@ -201,7 +201,7 @@ function DeliveryDetail({ record, statusLabel, onSchedule }: { record: DeliveryR
       <div className="delivery-appointment">
         <CalendarDays size={16} />
         <div>
-          <small>LỊCH HẸN BÀN GIAO · DEMO</small>
+          <small>LỊCH HẸN BÀN GIAO</small>
           <strong>{record.appointment}</strong>
           <span>{record.location}</span>
           {record.recipient && <span>Người nhận: {record.recipient}</span>}
@@ -211,7 +211,7 @@ function DeliveryDetail({ record, statusLabel, onSchedule }: { record: DeliveryR
       <div className="delivery-detail-actions">
         <Link className="delivery-secondary-link" to="/staff/sales/contracts"><FileText size={14} />Xem hợp đồng</Link>
         <button className="is-primary" disabled={!canSchedule} onClick={onSchedule} type="button">
-          <CalendarDays size={14} />{canSchedule ? 'Lên lịch bàn giao demo' : isBlocked ? 'Chưa đủ điều kiện' : 'Lịch đã được lên'}
+          <CalendarDays size={14} />{canSchedule ? 'Lên lịch bàn giao' : isBlocked ? 'Chưa đủ điều kiện' : 'Lịch đã được lên'}
         </button>
       </div>
     </aside>
@@ -238,17 +238,16 @@ function DeliveryModal({ record, onClose, onSave }: {
     <div className="delivery-modal-backdrop">
       <section aria-labelledby="delivery-modal-title" aria-modal="true" className="delivery-modal" role="dialog">
         <header>
-          <div><small>TẠO LỊCH BÀN GIAO · DEMO</small><h2 id="delivery-modal-title">{record.customer} · {record.code}</h2><p>{record.vehicle}</p></div>
+          <div><small>TẠO LỊCH BÀN GIAO</small><h2 id="delivery-modal-title">{record.customer} · {record.code}</h2><p>{record.vehicle}</p></div>
           <button aria-label="Đóng" onClick={onClose} type="button">×</button>
         </header>
-        <p className="delivery-modal-notice">Lịch chỉ cập nhật trong phiên demo; không đồng nghĩa đã hoàn tất PDI hoặc bàn giao xe.</p>
         <form className="delivery-form" onSubmit={submit}>
           <label>Ngày bàn giao<input onChange={(event) => setDate(event.target.value)} required type="date" value={date} /></label>
           <label>Khung giờ<select onChange={(event) => setTime(event.target.value)} value={time}><option>09:00</option><option>10:30</option><option>14:00</option><option>15:30</option></select></label>
           <label>Người nhận xe<input onChange={(event) => setRecipient(event.target.value)} required value={recipient} /></label>
           <label>Địa điểm<input onChange={(event) => setLocation(event.target.value)} required value={location} /></label>
           <label>Ghi chú<textarea onChange={(event) => setNotes(event.target.value)} placeholder="Nhập yêu cầu đặc biệt của khách hàng..." value={notes} /></label>
-          <footer><button onClick={onClose} type="button">Hủy</button><button className="is-primary" type="submit"><Check size={14} />Lưu lịch demo</button></footer>
+          <footer><button onClick={onClose} type="button">Hủy</button><button className="is-primary" type="submit"><Check size={14} />Lưu lịch</button></footer>
         </form>
       </section>
     </div>

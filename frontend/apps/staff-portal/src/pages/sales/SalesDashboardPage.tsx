@@ -1,43 +1,18 @@
-import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
   Bell,
   CalendarDays,
   CarFront,
-  CheckCircle2,
   ClipboardList,
   FileText,
   Handshake,
   Heart,
-  LoaderCircle,
   TrendingUp,
   Users,
   Wallet,
 } from 'lucide-react';
 import { salesDashboardDemo } from '../../features/sales/mocks/dashboard-demo';
-
-type DashboardStatus = 'loading' | 'error' | 'ready';
-
-function LoadingState() {
-  return (
-    <div className="sales-state" role="status">
-      <LoaderCircle className="sales-state__spinner" size={24} />
-      <span>Đang tải tổng quan kinh doanh...</span>
-    </div>
-  );
-}
-
-function ErrorState({ onRetry }: { onRetry: () => void }) {
-  return (
-    <div className="sales-state sales-state--error" role="alert">
-      <p>Không thể tải dữ liệu tổng quan. Vui lòng thử lại.</p>
-      <button className="sales-button sales-button--secondary" onClick={onRetry} type="button">
-        Thử lại
-      </button>
-    </div>
-  );
-}
 
 function EmptyState() {
   return (
@@ -72,11 +47,11 @@ function SalesChart() {
   return (
     <div className="sales-chart">
       <div className="sales-chart__legend">
-        <span><i className="legend-dot legend-dot--blue" /> Doanh thu (triệu đồng, minh họa)</span>
+        <span><i className="legend-dot legend-dot--blue" /> Doanh thu (triệu đồng)</span>
         <span><i className="legend-dot legend-dot--line" /> Số xe bán ra</span>
       </div>
       <div className="sales-chart__plot">
-        <svg aria-label="Biểu đồ minh họa doanh thu và số xe bán ra theo tháng" role="img" viewBox="0 0 680 195">
+        <svg aria-label="Doanh thu và số xe bán ra theo tháng" role="img" viewBox="0 0 680 195">
           <defs>
             <linearGradient id="sales-bar-gradient" x1="0" x2="0" y1="0" y2="1">
               <stop offset="0%" stopColor="#58a7ff" />
@@ -150,18 +125,6 @@ function ProductMix() {
 }
 
 export function SalesDashboardPage() {
-  const [status, setStatus] = useState<DashboardStatus>('loading');
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setStatus('ready'), 350);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  const retry = () => {
-    setStatus('loading');
-    window.setTimeout(() => setStatus('ready'), 350);
-  };
-
   const hasDashboardData = salesDashboardDemo.monthlySales.length > 0;
 
   return (
@@ -170,6 +133,7 @@ export function SalesDashboardPage() {
         <div>
           <p className="sales-dashboard__eyebrow">SALES &amp; CRM</p>
           <h1>Xin chào, Nguyễn Văn Minh!</h1>
+          <small className="sales-data-source">Dữ liệu mẫu</small>
           <p className="sales-dashboard__subtitle">Cùng chinh phục mục tiêu kinh doanh hôm nay nhé.</p>
         </div>
         <label className="sales-period">
@@ -182,24 +146,15 @@ export function SalesDashboardPage() {
         </label>
       </div>
 
-      <p className="sales-demo-banner">
-        <span>DEMO</span>
-        Dữ liệu minh họa — không phải số liệu thực và không lấy từ hệ thống Backend.
-      </p>
-
-      {status === 'loading' && <LoadingState />}
-      {status === 'error' && <ErrorState onRetry={retry} />}
-      {status === 'ready' && !hasDashboardData && <EmptyState />}
-
-      {status === 'ready' && hasDashboardData && (
+      {!hasDashboardData ? <EmptyState /> : (
         <>
-          <section aria-label="Chỉ số kinh doanh minh họa" className="sales-kpis">
+          <section aria-label="Chỉ số kinh doanh" className="sales-kpis">
             <article className="kpi-card kpi-card--blue">
               <span className="kpi-card__icon"><TrendingUp size={23} /></span>
               <div className="kpi-card__content">
                 <span className="kpi-card__label">Tổng Leads</span>
                 <strong>{salesDashboardDemo.metrics.leads}</strong>
-                <small><ArrowUpRight size={14} /> 12.5% <span>minh họa</span></small>
+                <small><ArrowUpRight size={14} /> 12.5%</small>
               </div>
               <Sparkline color="#3789fa" variant={0} />
             </article>
@@ -208,7 +163,7 @@ export function SalesDashboardPage() {
               <div className="kpi-card__content">
                 <span className="kpi-card__label">Khách hàng mới</span>
                 <strong>{salesDashboardDemo.metrics.newCustomers}</strong>
-                <small><ArrowUpRight size={14} /> 8.2% <span>minh họa</span></small>
+                <small><ArrowUpRight size={14} /> 8.2%</small>
               </div>
               <Sparkline color="#35bc8d" variant={1} />
             </article>
@@ -217,16 +172,16 @@ export function SalesDashboardPage() {
               <div className="kpi-card__content">
                 <span className="kpi-card__label">Xe bán ra</span>
                 <strong>{salesDashboardDemo.metrics.vehiclesSold}</strong>
-                <small><ArrowUpRight size={14} /> 15.0% <span>minh họa</span></small>
+                <small><ArrowUpRight size={14} /> 15.0%</small>
               </div>
               <Sparkline color="#9167f6" variant={2} />
             </article>
             <article className="kpi-card kpi-card--orange">
               <span className="kpi-card__icon"><Wallet size={23} /></span>
               <div className="kpi-card__content">
-                <span className="kpi-card__label">Doanh thu demo</span>
+                <span className="kpi-card__label">Doanh thu</span>
                 <strong>{salesDashboardDemo.metrics.revenueMillions} <small>triệu</small></strong>
-                <small><ArrowUpRight size={14} /> 18.7% <span>minh họa</span></small>
+                <small><ArrowUpRight size={14} /> 18.7%</small>
               </div>
               <Sparkline color="#ff9f31" variant={3} />
             </article>
@@ -236,7 +191,6 @@ export function SalesDashboardPage() {
             <article className="sales-panel sales-panel--chart">
               <div className="sales-panel__heading">
                 <h2><TrendingUp size={19} /> Doanh số theo tháng</h2>
-                <span className="sales-panel__tag">Minh họa</span>
               </div>
               <SalesChart />
             </article>
@@ -267,7 +221,6 @@ export function SalesDashboardPage() {
                   </li>
                 ))}
               </ol>
-              <span className="sales-panel__footnote">Thành tích và doanh số trong danh sách là dữ liệu minh họa.</span>
             </article>
 
             <article className="sales-panel">
@@ -319,7 +272,6 @@ export function SalesDashboardPage() {
 
       <footer className="sales-dashboard__footer">
         <span>Mekong Auto 3S © 2025 <b>|</b> Toyota — Drive Your World</span>
-        <span className="sales-dashboard__status"><CheckCircle2 size={13} /> Bản xem trước dữ liệu demo</span>
       </footer>
     </main>
   );

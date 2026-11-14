@@ -1,16 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle,
   CheckCircle2,
   Download,
   FileCheck2,
-  FileText,
-  Mail,
   Plus,
   Printer,
   Search,
-  Send,
   X,
 } from 'lucide-react';
 import './contract-page.css';
@@ -41,7 +37,6 @@ const contract = {
 
 export function ContractPage() {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [isSendOpen, setIsSendOpen] = useState(false);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const navigate = useNavigate();
   const [notice, setNotice] = useState('');
@@ -61,8 +56,7 @@ export function ContractPage() {
     <>
       <ContractListScreen navigate={navigate} onSelect={selectContract} />
       {notice && <div className="contract-toast"><CheckCircle2 size={16} />{notice}</div>}
-      {isPreviewOpen && <ContractPreview code={selectedCode} onClose={() => { setIsPreviewOpen(false); setSelectedCode(null); }} onNotice={showNotice} onSend={() => { setIsPreviewOpen(false); setIsSendOpen(true); }} />}
-      {isSendOpen && <SendContractModal onClose={() => setIsSendOpen(false)} />}
+      {isPreviewOpen && <ContractPreview code={selectedCode} onClose={() => { setIsPreviewOpen(false); setSelectedCode(null); }} onNotice={showNotice} />}
     </>
   );
 }
@@ -82,28 +76,27 @@ function ContractListScreen({ navigate, onSelect }: { navigate: ReturnType<typeo
   const [query, setQuery] = useState('');
   const filtered = contractRows.filter((row) => `${row.code} ${row.customer} ${row.vehicle}`.toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi')));
   return <main className="contract-page contract-list-page">
-    <header className="contract-heading"><div><p>SALES / CONTRACTS</p><h1><span><FileCheck2 size={22} /></span>Hợp đồng</h1><small role="note">DEMO ONLY · Hồ sơ và số liệu mẫu; chưa kết nối API hợp đồng.</small></div><button className="contract-button contract-button--primary" onClick={() => navigate('/staff/sales/contracts/new')} type="button"><Plus size={16} />Tạo hợp đồng DEMO</button></header>
+    <header className="contract-heading"><div><p>SALES / CONTRACTS</p><h1><span><FileCheck2 size={22} /></span>Hợp đồng</h1><small className="sales-data-source">Dữ liệu mẫu</small></div><button className="contract-button contract-button--primary" onClick={() => navigate('/staff/sales/contracts/new')} type="button"><Plus size={16} />Tạo hợp đồng</button></header>
     <section className="contract-list-metrics"><article><small>TỔNG HỢP ĐỒNG</small><strong>12</strong><span>+2 tháng này</span></article><article><small>ĐANG XỬ LÝ</small><strong>5</strong><span className="is-warning">Cần theo dõi</span></article><article><small>ĐÃ KÝ</small><strong>7</strong><span className="is-done">58% tổng số</span></article></section>
     <section className="contract-card contract-list-card"><header><div><h2>Danh sách hợp đồng</h2><small>{filtered.length} bản ghi hiển thị · Chọn một hợp đồng để xem chi tiết</small></div><label className="contract-list-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mã, khách hàng, xe..." /></label></header><div className="contract-list-table-head"><span>Mã hợp đồng</span><span>Khách hàng</span><span>Xe</span><span>Trạng thái</span><span>Ngày tạo</span><span>Giá trị</span></div>{filtered.map((row) => <button className="contract-list-row" key={row.code} onClick={() => onSelect(row.code)} type="button"><strong>{row.code}<small>{row.quote}</small></strong><span><b>{row.customer}</b><small>Nguyễn Thị Mai</small></span><span>{row.vehicle}</span><b className={`contract-badge contract-badge--${row.tone}`}>{row.status}</b><time>{row.date}</time><strong>{row.value}</strong><i>›</i></button>)}</section>
   </main>;
 }
 
-function ContractPreview({ code, onClose, onNotice, onSend }: { code: string; onClose: () => void; onNotice: (message: string) => void; onSend: () => void }) {
+function ContractPreview({ code, onClose, onNotice }: { code: string; onClose: () => void; onNotice: (message: string) => void }) {
   if (code !== contract.code) {
     return (
       <div className="contract-preview-backdrop">
         <section aria-labelledby="contract-preview-title" aria-modal="true" className="contract-preview-modal" role="dialog">
           <header className="contract-preview-toolbar">
-            <div><p>DEMO ONLY</p><h2 id="contract-preview-title">Chưa có nội dung mẫu cho {code}</h2></div>
+            <div><p>Hợp đồng</p><h2 id="contract-preview-title">Chưa có nội dung cho {code}</h2></div>
             <button aria-label="Đóng bản xem trước" className="contract-icon-button" onClick={onClose} type="button"><X size={17} /></button>
           </header>
-          <p>Không hiển thị chi tiết của hợp đồng mẫu khác để tránh nhầm thông tin khách hàng, xe hoặc giá trị.</p>
         </section>
       </div>
     );
   }
 
-  return <div className="contract-preview-backdrop"><section className="contract-preview-modal"><header className="contract-preview-toolbar"><div><p>CHI TIẾT HỢP ĐỒNG · KHỔ A4</p><h2>Hợp đồng mua bán xe · {code}</h2></div><div><button className="contract-button contract-button--secondary" onClick={() => window.print()} type="button"><Printer size={15} />In hợp đồng</button><button className="contract-button contract-button--secondary" onClick={() => { onNotice('Đã mở hộp thoại tải PDF. Chọn Save as PDF để lưu file.'); window.print(); }} type="button"><Download size={15} />Tải PDF</button><button className="contract-button contract-button--primary" onClick={onSend} type="button"><Send size={15} />Gửi khách hàng</button><button className="contract-icon-button" aria-label="Đóng bản xem trước" onClick={onClose} type="button"><X size={17} /></button></div></header><div className="contract-print-scroll"><article className="contract-print-sheet">
+  return <div className="contract-preview-backdrop"><section className="contract-preview-modal"><header className="contract-preview-toolbar"><div><p>CHI TIẾT HỢP ĐỒNG</p><h2>Hợp đồng mua bán xe · {code}</h2></div><div><button className="contract-button contract-button--secondary" onClick={() => window.print()} type="button"><Printer size={15} />In hợp đồng</button><button className="contract-button contract-button--secondary" onClick={() => { onNotice('Đã mở hộp thoại tải PDF. Chọn Save as PDF để lưu file.'); window.print(); }} type="button"><Download size={15} />Tải PDF</button><button className="contract-icon-button" aria-label="Đóng bản xem trước" onClick={onClose} type="button"><X size={17} /></button></div></header><div className="contract-print-scroll"><article className="contract-print-sheet">
     <div className="contract-print-brand"><div className="contract-print-logo">M</div><div><strong>MEKONG AUTO</strong><small>ĐẠI LÝ Ô TÔ CHÍNH HÃNG</small></div><div className="contract-print-meta">Số: {contract.code}<br />Phiên bản: 1.0</div></div>
     <div className="contract-print-title"><h1>HỢP ĐỒNG MUA BÁN XE Ô TÔ</h1><p>Số: {contract.code} / HĐMB-MA</p></div>
     <p className="contract-print-centered">Căn cứ Bộ luật Dân sự và các quy định pháp luật hiện hành;<br />Căn cứ nhu cầu và sự thỏa thuận của các bên;</p>
@@ -117,8 +110,4 @@ function ContractPreview({ code, onClose, onNotice, onSend }: { code: string; on
     <div className="contract-print-signatures"><div><b>ĐẠI DIỆN BÊN BÁN</b><small>(Ký, ghi rõ họ tên và đóng dấu)</small><span></span><strong>Trần Minh Đức</strong></div><div><b>ĐẠI DIỆN BÊN MUA</b><small>(Ký và ghi rõ họ tên)</small><span></span><strong>{contract.customer}</strong></div></div>
     <footer>Hợp đồng được lập thành 02 bản có giá trị pháp lý như nhau, mỗi bên giữ 01 bản.</footer>
   </article></div><footer className="contract-preview-footer"><span><FileCheck2 size={15} />Bản xem trước · Chưa phát hành để ký</span><button className="contract-button contract-button--primary" onClick={() => { onNotice('Đã mở hộp thoại in. Chọn Save as PDF để xuất file.'); window.print(); }} type="button"><Download size={15} />Xuất PDF</button></footer></section></div>;
-}
-
-function SendContractModal({ onClose }: { onClose: () => void }) {
-  return <div className="contract-modal-backdrop"><section className="contract-send-modal"><header><div><p>DEMO ONLY · CHƯA TÍCH HỢP API GỬI EMAIL</p><h2>Gửi bản xem trước để xác nhận</h2></div><button aria-label="Đóng" onClick={onClose} type="button"><X size={18} /></button></header><div className="contract-send-body"><label>Người nhận<input defaultValue={contract.email} type="email" /></label><label>Tiêu đề<input defaultValue={`Hợp đồng mua bán xe ${contract.code} - Mekong Auto`} /></label><label>Lời nhắn<textarea defaultValue={`Kính gửi anh/chị ${contract.customer},\nMekong Auto gửi anh/chị bản hợp đồng mua bán xe để xem trước và xác nhận thông tin.\nTrân trọng.`} /></label><div className="contract-send-attachment"><FileText size={17} /><div><strong>{contract.code}.pdf</strong><small>Bản xem trước · Không được gửi đi</small></div></div><small className="contract-send-note"><AlertTriangle size={14} />Không có API gửi email; thao tác gửi thật bị khóa. Nội dung bên trên chỉ là dữ liệu mẫu.</small></div><footer><button className="contract-button contract-button--secondary" onClick={onClose} type="button">Đóng</button><button className="contract-button contract-button--primary" disabled type="button"><Mail size={15} />Chưa khả dụng</button></footer></section></div>;
 }

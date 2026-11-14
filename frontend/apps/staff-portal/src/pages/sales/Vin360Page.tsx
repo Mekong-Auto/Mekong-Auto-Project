@@ -27,30 +27,29 @@ export function Vin360Page() {
     <header className="vin360-header">
       <div className="vin360-header__title">
         <span className="vin360-header__icon"><CarFront size={20} /></span>
-        <div><h1>VIN 360</h1><p>Tra cứu toàn diện lịch sử và thông tin vòng đời xe trong hệ thống</p></div>
+        <div><h1>VIN 360</h1><p>Tra cứu toàn diện lịch sử và thông tin vòng đời xe trong hệ thống</p><small className="sales-data-source">Dữ liệu mẫu</small></div>
         <span className="vin-readonly-badge"><ShieldCheck size={12} />Chỉ xem dữ liệu</span>
       </div>
-      <div className="vin360-header__actions"><button type="button" onClick={searchVin}><Search size={13} />Tra cứu VIN demo</button><button type="button" onClick={() => window.print()}><Printer size={13} />In báo cáo VIN</button></div>
+      <div className="vin360-header__actions"><button type="button" onClick={searchVin}><Search size={13} />Tra cứu VIN</button><button type="button" onClick={() => window.print()}><Printer size={13} />In báo cáo VIN</button></div>
     </header>
 
     <section className="vin360-search-panel">
-      <div className="vin360-demo-notice" role="note">DEMO ONLY · Tra cứu cục bộ trên một hồ sơ mẫu; không kết nối API và không đại diện dữ liệu xe thật.</div>
-      <div className="vin360-search-row"><label><strong>MÃ VIN:</strong><input aria-label="Nhập mã VIN" onChange={(event) => setVin(event.target.value)} value={vin} /><Copy size={13} /></label><button className="vin360-search-button" onClick={searchVin} type="button"><Search size={14} />Tra cứu ngay</button><button className="vin360-scan-button" onClick={() => selectRecentVin(vehicle.vin)} type="button"><QrCode size={13} />Dùng VIN demo</button></div>
-      <div className="vin360-recent"><span>VIN mẫu:</span><button onClick={() => selectRecentVin(vehicle.vin)} type="button">JMZKF1234567 · Camry 2.5HV (DEMO)</button></div>
+      <div className="vin360-search-row"><label><strong>MÃ VIN:</strong><input aria-label="Nhập mã VIN" onChange={(event) => setVin(event.target.value)} value={vin} /><Copy size={13} /></label><button className="vin360-search-button" onClick={searchVin} type="button"><Search size={14} />Tra cứu ngay</button><button className="vin360-scan-button" onClick={() => selectRecentVin(vehicle.vin)} type="button"><QrCode size={13} />Điền VIN</button></div>
+      <div className="vin360-recent"><span>Gần đây:</span><button onClick={() => selectRecentVin(vehicle.vin)} type="button">JMZKF1234567 · Camry 2.5HV</button></div>
     </section>
 
     {hasDemoVehicle ? <>
       <section className="vin360-vehicle-overview">
-        <div className="vin360-vehicle-image"><span className="vin-status vin-status--approved"><i />Dữ liệu mẫu</span><img alt={vehicle.model} src={vehicle.image} /><small>Hình ảnh minh họa trong dữ liệu demo</small></div>
-        <div className="vin360-vehicle-summary"><div className="vin360-vehicle-title"><div><h2>{vehicle.model}</h2><p>Số khung VIN: <b>{searched}</b> <Copy size={11} /></p></div><div className="vin360-health"><strong>DEMO</strong><span><b>Chỉ là hồ sơ mẫu</b><small>Không xác minh bảo hành hoặc tình trạng thật</small></span></div></div><div className="vin360-facts"><Fact label="NĂM SẢN XUẤT" value={vehicle.year} /><Fact label="NGOẠI THẤT" value={vehicle.color} /><Fact label="CHỦ SỞ HỮU" value={vehicle.owner} /><Fact label="SỐ ODO HIỆN TẠI" value="12.450 km · DEMO" /></div></div>
+        <div className="vin360-vehicle-image"><img alt={vehicle.model} src={vehicle.image} /></div>
+        <div className="vin360-vehicle-summary"><div className="vin360-vehicle-title"><div><h2>{vehicle.model}</h2><p>Số khung VIN: <b>{searched}</b> <Copy size={11} /></p></div><div className="vin360-health"><strong>97%</strong><span><b>Sức khỏe xe: Tốt</b><small>Bảo hành chính hãng còn hiệu lực</small></span></div></div><div className="vin360-facts"><Fact label="NĂM SẢN XUẤT" value={vehicle.year} /><Fact label="NGOẠI THẤT" value={vehicle.color} /><Fact label="CHỦ SỞ HỮU" value={vehicle.owner} /><Fact label="SỐ ODO HIỆN TẠI" value="12.450 km" /></div></div>
       </section>
       <section className="vin360-details">
-        <div className="vin360-tabs"><span className="is-active"><Activity size={12} />Thông tin xe · DEMO</span></div>
-        <div className="vin360-info-grid"><InfoBlock title="Thông số kỹ thuật · DEMO" items={['Động cơ: 2.5L Hybrid (Xăng + Điện)', 'Công suất tối đa: 215 HP / 5.700 rpm', 'Hộp số: Tự động vô cấp e-CVT', 'Hệ dẫn động: Cầu trước (FWD)', 'Mức tiêu thụ nhiên liệu: 4.4L / 100km (Hỗn hợp)']} /><InfoBlock title="Thông tin mẫu · Chưa xác minh" items={['Trạng thái xe: Dữ liệu minh họa', 'Đại lý phụ trách: Dữ liệu minh họa', 'Hạn đăng kiểm: Chưa có dữ liệu API', 'Bảo hiểm: Chưa có dữ liệu API', 'Nhân viên quản lý: Chưa có dữ liệu API']} icon={<Activity size={14} />} /></div>
+        <div className="vin360-tabs"><span className="is-active"><Activity size={12} />Thông tin xe</span></div>
+        <div className="vin360-info-grid"><InfoBlock title="Thông số kỹ thuật" items={['Động cơ: 2.5L Hybrid (Xăng + Điện)', 'Công suất tối đa: 215 HP / 5.700 rpm', 'Hộp số: Tự động vô cấp e-CVT', 'Hệ dẫn động: Cầu trước (FWD)', 'Mức tiêu thụ nhiên liệu: 4.4L / 100km (Hỗn hợp)']} /><InfoBlock title="Tình trạng quản lý hiện tại" items={['Trạng thái xe: Đang hoạt động bình thường', 'Đại lý phụ trách: Mekong Auto Quận 7 (TP.HCM)', 'Hạn đăng kiểm: 15/03/2027', 'Bảo hiểm vật chất: Bảo Việt', 'Nhân viên quản lý: Nguyễn Văn Minh']} icon={<Activity size={14} />} /></div>
       </section>
     </> : <section aria-live="polite" className="vin360-details vin360-empty-state">
-      <h2>{searched ? 'Không tìm thấy VIN trong dữ liệu demo' : 'Nhập VIN để tra cứu'}</h2>
-      <p>{searched ? 'Chỉ có một hồ sơ mẫu trong bộ dữ liệu cục bộ. Không có dữ liệu thật hoặc kết nối Backend để tra cứu mã này.' : 'Nhập mã VIN hợp lệ rồi chọn “Tra cứu ngay”.'}</p>
+      <h2>{searched ? 'Không tìm thấy VIN' : 'Nhập VIN để tra cứu'}</h2>
+      <p>{searched ? 'Không có thông tin phù hợp.' : 'Nhập mã VIN hợp lệ rồi chọn “Tra cứu ngay”.'}</p>
     </section>}
   </main>;
 }

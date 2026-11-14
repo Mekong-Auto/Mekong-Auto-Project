@@ -20,7 +20,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Info,
   Plus,
   Search,
   X,
@@ -168,12 +167,12 @@ export function TestDrivePage() {
         appointment.advisor,
       );
       if (!updated) return 'Chỉ có thể đổi lịch khi trạng thái là Đã lên lịch.';
-      addDemoLeadActivity(updated.leadId, `Đã đổi lịch lái thử demo sang ${updated.date} ${updated.time}.`);
-      setActionNotice('Đã cập nhật lịch hẹn trong phiên demo.');
+      addDemoLeadActivity(updated.leadId, `Đã đổi lịch lái thử sang ${updated.date} ${updated.time}.`);
+      setActionNotice('Đã cập nhật lịch hẹn.');
     } else {
       addTestDriveDemoAppointment(appointment);
-      addDemoLeadActivity(appointment.leadId, `Đã đặt lịch lái thử demo ngày ${appointment.date} lúc ${appointment.time}.`);
-      setActionNotice('Đã tạo lịch hẹn trong phiên demo.');
+      addDemoLeadActivity(appointment.leadId, `Đã đặt lịch lái thử ngày ${appointment.date} lúc ${appointment.time}.`);
+      setActionNotice('Đã tạo lịch hẹn.');
     }
 
     selectDate(parseISO(values.date));
@@ -193,7 +192,7 @@ export function TestDrivePage() {
       : 'Lịch lái thử đã được hủy.';
     addDemoLeadActivity(updated.leadId, activity);
     setDialogAppointment(updated);
-    setActionNotice(status === 'COMPLETED' ? 'Đã ghi nhận hoàn thành lịch demo.' : 'Đã hủy lịch demo.');
+    setActionNotice(status === 'COMPLETED' ? 'Đã ghi nhận hoàn thành lịch.' : 'Đã hủy lịch.');
     return updated;
   };
 
@@ -204,7 +203,7 @@ export function TestDrivePage() {
       return null;
     }
     setDialogAppointment(updated);
-    setActionNotice('Đã lưu phản hồi trong phiên demo.');
+    setActionNotice('Đã lưu phản hồi.');
     return updated;
   };
 
@@ -217,8 +216,9 @@ export function TestDrivePage() {
     <main className="test-drive-page">
       <header className="test-drive-page__heading">
         <div>
-          <p className="test-drive-page__eyebrow">SALES &amp; CRM · DEMO</p>
+          <p className="test-drive-page__eyebrow">SALES &amp; CRM</p>
           <h1>Lịch hẹn lái thử</h1>
+          <small className="sales-data-source">Dữ liệu mẫu</small>
           <p className="test-drive-page__subtitle">Điều phối lịch trải nghiệm xe và theo dõi xác nhận.</p>
         </div>
         <button className="test-drive-page__create" onClick={openNewBooking} type="button">
@@ -226,10 +226,7 @@ export function TestDrivePage() {
         </button>
       </header>
 
-      <div className="test-drive-page__notice" role="status">
-        <Info aria-hidden="true" size={15} />
-        <span>Lịch hẹn demo trong bộ nhớ phiên này; chưa có Test Drive/Vehicle API để xác nhận xe, kiểm tra trùng lịch hoặc tải ảnh GPLX.{actionNotice && <strong className="test-drive-page__action-notice"> {actionNotice}</strong>}</span>
-      </div>
+      {actionNotice && <p className="sales-action-feedback" role="status">{actionNotice}</p>}
 
       <div className="test-drive-layout">
         <aside className="test-drive-rail">
@@ -263,11 +260,10 @@ export function TestDrivePage() {
           </section>
 
           <section className="test-drive-vehicle-card">
-            <img alt="Toyota Camry — ảnh minh họa" src={testDriveVehicleImage} />
+            <img alt="Toyota Camry" src={testDriveVehicleImage} />
             <div className="test-drive-vehicle-card__caption">
               <span>XE TRẢI NGHIỆM</span>
               <strong>Toyota Camry</strong>
-              <small>Ảnh minh họa · Có thể thay đổi</small>
             </div>
           </section>
 
@@ -510,13 +506,12 @@ function AppointmentDialog({
       <section aria-labelledby="test-drive-dialog-title" aria-modal="true" className="test-drive-dialog" role="dialog">
         <header className="test-drive-dialog__header">
           <div>
-            <p>LỊCH HẸN LÁI THỬ · DEMO</p>
+            <p>LỊCH HẸN LÁI THỬ</p>
             <h2 id="test-drive-dialog-title">{appointment ? 'Chi tiết lịch hẹn' : 'Đặt lịch lái thử'}</h2>
             {appointment && <span className={`test-drive-status test-drive-status--${statusStyles[appointment.status]}`}>{statusLabels[appointment.status]} · {appointment.id}</span>}
           </div>
           <button aria-label="Đóng form" className="test-drive-dialog__close" onClick={onClose} type="button"><X size={18} /></button>
         </header>
-        <p className="test-drive-dialog__notice"><Info size={15} />Demo only. Chưa có API kiểm tra VIN/lịch trùng hoặc tải ảnh GPLX; trạng thái theo schema: SCHEDULED, COMPLETED, CANCELLED.</p>
         <form className="test-drive-form" onSubmit={submit}>
           <label>
             <span>Lead</span>
@@ -531,25 +526,25 @@ function AppointmentDialog({
           </label>
           {!selectedLead && <p className="test-drive-form__hint">Chỉ có thể đặt lịch cho Lead đã chuyển thành Customer. Không tìm thấy Lead phù hợp thì hãy liên kết hồ sơ trước.</p>}
           <label><span>Customer liên kết</span><input readOnly value={linkedCustomer ? `${linkedCustomer.fullName} · ${linkedCustomer.id}` : 'Lead chưa liên kết Customer'} /></label>
-          <label><span>Mẫu xe quan tâm · demo</span><select disabled={!canEditSchedule} onChange={(event) => setVehicle(event.target.value)} value={vehicle}><option disabled value="">{vehicleOptions.length ? 'Chọn mẫu xe demo' : 'Chưa có mẫu xe demo'}</option>{vehicle && !vehicleOptions.includes(vehicle) && <option value={vehicle}>{vehicle}</option>}{vehicleOptions.map((model) => <option key={model} value={model}>{model}</option>)}</select></label>
+          <label><span>Mẫu xe quan tâm</span><select disabled={!canEditSchedule} onChange={(event) => setVehicle(event.target.value)} value={vehicle}><option disabled value="">{vehicleOptions.length ? 'Chọn mẫu xe' : 'Chưa có mẫu xe'}</option>{vehicle && !vehicleOptions.includes(vehicle) && <option value={vehicle}>{vehicle}</option>}{vehicleOptions.map((model) => <option key={model} value={model}>{model}</option>)}</select></label>
           <div className="test-drive-form__row">
             <label><span>Ngày</span><input disabled={!canEditSchedule} onChange={(event) => setDate(event.target.value)} required type="date" value={date} /></label>
             <label><span>Giờ bắt đầu</span><input disabled={!canEditSchedule} onChange={(event) => setTime(event.target.value)} required type="time" value={time} /></label>
           </div>
           <div className="test-drive-form__row">
-            <label><span>Thời lượng · demo</span><select disabled={!canEditSchedule} onChange={(event) => setDurationMinutes(Number(event.target.value))} value={durationMinutes}><option value={30}>30 phút</option><option value={60}>60 phút</option><option value={90}>90 phút</option></select></label>
+            <label><span>Thời lượng</span><select disabled={!canEditSchedule} onChange={(event) => setDurationMinutes(Number(event.target.value))} value={durationMinutes}><option value={30}>30 phút</option><option value={60}>60 phút</option><option value={90}>90 phút</option></select></label>
             <label><span>Nhân viên phụ trách</span><input readOnly value={selectedLead?.assignedTo ?? appointment?.advisor ?? 'Chưa phân công'} /></label>
           </div>
           {(canComplete || canEditFeedback) && <label className="test-drive-form__feedback"><span>Phản hồi sau lái thử</span><textarea maxLength={1000} onChange={(event) => setFeedbackNotes(event.target.value)} placeholder="Ghi nhận phản hồi (tối đa 1000 ký tự)" value={feedbackNotes} /></label>}
           {error && <p className="test-drive-form__error" role="alert">{error}</p>}
           <footer className="test-drive-form__actions">
             <button className="test-drive-form__cancel" onClick={onClose} type="button">Hủy</button>
-            {canEditSchedule && <button className="test-drive-form__save" disabled={!selectedLead || !linkedCustomer || !vehicleOptions.length || !vehicle} type="submit"><Check size={16} />{appointment ? 'Lưu đổi lịch demo' : 'Đặt lịch demo'}</button>}
+            {canEditSchedule && <button className="test-drive-form__save" disabled={!selectedLead || !linkedCustomer || !vehicleOptions.length || !vehicle} type="submit"><Check size={16} />{appointment ? 'Lưu đổi lịch' : 'Đặt lịch'}</button>}
             {canComplete && <>
-              <button className="test-drive-form__cancel" onClick={() => changeStatus('CANCELLED')} type="button">Hủy lịch demo</button>
+              <button className="test-drive-form__cancel" onClick={() => changeStatus('CANCELLED')} type="button">Hủy lịch</button>
               <button className="test-drive-form__save" onClick={() => changeStatus('COMPLETED')} type="button"><Check size={16} />Ghi nhận hoàn thành</button>
             </>}
-            {canEditFeedback && <button className="test-drive-form__save" onClick={saveFeedback} type="button"><Check size={16} />Lưu phản hồi demo</button>}
+            {canEditFeedback && <button className="test-drive-form__save" onClick={saveFeedback} type="button"><Check size={16} />Lưu phản hồi</button>}
           </footer>
         </form>
       </section>

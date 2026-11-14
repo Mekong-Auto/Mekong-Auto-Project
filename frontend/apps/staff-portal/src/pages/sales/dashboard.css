@@ -449,30 +449,6 @@
   font-weight: 600;
 }
 
-.sales-demo-banner {
-  display: flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 9px;
-  margin: 0 0 12px;
-  padding: 6px 10px;
-  border: 1px solid #f5dba5;
-  border-radius: 8px;
-  color: #76551a;
-  background: #fff9e9;
-  font-size: 10px;
-}
-
-.sales-demo-banner span {
-  padding: 3px 6px;
-  border-radius: 4px;
-  color: #fff;
-  background: #d7961c;
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: .5px;
-}
-
 .sales-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -601,16 +577,6 @@
 
 .sales-panel__heading h2 svg {
   color: #287cf0;
-}
-
-.sales-panel__tag {
-  padding: 3px 6px;
-  border-radius: 5px;
-  color: #946811;
-  background: #fff4d8;
-  font-size: 8px;
-  font-weight: 700;
-  white-space: nowrap;
 }
 
 .sales-chart__legend {
@@ -867,13 +833,6 @@
   white-space: nowrap;
 }
 
-.sales-panel__footnote {
-  display: block;
-  margin-top: 6px;
-  color: #8491a6;
-  font-size: 8px;
-}
-
 .sales-appointments {
   display: grid;
   gap: 0;
@@ -994,36 +953,6 @@
 .sales-dashboard__footer b {
   padding: 0 5px;
   color: #9aa7ba;
-}
-
-.sales-dashboard__status {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.sales-dashboard__status svg {
-  color: #23a46c;
-}
-
-.sales-state {
-  display: flex;
-  min-height: 250px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: #64748b;
-  font-size: 13px;
-}
-
-.sales-state--error {
-  color: #a63c46;
-}
-
-.sales-state__spinner {
-  animation: sales-spin 1s linear infinite;
-  color: #287cf0;
 }
 
 .sales-button {
@@ -1397,11 +1326,6 @@
 
   .sales-text-button {
     font-size: 0;
-  }
-
-  .sales-demo-banner {
-    align-items: flex-start;
-    font-size: 9px;
   }
 
   .sales-ranking li {

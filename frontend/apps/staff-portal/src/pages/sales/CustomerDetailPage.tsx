@@ -78,10 +78,10 @@ export function CustomerDetailPage() {
   });
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId) ?? null;
   const metrics = [
-    { label: 'Tổng hồ sơ', value: customers.length, hint: 'Trong bộ dữ liệu demo', icon: UsersRound, tone: 'blue' },
-    { label: 'Có email', value: customers.filter((customer) => Boolean(customer.email)).length, hint: 'Trong bộ dữ liệu demo', icon: Mail, tone: 'purple' },
-    { label: 'Có xe quan tâm', value: customers.filter((customer) => Boolean(customer.interestedVehicle && customer.interestedVehicle !== 'Chưa chọn xe')).length, hint: 'Trong bộ dữ liệu demo', icon: CarFront, tone: 'green' },
-    { label: 'Có tương tác', value: customers.filter((customer) => customer.interactions.length > 0).length, hint: 'Trong bộ dữ liệu demo', icon: MessageCircle, tone: 'orange' },
+    { label: 'Tổng hồ sơ', value: customers.length, hint: 'Tất cả khách hàng', icon: UsersRound, tone: 'blue' },
+    { label: 'Có email', value: customers.filter((customer) => Boolean(customer.email)).length, hint: 'Đã cung cấp', icon: Mail, tone: 'purple' },
+    { label: 'Có xe quan tâm', value: customers.filter((customer) => Boolean(customer.interestedVehicle && customer.interestedVehicle !== 'Chưa chọn xe')).length, hint: 'Đã ghi nhận', icon: CarFront, tone: 'green' },
+    { label: 'Có tương tác', value: customers.filter((customer) => customer.interactions.length > 0).length, hint: 'Đã phát sinh', icon: MessageCircle, tone: 'orange' },
   ];
 
   const selectCustomer = (customerId: string) => {
@@ -94,7 +94,7 @@ export function CustomerDetailPage() {
     setSearchParams({ customerId }, { replace: true });
     setIsCreateOpen(false);
     setEditingCustomer(null);
-    setNotice('Đã lưu hồ sơ trong phiên demo.');
+    setNotice('Đã lưu hồ sơ khách hàng.');
     window.setTimeout(() => setNotice(''), 2600);
   };
 
@@ -121,15 +121,16 @@ export function CustomerDetailPage() {
           <div>
             <p className="customer-page__eyebrow">SALES &amp; CRM</p>
             <h1>Khách hàng</h1>
+            <small className="sales-data-source">Dữ liệu mẫu</small>
             <p className="customer-page__subtitle">Hồ sơ liên hệ và nhu cầu xe của khách hàng.</p>
           </div>
         </div>
         <div className="customer-page__heading-actions">
-          <button className="customer-add-button" onClick={() => setIsCreateOpen(true)} type="button"><Plus size={16} />Thêm khách hàng demo</button>
+          <button className="customer-add-button" onClick={() => setIsCreateOpen(true)} type="button"><Plus size={16} />Thêm khách hàng</button>
         </div>
       </header>
 
-      <section aria-label="Tổng quan khách hàng minh họa" className="customer-metrics">
+      <section aria-label="Tổng quan khách hàng" className="customer-metrics">
         {metrics.map(({ label, value, hint, icon: Icon, tone }) => (
           <article className={`customer-metric customer-metric--${tone}`} key={label}>
             <span className="customer-metric__icon"><Icon aria-hidden="true" size={20} /></span>
@@ -142,17 +143,12 @@ export function CustomerDetailPage() {
         ))}
       </section>
 
-      <div className="customer-page__notice" role="status">
-        <Info aria-hidden="true" size={15} />
-        <span>Customer CRM dùng dữ liệu demo trong bộ nhớ của phiên hiện tại. Chưa có Customer API được xác nhận.</span>
-      </div>
-
       <div className="customer-workspace">
         <section aria-label="Danh sách khách hàng" className="customer-list-panel">
           <div className="customer-list-panel__heading">
             <div>
               <h2>Danh sách khách hàng</h2>
-              <span>{filteredCustomers.length} / {customers.length} hồ sơ trong bộ demo</span>
+              <span>{filteredCustomers.length} / {customers.length} hồ sơ</span>
             </div>
           </div>
 
@@ -299,7 +295,7 @@ function CustomerFormModal({
 
     if (result.status === 'duplicate') {
       setDuplicateCustomer(result.customer);
-      setValidationError('Số điện thoại đã có trong một hồ sơ Customer demo.');
+      setValidationError('Số điện thoại đã có trong một hồ sơ khách hàng.');
       return;
     }
     onSaved(result.customer.id);
@@ -309,9 +305,8 @@ function CustomerFormModal({
     <form aria-labelledby="customer-form-title" aria-modal="true" className="customer-create-modal" noValidate onSubmit={submit} role="dialog">
       <header>
         <div>
-          <p>SALES &amp; CRM · DEMO</p>
+          <p>SALES &amp; CRM</p>
           <h2 id="customer-form-title">{customer ? 'Chỉnh sửa hồ sơ khách hàng' : 'Thêm khách hàng'}</h2>
-          <span>Thông tin chỉ lưu trong bộ nhớ của phiên demo.</span>
         </div>
         <button aria-label="Đóng" onClick={onClose} type="button"><X size={18} /></button>
       </header>
@@ -337,7 +332,7 @@ function CustomerFormModal({
         {validationError && <p className="customer-form-error" role="alert">{validationError}</p>}
         {duplicateCustomer && <button className="customer-form-duplicate" onClick={() => onOpenExisting(duplicateCustomer.id)} type="button">Mở hồ sơ {duplicateCustomer.id}</button>}
       </div>
-      <footer><button onClick={onClose} type="button">Hủy</button><button className="customer-create-submit" type="submit"><Save size={15} />Lưu hồ sơ demo</button></footer>
+      <footer><button onClick={onClose} type="button">Hủy</button><button className="customer-create-submit" type="submit"><Save size={15} />Lưu hồ sơ</button></footer>
     </form>
   </div>;
 }
@@ -386,8 +381,8 @@ function CustomerProfile({ customer, note, onAddInteraction, onEdit, onNoteChang
 
       <section className="customer-history">
         <h3><CarFront aria-hidden="true" size={16} />Xe quan tâm</h3>
-        <div className="customer-profile__vehicle-summary"><CarFront aria-hidden="true" size={20} /><div><strong>{customer.interestedVehicle || 'Chưa ghi nhận'}</strong><span>Thông tin demo do Sales ghi nhận</span></div></div>
-        <h3 className="customer-history-heading"><Clock3 aria-hidden="true" size={16} />Lịch sử tương tác <span>DEMO</span></h3>
+        <div className="customer-profile__vehicle-summary"><CarFront aria-hidden="true" size={20} /><div><strong>{customer.interestedVehicle || 'Chưa ghi nhận'}</strong><span>Xe quan tâm</span></div></div>
+        <h3 className="customer-history-heading"><Clock3 aria-hidden="true" size={16} />Lịch sử tương tác</h3>
         {customer.interactions.length ? <ol>
           {customer.interactions.map((interaction, index) => (
             <li className={index === 0 ? 'customer-history__item--current' : ''} key={interaction.id}>
@@ -395,7 +390,7 @@ function CustomerProfile({ customer, note, onAddInteraction, onEdit, onNoteChang
               <span>{interaction.description}</span>
             </li>
           ))}
-        </ol> : <p className="customer-history__empty">Chưa có tương tác trong phiên demo.</p>}
+        </ol> : <p className="customer-history__empty">Chưa có tương tác.</p>}
         <form className="customer-history__note" onSubmit={onAddInteraction}>
           <input aria-label="Ghi chú tương tác khách hàng" onChange={(event) => onNoteChange(event.target.value)} placeholder="Thêm ghi chú tương tác..." value={note} />
           <button aria-label="Lưu ghi chú" disabled={!note.trim()} type="submit"><Plus size={15} /></button>

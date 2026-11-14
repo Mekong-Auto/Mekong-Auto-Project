@@ -67,21 +67,6 @@
 .test-drive-page__create:hover,
 .test-drive-form__save:hover { background: linear-gradient(105deg, #1d6edb, #3488ed); }
 
-.test-drive-page__notice {
-  display: flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 11px;
-  padding: 6px 9px;
-  border: 1px solid #dce8f8;
-  border-radius: 7px;
-  color: #536b8b;
-  background: #f5f8fd;
-  font-size: 9px;
-}
-.test-drive-page__notice svg { flex: 0 0 auto; }
-
 .test-drive-layout {
   display: grid;
   min-width: 0;
@@ -234,8 +219,6 @@
 .test-drive-status--completed { color: #51627b; background: #edf1f7; }
 .test-drive-status--cancelled { color: #8c4d55; background: #fff0f1; }
 .test-drive-dialog__close { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #e5ebf4; border-radius: 8px; color: #63748f; background: #fff; }
-.test-drive-dialog__notice { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0; padding: 8px 9px; border: 1px solid #dce8f8; border-radius: 7px; color: #536b8b; background: #f5f8fd; font-size: 9px; line-height: 1.4; }
-.test-drive-dialog__notice svg { flex: 0 0 auto; }
 .test-drive-form { display: grid; gap: 11px; }
 .test-drive-form label { display: grid; min-width: 0; gap: 5px; color: #354b6b; font-size: 10px; font-weight: 700; }
 .test-drive-form input,
