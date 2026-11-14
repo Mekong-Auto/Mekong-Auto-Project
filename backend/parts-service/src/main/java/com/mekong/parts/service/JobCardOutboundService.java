@@ -27,4 +27,17 @@ public interface JobCardOutboundService {
      * @return Kết quả xem trước phân tích từng dòng phụ tùng (đủ hàng, thiếu hàng, đã cấp phát đủ, chưa duyệt)
      */
     JobCardOutboundPreviewDTO previewOutbound(UUID jobCardId);
+
+    /**
+     * Đặt giữ chỗ phụ tùng cho Lệnh sửa chữa theo quy tắc All-or-Nothing khi khách hàng duyệt báo giá.
+     * Sử dụng khóa bi quan (PESSIMISTIC_WRITE) theo thứ tự định danh nhất quán để chống race condition và deadlock.
+     * Idempotent: Nếu cùng một quotationId và quotationVersion đã được giữ chỗ ACTIVE thành công thì trả về kết quả hiện tại.
+     *
+     * @param jobCardId Định danh UUID của Lệnh sửa chữa
+     * @param request Dữ liệu yêu cầu giữ chỗ (quotationId, quotationVersion, danh sách {partNumber, quantity})
+     * @return Kết quả phiếu giữ chỗ thành công
+     */
+    com.mekong.parts.dto.PartReservationResponseDTO reserveJobCardParts(
+            UUID jobCardId,
+            com.mekong.parts.dto.PartReservationRequestDTO request);
 }

@@ -3,11 +3,16 @@ package com.mekong.parts.controller;
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.dto.PartReservationRequestDTO;
+import com.mekong.parts.dto.PartReservationResponseDTO;
 import com.mekong.parts.service.JobCardOutboundService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -15,7 +20,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * REST Controller cho phân hệ Xuất kho phụ tùng theo Lệnh sửa chữa (Workshop Stock Outbound).
+ * REST Controller cho phân hệ Xuất kho & Giữ chỗ phụ tùng theo Lệnh sửa chữa (Workshop Stock Outbound & Reservation).
  */
 @RestController
 @RequestMapping("/api/v1/parts/job-cards")
@@ -62,5 +67,20 @@ public class JobCardOutboundController {
             @PathVariable("jobCardId") UUID jobCardId) {
         JobCardOutboundPreviewDTO preview = jobCardOutboundService.previewOutbound(jobCardId);
         return ResponseEntity.ok(ApiResponse.ok("Xem trước khả năng cấp phát phụ tùng thành công", preview));
+    }
+
+    /**
+     * POST /api/v1/parts/job-cards/{jobCardId}/reserve
+     * Thực hiện giữ chỗ phụ tùng cho Lệnh sửa chữa theo nguyên tắc All-or-Nothing khi khách hàng duyệt báo giá.
+     * Tăng quantity_reserved trong kho, không thay đổi quantity_on_hand.
+     * Trả về HTTP 201 Created khi thành công; HTTP 409 Conflict khi thiếu hàng hoặc xung đột phiên bản.
+     */
+    @PostMapping("/{jobCardId}/reserve")
+    public ResponseEntity<ApiResponse<PartReservationResponseDTO>> reserveParts(
+            @PathVariable("jobCardId") UUID jobCardId,
+            @Valid @RequestBody PartReservationRequestDTO request) {
+        PartReservationResponseDTO reservation = jobCardOutboundService.reserveJobCardParts(jobCardId, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok("Giữ chỗ phụ tùng cho Lệnh sửa chữa thành công", reservation));
     }
 }

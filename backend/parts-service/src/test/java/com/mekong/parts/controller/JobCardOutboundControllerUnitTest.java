@@ -24,6 +24,7 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -164,6 +165,136 @@ class JobCardOutboundControllerUnitTest {
     @DisplayName("GET /api/v1/parts/job-cards/invalid-uuid: Trả về HTTP 400 Bad Request khi UUID không đúng định dạng")
     void testGetJobCardParts_InvalidUUID_Throws400() throws Exception {
         mockMvc.perform(get("/api/v1/parts/job-cards/not-a-valid-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/reserve: Giữ chỗ thành công trả về HTTP 201 Created")
+    void testReserveParts_Success() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        com.mekong.parts.dto.PartReservationResponseDTO responseDTO = com.mekong.parts.dto.PartReservationResponseDTO.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .totalItems(1)
+                .totalQuantity(4)
+                .reservedAt(LocalDateTime.now())
+                .items(List.of(
+                        com.mekong.parts.dto.PartReservationItemResponseDTO.builder()
+                                .itemId(UUID.randomUUID())
+                                .partId(UUID.randomUUID())
+                                .partNumber("OIL-5W30")
+                                .partName("Nhớt 5W30")
+                                .quantityReserved(4)
+                                .quantityOnHand(20)
+                                .quantityReservedTotal(4)
+                                .quantityAvailable(16)
+                                .build()
+                ))
+                .build();
+
+        when(jobCardOutboundService.reserveJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.PartReservationRequestDTO.class)))
+                .thenReturn(responseDTO);
+
+        String json = """
+                {
+                  "quotationId": "%s",
+                  "quotationVersion": 1,
+                  "items": [
+                    {
+                      "partNumber": "OIL-5W30",
+                      "quantity": 4
+                    }
+                  ],
+                  "notes": "Giữ nhớt"
+                }
+                """.formatted(quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/reserve", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.reservationId", is(reservationId.toString())))
+                .andExpect(jsonPath("$.data.totalQuantity", is(4)))
+                .andExpect(jsonPath("$.data.status", is("ACTIVE")));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/reserve: Thiếu hàng All-or-Nothing trả về HTTP 409 Conflict")
+    void testReserveParts_ShortageConflict_Throws409() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        com.mekong.parts.dto.PartReservationConflictResponseDTO conflictData = com.mekong.parts.dto.PartReservationConflictResponseDTO.builder()
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .conflictType("INSUFFICIENT_STOCK_ALL_OR_NOTHING")
+                .shortages(List.of(
+                        com.mekong.parts.dto.PartReservationShortageDTO.builder()
+                                .partNumber("FILTER-01")
+                                .partName("Lọc dầu")
+                                .quantityRequested(5)
+                                .quantityAvailable(2)
+                                .shortageQuantity(3)
+                                .reason("Tồn kho khả dụng không đủ (cần: 5, khả dụng: 2)")
+                                .build()
+                ))
+                .build();
+
+        when(jobCardOutboundService.reserveJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.PartReservationRequestDTO.class)))
+                .thenThrow(new com.mekong.parts.common.exception.PartReservationConflictException(
+                        "Không đủ tồn kho khả dụng để giữ chỗ toàn bộ danh sách phụ tùng (All-or-Nothing)",
+                        conflictData
+                ));
+
+        String json = """
+                {
+                  "quotationId": "%s",
+                  "quotationVersion": 1,
+                  "items": [
+                    {
+                      "partNumber": "FILTER-01",
+                      "quantity": 5
+                    }
+                  ]
+                }
+                """.formatted(quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/reserve", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.data.conflictType", is("INSUFFICIENT_STOCK_ALL_OR_NOTHING")))
+                .andExpect(jsonPath("$.data.shortages", hasSize(1)))
+                .andExpect(jsonPath("$.data.shortages[0].partNumber", is("FILTER-01")))
+                .andExpect(jsonPath("$.data.shortages[0].shortageQuantity", is(3)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/reserve: Dữ liệu không hợp lệ trả về HTTP 400 Bad Request")
+    void testReserveParts_ValidationError_Throws400() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+
+        // quotationId null và items rỗng
+        String json = """
+                {
+                  "quotationVersion": 1,
+                  "items": []
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/reserve", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success", is(false)));
     }

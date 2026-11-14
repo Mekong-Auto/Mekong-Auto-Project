@@ -31,7 +31,7 @@ class PartsDatabaseIntegrationIT {
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
                 String.class
         );
-        assertTrue(tables.size() >= 8, "mekong_parts phải có ít nhất 8 bảng");
+        assertTrue(tables.size() >= 10, "mekong_parts phải có ít nhất 10 bảng");
         assertTrue(tables.contains("parts"));
         assertTrue(tables.contains("part_inventory"));
         assertTrue(tables.contains("job_card_parts"));
@@ -41,6 +41,8 @@ class PartsDatabaseIntegrationIT {
         assertTrue(tables.contains("part_counter_sales"));
         assertTrue(tables.contains("part_counter_sale_items"));
         assertTrue(tables.contains("part_stock_transactions"), "mekong_parts phải có bảng part_stock_transactions sau migration 007");
+        assertTrue(tables.contains("part_reservations"), "mekong_parts phải có bảng part_reservations sau migration 008");
+        assertTrue(tables.contains("part_reservation_items"), "mekong_parts phải có bảng part_reservation_items sau migration 008");
 
         // Kiểm tra bảng parts có số lượng bản ghi hợp lệ (tương thích cả CI trống và môi trường local)
         Integer partCount = jdbcTemplate.queryForObject("SELECT count(*) FROM parts", Integer.class);

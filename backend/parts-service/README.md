@@ -630,6 +630,26 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
       ```
     *Kết quả mong đợi: HTTP 200 OK, trả về tổng quan `allSufficient`, `canProceedToIssue`, số dòng đủ/thiếu hàng và chi tiết từng dòng.*
 
+11. **API 10: Giữ chỗ phụ tùng cho Lệnh sửa chữa (Job Card Parts Reservation - All-or-Nothing):**
+    - *Mục đích:* Khi khách duyệt báo giá, Workshop gửi yêu cầu giữ chỗ phụ tùng sang Parts Service. Hệ thống khóa bi quan `PESSIMISTIC_WRITE` theo thứ tự canonical chống deadlock, kiểm tra tồn kho khả dụng All-or-Nothing (nếu thiếu 1 món trả 409 từ chối tất cả kèm danh sách thiếu; nếu đủ thì tăng `quantity_reserved` trong `part_inventory`, giữ nguyên `quantity_on_hand`, tạo phiếu giữ chỗ trong `part_reservations` và `part_reservation_items`).
+    - *Ví dụ Request:*
+      ```bash
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/reserve" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "quotationId": "b1a2c3d4-0000-0000-0000-000000000001",
+          "quotationVersion": 1,
+          "items": [
+            { "partNumber": "OIL-5W30", "quantity": 4 },
+            { "partNumber": "FILTER-OIL-01", "quantity": 1 }
+          ],
+          "notes": "Khách duyệt báo giá lần 1"
+        }'
+      ```
+    *Kết quả mong đợi:*
+    - *Thành công:* HTTP 201 Created (hoặc 200 OK khi idempotent retry), trả về `reservationId`, danh sách items và tồn kho sau giữ.
+    - *Thiếu hàng (All-or-Nothing):* HTTP 409 Conflict, trả về danh sách `shortages` chi tiết.
+
 > [!NOTE]
 > Các con số cụ thể trong tài liệu như **6.000 phụ tùng**, **188 LOW_STOCK**, **5.812 IN_STOCK**, **0 OUT_OF_STOCK** là kết quả thống kê dựa trên bộ dữ liệu mẫu khởi tạo `mekong_parts_6000sp.sql`. Đây là số liệu tham chiếu kiểm thử cho tập dữ liệu seed hiện tại, không phải là ràng buộc cứng của hệ thống. Nếu database chạy trên môi trường dữ liệu khác, các con số này sẽ phản ánh chính xác theo dữ liệu thực tế của database đó.
 
@@ -639,13 +659,13 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
 > - **Stock Outbound:** Đã hoàn thiện tra cứu phụ tùng và xem trước khả năng cấp phát (Preview Outbound) an toàn, không làm thay đổi tồn kho hay ghi database khi xem trước.
 
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 94 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 107 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả mong đợi: 94 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 107 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 139 bài Test (gồm 94 Unit Tests + 45 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 157 bài Test (gồm 107 Unit Tests + 50 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -655,7 +675,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 139 tests PASS (94 Surefire + 45 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 157 tests PASS (107 Surefire + 50 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.
