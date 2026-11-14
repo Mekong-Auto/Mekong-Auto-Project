@@ -1,0 +1,470 @@
+.vin-hold-page {
+  min-height: calc(100vh - 64px);
+  padding: 22px;
+  color: #172d4f;
+  background: #f3f6fc;
+}
+
+.vin-hold-page * {
+  box-sizing: border-box;
+}
+
+.vin-hold-page button,
+.vin-hold-page input,
+.vin-hold-page select {
+  font: inherit;
+}
+
+.vin-hold-heading,
+.vin-hold-heading__title,
+.vin-hold-blocker,
+.vin-hold-card__heading,
+.vin-hold-card__heading > div,
+.vin-hold-inline-note,
+.vin-hold-form__actions,
+.vin-hold-preview__heading,
+.vin-hold-conflict-note {
+  display: flex;
+  align-items: center;
+}
+
+.vin-hold-heading {
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 15px;
+}
+
+.vin-hold-heading__title {
+  gap: 11px;
+}
+
+.vin-hold-heading__title > span {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  place-items: center;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(145deg, #51a1ff, #2673e9);
+}
+
+.vin-hold-heading__title p {
+  margin: 0 0 3px;
+  color: #71819a;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .5px;
+}
+
+.vin-hold-heading h1 {
+  margin: 0;
+  color: #142a50;
+  font-size: 22px;
+}
+
+.vin-hold-blocked-badge {
+  display: inline-flex;
+  min-height: 29px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid #f0d7a8;
+  border-radius: 7px;
+  color: #8d6320;
+  background: #fff8e9;
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.vin-hold-blocker {
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 13px;
+  padding: 12px 14px;
+  border: 1px solid #f0d7a8;
+  border-radius: 10px;
+  color: #85601f;
+  background: #fff9ee;
+}
+
+.vin-hold-blocker > svg,
+.vin-hold-conflict-note > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.vin-hold-blocker strong,
+.vin-hold-conflict-note strong {
+  color: #674d21;
+  font-size: 12px;
+}
+
+.vin-hold-blocker p,
+.vin-hold-conflict-note p {
+  margin: 4px 0 0;
+  color: #806f50;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.vin-hold-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(290px, .8fr);
+  align-items: start;
+  gap: 13px;
+}
+
+.vin-hold-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e3eaf4;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgb(27 55 96 / 4%);
+}
+
+.vin-hold-card__heading {
+  justify-content: space-between;
+  min-height: 61px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #edf1f7;
+}
+
+.vin-hold-card__heading > div {
+  min-width: 0;
+  gap: 9px;
+}
+
+.vin-hold-card__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9px;
+  color: #287cf0;
+  background: #eaf3ff;
+}
+
+.vin-hold-card__icon.is-muted {
+  color: #7789a2;
+  background: #f0f3f8;
+}
+
+.vin-hold-card__heading h2 {
+  margin: 0;
+  color: #1d3357;
+  font-size: 13px;
+}
+
+.vin-hold-card__heading p {
+  margin: 3px 0 0;
+  color: #8290a4;
+  font-size: 9px;
+}
+
+.vin-hold-demo-tag {
+  padding: 4px 6px;
+  border: 1px solid #e2e8f1;
+  border-radius: 5px;
+  color: #71819a;
+  background: #f8fafd;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.vin-hold-inline-note {
+  align-items: flex-start;
+  gap: 7px;
+  margin: 12px 14px;
+  padding: 9px;
+  border-radius: 7px;
+  color: #526d8e;
+  background: #f1f6fc;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.vin-hold-inline-note svg {
+  flex: 0 0 auto;
+}
+
+.vin-hold-form {
+  display: grid;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+
+.vin-hold-form > label {
+  display: grid;
+  gap: 5px;
+  color: #526783;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.vin-hold-form input,
+.vin-hold-form select {
+  width: 100%;
+  min-height: 37px;
+  padding: 0 10px;
+  border: 1px solid #dfe7f3;
+  border-radius: 7px;
+  outline: 0;
+  color: #344967;
+  background: #fff;
+  font-size: 10px;
+}
+
+.vin-hold-form input:focus,
+.vin-hold-form select:focus {
+  border-color: #83b4f4;
+  box-shadow: 0 0 0 3px rgb(40 124 240 / 10%);
+}
+
+.vin-hold-form input::placeholder {
+  color: #a0adbf;
+}
+
+.vin-hold-form label small {
+  color: #8996a8;
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.vin-hold-error {
+  margin: 0;
+  padding: 8px 9px;
+  border-radius: 7px;
+  color: #ad4c58;
+  background: #fff0f1;
+  font-size: 10px;
+}
+
+.vin-hold-form__actions {
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.vin-hold-primary,
+.vin-hold-secondary {
+  display: inline-flex;
+  min-height: 35px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid #287cf0;
+  border-radius: 7px;
+  color: #fff;
+  background: #287cf0;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vin-hold-primary:hover {
+  background: #1767d7;
+}
+
+.vin-hold-secondary {
+  border-color: #dfe7f3;
+  color: #586d89;
+  background: #fff;
+}
+
+.vin-hold-preview {
+  margin: 0 14px 14px;
+  padding: 11px;
+  border: 1px solid #cfe0f8;
+  border-radius: 8px;
+  background: #f7faff;
+}
+
+.vin-hold-preview__heading {
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vin-hold-preview__heading strong {
+  color: #2d66a9;
+  font-size: 9px;
+}
+
+.vin-hold-preview__heading span {
+  color: #8491a4;
+  font-size: 9px;
+}
+
+.vin-hold-preview dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+}
+
+.vin-hold-preview dl > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  padding: 7px;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.vin-hold-preview dt {
+  color: #8491a4;
+  font-size: 8px;
+}
+
+.vin-hold-preview dd {
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: #354d6c;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.vin-hold-empty {
+  display: grid;
+  justify-items: center;
+  padding: 23px 20px 20px;
+  text-align: center;
+}
+
+.vin-hold-empty > span {
+  display: grid;
+  width: 45px;
+  height: 45px;
+  place-items: center;
+  margin-bottom: 9px;
+  border-radius: 50%;
+  color: #7187a4;
+  background: #f0f4fa;
+}
+
+.vin-hold-empty strong {
+  color: #425875;
+  font-size: 11px;
+}
+
+.vin-hold-empty p {
+  max-width: 265px;
+  margin: 5px 0 0;
+  color: #8794a7;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.vin-hold-api-status {
+  display: grid;
+  gap: 1px;
+  padding: 0 13px 13px;
+}
+
+.vin-hold-api-status > div {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 7px;
+  padding: 9px 8px;
+  border-top: 1px solid #edf1f7;
+}
+
+.vin-hold-status-dot {
+  grid-row: span 2;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e2a53c;
+}
+
+.vin-hold-api-status strong {
+  color: #536783;
+  font-size: 9px;
+}
+
+.vin-hold-api-status small {
+  margin-top: 2px;
+  color: #9a7a43;
+  font-size: 8px;
+}
+
+.vin-hold-conflict-note {
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 13px;
+  padding: 11px 13px;
+  border: 1px solid #e0e8f3;
+  border-radius: 9px;
+  color: #637a99;
+  background: #f8fafd;
+}
+
+.vin-hold-conflict-note strong {
+  color: #405675;
+}
+
+.vin-hold-conflict-note p {
+  color: #73839a;
+}
+
+.vin-hold-next-step {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 13px 0 0;
+  color: #7a8aa0;
+  font-size: 10px;
+}
+
+.vin-hold-next-step a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #2875d2;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.vin-hold-next-step a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .vin-hold-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .vin-hold-page {
+    padding: 15px 12px 22px;
+  }
+
+  .vin-hold-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .vin-hold-heading h1 {
+    font-size: 20px;
+  }
+
+  .vin-hold-preview dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vin-hold-form__actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .vin-hold-form__actions button {
+    width: 100%;
+  }
+}
