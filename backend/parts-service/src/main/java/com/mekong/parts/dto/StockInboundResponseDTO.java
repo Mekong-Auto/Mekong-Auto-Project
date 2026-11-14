@@ -17,6 +17,10 @@ public class StockInboundResponseDTO {
     private BigDecimal previousUnitCost;
     private BigDecimal newUnitCost;
     private String warehouseLocation;
+    private String referenceNumber;
+    private String notes;
+    private UUID transactionId;
+    private UUID performedBy;
 
     public StockInboundResponseDTO() {
     }
@@ -24,6 +28,22 @@ public class StockInboundResponseDTO {
     public StockInboundResponseDTO(UUID partId, String partNumber, Integer previousQuantity,
                                    Integer addedQuantity, Integer newQuantityOnHand, Integer quantityAvailable,
                                    BigDecimal previousUnitCost, BigDecimal newUnitCost, String warehouseLocation) {
+        this(partId, partNumber, previousQuantity, addedQuantity, newQuantityOnHand, quantityAvailable,
+                previousUnitCost, newUnitCost, warehouseLocation, null, null, null, null);
+    }
+
+    public StockInboundResponseDTO(UUID partId, String partNumber, Integer previousQuantity,
+                                   Integer addedQuantity, Integer newQuantityOnHand, Integer quantityAvailable,
+                                   BigDecimal previousUnitCost, BigDecimal newUnitCost, String warehouseLocation,
+                                   String referenceNumber, String notes) {
+        this(partId, partNumber, previousQuantity, addedQuantity, newQuantityOnHand, quantityAvailable,
+                previousUnitCost, newUnitCost, warehouseLocation, referenceNumber, notes, null, null);
+    }
+
+    public StockInboundResponseDTO(UUID partId, String partNumber, Integer previousQuantity,
+                                   Integer addedQuantity, Integer newQuantityOnHand, Integer quantityAvailable,
+                                   BigDecimal previousUnitCost, BigDecimal newUnitCost, String warehouseLocation,
+                                   String referenceNumber, String notes, UUID transactionId, UUID performedBy) {
         this.partId = partId;
         this.partNumber = partNumber;
         this.previousQuantity = previousQuantity;
@@ -33,6 +53,10 @@ public class StockInboundResponseDTO {
         this.previousUnitCost = previousUnitCost;
         this.newUnitCost = newUnitCost;
         this.warehouseLocation = warehouseLocation;
+        this.referenceNumber = referenceNumber;
+        this.notes = notes;
+        this.transactionId = transactionId;
+        this.performedBy = performedBy;
     }
 
     public static Builder builder() {
@@ -111,6 +135,38 @@ public class StockInboundResponseDTO {
         this.warehouseLocation = warehouseLocation;
     }
 
+    public String getReferenceNumber() {
+        return referenceNumber;
+    }
+
+    public void setReferenceNumber(String referenceNumber) {
+        this.referenceNumber = referenceNumber;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
+    }
+
+    public UUID getTransactionId() {
+        return transactionId;
+    }
+
+    public void setTransactionId(UUID transactionId) {
+        this.transactionId = transactionId;
+    }
+
+    public UUID getPerformedBy() {
+        return performedBy;
+    }
+
+    public void setPerformedBy(UUID performedBy) {
+        this.performedBy = performedBy;
+    }
+
     public static class Builder {
         private UUID partId;
         private String partNumber;
@@ -121,6 +177,10 @@ public class StockInboundResponseDTO {
         private BigDecimal previousUnitCost;
         private BigDecimal newUnitCost;
         private String warehouseLocation;
+        private String referenceNumber;
+        private String notes;
+        private UUID transactionId;
+        private UUID performedBy;
 
         public Builder partId(UUID partId) {
             this.partId = partId;
@@ -167,9 +227,30 @@ public class StockInboundResponseDTO {
             return this;
         }
 
+        public Builder referenceNumber(String referenceNumber) {
+            this.referenceNumber = referenceNumber;
+            return this;
+        }
+
+        public Builder notes(String notes) {
+            this.notes = notes;
+            return this;
+        }
+
+        public Builder transactionId(UUID transactionId) {
+            this.transactionId = transactionId;
+            return this;
+        }
+
+        public Builder performedBy(UUID performedBy) {
+            this.performedBy = performedBy;
+            return this;
+        }
+
         public StockInboundResponseDTO build() {
             return new StockInboundResponseDTO(partId, partNumber, previousQuantity, addedQuantity,
-                    newQuantityOnHand, quantityAvailable, previousUnitCost, newUnitCost, warehouseLocation);
+                    newQuantityOnHand, quantityAvailable, previousUnitCost, newUnitCost, warehouseLocation,
+                    referenceNumber, notes, transactionId, performedBy);
         }
     }
 }

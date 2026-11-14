@@ -142,6 +142,40 @@ class StockInboundRequestDTOValidationTest {
     }
 
     @Test
+    @DisplayName("Vi phạm khi referenceNumber vượt quá 64 ký tự")
+    void testViolation_TooLongReferenceNumber() {
+        String longRef = "PO-LONG-REF-NUMBER-EXCEEDING-64-CHARACTERS-FOR-TESTING-VALIDATION-CONSTRAINT-1234567890";
+        assertTrue(longRef.length() > 64);
+
+        StockInboundRequestDTO dto = StockInboundRequestDTO.builder()
+                .quantity(5)
+                .unitCost(new BigDecimal("50000.00"))
+                .referenceNumber(longRef)
+                .build();
+
+        Set<ConstraintViolation<StockInboundRequestDTO>> violations = validator.validate(dto);
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(v -> v.getMessage().contains("Mã chứng từ tham chiếu không được vượt quá 64 ký tự")));
+    }
+
+    @Test
+    @DisplayName("Vi phạm khi notes vượt quá 255 ký tự")
+    void testViolation_TooLongNotes() {
+        String longNotes = "A".repeat(256);
+        assertEquals(256, longNotes.length());
+
+        StockInboundRequestDTO dto = StockInboundRequestDTO.builder()
+                .quantity(5)
+                .unitCost(new BigDecimal("50000.00"))
+                .notes(longNotes)
+                .build();
+
+        Set<ConstraintViolation<StockInboundRequestDTO>> violations = validator.validate(dto);
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(v -> v.getMessage().contains("Ghi chú không được vượt quá 255 ký tự")));
+    }
+
+    @Test
     @DisplayName("Kiểm tra khởi tạo và Getter/Setter của StockInboundResponseDTO")
     void testResponseDTOMapping() {
         UUID partId = UUID.randomUUID();

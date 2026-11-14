@@ -18,7 +18,7 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
   * Cung cấp REST API cho cổng Nhân viên (Staff Portal) và tích hợp các phân hệ Dịch vụ xưởng (Workshop) & Bán lẻ (Counter Sales).
 * **Trạng thái triển khai hiện tại:**
   * **Feature 1 & Feature 2 (Parts Catalog):** ĐÃ HOÀN THÀNH & QA PASS (Entity, Repository, DTO, Service, REST Controller, 22 Unit Tests, 14 Integration Tests).
-  * **Feature 2C (Nhập kho & Tồn kho phụ tùng):** ĐANG PHÁT TRIỂN (Hoàn thành TASK 2C.1 khảo sát schema, TASK 2C.2 tạo DTO validation và Repository Locking, TASK 2C.3A hoàn thành Service Layer an toàn & công thức tính giá vốn bình quân gia quyền độc lập, TASK 2C.4 hoàn thành 2 REST API tra cứu tồn kho đa tiêu chí và cảnh báo thiếu hụt linh kiện low-stock; 63 Unit Tests + 26 Integration Tests = 89 tests PASS 100%; chưa mở API POST nhập kho và chưa cho phép cập nhật database thật để bảo vệ dữ liệu khi chưa có bảng lịch sử nhập kho).
+  * **Feature 2C (Nhập kho & Tồn kho phụ tùng):** ĐÃ HOÀN THÀNH (TASK 2C.1 khảo sát schema, TASK 2C.2 tạo DTO validation và Repository Locking, TASK 2C.3A hoàn thành Service Layer an toàn & công thức tính giá vốn bình quân gia quyền độc lập, TASK 2C.4 hoàn thành 2 REST API tra cứu tồn kho đa tiêu chí và cảnh báo thiếu hụt linh kiện low-stock, TASK 2C.9 hoàn thiện migration `007_parts_stock_transactions.sql`, Entity, Repository, kích hoạt API nhập kho thật `POST /api/v1/parts/{id}/stock-in` và preview `POST /api/v1/parts/{id}/stock-in/preview`, TASK 2C.10 hoàn thiện bộ kiểm thử tích hợp toàn diện trên PostgreSQL thật với `StockInboundIT`; 74 Unit Tests + 33 Integration Tests = 107 tests PASS 100%).
 
 ---
 
@@ -37,10 +37,11 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 | **Stock Inbound DTO & Validation** | Định nghĩa `StockInboundRequestDTO` (validate `@Min(1)`, `@DecimalMin("0.0")`, `@Size(max=64)`) và `StockInboundResponseDTO` | Không (DTO tầng dữ liệu) | `StockInboundRequestDTO.java`, `StockInboundResponseDTO.java` | **ĐÃ HOÀN THÀNH (TASK 2C.2)** |
 | **Pessimistic Locking Repository** | Khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`) trên `Part` và `PartInventory` chống race condition khi nhập kho đồng thời | Không (Tầng Repository) | `PartRepository.java`, `PartInventoryRepository.java` | **ĐÃ HOÀN THÀNH (TASK 2C.2)** |
 | **Công thức Giá vốn Bình quân Gia quyền** | Hàm thuần `StockCostCalculator` tính giá vốn bình quân gia quyền (Scale 2, `RoundingMode.HALF_UP`), kiểm tra ràng buộc `newCost <= retailPrice` (`CK_parts_retail_price`) và chống tràn số nguyên | Nghiệp vụ nội bộ | `StockCostCalculator.java` | **ĐÃ HOÀN THÀNH (TASK 2C.3A)** |
-| **Service Nhập kho An toàn (StockInboundService)** | Kiến trúc Service: tính thử (`previewStockInbound`) và chuẩn bị nhập kho (`importStock`) với thứ tự khóa `Part -> PartInventory`. Chặn ghi thật bằng `UnsupportedOperationException` bảo vệ dữ liệu khi chưa có bảng lịch sử | Nghiệp vụ nội bộ | `StockInboundService.java`, `StockInboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.3A - Safe Architecture)** |
+| **Service Nhập kho & Lưu vết Giao dịch (StockInboundService)** | Nghiệp vụ nhập kho toàn diện: tính thử (`previewStockInbound`) và nhập kho thật (`importStock`) với thứ tự khóa `Part -> PartInventory`, cập nhật `quantity_on_hand`, tính lại giá vốn bình quân gia quyền, ghi log lịch sử `part_stock_transactions` và chống nhập trùng lặp `referenceNumber` | Nghiệp vụ nội bộ | `StockInboundService.java`, `StockInboundServiceImpl.java`, `PartStockTransactionRepository.java` | **ĐÃ HOÀN THÀNH (TASK 2C.9)** |
 | **Tra cứu tồn kho đa tiêu chí (Inventory View)** | Tra cứu danh sách tồn kho có lọc theo trạng thái (`status`), vị trí kệ kho (`location`), từ khóa (`keyword`), phân trang và sắp xếp đa trường | `GET /api/v1/parts/inventory` | `PartInventoryController.java`, `PartInventoryServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.4)** |
 | **Cảnh báo thiếu hụt linh kiện / Sắp hết hàng** | Báo cáo danh sách phụ tùng chạm ngưỡng an toàn (`quantityAvailable <= minSafetyStock`) phục vụ lập kế hoạch mua hàng và cảnh báo dashboard | `GET /api/v1/parts/inventory/low-stock` | `PartInventoryController.java`, `PartInventoryServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.4)** |
-| **API Nhập kho (POST Endpoint & REST Controller)** | Endpoint nhận yêu cầu nhập kho, xử lý ghi dữ liệu sau khi nhóm chốt phương án bảng lịch sử nhập kho | `POST /api/v1/parts/{id}/stock-in` (Dự kiến) | Chưa triển khai Controller | *ĐANG PHÁT TRIỂN (Chờ quyết định audit log)* |
+| **API Tính trước Nhập kho (Stock Inbound Preview)** | Endpoint tính toán mô phỏng kết quả nhập kho, số lượng tồn mới và giá vốn dự kiến mà không ghi dữ liệu database | `POST /api/v1/parts/{id}/stock-in/preview` | `StockInboundController.java`, `StockInboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.9)** |
+| **API Nhập kho Phụ tùng (Stock Inbound)** | Endpoint nhận yêu cầu nhập kho, cập nhật tồn kho vật lý, giá vốn bình quân gia quyền và ghi nhận lịch sử giao dịch nguyên tử trong `@Transactional` | `POST /api/v1/parts/{id}/stock-in` | `StockInboundController.java`, `StockInboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.9)** |
 
 ---
 
@@ -57,41 +58,46 @@ Toàn bộ đường dẫn tương đối tính từ thư mục `backend/parts-s
 | `src/main/java/com/mekong/parts/controller/DatabaseHealthController.java` | Controller | Endpoint `GET /api/v1/parts/health` xác nhận tình trạng kết nối PostgreSQL và kiểm tra 8 bảng phân hệ phụ tùng. |
 | `src/main/java/com/mekong/parts/controller/PartCatalogController.java` | Controller | REST Controller cung cấp 3 endpoint đọc dữ liệu danh mục phụ tùng: danh sách phân trang, chi tiết theo ID, chi tiết theo SKU. |
 | `src/main/java/com/mekong/parts/controller/PartInventoryController.java` | Controller | REST Controller cung cấp 2 endpoint tra cứu tồn kho cho quản lý kho: tra cứu đa tiêu chí (`/api/v1/parts/inventory`) và cảnh báo thiếu hụt (`/api/v1/parts/inventory/low-stock`). |
+| `src/main/java/com/mekong/parts/controller/StockInboundController.java` | Controller | REST Controller cung cấp 2 endpoint nhập kho: tính thử không ghi dữ liệu (`/api/v1/parts/{id}/stock-in/preview`) và nhập kho ghi database thật (`/api/v1/parts/{id}/stock-in`). |
 | `src/main/java/com/mekong/parts/service/PartCatalogService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ cho danh mục phụ tùng và thông tin kho hàng. |
 | `src/main/java/com/mekong/parts/service/impl/PartCatalogServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ: phân trang, kiểm tra tính hợp lệ tham số, triệt tiêu N+1 query, ghép dữ liệu tồn kho vào DTO. |
 | `src/main/java/com/mekong/parts/service/PartInventoryService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ tra cứu tồn kho và cảnh báo thiếu hụt. |
 | `src/main/java/com/mekong/parts/service/impl/PartInventoryServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ tra cứu tồn kho: tối ưu 1 query JOIN phân trang bằng EntityManager, lọc status/location/keyword, whitelist sort và map DTO. |
 | `src/main/java/com/mekong/parts/service/StockCostCalculator.java` | Service | Lớp hàm thuần tính toán giá vốn bình quân gia quyền (`calculateWeightedAverageCost`), kiểm tra giới hạn giá bán lẻ `CK_parts_retail_price` và chống tràn số nguyên `Integer.MAX_VALUE`. |
 | `src/main/java/com/mekong/parts/service/StockInboundService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ nhập kho: `previewStockInbound` và `importStock`. |
-| `src/main/java/com/mekong/parts/service/impl/StockInboundServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ nhập kho an toàn: kiểm tra logic, khóa bi quan `Part -> PartInventory`, ném `UnsupportedOperationException` bảo vệ dữ liệu thật. |
+| `src/main/java/com/mekong/parts/service/impl/StockInboundServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ nhập kho: kiểm tra logic, khóa bi quan `Part -> PartInventory`, cập nhật số lượng và giá vốn, chống trùng `referenceNumber`, ghi log vào `part_stock_transactions` trong `@Transactional`. |
 | `src/main/java/com/mekong/parts/entity/Part.java` | Entity | Ánh xạ bảng `parts` (UUID, partNumber, partName, unit, unitCost, retailPrice, warrantyMonths, minSafetyStock). |
 | `src/main/java/com/mekong/parts/entity/PartInventory.java` | Entity | Ánh xạ bảng `part_inventory` (inventoryId, partId, warehouseLocation, quantityOnHand, quantityReserved, quantityAvailable). |
+| `src/main/java/com/mekong/parts/entity/PartStockTransaction.java` | Entity | Ánh xạ bảng `part_stock_transactions` (transactionId, partId, transactionType, referenceNumber, quantityChanged, unitCost, balanceQuantity, balanceUnitCost, warehouseLocation, performedBy, notes, createdAt). |
 | `src/main/java/com/mekong/parts/repository/PartRepository.java` | Repository | Spring Data JPA Repository quản lý bảng `parts` (tìm kiếm theo SKU, tìm kiếm phân trang, và `findByIdForUpdate` với `PESSIMISTIC_WRITE`). |
 | `src/main/java/com/mekong/parts/repository/PartInventoryRepository.java` | Repository | Spring Data JPA Repository quản lý bảng `part_inventory` (tra cứu theo partId, batch lookup `findByPartIdIn`, và `findByPartIdForUpdate` với `PESSIMISTIC_WRITE`). |
+| `src/main/java/com/mekong/parts/repository/PartStockTransactionRepository.java` | Repository | Spring Data JPA Repository quản lý bảng `part_stock_transactions` (truy vấn theo `partId`, tìm theo `referenceNumber`, kiểm tra trùng lặp `existsByPartIdAndReferenceNumber`). |
 | `src/main/java/com/mekong/parts/dto/PartSummaryDTO.java` | DTO | Đối tượng truyền tải dữ liệu tóm tắt cho bảng danh mục phụ tùng kèm tồn kho khả dụng và stockStatus. |
 | `src/main/java/com/mekong/parts/dto/PartDetailDTO.java` | DTO | Đối tượng truyền tải dữ liệu chi tiết phụ tùng kèm giá vốn nhập kho, vị trí kệ kho và thời hạn bảo hành. |
 | `src/main/java/com/mekong/parts/dto/PartInventoryDTO.java` | DTO | Đối tượng truyền tải dữ liệu tồn kho phụ tùng phục vụ Quản lý Kho: mã, tên, vị trí kệ kho, tồn vật lý, giữ chỗ, khả dụng, mức an toàn và stockStatus. |
-| `src/main/java/com/mekong/parts/dto/StockInboundRequestDTO.java` | DTO | Đối tượng nhận dữ liệu yêu cầu nhập kho: `quantity` (>0), `unitCost` (>=0), `warehouseLocation` (<=64 ký tự) với Bean Validation. |
-| `src/main/java/com/mekong/parts/dto/StockInboundResponseDTO.java` | DTO | Đối tượng trả về sau khi nhập kho: số lượng trước/sau, giá vốn cũ/mới, số khả dụng và vị trí kho. |
+| `src/main/java/com/mekong/parts/dto/StockInboundRequestDTO.java` | DTO | Đối tượng nhận dữ liệu yêu cầu nhập kho: `quantity` (>0), `unitCost` (>=0), `warehouseLocation` (<=64 ký tự), `referenceNumber` (<=64 ký tự), `notes` (<=255 ký tự), `performedBy` (UUID) với Bean Validation. |
+| `src/main/java/com/mekong/parts/dto/StockInboundResponseDTO.java` | DTO | Đối tượng trả về sau khi nhập kho: `transactionId`, `partId`, `partNumber`, `partName`, số lượng trước/sau, giá vốn cũ/mới, số khả dụng, vị trí kho, `referenceNumber`, `notes`, `performedBy`. |
 | `src/main/java/com/mekong/parts/dto/PageResponse.java` | DTO | Envelope chuẩn hóa dữ liệu phân trang (`content`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last`). |
 | `src/main/java/com/mekong/parts/dto/StockStatus.java` | Enum | Định nghĩa 4 trạng thái tồn kho: `IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`, `NO_INVENTORY_RECORD`. |
 | `src/main/java/com/mekong/parts/common/response/ApiResponse.java` | Common | Lớp bao đóng phản hồi RESTful chuẩn (`success`, `message`, `data`, `timestamp`). |
-| `src/main/java/com/mekong/parts/common/exception/GlobalExceptionHandler.java` | Exception | Xử lý ngoại lệ tập trung: chuyển đổi IllegalArgumentException, ResourceNotFoundException thành mã lỗi HTTP thích hợp. |
+| `src/main/java/com/mekong/parts/common/exception/GlobalExceptionHandler.java` | Exception | Xử lý ngoại lệ tập trung: chuyển đổi IllegalArgumentException, ResourceNotFoundException, MethodArgumentNotValidException, IllegalStateException thành mã lỗi HTTP thích hợp (400, 404, 500). |
 | `src/main/java/com/mekong/parts/common/exception/ResourceNotFoundException.java` | Exception | Ngoại lệ ném ra khi không tìm thấy phụ tùng theo ID hoặc SKU, ánh xạ mã lỗi HTTP 404. |
 | `src/main/java/com/mekong/parts/config/CorsConfig.java` | Configuration | Cấu hình CORS cho phép các origin phát triển nội bộ gọi API (`localhost:3000`, `localhost:5173`, `localhost:5174`). |
-| `src/test/java/com/mekong/parts/dto/StockInboundRequestDTOValidationTest.java` | Unit Test | Kiểm thử Bean Validation cho `StockInboundRequestDTO` (null quantity, âm quantity, null/âm unitCost, location > 64 ký tự) và mapping `StockInboundResponseDTO` (9 tests). |
+| `src/test/java/com/mekong/parts/dto/StockInboundRequestDTOValidationTest.java` | Unit Test | Kiểm thử Bean Validation cho `StockInboundRequestDTO` (null quantity, âm quantity, null/âm unitCost, location > 64 ký tự, ref > 64 ký tự, notes > 255 ký tự) và mapping `StockInboundResponseDTO` (11 tests). |
 | `src/test/java/com/mekong/parts/service/StockCostCalculatorUnitTest.java` | Unit Test | Kiểm thử công thức giá vốn bình quân gia quyền: tồn kho = 0, chi phí mới = 0, làm tròn nửa lên, vượt giá bán lẻ, tràn số nguyên Integer.MAX_VALUE (10 tests). |
-| `src/test/java/com/mekong/parts/service/StockInboundServiceUnitTest.java` | Unit Test | Kiểm thử tính thử `previewStockInbound`, thứ tự khóa Part -> PartInventory, kiểm tra tồn tại, thiếu bản ghi kho, ném `UnsupportedOperationException` bảo vệ dữ liệu (7 tests). |
+| `src/test/java/com/mekong/parts/service/StockInboundServiceUnitTest.java` | Unit Test | Kiểm thử tính thử `previewStockInbound`, nhập kho thật `importStock`, thứ tự khóa Part -> PartInventory, kiểm tra chống trùng lặp referenceNumber, kiểm tra rollback khi vi phạm ràng buộc (9 tests). |
+| `src/test/java/com/mekong/parts/controller/StockInboundControllerUnitTest.java` | Unit Test | Kiểm thử REST Controller nhập kho (`/api/v1/parts/{id}/stock-in` và `/preview`) qua MockMvc độc lập (7 tests). |
 | `src/test/java/com/mekong/parts/service/PartInventoryServiceUnitTest.java` | Unit Test | Kiểm thử logic nghiệp vụ tra cứu tồn kho, lọc theo status, location, keyword, cảnh báo low-stock và validation phân trang/sắp xếp (9 tests). |
 | `src/test/java/com/mekong/parts/controller/PartInventoryControllerUnitTest.java` | Unit Test | Kiểm thử REST Controller tồn kho (`/api/v1/parts/inventory` và `/low-stock`) qua MockMvc độc lập (6 tests). |
 | `src/test/java/com/mekong/parts/common/response/ApiResponseUnitTest.java` | Unit Test | Kiểm thử serialization và khởi tạo lớp `ApiResponse` (2 tests). |
 | `src/test/java/com/mekong/parts/service/PartCatalogServiceUnitTest.java` | Unit Test | Kiểm thử logic nghiệp vụ Service, phân trang, batching và tính toán stockStatus bằng Mockito độc lập (10 tests). |
 | `src/test/java/com/mekong/parts/controller/PartCatalogControllerUnitTest.java` | Unit Test | Kiểm thử routing, HTTP status (200, 400, 404) và cấu trúc JSON trả về của Controller bằng MockMvc độc lập (10 tests). |
-| `src/test/java/com/mekong/parts/PartsDatabaseIntegrationIT.java` | Integration Test | Kiểm thử kết nối cơ sở dữ liệu PostgreSQL 17 thật và kiểm tra đủ 8 bảng phân hệ phụ tùng (2 tests). |
+| `src/test/java/com/mekong/parts/PartsDatabaseIntegrationIT.java` | Integration Test | Kiểm thử kết nối cơ sở dữ liệu PostgreSQL 17 thật và kiểm tra đủ các bảng phân hệ phụ tùng (bao gồm `part_stock_transactions`) (2 tests). |
 | `src/test/java/com/mekong/parts/repository/PartsCatalogRepositoryIT.java` | Integration Test | Kiểm thử JPA Mapping và các truy vấn Spring Data JPA trên PostgreSQL thật với `@Transactional` rollback (5 tests). |
 | `src/test/java/com/mekong/parts/controller/PartCatalogControllerIT.java` | Integration Test | Kiểm thử tích hợp toàn diện REST API qua MockMvc trên PostgreSQL thật với dữ liệu thực tế (7 tests). |
-| `src/test/java/com/mekong/parts/repository/StockInboundRepositoryLockIT.java` | Integration Test | Kiểm thử cơ chế khóa bi quan `PESSIMISTIC_WRITE` trên PostgreSQL 17 thật cho `PartRepository` và `PartInventoryRepository`, đảm bảo thứ tự khóa chống deadlock với `@Transactional` rollback (5 tests). |
+| `src/test/java/com/mekong/parts/repository/StockInboundRepositoryLockIT.java` | Integration Test | Kiểm thử cơ chế khóa bi quan `PESSIMISTIC_WRITE` trên PostgreSQL 17 thật và lưu vết giao dịch `part_stock_transactions` (6 tests). |
 | `src/test/java/com/mekong/parts/repository/PartInventoryIT.java` | Integration Test | Kiểm thử tra cứu tồn kho, lọc theo `LOW_STOCK` (188 bản ghi), `IN_STOCK` (5.812 bản ghi), tìm kiếm vị trí kệ `KHO-A`, từ khóa `Camry`, cảnh báo sắp hết hàng và sắp xếp trên database thật (7 tests). |
+| `src/test/java/com/mekong/parts/service/StockInboundIT.java` | Integration Test | Kiểm thử tích hợp toàn diện Stock Inbound trên PostgreSQL 17 thật: nhập kho thành công, bản ghi lịch sử, chống nhập trùng mã chứng từ, đa phụ tùng chung chứng từ, rollback khi vi phạm ràng buộc, chạy đồng thời chống race condition (5 threads), và tính năng preview không thay đổi database (6 tests). |
 
 ---
 
@@ -107,21 +113,24 @@ Các API đã sẵn sàng nhận request trên cổng `8085`:
 | `GET` | `/api/v1/parts/code/{partNumber}` | Tra cứu thông số và tồn kho nhanh theo mã định danh duy nhất (SKU) | `PartCatalogController.java` |
 | `GET` | `/api/v1/parts/inventory` | Tra cứu tồn kho đa tiêu chí: lọc theo trạng thái (`status`), vị trí kệ (`location`), từ khóa (`keyword`), phân trang và sắp xếp | `PartInventoryController.java` |
 | `GET` | `/api/v1/parts/inventory/low-stock` | Báo cáo phụ tùng sắp hết hàng / chạm mức an toàn (`quantityAvailable <= minSafetyStock`) phục vụ cảnh báo và lập kế hoạch mua hàng | `PartInventoryController.java` |
+| `POST` | `/api/v1/parts/{id}/stock-in/preview` | Tính thử kết quả nhập kho (số lượng tồn mới, giá vốn bình quân mới) mà không thay đổi database | `StockInboundController.java` |
+| `POST` | `/api/v1/parts/{id}/stock-in` | Thực hiện nhập kho phụ tùng, cập nhật số lượng tồn, giá vốn bình quân và ghi lịch sử giao dịch nguyên tử trong database | `StockInboundController.java` |
 
 > [!TIP]
 > Để xem chi tiết tham số query params, ví dụ JSON Request / Response và quy ước mã lỗi (HTTP 200, 400, 404, 500), vui lòng xem tại **[Tài Liệu REST API Danh Mục Phụ Tùng trong README.md](README.md#tài-liệu-rest-api-danh-mục-phụ-tùng-parts-catalog-api-contract)**.
-> *(Lưu ý: API nhập kho POST đang ở giai đoạn phát triển TASK 2C.3/2C.4, chưa xuất hiện trong bảng API chính thức).*
+> *(Toàn bộ 5 GET APIs và 2 POST APIs nhập kho đã hoàn thiện và sẵn sàng phục vụ).*
 
 ---
 
 ## 5. Cấu trúc Cơ sở Dữ liệu (Database Schema)
 
-Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 8 bảng được khởi tạo qua các script SQL chuẩn của dự án:
+Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được khởi tạo qua các script SQL chuẩn của dự án:
 
 | Tên bảng | Vai trò nghiệp vụ | Trạng thái ánh xạ JPA |
 | :--- | :--- | :---: |
 | `parts` | Danh mục thông tin phụ tùng gốc (mã, tên, giá nhập, giá bán lẻ, đơn vị, bảo hành, mức an toàn) | **Đã ánh xạ Entity (`Part.java`)** |
 | `part_inventory` | Quản lý kho: số lượng thực có, số lượng giữ chỗ, số lượng khả dụng, vị trí kho | **Đã ánh xạ Entity (`PartInventory.java`)** |
+| `part_stock_transactions` | Lưu vết lịch sử giao dịch nhập/xuất kho (số lượng thay đổi, đơn giá, số dư tồn, số dư giá vốn, người thực hiện, chứng từ tham chiếu) | **Đã ánh xạ Entity (`PartStockTransaction.java`)** |
 | `job_card_parts` | Lưu vết cấp phát và sử dụng phụ tùng cho từng lệnh sửa chữa (Job Card) của Xưởng dịch vụ | *Đã có schema (Chưa map Entity)* |
 | `parts_purchase_orders` | Đơn đặt hàng phụ tùng từ Nhà máy / Hãng sản xuất OEM | *Đã có schema (Chưa map Entity)* |
 | `parts_po_items` | Danh sách các dòng phụ tùng chi tiết nằm trong đơn đặt hàng hãng | *Đã có schema (Chưa map Entity)* |
@@ -131,6 +140,7 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 8 bảng được kh
 
 > [!NOTE]
 > Bộ dữ liệu 6.000 mã phụ tùng trong `src/main/resources/data/mekong_parts_6000sp.sql` là **dataset phục vụ môi trường phát triển và kiểm thử (dev/test)**, không phải dữ liệu môi trường Production.
+> Bảng `part_stock_transactions` được bổ sung qua migration `Data Mekong-Auto/postgresql/migrations/007_parts_stock_transactions.sql`.
 
 ---
 
@@ -138,7 +148,6 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 8 bảng được kh
 
 | Nghiệp vụ | Mô tả chi tiết | Trạng thái hiện tại |
 | :--- | :--- | :---: |
-| **Nhập kho phụ tùng (Stock Inbound)** | DTO validation, Repository Locking, Service Layer an toàn và API tra cứu tồn kho / cảnh báo thiếu hụt đã hoàn thành; chờ quyết định chính thức về bảng lịch sử nhập kho trước khi kích hoạt ghi database thật | **ĐANG PHÁT TRIỂN (Chờ quyết định audit log để hoàn tất)** |
 | **Thêm / Sửa / Xóa phụ tùng** | Các API `POST /api/v1/parts`, `PUT /api/v1/parts/{id}`, `DELETE /api/v1/parts/{id}` để quản trị viên tạo mới hoặc điều chỉnh thông số phụ tùng | Chưa triển khai API |
 | **Bán lẻ phụ tùng tại quầy POS** | API tạo đơn bán lẻ, trừ kho khả dụng và phát hành hóa đơn tại quầy cho khách vãng lai | Chưa triển khai API |
 | **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | Chưa triển khai API |

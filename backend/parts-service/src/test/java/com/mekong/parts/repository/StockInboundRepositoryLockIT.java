@@ -3,6 +3,7 @@ package com.mekong.parts.repository;
 import com.mekong.parts.PartsServiceApplication;
 import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
+import com.mekong.parts.entity.PartStockTransaction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,13 +11,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(classes = PartsServiceApplication.class)
-@DisplayName("Integration Test: Pessimistic Write Lock cho Nhập kho Phụ tùng")
+@DisplayName("Integration Test: Pessimistic Write Lock & Stock Transaction cho Nhập kho Phụ tùng")
 class StockInboundRepositoryLockIT {
 
     @Autowired
@@ -24,6 +27,9 @@ class StockInboundRepositoryLockIT {
 
     @Autowired
     private PartInventoryRepository partInventoryRepository;
+
+    @Autowired
+    private PartStockTransactionRepository partStockTransactionRepository;
 
     @Test
     @Transactional
@@ -146,5 +152,51 @@ class StockInboundRepositoryLockIT {
         UUID nonExistentId = UUID.randomUUID();
         Optional<PartInventory> result = partInventoryRepository.findByPartIdForUpdate(nonExistentId);
         assertTrue(result.isEmpty(), "Phải trả về empty khi không tìm thấy bản ghi tồn kho");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Kiểm tra lưu và truy vấn PartStockTransaction trên PostgreSQL thật")
+    void testPartStockTransactionPersistenceAndQuery() {
+        // Tạo Part hợp lệ để thỏa mãn ràng buộc khóa ngoại FK_part_stock_transactions_part
+        String uniquePartNumber = "TX-PART-" + UUID.randomUUID().toString().substring(0, 8);
+        Part part = Part.builder()
+                .partNumber(uniquePartNumber)
+                .partName("[TX Test] Phụ tùng kiểm thử Transaction")
+                .unit("Cái")
+                .unitCost(new BigDecimal("100000.00"))
+                .retailPrice(new BigDecimal("150000.00"))
+                .warrantyMonths((short) 12)
+                .minSafetyStock(5)
+                .build();
+        Part savedPart = partRepository.saveAndFlush(part);
+        UUID testPartId = savedPart.getPartId();
+        String testRef = "REF-IT-" + UUID.randomUUID().toString().substring(0, 8);
+
+        PartStockTransaction tx = PartStockTransaction.builder()
+                .transactionType(PartStockTransaction.TYPE_INBOUND_MANUAL)
+                .partId(testPartId)
+                .referenceNumber(testRef)
+                .quantityChanged(20)
+                .unitCost(new BigDecimal("150000.00"))
+                .balanceQuantity(50)
+                .balanceUnitCost(new BigDecimal("140000.00"))
+                .warehouseLocation("KHO-TEST-TX")
+                .notes("Kiểm thử Transaction IT")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        PartStockTransaction savedTx = partStockTransactionRepository.saveAndFlush(tx);
+        assertNotNull(savedTx.getTransactionId(), "TransactionId phải được sinh tự động");
+
+        // Kiểm tra existsByPartIdAndReferenceNumber (chống nhập trùng)
+        assertTrue(partStockTransactionRepository.existsByPartIdAndReferenceNumber(testPartId, testRef));
+        assertFalse(partStockTransactionRepository.existsByPartIdAndReferenceNumber(testPartId, "NON-EXISTENT-REF"));
+
+        // Kiểm tra findByPartIdOrderByCreatedAtDesc
+        List<PartStockTransaction> history = partStockTransactionRepository.findByPartIdOrderByCreatedAtDesc(testPartId);
+        assertFalse(history.isEmpty());
+        assertEquals(testRef, history.get(0).getReferenceNumber());
+        assertEquals(20, history.get(0).getQuantityChanged());
     }
 }
