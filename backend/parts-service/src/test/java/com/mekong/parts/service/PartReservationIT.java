@@ -299,4 +299,237 @@ class PartReservationIT {
         assertEquals(6, finalInv.getQuantityReserved());
         assertEquals(4, finalInv.getQuantityAvailable());
     }
+
+    // ==========================================
+    // INTEGRATION TESTS CHO TASK V03C: RELEASE
+    // ==========================================
+
+    @Test
+    @DisplayName("IT-06: Release thành công nhiều phụ tùng -> Giảm đúng quantity_reserved, quantity_available tăng lại, on-hand không đổi, không ghi stock transaction")
+    void testReleaseJobCardParts_Success_UpdatesInventory_OnHandUnchanged() {
+        Part partA = createTestPart("REL-A");
+        Part partB = createTestPart("REL-B");
+
+        createTestInventory(partA.getPartId(), 20, 0);
+        createTestInventory(partB.getPartId(), 15, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // 1. Reserve 4 món A và 5 món B
+        PartReservationRequestDTO reserveReq = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(
+                        new PartReservationItemRequestDTO(partA.getPartNumber(), 4),
+                        new PartReservationItemRequestDTO(partB.getPartNumber(), 5)
+                ))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq);
+
+        // Xác nhận tồn đã tăng lên 4 và 5
+        assertEquals(4, partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow().getQuantityReserved());
+        assertEquals(5, partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow().getQuantityReserved());
+
+        long txCountBefore = partStockTransactionRepository.count();
+
+        // 2. Thực hiện Release
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO releaseReq = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .reason("CUSTOMER_REJECTED")
+                .notes("Khách đổi ý không làm dịch vụ này")
+                .build();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO releaseRes = jobCardOutboundService.releaseJobCardParts(jobCardId, releaseReq);
+
+        assertNotNull(releaseRes);
+        assertEquals(PartReservationStatus.RELEASED, releaseRes.getStatus());
+        assertEquals(2, releaseRes.getTotalItemsReleased());
+        assertEquals(9, releaseRes.getTotalQuantityReleased());
+
+        // Kiểm tra tồn kho sau khi Release: reserved giảm về 0, available tăng lại đầy đủ, onHand KHÔNG đổi
+        PartInventory invAAfter = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        assertEquals(0, invAAfter.getQuantityReserved(), "quantity_reserved của partA phải giảm về 0");
+        assertEquals(20, invAAfter.getQuantityOnHand(), "quantity_on_hand phải giữ nguyên 20");
+        assertEquals(20, invAAfter.getQuantityAvailable(), "quantity_available phải phục hồi về 20");
+
+        PartInventory invBAfter = partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow();
+        assertEquals(0, invBAfter.getQuantityReserved(), "quantity_reserved của partB phải giảm về 0");
+        assertEquals(15, invBAfter.getQuantityOnHand(), "quantity_on_hand phải giữ nguyên 15");
+        assertEquals(15, invBAfter.getQuantityAvailable(), "quantity_available phải phục hồi về 15");
+
+        // Kiểm tra tuyệt đối không ghi transaction OUTBOUND hay INBOUND
+        long txCountAfter = partStockTransactionRepository.count();
+        assertEquals(txCountBefore, txCountAfter, "Release tuyệt đối không ghi nhận transaction xuất/nhập kho");
+    }
+
+    @Test
+    @DisplayName("IT-07: Idempotency Release lặp lại -> Gọi 2 lần liên tiếp không trừ tồn giữ chỗ lần thứ hai")
+    void testReleaseJobCardParts_Idempotency_NoDoubleDeduction() {
+        Part part = createTestPart("REL-IDEMP");
+        createTestInventory(part.getPartId(), 25, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Reserve 8 món
+        PartReservationRequestDTO reserveReq = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 8)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq);
+        assertEquals(8, partInventoryRepository.findByPartId(part.getPartId()).orElseThrow().getQuantityReserved());
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO releaseReq = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .reason("JOB_CARD_CANCELLED")
+                .build();
+
+        // Lần 1: Giải phóng thành công 8 món
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO res1 = jobCardOutboundService.releaseJobCardParts(jobCardId, releaseReq);
+        assertEquals(8, res1.getTotalQuantityReleased());
+        assertEquals(PartReservationStatus.CANCELLED, res1.getStatus());
+        assertEquals(0, partInventoryRepository.findByPartId(part.getPartId()).orElseThrow().getQuantityReserved());
+
+        // Lần 2: Gọi lặp lại
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO res2 = jobCardOutboundService.releaseJobCardParts(jobCardId, releaseReq);
+        assertEquals(0, res2.getTotalQuantityReleased(), "Lần giải phóng thứ 2 không được trừ kho nữa");
+        assertEquals(PartReservationStatus.CANCELLED, res2.getStatus());
+
+        // Tồn kho giữ chỗ vẫn là 0, không bị âm
+        assertEquals(0, partInventoryRepository.findByPartId(part.getPartId()).orElseThrow().getQuantityReserved());
+        assertEquals(25, partInventoryRepository.findByPartId(part.getPartId()).orElseThrow().getQuantityOnHand());
+    }
+
+    @Test
+    @DisplayName("IT-08: Release sau khi đã xuất một phần -> Chỉ giải phóng lượng chưa xuất, không hoàn trả hàng đã xuất")
+    void testReleaseJobCardParts_PartialIssue_ReleasesOnlyRemaining() {
+        Part part = createTestPart("REL-PARTIAL");
+        createTestInventory(part.getPartId(), 17, 3); // Giả sử có 17 onHand, đang giữ 3
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Tạo thủ công bản ghi reservation có quantity_reserved = 5, nhưng quantity_issued = 2
+        PartReservation res = partReservationRepository.saveAndFlush(PartReservation.builder()
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(PartReservationStatus.ACTIVE)
+                .createdAt(java.time.LocalDateTime.now())
+                .build());
+
+        partReservationItemRepository.saveAndFlush(PartReservationItem.builder()
+                .reservation(res)
+                .partId(part.getPartId())
+                .partNumber(part.getPartNumber())
+                .quantityReserved(5)
+                .quantityIssued(2) // 2 cái đã xuất kho vật lý trước đó
+                .createdAt(java.time.LocalDateTime.now())
+                .build());
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO releaseReq = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .build();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO releaseRes = jobCardOutboundService.releaseJobCardParts(jobCardId, releaseReq);
+
+        // Chỉ giải phóng 3 cái (5 - 2)
+        assertEquals(3, releaseRes.getTotalQuantityReleased());
+
+        // Kho: quantityReserved giảm từ 3 về 0; quantityOnHand giữ nguyên 17
+        PartInventory inv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertEquals(0, inv.getQuantityReserved());
+        assertEquals(17, inv.getQuantityOnHand());
+    }
+
+    @Test
+    @DisplayName("IT-09: Release khi không tìm thấy reservation -> Ném ResourceNotFoundException")
+    void testReleaseJobCardParts_NotFound_ThrowsException() {
+        UUID jobCardId = UUID.randomUUID();
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO releaseReq = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(UUID.randomUUID())
+                .build();
+
+        assertThrows(com.mekong.parts.common.exception.ResourceNotFoundException.class, () ->
+                jobCardOutboundService.releaseJobCardParts(jobCardId, releaseReq));
+    }
+
+    @Test
+    @DisplayName("IT-10: An toàn luồng giữa Reserve và Release đồng thời -> Không bị Deadlock hay Lost Update")
+    void testReserveAndRelease_Concurrency_NoDeadlockOrLostUpdate() throws InterruptedException {
+        Part part = createTestPart("REL-CONC");
+        createTestInventory(part.getPartId(), 20, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId1 = UUID.randomUUID();
+        UUID quotationId2 = UUID.randomUUID();
+
+        // Reserve trước đơn 1 (giữ 5 cái)
+        PartReservationRequestDTO req1 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId1)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 5)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, req1);
+        assertEquals(5, partInventoryRepository.findByPartId(part.getPartId()).orElseThrow().getQuantityReserved());
+
+        // Bây giờ: Luồng 1 thực hiện Release đơn 1, Luồng 2 đồng thời Reserve đơn 2 (giữ 8 cái)
+        int threads = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threads);
+
+        AtomicInteger completedThreads = new AtomicInteger(0);
+
+        // Luồng 1: Release
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.releaseJobCardParts(jobCardId, com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                        .quotationId(quotationId1)
+                        .quotationVersion(1)
+                        .build());
+                completedThreads.incrementAndGet();
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Reserve đơn 2
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                UUID jobCardId2 = UUID.randomUUID();
+                jobCardOutboundService.reserveJobCardParts(jobCardId2, PartReservationRequestDTO.builder()
+                        .quotationId(quotationId2)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 8)))
+                        .build());
+                completedThreads.incrementAndGet();
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        assertEquals(2, completedThreads.get(), "Cả 2 luồng Reserve và Release phải hoàn tất thành công mà không bị Deadlock");
+
+        // Sau khi luồng 1 giải phóng 5 cái và luồng 2 giữ 8 cái: tồn giữ chỗ cuối cùng phải chính xác là 8
+        PartInventory finalInv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertEquals(8, finalInv.getQuantityReserved(), "Tồn kho giữ chỗ sau cùng phải là 8");
+        assertEquals(20, finalInv.getQuantityOnHand());
+        assertEquals(12, finalInv.getQuantityAvailable());
+    }
 }

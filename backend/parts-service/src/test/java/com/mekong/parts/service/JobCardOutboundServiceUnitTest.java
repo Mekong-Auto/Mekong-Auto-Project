@@ -647,4 +647,350 @@ class JobCardOutboundServiceUnitTest {
         inOrder.verify(partInventoryRepository).findByPartIdForUpdate(partIdSmaller);
         inOrder.verify(partInventoryRepository).findByPartIdForUpdate(partIdLarger);
     }
+
+    @Test
+    @DisplayName("Reserve Job Card Parts: Idempotent Retry nhưng payload items khác -> ném lỗi xung đột payload")
+    void testReserveJobCardParts_IdempotentRetry_PayloadMismatch_ThrowsConflict() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation existing = com.mekong.parts.entity.PartReservation.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        com.mekong.parts.entity.PartReservationItem existingItem = com.mekong.parts.entity.PartReservationItem.builder()
+                .partNumber("OIL-5W30")
+                .quantityReserved(4)
+                .build();
+
+        when(partReservationRepository.findByQuotationIdAndQuotationVersion(quotationId, 1))
+                .thenReturn(java.util.Optional.of(existing));
+        when(partReservationItemRepository.findByReservationReservationId(reservationId))
+                .thenReturn(List.of(existingItem));
+
+        // Client retry nhưng gửi quantity = 6 (khác 4)
+        com.mekong.parts.dto.PartReservationRequestDTO request = com.mekong.parts.dto.PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new com.mekong.parts.dto.PartReservationItemRequestDTO("OIL-5W30", 6)))
+                .build();
+
+        assertThatThrownBy(() -> outboundService.reserveJobCardParts(jobCardId, request))
+                .isInstanceOf(com.mekong.parts.common.exception.PartReservationConflictException.class)
+                .hasMessageContaining("danh sách phụ tùng khác");
+    }
+
+    // ==========================================
+    // TESTS CHO TASK V03C: RELEASE RESERVATION
+    // ==========================================
+
+    @Test
+    @DisplayName("Release Reservation: Thành công giải phóng phụ tùng, giảm quantity_reserved, không đổi on-hand, chuyển trạng thái RELEASED")
+    void testReleaseJobCardParts_Success() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation reservation = com.mekong.parts.entity.PartReservation.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        com.mekong.parts.entity.PartReservationItem item = com.mekong.parts.entity.PartReservationItem.builder()
+                .itemId(UUID.randomUUID())
+                .reservation(reservation)
+                .partId(partId)
+                .partNumber("OIL-5W30")
+                .quantityReserved(5)
+                .quantityIssued(0)
+                .build();
+
+        PartInventory inv = PartInventory.builder()
+                .partId(partId)
+                .quantityOnHand(20)
+                .quantityReserved(8) // Đang giữ 8 (trong đó có 5 của đơn này)
+                .build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(List.of(reservation));
+        when(partReservationItemRepository.findByReservationReservationId(reservationId))
+                .thenReturn(List.of(item));
+        when(partInventoryRepository.findByPartIdForUpdate(partId))
+                .thenReturn(java.util.Optional.of(inv));
+        when(partRepository.findById(partId))
+                .thenReturn(java.util.Optional.of(Part.builder().partId(partId).partName("Nhớt").unit("LITRE").build()));
+        when(partReservationRepository.save(any(com.mekong.parts.entity.PartReservation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .reason("CUSTOMER_REJECTED")
+                .notes("Khách từ chối sửa chữa")
+                .build();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO response = outboundService.releaseJobCardParts(jobCardId, request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getStatus()).isEqualTo(com.mekong.parts.dto.PartReservationStatus.RELEASED);
+        assertThat(response.getTotalQuantityReleased()).isEqualTo(5);
+        assertThat(response.getTotalItemsReleased()).isEqualTo(1);
+
+        // Tồn kho: reserved giảm từ 8 xuống 3 (8 - 5), onHand giữ nguyên 20
+        assertThat(inv.getQuantityReserved()).isEqualTo(3);
+        assertThat(inv.getQuantityOnHand()).isEqualTo(20);
+
+        verify(partInventoryRepository).save(inv);
+        verify(partReservationRepository).save(reservation);
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Lý do hủy Job Card chuyển trạng thái sang CANCELLED")
+    void testReleaseJobCardParts_JobCardCancelled_StatusCancelled() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation reservation = com.mekong.parts.entity.PartReservation.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        com.mekong.parts.entity.PartReservationItem item = com.mekong.parts.entity.PartReservationItem.builder()
+                .itemId(UUID.randomUUID())
+                .reservation(reservation)
+                .partId(partId)
+                .partNumber("FILTER-01")
+                .quantityReserved(2)
+                .quantityIssued(0)
+                .build();
+
+        PartInventory inv = PartInventory.builder().partId(partId).quantityOnHand(10).quantityReserved(2).build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId)).thenReturn(List.of(reservation));
+        when(partReservationItemRepository.findByReservationReservationId(reservationId)).thenReturn(List.of(item));
+        when(partInventoryRepository.findByPartIdForUpdate(partId)).thenReturn(java.util.Optional.of(inv));
+        when(partReservationRepository.save(any())).thenAnswer(invoc -> invoc.getArgument(0));
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .reason("JOB_CARD_CANCELLED")
+                .build();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO response = outboundService.releaseJobCardParts(jobCardId, request);
+
+        assertThat(response.getStatus()).isEqualTo(com.mekong.parts.dto.PartReservationStatus.CANCELLED);
+        assertThat(inv.getQuantityReserved()).isZero();
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Xuất kho một phần -> Chỉ giải phóng lượng chưa xuất, không hoàn trả hàng đã xuất")
+    void testReleaseJobCardParts_PartialIssue_ReleasesOnlyRemaining() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation reservation = com.mekong.parts.entity.PartReservation.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        // Giữ 5 cái, nhưng đã xuất kho 2 cái -> Lượng còn giữ cần giải phóng chỉ là 3
+        com.mekong.parts.entity.PartReservationItem item = com.mekong.parts.entity.PartReservationItem.builder()
+                .itemId(UUID.randomUUID())
+                .reservation(reservation)
+                .partId(partId)
+                .partNumber("OIL-5W30")
+                .quantityReserved(5)
+                .quantityIssued(2)
+                .build();
+
+        PartInventory inv = PartInventory.builder()
+                .partId(partId)
+                .quantityOnHand(18)   // 2 cái đã xuất vật lý trước đó nên onHand còn 18
+                .quantityReserved(3)  // quantity_reserved trong kho hiện là 3
+                .build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId)).thenReturn(List.of(reservation));
+        when(partReservationItemRepository.findByReservationReservationId(reservationId)).thenReturn(List.of(item));
+        when(partInventoryRepository.findByPartIdForUpdate(partId)).thenReturn(java.util.Optional.of(inv));
+        when(partReservationRepository.save(any())).thenAnswer(invoc -> invoc.getArgument(0));
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .build();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO response = outboundService.releaseJobCardParts(jobCardId, request);
+
+        // Số lượng được giải phóng chỉ là 3 (5 - 2)
+        assertThat(response.getTotalQuantityReleased()).isEqualTo(3);
+        assertThat(inv.getQuantityReserved()).isZero(); // 3 - 3 = 0
+        assertThat(inv.getQuantityOnHand()).isEqualTo(18); // onHand không bị tăng lại
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Idempotency -> Gọi lại khi đã RELEASED thì không trừ kho lần thứ hai")
+    void testReleaseJobCardParts_Idempotency_AlreadyReleased_NoDoubleDeduction() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation alreadyReleased = com.mekong.parts.entity.PartReservation.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.RELEASED)
+                .notes("Đã giải phóng trước đó")
+                .build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(List.of(alreadyReleased));
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .build();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO response = outboundService.releaseJobCardParts(jobCardId, request);
+
+        assertThat(response.getStatus()).isEqualTo(com.mekong.parts.dto.PartReservationStatus.RELEASED);
+        assertThat(response.getTotalQuantityReleased()).isZero();
+
+        // Xác nhận không bao giờ gọi khóa hay update part_inventory
+        verifyNoInteractions(partInventoryRepository);
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Báo giá không khớp với Lệnh sửa chữa ném IllegalArgumentException")
+    void testReleaseJobCardParts_WrongQuotationId_ThrowsBadRequest() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID correctQuotationId = UUID.randomUUID();
+        UUID wrongQuotationId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation reservation = com.mekong.parts.entity.PartReservation.builder()
+                .jobCardId(jobCardId)
+                .quotationId(correctQuotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(List.of(reservation));
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(wrongQuotationId)
+                .build();
+
+        assertThatThrownBy(() -> outboundService.releaseJobCardParts(jobCardId, request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("không khớp với thông tin giữ chỗ");
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Sai quotationVersion bị từ chối bằng 409 Conflict để tránh giải phóng nhầm phiên bản mới")
+    void testReleaseJobCardParts_ConflictVersion_Throws409() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        com.mekong.parts.entity.PartReservation reservationV1 = com.mekong.parts.entity.PartReservation.builder()
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(List.of(reservationV1));
+
+        // Request cũ gửi version 2 (trong khi hệ thống chỉ có version 1)
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(2)
+                .build();
+
+        assertThatThrownBy(() -> outboundService.releaseJobCardParts(jobCardId, request))
+                .isInstanceOf(com.mekong.parts.common.exception.PartReservationConflictException.class)
+                .hasMessageContaining("ở phiên bản 2");
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Không tìm thấy reservation ném ResourceNotFoundException (404)")
+    void testReleaseJobCardParts_NotFound_Throws404() {
+        UUID jobCardId = UUID.randomUUID();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(Collections.emptyList());
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(UUID.randomUUID())
+                .build();
+
+        assertThatThrownBy(() -> outboundService.releaseJobCardParts(jobCardId, request))
+                .isInstanceOf(com.mekong.parts.common.exception.ResourceNotFoundException.class)
+                .hasMessageContaining("Không tìm thấy thông tin giữ chỗ");
+    }
+
+    @Test
+    @DisplayName("Release Reservation: Chống Deadlock bằng thứ tự khóa canonical (partId tăng dần)")
+    void testReleaseJobCardParts_DeadlockPrevention_CanonicalPartIdLockOrder() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        UUID partIdSmaller = UUID.fromString("11111111-0000-0000-0000-000000000000");
+        UUID partIdLarger  = UUID.fromString("22222222-0000-0000-0000-000000000000");
+
+        com.mekong.parts.entity.PartReservation reservation = com.mekong.parts.entity.PartReservation.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                .build();
+
+        // Danh sách items trong DB có thể trả về theo thứ tự bất kỳ (ở đây giả sử itemLarger đứng trước)
+        com.mekong.parts.entity.PartReservationItem itemLarger = com.mekong.parts.entity.PartReservationItem.builder()
+                .partId(partIdLarger).partNumber("PART-A").quantityReserved(1).quantityIssued(0).build();
+        com.mekong.parts.entity.PartReservationItem itemSmaller = com.mekong.parts.entity.PartReservationItem.builder()
+                .partId(partIdSmaller).partNumber("PART-B").quantityReserved(1).quantityIssued(0).build();
+
+        PartInventory invSmaller = PartInventory.builder().partId(partIdSmaller).quantityOnHand(10).quantityReserved(1).build();
+        PartInventory invLarger  = PartInventory.builder().partId(partIdLarger).quantityOnHand(10).quantityReserved(1).build();
+
+        when(partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId)).thenReturn(List.of(reservation));
+        when(partReservationItemRepository.findByReservationReservationId(reservationId))
+                .thenReturn(List.of(itemLarger, itemSmaller)); // Thứ tự ngẫu nhiên trong DB
+        when(partInventoryRepository.findByPartIdForUpdate(partIdSmaller)).thenReturn(java.util.Optional.of(invSmaller));
+        when(partInventoryRepository.findByPartIdForUpdate(partIdLarger)).thenReturn(java.util.Optional.of(invLarger));
+        when(partReservationRepository.save(any())).thenAnswer(invoc -> invoc.getArgument(0));
+
+        com.mekong.parts.dto.PartReservationReleaseRequestDTO request = com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                .quotationId(quotationId)
+                .build();
+
+        outboundService.releaseJobCardParts(jobCardId, request);
+
+        // Kiểm tra InOrder: findByPartIdForUpdate PHẢI được gọi theo thứ tự partIdSmaller TRƯỚC, partIdLarger SAU
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(partInventoryRepository);
+        inOrder.verify(partInventoryRepository).findByPartIdForUpdate(partIdSmaller);
+        inOrder.verify(partInventoryRepository).findByPartIdForUpdate(partIdLarger);
+    }
 }

@@ -38,6 +38,9 @@ public class PartReservationItem {
     @Column(name = "quantity_reserved", nullable = false)
     private Integer quantityReserved;
 
+    @Column(name = "quantity_issued", nullable = false)
+    private Integer quantityIssued = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -45,12 +48,14 @@ public class PartReservationItem {
     }
 
     public PartReservationItem(UUID itemId, PartReservation reservation, UUID partId,
-                               String partNumber, Integer quantityReserved, LocalDateTime createdAt) {
+                               String partNumber, Integer quantityReserved, Integer quantityIssued,
+                               LocalDateTime createdAt) {
         this.itemId = itemId;
         this.reservation = reservation;
         this.partId = partId;
         this.partNumber = partNumber;
         this.quantityReserved = quantityReserved;
+        this.quantityIssued = quantityIssued != null ? quantityIssued : 0;
         this.createdAt = createdAt;
     }
 
@@ -98,6 +103,14 @@ public class PartReservationItem {
         this.quantityReserved = quantityReserved;
     }
 
+    public Integer getQuantityIssued() {
+        return quantityIssued;
+    }
+
+    public void setQuantityIssued(Integer quantityIssued) {
+        this.quantityIssued = quantityIssued != null ? quantityIssued : 0;
+    }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
@@ -112,6 +125,7 @@ public class PartReservationItem {
         private UUID partId;
         private String partNumber;
         private Integer quantityReserved;
+        private Integer quantityIssued = 0;
         private LocalDateTime createdAt;
 
         public Builder itemId(UUID itemId) {
@@ -139,13 +153,18 @@ public class PartReservationItem {
             return this;
         }
 
+        public Builder quantityIssued(Integer quantityIssued) {
+            this.quantityIssued = quantityIssued;
+            return this;
+        }
+
         public Builder createdAt(LocalDateTime createdAt) {
             this.createdAt = createdAt;
             return this;
         }
 
         public PartReservationItem build() {
-            return new PartReservationItem(itemId, reservation, partId, partNumber, quantityReserved, createdAt);
+            return new PartReservationItem(itemId, reservation, partId, partNumber, quantityReserved, quantityIssued, createdAt);
         }
     }
 }

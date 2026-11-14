@@ -3,6 +3,8 @@ package com.mekong.parts.controller;
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.dto.PartReservationReleaseRequestDTO;
+import com.mekong.parts.dto.PartReservationReleaseResponseDTO;
 import com.mekong.parts.dto.PartReservationRequestDTO;
 import com.mekong.parts.dto.PartReservationResponseDTO;
 import com.mekong.parts.service.JobCardOutboundService;
@@ -82,5 +84,19 @@ public class JobCardOutboundController {
         PartReservationResponseDTO reservation = jobCardOutboundService.reserveJobCardParts(jobCardId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Giữ chỗ phụ tùng cho Lệnh sửa chữa thành công", reservation));
+    }
+
+    /**
+     * POST /api/v1/parts/job-cards/{jobCardId}/release
+     * Thực hiện giải phóng (Release) giữ chỗ phụ tùng khi khách hàng từ chối, hủy báo giá hoặc hủy Job Card.
+     * Giảm quantity_reserved đúng lượng hàng còn giữ thực tế, không thay đổi quantity_on_hand.
+     * Idempotent: Giải phóng lặp lại không trừ kho lần hai.
+     */
+    @PostMapping("/{jobCardId}/release")
+    public ResponseEntity<ApiResponse<PartReservationReleaseResponseDTO>> releaseParts(
+            @PathVariable("jobCardId") UUID jobCardId,
+            @Valid @RequestBody PartReservationReleaseRequestDTO request) {
+        PartReservationReleaseResponseDTO releaseResult = jobCardOutboundService.releaseJobCardParts(jobCardId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Giải phóng giữ chỗ phụ tùng thành công", releaseResult));
     }
 }

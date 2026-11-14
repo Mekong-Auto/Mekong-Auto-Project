@@ -1,6 +1,7 @@
 package com.mekong.parts.service.impl;
 
 import com.mekong.parts.common.exception.PartReservationConflictException;
+import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartPreviewItemDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
@@ -8,6 +9,9 @@ import com.mekong.parts.dto.JobCardPartStatus;
 import com.mekong.parts.dto.PartReservationConflictResponseDTO;
 import com.mekong.parts.dto.PartReservationItemRequestDTO;
 import com.mekong.parts.dto.PartReservationItemResponseDTO;
+import com.mekong.parts.dto.PartReservationReleaseItemDTO;
+import com.mekong.parts.dto.PartReservationReleaseRequestDTO;
+import com.mekong.parts.dto.PartReservationReleaseResponseDTO;
 import com.mekong.parts.dto.PartReservationRequestDTO;
 import com.mekong.parts.dto.PartReservationResponseDTO;
 import com.mekong.parts.dto.PartReservationShortageDTO;
@@ -23,6 +27,7 @@ import com.mekong.parts.repository.PartRepository;
 import com.mekong.parts.repository.PartReservationItemRepository;
 import com.mekong.parts.repository.PartReservationRepository;
 import com.mekong.parts.service.JobCardOutboundService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,7 +44,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Hiện thực hóa nghiệp vụ tra cứu, xem trước cấp phát và giữ chỗ phụ tùng cho Lệnh sửa chữa (Workshop Stock Outbound).
+ * Hiện thực hóa nghiệp vụ tra cứu, xem trước cấp phát, giữ chỗ và giải phóng phụ tùng cho Lệnh sửa chữa (Workshop Stock Outbound & Reservation).
  */
 @Service
 @Transactional(readOnly = true)
@@ -57,7 +62,7 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         this(jobCardPartRepository, partRepository, partInventoryRepository, null, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public JobCardOutboundServiceImpl(JobCardPartRepository jobCardPartRepository,
                                      PartRepository partRepository,
                                      PartInventoryRepository partInventoryRepository,
@@ -281,17 +286,38 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         UUID quotationId = request.getQuotationId();
         Integer quotationVersion = request.getQuotationVersion();
 
-        // 1. Kiểm tra Idempotent: Nếu cùng (quotationId, quotationVersion) đã giữ thành công ACTIVE -> trả về kết quả hiện tại
+        // 1. Gom nhóm (aggregate) các items theo partNumber để tránh trùng dòng
+        Map<String, Integer> aggregatedQuantities = new LinkedHashMap<>();
+        for (PartReservationItemRequestDTO item : request.getItems()) {
+            if (item.getPartNumber() == null || item.getPartNumber().trim().isEmpty()) {
+                throw new IllegalArgumentException("Mã phụ tùng (partNumber) không được để trống");
+            }
+            if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new IllegalArgumentException("Số lượng giữ chỗ của mã '" + item.getPartNumber() + "' phải > 0");
+            }
+            String pNum = item.getPartNumber().trim();
+            aggregatedQuantities.put(pNum, aggregatedQuantities.getOrDefault(pNum, 0) + item.getQuantity());
+        }
+
+        // 2. Kiểm tra Idempotent: Nếu cùng (quotationId, quotationVersion) đã giữ thành công ACTIVE -> kiểm tra payload và trả về kết quả
         Optional<PartReservation> existingSameVersion = partReservationRepository
                 .findByQuotationIdAndQuotationVersion(quotationId, quotationVersion);
         if (existingSameVersion.isPresent()) {
             PartReservation res = existingSameVersion.get();
             if (res.getStatus() == PartReservationStatus.ACTIVE) {
+                List<PartReservationItem> existingItems = partReservationItemRepository.findByReservationReservationId(res.getReservationId());
+                Map<String, Integer> existingItemMap = existingItems.stream()
+                        .collect(Collectors.toMap(PartReservationItem::getPartNumber, PartReservationItem::getQuantityReserved));
+                if (!existingItemMap.equals(aggregatedQuantities)) {
+                    throw new PartReservationConflictException(
+                            "Yêu cầu giữ chỗ cho Báo giá này ở phiên bản " + quotationVersion +
+                            " đã được ghi nhận với danh sách phụ tùng khác. Không thể thay đổi payload khi giữ nguyên phiên bản báo giá.");
+                }
                 return buildReservationResponse(res);
             }
         }
 
-        // 2. Kiểm tra nếu đã có reservation ACTIVE khác cho quotationId hoặc jobCardId (phiên bản khác)
+        // 3. Kiểm tra nếu đã có reservation ACTIVE khác cho quotationId hoặc jobCardId (phiên bản khác)
         List<PartReservation> activeForQuotation = partReservationRepository
                 .findByQuotationIdAndStatus(quotationId, PartReservationStatus.ACTIVE);
         for (PartReservation oldRes : activeForQuotation) {
@@ -311,19 +337,6 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                         "Lệnh sửa chữa này đã tồn tại giữ chỗ (ACTIVE) thuộc Báo giá khác (" + oldRes.getQuotationId() +
                         "). Vui lòng hủy/giải phóng (Release) trước khi giữ chỗ cho báo giá mới.");
             }
-        }
-
-        // 3. Gom nhóm (aggregate) các items theo partNumber để tránh trùng dòng
-        Map<String, Integer> aggregatedQuantities = new LinkedHashMap<>();
-        for (PartReservationItemRequestDTO item : request.getItems()) {
-            if (item.getPartNumber() == null || item.getPartNumber().trim().isEmpty()) {
-                throw new IllegalArgumentException("Mã phụ tùng (partNumber) không được để trống");
-            }
-            if (item.getQuantity() == null || item.getQuantity() <= 0) {
-                throw new IllegalArgumentException("Số lượng giữ chỗ của mã '" + item.getPartNumber() + "' phải > 0");
-            }
-            String pNum = item.getPartNumber().trim();
-            aggregatedQuantities.put(pNum, aggregatedQuantities.getOrDefault(pNum, 0) + item.getQuantity());
         }
 
         // 4. Tra cứu phụ tùng Part từ CSDL
@@ -423,6 +436,7 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                     .partId(part.getPartId())
                     .partNumber(part.getPartNumber())
                     .quantityReserved(requested)
+                    .quantityIssued(0)
                     .createdAt(now)
                     .build();
             reservation.addItem(resItem);
@@ -463,6 +477,168 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                 .totalQuantity(totalQty)
                 .notes(saved.getNotes())
                 .items(itemResponses)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public PartReservationReleaseResponseDTO releaseJobCardParts(UUID jobCardId, PartReservationReleaseRequestDTO request) {
+        if (jobCardId == null) {
+            throw new IllegalArgumentException("jobCardId không được để trống");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Dữ liệu yêu cầu giải phóng (request body) không được để trống");
+        }
+        if (request.getQuotationId() == null) {
+            throw new IllegalArgumentException("quotationId không được để trống");
+        }
+
+        UUID quotationId = request.getQuotationId();
+        Integer reqVersion = request.getQuotationVersion();
+
+        // 1. Tìm các phiếu giữ chỗ theo jobCardId
+        List<PartReservation> reservations = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        if (reservations.isEmpty()) {
+            throw new ResourceNotFoundException("Không tìm thấy thông tin giữ chỗ phụ tùng cho Lệnh sửa chữa " + jobCardId);
+        }
+
+        // 2. Tìm phiếu giữ chỗ khớp quotationId
+        List<PartReservation> matchingQuotation = reservations.stream()
+                .filter(r -> r.getQuotationId().equals(quotationId))
+                .collect(Collectors.toList());
+        if (matchingQuotation.isEmpty()) {
+            throw new IllegalArgumentException("Báo giá " + quotationId + " không khớp với thông tin giữ chỗ của Lệnh sửa chữa " + jobCardId);
+        }
+
+        // 3. Nếu request truyền quotationVersion, phải khớp chính xác version để tránh giải phóng nhầm phiên bản mới
+        PartReservation targetReservation;
+        if (reqVersion != null) {
+            targetReservation = matchingQuotation.stream()
+                    .filter(r -> r.getQuotationVersion().equals(reqVersion))
+                    .findFirst()
+                    .orElseThrow(() -> new PartReservationConflictException(
+                            "Không tìm thấy phiếu giữ chỗ cho Báo giá " + quotationId + " ở phiên bản " + reqVersion +
+                            ". Yêu cầu giải phóng bị từ chối để tránh giải phóng nhầm phiên bản mới."));
+        } else {
+            // Nếu không truyền version: ưu tiên reservation ACTIVE gần nhất
+            targetReservation = matchingQuotation.stream()
+                    .filter(r -> r.getStatus() == PartReservationStatus.ACTIVE)
+                    .findFirst()
+                    .orElse(matchingQuotation.get(0));
+        }
+
+        // 4. Idempotency Check: Nếu reservation đã RELEASED hoặc CANCELLED -> không trừ tồn kho lần hai
+        if (targetReservation.getStatus() == PartReservationStatus.RELEASED ||
+            targetReservation.getStatus() == PartReservationStatus.CANCELLED) {
+            return buildReleaseResponse(targetReservation, 0, 0, Collections.emptyList(),
+                    request.getReason() != null ? request.getReason() : "Đã giải phóng trước đó (Idempotent)");
+        }
+
+        // Nếu đã FULFILLED (đã xuất kho thực tế toàn bộ) -> không còn tồn giữ chỗ để giải phóng
+        if (targetReservation.getStatus() == PartReservationStatus.FULFILLED) {
+            return buildReleaseResponse(targetReservation, 0, 0, Collections.emptyList(), "Đã xuất kho toàn bộ trước đó");
+        }
+
+        // 5. Nạp danh sách items của reservation cần giải phóng
+        List<PartReservationItem> items = partReservationItemRepository
+                .findByReservationReservationId(targetReservation.getReservationId());
+
+        // 6. Sắp xếp partId tăng dần để triệt tiêu Deadlock (Canonical Lock Order giống Reserve)
+        List<PartReservationItem> sortedItems = items.stream()
+                .sorted(Comparator.comparing(PartReservationItem::getPartId))
+                .collect(Collectors.toList());
+
+        List<PartReservationReleaseItemDTO> releasedItemDTOs = new ArrayList<>();
+        int totalItemsReleased = 0;
+        int totalQuantityReleased = 0;
+
+        for (PartReservationItem item : sortedItems) {
+            UUID partId = item.getPartId();
+            Optional<PartInventory> invOpt = partInventoryRepository.findByPartIdForUpdate(partId);
+            PartInventory inventory = invOpt.orElse(null);
+
+            int reservedQty = item.getQuantityReserved() != null ? item.getQuantityReserved() : 0;
+            int issuedQty = item.getQuantityIssued() != null ? item.getQuantityIssued() : 0;
+            int toRelease = Math.max(0, reservedQty - issuedQty);
+
+            int onHand = (inventory != null && inventory.getQuantityOnHand() != null) ? inventory.getQuantityOnHand() : 0;
+            int reservedBefore = (inventory != null && inventory.getQuantityReserved() != null) ? inventory.getQuantityReserved() : 0;
+            int reservedAfter = reservedBefore;
+
+            if (inventory != null && toRelease > 0) {
+                reservedAfter = Math.max(0, reservedBefore - toRelease);
+                inventory.setQuantityReserved(reservedAfter);
+                partInventoryRepository.save(inventory);
+
+                totalItemsReleased++;
+                totalQuantityReleased += toRelease;
+            }
+
+            int availableAfter = Math.max(0, onHand - reservedAfter);
+            Optional<Part> partOpt = partRepository.findById(partId);
+            String partName = partOpt.map(Part::getPartName).orElse("N/A");
+            String unit = partOpt.map(Part::getUnit).orElse("Cái");
+
+            releasedItemDTOs.add(PartReservationReleaseItemDTO.builder()
+                    .itemId(item.getItemId())
+                    .partId(partId)
+                    .partNumber(item.getPartNumber())
+                    .partName(partName)
+                    .unit(unit)
+                    .quantityReservedBefore(reservedQty)
+                    .quantityIssued(issuedQty)
+                    .quantityReleased(toRelease)
+                    .quantityOnHand(onHand)
+                    .quantityReservedAfter(reservedAfter)
+                    .quantityAvailableAfter(availableAfter)
+                    .build());
+        }
+
+        // 7. Cập nhật trạng thái phiếu giữ chỗ
+        PartReservationStatus newStatus = PartReservationStatus.RELEASED;
+        String reason = request.getReason();
+        if (reason != null && (reason.toUpperCase().contains("CANCEL") || reason.equalsIgnoreCase("JOB_CARD_CANCELLED"))) {
+            newStatus = PartReservationStatus.CANCELLED;
+        }
+        targetReservation.setStatus(newStatus);
+        targetReservation.setUpdatedAt(LocalDateTime.now());
+        if (request.getNotes() != null) {
+            targetReservation.setNotes(request.getNotes());
+        }
+        PartReservation saved = partReservationRepository.save(targetReservation);
+
+        return PartReservationReleaseResponseDTO.builder()
+                .reservationId(saved.getReservationId())
+                .jobCardId(saved.getJobCardId())
+                .quotationId(saved.getQuotationId())
+                .quotationVersion(saved.getQuotationVersion())
+                .status(saved.getStatus())
+                .reason(reason != null ? reason : "CUSTOMER_REJECTED")
+                .releasedAt(saved.getUpdatedAt())
+                .totalItemsReleased(totalItemsReleased)
+                .totalQuantityReleased(totalQuantityReleased)
+                .notes(saved.getNotes())
+                .items(releasedItemDTOs)
+                .build();
+    }
+
+    private PartReservationReleaseResponseDTO buildReleaseResponse(PartReservation res,
+                                                                   int totalItemsReleased,
+                                                                   int totalQuantityReleased,
+                                                                   List<PartReservationReleaseItemDTO> items,
+                                                                   String reason) {
+        return PartReservationReleaseResponseDTO.builder()
+                .reservationId(res.getReservationId())
+                .jobCardId(res.getJobCardId())
+                .quotationId(res.getQuotationId())
+                .quotationVersion(res.getQuotationVersion())
+                .status(res.getStatus())
+                .reason(reason)
+                .releasedAt(res.getUpdatedAt() != null ? res.getUpdatedAt() : res.getCreatedAt())
+                .totalItemsReleased(totalItemsReleased)
+                .totalQuantityReleased(totalQuantityReleased)
+                .notes(res.getNotes())
+                .items(items)
                 .build();
     }
 

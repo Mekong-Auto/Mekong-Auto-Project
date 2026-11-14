@@ -40,4 +40,19 @@ public interface JobCardOutboundService {
     com.mekong.parts.dto.PartReservationResponseDTO reserveJobCardParts(
             UUID jobCardId,
             com.mekong.parts.dto.PartReservationRequestDTO request);
+
+    /**
+     * Giải phóng (Release) giữ chỗ phụ tùng cho Lệnh sửa chữa khi hủy báo giá hoặc sửa báo giá.
+     * Trừ quantity_reserved đúng bằng lượng hàng còn giữ thực tế (quantity_reserved - quantity_issued),
+     * không làm thay đổi quantity_on_hand, không ghi transaction xuất/nhập kho.
+     * Idempotent: Giải phóng lặp lại không trừ tồn kho giữ chỗ lần thứ hai.
+     * Chống Deadlock: Khóa các PartInventory theo thứ tự partId tăng dần.
+     *
+     * @param jobCardId Định danh UUID của Lệnh sửa chữa
+     * @param request Dữ liệu yêu cầu giải phóng (quotationId, quotationVersion tùy chọn, lý do)
+     * @return Kết quả giải phóng giữ chỗ chi tiết
+     */
+    com.mekong.parts.dto.PartReservationReleaseResponseDTO releaseJobCardParts(
+            UUID jobCardId,
+            com.mekong.parts.dto.PartReservationReleaseRequestDTO request);
 }

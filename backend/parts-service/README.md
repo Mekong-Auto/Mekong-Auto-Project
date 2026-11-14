@@ -650,22 +650,37 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     - *Thành công:* HTTP 201 Created (hoặc 200 OK khi idempotent retry), trả về `reservationId`, danh sách items và tồn kho sau giữ.
     - *Thiếu hàng (All-or-Nothing):* HTTP 409 Conflict, trả về danh sách `shortages` chi tiết.
 
+12. **API 11: Giải phóng giữ chỗ phụ tùng (Job Card Parts Release):**
+    - *Mục đích:* Khi khách hàng từ chối báo giá, hủy Job Card hoặc sửa báo giá, Workshop gửi yêu cầu giải phóng sang Parts Service. Hệ thống khóa bi quan theo thứ tự canonical, giảm `quantity_reserved` đúng bằng lượng chưa xuất thực tế (`quantity_reserved - quantity_issued`), giữ nguyên `quantity_on_hand`, không ghi transaction xuất/nhập kho. Hỗ trợ Idempotency (gọi lặp lại không trừ kho lần hai) và bảo vệ an toàn version.
+    - *Ví dụ Request:*
+      ```bash
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/release" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "quotationId": "b1a2c3d4-0000-0000-0000-000000000001",
+          "quotationVersion": 1,
+          "reason": "CUSTOMER_REJECTED",
+          "notes": "Khách từ chối gói bảo dưỡng"
+        }'
+      ```
+    *Kết quả mong đợi:* HTTP 200 OK, trả về số lượng giải phóng `totalQuantityReleased` và tồn kho sau giải phóng.
+
 > [!NOTE]
 > Các con số cụ thể trong tài liệu như **6.000 phụ tùng**, **188 LOW_STOCK**, **5.812 IN_STOCK**, **0 OUT_OF_STOCK** là kết quả thống kê dựa trên bộ dữ liệu mẫu khởi tạo `mekong_parts_6000sp.sql`. Đây là số liệu tham chiếu kiểm thử cho tập dữ liệu seed hiện tại, không phải là ràng buộc cứng của hệ thống. Nếu database chạy trên môi trường dữ liệu khác, các con số này sẽ phản ánh chính xác theo dữ liệu thực tế của database đó.
 
 > [!TIP]
 > **Về chức năng Nhập kho & Xuất kho (Stock Inbound / Outbound):**
 > - **Stock Inbound:** Đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`.
-> - **Stock Outbound:** Đã hoàn thiện tra cứu phụ tùng và xem trước khả năng cấp phát (Preview Outbound) an toàn, không làm thay đổi tồn kho hay ghi database khi xem trước.
+> - **Stock Outbound:** Đã hoàn thiện tra cứu phụ tùng, xem trước khả năng cấp phát an toàn (Preview), giữ chỗ All-or-Nothing (Reserve) và giải phóng tồn kho (Release) với cơ chế chống deadlock và bảo vệ dữ liệu tuyệt đối.
 
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 107 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 123 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả mong đợi: 107 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 123 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 157 bài Test (gồm 107 Unit Tests + 50 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 178 bài Test (gồm 123 Unit Tests + 55 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -675,7 +690,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 157 tests PASS (107 Surefire + 50 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 178 tests PASS (123 Surefire + 55 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.

@@ -298,4 +298,106 @@ class JobCardOutboundControllerUnitTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success", is(false)));
     }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/release: Giải phóng thành công trả về HTTP 200 OK")
+    void testReleaseParts_Success() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+
+        com.mekong.parts.dto.PartReservationReleaseResponseDTO responseDTO = com.mekong.parts.dto.PartReservationReleaseResponseDTO.builder()
+                .reservationId(reservationId)
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(com.mekong.parts.dto.PartReservationStatus.RELEASED)
+                .reason("CUSTOMER_REJECTED")
+                .releasedAt(LocalDateTime.now())
+                .totalItemsReleased(1)
+                .totalQuantityReleased(4)
+                .build();
+
+        when(jobCardOutboundService.releaseJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.PartReservationReleaseRequestDTO.class)))
+                .thenReturn(responseDTO);
+
+        String json = """
+                {
+                  "quotationId": "%s",
+                  "quotationVersion": 1,
+                  "reason": "CUSTOMER_REJECTED"
+                }
+                """.formatted(quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/release", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.reservationId", is(reservationId.toString())))
+                .andExpect(jsonPath("$.data.status", is("RELEASED")))
+                .andExpect(jsonPath("$.data.totalQuantityReleased", is(4)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/release: Thiếu quotationId trả về HTTP 400 Bad Request")
+    void testReleaseParts_QuotationIdNull_Throws400() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        String json = """
+                {
+                  "reason": "CUSTOMER_REJECTED"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/release", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/release: Không tìm thấy reservation trả về HTTP 404 Not Found")
+    void testReleaseParts_NotFound_Throws404() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        when(jobCardOutboundService.releaseJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.PartReservationReleaseRequestDTO.class)))
+                .thenThrow(new com.mekong.parts.common.exception.ResourceNotFoundException("Không tìm thấy thông tin giữ chỗ"));
+
+        String json = """
+                {
+                  "quotationId": "%s"
+                }
+                """.formatted(quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/release", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/release: Sai quotationVersion trả về HTTP 409 Conflict")
+    void testReleaseParts_ConflictVersion_Throws409() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        when(jobCardOutboundService.releaseJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.PartReservationReleaseRequestDTO.class)))
+                .thenThrow(new com.mekong.parts.common.exception.PartReservationConflictException("Phiên bản báo giá không khớp"));
+
+        String json = """
+                {
+                  "quotationId": "%s",
+                  "quotationVersion": 2
+                }
+                """.formatted(quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/release", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
 }
