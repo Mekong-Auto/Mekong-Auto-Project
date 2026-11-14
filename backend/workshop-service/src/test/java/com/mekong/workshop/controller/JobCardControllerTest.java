@@ -81,6 +81,20 @@ class JobCardControllerTest {
         verify(jobCardService).cancel(jobCardId, "Customer request", "advisor");
     }
 
+    @Test
+    void handoverDelegatesAuthenticatedActor() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard completed = new JobCard();
+        JobCardResponse expected = mock(JobCardResponse.class);
+        when(jobCardService.handover(jobCardId, "advisor")).thenReturn(completed);
+        when(responseMapper.toResponse(completed)).thenReturn(expected);
+
+        JobCardResponse actual = controller.handover(jobCardId, advisorAuthentication());
+
+        assertSame(expected, actual);
+        verify(jobCardService).handover(jobCardId, "advisor");
+    }
+
     private UsernamePasswordAuthenticationToken advisorAuthentication() {
         return new UsernamePasswordAuthenticationToken(
                 "advisor", "password", List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));

@@ -138,6 +138,10 @@ public class JobCardService {
                     "Invalid job card status: " + status);
         }
         validateTransition(jobCard.getStatus(), normalizedStatus);
+        if ("COMPLETED".equals(normalizedStatus)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Use the handover endpoint to complete a payment-pending job card");
+        }
         if (List.of("QC_PASSED", "PAYMENT_PENDING", "COMPLETED").contains(normalizedStatus)) {
             boolean passed = qcInspectionRepository.findByJobCardId(id).stream()
                     .anyMatch(qc -> "PASSED".equals(qc.getResult()));
@@ -174,6 +178,20 @@ public class JobCardService {
         jobCard.setEndTime(LocalDateTime.now());
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "CANCELLED", changedBy);
+        return saved;
+    }
+
+    @Transactional
+    public JobCard handover(UUID id, String changedBy) {
+        JobCard jobCard = get(id);
+        if (!"PAYMENT_PENDING".equals(jobCard.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Job card can be handed over only from PAYMENT_PENDING");
+        }
+        jobCard.setStatus("COMPLETED");
+        jobCard.setEndTime(LocalDateTime.now());
+        JobCard saved = jobCardRepository.save(jobCard);
+        recordStatus(saved, "COMPLETED", changedBy);
         return saved;
     }
 

@@ -36,13 +36,14 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | Phân hệ | Phạm vi hiện có | Trạng thái |
 | --- | --- | --- |
 | Appointments | Tạo lịch, xem/phân trang lịch của khách, lọc theo VIN, khách tự hủy khi `BOOKED`; tạo Job Card từ lịch hẹn. | MVP |
-| Job Cards | Tạo, truy vấn, gán nhân sự, ETA `promisedAt`, timeline trạng thái và quản lý trạng thái. | MVP |
+| Job Cards | Tạo, truy vấn, gán nhân sự, ETA `promisedAt`, timeline trạng thái, hủy Job Card và bàn giao xe sau thanh toán. | MVP |
 | Job Tasks | Tạo task, cập nhật trạng thái, gán kỹ thuật viên/khoang và tính lại tiền công. | MVP |
 | Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối. | MVP |
 | QC Inspections | Lưu checklist JSONB và kết quả `PASSED`/`FAILED`; QC đạt là điều kiện cho các bước cuối quy trình. | MVP |
 | Warranty Claims | Tạo/cập nhật yêu cầu bảo hành, kiểm tra VIN và thời hạn bảo hành, lưu minh chứng JSONB. | MVP |
 | Tra cứu triệu hồi | Tra cứu chiến dịch OEM theo VIN; customer route kiểm tra chủ xe, public route chỉ trả chiến dịch. | Mock OEM |
 | Điều phối thông minh | Chặn gán trùng tài nguyên đang bận; kiểm tra khoang tồn tại và đang hoạt động. | MVP; chưa chống tranh chấp đồng thời |
+| Tài nguyên điều phối | Liệt kê Service Bay và Technician kèm trạng thái `AVAILABLE`/`BUSY`/`INACTIVE`. | MVP |
 | Checkout | Kiểm tra báo giá duyệt và QC đạt, chuyển sang `PAYMENT_PENDING`, trả Invoice DTO. | MVP; chưa lưu invoice hoặc xác nhận thanh toán |
 
 ## 2. Khởi chạy
@@ -110,12 +111,13 @@ http://localhost:8084/api/v1/services
 | `GET` | `/job-cards/{id}` | Lấy chi tiết Job Card | `200` |
 | `PATCH` | `/job-cards/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
 | `PATCH` | `/job-cards/{id}/cancel?reason={reason}` | Hủy Job Card; ghi lý do và timeline | `200` |
+| `PATCH` | `/job-cards/{id}/handover` hoặc `/complete` | Xác nhận thanh toán và bàn giao xe; chỉ chuyển `PAYMENT_PENDING` sang `COMPLETED` | `200` |
 | `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán cố vấn dịch vụ và quản đốc | `200` |
 | `POST` | `/job-cards/{id}/checkout` | Checkout Job Card; không cần request body | `200` |
 
-Các endpoint trả Job Card dùng `JobCardResponse`, gồm các trường dữ liệu Job Card hiện có và `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`. `bayNumber` lấy từ task đang chiếm khoang; nếu không có task đang hoạt động thì lấy khoang đầu tiên theo thứ tự tên task. Tên nhân sự được tra trong bảng tạm `workshop_personnel`. Nếu chưa có bản ghi nhân sự tương ứng, tên cố vấn là `null` và danh sách kỹ thuật viên chỉ gồm tên đã tra được.
+Các endpoint trả Job Card dùng `JobCardResponse`, gồm các trường dữ liệu Job Card hiện có và `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`, `cancelledReason`. `bayNumber` lấy từ task đang chiếm khoang; nếu không có task đang hoạt động thì lấy khoang đầu tiên theo thứ tự tên task. Tên nhân sự được tra trong bảng tạm `workshop_personnel`. Nếu chưa có bản ghi nhân sự tương ứng, tên cố vấn là `null` và danh sách kỹ thuật viên chỉ gồm tên đã tra được.
 
-Mỗi lần tạo Job Card ghi trạng thái khởi tạo; mỗi lần trạng thái thực sự đổi qua API cập nhật hoặc checkout ghi thêm `job_card_status_history` với thời gian và tài khoản thực hiện. Gửi lại cùng trạng thái không tạo thêm dòng lịch sử.
+Mỗi lần tạo Job Card ghi trạng thái khởi tạo; mỗi lần trạng thái thực sự đổi qua API cập nhật, checkout, hủy hoặc handover ghi thêm `job_card_status_history` với thời gian và tài khoản thực hiện. Gửi lại cùng trạng thái không tạo thêm dòng lịch sử.
 
 #### Hủy Job Card
 
@@ -124,6 +126,19 @@ Mỗi lần tạo Job Card ghi trạng thái khởi tạo; mỗi lần trạng t
 Alias tương thích: `PATCH /api/v1/job-cards/{id}/cancel?reason={reason}`.
 
 Việc gọi `parts-service` để nhả giữ phụ tùng chưa được triển khai vì contract API phía phụ tùng chưa có trong repository. Điểm tích hợp sẽ được bổ sung sau khi nhận contract chính thức.
+
+#### Handover / Complete
+
+`PATCH /api/v1/services/job-cards/{id}/handover` dành cho `SERVICE_ADVISOR`, với alias `/complete`. API chỉ chấp nhận Job Card ở trạng thái `PAYMENT_PENDING`, chuyển sang `COMPLETED`, cập nhật `endTime` và ghi `COMPLETED` vào `job_card_status_history`. Các trạng thái khác trả `409`. API cập nhật status thông thường không được dùng để bỏ qua bước handover.
+
+### Service Bay và Technician
+
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `GET` | `/service-bays` | Danh sách Bay gồm `id`, `bayNumber`, `active`, `status` | `200` |
+| `GET` | `/technicians` | Danh sách nhân sự role `TECHNICIAN` gồm `id`, `fullName`, `roleCode`, `status` | `200` |
+
+Hai endpoint dành cho `SERVICE_ADVISOR`, `FOREMAN_QC` và `TECHNICIAN`. Task ở trạng thái `DISPATCHED`, `IN_PROGRESS` hoặc `PAUSED` chiếm dụng tài nguyên; Bay không hoạt động có trạng thái `INACTIVE`.
 
 ### Hồ sơ xe và lịch sử dịch vụ
 
@@ -313,7 +328,7 @@ INTAKE -> QUOTED -> CUSTOMER_APPROVED -> IN_PROGRESS
        -> COMPLETED -> CLOSED
 ```
 
-Trạng thái mặc định là `INTAKE`. API cập nhật trạng thái kiểm tra các chuyển tiếp hợp lệ và yêu cầu có QC `PASSED` khi chuyển sang `QC_PASSED`, `PAYMENT_PENDING` hoặc `COMPLETED`. Khi chuyển sang `COMPLETED` hoặc `CLOSED`, backend tự cập nhật `endTime`.
+Có thể hủy từ trạng thái chưa hoàn tất sang `CANCELLED`; không thể hủy `COMPLETED`, `CLOSED` hoặc `CANCELLED`. Trạng thái mặc định là `INTAKE`. API cập nhật trạng thái kiểm tra các chuyển tiếp hợp lệ và yêu cầu có QC `PASSED` khi chuyển sang `QC_PASSED` hoặc `PAYMENT_PENDING`. Chuyển sang `COMPLETED` phải dùng API handover từ `PAYMENT_PENDING`; khi chuyển sang `COMPLETED` hoặc `CLOSED`, backend tự cập nhật `endTime`.
 
 `promisedAt` là thời điểm dự kiến hoàn tất do cố vấn nhập khi tạo Job Card. `statusHistory` giữ trạng thái khởi tạo và các lần đổi trạng thái được thực hiện qua API.
 
@@ -394,7 +409,10 @@ Tài khoản trên là tài khoản in-memory dành cho môi trường phát tri
 | Tạo Job Card | `SERVICE_ADVISOR` |
 | Xem Job Card | `CUSTOMER`, `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
 | Cập nhật trạng thái/gán nhân sự Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Hủy Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Handover/Complete Job Card | `SERVICE_ADVISOR` |
 | Checkout Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Xem Service Bay/Technician | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN` |
 | Tạo báo giá | `SERVICE_ADVISOR` |
 | Xem báo giá | `CUSTOMER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | Duyệt/từ chối báo giá | `CUSTOMER`, `SERVICE_ADVISOR` |
@@ -553,7 +571,7 @@ Lệnh chạy toàn bộ unit test Workshop:
 mvn -f backend\pom.xml -pl workshop-service -am clean test
 ```
 
-Tại lần xác minh code ngày **2026-11-14**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **48 tests, 0 failures, 0 errors, 0 skipped**. Các test bao phủ hồ sơ/lịch sử dịch vụ xe, quyền sở hữu VIN, ánh xạ Job Card DTO và ghi timeline trạng thái.
+Tại lần xác minh code ngày **2026-11-14**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **58 tests, 0 failures, 0 errors, 0 skipped**. Các test bao phủ hồ sơ/lịch sử dịch vụ xe, quyền sở hữu VIN, ánh xạ Job Card DTO, ghi timeline trạng thái, handover/complete và trạng thái tài nguyên Bay/Technician.
 
 Runtime smoke check dùng Docker Compose ngày **2026-11-14**: `database-init` thoát `0`, gồm migration 008; Workshop khởi động và `/` với credentials `user:password` trả `200`. Customer đọc hồ sơ VIN `RL4BZ3CDX00000001` và lịch sử dịch vụ trả `200` (lịch sử hiện rỗng do chưa có Job Card hoàn tất với báo giá được duyệt); Job Card chi tiết trả thêm `bayNumber`, `advisorName`, `technicianNames` và `statusHistory`. Truy cập hồ sơ xe khi chưa đăng nhập trả `401`. Các kiểm tra trước đó cũng xác nhận Customer đọc `/appointments/mine` và task thuộc Job Card của mình trả `200`; anonymous `/appointments/mine` trả `401`; Recall public trả `200` khi không gửi credentials; CORS preflight origin cho phép trả `200` với đủ method, origin không khai báo trả `403`. Lệnh send quotation với Advisor và quotation ID không tồn tại trả `404` (`Quotation not found`), xác nhận route được cho qua phân quyền tới xử lý tài nguyên.
 
@@ -581,6 +599,9 @@ Runtime smoke check dùng Docker Compose ngày **2026-11-14**: `database-init` t
 | 16 | Lịch sử xe có Job Card hoàn tất với báo giá duyệt, chưa duyệt, và nhiều báo giá duyệt. | Chỉ trả Job Card có `APPROVED`; `totalAmount` lấy từ báo giá duyệt mới nhất; `services` gồm tên task. |
 | 17 | Tạo Job Card, chuyển trạng thái, gửi lại trạng thái cũ và checkout. | Ghi trạng thái khởi tạo; thêm đúng một history cho mỗi lần đổi thực tế; giữ `changedBy`/`changedAt`. |
 | 18 | GET danh sách/chi tiết Job Card có bay và nhân sự đã khai báo trong `workshop_personnel`. | Response có `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`. |
+| 19 | Hủy Job Card đang hoạt động, hủy Job Card đã hoàn tất hoặc hủy lần hai. | Hủy thành công ghi `CANCELLED` và lý do; các trường hợp bị chặn trả `409`. |
+| 20 | Handover Job Card `PAYMENT_PENDING`; thử handover từ trạng thái khác. | Thành công chuyển `COMPLETED` và ghi history; trạng thái khác trả `409`. |
+| 21 | Lấy danh sách Service Bay và Technician khi có task chiếm dụng. | Trả đúng `BUSY`, `AVAILABLE`, `INACTIVE`; chỉ trả nhân sự role `TECHNICIAN`. |
 
 Để kiểm thử điều phối, lấy `bay_id` đang hoạt động từ `service_bays`. Cần có hai task khác nhau để xác nhận một task đang chiếm dụng tài nguyên sẽ chặn task còn lại.
 

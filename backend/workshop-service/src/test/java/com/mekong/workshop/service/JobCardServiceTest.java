@@ -150,6 +150,37 @@ class JobCardServiceTest {
     }
 
     @Test
+    void handoverCompletesPaymentPendingJobCardAndWritesHistory() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "PAYMENT_PENDING");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        JobCard completed = jobCardService.handover(jobCardId, "advisor");
+
+        assertEquals("COMPLETED", completed.getStatus());
+        ArgumentCaptor<JobCardStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(JobCardStatusHistory.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals("COMPLETED", historyCaptor.getValue().getStatus());
+        assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+    }
+
+    @Test
+    void handoverRejectsJobCardThatIsNotPaymentPending() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "QC_PASSED");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> jobCardService.handover(jobCardId, "advisor"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(jobCardRepository, never()).save(jobCard);
+        verify(statusHistoryRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void checkoutCreatesInvoiceDtoAndMovesJobCardToPaymentPending() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "QC_PASSED");

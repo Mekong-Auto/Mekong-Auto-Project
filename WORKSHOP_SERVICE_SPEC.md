@@ -69,6 +69,10 @@ Base: `/api/v1/services` · cổng `8084`.
 | | `GET /job-cards`, `GET /job-cards?vin=`, `GET /job-cards/{id}` | `CUSTOMER`, `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
 | | `PATCH /job-cards/{id}/status`, `/assignment` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | | `POST /job-cards/{id}/checkout` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| | `PATCH /job-cards/{id}/handover` hoặc `/complete` | `SERVICE_ADVISOR` |
+| | `PATCH /job-cards/{id}/cancel` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Resource | `GET /service-bays` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN` |
+| | `GET /technicians` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN` |
 | Job Task | `POST /job-cards/{id}/tasks` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | | `GET /job-cards/{id}/tasks` | `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
 | | `PATCH .../tasks/{taskId}/status|complete|assignment` | `TECHNICIAN`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
@@ -88,6 +92,7 @@ Base: `/api/v1/services` · cổng `8084`.
 Appointment: BOOKED → ARRIVED | RESCHEDULED | CANCELLED   (API chỉ cho RESCHEDULED/CANCELLED)
 JobCard:     INTAKE → QUOTED → CUSTOMER_APPROVED → IN_PROGRESS
              → QC_PENDING → QC_PASSED → PAYMENT_PENDING → COMPLETED → CLOSED
+             Hủy từ trạng thái chưa hoàn tất → CANCELLED
 JobTask:     PENDING → DISPATCHED → IN_PROGRESS → FINISHED
                         IN_PROGRESS ↔ PAUSED
 Quotation:   DRAFT → SENT_TO_CUSTOMER → PARTIALLY_APPROVED → APPROVED / REJECTED
@@ -97,9 +102,18 @@ Quotation:   DRAFT → SENT_TO_CUSTOMER → PARTIALLY_APPROVED → APPROVED / RE
 
 - Basic Auth in-memory: `customer`, `advisor`, `technician`, `foreman`, `user` (mật khẩu `password`).
 - Customer bị giới hạn theo `WORKSHOP_DEMO_CUSTOMER_ID = aaaaaaaa-…`; quote có kiểm tra sở hữu.
-- **Chưa có CORS** trong workshop (parts-service đã có).
-- Seed: 3 xe (`RL4BZ3CDX00000001/2/3`), 3 appointment, 3 job card; **không có** task, quotation, QC, warranty claim.
-- 23 unit test (mock repository).
+- CORS cho `http://localhost:5173`, `5174`, `5175` với GET/POST/PUT/PATCH/DELETE/OPTIONS.
+- Seed có 3 xe (`RL4BZ3CDX00000001/2/3`), appointment, job card, task, quotation, QC, warranty claim và status history.
+- 58 unit test hiện tại, dùng mock repository.
+
+### 2.4. Các hành vi đã triển khai
+
+- Mỗi lần Job Card được tạo hoặc đổi trạng thái đều ghi `job_card_status_history` gồm trạng thái, thời điểm và actor.
+- `CANCELLED` lưu thêm `cancelled_reason`; không cho hủy Job Card đã `COMPLETED`, `CLOSED` hoặc `CANCELLED`.
+- `PATCH /job-cards/{id}/handover` và alias `/complete` chỉ cho phép `PAYMENT_PENDING → COMPLETED`.
+- Endpoint cập nhật status không được dùng để bỏ qua bước handover; chuyển sang `COMPLETED` phải qua handover.
+- `GET /service-bays` trả `id`, `bayNumber`, `active`, `status` (`AVAILABLE`, `BUSY`, `INACTIVE`).
+- `GET /technicians` chỉ trả nhân sự role `TECHNICIAN`, gồm `id`, `fullName`, `roleCode`, `status` (`AVAILABLE`, `BUSY`). Task ở `DISPATCHED`, `IN_PROGRESS`, `PAUSED` được xem là chiếm dụng.
 
 ---
 
@@ -109,13 +123,13 @@ Ký hiệu: ✅ đủ · 🟡 một phần · ❌ thiếu.
 
 | # | Yêu cầu DT16 | Hiện tại | Đánh giá |
 |---|---|---|---|
-| W1 | Đặt hẹn dịch vụ | Có API tạo/list/đổi trạng thái; **CUSTOMER bị 403**; không có danh sách lịch của khách | 🟡 |
+| W1 | Đặt hẹn dịch vụ | Có API tạo lịch; `CUSTOMER` được tạo lịch, xem `/appointments/mine` và tự hủy lịch của mình khi `BOOKED`; nhân viên có API quản lý trạng thái | 🟡 |
 | W2 | Tiếp nhận xe (ảnh, tình trạng) | Job card có `intakeImages` (chuỗi), `initialSymptoms`, `fuelLevel`; **không có API upload ảnh** | 🟡 |
 | W3 | Bảo dưỡng theo mốc km | Appointment có `mileageMilestone`; **không có gói bảo dưỡng/định mức theo km** | ❌ |
-| W4 | Báo giá cho khách duyệt | Có tạo/duyệt/từ chối; **không có API gửi khách** (`SENT_TO_CUSTOMER`) | 🟡 |
-| W5 | Phân công KTV + khoang | Có assign + chống trùng; **không có API danh sách khoang/KTV**, chưa chống race | 🟡 |
-| W6 | Theo dõi tiến độ khoang | Job card có status; **không có ETA, không có status history, realtime chưa publish** | 🟡 |
-| W7 | Quyết toán & giao xe | Checkout trả DTO nhưng **không lưu invoice**, không có xác nhận thanh toán/giao xe | 🟡 |
+| W4 | Báo giá cho khách duyệt | Có tạo, gửi khách (`PATCH /quotations/{id}/send` → `SENT_TO_CUSTOMER`), duyệt và từ chối | ✅ |
+| W5 | Phân công KTV + khoang | Có assign + chống trùng; có API danh sách Bay/KTV kèm trạng thái; chưa chống race | 🟡 |
+| W6 | Theo dõi tiến độ khoang | Có ETA, status history và dữ liệu Bay/KTV; realtime chưa publish | 🟡 |
+| W7 | Quyết toán & giao xe | Checkout MVP trả Invoice DTO; handover chuyển `PAYMENT_PENDING → COMPLETED`; chưa lưu invoice/payment thật | 🟡 |
 | W8 | Warranty claim gửi hãng | Có tạo/list/đổi trạng thái; **không gọi OEM**, không theo dõi duyệt/thanh toán/phụ tùng thu hồi | 🟡 |
 | W9 | Triệu hồi: danh sách VIN, lọc xe bán, mời khách | Chỉ có `check/{vin}`; **không có campaign/list/affected/invite** | ❌ |
 | W10 | Tự gắn hạng mục triệu hồi khi xe vào xưởng | Không có | ❌ |
@@ -123,7 +137,7 @@ Ký hiệu: ✅ đủ · 🟡 một phần · ❌ thiếu.
 | W12 | Nhắc bảo dưỡng theo km/thời gian | Không có | ❌ |
 | W13 | CSAT sau dịch vụ | Không có | ❌ |
 | W14 | Dashboard xưởng | Không có API báo cáo | ❌ |
-| W15 | 25 khoang | Bảng `service_bays` có; API danh sách/trạng thái chưa có | 🟡 |
+| W15 | 25 khoang | Có bảng `service_bays` và API `GET /service-bays` trả danh sách kèm trạng thái `AVAILABLE`/`BUSY`/`INACTIVE` | 🟡 |
 | W16 | Chống tranh chấp đồng thời | Chỉ kiểm tra trước khi lưu, chưa có lock/constraint | 🟡 |
 | W17 | Auth thật (JWT/identity) | Basic in-memory | ❌ |
 
@@ -225,12 +239,12 @@ DTO task cần thêm `technicianName`, `bayNumber`, `standardLaborHours`, `start
 
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
-| `POST` | `/job-cards/{id}/checkout` | `SERVICE_ADVISOR`, `FOREMAN_QC` | Như hiện tại + **lưu invoice** |
+| `POST` | `/job-cards/{id}/checkout` | `SERVICE_ADVISOR`, `FOREMAN_QC` | Kiểm tra quotation/QC, chuyển `QC_PASSED → PAYMENT_PENDING`, trả Invoice DTO MVP |
 | `GET` | `/invoices/{invoiceNumber}` | `CUSTOMER` (scope), staff | Hoá đơn: số, ngày, hạng mục, thuế, tổng, trạng thái |
 | `PATCH` | `/invoices/{id}/confirm-payment` | `FINANCE_CASHIER` (qua finance-service) | Xác nhận thanh toán → job card `COMPLETED` |
-| `POST` | `/job-cards/{id}/handover` | `SERVICE_ADVISOR` | Biên bản giao xe + chữ ký/ảnh |
+| `PATCH` | `/job-cards/{id}/handover` hoặc `/complete` | `SERVICE_ADVISOR` | Chỉ nhận `PAYMENT_PENDING`, chuyển `COMPLETED`, ghi status history |
 
-**Idempotency:** checkout gọi lại phải trả cùng invoice (đã có một phần); thêm unique `invoice_number`.
+**Idempotency MVP:** checkout gọi lại ở `PAYMENT_PENDING` hoặc `COMPLETED` trả lại cùng Invoice DTO, chưa tạo invoice record bền vững.
 
 ### 4.9. Warranty claim vòng đời đầy đủ (W8)
 
@@ -465,7 +479,7 @@ curl.exe -u advisor:password http://localhost:8084/api/v1/services/recall-campai
 
 ### 11.1. Enum chuẩn
 
-- `JobCardStatus`: `INTAKE|QUOTED|CUSTOMER_APPROVED|IN_PROGRESS|QC_PENDING|QC_PASSED|PAYMENT_PENDING|COMPLETED|CLOSED`
+- `JobCardStatus`: `INTAKE|QUOTED|CUSTOMER_APPROVED|IN_PROGRESS|QC_PENDING|QC_PASSED|PAYMENT_PENDING|COMPLETED|CLOSED|CANCELLED`
 - `JobTaskStatus`: `PENDING|DISPATCHED|IN_PROGRESS|PAUSED|FINISHED`
 - `QuotationStatus`: `DRAFT|SENT_TO_CUSTOMER|PARTIALLY_APPROVED|APPROVED|REJECTED`
 - `AppointmentStatus`: `BOOKED|ARRIVED|RESCHEDULED|CANCELLED`
