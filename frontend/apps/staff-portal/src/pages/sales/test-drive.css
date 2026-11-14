@@ -201,8 +201,9 @@
 
 .test-drive-event { position: absolute; right: 3px; left: 3px; z-index: 1; display: grid; align-content: start; gap: 3px; overflow: hidden; padding: 5px 6px; border: 0; border-left: 3px solid #2e9a77; border-radius: 6px; color: #285d4f; background: #e8f7f1; text-align: left; }
 .test-drive-event:hover { filter: brightness(.98); box-shadow: 0 3px 8px rgb(30 90 73 / 12%); }
-.test-drive-event--pending { border-left-color: #e3a23d; color: #825d21; background: #fff5df; }
+.test-drive-event--scheduled { border-left-color: #e3a23d; color: #825d21; background: #fff5df; }
 .test-drive-event--completed { border-left-color: #7185a6; color: #51627b; background: #edf1f7; }
+.test-drive-event--cancelled { border-left-color: #c97b83; color: #8c4d55; background: #fff0f1; }
 .test-drive-event strong { overflow: hidden; font-size: 8px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .test-drive-event span { overflow: hidden; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
 .test-drive-event i { width: fit-content; max-width: 100%; overflow: hidden; padding: 2px 5px; border-radius: 999px; background: rgb(255 255 255 / 65%); font-size: 6px; font-style: normal; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
@@ -218,8 +219,9 @@
 .test-drive-month-cell__day { width: 22px; height: 22px; flex: 0 0 auto; border: 0; border-radius: 50%; color: #435976; background: transparent; font-size: 8px; }
 .test-drive-month-cell.is-selected .test-drive-month-cell__day { color: #fff; background: #287cf0; }
 .test-drive-month-event { overflow: hidden; padding: 3px 5px; border: 0; border-radius: 4px; color: #286d59; background: #e8f7f1; font-size: 7px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.test-drive-month-event--pending { color: #825d21; background: #fff5df; }
+.test-drive-month-event--scheduled { color: #825d21; background: #fff5df; }
 .test-drive-month-event--completed { color: #53647d; background: #edf1f7; }
+.test-drive-month-event--cancelled { color: #8c4d55; background: #fff0f1; }
 .test-drive-month-cell__more { color: #6d7f98; font-size: 7px; }
 
 .test-drive-modal-backdrop { position: fixed; z-index: 40; inset: 0; display: grid; overflow-y: auto; place-items: center; padding: 20px; background: rgb(10 25 48 / 48%); backdrop-filter: blur(4px); }
@@ -227,20 +229,32 @@
 .test-drive-dialog__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 13px; border-bottom: 1px solid #eaf0f7; }
 .test-drive-dialog__header p { margin: 0 0 3px; color: #4381c6; font-size: 8px; font-weight: 800; letter-spacing: .8px; }
 .test-drive-dialog__header h2 { margin: 0; color: #182b4d; font-family: Manrope, 'DM Sans', sans-serif; font-size: 17px; font-weight: 800; }
+.test-drive-status { display: inline-flex; margin-top: 6px; padding: 3px 7px; border-radius: 999px; font-size: 8px; font-weight: 800; }
+.test-drive-status--scheduled { color: #825d21; background: #fff5df; }
+.test-drive-status--completed { color: #51627b; background: #edf1f7; }
+.test-drive-status--cancelled { color: #8c4d55; background: #fff0f1; }
 .test-drive-dialog__close { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid #e5ebf4; border-radius: 8px; color: #63748f; background: #fff; }
 .test-drive-dialog__notice { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0; padding: 8px 9px; border: 1px solid #dce8f8; border-radius: 7px; color: #536b8b; background: #f5f8fd; font-size: 9px; line-height: 1.4; }
 .test-drive-dialog__notice svg { flex: 0 0 auto; }
 .test-drive-form { display: grid; gap: 11px; }
 .test-drive-form label { display: grid; min-width: 0; gap: 5px; color: #354b6b; font-size: 10px; font-weight: 700; }
 .test-drive-form input,
-.test-drive-form select { width: 100%; min-width: 0; min-height: 36px; padding: 0 9px; border: 1px solid #dfe7f2; border-radius: 7px; outline: 0; color: #24395e; background: #fbfcfe; font-size: 10px; }
+.test-drive-form select,
+.test-drive-form textarea { width: 100%; min-width: 0; min-height: 36px; padding: 0 9px; border: 1px solid #dfe7f2; border-radius: 7px; outline: 0; color: #24395e; background: #fbfcfe; font-size: 10px; }
+.test-drive-form textarea { min-height: 76px; padding: 8px 9px; resize: vertical; }
 .test-drive-form input:focus,
-.test-drive-form select:focus { border-color: #83b4f4; background: #fff; box-shadow: 0 0 0 3px rgb(40 124 240 / 10%); }
+.test-drive-form select:focus,
+.test-drive-form textarea:focus { border-color: #83b4f4; background: #fff; box-shadow: 0 0 0 3px rgb(40 124 240 / 10%); }
+.test-drive-form input:disabled,
+.test-drive-form select:disabled,
+.test-drive-form textarea:read-only { color: #72819a; background: #f3f5f8; }
 .test-drive-form__row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.test-drive-form__hint { margin: -5px 0 0; color: #75839a; font-size: 9px; line-height: 1.4; }
 .test-drive-form__error { margin: 0; color: #bf3d49; font-size: 9px; }
 .test-drive-form__actions { display: flex; justify-content: flex-end; gap: 7px; padding-top: 9px; border-top: 1px solid #eaf0f7; }
 .test-drive-form__cancel { min-height: 35px; padding: 0 12px; border: 1px solid #dfe7f2; border-radius: 7px; color: #546782; background: #fff; font-size: 9px; font-weight: 700; }
 .test-drive-form__save { min-height: 35px; font-size: 9px; }
+.test-drive-form__actions button:disabled { cursor: not-allowed; opacity: .55; }
 
 @media (max-width: 1000px) {
   .test-drive-layout { grid-template-columns: 190px minmax(0, 1fr); }

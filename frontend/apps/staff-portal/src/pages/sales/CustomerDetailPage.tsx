@@ -404,7 +404,7 @@ function CustomerProfile({ customer, note, onAddInteraction, onEdit, onNoteChang
 
       <div className="customer-profile__actions">
         <a href={`tel:${customer.phone}`}><Phone aria-hidden="true" size={15} />Gọi điện</a>
-        <Link to="/staff/sales/test-drives"><CalendarDays size={15} />Đặt lịch</Link>
+        <Link to={`/staff/sales/test-drives?customerId=${encodeURIComponent(customer.id)}`}><CalendarDays size={15} />Đặt lịch</Link>
         <a href={`sms:${customer.phone}`}><MessageCircle size={15} />Gửi SMS</a>
       </div>
     </aside>

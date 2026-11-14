@@ -32,10 +32,11 @@ export interface CustomerCrmDemoRecord extends Customer {
 	}>;
 }
 
-export type TestDriveStatus = 'PENDING_CONFIRMATION' | 'CONFIRMED' | 'COMPLETED';
+export type TestDriveStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 
 export interface TestDriveDemoRecord {
 	id: string;
+	leadId: string;
 	customerId: string;
 	customerName: string;
 	customerPhone: string;
@@ -45,4 +46,5 @@ export interface TestDriveDemoRecord {
 	durationMinutes: number;
 	advisor: string;
 	status: TestDriveStatus;
+	feedbackNotes?: string;
 }

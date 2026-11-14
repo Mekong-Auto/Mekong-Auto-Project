@@ -17,23 +17,17 @@ import { DepositPage } from '../pages/sales/DepositPage';
 const TestDrivePage = lazy(() => import('../pages/sales/TestDrivePage').then((module) => ({
   default: module.TestDrivePage,
 })));
+const FinancingPage = lazy(() => import('../pages/sales/FinancingPage').then((module) => ({
+  default: module.FinancingPage,
+})));
+const RegistrationFeesPage = lazy(() => import('../pages/sales/RegistrationFeesPage').then((module) => ({
+  default: module.RegistrationFeesPage,
+})));
 
 // Route module Sales/CRM — ownership của SV06.
-const salesSections = [
+const salesSections: Array<{ path: string; title: string; status?: string; description?: string }> = [
   { path: 'settings', title: 'Cài đặt' },
   { path: 'help', title: 'Trợ giúp' },
-  {
-    path: 'financing',
-    title: 'Hồ sơ trả góp',
-    status: 'BLOCKED — CHƯA CÓ API',
-    description: 'Chưa có API contract được xác nhận cho hồ sơ vay và trạng thái ngân hàng. Trang chưa hiển thị hoặc ghi nhận dữ liệu nghiệp vụ.',
-  },
-  {
-    path: 'registration-fees',
-    title: 'Thu hộ – chi hộ đăng ký',
-    status: 'BLOCKED — CHƯA CÓ API',
-    description: 'Chưa có API Finance được xác nhận cho thu, chi và đối soát phí đăng ký. Trang chưa hiển thị hoặc ghi nhận dữ liệu nghiệp vụ.',
-  },
 ];
 
 export const salesRoutes: RouteObject[] = [
@@ -57,6 +51,22 @@ export const salesRoutes: RouteObject[] = [
       { path: 'contracts', element: <ContractPage /> },
       { path: 'contracts/new', element: <ContractCreatePage /> },
       { path: 'deposits', element: <DepositPage /> },
+      {
+        path: 'financing',
+        element: (
+          <Suspense fallback={<div role="status" style={{ padding: 24 }}>Đang tải hồ sơ trả góp...</div>}>
+            <FinancingPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'registration-fees',
+        element: (
+          <Suspense fallback={<div role="status" style={{ padding: 24 }}>Đang tải thu hộ – chi hộ đăng ký...</div>}>
+            <RegistrationFeesPage />
+          </Suspense>
+        ),
+      },
       { path: 'delivery', element: <SalesWorkflowPage type="delivery" /> },
       { path: 'vin-hold', element: <VinHoldPage /> },
       { path: 'vin-360', element: <Vin360Page /> },
