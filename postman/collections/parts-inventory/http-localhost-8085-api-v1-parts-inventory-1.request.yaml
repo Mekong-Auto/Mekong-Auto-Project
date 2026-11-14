@@ -1,0 +1,10 @@
+$kind: http-request
+name: http://localhost:8085/api/v1/parts/inventory
+description: ""
+url: http://localhost:8085/api/v1/parts/inventory?status=LOW_STOCK&page=0&size=5
+method: GET
+queryParams:
+  status: LOW_STOCK
+  page: "0"
+  size: "5"
+order: 3000

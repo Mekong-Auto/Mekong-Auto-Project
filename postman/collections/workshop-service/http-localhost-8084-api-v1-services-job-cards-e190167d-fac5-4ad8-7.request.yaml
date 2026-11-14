@@ -1,0 +1,34 @@
+$kind: http-request
+name: http://localhost:8084/api/v1/services/job-cards/e190167d-fac5-4ad8-b3f2-42e446f1e127/quotations/details
+description: ""
+url: http://localhost:8084/api/v1/services/job-cards/e190167d-fac5-4ad8-b3f2-42e446f1e127/quotations/details
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"parts\": [\r
+
+    \    {\r
+
+    \      \"partNumber\": \"OIL-001\",\r
+
+    \      \"partName\": \"Engine Oil\",\r
+
+    \      \"quantity\": 4,\r
+
+    \      \"unitPrice\": 250000\r
+
+    \    }\r
+
+    \  ],\r
+
+    \  \"taxRate\": 0.10\r
+
+    }"
+auth:
+  type: basic
+  credentials:
+    username: advisor
+    password: password
+order: 15000
