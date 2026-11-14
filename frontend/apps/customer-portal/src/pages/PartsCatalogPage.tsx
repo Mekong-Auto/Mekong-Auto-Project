@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   Package,
@@ -60,12 +60,30 @@ const PART_CATEGORIES = [
 ] as const;
 
 export function PartsCatalogPage() {
+  const [searchParams] = useSearchParams();
+  const urlModel = searchParams.get('model');
   const [keyword, setKeyword] = useState('');
-  const [selectedModel, setSelectedModel] = useState<string>('Tất cả dòng xe');
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    if (urlModel) {
+      const found = CAR_MODELS.find((m) => m.toLowerCase() === urlModel.toLowerCase());
+      if (found) return found;
+    }
+    return 'Tất cả dòng xe';
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('Tất cả danh mục');
   const [sortOption, setSortOption] = useState<string>('partNumber,asc');
   const [page, setPage] = useState(0);
   const pageSize = 12;
+
+  useEffect(() => {
+    if (urlModel) {
+      const found = CAR_MODELS.find((m) => m.toLowerCase() === urlModel.toLowerCase());
+      if (found) {
+        setSelectedModel(found);
+        setPage(0);
+      }
+    }
+  }, [urlModel]);
 
   // Modal Chi tiết phụ tùng
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
