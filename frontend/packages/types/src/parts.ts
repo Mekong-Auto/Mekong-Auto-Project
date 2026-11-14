@@ -19,6 +19,29 @@ export interface PartDetailDTO extends PartSummaryDTO {
   warehouseLocation: string;
 }
 
+export interface PartInventoryDTO {
+  partId: string;
+  partNumber: string;
+  partName: string;
+  unit: string;
+  retailPrice: number;
+  warehouseLocation: string;
+  quantityOnHand: number;
+  quantityReserved: number;
+  quantityAvailable: number;
+  minSafetyStock: number;
+  stockStatus: StockStatus;
+}
+
+export interface InventoryQueryParams {
+  keyword?: string;
+  location?: string;
+  status?: StockStatus;
+  page?: number;
+  size?: number;
+  sort?: string;
+}
+
 export interface PartsPageResponse<T = PartSummaryDTO> {
   content: T[];
   page: number;

@@ -93,28 +93,135 @@ const server = http.createServer((req, res) => {
     });
   }
 
-  // 3. Tra cứu chi tiết theo UUID: GET /api/v1/parts/:id (khi id là UUID hợp lệ và không phải các sub-routes)
-  const idPrefix = '/api/v1/parts/';
-  if (pathname.startsWith(idPrefix) && pathname !== '/api/v1/parts') {
-    const partId = pathname.slice(idPrefix.length).trim().toLowerCase();
-    const part = partsData.find((p) => (p.partId || '').toLowerCase() === partId);
+  // 3. API Cảnh báo tồn thấp / Sắp hết hàng: GET /api/v1/parts/inventory/low-stock
+  if (pathname === '/api/v1/parts/inventory/low-stock') {
+    const rawKeyword = (query.keyword || '').toString().trim().toLowerCase();
+    const location = (query.location || '').toString().trim().toUpperCase();
+    const page = Math.max(0, parseInt(query.page || '0', 10) || 0);
+    const size = Math.min(100, Math.max(1, parseInt(query.size || '20', 10) || 20));
+    const sortParam = (query.sort || 'quantityAvailable,asc').toString();
 
-    if (part) {
-      return sendJson(res, 200, {
-        success: true,
-        message: 'Lấy chi tiết phụ tùng thành công',
-        data: part,
-        timestamp: new Date().toISOString(),
+    // Lọc các món có quantityAvailable <= minSafetyStock
+    let filtered = partsData.filter((item) => (item.quantityAvailable ?? 0) <= (item.minSafetyStock ?? 10));
+
+    if (location) {
+      filtered = filtered.filter((item) => (item.warehouseLocation || '').toUpperCase().includes(location));
+    }
+
+    if (rawKeyword) {
+      const tokens = rawKeyword.split(/\s+/).filter(Boolean);
+      filtered = filtered.filter((item) => {
+        const cleanName = (item.partName || '').replace(/[\[\]]/g, ' ').toLowerCase();
+        const num = (item.partNumber || '').toLowerCase();
+        const text = `${num} ${cleanName}`;
+        return tokens.every((tok) => text.includes(tok));
       });
     }
 
-    return sendJson(res, 404, {
-      success: false,
-      message: `Không tìm thấy phụ tùng với id: ${partId}`,
-      data: null,
+    // Sắp xếp
+    const [sortField = 'quantityAvailable', sortDir = 'asc'] = sortParam.split(',');
+    const isDesc = sortDir.toLowerCase() === 'desc';
+
+    filtered = [...filtered].sort((a, b) => {
+      let valA = a[sortField];
+      let valB = b[sortField];
+      if (valA === undefined || valA === null) valA = '';
+      if (valB === undefined || valB === null) valB = '';
+      if (typeof valA === 'number' && typeof valB === 'number') {
+        return isDesc ? valB - valA : valA - valB;
+      }
+      const cmp = String(valA).localeCompare(String(valB), 'vi', { sensitivity: 'base' });
+      return isDesc ? -cmp : cmp;
+    });
+
+    const totalElements = filtered.length;
+    const totalPages = Math.ceil(totalElements / size) || 1;
+    const startIndex = page * size;
+    const pageContent = filtered.slice(startIndex, startIndex + size);
+
+    return sendJson(res, 200, {
+      success: true,
+      message: 'Lấy danh sách cảnh báo tồn kho thành công',
+      data: {
+        content: pageContent,
+        page,
+        size,
+        totalElements,
+        totalPages,
+        first: page === 0,
+        last: page >= totalPages - 1,
+      },
       timestamp: new Date().toISOString(),
     });
   }
+
+  // 4. API Quản lý tồn kho thực tế: GET /api/v1/parts/inventory
+  if (pathname === '/api/v1/parts/inventory') {
+    const rawKeyword = (query.keyword || '').toString().trim().toLowerCase();
+    const location = (query.location || '').toString().trim().toUpperCase();
+    const status = (query.status || '').toString().trim().toUpperCase();
+    const page = Math.max(0, parseInt(query.page || '0', 10) || 0);
+    const size = Math.min(100, Math.max(1, parseInt(query.size || '20', 10) || 20));
+    const sortParam = (query.sort || 'partNumber,asc').toString();
+
+    let filtered = partsData;
+
+    if (status) {
+      filtered = filtered.filter((item) => (item.stockStatus || '').toUpperCase() === status);
+    }
+
+    if (location) {
+      filtered = filtered.filter((item) => (item.warehouseLocation || '').toUpperCase().includes(location));
+    }
+
+    if (rawKeyword) {
+      const tokens = rawKeyword.split(/\s+/).filter(Boolean);
+      filtered = filtered.filter((item) => {
+        const cleanName = (item.partName || '').replace(/[\[\]]/g, ' ').toLowerCase();
+        const num = (item.partNumber || '').toLowerCase();
+        const text = `${num} ${cleanName}`;
+        return tokens.every((tok) => text.includes(tok));
+      });
+    }
+
+    // Sắp xếp
+    const [sortField = 'partNumber', sortDir = 'asc'] = sortParam.split(',');
+    const isDesc = sortDir.toLowerCase() === 'desc';
+
+    filtered = [...filtered].sort((a, b) => {
+      let valA = a[sortField];
+      let valB = b[sortField];
+      if (valA === undefined || valA === null) valA = '';
+      if (valB === undefined || valB === null) valB = '';
+      if (typeof valA === 'number' && typeof valB === 'number') {
+        return isDesc ? valB - valA : valA - valB;
+      }
+      const cmp = String(valA).localeCompare(String(valB), 'vi', { sensitivity: 'base' });
+      return isDesc ? -cmp : cmp;
+    });
+
+    const totalElements = filtered.length;
+    const totalPages = Math.ceil(totalElements / size) || 1;
+    const startIndex = page * size;
+    const pageContent = filtered.slice(startIndex, startIndex + size);
+
+    return sendJson(res, 200, {
+      success: true,
+      message: 'Tra cứu tồn kho thành công',
+      data: {
+        content: pageContent,
+        page,
+        size,
+        totalElements,
+        totalPages,
+        first: page === 0,
+        last: page >= totalPages - 1,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // 5. Tra cứu chi tiết theo UUID: GET /api/v1/parts/:id
 
   // 4. Lấy danh mục có phân trang & tìm kiếm: GET /api/v1/parts
   if (pathname === '/api/v1/parts') {
