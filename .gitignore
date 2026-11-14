@@ -21,6 +21,7 @@ ENV/
 **/build/
 .npm
 .eslintcache
+.env
 
 # IDE / Editor
 .idea/
@@ -36,4 +37,7 @@ ENV/
 Thumbs.db
 [Dd]esktop.ini
 .DS_Store
+
+# Ảnh gốc dung lượng lớn (đã xử lý thành WebP trong apps/customer-portal/public/images/catalog)
+**/images_version2/
 

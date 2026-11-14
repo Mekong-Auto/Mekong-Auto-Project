@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </radialGradient>
+    <linearGradient id="bottle" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b45309"/>
+      <stop offset="50%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#78350f"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)" rx="24"/>
+  <ellipse cx="200" cy="245" rx="100" ry="15" fill="#94a3b8" opacity="0.3" filter="blur(8px)"/>
+  <!-- Engine Oil Jug -->
+  <g filter="url(#sh)" transform="translate(125, 45)">
+    <!-- Cap -->
+    <rect x="92" y="10" width="32" height="16" rx="4" fill="#dc2626" stroke="#991b1b" stroke-width="1.5"/>
+    <!-- Spout -->
+    <rect x="96" y="26" width="24" height="16" fill="#d97706" stroke="#b45309"/>
+    <!-- Jug Body with Handle Hole -->
+    <path d="M35,50 L115,40 C135,40 145,55 145,80 L145,185 C145,195 135,200 120,200 L30,200 C15,200 10,190 10,175 L10,75 C10,55 20,50 35,50 Z" fill="url(#bottle)" stroke="#92400e" stroke-width="2"/>
+    <!-- Handle Cutout -->
+    <path d="M30,80 L55,75 C65,75 70,85 70,95 L70,145 C70,155 60,160 50,160 L30,160 Z" fill="#f1f5f9" stroke="#92400e" stroke-width="1.5"/>
+    <!-- Label -->
+    <rect x="65" y="85" width="70" height="95" rx="6" fill="#1e293b"/>
+    <text x="72" y="108" fill="#ffffff" font-size="11" font-weight="bold" font-family="sans-serif">TOYOTA</text>
+    <text x="72" y="128" fill="#f59e0b" font-size="15" font-weight="900" font-family="sans-serif">5W-30</text>
+    <text x="72" y="145" fill="#38bdf8" font-size="8" font-weight="bold" font-family="sans-serif">SYNTHETIC</text>
+    <text x="72" y="165" fill="#94a3b8" font-size="8" font-family="sans-serif">API SP / ILSAC</text>
+  </g>
+  <rect x="26" y="22" width="120" height="24" rx="12" fill="#fef3c7" stroke="#fde68a"/>
+  <text x="36" y="38" fill="#b45309" font-size="10" font-weight="bold" font-family="sans-serif">GENUINE MOTOR OIL</text>
+</svg>
