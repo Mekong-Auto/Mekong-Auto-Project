@@ -14,7 +14,8 @@
 | Công nghệ | Java 21, Spring Boot 3.5.16, PostgreSQL 17 |
 | Database | `mekong_workshop` |
 | Môi trường phát triển | Docker Compose, PostgreSQL, Mockoon |
-| Cập nhật tài liệu | 2026-11-13 |
+| CORS local | `http://localhost:5173`, `5174`, `5175`; methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` |
+| Cập nhật tài liệu | 2026-11-14 |
 
 ## 1. Phạm vi và trạng thái
 
@@ -34,13 +35,13 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 
 | Phân hệ | Phạm vi hiện có | Trạng thái |
 | --- | --- | --- |
-| Appointments | Tạo, xem, lọc theo VIN, cập nhật trạng thái; tạo Job Card từ lịch hẹn. | MVP |
+| Appointments | Tạo lịch, xem/phân trang lịch của khách, lọc theo VIN, khách tự hủy khi `BOOKED`; tạo Job Card từ lịch hẹn. | MVP |
 | Job Cards | Tạo, truy vấn, gán nhân sự và quản lý trạng thái. | MVP |
 | Job Tasks | Tạo task, cập nhật trạng thái, gán kỹ thuật viên/khoang và tính lại tiền công. | MVP |
-| Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, duyệt hoặc từ chối. | MVP |
+| Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối. | MVP |
 | QC Inspections | Lưu checklist JSONB và kết quả `PASSED`/`FAILED`; QC đạt là điều kiện cho các bước cuối quy trình. | MVP |
 | Warranty Claims | Tạo/cập nhật yêu cầu bảo hành, kiểm tra VIN và thời hạn bảo hành, lưu minh chứng JSONB. | MVP |
-| Tra cứu triệu hồi | Tra cứu chiến dịch OEM theo VIN; giới hạn khách hàng theo xe thuộc tài khoản. | Mock OEM |
+| Tra cứu triệu hồi | Tra cứu chiến dịch OEM theo VIN; customer route kiểm tra chủ xe, public route chỉ trả chiến dịch. | Mock OEM |
 | Điều phối thông minh | Chặn gán trùng tài nguyên đang bận; kiểm tra khoang tồn tại và đang hoạt động. | MVP; chưa chống tranh chấp đồng thời |
 | Checkout | Kiểm tra báo giá duyệt và QC đạt, chuyển sang `PAYMENT_PENDING`, trả Invoice DTO. | MVP; chưa lưu invoice hoặc xác nhận thanh toán |
 
@@ -91,10 +92,12 @@ http://localhost:8084/api/v1/services
 
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
-| `POST` | `/appointments` | Tạo lịch hẹn | `200` |
+| `POST` | `/appointments` | Tạo lịch; với `CUSTOMER`, `customerId` lấy từ identity đã xác thực và VIN phải thuộc khách | `200` |
+| `GET` | `/appointments/mine?page=0&size=20` | Lịch của khách đang đăng nhập; mặc định 20 bản ghi, tối đa 100 | `200` |
+| `PATCH` | `/appointments/{id}/cancel` | Khách hủy lịch của mình khi trạng thái là `BOOKED` | `200` |
 | `GET` | `/appointments` | Lấy danh sách | `200` |
 | `GET` | `/appointments?vin={vin}` | Lọc theo VIN | `200` |
-| `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Cập nhật trạng thái | `200` |
+| `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Nhân viên cập nhật trạng thái | `200` |
 
 ### Job Cards
 
@@ -174,7 +177,7 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
 | `POST` | `/job-cards/{jobCardId}/tasks` | Thêm công việc | `201` |
-| `GET` | `/job-cards/{jobCardId}/tasks` | Lấy danh sách công việc | `200` |
+| `GET` | `/job-cards/{jobCardId}/tasks` | Lấy danh sách; khách chỉ xem task thuộc Job Card của mình (không thuộc trả `404`) | `200` |
 | `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/status?status={status}` | Cập nhật trạng thái | `200` |
 | `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/complete` | Hoàn thành công việc | `200` |
 | `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/assignment?technicianId={id}&bayId={bay}` | Gán kỹ thuật viên và khoang sửa chữa | `200` |
@@ -186,6 +189,7 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 | `POST` | `/job-cards/{jobCardId}/quotations?partsCost={amount}&taxRate={rate}` | Tạo báo giá từ tổng chi phí phụ tùng | `200` |
 | `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết | `200` |
 | `GET` | `/job-cards/{jobCardId}/quotations` | Lấy báo giá của Job Card | `200` |
+| `PATCH` | `/quotations/{quotationId}/send` | Cố vấn gửi báo giá; chỉ chuyển `DRAFT` sang `SENT_TO_CUSTOMER` | `200` |
 | `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
 | `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
 
@@ -200,7 +204,7 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
-| `POST` | `/warranty-claims` | Tạo yêu cầu bảo hành | `201` |
+| `POST` | `/warranty-claims` | Tạo yêu cầu bảo hành; khách chỉ gửi claim cho VIN thuộc mình | `201` |
 | `GET` | `/warranty-claims` | Lấy danh sách yêu cầu | `200` |
 | `GET` | `/warranty-claims?vin={vin}` | Lọc yêu cầu theo VIN | `200` |
 | `PATCH` | `/warranty-claims/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
@@ -210,6 +214,7 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
 | `GET` | `/recalls/check/{vin}` | Tra cứu chiến dịch triệu hồi từ OEM theo VIN; khách hàng chỉ được tra cứu xe thuộc tài khoản của mình. Trả `recallFound` cùng chi tiết chiến dịch khi xe bị ảnh hưởng. | `200` |
+| `GET` | `/public/recalls/check/{vin}` | Tra cứu public, chỉ trả dữ liệu chiến dịch; không truy vấn/trả thông tin chủ xe | `200` |
 
 Khi nhân viên quét/nhập VIN ở màn hình tiếp nhận, frontend cần gọi API này trước khi lập Job Card và hiển thị cảnh báo cùng mã chiến dịch, phụ tùng yêu cầu và số giờ công nếu `recallFound=true`. Nếu OEM không truy cập được hoặc trả dữ liệu không hợp lệ, API trả lỗi `502`; không được hiểu lỗi này là xe không thuộc diện triệu hồi. Cấu hình URL qua `OEM_MOCK_URL`.
 
@@ -236,7 +241,7 @@ Response mẫu khi có chiến dịch:
 
 ### Phạm vi dữ liệu tài khoản khách hàng demo
 
-Tài khoản Basic Auth `customer` chỉ được xem lệnh sửa chữa và báo giá thuộc `customer_id` được cấu hình trong `WORKSHOP_DEMO_CUSTOMER_ID` (mặc định trùng với khách hàng mẫu trong `workshop_seed.sql`). Các tài khoản khách hàng không được liên kết với chủ xe sẽ bị từ chối, không được xem danh sách toàn hệ thống. Khi tích hợp xác thực với `identity-service`, cần thay ánh xạ demo này bằng `customer_id` lấy từ thông tin định danh đã xác thực.
+Tài khoản Basic Auth `customer` chỉ được xem lịch hẹn, Job Card/task, báo giá và Warranty Claim thuộc `customer_id` được cấu hình trong `WORKSHOP_DEMO_CUSTOMER_ID` (mặc định trùng với khách hàng mẫu trong `workshop_seed.sql`). Tạo Appointment lấy customer ID từ identity; tạo Warranty Claim và các truy vấn xe phải xác minh quyền sở hữu VIN. Các tài khoản khách hàng không được liên kết với chủ xe sẽ bị từ chối, không được xem dữ liệu toàn hệ thống. Khi tích hợp xác thực với `identity-service`, cần thay ánh xạ demo này bằng `customer_id` lấy từ thông tin định danh đã xác thực.
 
 ### Luồng xử lý dịch vụ
 
@@ -342,6 +347,8 @@ Các trạng thái hợp lệ: `DRAFT`, `SENT_TO_CUSTOMER`, `PARTIALLY_APPROVED`
 
 ## 5. Phân quyền Basic Auth
 
+Browser requests from the configured local frontend origins can use CORS. This does not replace authentication or API authorization.
+
 | Username | Password | Role |
 | --- | --- | --- |
 | `user` | `password` | `ROLE_USER` |
@@ -356,10 +363,10 @@ Tài khoản trên là tài khoản in-memory dành cho môi trường phát tri
 
 | Nhóm API | Quyền được cấp |
 | --- | --- |
-| Tạo Appointment | `USER`, `SERVICE_ADVISOR` |
-| Xem Appointment | `USER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
-| Cập nhật Appointment | `SERVICE_ADVISOR` |
-| Tra cứu Recall | `CUSTOMER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| Tạo Appointment | `CUSTOMER`, `USER`, `SERVICE_ADVISOR` |
+| Xem lịch của tôi / hủy lịch `BOOKED` | `CUSTOMER` |
+| Xem/lọc Appointment toàn cục, cập nhật trạng thái | `USER`, `SERVICE_ADVISOR`, `FOREMAN_QC` / `SERVICE_ADVISOR` |
+| Tra cứu Recall | `CUSTOMER` (xe thuộc khách), `SERVICE_ADVISOR`, `FOREMAN_QC`; endpoint `/public/recalls/check/{vin}` không cần đăng nhập |
 | Tạo Job Card | `SERVICE_ADVISOR` |
 | Xem Job Card | `CUSTOMER`, `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
 | Cập nhật trạng thái/gán nhân sự Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
@@ -368,11 +375,12 @@ Tài khoản trên là tài khoản in-memory dành cho môi trường phát tri
 | Xem báo giá | `CUSTOMER`, `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | Duyệt/từ chối báo giá | `CUSTOMER`, `SERVICE_ADVISOR` |
 | Tạo Job Task | `SERVICE_ADVISOR`, `FOREMAN_QC` |
-| Xem/cập nhật Job Task | `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
+| Xem Job Task | `CUSTOMER` (Job Card thuộc khách), `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
+| Cập nhật Job Task | `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
 | Tạo phiếu QC | `FOREMAN_QC`, `SERVICE_ADVISOR` |
 | Xem phiếu QC | `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN` |
-| Tạo Warranty Claim | `USER`, `SERVICE_ADVISOR` |
-| Xem Warranty Claim | `USER`, `CUSTOMER`, `SERVICE_ADVISOR` |
+| Tạo Warranty Claim | `CUSTOMER` (VIN thuộc khách), `USER`, `SERVICE_ADVISOR` |
+| Xem Warranty Claim | `USER`, `SERVICE_ADVISOR`; `CUSTOMER` chỉ xem claim gắn với xe thuộc tài khoản |
 | Cập nhật Warranty Claim | `SERVICE_ADVISOR` |
 
 Các API không nêu riêng ở bảng trên vẫn yêu cầu đăng nhập theo cấu hình mặc định; cần kiểm tra SecurityConfig nếu thêm endpoint mới.
@@ -390,7 +398,6 @@ POST /api/v1/services/appointments
 ```json
 {
   "vin": "RL4BZ3CDX00000001",
-  "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
   "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
   "appointmentDate": "2026-11-20T09:30:00",
   "mileageMilestone": 15000,
@@ -399,7 +406,7 @@ POST /api/v1/services/appointments
 }
 ```
 
-`serviceType` hợp lệ: `PERIODIC_MAINTENANCE`, `RECALL`, `GENERAL_REPAIR`. `status` có thể bỏ qua để dùng mặc định `BOOKED`.
+`CUSTOMER` không cần gửi `customerId`; backend lấy giá trị từ identity và bỏ qua giá trị khách gửi trong body. VIN phải thuộc khách đang đăng nhập. Tài khoản `USER`/nhân viên theo cấu hình demo cũ vẫn cần cung cấp `customerId`. `serviceType` hợp lệ: `PERIODIC_MAINTENANCE`, `RECALL`, `GENERAL_REPAIR`. `status` có thể bỏ qua để dùng mặc định `BOOKED`.
 
 ### Tạo Job Card từ Appointment
 
@@ -522,7 +529,9 @@ Lệnh chạy toàn bộ unit test Workshop:
 mvn -f backend\pom.xml -pl workshop-service -am clean test
 ```
 
-Tại lần xác minh code ngày **2026-11-13**, lệnh trên chạy thành công với **23 tests, 0 failures, 0 errors, 0 skipped**. Các test Checkout nằm trong `JobCardServiceTest` (điều kiện QC, tạo DTO/chuyển trạng thái, idempotency) và `JobCardControllerTest` (controller delegate). Điều phối MVP có 4 test trong `JobTaskServiceTest` (kỹ thuật viên bận, khoang bận, cập nhật task hiện tại, khoang không hoạt động).
+Tại lần xác minh code ngày **2026-11-14**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am test` chạy thành công với **38 tests, 0 failures, 0 errors, 0 skipped**. Các test Checkout nằm trong `JobCardServiceTest` (điều kiện QC, tạo DTO/chuyển trạng thái, idempotency) và `JobCardControllerTest` (controller delegate). Điều phối MVP có 4 test trong `JobTaskServiceTest` (kỹ thuật viên bận, khoang bận, cập nhật task hiện tại, khoang không hoạt động). Các test Customer bổ sung kiểm tra phân quyền sở hữu Appointment, Job Card tasks, và Warranty Claim.
+
+Runtime smoke check dùng Docker Compose ngày **2026-11-14**: Workshop `/` trả `200`; Customer đọc `/appointments/mine` và task thuộc Job Card của mình trả `200`; anonymous `/appointments/mine` trả `401`; Recall public trả `200` khi không gửi credentials; CORS preflight origin cho phép trả `200` với đủ method, origin không khai báo trả `403`. Lệnh send quotation với Advisor và quotation ID không tồn tại trả `404` (`Quotation not found`), xác nhận route được cho qua phân quyền tới xử lý tài nguyên.
 
 Đây là unit test dùng mock repository, không thay thế kiểm thử tích hợp HTTP + PostgreSQL. Khi QA kiểm thử thủ công, cần chuẩn bị dữ liệu Job Card, báo giá, phiếu QC và bay trong database.
 
@@ -538,6 +547,12 @@ Tại lần xác minh code ngày **2026-11-13**, lệnh trên chạy thành côn
 | 6 | Gán lại tài nguyên hiện có cho chính task đó. | Không tự phát hiện xung đột với chính task. |
 | 7 | Gán bay không tồn tại hoặc `is_active=false`. | HTTP `400`. |
 | 8 | Gọi API không đăng nhập hoặc bằng role không được cấp quyền. | HTTP `401` hoặc `403` tương ứng. |
+| 9 | Customer tạo Appointment gửi `id`, `customerId`/status giả mạo hoặc VIN của người khác. | Tạo bản ghi mới; ID khách hàng lấy từ tài khoản; trạng thái luôn `BOOKED`; VIN ngoài quyền trả `404`. |
+| 10 | Customer xem lịch, hủy lịch không thuộc mình hoặc lịch đã không còn `BOOKED`. | Chỉ trả lịch của mình; lịch khác trả `404`; trạng thái không hợp lệ trả `409`. |
+| 11 | Customer xem tasks/claims của Job Card hoặc VIN không thuộc mình. | Không lộ dữ liệu; trả `404`. |
+| 12 | Gửi báo giá `DRAFT` và gửi lại báo giá đã đổi trạng thái. | Lần đầu `SENT_TO_CUSTOMER`; lần sau trả `409`. |
+| 13 | Gọi `/public/recalls/check/{vin}` không có credentials. | Endpoint public trả thông tin chiến dịch, không có dữ liệu chủ xe. |
+| 14 | Gửi CORS preflight từ `localhost:5173`, `5174`, `5175` với các method được cấu hình. | Preflight được chấp nhận; origin khác không được cấp CORS. |
 
 Để kiểm thử điều phối, lấy `bay_id` đang hoạt động từ `service_bays`. Cần có hai task khác nhau để xác nhận một task đang chiếm dụng tài nguyên sẽ chặn task còn lại.
 

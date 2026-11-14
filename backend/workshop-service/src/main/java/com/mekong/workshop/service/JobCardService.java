@@ -97,7 +97,7 @@ public class JobCardService {
 
     public JobCard get(UUID id, UUID customerId) {
         JobCard jobCard = get(id);
-        if (!jobCard.getCustomerId().equals(customerId)) {
+        if (customerId == null || !customerId.equals(jobCard.getCustomerId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
         }
         return jobCard;

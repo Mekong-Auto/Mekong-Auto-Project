@@ -21,8 +21,9 @@ public class RecallService {
     }
 
     public RecallCheckResponse checkByVin(String vin) {
-        if (vin == null || vin.isBlank() || vin.trim().length() != 17) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must contain exactly 17 characters");
+        if (vin == null
+                || !vin.trim().toUpperCase(java.util.Locale.ROOT).matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
         }
 
         String normalizedVin = vin.trim().toUpperCase(java.util.Locale.ROOT);
