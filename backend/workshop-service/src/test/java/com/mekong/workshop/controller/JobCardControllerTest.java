@@ -66,6 +66,21 @@ class JobCardControllerTest {
         verify(jobCardService).checkout(jobCardId, "advisor");
     }
 
+    @Test
+    void cancelDelegatesReasonAndAuthenticatedActor() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard cancelled = new JobCard();
+        JobCardResponse expected = mock(JobCardResponse.class);
+        when(jobCardService.cancel(jobCardId, "Customer request", "advisor")).thenReturn(cancelled);
+        when(responseMapper.toResponse(cancelled)).thenReturn(expected);
+
+        JobCardResponse actual = controller.cancel(
+                jobCardId, "Customer request", advisorAuthentication());
+
+        assertSame(expected, actual);
+        verify(jobCardService).cancel(jobCardId, "Customer request", "advisor");
+    }
+
     private UsernamePasswordAuthenticationToken advisorAuthentication() {
         return new UsernamePasswordAuthenticationToken(
                 "advisor", "password", List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));

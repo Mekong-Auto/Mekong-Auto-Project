@@ -81,6 +81,14 @@ public class JobCardController {
         return jobCardService.checkout(id, authentication.getName());
     }
 
+    @PatchMapping("/{id}/cancel")
+    public JobCardResponse cancel(@PathVariable UUID id,
+                                  @RequestParam(required = false) String reason,
+                                  Authentication authentication) {
+        return jobCardResponseMapper.toResponse(
+                jobCardService.cancel(id, reason, authentication.getName()));
+    }
+
     @PatchMapping("/{id}/assignment")
     public JobCardResponse assignPersonnel(@PathVariable UUID id,
                                    @RequestParam(required = false) UUID serviceAdvisorId,

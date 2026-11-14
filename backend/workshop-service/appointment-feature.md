@@ -109,12 +109,21 @@ http://localhost:8084/api/v1/services
 | `GET` | `/job-cards?vin={vin}` | Lọc Job Card theo VIN | `200` |
 | `GET` | `/job-cards/{id}` | Lấy chi tiết Job Card | `200` |
 | `PATCH` | `/job-cards/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
+| `PATCH` | `/job-cards/{id}/cancel?reason={reason}` | Hủy Job Card; ghi lý do và timeline | `200` |
 | `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán cố vấn dịch vụ và quản đốc | `200` |
 | `POST` | `/job-cards/{id}/checkout` | Checkout Job Card; không cần request body | `200` |
 
 Các endpoint trả Job Card dùng `JobCardResponse`, gồm các trường dữ liệu Job Card hiện có và `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`. `bayNumber` lấy từ task đang chiếm khoang; nếu không có task đang hoạt động thì lấy khoang đầu tiên theo thứ tự tên task. Tên nhân sự được tra trong bảng tạm `workshop_personnel`. Nếu chưa có bản ghi nhân sự tương ứng, tên cố vấn là `null` và danh sách kỹ thuật viên chỉ gồm tên đã tra được.
 
 Mỗi lần tạo Job Card ghi trạng thái khởi tạo; mỗi lần trạng thái thực sự đổi qua API cập nhật hoặc checkout ghi thêm `job_card_status_history` với thời gian và tài khoản thực hiện. Gửi lại cùng trạng thái không tạo thêm dòng lịch sử.
+
+#### Hủy Job Card
+
+`PATCH /api/v1/services/job-cards/{id}/cancel?reason={reason}` dành cho `SERVICE_ADVISOR` và `FOREMAN_QC`. Backend chuyển Job Card sang `CANCELLED`, lưu `cancelledReason` và ghi timeline. Không cho phép hủy Job Card đã `COMPLETED`, `CLOSED` hoặc `CANCELLED`; trả `409`.
+
+Alias tương thích: `PATCH /api/v1/job-cards/{id}/cancel?reason={reason}`.
+
+Việc gọi `parts-service` để nhả giữ phụ tùng chưa được triển khai vì contract API phía phụ tùng chưa có trong repository. Điểm tích hợp sẽ được bổ sung sau khi nhận contract chính thức.
 
 ### Hồ sơ xe và lịch sử dịch vụ
 

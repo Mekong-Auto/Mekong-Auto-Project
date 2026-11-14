@@ -133,7 +133,7 @@ public class JobCardService {
         }
         String normalizedStatus = status.toUpperCase(java.util.Locale.ROOT);
         if (!List.of("INTAKE", "QUOTED", "CUSTOMER_APPROVED", "IN_PROGRESS", "QC_PENDING",
-                "QC_PASSED", "PAYMENT_PENDING", "COMPLETED", "CLOSED").contains(normalizedStatus)) {
+                "QC_PASSED", "PAYMENT_PENDING", "COMPLETED", "CLOSED", "CANCELLED").contains(normalizedStatus)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Invalid job card status: " + status);
         }
@@ -158,6 +158,22 @@ public class JobCardService {
         if (!normalizedStatus.equals(oldStatus)) {
             recordStatus(saved, normalizedStatus, changedBy);
         }
+        return saved;
+    }
+
+    @Transactional
+    public JobCard cancel(UUID id, String reason, String changedBy) {
+        JobCard jobCard = get(id);
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED").contains(jobCard.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Job card cannot be cancelled from status " + jobCard.getStatus());
+        }
+        jobCard.setStatus("CANCELLED");
+        jobCard.setCancelledReason(reason == null || reason.isBlank()
+                ? "Cancelled by workshop staff" : reason.trim());
+        jobCard.setEndTime(LocalDateTime.now());
+        JobCard saved = jobCardRepository.save(jobCard);
+        recordStatus(saved, "CANCELLED", changedBy);
         return saved;
     }
 

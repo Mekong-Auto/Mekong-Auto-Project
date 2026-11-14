@@ -118,6 +118,38 @@ class JobCardServiceTest {
     }
 
     @Test
+    void cancelUpdatesStatusReasonAndWritesHistory() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "IN_PROGRESS");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        JobCard cancelled = jobCardService.cancel(jobCardId, "Khách yêu cầu hủy", "advisor");
+
+        assertEquals("CANCELLED", cancelled.getStatus());
+        assertEquals("Khách yêu cầu hủy", cancelled.getCancelledReason());
+        ArgumentCaptor<JobCardStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(JobCardStatusHistory.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals("CANCELLED", historyCaptor.getValue().getStatus());
+        assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+    }
+
+    @Test
+    void cancelRejectsCompletedJobCard() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "COMPLETED");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> jobCardService.cancel(jobCardId, "Duplicate", "advisor"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(jobCardRepository, never()).save(jobCard);
+        verify(statusHistoryRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void checkoutCreatesInvoiceDtoAndMovesJobCardToPaymentPending() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "QC_PASSED");

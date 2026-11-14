@@ -67,6 +67,9 @@ public class JobCard {
     @Column(name = "promised_at")
     private LocalDateTime promisedAt;
 
+    @Column(name = "cancelled_reason", length = 1000)
+    private String cancelledReason;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 }

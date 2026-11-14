@@ -104,7 +104,8 @@ public class JobCardResponseMapper {
                 bayNumber,
                 advisorName,
                 technicianNames,
-                statusHistory);
+                statusHistory,
+                jobCard.getCancelledReason());
     }
 
     public List<JobCardResponse> toResponses(List<JobCard> jobCards) {

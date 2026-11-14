@@ -24,5 +24,6 @@ public record JobCardResponse(
         String bayNumber,
         String advisorName,
         List<String> technicianNames,
-        List<JobCardStatusHistoryDTO> statusHistory) {
+        List<JobCardStatusHistoryDTO> statusHistory,
+        String cancelledReason) {
 }
