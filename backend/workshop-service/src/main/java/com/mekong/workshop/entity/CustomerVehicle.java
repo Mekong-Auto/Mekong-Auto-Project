@@ -1,0 +1,45 @@
+package com.mekong.workshop.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.UUID;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "customer_vehicles")
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class CustomerVehicle {
+
+    @Id
+    @Column(length = 17)
+    private String vin;
+
+    @Column(name = "license_plate", nullable = false, length = 16)
+    private String licensePlate;
+
+    @Column(name = "customer_id", nullable = false)
+    private UUID customerId;
+
+    @Column(nullable = false, length = 32)
+    private String brand;
+
+    @Column(nullable = false, length = 64)
+    private String model;
+
+    @Column(name = "production_year", nullable = false)
+    private Short productionYear;
+
+    @Column(name = "current_mileage", nullable = false)
+    private Integer currentMileage;
+
+    @Column(name = "warranty_end_date")
+    private LocalDate warrantyEndDate;
+}
