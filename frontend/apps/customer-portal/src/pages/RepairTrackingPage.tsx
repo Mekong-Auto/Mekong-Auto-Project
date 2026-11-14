@@ -1,0 +1,340 @@
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  BadgeCheck,
+  CalendarClock,
+  Check,
+  ClipboardList,
+  Phone,
+  RefreshCw,
+  UserRound,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { getJobCard } from '../services/account';
+import { approveQuote, rejectQuote } from '../services/workshop';
+import { demoVehicle } from '../data/account';
+import { cn } from '../lib/cn';
+import { formatDateTime, formatNumber, formatVND } from '../lib/format';
+import { Badge } from '../components/ui/Badge';
+import { Button, buttonStyles } from '../components/ui/Button';
+import { Skeleton } from '../components/ui/Skeleton';
+
+const taskStatusLabel: Record<string, string> = {
+  PENDING: 'Chờ thực hiện',
+  DISPATCHED: 'Đã phân công',
+  IN_PROGRESS: 'Đang thực hiện',
+  PAUSED: 'Tạm dừng',
+  FINISHED: 'Hoàn thành',
+};
+
+export function RepairTrackingPage() {
+  const [params] = useSearchParams();
+  const vin = params.get('vin')?.trim().toUpperCase() || demoVehicle.vin;
+
+  const { data: jobCard, isPending, isFetching, refetch } = useQuery({
+    queryKey: ['job-card', vin],
+    queryFn: () => getJobCard(vin),
+  });
+  const [pending, setPending] = useState<'APPROVE' | 'REJECT' | null>(null);
+  const [actionError, setActionError] = useState('');
+
+  const decideQuote = async (action: 'APPROVE' | 'REJECT') => {
+    if (!jobCard?.quote.id) return;
+    setPending(action);
+    setActionError('');
+    try {
+      if (action === 'APPROVE') await approveQuote(jobCard.quote.id);
+      else await rejectQuote(jobCard.quote.id);
+      await refetch();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Không gửi được yêu cầu, vui lòng thử lại.');
+    } finally {
+      setPending(null);
+    }
+  };
+
+  if (isPending || !jobCard) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-28" />
+        <Skeleton className="h-64" />
+        <Skeleton className="h-48" />
+      </div>
+    );
+  }
+
+  const currentIndex = Math.max(
+    0,
+    jobCard.stages.findIndex((stage) => stage.key === jobCard.currentStage),
+  );
+  const progress = Math.round((currentIndex / (jobCard.stages.length - 1)) * 100);
+  const doneTasks = jobCard.tasks.filter((task) => task.status === 'FINISHED').length;
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="rounded-4xl border border-line bg-white p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Badge tone="brand">
+                <span className="relative flex size-1.5">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-75" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-brand-500" />
+                </span>
+                Đang sửa chữa
+              </Badge>
+              <span className="text-[11.5px] text-muted">
+                Cập nhật {formatDateTime(jobCard.updatedAt)}
+              </span>
+            </div>
+            <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+              {jobCard.number}
+            </h1>
+            <p className="mt-1 text-[13px] text-muted">
+              {jobCard.model} · {jobCard.plate} · {formatNumber(jobCard.mileage)} km
+            </p>
+            {jobCard.source === 'api' ? null : (
+              <p className="mt-1 text-[10.5px] font-semibold tracking-wide text-muted/80 uppercase">
+                Dữ liệu demo — backend chưa kết nối
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className={buttonStyles({ variant: 'outline', size: 'sm' })}
+              disabled={isFetching}
+            >
+              <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
+              Làm mới
+            </button>
+            <a href={`tel:${jobCard.advisor.phone.replace(/\s/g, '')}`} className={buttonStyles({ size: 'sm' })}>
+              <Phone size={14} />
+              Gọi cố vấn
+            </a>
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <div className="flex items-center justify-between text-[12px]">
+            <span className="font-semibold text-ink">Tiến độ tổng thể</span>
+            <span className="text-muted tabular-nums">{progress}%</span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-mist-2">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-brand-600 to-brand-400 transition-all duration-700"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </div>
+
+        <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-5 sm:grid-cols-4">
+          {[
+            { label: 'Khoang', value: jobCard.bay, icon: Wrench },
+            { label: 'Dự kiến xong', value: formatDateTime(jobCard.eta).split(' · ')[0], icon: CalendarClock },
+            { label: 'Hạng mục', value: `${doneTasks}/${jobCard.tasks.length} hoàn thành`, icon: ClipboardList },
+            { label: 'Cố vấn', value: jobCard.advisor.name, icon: UserRound },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.label}>
+                <dt className="flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.08em] text-muted uppercase">
+                  <Icon size={12} />
+                  {item.label}
+                </dt>
+                <dd className="mt-1 text-[13px] font-bold text-ink">{item.value}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
+        {/* Timeline */}
+        <div className="rounded-4xl border border-line bg-white p-6">
+          <h2 className="text-[15px] font-bold text-ink">Hành trình của xe</h2>
+          <ol className="mt-5">
+            {jobCard.stages.map((stage, index) => {
+              const state = index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'todo';
+              const isLast = index === jobCard.stages.length - 1;
+              return (
+                <li key={stage.key} className="relative pb-5 pl-9 last:pb-0">
+                  {!isLast ? (
+                    <span
+                      className={cn(
+                        'absolute top-6 left-[11px] h-full w-px',
+                        state === 'done' ? 'bg-ink/25' : 'bg-line',
+                      )}
+                    />
+                  ) : null}
+                  <span
+                    className={cn(
+                      'absolute top-0.5 left-0 inline-flex size-6 items-center justify-center rounded-full text-[10px] font-bold ring-4 ring-white',
+                      state === 'done' && 'bg-ink text-white',
+                      state === 'current' && 'bg-brand-600 text-white',
+                      state === 'todo' && 'bg-mist text-muted',
+                    )}
+                  >
+                    {state === 'done' ? <Check size={12} strokeWidth={3} /> : index + 1}
+                  </span>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p
+                      className={cn(
+                        'text-[13.5px] font-bold',
+                        state === 'todo' ? 'text-muted' : 'text-ink',
+                      )}
+                    >
+                      {stage.label}
+                    </p>
+                    {stage.at ? (
+                      <span className="text-[11px] text-muted tabular-nums">
+                        {formatDateTime(stage.at)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{stage.description}</p>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        <div className="space-y-4">
+          {/* Quote */}
+          <div className="rounded-4xl border border-line bg-white p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[15px] font-bold text-ink">Báo giá dịch vụ</h2>
+              {jobCard.quote.approved ? (
+                <Badge tone="success">
+                  <BadgeCheck size={12} /> Đã duyệt
+                </Badge>
+              ) : (
+                <Badge tone="warning">Chờ duyệt</Badge>
+              )}
+            </div>
+
+            <dl className="mt-4 space-y-2 text-[13px]">
+              <div className="flex justify-between">
+                <dt className="text-muted">Công sửa chữa</dt>
+                <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.labor)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Phụ tùng</dt>
+                <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.parts)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted">Thuế VAT (10%)</dt>
+                <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.tax)}</dd>
+              </div>
+              <div className="flex justify-between border-t border-line pt-3">
+                <dt className="font-semibold text-ink">Tổng cộng</dt>
+                <dd className="text-[15px] font-extrabold text-ink tabular-nums">
+                  {formatVND(jobCard.quote.total)}
+                </dd>
+              </div>
+            </dl>
+
+            {jobCard.quote.approvedAt ? (
+              <p className="mt-3 text-[11.5px] text-muted">
+                Bạn đã phê duyệt lúc {formatDateTime(jobCard.quote.approvedAt)}.
+              </p>
+            ) : null}
+
+            {jobCard.hasQuote === false ? (
+              <p className="mt-3 rounded-2xl bg-mist px-3 py-2 text-[12px] text-muted">
+                Cố vấn chưa gửi báo giá cho xe này.
+              </p>
+            ) : jobCard.quote.approved ? null : (
+              <div className="mt-4 flex gap-2">
+                <Button size="sm" disabled={pending !== null} onClick={() => decideQuote('APPROVE')}>
+                  <Check size={14} /> {pending === 'APPROVE' ? 'Đang gửi…' : 'Duyệt báo giá'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending !== null}
+                  onClick={() => decideQuote('REJECT')}
+                >
+                  <X size={14} /> {pending === 'REJECT' ? 'Đang gửi…' : 'Từ chối'}
+                </Button>
+              </div>
+            )}
+            {actionError ? <p className="mt-2 text-[11.5px] text-red-600">{actionError}</p> : null}
+          </div>
+
+          {/* Advisor */}
+          <div className="rounded-4xl bg-ink p-6 text-white">
+            <p className="text-[11px] font-bold tracking-[0.16em] text-white/45 uppercase">Cố vấn dịch vụ</p>
+            <p className="mt-2 text-lg font-extrabold tracking-tight">{jobCard.advisor.name}</p>
+            <p className="mt-1 text-[12.5px] text-white/60">{jobCard.advisor.phone}</p>
+            <a href={`tel:${jobCard.advisor.phone.replace(/\s/g, '')}`} className={buttonStyles({ variant: 'light', full: true, className: 'mt-4' })}>
+              <Phone size={15} /> Liên hệ ngay
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* Tasks */}
+      <div className="rounded-4xl border border-line bg-white p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[15px] font-bold text-ink">Hạng mục công việc</h2>
+          <span className="text-[12px] text-muted">
+            {doneTasks}/{jobCard.tasks.length} hoàn thành
+          </span>
+        </div>
+
+        <div className="mt-4 divide-y divide-line">
+          {jobCard.tasks.length === 0 ? (
+            <p className="py-6 text-center text-[12px] text-muted">
+              Xưởng chưa cập nhật hạng mục cho xe này.
+            </p>
+          ) : null}
+          {jobCard.tasks.map((task) => (
+            <div key={task.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className={cn(
+                    'inline-flex size-8 shrink-0 items-center justify-center rounded-full',
+                    task.status === 'FINISHED'
+                      ? 'bg-emerald-50 text-emerald-600'
+                      : task.status === 'IN_PROGRESS'
+                        ? 'bg-brand-50 text-brand-600'
+                        : 'bg-mist text-muted',
+                  )}
+                >
+                  {task.status === 'FINISHED' ? <Check size={14} /> : <Wrench size={14} />}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-semibold text-ink">{task.name}</p>
+                  <p className="text-[11.5px] text-muted">
+                    {task.technician} · {task.bay} · {task.hours} giờ công
+                  </p>
+                </div>
+              </div>
+              <Badge
+                tone={
+                  task.status === 'FINISHED' ? 'success' : task.status === 'IN_PROGRESS' ? 'brand' : 'neutral'
+                }
+              >
+                {taskStatusLabel[task.status] ?? task.status}
+              </Badge>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-4 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
+          Bạn sẽ nhận thông báo khi xe chuyển sang bước nghiệm thu QC. Nếu cần thay đổi, hãy gọi cố vấn trước
+          khi quá trình sửa chữa hoàn tất.
+          <Link to="/customer/service-bookings" className="ml-1 font-semibold text-brand-600">
+            Đặt thêm lịch hẹn
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}

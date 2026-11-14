@@ -1,0 +1,28 @@
+$kind: http-request
+name: http://localhost:8084/api/v1/services/job-cards/from-appointment/2a60d56d-8ded-4619-bb5d-958af6b3e6eb
+description: ""
+url: http://localhost:8084/api/v1/services/job-cards/from-appointment/2a60d56d-8ded-4619-bb5d-958af6b3e6eb
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"serviceAdvisorId\": \"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb\",\r
+
+    \  \"foremanId\": \"cccccccc-cccc-cccc-cccc-cccccccccccc\",\r
+
+    \  \"intakeOdometer\": 15000,\r
+
+    \  \"fuelLevel\": \"HALF\",\r
+
+    \  \"initialSymptoms\": \"Bảo dưỡng định kỳ 15.000km và kiểm tra triệu hồi\",\r
+
+    \  \"serviceType\": \"PERIODIC_MAINTENANCE\"\r
+
+    }"
+auth:
+  type: basic
+  credentials:
+    username: advisor
+    password: password
+order: 13000
