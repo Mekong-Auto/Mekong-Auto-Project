@@ -1,0 +1,10 @@
+$kind: http-request
+name: http://localhost:8085/api/v1/parts
+description: ""
+url: http://localhost:8085/api/v1/parts?keyword=Corolla&page=0&size=5
+method: GET
+queryParams:
+  keyword: Corolla
+  page: "0"
+  size: "5"
+order: 3000

@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/services/appointments")
@@ -30,5 +31,10 @@ public class AppointmentController {
             return ResponseEntity.ok(appointmentService.getAppointmentsByVin(vin));
         }
         return ResponseEntity.ok(appointmentService.getAllAppointments());
+    }
+
+    @PatchMapping("/{id}/status")
+    public Appointment updateStatus(@PathVariable UUID id, @RequestParam String status) {
+        return appointmentService.updateStatus(id, status);
     }
 }

@@ -58,6 +58,10 @@ services:
             mekong_finance) migration=/scripts/migrations/006_finance.sql ;;
           esac
           psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+          if [ "$$database" = "mekong_workshop" ]; then
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_workshop_completion.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
+          fi
         done
     environment:
       PGPASSWORD: MekongAuto2026!Secure
@@ -92,7 +96,7 @@ services:
   mockoon-oem:
     image: mockoon/cli:latest
     container_name: mekong-mockoon-oem
-    command: ["-d", "data", "--data", "/mockoon/oem-factory-mock.json", "--port", "3001"]
+    command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
     ports:
       - "3001:3001"
     volumes:

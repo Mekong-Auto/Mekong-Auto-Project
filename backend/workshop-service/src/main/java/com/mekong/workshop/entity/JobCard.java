@@ -1,0 +1,69 @@
+package com.mekong.workshop.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+@Entity
+@Table(name = "job_cards")
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class JobCard {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "job_card_id")
+    private UUID id;
+
+    @Column(name = "job_card_number", nullable = false, unique = true)
+    private String jobCardNumber;
+
+    @Column(nullable = false, length = 17)
+    private String vin;
+
+    @Column(name = "customer_id", nullable = false)
+    private UUID customerId;
+
+    @Column(name = "service_advisor_id", nullable = false)
+    private UUID serviceAdvisorId;
+
+    @Column(name = "foreman_id", nullable = false)
+    private UUID foremanId;
+
+    @Column(name = "intake_odometer", nullable = false)
+    private Integer intakeOdometer;
+
+    @Column(name = "fuel_level", nullable = false, length = 16)
+    private String fuelLevel;
+
+    @Column(name = "intake_images", nullable = false, columnDefinition = "text")
+    private String intakeImages = "[]";
+
+    @Column(name = "initial_symptoms", nullable = false)
+    private String initialSymptoms;
+
+    @Column(name = "service_type", nullable = false, length = 24)
+    private String serviceType;
+
+    @Column(nullable = false, length = 24)
+    private String status;
+
+    @Column(name = "start_time")
+    private LocalDateTime startTime;
+
+    @Column(name = "end_time")
+    private LocalDateTime endTime;
+
+    @Column(name = "created_at", nullable = false)
+    private LocalDateTime createdAt;
+}

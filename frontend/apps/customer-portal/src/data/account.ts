@@ -110,6 +110,29 @@ export interface JobCard {
     approved: boolean;
     approvedAt?: string;
   };
+  /** Có báo giá từ workshop-service hay chưa. */
+  hasQuote?: boolean;
+  quoteStatus?: string;
+  /** Nguồn dữ liệu: API thật hay dữ liệu demo. */
+  source?: 'api' | 'demo';
+}
+
+export interface VehicleLookupResult {
+  found: boolean;
+  query: string;
+  /** owner = khách đang đăng nhập và VIN thuộc xe của họ; public = chỉ tra triệu hồi. */
+  mode?: 'owner' | 'public';
+  /** true khi đã đăng nhập nhưng VIN không thuộc tài khoản. */
+  notOwner?: boolean;
+  /** true khi có hồ sơ xe đầy đủ (hiện chỉ VIN demo; chờ API hồ sơ xe). */
+  profileKnown?: boolean;
+  /** Thông tin nhận diện tối thiểu cho tra cứu công khai. */
+  vehicleSummary?: { model: string; year?: number };
+  vehicle?: CustomerVehicle;
+  recalls: RecallItem[];
+  history: ServiceHistoryItem[];
+  activeJobCard?: JobCard;
+  source?: 'api' | 'demo';
 }
 
 export const demoJobCard: JobCard = {
@@ -155,6 +178,9 @@ export const demoJobCard: JobCard = {
     approved: true,
     approvedAt: '2026-11-09T08:48:00+07:00',
   },
+  hasQuote: true,
+  quoteStatus: 'APPROVED',
+  source: 'demo',
 };
 
 export interface ServiceHistoryItem {
