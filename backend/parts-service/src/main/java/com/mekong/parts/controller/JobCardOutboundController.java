@@ -7,6 +7,8 @@ import com.mekong.parts.dto.PartReservationReleaseRequestDTO;
 import com.mekong.parts.dto.PartReservationReleaseResponseDTO;
 import com.mekong.parts.dto.PartReservationRequestDTO;
 import com.mekong.parts.dto.PartReservationResponseDTO;
+import com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO;
+import com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO;
 import com.mekong.parts.service.JobCardOutboundService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -98,5 +100,22 @@ public class JobCardOutboundController {
             @Valid @RequestBody PartReservationReleaseRequestDTO request) {
         PartReservationReleaseResponseDTO releaseResult = jobCardOutboundService.releaseJobCardParts(jobCardId, request);
         return ResponseEntity.ok(ApiResponse.ok("Giải phóng giữ chỗ phụ tùng thành công", releaseResult));
+    }
+
+    /**
+     * POST /api/v1/parts/job-cards/{jobCardId}/issue
+     * Thực hiện xuất phụ tùng vật lý từ kho cho thợ sửa chữa theo Job Card (Physical Stock Outbound Issue).
+     * - Trừ tồn thực tế (quantity_on_hand) và tồn giữ chỗ (quantity_reserved).
+     * - Tăng quantity_issued trong phiếu giữ chỗ (PartReservationItem).
+     * - Ghi nhận lịch sử giao dịch vào bảng part_stock_transactions (Audit Trail).
+     * - Chuyển trạng thái reservation sang FULFILLED nếu đã xuất đủ toàn bộ, giữ ACTIVE nếu xuất một phần.
+     * - Idempotency bền vững theo requestId chống xuất kho trùng lặp.
+     */
+    @PostMapping("/{jobCardId}/issue")
+    public ResponseEntity<ApiResponse<PartOutboundIssueResponseDTO>> issueParts(
+            @PathVariable("jobCardId") UUID jobCardId,
+            @Valid @RequestBody PartOutboundIssueRequestDTO request) {
+        PartOutboundIssueResponseDTO issueResult = jobCardOutboundService.issueJobCardParts(jobCardId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Xuất kho phụ tùng cho Lệnh sửa chữa thành công", issueResult));
     }
 }

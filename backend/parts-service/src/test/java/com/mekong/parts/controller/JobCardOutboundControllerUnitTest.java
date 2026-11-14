@@ -400,4 +400,124 @@ class JobCardOutboundControllerUnitTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success", is(false)));
     }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/issue: Xuất kho thành công trả về HTTP 200 OK")
+    void testIssueParts_Success() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        UUID issueId = UUID.randomUUID();
+
+        com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO response =
+                com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO.builder()
+                        .issueId(issueId)
+                        .requestId(requestId)
+                        .jobCardId(jobCardId)
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .reservationStatus(com.mekong.parts.dto.PartReservationStatus.ACTIVE)
+                        .totalItems(1)
+                        .totalQuantityIssued(2)
+                        .issuedAt(LocalDateTime.now())
+                        .items(List.of(
+                                com.mekong.parts.dto.outbound.PartOutboundIssueItemResponseDTO.builder()
+                                        .partNumber("OIL-FIL-001")
+                                        .partName("Lọc nhớt")
+                                        .unit("Cái")
+                                        .quantityIssuedThisTime(2)
+                                        .quantityReserved(2)
+                                        .totalQuantityIssued(2)
+                                        .quantityRemaining(0)
+                                        .quantityOnHandAfter(8)
+                                        .quantityReservedAfter(0)
+                                        .quantityAvailableAfter(8)
+                                        .build()
+                        ))
+                        .build();
+
+        when(jobCardOutboundService.issueJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO.class)))
+                .thenReturn(response);
+
+        String json = """
+                {
+                  "requestId": "%s",
+                  "quotationId": "%s",
+                  "quotationVersion": 1,
+                  "items": [
+                    {
+                      "partNumber": "OIL-FIL-001",
+                      "quantity": 2
+                    }
+                  ]
+                }
+                """.formatted(requestId, quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/issue", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", is("Xuất kho phụ tùng cho Lệnh sửa chữa thành công")))
+                .andExpect(jsonPath("$.data.issueId", is(issueId.toString())))
+                .andExpect(jsonPath("$.data.totalQuantityIssued", is(2)))
+                .andExpect(jsonPath("$.data.items[0].partNumber", is("OIL-FIL-001")));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/issue: Thiếu requestId trả về HTTP 400 Bad Request")
+    void testIssueParts_MissingRequestId_Throws400() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        String json = """
+                {
+                  "quotationId": "%s",
+                  "quotationVersion": 1,
+                  "items": [
+                    {
+                      "partNumber": "OIL-FIL-001",
+                      "quantity": 2
+                    }
+                  ]
+                }
+                """.formatted(quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/issue", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/job-cards/{id}/issue: Xung đột hoặc quá lượng trả về HTTP 409 Conflict")
+    void testIssueParts_Conflict_Throws409() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        when(jobCardOutboundService.issueJobCardParts(eq(jobCardId), any(com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO.class)))
+                .thenThrow(new com.mekong.parts.common.exception.PartReservationConflictException("Số lượng xuất vượt quá lượng giữ"));
+
+        String json = """
+                {
+                  "requestId": "%s",
+                  "quotationId": "%s",
+                  "quotationVersion": 1,
+                  "items": [
+                    {
+                      "partNumber": "OIL-FIL-001",
+                      "quantity": 99
+                    }
+                  ]
+                }
+                """.formatted(requestId, quotationId);
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/issue", jobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
 }

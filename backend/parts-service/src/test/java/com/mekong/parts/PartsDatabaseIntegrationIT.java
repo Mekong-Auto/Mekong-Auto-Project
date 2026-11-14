@@ -43,6 +43,8 @@ class PartsDatabaseIntegrationIT {
         assertTrue(tables.contains("part_stock_transactions"), "mekong_parts phải có bảng part_stock_transactions sau migration 007");
         assertTrue(tables.contains("part_reservations"), "mekong_parts phải có bảng part_reservations sau migration 008");
         assertTrue(tables.contains("part_reservation_items"), "mekong_parts phải có bảng part_reservation_items sau migration 008");
+        assertTrue(tables.contains("part_outbound_issues"), "mekong_parts phải có bảng part_outbound_issues sau migration 010");
+        assertTrue(tables.contains("part_outbound_issue_items"), "mekong_parts phải có bảng part_outbound_issue_items sau migration 010");
 
         // Kiểm tra bảng parts có số lượng bản ghi hợp lệ (tương thích cả CI trống và môi trường local)
         Integer partCount = jdbcTemplate.queryForObject("SELECT count(*) FROM parts", Integer.class);

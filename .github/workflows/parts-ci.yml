@@ -50,6 +50,7 @@ jobs:
           PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/007_parts_stock_transactions.sql"
           PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/008_parts_reservations.sql"
           PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/009_parts_reservation_partial_issue.sql"
+          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/010_parts_outbound_issues.sql"
 
       - name: Run Maven Verify (Unit & PostgreSQL Integration Tests)
         env:

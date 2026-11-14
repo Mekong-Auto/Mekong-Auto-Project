@@ -19,11 +19,13 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 * **Trạng thái triển khai hiện tại:**
   * **Feature 1 & Feature 2 (Parts Catalog):** ĐÃ HOÀN THÀNH & QA PASS (Entity, Repository, DTO, Service, REST Controller, 22 Unit Tests, 14 Integration Tests).
   * **Feature 2C (Nhập kho & Tồn kho phụ tùng):** ĐÃ HOÀN THÀNH (TASK 2C.1–2C.11 hoàn thiện migration `007_parts_stock_transactions.sql`, Entity, Repository, kích hoạt API nhập kho thật `POST /api/v1/parts/{id}/stock-in` và preview `POST /api/v1/parts/{id}/stock-in/preview`; 74 Unit Tests + 33 Integration Tests = 107 tests PASS 100%).
-  * **Feature 2D (Xuất kho & Cấp phát phụ tùng cho Xưởng - Stock Outbound):** ĐÃ HOÀN THÀNH TASK V01, V02, V03B & V03C:
+  * **Feature 2D (Xuất kho & Cấp phát phụ tùng cho Xưởng - Stock Outbound):** ĐÃ HOÀN THÀNH TASK V01, V02, V03B, V03C, V03D & V04:
     * TASK V01: Ánh xạ JPA Entity `JobCardPart`, enum 7 trạng thái `JobCardPartStatus`, `JobCardPartResponseDTO`, Spring Data JPA `JobCardPartRepository`.
     * TASK V02: Service `JobCardOutboundService`, DTO xem trước `JobCardOutboundPreviewDTO`, `JobCardPartPreviewItemDTO` và REST Controller cung cấp API tra cứu phụ tùng `GET /api/v1/parts/job-cards/{jobCardId}` cùng API xem trước cấp phát an toàn `GET/POST /api/v1/parts/job-cards/{jobCardId}/preview`.
     * TASK V03B: Hoàn thiện migration `008_parts_reservations.sql` (bảng `part_reservations` và `part_reservation_items`), triển khai API giữ chỗ All-or-Nothing `POST /api/v1/parts/job-cards/{jobCardId}/reserve` với khóa bi quan (`PESSIMISTIC_WRITE`) theo thứ tự định danh chống deadlock, hỗ trợ Idempotency Retry và bảo vệ vượt tồn kho.
-    * TASK V03C: Hoàn thiện migration `009_parts_reservation_partial_issue.sql` (thêm `quantity_issued`), triển khai API giải phóng giữ chỗ `POST /api/v1/parts/job-cards/{jobCardId}/release` (giảm `quantity_reserved`, không đổi `quantity_on_hand`, giải phóng chính xác lượng chưa xuất khi xuất một phần, idempotent, chống deadlock canonical lock order); tổng 123 Unit Tests + 55 Integration Tests = 178 tests PASS 100% trên PostgreSQL 17 thật.
+    * TASK V03C: Hoàn thiện migration `009_parts_reservation_partial_issue.sql` (thêm `quantity_issued`), triển khai API giải phóng giữ chỗ `POST /api/v1/parts/job-cards/{jobCardId}/release` (giảm `quantity_reserved`, không đổi `quantity_on_hand`, giải phóng chính xác lượng chưa xuất khi xuất một phần, idempotent, chống deadlock canonical lock order).
+    * TASK V03D: Mở rộng API Reserve hỗ trợ Atomic Reservation Replacement khi Workshop tăng `quotationVersion`.
+    * TASK V04: Hoàn thiện migration `010_parts_outbound_issues.sql` (bảng `part_outbound_issues` và `part_outbound_issue_items`), triển khai API xuất kho thực tế `POST /api/v1/parts/job-cards/{jobCardId}/issue`, trừ tồn vật lý `quantity_on_hand` và tồn giữ chỗ `quantity_reserved`, tăng `quantity_issued`, ghi nhật ký biến động kho `part_stock_transactions` (`OUTBOUND_WORKSHOP`), chuyển trạng thái reservation sang `FULFILLED` khi xuất đủ hoặc giữ `ACTIVE` khi xuất một phần, Idempotency bền vững chống xuất kho trùng lặp theo `requestId`, khóa bi quan PESSIMISTIC_WRITE theo thứ tự canonical chống race condition & deadlock; 140 Unit Tests + 67 Integration Tests = 207 tests PASS 100% trên PostgreSQL 17 thật.
 
 ---
 
@@ -52,6 +54,7 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 | **Xem trước khả năng cấp phát phụ tùng (Stock Outbound Preview V02)** | Đối chiếu nhu cầu phụ tùng với tồn kho thực tế, phân loại đủ hàng, thiếu hàng, đã cấp phát đủ hoặc chưa duyệt; hoàn toàn không thay đổi dữ liệu database | `GET /api/v1/parts/job-cards/{jobCardId}/preview`<br>`POST /api/v1/parts/job-cards/{jobCardId}/preview` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK V02)** |
 | **Giữ chỗ phụ tùng All-or-Nothing (Stock Reservation V03B)** | Giữ chỗ phụ tùng khi khách duyệt báo giá với cơ chế All-or-Nothing (thiếu 1 món trả 409 từ chối tất cả), khóa bi quan theo thứ tự canonical chống deadlock, tăng `quantity_reserved`, không đổi `quantity_on_hand`, idempotency retry cùng version | `POST /api/v1/parts/job-cards/{jobCardId}/reserve` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java`, `PartReservationRepository.java`, `008_parts_reservations.sql` | **ĐÃ HOÀN THÀNH (TASK V03B)** |
 | **Giải phóng giữ chỗ phụ tùng (Release Reservation V03C)** | Giải phóng phụ tùng khi khách từ chối, hủy báo giá hoặc hủy Job Card; giảm `quantity_reserved` đúng lượng chưa xuất thực tế, không đổi `quantity_on_hand`, idempotent retry, chống deadlock | `POST /api/v1/parts/job-cards/{jobCardId}/release` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java`, `PartReservationRepository.java`, `009_parts_reservation_partial_issue.sql` | **ĐÃ HOÀN THÀNH (TASK V03C)** |
+| **Xuất kho thực tế cho Lệnh sửa chữa (Physical Stock Outbound V04)** | Xuất phụ tùng thực tế từ kho cho kỹ thuật viên xưởng: trừ tồn vật lý `quantity_on_hand` và `quantity_reserved`, ghi nhận `part_stock_transactions` (`OUTBOUND_WORKSHOP`), chuyển trạng thái reservation sang `FULFILLED` khi xuất đủ, Idempotency bền vững chống xuất trùng lặp theo `requestId`, khóa bi quan PESSIMISTIC_WRITE canonical order chống deadlock | `POST /api/v1/parts/job-cards/{jobCardId}/issue` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java`, `PartOutboundIssueRepository.java`, `010_parts_outbound_issues.sql` | **ĐÃ HOÀN THÀNH (TASK V04)** |
 
 ---
 
@@ -158,6 +161,10 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được kh
 | `parts` | Danh mục thông tin phụ tùng gốc (mã, tên, giá nhập, giá bán lẻ, đơn vị, bảo hành, mức an toàn) | **Đã ánh xạ Entity (`Part.java`)** |
 | `part_inventory` | Quản lý kho: số lượng thực có, số lượng giữ chỗ, số lượng khả dụng, vị trí kho | **Đã ánh xạ Entity (`PartInventory.java`)** |
 | `part_stock_transactions` | Lưu vết lịch sử giao dịch nhập/xuất kho (số lượng thay đổi, đơn giá, số dư tồn, số dư giá vốn, người thực hiện, chứng từ tham chiếu) | **Đã ánh xạ Entity (`PartStockTransaction.java`)** |
+| `part_reservations` | Phiếu giữ chỗ phụ tùng theo Job Card và phiên bản báo giá của Workshop | **Đã ánh xạ Entity (`PartReservation.java`)** |
+| `part_reservation_items` | Chi tiết các dòng phụ tùng được giữ chỗ và số lượng đã xuất kho (`quantity_issued`) | **Đã ánh xạ Entity (`PartReservationItem.java`)** |
+| `part_outbound_issues` | Phiếu xuất phụ tùng thực tế theo Job Card (kèm `request_id` Idempotency chống xuất trùng) | **Đã ánh xạ Entity (`PartOutboundIssue.java`)** |
+| `part_outbound_issue_items` | Chi tiết từng phụ tùng được xuất kho trong phiếu xuất kho thực tế | **Đã ánh xạ Entity (`PartOutboundIssueItem.java`)** |
 | `job_card_parts` | Lưu vết cấp phát và sử dụng phụ tùng cho từng lệnh sửa chữa (Job Card) của Xưởng dịch vụ | **Đã ánh xạ Entity (`JobCardPart.java`)** |
 | `parts_purchase_orders` | Đơn đặt hàng phụ tùng từ Nhà máy / Hãng sản xuất OEM | *Đã có schema (Chưa map Entity)* |
 | `parts_po_items` | Danh sách các dòng phụ tùng chi tiết nằm trong đơn đặt hàng hãng | *Đã có schema (Chưa map Entity)* |
@@ -177,7 +184,7 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được kh
 | :--- | :--- | :---: |
 | **Thêm / Sửa / Xóa phụ tùng** | Các API `POST /api/v1/parts`, `PUT /api/v1/parts/{id}`, `DELETE /api/v1/parts/{id}` để quản trị viên tạo mới hoặc điều chỉnh thông số phụ tùng | Chưa triển khai API |
 | **Bán lẻ phụ tùng tại quầy POS** | API tạo đơn bán lẻ, trừ kho khả dụng và phát hành hóa đơn tại quầy cho khách vãng lai | Chưa triển khai API |
-| **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | Đã hoàn thành Tra cứu, Preview (V01–V02), Reserve All-or-Nothing (V03B), Release (V03C) và Atomic Replacement (V03D). Đang chuẩn bị xuất kho thực tế (V04). |
+| **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | ĐÃ HOÀN THÀNH: Tra cứu, Preview (V01–V02), Reserve All-or-Nothing (V03B), Release (V03C), Atomic Replacement (V03D) và Xuất kho thực tế Issue (V04). |
 | **Đặt hàng Hãng OEM (Backorder)** | API tự động/thủ công tạo đơn mua hàng gửi sang cổng Hãng (Mockoon :3001) khi tồn kho chạm mức tối thiểu | Chưa triển khai API |
 
 ---

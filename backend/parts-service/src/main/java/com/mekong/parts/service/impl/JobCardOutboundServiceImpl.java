@@ -21,6 +21,7 @@ import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.entity.PartReservation;
 import com.mekong.parts.entity.PartReservationItem;
+import com.mekong.parts.entity.PartStockTransaction;
 import com.mekong.parts.repository.JobCardPartRepository;
 import com.mekong.parts.repository.PartInventoryRepository;
 import com.mekong.parts.repository.PartRepository;
@@ -36,9 +37,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -55,11 +58,22 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
     private final PartInventoryRepository partInventoryRepository;
     private final PartReservationRepository partReservationRepository;
     private final PartReservationItemRepository partReservationItemRepository;
+    private final com.mekong.parts.repository.PartStockTransactionRepository partStockTransactionRepository;
+    private final com.mekong.parts.repository.PartOutboundIssueRepository partOutboundIssueRepository;
+    private final com.mekong.parts.repository.PartOutboundIssueItemRepository partOutboundIssueItemRepository;
 
     public JobCardOutboundServiceImpl(JobCardPartRepository jobCardPartRepository,
                                      PartRepository partRepository,
                                      PartInventoryRepository partInventoryRepository) {
-        this(jobCardPartRepository, partRepository, partInventoryRepository, null, null);
+        this(jobCardPartRepository, partRepository, partInventoryRepository, null, null, null, null, null);
+    }
+
+    public JobCardOutboundServiceImpl(JobCardPartRepository jobCardPartRepository,
+                                     PartRepository partRepository,
+                                     PartInventoryRepository partInventoryRepository,
+                                     PartReservationRepository partReservationRepository,
+                                     PartReservationItemRepository partReservationItemRepository) {
+        this(jobCardPartRepository, partRepository, partInventoryRepository, partReservationRepository, partReservationItemRepository, null, null, null);
     }
 
     @Autowired
@@ -67,12 +81,18 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                                      PartRepository partRepository,
                                      PartInventoryRepository partInventoryRepository,
                                      PartReservationRepository partReservationRepository,
-                                     PartReservationItemRepository partReservationItemRepository) {
+                                     PartReservationItemRepository partReservationItemRepository,
+                                     com.mekong.parts.repository.PartStockTransactionRepository partStockTransactionRepository,
+                                     com.mekong.parts.repository.PartOutboundIssueRepository partOutboundIssueRepository,
+                                     com.mekong.parts.repository.PartOutboundIssueItemRepository partOutboundIssueItemRepository) {
         this.jobCardPartRepository = jobCardPartRepository;
         this.partRepository = partRepository;
         this.partInventoryRepository = partInventoryRepository;
         this.partReservationRepository = partReservationRepository;
         this.partReservationItemRepository = partReservationItemRepository;
+        this.partStockTransactionRepository = partStockTransactionRepository;
+        this.partOutboundIssueRepository = partOutboundIssueRepository;
+        this.partOutboundIssueItemRepository = partOutboundIssueItemRepository;
     }
 
     @Override
@@ -805,6 +825,365 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                 .totalItems(itemDTOs.size())
                 .totalQuantity(totalQty)
                 .notes(res.getNotes())
+                .items(itemDTOs)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO issueJobCardParts(
+            UUID jobCardId, com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO request) {
+        if (jobCardId == null) {
+            throw new IllegalArgumentException("jobCardId không được để trống");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Dữ liệu yêu cầu xuất kho (request body) không được để trống");
+        }
+        if (request.getRequestId() == null) {
+            throw new IllegalArgumentException("requestId không được để trống (khóa Idempotency chống xuất trùng)");
+        }
+        if (request.getQuotationId() == null) {
+            throw new IllegalArgumentException("quotationId không được để trống");
+        }
+        if (request.getQuotationVersion() == null || request.getQuotationVersion() < 1) {
+            throw new IllegalArgumentException("quotationVersion phải là số nguyên dương >= 1");
+        }
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new IllegalArgumentException("Danh sách phụ tùng cần xuất kho không được để trống");
+        }
+
+        // 1. Kiểm tra Idempotency bền vững qua bảng part_outbound_issues
+        Optional<com.mekong.parts.entity.PartOutboundIssue> existingIssueOpt =
+                partOutboundIssueRepository.findByRequestId(request.getRequestId());
+        if (existingIssueOpt.isPresent()) {
+            com.mekong.parts.entity.PartOutboundIssue existingIssue = existingIssueOpt.get();
+            boolean matches = Objects.equals(existingIssue.getJobCardId(), jobCardId)
+                    && Objects.equals(existingIssue.getQuotationId(), request.getQuotationId())
+                    && Objects.equals(existingIssue.getQuotationVersion(), request.getQuotationVersion());
+
+            if (matches) {
+                List<com.mekong.parts.entity.PartOutboundIssueItem> existingItems =
+                        partOutboundIssueItemRepository.findByIssueIssueId(existingIssue.getIssueId());
+                if (existingItems.size() == request.getItems().size()) {
+                    Map<String, Integer> reqMap = request.getItems().stream()
+                            .collect(Collectors.toMap(
+                                    it -> it.getPartNumber().trim().toUpperCase(),
+                                    com.mekong.parts.dto.outbound.PartOutboundIssueItemRequestDTO::getQuantity,
+                                    Integer::sum));
+                    Map<String, Integer> existMap = existingItems.stream()
+                            .collect(Collectors.toMap(
+                                    it -> it.getPartNumber().trim().toUpperCase(),
+                                    com.mekong.parts.entity.PartOutboundIssueItem::getQuantityIssued,
+                                    Integer::sum));
+                    if (!reqMap.equals(existMap)) {
+                        matches = false;
+                    }
+                } else {
+                    matches = false;
+                }
+            }
+
+            if (!matches) {
+                throw new PartReservationConflictException(
+                        "requestId " + request.getRequestId() + " đã tồn tại với thông tin yêu cầu xuất kho khác (Payload Mismatch). " +
+                        "Vui lòng sử dụng requestId mới cho yêu cầu mới.");
+            }
+
+            // Trả về kết quả cũ đã lưu (200 OK Idempotent response)
+            return buildReplayIssueResponse(existingIssue);
+        }
+
+        // 2. Tìm danh sách phiếu giữ chỗ của Job Card
+        List<PartReservation> reservations = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        if (reservations.isEmpty()) {
+            throw new ResourceNotFoundException("Không tìm thấy thông tin giữ chỗ phụ tùng cho Lệnh sửa chữa " + jobCardId);
+        }
+
+        List<PartReservation> quotationReservations = reservations.stream()
+                .filter(r -> r.getQuotationId().equals(request.getQuotationId()))
+                .collect(Collectors.toList());
+
+        if (quotationReservations.isEmpty()) {
+            throw new PartReservationConflictException(
+                    "Báo giá " + request.getQuotationId() + " không khớp với thông tin giữ chỗ của Lệnh sửa chữa " + jobCardId);
+        }
+
+        // Tìm reservation ACTIVE
+        PartReservation activeReservation = quotationReservations.stream()
+                .filter(r -> r.getStatus() == PartReservationStatus.ACTIVE)
+                .findFirst()
+                .orElse(null);
+
+        if (activeReservation == null) {
+            PartReservation latest = quotationReservations.get(0);
+            throw new PartReservationConflictException(
+                    "Không thể xuất kho vì phiếu giữ chỗ cho Báo giá " + request.getQuotationId() +
+                    " đang ở trạng thái " + latest.getStatus() + " (chỉ cho phép xuất từ trạng thái ACTIVE).");
+        }
+
+        // Khóa bi quan dòng reservation để đồng bộ hóa tuyệt đối các thao tác xuất kho đồng thời
+        PartReservation lockedReservation = partReservationRepository.findByIdForUpdate(activeReservation.getReservationId())
+                .orElse(activeReservation);
+
+        if (lockedReservation.getStatus() != PartReservationStatus.ACTIVE) {
+            throw new PartReservationConflictException(
+                    "Không thể xuất kho vì phiếu giữ chỗ cho Báo giá " + request.getQuotationId() +
+                    " vừa chuyển sang trạng thái " + lockedReservation.getStatus() + " (chỉ cho phép xuất từ trạng thái ACTIVE).");
+        }
+
+        // Kiểm tra khớp quotationVersion
+        if (!Objects.equals(lockedReservation.getQuotationVersion(), request.getQuotationVersion())) {
+            throw new PartReservationConflictException(
+                    "Phiên bản báo giá trong yêu cầu (" + request.getQuotationVersion() +
+                    ") không khớp với phiên bản đang ACTIVE (" + lockedReservation.getQuotationVersion() + ").");
+        }
+
+        // 3. Nạp danh sách items của reservation và đối soát tính hợp lệ
+        List<PartReservationItem> reservationItems =
+                partReservationItemRepository.findByReservationReservationId(lockedReservation.getReservationId());
+        Map<String, PartReservationItem> resItemMap = reservationItems.stream()
+                .collect(Collectors.toMap(it -> it.getPartNumber().trim().toUpperCase(), it -> it));
+
+        for (com.mekong.parts.dto.outbound.PartOutboundIssueItemRequestDTO it : request.getItems()) {
+            String pNum = it.getPartNumber() != null ? it.getPartNumber().trim().toUpperCase() : "";
+            PartReservationItem resItem = resItemMap.get(pNum);
+            if (resItem == null) {
+                throw new PartReservationConflictException(
+                        "Phụ tùng " + it.getPartNumber() + " không nằm trong danh sách giữ chỗ của Lệnh sửa chữa " + jobCardId);
+            }
+            if (it.getQuantity() == null || it.getQuantity() <= 0) {
+                throw new IllegalArgumentException("Số lượng xuất kho cho phụ tùng " + it.getPartNumber() + " phải > 0");
+            }
+            int currentIssued = resItem.getQuantityIssued() != null ? resItem.getQuantityIssued() : 0;
+            int remaining = resItem.getQuantityReserved() - currentIssued;
+            if (it.getQuantity() > remaining) {
+                throw new PartReservationConflictException(
+                        "Số lượng yêu cầu xuất cho phụ tùng " + it.getPartNumber() + " (" + it.getQuantity() +
+                        ") vượt quá số lượng giữ chỗ còn lại (" + remaining + "). Đã xuất: " + currentIssued + "/" + resItem.getQuantityReserved());
+            }
+        }
+
+        // 4. Sắp xếp danh sách phụ tùng theo partId tăng dần để triệt tiêu Deadlock (Canonical Lock Order)
+        List<com.mekong.parts.dto.outbound.PartOutboundIssueItemRequestDTO> sortedReqItems = request.getItems().stream()
+                .sorted(Comparator.comparing(it -> resItemMap.get(it.getPartNumber().trim().toUpperCase()).getPartId()))
+                .collect(Collectors.toList());
+
+        com.mekong.parts.entity.PartOutboundIssue issue = com.mekong.parts.entity.PartOutboundIssue.builder()
+                .requestId(request.getRequestId())
+                .reservation(lockedReservation)
+                .jobCardId(jobCardId)
+                .quotationId(request.getQuotationId())
+                .quotationVersion(lockedReservation.getQuotationVersion())
+                .performedBy(request.getPerformedBy())
+                .notes(request.getNotes())
+                .totalQuantityIssued(0)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        List<com.mekong.parts.dto.outbound.PartOutboundIssueItemResponseDTO> responseItems = new ArrayList<>();
+        int totalQtyIssuedThisTime = 0;
+
+        for (com.mekong.parts.dto.outbound.PartOutboundIssueItemRequestDTO itReq : sortedReqItems) {
+            String pNum = itReq.getPartNumber().trim().toUpperCase();
+            PartReservationItem resItem = resItemMap.get(pNum);
+            UUID partId = resItem.getPartId();
+            int issueQty = itReq.getQuantity();
+
+            // Khóa dòng kho bi quan (Pessimistic Write Lock)
+            PartInventory inventory = partInventoryRepository.findByPartIdForUpdate(partId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin tồn kho cho phụ tùng ID: " + partId));
+
+            int onHandBefore = inventory.getQuantityOnHand() != null ? inventory.getQuantityOnHand() : 0;
+            int reservedBefore = inventory.getQuantityReserved() != null ? inventory.getQuantityReserved() : 0;
+
+            if (onHandBefore < issueQty) {
+                throw new PartReservationConflictException(
+                        "Tồn kho thực tế của phụ tùng " + itReq.getPartNumber() + " không đủ để xuất kho (" +
+                        "Tồn kho: " + onHandBefore + ", Yêu cầu xuất: " + issueQty + ").");
+            }
+
+            int onHandAfter = onHandBefore - issueQty;
+            int reservedAfter = Math.max(0, reservedBefore - issueQty);
+            inventory.setQuantityOnHand(onHandAfter);
+            inventory.setQuantityReserved(reservedAfter);
+            partInventoryRepository.save(inventory);
+
+            // Cập nhật số lượng đã xuất trong PartReservationItem
+            int issuedBefore = resItem.getQuantityIssued() != null ? resItem.getQuantityIssued() : 0;
+            int issuedAfter = issuedBefore + issueQty;
+            resItem.setQuantityIssued(issuedAfter);
+            partReservationItemRepository.save(resItem);
+
+            Optional<Part> partOpt = partRepository.findById(partId);
+            Part part = partOpt.orElse(null);
+            String partName = part != null ? part.getPartName() : "N/A";
+            String unit = part != null ? part.getUnit() : "Cái";
+            BigDecimal unitCost = (part != null && part.getRetailPrice() != null) ? part.getRetailPrice() : BigDecimal.ZERO;
+
+            // Ghi nhận nhật ký biến động kho (Audit Trail)
+            String refNo = "ISSUE-" + request.getRequestId().toString();
+            if (refNo.length() > 64) {
+                refNo = refNo.substring(0, 64);
+            }
+            String txNotes = "JobCard: " + jobCardId + ", Quotation: " + request.getQuotationId() + " v" + activeReservation.getQuotationVersion();
+            if (request.getNotes() != null && !request.getNotes().isBlank()) {
+                txNotes += " | " + request.getNotes();
+            }
+            if (txNotes.length() > 255) {
+                txNotes = txNotes.substring(0, 255);
+            }
+
+            PartStockTransaction transaction = PartStockTransaction.builder()
+                    .transactionType(PartStockTransaction.TYPE_OUTBOUND_WORKSHOP)
+                    .partId(partId)
+                    .referenceNumber(refNo)
+                    .quantityChanged(-issueQty)
+                    .unitCost(unitCost)
+                    .balanceQuantity(onHandAfter)
+                    .balanceUnitCost(unitCost)
+                    .warehouseLocation(inventory.getWarehouseLocation())
+                    .performedBy(request.getPerformedBy())
+                    .notes(txNotes)
+                    .createdAt(LocalDateTime.now())
+                    .build();
+            PartStockTransaction savedTx = partStockTransactionRepository.save(transaction);
+
+            // Thêm item vào phiếu xuất kho
+            com.mekong.parts.entity.PartOutboundIssueItem issueItem = com.mekong.parts.entity.PartOutboundIssueItem.builder()
+                    .reservationItemId(resItem.getItemId())
+                    .partId(partId)
+                    .partNumber(resItem.getPartNumber())
+                    .quantityIssued(issueQty)
+                    .unitCost(unitCost)
+                    .createdAt(LocalDateTime.now())
+                    .build();
+            issue.addItem(issueItem);
+
+            totalQtyIssuedThisTime += issueQty;
+
+            int remaining = resItem.getQuantityReserved() - issuedAfter;
+            int availableAfter = Math.max(0, onHandAfter - reservedAfter);
+
+            responseItems.add(com.mekong.parts.dto.outbound.PartOutboundIssueItemResponseDTO.builder()
+                    .reservationItemId(resItem.getItemId())
+                    .partId(partId)
+                    .partNumber(resItem.getPartNumber())
+                    .partName(partName)
+                    .unit(unit)
+                    .quantityIssuedThisTime(issueQty)
+                    .quantityReserved(resItem.getQuantityReserved())
+                    .totalQuantityIssued(issuedAfter)
+                    .quantityRemaining(remaining)
+                    .quantityOnHandAfter(onHandAfter)
+                    .quantityReservedAfter(reservedAfter)
+                    .quantityAvailableAfter(availableAfter)
+                    .stockTransactionId(savedTx.getTransactionId())
+                    .build());
+        }
+
+        issue.setTotalQuantityIssued(totalQtyIssuedThisTime);
+        com.mekong.parts.entity.PartOutboundIssue savedIssue = partOutboundIssueRepository.save(issue);
+
+        // Gán issueItemId cho DTO
+        Map<UUID, UUID> partToIssueItemId = new HashMap<>();
+        if (savedIssue.getItems() != null) {
+            for (com.mekong.parts.entity.PartOutboundIssueItem it : savedIssue.getItems()) {
+                if (it.getPartId() != null && it.getIssueItemId() != null) {
+                    partToIssueItemId.put(it.getPartId(), it.getIssueItemId());
+                }
+            }
+        }
+        responseItems.forEach(dto -> dto.setIssueItemId(partToIssueItemId.get(dto.getPartId())));
+
+        // 5. Kiểm tra nếu toàn bộ items trong reservation đã được xuất đủ -> Chuyển sang FULFILLED
+        boolean allFulfilled = reservationItems.stream()
+                .allMatch(it -> (it.getQuantityIssued() != null ? it.getQuantityIssued() : 0) >= it.getQuantityReserved());
+
+        if (allFulfilled) {
+            lockedReservation.setStatus(PartReservationStatus.FULFILLED);
+        }
+        lockedReservation.setUpdatedAt(LocalDateTime.now());
+        PartReservation savedReservation = partReservationRepository.save(lockedReservation);
+
+        return com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO.builder()
+                .issueId(savedIssue.getIssueId())
+                .requestId(savedIssue.getRequestId())
+                .jobCardId(savedIssue.getJobCardId())
+                .quotationId(savedIssue.getQuotationId())
+                .quotationVersion(savedIssue.getQuotationVersion())
+                .reservationId(savedReservation.getReservationId())
+                .reservationStatus(savedReservation.getStatus())
+                .totalItems(responseItems.size())
+                .totalQuantityIssued(totalQtyIssuedThisTime)
+                .notes(savedIssue.getNotes())
+                .performedBy(savedIssue.getPerformedBy())
+                .issuedAt(savedIssue.getCreatedAt())
+                .items(responseItems)
+                .build();
+    }
+
+    private com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO buildReplayIssueResponse(
+            com.mekong.parts.entity.PartOutboundIssue issue) {
+        List<com.mekong.parts.entity.PartOutboundIssueItem> items =
+                partOutboundIssueItemRepository.findByIssueIssueId(issue.getIssueId());
+        PartReservation res = partReservationRepository.findById(issue.getReservation().getReservationId())
+                .orElse(issue.getReservation());
+
+        List<UUID> partIds = items.stream().map(com.mekong.parts.entity.PartOutboundIssueItem::getPartId).collect(Collectors.toList());
+        Map<UUID, Part> partMap = partRepository.findAllById(partIds).stream()
+                .collect(Collectors.toMap(Part::getPartId, p -> p));
+        Map<UUID, PartInventory> invMap = partInventoryRepository.findByPartIdIn(partIds).stream()
+                .collect(Collectors.toMap(PartInventory::getPartId, inv -> inv));
+
+        List<PartReservationItem> resItems =
+                partReservationItemRepository.findByReservationReservationId(res.getReservationId());
+        Map<UUID, PartReservationItem> resItemMap = resItems.stream()
+                .collect(Collectors.toMap(PartReservationItem::getPartId, it -> it, (a, b) -> a));
+
+        List<com.mekong.parts.dto.outbound.PartOutboundIssueItemResponseDTO> itemDTOs = new ArrayList<>();
+        for (com.mekong.parts.entity.PartOutboundIssueItem it : items) {
+            Part part = partMap.get(it.getPartId());
+            PartInventory inv = invMap.get(it.getPartId());
+            PartReservationItem rItem = resItemMap.get(it.getPartId());
+
+            int onHand = (inv != null && inv.getQuantityOnHand() != null) ? inv.getQuantityOnHand() : 0;
+            int reserved = (inv != null && inv.getQuantityReserved() != null) ? inv.getQuantityReserved() : 0;
+            int available = Math.max(0, onHand - reserved);
+            int totalIssued = (rItem != null && rItem.getQuantityIssued() != null) ? rItem.getQuantityIssued() : it.getQuantityIssued();
+            int rQty = rItem != null ? rItem.getQuantityReserved() : it.getQuantityIssued();
+            int remaining = Math.max(0, rQty - totalIssued);
+
+            itemDTOs.add(com.mekong.parts.dto.outbound.PartOutboundIssueItemResponseDTO.builder()
+                    .issueItemId(it.getIssueItemId())
+                    .reservationItemId(it.getReservationItemId())
+                    .partId(it.getPartId())
+                    .partNumber(it.getPartNumber())
+                    .partName(part != null ? part.getPartName() : "N/A")
+                    .unit(part != null ? part.getUnit() : "Cái")
+                    .quantityIssuedThisTime(it.getQuantityIssued())
+                    .quantityReserved(rQty)
+                    .totalQuantityIssued(totalIssued)
+                    .quantityRemaining(remaining)
+                    .quantityOnHandAfter(onHand)
+                    .quantityReservedAfter(reserved)
+                    .quantityAvailableAfter(available)
+                    .stockTransactionId(null)
+                    .build());
+        }
+
+        return com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO.builder()
+                .issueId(issue.getIssueId())
+                .requestId(issue.getRequestId())
+                .jobCardId(issue.getJobCardId())
+                .quotationId(issue.getQuotationId())
+                .quotationVersion(issue.getQuotationVersion())
+                .reservationId(res.getReservationId())
+                .reservationStatus(res.getStatus())
+                .totalItems(itemDTOs.size())
+                .totalQuantityIssued(issue.getTotalQuantityIssued())
+                .notes(issue.getNotes())
+                .performedBy(issue.getPerformedBy())
+                .issuedAt(issue.getCreatedAt())
                 .items(itemDTOs)
                 .build();
     }

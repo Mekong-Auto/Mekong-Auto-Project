@@ -55,4 +55,19 @@ public interface JobCardOutboundService {
     com.mekong.parts.dto.PartReservationReleaseResponseDTO releaseJobCardParts(
             UUID jobCardId,
             com.mekong.parts.dto.PartReservationReleaseRequestDTO request);
+
+    /**
+     * Xuất phụ tùng thực tế từ kho cho thợ sửa chữa theo Lệnh sửa chữa (Physical Stock Outbound Issue).
+     * Trừ quantity_on_hand và quantity_reserved theo lượng thực xuất, tăng quantity_issued trên từng dòng giữ chỗ.
+     * Ghi nhận lịch sử giao dịch OUTBOUND_WORKSHOP vào bảng part_stock_transactions.
+     * Khi đã xuất đủ toàn bộ số lượng giữ chỗ, tự động chuyển trạng thái phiếu giữ chỗ sang FULFILLED.
+     * Idempotent bền vững theo requestId: Retry cùng requestId và cùng payload sẽ trả lại kết quả cũ, không xuất lần hai.
+     *
+     * @param jobCardId Định danh UUID của Lệnh sửa chữa
+     * @param request Dữ liệu yêu cầu xuất kho (quotationId, quotationVersion, requestId, danh sách {partNumber, quantity})
+     * @return Kết quả phiếu xuất kho chi tiết kèm biến động tồn kho
+     */
+    com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO issueJobCardParts(
+            UUID jobCardId,
+            com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO request);
 }
