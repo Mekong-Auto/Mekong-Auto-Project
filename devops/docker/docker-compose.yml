@@ -60,6 +60,8 @@ services:
           psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
           if [ "$$database" = "mekong_workshop" ]; then
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_workshop_completion.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_workshop_vehicle_job_card_timeline.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
           fi
         done

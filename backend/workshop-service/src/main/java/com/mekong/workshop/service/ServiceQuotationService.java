@@ -81,6 +81,17 @@ public class ServiceQuotationService {
         return quotationRepository.save(quotation);
     }
 
+    public ServiceQuotation send(UUID quotationId) {
+        ServiceQuotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+        if (!"DRAFT".equals(quotation.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only DRAFT quotations can be sent to the customer");
+        }
+        quotation.setStatus("SENT_TO_CUSTOMER");
+        return quotationRepository.save(quotation);
+    }
+
     public ServiceQuotation generate(UUID jobCardId, GenerateQuotationRequest request) {
         if (!jobCardRepository.existsById(jobCardId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");

@@ -17,4 +17,6 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
     List<JobCard> findByCustomerIdAndVin(UUID customerId, String vin);
 
     List<JobCard> findByStatus(String status);
+
+    List<JobCard> findByVinAndStatusIn(String vin, List<String> statuses);
 }
