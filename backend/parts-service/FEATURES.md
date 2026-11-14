@@ -177,7 +177,7 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được kh
 | :--- | :--- | :---: |
 | **Thêm / Sửa / Xóa phụ tùng** | Các API `POST /api/v1/parts`, `PUT /api/v1/parts/{id}`, `DELETE /api/v1/parts/{id}` để quản trị viên tạo mới hoặc điều chỉnh thông số phụ tùng | Chưa triển khai API |
 | **Bán lẻ phụ tùng tại quầy POS** | API tạo đơn bán lẻ, trừ kho khả dụng và phát hành hóa đơn tại quầy cho khách vãng lai | Chưa triển khai API |
-| **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | Đã xong tra cứu và preview cấp phát (TASK V01–V02), chuẩn bị làm API giữ chỗ và xuất kho (V03–V04) |
+| **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | Đã hoàn thành Tra cứu, Preview (V01–V02), Reserve All-or-Nothing (V03B), Release (V03C) và Atomic Replacement (V03D). Đang chuẩn bị xuất kho thực tế (V04). |
 | **Đặt hàng Hãng OEM (Backorder)** | API tự động/thủ công tạo đơn mua hàng gửi sang cổng Hãng (Mockoon :3001) khi tồn kho chạm mức tối thiểu | Chưa triển khai API |
 
 ---

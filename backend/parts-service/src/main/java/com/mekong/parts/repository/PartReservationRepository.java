@@ -34,4 +34,9 @@ public interface PartReservationRepository extends JpaRepository<PartReservation
      * Tìm tất cả các phiếu giữ chỗ theo Lệnh sửa chữa.
      */
     List<PartReservation> findByJobCardIdOrderByCreatedAtDesc(UUID jobCardId);
+
+    /**
+     * Tìm tất cả các phiếu giữ chỗ theo Báo giá, sắp xếp theo phiên bản giảm dần.
+     */
+    List<PartReservation> findByQuotationIdOrderByQuotationVersionDesc(UUID quotationId);
 }

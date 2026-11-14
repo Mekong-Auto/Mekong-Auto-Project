@@ -630,20 +630,21 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
       ```
     *Kết quả mong đợi: HTTP 200 OK, trả về tổng quan `allSufficient`, `canProceedToIssue`, số dòng đủ/thiếu hàng và chi tiết từng dòng.*
 
-11. **API 10: Giữ chỗ phụ tùng cho Lệnh sửa chữa (Job Card Parts Reservation - All-or-Nothing):**
+11. **API 10: Giữ chỗ phụ tùng cho Lệnh sửa chữa (Job Card Parts Reservation - All-or-Nothing & Atomic Replacement):**
     - *Mục đích:* Khi khách duyệt báo giá, Workshop gửi yêu cầu giữ chỗ phụ tùng sang Parts Service. Hệ thống khóa bi quan `PESSIMISTIC_WRITE` theo thứ tự canonical chống deadlock, kiểm tra tồn kho khả dụng All-or-Nothing (nếu thiếu 1 món trả 409 từ chối tất cả kèm danh sách thiếu; nếu đủ thì tăng `quantity_reserved` trong `part_inventory`, giữ nguyên `quantity_on_hand`, tạo phiếu giữ chỗ trong `part_reservations` và `part_reservation_items`).
+    - *Thay thế nguyên tử khi đổi báo giá (Atomic Replacement - V03D):* Khi Workshop tăng `quotationVersion`, hệ thống tự động tính chênh lệch delta theo từng phụ tùng, kiểm tra khả dụng, nếu đủ thì cập nhật inventory, chuyển phiên bản cũ sang `CANCELLED` và kích hoạt phiên bản mới `ACTIVE` trong cùng 1 transaction nguyên tử. Nếu thiếu bất kỳ món nào, tự động rollback toàn bộ và giữ nguyên phiên bản cũ. Chống lại version cũ đến muộn (409) và từ chối thay thế nếu đã phát sinh xuất kho một phần (`quantity_issued > 0`).
     - *Ví dụ Request:*
       ```bash
       curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/reserve" \
         -H "Content-Type: application/json" \
         -d '{
           "quotationId": "b1a2c3d4-0000-0000-0000-000000000001",
-          "quotationVersion": 1,
+          "quotationVersion": 2,
           "items": [
             { "partNumber": "OIL-5W30", "quantity": 4 },
             { "partNumber": "FILTER-OIL-01", "quantity": 1 }
           ],
-          "notes": "Khách duyệt báo giá lần 1"
+          "notes": "Khách duyệt báo giá lần 2 (thay thế nguyên tử V1)"
         }'
       ```
     *Kết quả mong đợi:*
@@ -671,16 +672,16 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
 > [!TIP]
 > **Về chức năng Nhập kho & Xuất kho (Stock Inbound / Outbound):**
 > - **Stock Inbound:** Đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`.
-> - **Stock Outbound:** Đã hoàn thiện tra cứu phụ tùng, xem trước khả năng cấp phát an toàn (Preview), giữ chỗ All-or-Nothing (Reserve) và giải phóng tồn kho (Release) với cơ chế chống deadlock và bảo vệ dữ liệu tuyệt đối.
+> - **Stock Outbound:** Đã hoàn thiện tra cứu phụ tùng, xem trước khả năng cấp phát an toàn (Preview), giữ chỗ All-or-Nothing (Reserve), giải phóng tồn kho (Release) và thay thế giữ chỗ nguyên tử (Atomic Replacement) với cơ chế chống deadlock và bảo vệ dữ liệu tuyệt đối.
 
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 123 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 125 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả mong đợi: 123 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 125 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 178 bài Test (gồm 123 Unit Tests + 55 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 185 bài Test (gồm 125 Unit Tests + 60 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -690,7 +691,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 178 tests PASS (123 Surefire + 55 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 185 tests PASS (125 Surefire + 60 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.

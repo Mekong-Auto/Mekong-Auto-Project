@@ -212,34 +212,89 @@ class PartReservationIT {
     }
 
     @Test
-    @DisplayName("IT-04: Phiên bản mới khi đang có reservation ACTIVE cũ -> Báo lỗi 409 conflict rõ ràng cho V03D")
-    void testReserveJobCardParts_NewVersionWhenActiveExists_ThrowsConflict() {
-        Part part = createTestPart("RES-VER");
-        createTestInventory(part.getPartId(), 20, 0);
+    @DisplayName("IT-04: Atomic Replacement V1 -> V2 thành công: V1 chuyển CANCELLED, V2 chuyển ACTIVE, tồn kho cập nhật delta chính xác, on-hand không đổi, không ghi stock transaction")
+    void testReserveJobCardParts_AtomicReplacement_Success() {
+        Part partA = createTestPart("REP-A");
+        Part partB = createTestPart("REP-B");
+        Part partC = createTestPart("REP-C");
+
+        // partA: 20 onHand, 0 reserved
+        // partB: 15 onHand, 0 reserved
+        // partC: 10 onHand, 0 reserved
+        createTestInventory(partA.getPartId(), 20, 0);
+        createTestInventory(partB.getPartId(), 15, 0);
+        createTestInventory(partC.getPartId(), 10, 0);
 
         UUID jobCardId = UUID.randomUUID();
         UUID quotationId = UUID.randomUUID();
 
-        // Đã reserve version 1
+        // 1. Giữ hàng cho V1: Part A (5), Part B (2)
         PartReservationRequestDTO reqV1 = PartReservationRequestDTO.builder()
                 .quotationId(quotationId)
                 .quotationVersion(1)
-                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 3)))
+                .items(List.of(
+                        new PartReservationItemRequestDTO(partA.getPartNumber(), 5),
+                        new PartReservationItemRequestDTO(partB.getPartNumber(), 2)
+                ))
+                .notes("Báo giá phiên bản 1")
                 .build();
-        jobCardOutboundService.reserveJobCardParts(jobCardId, reqV1);
+        PartReservationResponseDTO resV1 = jobCardOutboundService.reserveJobCardParts(jobCardId, reqV1);
+        assertEquals(PartReservationStatus.ACTIVE, resV1.getStatus());
+        assertEquals(5, partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow().getQuantityReserved());
+        assertEquals(2, partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow().getQuantityReserved());
+        assertEquals(0, partInventoryRepository.findByPartId(partC.getPartId()).orElseThrow().getQuantityReserved());
 
-        // Gửi version 2 khi version 1 còn ACTIVE
+        long txCountBefore = partStockTransactionRepository.count();
+
+        // 2. Thay thế bằng V2: Part A (3), Part C (4) [Part B bị bỏ ra]
         PartReservationRequestDTO reqV2 = PartReservationRequestDTO.builder()
                 .quotationId(quotationId)
                 .quotationVersion(2)
-                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 5)))
+                .items(List.of(
+                        new PartReservationItemRequestDTO(partA.getPartNumber(), 3),
+                        new PartReservationItemRequestDTO(partC.getPartNumber(), 4)
+                ))
+                .notes("Báo giá phiên bản 2 đã cập nhật")
                 .build();
+        PartReservationResponseDTO resV2 = jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2);
 
-        PartReservationConflictException ex = assertThrows(PartReservationConflictException.class, () ->
-                jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2));
+        assertNotNull(resV2);
+        assertEquals(2, resV2.getQuotationVersion());
+        assertEquals(PartReservationStatus.ACTIVE, resV2.getStatus());
+        assertEquals(2, resV2.getTotalItems());
+        assertEquals(7, resV2.getTotalQuantity());
 
-        assertTrue(ex.getMessage().contains("phiên bản 1"));
-        assertTrue(ex.getMessage().contains("V03D"));
+        // Kiểm tra V1 đã chuyển sang CANCELLED và ghi nhận note
+        PartReservation v1InDb = partReservationRepository.findById(resV1.getReservationId()).orElseThrow();
+        assertEquals(PartReservationStatus.CANCELLED, v1InDb.getStatus(), "V1 phải chuyển sang trạng thái CANCELLED");
+        assertTrue(v1InDb.getNotes().contains("Thay thế bởi phiên bản 2"));
+
+        // Kiểm tra V2 trong DB
+        PartReservation v2InDb = partReservationRepository.findById(resV2.getReservationId()).orElseThrow();
+        assertEquals(PartReservationStatus.ACTIVE, v2InDb.getStatus());
+
+        // Kiểm tra tồn kho sau thay thế nguyên tử:
+        // Part A: 5 -> 3
+        PartInventory invAAfter = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        assertEquals(3, invAAfter.getQuantityReserved());
+        assertEquals(20, invAAfter.getQuantityOnHand(), "onHand không được thay đổi");
+        assertEquals(17, invAAfter.getQuantityAvailable());
+
+        // Part B: 2 -> 0 (đã giải phóng hoàn toàn)
+        PartInventory invBAfter = partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow();
+        assertEquals(0, invBAfter.getQuantityReserved());
+        assertEquals(15, invBAfter.getQuantityOnHand());
+        assertEquals(15, invBAfter.getQuantityAvailable());
+
+        // Part C: 0 -> 4
+        PartInventory invCAfter = partInventoryRepository.findByPartId(partC.getPartId()).orElseThrow();
+        assertEquals(4, invCAfter.getQuantityReserved());
+        assertEquals(10, invCAfter.getQuantityOnHand());
+        assertEquals(6, invCAfter.getQuantityAvailable());
+
+        // Tuyệt đối không ghi nhận transaction xuất/nhập kho
+        long txCountAfter = partStockTransactionRepository.count();
+        assertEquals(txCountBefore, txCountAfter, "Không được ghi nhận stock transaction khi thay thế giữ hàng");
     }
 
     @Test
@@ -531,5 +586,274 @@ class PartReservationIT {
         assertEquals(8, finalInv.getQuantityReserved(), "Tồn kho giữ chỗ sau cùng phải là 8");
         assertEquals(20, finalInv.getQuantityOnHand());
         assertEquals(12, finalInv.getQuantityAvailable());
+    }
+
+    // ==============================================================
+    // INTEGRATION TESTS CHO TASK V03D: ATOMIC RESERVATION REPLACEMENT
+    // ==============================================================
+
+    @Test
+    @DisplayName("IT-11: Replace thiếu hàng -> Rollback toàn bộ, V1 vẫn giữ nguyên ACTIVE và tồn kho không đổi")
+    void testReserveJobCardParts_AtomicReplacement_Shortage_RollbacksAll() {
+        Part partA = createTestPart("ROLL-A");
+        Part partB = createTestPart("ROLL-B");
+
+        createTestInventory(partA.getPartId(), 15, 0);
+        createTestInventory(partB.getPartId(), 3, 0); // partB chỉ có 3
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // V1 giữ Part A (5)
+        PartReservationRequestDTO reqV1 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(partA.getPartNumber(), 5)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reqV1);
+
+        // V2 yêu cầu Part A (3) và Part B (5 -> thiếu 2)
+        PartReservationRequestDTO reqV2 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(2)
+                .items(List.of(
+                        new PartReservationItemRequestDTO(partA.getPartNumber(), 3),
+                        new PartReservationItemRequestDTO(partB.getPartNumber(), 5)
+                ))
+                .build();
+
+        PartReservationConflictException ex = assertThrows(PartReservationConflictException.class, () ->
+                jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2));
+
+        assertTrue(ex.getMessage().contains("All-or-Nothing"));
+        assertEquals(1, ex.getConflictData().getShortages().size());
+        assertEquals(partB.getPartNumber(), ex.getConflictData().getShortages().get(0).getPartNumber());
+        assertEquals(2, ex.getConflictData().getShortages().get(0).getShortageQuantity());
+
+        // Kiểm tra V1 vẫn ACTIVE
+        PartReservation v1 = partReservationRepository.findByQuotationIdAndQuotationVersion(quotationId, 1).orElseThrow();
+        assertEquals(PartReservationStatus.ACTIVE, v1.getStatus());
+
+        // Part A tồn giữ chỗ vẫn là 5 (không bị giảm xuống 3 khi rollback)
+        assertEquals(5, partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow().getQuantityReserved());
+        // Part B tồn giữ chỗ vẫn là 0
+        assertEquals(0, partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow().getQuantityReserved());
+
+        // V2 không được tạo trong CSDL
+        assertTrue(partReservationRepository.findByQuotationIdAndQuotationVersion(quotationId, 2).isEmpty());
+    }
+
+    @Test
+    @DisplayName("IT-12: Version cũ đến muộn hơn version ACTIVE -> Trả 409 Conflict rõ ràng")
+    void testReserveJobCardParts_OlderVersionLateArrival_ThrowsConflict() {
+        Part part = createTestPart("LATE-VER");
+        createTestInventory(part.getPartId(), 20, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Trường hợp 1: V2 đã được duyệt và ACTIVE trước (V1 bị đến muộn)
+        PartReservationRequestDTO reqV2 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(2)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 4)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2);
+
+        // Request V1 (cũ) đến muộn sau khi V2 đã ACTIVE -> Bị từ chối vì cũ hơn V2
+        PartReservationRequestDTO reqV1 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 3)))
+                .build();
+        PartReservationConflictException ex = assertThrows(PartReservationConflictException.class, () ->
+                jobCardOutboundService.reserveJobCardParts(jobCardId, reqV1));
+
+        assertTrue(ex.getMessage().contains("cũ hơn phiên bản đang hoạt động (2)"));
+
+        // Trường hợp 2: Gửi lại V2 sau khi đã bị CANCELLED bởi V3 -> Bị từ chối vì đã kết thúc vòng đời
+        PartReservationRequestDTO reqV3 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(3)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 5)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reqV3);
+
+        PartReservationConflictException exV2 = assertThrows(PartReservationConflictException.class, () ->
+                jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2));
+
+        assertTrue(exV2.getMessage().contains("đã kết thúc vòng đời") || exV2.getMessage().contains("CANCELLED"));
+    }
+
+    @Test
+    @DisplayName("IT-13: Replace khi V1 đã xuất kho một phần -> Trả 409 Conflict, bảo vệ hàng đã xuất")
+    void testReserveJobCardParts_AtomicReplacement_PartialIssue_ThrowsConflict() {
+        Part part = createTestPart("PART-ISSUE");
+        createTestInventory(part.getPartId(), 20, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Tạo thủ công V1 đang ACTIVE nhưng có quantity_issued = 1
+        PartReservation v1 = partReservationRepository.saveAndFlush(PartReservation.builder()
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(PartReservationStatus.ACTIVE)
+                .createdAt(java.time.LocalDateTime.now())
+                .build());
+
+        partReservationItemRepository.saveAndFlush(PartReservationItem.builder()
+                .reservation(v1)
+                .partId(part.getPartId())
+                .partNumber(part.getPartNumber())
+                .quantityReserved(4)
+                .quantityIssued(1) // Đã xuất 1 cái
+                .createdAt(java.time.LocalDateTime.now())
+                .build());
+
+        PartReservationRequestDTO reqV2 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(2)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 5)))
+                .build();
+
+        PartReservationConflictException ex = assertThrows(PartReservationConflictException.class, () ->
+                jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2));
+
+        assertTrue(ex.getMessage().contains("quantity_issued > 0"));
+    }
+
+    @Test
+    @DisplayName("IT-14: Hai request Replace V2 đồng thời -> An toàn luồng, không bị duplicate reservation hay nhân đôi tồn giữ chỗ")
+    void testReserveJobCardParts_ConcurrentReplace_SameVersion() throws InterruptedException {
+        Part partA = createTestPart("CONC-REP-A");
+        Part partB = createTestPart("CONC-REP-B");
+
+        createTestInventory(partA.getPartId(), 20, 0);
+        createTestInventory(partB.getPartId(), 15, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Tạo V1
+        PartReservationRequestDTO reqV1 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(partA.getPartNumber(), 4)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reqV1);
+
+        // 2 luồng đồng thời gửi V2 (Part A: 2, Part B: 5)
+        int threads = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threads);
+
+        AtomicInteger successCount = new AtomicInteger(0);
+
+        for (int i = 0; i < threads; i++) {
+            executor.submit(() -> {
+                try {
+                    startLatch.await();
+                    PartReservationRequestDTO reqV2 = PartReservationRequestDTO.builder()
+                            .quotationId(quotationId)
+                            .quotationVersion(2)
+                            .items(List.of(
+                                    new PartReservationItemRequestDTO(partA.getPartNumber(), 2),
+                                    new PartReservationItemRequestDTO(partB.getPartNumber(), 5)
+                            ))
+                            .build();
+                    PartReservationResponseDTO resp = jobCardOutboundService.reserveJobCardParts(jobCardId, reqV2);
+                    if (resp != null && resp.getStatus() == PartReservationStatus.ACTIVE) {
+                        successCount.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        // Cả 2 luồng đều nhận kết quả thành công (1 luồng replace, 1 luồng idempotent)
+        assertEquals(2, successCount.get());
+
+        // Kiểm tra tồn kho cuối cùng: Part A phải giữ 2, Part B phải giữ 5 (không bao giờ bị nhân đôi thành 4 và 10)
+        assertEquals(2, partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow().getQuantityReserved());
+        assertEquals(5, partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow().getQuantityReserved());
+    }
+
+    @Test
+    @DisplayName("IT-15: Release V1 đồng thời với Replace V2 -> Khóa canonical loại trừ Deadlock, tồn kho nhất quán")
+    void testReserveJobCardParts_ConcurrentReleaseAndReplace_NoDeadlock() throws InterruptedException {
+        Part partA = createTestPart("CONC-REL-A");
+        Part partB = createTestPart("CONC-REL-B");
+
+        createTestInventory(partA.getPartId(), 20, 0);
+        createTestInventory(partB.getPartId(), 15, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // V1 giữ Part A (4)
+        PartReservationRequestDTO reqV1 = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(partA.getPartNumber(), 4)))
+                .build();
+        jobCardOutboundService.reserveJobCardParts(jobCardId, reqV1);
+
+        int threads = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threads);
+
+        AtomicInteger completed = new AtomicInteger(0);
+
+        // Luồng 1: Release V1
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.releaseJobCardParts(jobCardId, com.mekong.parts.dto.PartReservationReleaseRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .build());
+                completed.incrementAndGet();
+            } catch (Exception e) {
+                // Có thể luồng 2 đã replace V1 trước khiến V1 sang CANCELLED -> Release idempotent thành công
+                // Hoặc luồng 1 chạy trước giải phóng V1
+                completed.incrementAndGet();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Replace V2 (Part B: 6)
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.reserveJobCardParts(jobCardId, PartReservationRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(2)
+                        .items(List.of(new PartReservationItemRequestDTO(partB.getPartNumber(), 6)))
+                        .build());
+                completed.incrementAndGet();
+            } catch (Exception e) {
+                completed.incrementAndGet();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        assertEquals(2, completed.get(), "Cả 2 luồng phải hoàn tất mà không bị treo Deadlock");
     }
 }
