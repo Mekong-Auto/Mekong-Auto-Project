@@ -611,21 +611,41 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
        -d '{"quantity": -5, "unitCost": -100.00}'
      ```
 
+9. **API 8: Tra cứu danh sách phụ tùng theo Lệnh sửa chữa (Job Card Parts Lookup):**
+   - *Mục đích:* Lấy toàn bộ các dòng phụ tùng được yêu cầu cho Lệnh sửa chữa xưởng: mã SKU, tên, số lượng yêu cầu, số lượng đã cấp phát, đơn giá và trạng thái (`APPROVED`, `RESERVED`, `ISSUED`, v.v.).
+     ```bash
+     # Tra cứu phụ tùng của một Job Card (thay UUID bằng mã lệnh sửa chữa thực tế):
+     curl -s "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555"
+     ```
+   *Kết quả mong đợi: HTTP 200 OK, trả về mảng danh sách phụ tùng kèm tên và SKU (hoặc mảng rỗng nếu Job Card chưa đăng ký phụ tùng).*
+
+10. **API 9: Xem trước khả năng cấp phát phụ tùng (Stock Outbound Preview):**
+    - *Mục đích:* Đối chiếu nhu cầu phụ tùng của Job Card với tồn kho thực tế, phân loại chi tiết từng dòng (`SUFFICIENT_STOCK`, `INSUFFICIENT_STOCK`, `ALREADY_COMPLETED`, `NOT_ALLOWED_STATUS`) và tính số lượng thiếu `shortageQuantity` mà hoàn toàn KHÔNG cập nhật kho hay ghi database.
+      ```bash
+      # Cách 1: Gọi qua GET
+      curl -s "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/preview"
+
+      # Cách 2: Gọi qua POST
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/preview"
+      ```
+    *Kết quả mong đợi: HTTP 200 OK, trả về tổng quan `allSufficient`, `canProceedToIssue`, số dòng đủ/thiếu hàng và chi tiết từng dòng.*
+
 > [!NOTE]
 > Các con số cụ thể trong tài liệu như **6.000 phụ tùng**, **188 LOW_STOCK**, **5.812 IN_STOCK**, **0 OUT_OF_STOCK** là kết quả thống kê dựa trên bộ dữ liệu mẫu khởi tạo `mekong_parts_6000sp.sql`. Đây là số liệu tham chiếu kiểm thử cho tập dữ liệu seed hiện tại, không phải là ràng buộc cứng của hệ thống. Nếu database chạy trên môi trường dữ liệu khác, các con số này sẽ phản ánh chính xác theo dữ liệu thực tế của database đó.
 
 > [!TIP]
-> **Về chức năng Nhập kho (Stock Inbound):**
-> Nghiệp vụ nhập kho đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`. Mọi thao tác đều thực thi trong một `@Transactional` duy nhất và tự động rollback nếu xảy ra bất kỳ lỗi nào.
+> **Về chức năng Nhập kho & Xuất kho (Stock Inbound / Outbound):**
+> - **Stock Inbound:** Đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`.
+> - **Stock Outbound:** Đã hoàn thiện tra cứu phụ tùng và xem trước khả năng cấp phát (Preview Outbound) an toàn, không làm thay đổi tồn kho hay ghi database khi xem trước.
 
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 79 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 94 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả mong đợi: 79 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 94 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 116 bài Test (gồm 79 Unit Tests + 37 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 139 bài Test (gồm 94 Unit Tests + 45 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -635,7 +655,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 116 tests PASS (79 Surefire + 37 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 139 tests PASS (94 Surefire + 45 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.

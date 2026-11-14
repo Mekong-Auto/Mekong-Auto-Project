@@ -1,0 +1,385 @@
+package com.mekong.parts.service;
+
+import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
+import com.mekong.parts.dto.JobCardPartPreviewItemDTO;
+import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.dto.JobCardPartStatus;
+import com.mekong.parts.entity.JobCardPart;
+import com.mekong.parts.entity.Part;
+import com.mekong.parts.entity.PartInventory;
+import com.mekong.parts.repository.JobCardPartRepository;
+import com.mekong.parts.repository.PartInventoryRepository;
+import com.mekong.parts.repository.PartRepository;
+import com.mekong.parts.service.impl.JobCardOutboundServiceImpl;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("JobCardOutboundService Unit Tests")
+class JobCardOutboundServiceUnitTest {
+
+    @Mock
+    private JobCardPartRepository jobCardPartRepository;
+
+    @Mock
+    private PartRepository partRepository;
+
+    @Mock
+    private PartInventoryRepository partInventoryRepository;
+
+    private JobCardOutboundServiceImpl outboundService;
+
+    @BeforeEach
+    void setUp() {
+        outboundService = new JobCardOutboundServiceImpl(
+                jobCardPartRepository,
+                partRepository,
+                partInventoryRepository
+        );
+    }
+
+    @Test
+    @DisplayName("Tra cứu phụ tùng Job Card: trả về danh sách đầy đủ SKU, tên và tổng tiền")
+    void testGetJobCardParts_Success() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+
+        JobCardPart jcp = JobCardPart.builder()
+                .itemId(itemId)
+                .jobCardId(jobCardId)
+                .partId(partId)
+                .quantityRequested(4)
+                .quantityIssued(1)
+                .unitPrice(new BigDecimal("150000.00"))
+                .status(JobCardPartStatus.APPROVED)
+                .build();
+
+        Part part = new Part();
+        part.setPartId(partId);
+        part.setPartNumber("PT-TEST-001");
+        part.setPartName("Lọc dầu động cơ Corolla Cross");
+        part.setUnit("Cái");
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(jcp));
+        when(partRepository.findAllById(List.of(partId))).thenReturn(List.of(part));
+
+        List<JobCardPartResponseDTO> result = outboundService.getJobCardParts(jobCardId);
+
+        assertThat(result).hasSize(1);
+        JobCardPartResponseDTO dto = result.get(0);
+        assertThat(dto.getItemId()).isEqualTo(itemId);
+        assertThat(dto.getJobCardId()).isEqualTo(jobCardId);
+        assertThat(dto.getPartId()).isEqualTo(partId);
+        assertThat(dto.getPartNumber()).isEqualTo("PT-TEST-001");
+        assertThat(dto.getPartName()).isEqualTo("Lọc dầu động cơ Corolla Cross");
+        assertThat(dto.getUnit()).isEqualTo("Cái");
+        assertThat(dto.getQuantityRequested()).isEqualTo(4);
+        assertThat(dto.getQuantityIssued()).isEqualTo(1);
+        assertThat(dto.getUnitPrice()).isEqualByComparingTo("150000.00");
+        assertThat(dto.getTotalAmount()).isEqualByComparingTo("600000.00"); // 150.000 * 4
+        assertThat(dto.getStatus()).isEqualTo(JobCardPartStatus.APPROVED);
+    }
+
+    @Test
+    @DisplayName("Tra cứu phụ tùng Job Card: trả về danh sách rỗng khi Job Card chưa có phụ tùng")
+    void testGetJobCardParts_EmptyList() {
+        UUID jobCardId = UUID.randomUUID();
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(Collections.emptyList());
+
+        List<JobCardPartResponseDTO> result = outboundService.getJobCardParts(jobCardId);
+
+        assertThat(result).isEmpty();
+        verifyNoInteractions(partRepository);
+    }
+
+    @Test
+    @DisplayName("Tra cứu phụ tùng Job Card: ném ngoại lệ khi jobCardId bị null")
+    void testGetJobCardParts_NullJobCardId_ThrowsException() {
+        assertThatThrownBy(() -> outboundService.getJobCardParts(null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("jobCardId không được để trống");
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Job Card rỗng trả về preview an toàn với totalItems = 0")
+    void testPreviewOutbound_EmptyJobCard() {
+        UUID jobCardId = UUID.randomUUID();
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(Collections.emptyList());
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        assertThat(preview.getJobCardId()).isEqualTo(jobCardId);
+        assertThat(preview.getTotalItems()).isZero();
+        assertThat(preview.getEligibleItemsCount()).isZero();
+        assertThat(preview.isAllSufficient()).isTrue();
+        assertThat(preview.isCanProceedToIssue()).isFalse();
+        assertThat(preview.getItems()).isEmpty();
+        assertThat(preview.getNote()).contains("chưa có phụ tùng/vật tư");
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Đủ tồn kho khả dụng (SUFFICIENT_STOCK)")
+    void testPreviewOutbound_SufficientStock() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        JobCardPart jcp = JobCardPart.builder()
+                .itemId(UUID.randomUUID())
+                .jobCardId(jobCardId)
+                .partId(partId)
+                .quantityRequested(5)
+                .quantityIssued(0)
+                .unitPrice(new BigDecimal("200000.00"))
+                .status(JobCardPartStatus.APPROVED)
+                .build();
+
+        Part part = new Part();
+        part.setPartId(partId);
+        part.setPartNumber("PT-TEST-002");
+        part.setPartName("Bugi Iridium");
+        part.setUnit("Cái");
+
+        PartInventory pi = PartInventory.builder()
+                .partId(partId)
+                .warehouseLocation("KHO-A-01")
+                .quantityOnHand(20)
+                .quantityReserved(5)
+                .quantityAvailable(15)
+                .build();
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(jcp));
+        when(partRepository.findAllById(List.of(partId))).thenReturn(List.of(part));
+        when(partInventoryRepository.findByPartIdIn(List.of(partId))).thenReturn(List.of(pi));
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        assertThat(preview.getTotalItems()).isEqualTo(1);
+        assertThat(preview.getEligibleItemsCount()).isEqualTo(1);
+        assertThat(preview.getSufficientItemsCount()).isEqualTo(1);
+        assertThat(preview.getInsufficientItemsCount()).isZero();
+        assertThat(preview.isAllSufficient()).isTrue();
+        assertThat(preview.isCanProceedToIssue()).isTrue();
+
+        JobCardPartPreviewItemDTO item = preview.getItems().get(0);
+        assertThat(item.getFulfillmentStatus()).isEqualTo("SUFFICIENT_STOCK");
+        assertThat(item.getCanFulfill()).isTrue();
+        assertThat(item.getShortageQuantity()).isZero();
+        assertThat(item.getQuantityRemaining()).isEqualTo(5);
+        assertThat(item.getQuantityAvailable()).isEqualTo(15);
+        assertThat(item.getMessage()).contains("Đủ tồn kho khả dụng");
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Thiếu tồn kho (INSUFFICIENT_STOCK) tính đúng shortageQuantity")
+    void testPreviewOutbound_InsufficientStock() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        JobCardPart jcp = JobCardPart.builder()
+                .itemId(UUID.randomUUID())
+                .jobCardId(jobCardId)
+                .partId(partId)
+                .quantityRequested(10)
+                .quantityIssued(2) // còn cần 8
+                .unitPrice(new BigDecimal("350000.00"))
+                .status(JobCardPartStatus.APPROVED)
+                .build();
+
+        Part part = new Part();
+        part.setPartId(partId);
+        part.setPartNumber("PT-TEST-003");
+        part.setPartName("Má phanh trước");
+        part.setUnit("Bộ");
+
+        PartInventory pi = PartInventory.builder()
+                .partId(partId)
+                .warehouseLocation("KHO-A-02")
+                .quantityOnHand(5)
+                .quantityReserved(2)
+                .quantityAvailable(3)
+                .build(); // Khả dụng chỉ có 3, cần 8 -> thiếu 5
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(jcp));
+        when(partRepository.findAllById(List.of(partId))).thenReturn(List.of(part));
+        when(partInventoryRepository.findByPartIdIn(List.of(partId))).thenReturn(List.of(pi));
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        assertThat(preview.getTotalItems()).isEqualTo(1);
+        assertThat(preview.getEligibleItemsCount()).isEqualTo(1);
+        assertThat(preview.getSufficientItemsCount()).isZero();
+        assertThat(preview.getInsufficientItemsCount()).isEqualTo(1);
+        assertThat(preview.isAllSufficient()).isFalse();
+        assertThat(preview.isCanProceedToIssue()).isFalse();
+
+        JobCardPartPreviewItemDTO item = preview.getItems().get(0);
+        assertThat(item.getFulfillmentStatus()).isEqualTo("INSUFFICIENT_STOCK");
+        assertThat(item.getCanFulfill()).isFalse();
+        assertThat(item.getShortageQuantity()).isEqualTo(5); // 8 - 3
+        assertThat(item.getQuantityRemaining()).isEqualTo(8);
+        assertThat(item.getQuantityAvailable()).isEqualTo(3);
+        assertThat(item.getMessage()).contains("Thiếu 5 Bộ trong kho");
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Phụ tùng đã cấp phát đầy đủ (ALREADY_COMPLETED)")
+    void testPreviewOutbound_AlreadyCompleted() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        JobCardPart jcp = JobCardPart.builder()
+                .itemId(UUID.randomUUID())
+                .jobCardId(jobCardId)
+                .partId(partId)
+                .quantityRequested(4)
+                .quantityIssued(4) // đã xuất đủ
+                .unitPrice(new BigDecimal("100000.00"))
+                .status(JobCardPartStatus.ISSUED)
+                .build();
+
+        Part part = new Part();
+        part.setPartId(partId);
+        part.setPartNumber("PT-TEST-004");
+        part.setPartName("Gioăng cao su");
+        part.setUnit("Cái");
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(jcp));
+        when(partRepository.findAllById(List.of(partId))).thenReturn(List.of(part));
+        when(partInventoryRepository.findByPartIdIn(List.of(partId))).thenReturn(Collections.emptyList());
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        assertThat(preview.getTotalItems()).isEqualTo(1);
+        assertThat(preview.getCompletedItemsCount()).isEqualTo(1);
+        assertThat(preview.getEligibleItemsCount()).isZero();
+
+        JobCardPartPreviewItemDTO item = preview.getItems().get(0);
+        assertThat(item.getFulfillmentStatus()).isEqualTo("ALREADY_COMPLETED");
+        assertThat(item.getCanFulfill()).isFalse();
+        assertThat(item.getShortageQuantity()).isZero();
+        assertThat(item.getMessage()).contains("đã được cấp phát đầy đủ");
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Trạng thái chưa được phép cấp phát (NOT_ALLOWED_STATUS với DRAFT / WAITING_APPROVAL)")
+    void testPreviewOutbound_StatusNotAllowed() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        JobCardPart jcp = JobCardPart.builder()
+                .itemId(UUID.randomUUID())
+                .jobCardId(jobCardId)
+                .partId(partId)
+                .quantityRequested(2)
+                .quantityIssued(0)
+                .unitPrice(new BigDecimal("80000.00"))
+                .status(JobCardPartStatus.DRAFT) // Chưa duyệt
+                .build();
+
+        Part part = new Part();
+        part.setPartId(partId);
+        part.setPartNumber("PT-TEST-005");
+        part.setPartName("Bóng đèn xi nhan");
+        part.setUnit("Cái");
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(jcp));
+        when(partRepository.findAllById(List.of(partId))).thenReturn(List.of(part));
+        when(partInventoryRepository.findByPartIdIn(List.of(partId))).thenReturn(Collections.emptyList());
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        assertThat(preview.getTotalItems()).isEqualTo(1);
+        assertThat(preview.getEligibleItemsCount()).isZero();
+
+        JobCardPartPreviewItemDTO item = preview.getItems().get(0);
+        assertThat(item.getFulfillmentStatus()).isEqualTo("NOT_ALLOWED_STATUS");
+        assertThat(item.getCanFulfill()).isFalse();
+        assertThat(item.getMessage()).contains("chưa được phép cấp phát");
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Tổng hợp nhiều dòng với trạng thái khác nhau (Đủ, Thiếu, Đã cấp, Chưa duyệt)")
+    void testPreviewOutbound_MixedScenario() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId1 = UUID.randomUUID();
+        UUID partId2 = UUID.randomUUID();
+        UUID partId3 = UUID.randomUUID();
+        UUID partId4 = UUID.randomUUID();
+
+        JobCardPart item1 = JobCardPart.builder().itemId(UUID.randomUUID()).jobCardId(jobCardId).partId(partId1)
+                .quantityRequested(2).quantityIssued(0).unitPrice(BigDecimal.TEN).status(JobCardPartStatus.APPROVED).build();
+        JobCardPart item2 = JobCardPart.builder().itemId(UUID.randomUUID()).jobCardId(jobCardId).partId(partId2)
+                .quantityRequested(10).quantityIssued(0).unitPrice(BigDecimal.TEN).status(JobCardPartStatus.APPROVED).build();
+        JobCardPart item3 = JobCardPart.builder().itemId(UUID.randomUUID()).jobCardId(jobCardId).partId(partId3)
+                .quantityRequested(1).quantityIssued(1).unitPrice(BigDecimal.TEN).status(JobCardPartStatus.ISSUED).build();
+        JobCardPart item4 = JobCardPart.builder().itemId(UUID.randomUUID()).jobCardId(jobCardId).partId(partId4)
+                .quantityRequested(5).quantityIssued(0).unitPrice(BigDecimal.TEN).status(JobCardPartStatus.WAITING_APPROVAL).build();
+
+        PartInventory pi1 = PartInventory.builder()
+                .partId(partId1).warehouseLocation("KHO-A").quantityOnHand(5).quantityReserved(0).quantityAvailable(5).build(); // Đủ
+        PartInventory pi2 = PartInventory.builder()
+                .partId(partId2).warehouseLocation("KHO-B").quantityOnHand(2).quantityReserved(0).quantityAvailable(2).build(); // Thiếu
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(item1, item2, item3, item4));
+        when(partRepository.findAllById(any())).thenReturn(Collections.emptyList());
+        when(partInventoryRepository.findByPartIdIn(any())).thenReturn(List.of(pi1, pi2));
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        assertThat(preview.getTotalItems()).isEqualTo(4);
+        assertThat(preview.getEligibleItemsCount()).isEqualTo(2); // item1 & item2
+        assertThat(preview.getSufficientItemsCount()).isEqualTo(1); // item1
+        assertThat(preview.getInsufficientItemsCount()).isEqualTo(1); // item2
+        assertThat(preview.getCompletedItemsCount()).isEqualTo(1); // item3
+        assertThat(preview.isAllSufficient()).isFalse(); // do còn item2 bị thiếu
+        assertThat(preview.isCanProceedToIssue()).isTrue(); // có ít nhất 1 dòng đủ hàng có thể xuất trước
+    }
+
+    @Test
+    @DisplayName("Preview Outbound: Không có bản ghi tồn kho thì mặc định khả dụng = 0 và thiếu hàng")
+    void testPreviewOutbound_NoInventoryRecord_DefaultsToInsufficient() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        JobCardPart jcp = JobCardPart.builder()
+                .itemId(UUID.randomUUID())
+                .jobCardId(jobCardId)
+                .partId(partId)
+                .quantityRequested(3)
+                .quantityIssued(0)
+                .unitPrice(BigDecimal.TEN)
+                .status(JobCardPartStatus.APPROVED)
+                .build();
+
+        when(jobCardPartRepository.findByJobCardIdOrderByItemIdAsc(jobCardId)).thenReturn(List.of(jcp));
+        when(partRepository.findAllById(List.of(partId))).thenReturn(Collections.emptyList());
+        when(partInventoryRepository.findByPartIdIn(List.of(partId))).thenReturn(Collections.emptyList());
+
+        JobCardOutboundPreviewDTO preview = outboundService.previewOutbound(jobCardId);
+
+        JobCardPartPreviewItemDTO item = preview.getItems().get(0);
+        assertThat(item.getQuantityOnHand()).isZero();
+        assertThat(item.getQuantityAvailable()).isZero();
+        assertThat(item.getShortageQuantity()).isEqualTo(3);
+        assertThat(item.getFulfillmentStatus()).isEqualTo("INSUFFICIENT_STOCK");
+        assertThat(item.getCanFulfill()).isFalse();
+    }
+}

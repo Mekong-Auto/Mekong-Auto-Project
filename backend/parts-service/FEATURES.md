@@ -19,7 +19,7 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 * **Trạng thái triển khai hiện tại:**
   * **Feature 1 & Feature 2 (Parts Catalog):** ĐÃ HOÀN THÀNH & QA PASS (Entity, Repository, DTO, Service, REST Controller, 22 Unit Tests, 14 Integration Tests).
   * **Feature 2C (Nhập kho & Tồn kho phụ tùng):** ĐÃ HOÀN THÀNH (TASK 2C.1–2C.11 hoàn thiện migration `007_parts_stock_transactions.sql`, Entity, Repository, kích hoạt API nhập kho thật `POST /api/v1/parts/{id}/stock-in` và preview `POST /api/v1/parts/{id}/stock-in/preview`; 74 Unit Tests + 33 Integration Tests = 107 tests PASS 100%).
-  * **Feature 2D (Xuất kho & Cấp phát phụ tùng cho Xưởng - Stock Outbound):** ĐÃ HOÀN THÀNH NỀN TẢNG TASK V01 (Ánh xạ JPA Entity `JobCardPart`, enum 7 trạng thái `JobCardPartStatus`, `JobCardPartResponseDTO`, Spring Data JPA `JobCardPartRepository` với truy vấn theo jobCardId/status/partId, 5 Unit Tests + 4 Integration Tests; tổng 79 Unit Tests + 37 Integration Tests = 116 tests PASS 100%).
+  * **Feature 2D (Xuất kho & Cấp phát phụ tùng cho Xưởng - Stock Outbound):** ĐÃ HOÀN THÀNH TASK V01 & V02 (TASK V01 ánh xạ JPA Entity `JobCardPart`, enum 7 trạng thái `JobCardPartStatus`, `JobCardPartResponseDTO`, Spring Data JPA `JobCardPartRepository`; TASK V02 hoàn thành Service `JobCardOutboundService`, DTO xem trước `JobCardOutboundPreviewDTO`, `JobCardPartPreviewItemDTO` và REST Controller cung cấp API tra cứu phụ tùng `GET /api/v1/parts/job-cards/{jobCardId}` cùng API xem trước cấp phát an toàn `GET/POST /api/v1/parts/job-cards/{jobCardId}/preview`; tổng 94 Unit Tests + 45 Integration Tests = 139 tests PASS 100% trên PostgreSQL 17 thật).
 
 ---
 
@@ -44,6 +44,8 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 | **API Tính trước Nhập kho (Stock Inbound Preview)** | Endpoint tính toán mô phỏng kết quả nhập kho, số lượng tồn mới và giá vốn dự kiến mà không ghi dữ liệu database | `POST /api/v1/parts/{id}/stock-in/preview` | `StockInboundController.java`, `StockInboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.9)** |
 | **API Nhập kho Phụ tùng (Stock Inbound)** | Endpoint nhận yêu cầu nhập kho, cập nhật tồn kho vật lý, giá vốn bình quân gia quyền và ghi nhận lịch sử giao dịch nguyên tử trong `@Transactional` | `POST /api/v1/parts/{id}/stock-in` | `StockInboundController.java`, `StockInboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK 2C.9)** |
 | **Ánh xạ Job Card Parts & Truy vấn Cấp phát (Stock Outbound V01)** | Ánh xạ JPA bảng `job_card_parts`, enum 7 trạng thái, DTO phản hồi và Repository truy vấn vật tư theo lệnh sửa chữa và trạng thái | Nghiệp vụ nội bộ | `JobCardPart.java`, `JobCardPartRepository.java`, `JobCardPartStatus.java`, `JobCardPartResponseDTO.java` | **ĐÃ HOÀN THÀNH (TASK V01)** |
+| **Tra cứu danh sách phụ tùng theo Job Card (Stock Outbound V02)** | Lấy toàn bộ danh sách phụ tùng thuộc một lệnh sửa chữa: mã SKU, tên, số lượng yêu cầu, số lượng đã cấp, đơn giá và trạng thái | `GET /api/v1/parts/job-cards/{jobCardId}` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK V02)** |
+| **Xem trước khả năng cấp phát phụ tùng (Stock Outbound Preview V02)** | Đối chiếu nhu cầu phụ tùng với tồn kho thực tế, phân loại đủ hàng, thiếu hàng, đã cấp phát đủ hoặc chưa duyệt; hoàn toàn không thay đổi dữ liệu database | `GET /api/v1/parts/job-cards/{jobCardId}/preview`<br>`POST /api/v1/parts/job-cards/{jobCardId}/preview` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK V02)** |
 
 ---
 
@@ -61,6 +63,7 @@ Toàn bộ đường dẫn tương đối tính từ thư mục `backend/parts-s
 | `src/main/java/com/mekong/parts/controller/PartCatalogController.java` | Controller | REST Controller cung cấp 3 endpoint đọc dữ liệu danh mục phụ tùng: danh sách phân trang, chi tiết theo ID, chi tiết theo SKU. |
 | `src/main/java/com/mekong/parts/controller/PartInventoryController.java` | Controller | REST Controller cung cấp 2 endpoint tra cứu tồn kho cho quản lý kho: tra cứu đa tiêu chí (`/api/v1/parts/inventory`) và cảnh báo thiếu hụt (`/api/v1/parts/inventory/low-stock`). |
 | `src/main/java/com/mekong/parts/controller/StockInboundController.java` | Controller | REST Controller cung cấp 2 endpoint nhập kho: tính thử không ghi dữ liệu (`/api/v1/parts/{id}/stock-in/preview`) và nhập kho ghi database thật (`/api/v1/parts/{id}/stock-in`). |
+| `src/main/java/com/mekong/parts/controller/JobCardOutboundController.java` | Controller | REST Controller cung cấp các API cấp phát phụ tùng theo Job Card: tra cứu danh sách (`/api/v1/parts/job-cards/{jobCardId}`) và xem trước cấp phát an toàn (`/api/v1/parts/job-cards/{jobCardId}/preview`). |
 | `src/main/java/com/mekong/parts/service/PartCatalogService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ cho danh mục phụ tùng và thông tin kho hàng. |
 | `src/main/java/com/mekong/parts/service/impl/PartCatalogServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ: phân trang, kiểm tra tính hợp lệ tham số, triệt tiêu N+1 query, ghép dữ liệu tồn kho vào DTO. |
 | `src/main/java/com/mekong/parts/service/PartInventoryService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ tra cứu tồn kho và cảnh báo thiếu hụt. |
@@ -68,6 +71,8 @@ Toàn bộ đường dẫn tương đối tính từ thư mục `backend/parts-s
 | `src/main/java/com/mekong/parts/service/StockCostCalculator.java` | Service | Lớp hàm thuần tính toán giá vốn bình quân gia quyền (`calculateWeightedAverageCost`), kiểm tra giới hạn giá bán lẻ `CK_parts_retail_price` và chống tràn số nguyên `Integer.MAX_VALUE`. |
 | `src/main/java/com/mekong/parts/service/StockInboundService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ nhập kho: `previewStockInbound` và `importStock`. |
 | `src/main/java/com/mekong/parts/service/impl/StockInboundServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ nhập kho: kiểm tra logic, khóa bi quan `Part -> PartInventory`, cập nhật số lượng và giá vốn, chống trùng `referenceNumber`, ghi log vào `part_stock_transactions` trong `@Transactional`. |
+| `src/main/java/com/mekong/parts/service/JobCardOutboundService.java` | Service | Interface định nghĩa hợp đồng nghiệp vụ xuất kho phụ tùng xưởng: tra cứu danh sách phụ tùng và xem trước cấp phát theo tồn kho thực tế. |
+| `src/main/java/com/mekong/parts/service/impl/JobCardOutboundServiceImpl.java` | Service | Hiện thực hóa nghiệp vụ: tối ưu truy vấn batch lookup chống N+1, tính số lượng còn thiếu, kiểm tra tồn khả dụng, phân loại đủ/thiếu/đã cấp/chưa duyệt trong `@Transactional(readOnly = true)`. |
 | `src/main/java/com/mekong/parts/entity/Part.java` | Entity | Ánh xạ bảng `parts` (UUID, partNumber, partName, unit, unitCost, retailPrice, warrantyMonths, minSafetyStock). |
 | `src/main/java/com/mekong/parts/entity/PartInventory.java` | Entity | Ánh xạ bảng `part_inventory` (inventoryId, partId, warehouseLocation, quantityOnHand, quantityReserved, quantityAvailable). |
 | `src/main/java/com/mekong/parts/entity/PartStockTransaction.java` | Entity | Ánh xạ bảng `part_stock_transactions` (transactionId, partId, transactionType, referenceNumber, quantityChanged, unitCost, balanceQuantity, balanceUnitCost, warehouseLocation, performedBy, notes, createdAt). |
@@ -82,6 +87,8 @@ Toàn bộ đường dẫn tương đối tính từ thư mục `backend/parts-s
 | `src/main/java/com/mekong/parts/dto/StockInboundRequestDTO.java` | DTO | Đối tượng nhận dữ liệu yêu cầu nhập kho: `quantity` (>0), `unitCost` (>=0), `warehouseLocation` (<=64 ký tự), `referenceNumber` (<=64 ký tự), `notes` (<=255 ký tự), `performedBy` (UUID) với Bean Validation. |
 | `src/main/java/com/mekong/parts/dto/StockInboundResponseDTO.java` | DTO | Đối tượng trả về sau khi nhập kho: `transactionId`, `partId`, `partNumber`, `partName`, số lượng trước/sau, giá vốn cũ/mới, số khả dụng, vị trí kho, `referenceNumber`, `notes`, `performedBy`. |
 | `src/main/java/com/mekong/parts/dto/JobCardPartResponseDTO.java` | DTO | Đối tượng truyền tải thông tin phụ tùng trong lệnh sửa chữa: `itemId`, `jobCardId`, `partId`, `partNumber`, `partName`, `unit`, `quantityRequested`, `quantityIssued`, `unitPrice`, `status`, `issuedBy`, `issuedAt`. |
+| `src/main/java/com/mekong/parts/dto/JobCardOutboundPreviewDTO.java` | DTO | Đối tượng truyền tải tổng quan xem trước cấp phát phụ tùng: tổng số dòng, số dòng đủ điều kiện, đủ hàng, thiếu hàng, đã cấp đủ, allSufficient và canProceedToIssue. |
+| `src/main/java/com/mekong/parts/dto/JobCardPartPreviewItemDTO.java` | DTO | Đối tượng chi tiết từng dòng phụ tùng trong xem trước cấp phát: tồn thực tế, tồn giữ chỗ, tồn khả dụng, số lượng thiếu, trạng thái cấp phát và thông điệp giải thích. |
 | `src/main/java/com/mekong/parts/dto/PageResponse.java` | DTO | Envelope chuẩn hóa dữ liệu phân trang (`content`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last`). |
 | `src/main/java/com/mekong/parts/dto/StockStatus.java` | Enum | Định nghĩa 4 trạng thái tồn kho: `IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`, `NO_INVENTORY_RECORD`. |
 | `src/main/java/com/mekong/parts/dto/JobCardPartStatus.java` | Enum | Định nghĩa 7 trạng thái phụ tùng trong Job Card theo CHECK constraint của `job_card_parts`: `DRAFT`, `WAITING_APPROVAL`, `APPROVED`, `RESERVED`, `OUT_OF_STOCK`, `ISSUED`, `RETURNED`. |
@@ -106,6 +113,9 @@ Toàn bộ đường dẫn tương đối tính từ thư mục `backend/parts-s
 | `src/test/java/com/mekong/parts/service/StockInboundIT.java` | Integration Test | Kiểm thử tích hợp toàn diện Stock Inbound trên PostgreSQL 17 thật: nhập kho thành công, bản ghi lịch sử, chống nhập trùng mã chứng từ, đa phụ tùng chung chứng từ, rollback khi vi phạm ràng buộc, chạy đồng thời chống race condition (5 threads), và tính năng preview không thay đổi database (6 tests). |
 | `src/test/java/com/mekong/parts/entity/JobCardPartMappingUnitTest.java` | Unit Test | Kiểm thử builder, default values, equals/hashCode và giá trị enum của Entity `JobCardPart` (5 tests). |
 | `src/test/java/com/mekong/parts/repository/JobCardPartRepositoryIT.java` | Integration Test | Kiểm thử tích hợp `JobCardPartRepository` trên PostgreSQL 17 thật: lưu mới, truy vấn theo jobCardId, lọc theo trạng thái, tra cứu theo partId và chuyển trạng thái ISSUED (4 tests). |
+| `src/test/java/com/mekong/parts/service/JobCardOutboundServiceUnitTest.java` | Unit Test | Kiểm thử logic nghiệp vụ Service xuất kho: tra cứu phụ tùng, Job Card rỗng, đủ hàng, thiếu hàng, đã cấp đủ, chưa duyệt, nhiều dòng và thiếu bản ghi kho (10 tests). |
+| `src/test/java/com/mekong/parts/controller/JobCardOutboundControllerUnitTest.java` | Unit Test | Kiểm thử REST Controller xuất kho qua MockMvc độc lập: GET danh sách, GET preview, POST preview và validation UUID (5 tests). |
+| `src/test/java/com/mekong/parts/service/JobCardOutboundIT.java` | Integration Test | Kiểm thử tích hợp toàn diện Stock Outbound trên PostgreSQL 17 thật: nhiều dòng, không có dòng, đủ tồn, thiếu tồn, đã xuất đủ, chưa duyệt, kiểm tra không làm thay đổi dữ liệu DB và test qua HTTP MockMvc (8 tests). |
 
 ---
 
@@ -123,10 +133,13 @@ Các API đã sẵn sàng nhận request trên cổng `8085`:
 | `GET` | `/api/v1/parts/inventory/low-stock` | Báo cáo phụ tùng sắp hết hàng / chạm mức an toàn (`quantityAvailable <= minSafetyStock`) phục vụ cảnh báo và lập kế hoạch mua hàng | `PartInventoryController.java` |
 | `POST` | `/api/v1/parts/{id}/stock-in/preview` | Tính thử kết quả nhập kho (số lượng tồn mới, giá vốn bình quân mới) mà không thay đổi database | `StockInboundController.java` |
 | `POST` | `/api/v1/parts/{id}/stock-in` | Thực hiện nhập kho phụ tùng, cập nhật số lượng tồn, giá vốn bình quân và ghi lịch sử giao dịch nguyên tử trong database | `StockInboundController.java` |
+| `GET` | `/api/v1/parts/job-cards/{jobCardId}` | Tra cứu danh sách phụ tùng thuộc một Lệnh sửa chữa (mã SKU, tên, số lượng yêu cầu, số lượng đã cấp, đơn giá, trạng thái) | `JobCardOutboundController.java` |
+| `GET` | `/api/v1/parts/job-cards/{jobCardId}/preview` | Xem trước (Preview) khả năng cấp phát phụ tùng theo tồn kho thực tế (đủ hàng, thiếu hàng, đã cấp đủ, chưa duyệt) an toàn | `JobCardOutboundController.java` |
+| `POST` | `/api/v1/parts/job-cards/{jobCardId}/preview` | Hỗ trợ xem trước cấp phát phụ tùng qua phương thức POST theo quy ước API dự án | `JobCardOutboundController.java` |
 
 > [!TIP]
 > Để xem chi tiết tham số query params, ví dụ JSON Request / Response và quy ước mã lỗi (HTTP 200, 400, 404, 500), vui lòng xem tại **[Tài Liệu REST API Danh Mục Phụ Tùng trong README.md](README.md#tài-liệu-rest-api-danh-mục-phụ-tùng-parts-catalog-api-contract)**.
-> *(Toàn bộ 5 GET APIs và 2 POST APIs nhập kho đã hoàn thiện và sẵn sàng phục vụ).*
+> *(Toàn bộ 6 GET APIs và 3 POST APIs đã hoàn thiện và sẵn sàng phục vụ).*
 
 ---
 
@@ -158,7 +171,7 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được kh
 | :--- | :--- | :---: |
 | **Thêm / Sửa / Xóa phụ tùng** | Các API `POST /api/v1/parts`, `PUT /api/v1/parts/{id}`, `DELETE /api/v1/parts/{id}` để quản trị viên tạo mới hoặc điều chỉnh thông số phụ tùng | Chưa triển khai API |
 | **Bán lẻ phụ tùng tại quầy POS** | API tạo đơn bán lẻ, trừ kho khả dụng và phát hành hóa đơn tại quầy cho khách vãng lai | Chưa triển khai API |
-| **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | Đã xong nền tảng Entity/Repository (TASK V01), chuẩn bị làm Service & API (V02–V04) |
+| **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | Đã xong tra cứu và preview cấp phát (TASK V01–V02), chuẩn bị làm API giữ chỗ và xuất kho (V03–V04) |
 | **Đặt hàng Hãng OEM (Backorder)** | API tự động/thủ công tạo đơn mua hàng gửi sang cổng Hãng (Mockoon :3001) khi tồn kho chạm mức tối thiểu | Chưa triển khai API |
 
 ---

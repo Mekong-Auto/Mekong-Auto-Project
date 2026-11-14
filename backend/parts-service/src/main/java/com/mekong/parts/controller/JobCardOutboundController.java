@@ -1,0 +1,66 @@
+package com.mekong.parts.controller;
+
+import com.mekong.parts.common.response.ApiResponse;
+import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
+import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.service.JobCardOutboundService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * REST Controller cho phân hệ Xuất kho phụ tùng theo Lệnh sửa chữa (Workshop Stock Outbound).
+ */
+@RestController
+@RequestMapping("/api/v1/parts/job-cards")
+public class JobCardOutboundController {
+
+    private final JobCardOutboundService jobCardOutboundService;
+
+    public JobCardOutboundController(JobCardOutboundService jobCardOutboundService) {
+        this.jobCardOutboundService = jobCardOutboundService;
+    }
+
+    /**
+     * GET /api/v1/parts/job-cards/{jobCardId}
+     * Tra cứu danh sách các dòng phụ tùng thuộc một Lệnh sửa chữa (Job Card).
+     */
+    @GetMapping("/{jobCardId}")
+    public ResponseEntity<ApiResponse<List<JobCardPartResponseDTO>>> getJobCardParts(
+            @PathVariable("jobCardId") UUID jobCardId) {
+        List<JobCardPartResponseDTO> items = jobCardOutboundService.getJobCardParts(jobCardId);
+        String message = items.isEmpty()
+                ? "Lệnh sửa chữa này hiện chưa có phụ tùng/vật tư nào được đăng ký"
+                : "Tra cứu danh sách phụ tùng của Lệnh sửa chữa thành công";
+        return ResponseEntity.ok(ApiResponse.ok(message, items));
+    }
+
+    /**
+     * GET /api/v1/parts/job-cards/{jobCardId}/preview
+     * Xem trước (Preview) khả năng cấp phát phụ tùng cho Lệnh sửa chữa theo tồn kho thực tế.
+     * Hoàn toàn không cập nhật tồn kho hay trạng thái database.
+     */
+    @GetMapping("/{jobCardId}/preview")
+    public ResponseEntity<ApiResponse<JobCardOutboundPreviewDTO>> previewOutbound(
+            @PathVariable("jobCardId") UUID jobCardId) {
+        JobCardOutboundPreviewDTO preview = jobCardOutboundService.previewOutbound(jobCardId);
+        return ResponseEntity.ok(ApiResponse.ok("Xem trước khả năng cấp phát phụ tùng thành công", preview));
+    }
+
+    /**
+     * POST /api/v1/parts/job-cards/{jobCardId}/preview
+     * Hỗ trợ gọi preview qua POST theo quy ước API dự án.
+     */
+    @PostMapping("/{jobCardId}/preview")
+    public ResponseEntity<ApiResponse<JobCardOutboundPreviewDTO>> previewOutboundPost(
+            @PathVariable("jobCardId") UUID jobCardId) {
+        JobCardOutboundPreviewDTO preview = jobCardOutboundService.previewOutbound(jobCardId);
+        return ResponseEntity.ok(ApiResponse.ok("Xem trước khả năng cấp phát phụ tùng thành công", preview));
+    }
+}
