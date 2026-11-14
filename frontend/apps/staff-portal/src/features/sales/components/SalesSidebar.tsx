@@ -4,11 +4,13 @@ import type { Permission, Role } from '@mekong/auth';
 import {
   BadgeCheck,
   CarFront,
+  CircleDollarSign,
   FileCheck2,
   FileText,
   LayoutDashboard,
   Menu,
   ScanSearch,
+  Receipt,
   Truck,
   WalletCards,
   Users,
@@ -36,6 +38,8 @@ const primaryNavigation: SalesNavigationItem[] = [
   { label: 'Bàn giao xe', path: '/staff/sales/delivery', icon: Truck },
   { label: 'VIN Hold', path: '/staff/sales/vin-hold', icon: BadgeCheck },
   { label: 'VIN 360', path: '/staff/sales/vin-360', icon: ScanSearch },
+  { label: 'Hồ sơ trả góp', path: '/staff/sales/financing', icon: CircleDollarSign },
+  { label: 'Thu hộ – chi hộ đăng ký', path: '/staff/sales/registration-fees', icon: Receipt },
 ];
 
 function ShowroomIllustration() {
@@ -152,7 +156,7 @@ export function SalesSidebar() {
           <ShowroomIllustration />
           <div className="sales-sidebar__showroom-caption">
             <strong>Mekong Auto 3S</strong>
-            <span>Đại lý Toyota — Cần Thơ</span>
+            <span>Đại lý Mekong Auto 3S</span>
           </div>
         </div>
       </aside>

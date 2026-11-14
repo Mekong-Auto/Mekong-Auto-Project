@@ -21,6 +21,8 @@ export interface CustomerCrmDemoRecord extends Customer {
 	acquisitionSource: string;
 	interestedVehicle: string;
 	assignedSalesperson: string;
+	address?: string;
+	sourceLeadIds?: string[];
 	lastContactLabel: string;
 	lastContactAt: string;
 	interactions: Array<{

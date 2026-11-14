@@ -6,9 +6,6 @@ import {
   CarFront,
   CheckCircle2,
   ChevronRight,
-  Filter,
-  FileText,
-  FileCheck2,
   Info,
   Mail,
   MessageSquareText,
@@ -21,12 +18,25 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { leadsDemo } from '../../features/sales/mocks/leads-demo';
+import {
+  addDemoLead,
+  addDemoLeadActivity,
+  convertLeadToCustomer,
+  normalizeDemoPhone,
+  updateDemoLeadStatus,
+  useSalesDemoCrmStore,
+} from '../../features/sales/mocks/sales-demo-store';
 import type { LeadPipelineDemoRecord } from '../../features/sales/types';
 import './lead-pipeline.css';
 
-type PipelineStage = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'WON';
 type LeadStatusFilter = 'ALL' | 'Mới' | 'Chưa liên hệ' | 'Đang tư vấn' | 'Lái thử' | 'Đã báo giá' | 'Đã chuyển đổi';
+const editableLeadStatuses: Exclude<LeadStatusFilter, 'ALL' | 'Đã chuyển đổi'>[] = [
+  'Mới',
+  'Chưa liên hệ',
+  'Đang tư vấn',
+  'Lái thử',
+  'Đã báo giá',
+];
 type CreateLeadFormValues = {
   fullName: string;
   phone: string;
@@ -35,11 +45,13 @@ type CreateLeadFormValues = {
   interestedVehicle: string;
 };
 
-function initialPipelineStage(status: string): PipelineStage {
-  if (status === 'Đang tư vấn') return 'CONTACTED';
-  if (status === 'Lái thử' || status === 'Đã báo giá') return 'QUALIFIED';
-  if (status === 'Đã chuyển đổi') return 'WON';
-  return 'NEW';
+function leadStatusClass(status: string) {
+  if (status === 'Chưa liên hệ') return 'waiting';
+  if (status === 'Đang tư vấn') return 'working';
+  if (status === 'Lái thử') return 'drive';
+  if (status === 'Đã báo giá') return 'quote';
+  if (status === 'Đã chuyển đổi') return 'converted';
+  return 'new';
 }
 
 function getInitials(name: string) {
@@ -47,17 +59,14 @@ function getInitials(name: string) {
 }
 
 export function LeadPipelinePage() {
-  const [leads, setLeads] = useState<LeadPipelineDemoRecord[]>(leadsDemo);
-  const [stages, setStages] = useState<Record<string, PipelineStage>>(() => Object.fromEntries(
-    leadsDemo.map((lead) => [lead.id, initialPipelineStage(lead.status)]),
-  ) as Record<string, PipelineStage>);
+  const { leads } = useSalesDemoCrmStore();
   const [search, setSearch] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
-  const [activityTargetId, setActivityTargetId] = useState(leadsDemo[0]?.id ?? '');
+  const [activityTargetId, setActivityTargetId] = useState(leads[0]?.id ?? '');
   const [activityNote, setActivityNote] = useState('');
   const [statusFilter, setStatusFilter] = useState<LeadStatusFilter>('ALL');
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-  const [createStage, setCreateStage] = useState<PipelineStage>('NEW');
+  const [actionNotice, setActionNotice] = useState('');
   const form = useForm<CreateLeadFormValues>({
     defaultValues: { fullName: '', phone: '', email: '', source: '', interestedVehicle: '' },
   });
@@ -76,12 +85,7 @@ export function LeadPipelinePage() {
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId) ?? null;
   const activityTarget = leads.find((lead) => lead.id === activityTargetId) ?? leads[0];
   const addActivity = (leadId: string, description: string) => {
-    const now = new Date();
-    const dateLabel = new Intl.DateTimeFormat('vi-VN').format(now);
-    const timeLabel = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
-    setLeads((current) => current.map((lead) => lead.id === leadId
-      ? { ...lead, activities: [{ id: `ACT-${Date.now()}`, at: `${dateLabel} ${timeLabel}`, description }, ...lead.activities] }
-      : lead));
+    addDemoLeadActivity(leadId, description);
   };
 
   const selectLead = (leadId: string) => {
@@ -121,7 +125,7 @@ export function LeadPipelinePage() {
     const id = `LD-DEMO-${timestamp}`;
     const newLead: LeadPipelineDemoRecord = {
       id,
-      customerId: `CUS-DEMO-${timestamp}`,
+      customerId: '',
       customerName: parsed.data.fullName,
       customerPhone: parsed.data.phone,
       customerEmail: values.email.trim() || undefined,
@@ -134,8 +138,7 @@ export function LeadPipelinePage() {
       activities: [{ id: `${id}-1`, at: `${dateLabel} ${timeLabel}`, description: 'Lead mới tạo trên giao diện demo' }],
     };
 
-    setLeads((current) => [newLead, ...current]);
-    setStages((current) => ({ ...current, [id]: createStage }));
+    addDemoLead(newLead);
     setSelectedLeadId(id);
     setActivityTargetId(id);
     setSearch('');
@@ -143,17 +146,27 @@ export function LeadPipelinePage() {
     form.reset();
   });
 
-  const openCreateDialog = (stage: PipelineStage = 'NEW') => {
-    setCreateStage(stage);
+  const openCreateDialog = () => {
     form.reset();
     setIsCreateDialogOpen(true);
   };
 
+  const convertLead = (lead: LeadPipelineDemoRecord) => {
+    const result = convertLeadToCustomer(lead.id);
+    if (!result) {
+      setActionNotice('Không tìm thấy Lead trong bộ dữ liệu demo.');
+      return;
+    }
+    setActionNotice(result.created
+      ? 'Đã tạo Customer demo và liên kết với Lead.'
+      : 'Đã liên kết Lead với hồ sơ Customer có cùng số điện thoại.');
+  };
+
   const metricCards = [
-    { label: 'Tổng Lead', value: leads.length, hint: '↑ 12% so với tháng trước', tone: 'blue' },
-    { label: 'Lead mới', value: leads.filter((lead) => lead.status === 'Mới').length, hint: '↑ 8% so với tháng trước', tone: 'green' },
-    { label: 'Đang tư vấn', value: leads.filter((lead) => lead.status === 'Đang tư vấn').length, hint: '↑ 6% so với tháng trước', tone: 'orange' },
-    { label: 'Đã chuyển đổi', value: leads.filter((lead) => lead.status === 'Đã chuyển đổi').length, hint: '↑ 14% so với tháng trước', tone: 'purple' },
+    { label: 'Tổng Lead', value: leads.length, hint: 'Trong bộ dữ liệu demo', tone: 'blue' },
+    { label: 'Lead mới', value: leads.filter((lead) => lead.status === 'Mới').length, hint: 'Trong bộ dữ liệu demo', tone: 'green' },
+    { label: 'Đang tư vấn', value: leads.filter((lead) => lead.status === 'Đang tư vấn').length, hint: 'Trong bộ dữ liệu demo', tone: 'orange' },
+    { label: 'Đã chuyển đổi', value: leads.filter((lead) => lead.status === 'Đã chuyển đổi').length, hint: 'Trong bộ dữ liệu demo', tone: 'purple' },
   ];
 
   return (
@@ -168,22 +181,21 @@ export function LeadPipelinePage() {
           </div>
         </div>
         <div className="lead-page__heading-actions">
-          <button className="lead-date-filter" type="button"><CalendarDays size={15} />Tháng 11, 2026<ChevronRight size={14} /></button>
           <button className="lead-page__create" onClick={() => openCreateDialog()} type="button"><Plus aria-hidden="true" size={17} />Tạo Lead</button>
         </div>
       </header>
 
-      <div className="lead-page__notice" role="status"><Info aria-hidden="true" size={15} /><span>Dữ liệu minh họa · Các thao tác chỉ lưu trong phiên demo, chưa đồng bộ với Backend.</span></div>
+      <div className="lead-page__notice" role="status"><Info aria-hidden="true" size={15} /><span>Dữ liệu minh họa · Các thao tác chỉ lưu trong phiên demo, chưa đồng bộ với Backend.{actionNotice && <strong className="lead-page__action-notice"> {actionNotice}</strong>}</span></div>
       <section className="lead-metrics" aria-label="Tổng quan Lead">{metricCards.map((metric) => <article className={`lead-metric lead-metric--${metric.tone}`} key={metric.label}><span className="lead-metric__icon">{metric.tone === 'blue' ? <UsersRound size={20} /> : metric.tone === 'green' ? <UserRound size={20} /> : metric.tone === 'orange' ? <MessageSquareText size={20} /> : <CheckCircle2 size={20} />}</span><span className="lead-metric__content"><span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.hint}</small></span></article>)}</section>
 
       <div className="lead-workspace">
         <section className="lead-list-panel" aria-label="Danh sách Lead">
-          <header className="lead-list-panel__heading"><div><h2>Danh sách Lead</h2><span>Hiển thị {filteredLeads.length} / {leads.length} Lead</span></div><button className="lead-filter-trigger" type="button"><Filter size={15} />Bộ lọc</button></header>
+          <header className="lead-list-panel__heading"><div><h2>Danh sách Lead</h2><span>Hiển thị {filteredLeads.length} / {leads.length} Lead</span></div></header>
           <div className="lead-list-toolbar"><label className="lead-search"><Search size={16} /><input aria-label="Tìm Lead" onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo tên, số điện thoại hoặc mã Lead..." type="search" value={search} /></label></div>
           <nav className="lead-status-tabs" aria-label="Lọc trạng thái Lead">{(['ALL', 'Mới', 'Chưa liên hệ', 'Đang tư vấn', 'Lái thử', 'Đã báo giá', 'Đã chuyển đổi'] as LeadStatusFilter[]).map((filter) => <button className={statusFilter === filter ? 'is-active' : ''} key={filter} onClick={() => setStatusFilter(filter)} type="button">{filter === 'ALL' ? 'Tất cả' : filter}</button>)}</nav>
-          <div className="lead-list"><div className="lead-list__count">Hiển thị {filteredLeads.length} / {leads.length} Lead <button onClick={() => { setSearch(''); setStatusFilter('ALL'); }} type="button">Xóa lọc</button></div>{filteredLeads.map((lead) => <button className={`lead-list-item${selectedLeadId === lead.id ? ' is-selected' : ''}`} key={lead.id} onClick={() => selectLead(lead.id)} type="button"><span className={`lead-avatar lead-avatar--${lead.avatarTone}`}>{getInitials(lead.customerName)}</span><span className="lead-list-item__main"><strong>{lead.customerName}</strong><small>{lead.id} · {lead.customerPhone}</small><small><CarFront size={11} /> {lead.interestedVehicle} · {lead.source}</small></span><span className={`lead-status lead-status--${(stages[lead.id] ?? 'NEW').toLowerCase()}`}>{lead.status}</span><span className="lead-list-item__date">{lead.receivedOn}<ChevronRight size={16} /></span></button>)}</div>
+          <div className="lead-list"><div className="lead-list__count">Hiển thị {filteredLeads.length} / {leads.length} Lead <button onClick={() => { setSearch(''); setStatusFilter('ALL'); }} type="button">Xóa lọc</button></div>{filteredLeads.length ? filteredLeads.map((lead) => <button className={`lead-list-item${selectedLeadId === lead.id ? ' is-selected' : ''}`} key={lead.id} onClick={() => selectLead(lead.id)} type="button"><span className={`lead-avatar lead-avatar--${lead.avatarTone}`}>{getInitials(lead.customerName)}</span><span className="lead-list-item__main"><strong>{lead.customerName}</strong><small>{lead.id} · {lead.customerPhone}</small><small><CarFront size={11} /> {lead.interestedVehicle} · {lead.source}</small></span><span className={`lead-status lead-status--${leadStatusClass(lead.status)}`}>{lead.status}</span><span className="lead-list-item__date">{lead.receivedOn}<ChevronRight size={16} /></span></button>) : <div className="lead-list__empty" role="status"><strong>Không tìm thấy Lead</strong><span>Thử đổi từ khóa hoặc trạng thái lọc.</span></div>}</div>
         </section>
-        {selectedLead && <aside className="lead-detail-panel" aria-label="Chi tiết Lead"><header className="lead-detail-panel__heading"><div><UsersRound size={18} /><h2>Chi tiết Lead</h2></div><span className="lead-detail-panel__new">Mới</span></header><div className="lead-detail__profile"><span className={`lead-detail__avatar lead-avatar--${selectedLead.avatarTone}`}>{getInitials(selectedLead.customerName)}</span><div><h3>{selectedLead.customerName}</h3><p>{selectedLead.id}</p><p><Phone size={13} />{selectedLead.customerPhone} <Mail size={13} />{selectedLead.customerEmail ?? 'Chưa có email'}</p><p><CarFront size={13} />Quan tâm: <b>{selectedLead.interestedVehicle}</b></p></div></div><dl className="lead-detail__meta"><div><dt><UserRound size={14} />Phụ trách</dt><dd>{selectedLead.assignedTo}</dd></div><div><dt><CalendarDays size={14} />Ngày tiếp nhận</dt><dd>{selectedLead.receivedOn}</dd></div><div><dt><Send size={14} />Nguồn</dt><dd>{selectedLead.source}</dd></div></dl><section className="lead-history"><h3>Lịch sử chăm sóc</h3>{selectedLead.activities.map((activity) => <div className="lead-history__item" key={activity.id}><span /><time>{activity.at}</time><p>{activity.description}</p></div>)}</section><div className="lead-detail__actions"><a href={`tel:${selectedLead.customerPhone}`}><Phone size={16} />Gọi điện</a><Link to="/staff/sales/test-drives"><CalendarDays size={16} />Đặt lịch</Link><a href={selectedLead.customerEmail ? `mailto:${selectedLead.customerEmail}` : '#'} aria-disabled={!selectedLead.customerEmail}><Mail size={16} />Gửi Email</a><Link className="lead-contract-action" to={`/staff/sales/contracts/new?customer=${encodeURIComponent(selectedLead.customerName)}&vehicle=${encodeURIComponent(selectedLead.interestedVehicle)}`}><FileCheck2 size={16} />Tạo hợp đồng</Link><button onClick={() => openCreateDialog()} type="button"><FileText size={16} />Cập nhật</button></div><form className="lead-detail__note" onSubmit={saveNote}><input aria-label="Ghi chú chăm sóc" onChange={(event) => setActivityNote(event.target.value)} placeholder="Thêm ghi chú chăm sóc..." value={activityNote} /><button disabled={!activityNote.trim()} type="submit"><Plus size={15} /></button></form></aside>}
+        {selectedLead && <aside className="lead-detail-panel" aria-label="Chi tiết Lead"><header className="lead-detail-panel__heading"><div><UsersRound size={18} /><h2>Chi tiết Lead</h2></div><span className={`lead-status lead-status--${leadStatusClass(selectedLead.status)}`}>{selectedLead.status}</span></header><div className="lead-detail__profile"><span className={`lead-detail__avatar lead-avatar--${selectedLead.avatarTone}`}>{getInitials(selectedLead.customerName)}</span><div><h3>{selectedLead.customerName}</h3><p>{selectedLead.id}</p><p><Phone size={13} />{selectedLead.customerPhone} <Mail size={13} />{selectedLead.customerEmail ?? 'Chưa có email'}</p><p><CarFront size={13} />Quan tâm: <b>{selectedLead.interestedVehicle}</b></p></div></div><dl className="lead-detail__meta"><div><dt><UserRound size={14} />Phụ trách</dt><dd>{selectedLead.assignedTo}</dd></div><div><dt><CalendarDays size={14} />Ngày tiếp nhận</dt><dd>{selectedLead.receivedOn}</dd></div><div><dt><Send size={14} />Nguồn</dt><dd>{selectedLead.source}</dd></div></dl><label className="lead-detail__status-control"><span>Trạng thái</span><select aria-label="Cập nhật trạng thái Lead" disabled={selectedLead.status === 'Đã chuyển đổi'} onChange={(event) => updateDemoLeadStatus(selectedLead.id, event.target.value)} value={selectedLead.status}>{editableLeadStatuses.map((status) => <option key={status} value={status}>{status}</option>)}{selectedLead.status === 'Đã chuyển đổi' && <option value="Đã chuyển đổi">Đã chuyển đổi</option>}</select></label><section className="lead-history"><h3>Lịch sử chăm sóc</h3>{selectedLead.activities.length ? selectedLead.activities.map((activity) => <div className="lead-history__item" key={activity.id}><span /><time>{activity.at}</time><p>{activity.description}</p></div>) : <p className="lead-history__empty">Chưa có hoạt động chăm sóc.</p>}</section><div className="lead-detail__actions"><a href={`tel:${selectedLead.customerPhone}`}><Phone size={16} />Gọi điện</a><Link to="/staff/sales/test-drives"><CalendarDays size={16} />Đặt lịch</Link>{selectedLead.status === 'Đã chuyển đổi' ? <Link className="lead-contract-action" to={`/staff/sales/customers?customerId=${encodeURIComponent(selectedLead.customerId)}`}><UsersRound size={16} />Mở hồ sơ khách hàng</Link> : <button className="lead-contract-action" onClick={() => convertLead(selectedLead)} type="button"><UsersRound size={16} />Chuyển thành Customer demo</button>}<a href={selectedLead.customerEmail ? `mailto:${selectedLead.customerEmail}` : undefined} aria-disabled={!selectedLead.customerEmail}><Mail size={16} />Gửi Email</a></div><form className="lead-detail__note" onSubmit={saveNote}><input aria-label="Ghi chú chăm sóc" onChange={(event) => setActivityNote(event.target.value)} placeholder="Thêm ghi chú chăm sóc..." value={activityNote} /><button disabled={!activityNote.trim()} type="submit"><Plus size={15} /></button></form></aside>}
       </div>
 
       {isCreateDialogOpen && (
@@ -194,8 +206,12 @@ export function LeadPipelinePage() {
             <form className="lead-create-form" onSubmit={createLead} noValidate>
               <label><span>Họ và tên <b>*</b></span><input {...form.register('fullName', { required: 'Vui lòng nhập họ tên khách hàng.' })} aria-invalid={Boolean(form.formState.errors.fullName)} autoFocus placeholder="Nhập họ tên khách hàng" />{form.formState.errors.fullName && <small>{form.formState.errors.fullName.message}</small>}</label>
               <div className="lead-create-form__row">
-                <label><span>Số điện thoại <b>*</b></span><input {...form.register('phone', { required: 'Vui lòng nhập số điện thoại.', minLength: { value: 8, message: 'Số điện thoại cần có ít nhất 8 ký tự.' } })} aria-invalid={Boolean(form.formState.errors.phone)} inputMode="tel" placeholder="Ví dụ: 0901 234 567" />{form.formState.errors.phone && <small>{form.formState.errors.phone.message}</small>}</label>
-                <label><span>Email</span><input {...form.register('email')} autoComplete="email" placeholder="name@example.com" type="email" /></label>
+                <label><span>Số điện thoại <b>*</b></span><input {...form.register('phone', {
+                  required: 'Vui lòng nhập số điện thoại.',
+                  validate: (value) => /^[0-9+().\s-]+$/.test(value.trim()) && normalizeDemoPhone(value).length >= 8
+                    || 'Số điện thoại cần có ít nhất 8 chữ số và chỉ gồm ký tự định dạng hợp lệ.',
+                })} aria-invalid={Boolean(form.formState.errors.phone)} inputMode="tel" placeholder="Ví dụ: 0901 234 567" />{form.formState.errors.phone && <small>{form.formState.errors.phone.message}</small>}</label>
+                <label><span>Email</span><input {...form.register('email', { pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Email không hợp lệ.' } })} aria-invalid={Boolean(form.formState.errors.email)} autoComplete="email" placeholder="name@example.com" type="email" />{form.formState.errors.email && <small>{form.formState.errors.email.message}</small>}</label>
               </div>
               <div className="lead-create-form__row">
                 <label><span>Nguồn Lead <b>*</b></span><select {...form.register('source', { required: 'Vui lòng chọn nguồn Lead.' })} aria-invalid={Boolean(form.formState.errors.source)}><option value="">Chọn nguồn</option>{sources.map((source) => <option key={source} value={source}>{source}</option>)}</select>{form.formState.errors.source && <small>{form.formState.errors.source.message}</small>}</label>

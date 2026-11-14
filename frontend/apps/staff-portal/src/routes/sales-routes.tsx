@@ -20,11 +20,20 @@ const TestDrivePage = lazy(() => import('../pages/sales/TestDrivePage').then((mo
 
 // Route module Sales/CRM — ownership của SV06.
 const salesSections = [
-  { path: 'quotations', title: 'Báo giá' },
-  { path: 'vin-hold', title: 'VIN Hold' },
-  { path: 'vin-360', title: 'VIN 360' },
   { path: 'settings', title: 'Cài đặt' },
   { path: 'help', title: 'Trợ giúp' },
+  {
+    path: 'financing',
+    title: 'Hồ sơ trả góp',
+    status: 'BLOCKED — CHƯA CÓ API',
+    description: 'Chưa có API contract được xác nhận cho hồ sơ vay và trạng thái ngân hàng. Trang chưa hiển thị hoặc ghi nhận dữ liệu nghiệp vụ.',
+  },
+  {
+    path: 'registration-fees',
+    title: 'Thu hộ – chi hộ đăng ký',
+    status: 'BLOCKED — CHƯA CÓ API',
+    description: 'Chưa có API Finance được xác nhận cho thu, chi và đối soát phí đăng ký. Trang chưa hiển thị hoặc ghi nhận dữ liệu nghiệp vụ.',
+  },
 ];
 
 export const salesRoutes: RouteObject[] = [
@@ -52,9 +61,9 @@ export const salesRoutes: RouteObject[] = [
       { path: 'vin-hold', element: <VinHoldPage /> },
       { path: 'vin-360', element: <Vin360Page /> },
       { path: 'profile', element: <SalesProfilePage /> },
-      ...salesSections.filter(({ path }) => path !== 'quotations').map(({ path, title }) => ({
+      ...salesSections.map(({ path, title, status, description }) => ({
         path,
-        element: <SectionPlaceholder title={title} />,
+        element: <SectionPlaceholder title={title} status={status} description={description} />,
       })),
     ],
   },

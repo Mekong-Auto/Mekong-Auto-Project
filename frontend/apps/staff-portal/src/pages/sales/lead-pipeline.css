@@ -126,6 +126,50 @@
   margin-top: 1px;
 }
 
+.lead-page__action-notice {
+  color: #1d7b55;
+}
+
+.lead-list__empty,
+.lead-history__empty {
+  display: grid;
+  gap: 5px;
+  padding: 22px 14px;
+  color: #71819a;
+  font-size: 11px;
+  text-align: center;
+}
+
+.lead-list__empty strong {
+  color: #344967;
+}
+
+.lead-detail__status-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  color: #536783;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lead-detail__status-control select {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid #dfe7f3;
+  border-radius: 7px;
+  color: #344967;
+  background: #fff;
+  font: inherit;
+}
+
+.lead-detail__status-control select:disabled {
+  color: #71819a;
+  background: #f5f8fc;
+}
+
 .lead-panel {
   min-width: 0;
   overflow: hidden;

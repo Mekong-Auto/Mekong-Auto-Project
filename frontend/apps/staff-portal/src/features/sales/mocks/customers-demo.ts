@@ -19,6 +19,23 @@ export const customersDemo: CustomerCrmDemoRecord[] = [
     ],
   },
   {
+    id: 'CUS-2026-006',
+    fullName: 'Đặng Quốc Huy',
+    phone: '0908 456 789',
+    email: 'quochuy@example.test',
+    avatarTone: 'teal',
+    acquisitionSource: 'Website',
+    interestedVehicle: 'Toyota Fortuner',
+    assignedSalesperson: 'Nguyễn Hải Yến',
+    lastContactLabel: '08/11/2026, 14:25',
+    lastContactAt: '08/11/2026 14:25',
+    sourceLeadIds: ['LD-2026-006'],
+    interactions: [
+      { id: 'LD-2026-006-1', at: '07/11/2026 10:10', description: 'Tạo Lead từ Website' },
+      { id: 'LD-2026-006-2', at: '08/11/2026 14:25', description: 'Khách xác nhận nhu cầu mua xe' },
+    ],
+  },
+  {
     id: 'CUS-2026-1038',
     fullName: 'Bùi Quốc Khang',
     phone: '0917 620 483',
@@ -110,7 +127,7 @@ export const customersDemo: CustomerCrmDemoRecord[] = [
   {
     id: 'CUS-2026-1094',
     fullName: 'Nguyễn Bảo Trân',
-    phone: '0932 741 805',
+    phone: '0932 741 806',
     email: 'quocchang@example.test',
     avatarTone: 'teal',
     acquisitionSource: 'Hotline',
