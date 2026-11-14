@@ -4,6 +4,7 @@ import { leadsDemo } from './leads-demo';
 import {
   buildTestDriveDemoAppointment,
   createTestDriveDemoAppointments,
+  hasTestDriveScheduleConflict,
   transitionTestDriveStatus,
   updateCompletedTestDriveFeedback,
 } from './test-drives-demo';
@@ -48,6 +49,31 @@ describe('sales test drive demo data', () => {
     expect(result?.id).toBe('TD-TEST-1');
     expect(result?.status).toBe('SCHEDULED');
     expect(invalidLink).toBeNull();
+  });
+
+  it('rejects overlapping active bookings for the same Lead or vehicle', () => {
+    const appointment = createTestDriveDemoAppointments(new Date(2026, 10, 15))
+      .find((item) => item.status === 'SCHEDULED');
+    expect(appointment).toBeDefined();
+    if (!appointment) return;
+
+    const overlapping = {
+      leadId: appointment.leadId,
+      customerId: appointment.customerId,
+      vehicle: appointment.vehicle,
+      date: appointment.date,
+      time: '10:00',
+      durationMinutes: 60,
+    };
+    const adjacent = { ...overlapping, time: '10:30', leadId: 'another-lead', vehicle: 'Another model' };
+
+    expect(hasTestDriveScheduleConflict(overlapping, [appointment])).toBe(true);
+    expect(hasTestDriveScheduleConflict(overlapping, [appointment], appointment.id)).toBe(false);
+    expect(hasTestDriveScheduleConflict(adjacent, [appointment])).toBe(false);
+    expect(hasTestDriveScheduleConflict(
+      { ...overlapping, time: '10:30' },
+      [{ ...appointment, status: 'CANCELLED' }],
+    )).toBe(false);
   });
 
   it('allows only scheduled appointments to transition to terminal states', () => {

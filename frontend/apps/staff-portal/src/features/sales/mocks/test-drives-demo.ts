@@ -80,6 +80,32 @@ export function buildTestDriveDemoAppointment(
   };
 }
 
+export function hasTestDriveScheduleConflict(
+  candidate: TestDriveAppointmentInput,
+  appointments: TestDriveDemoRecord[],
+  excludedAppointmentId?: string,
+): boolean {
+  const [candidateHours, candidateMinutes] = candidate.time.split(':').map(Number);
+  const candidateStart = candidateHours * 60 + candidateMinutes;
+  const candidateEnd = candidateStart + candidate.durationMinutes;
+
+  return appointments.some((appointment) => {
+    if (
+      appointment.id === excludedAppointmentId
+      || appointment.status !== 'SCHEDULED'
+      || appointment.date !== candidate.date
+      || (appointment.leadId !== candidate.leadId && appointment.vehicle !== candidate.vehicle)
+    ) {
+      return false;
+    }
+
+    const [hours, minutes] = appointment.time.split(':').map(Number);
+    const start = hours * 60 + minutes;
+    const end = start + appointment.durationMinutes;
+    return candidateStart < end && start < candidateEnd;
+  });
+}
+
 export function transitionTestDriveStatus(
   appointment: TestDriveDemoRecord,
   status: TestDriveTerminalStatus,

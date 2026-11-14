@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
@@ -48,6 +48,14 @@ interface PaymentProfile {
   status: PaymentStatus;
   nextDue: string;
   transactions: Transaction[];
+}
+
+interface PaymentFormValues {
+  amount: number;
+  date: string;
+  method: string;
+  reference: string;
+  note: string;
 }
 
 const profiles: PaymentProfile[] = [
@@ -169,6 +177,7 @@ const money = (value: number) => `${value.toLocaleString('vi-VN')} đ`;
 
 export function DepositPage() {
   const [searchParams] = useSearchParams();
+  const [demoProfiles, setDemoProfiles] = useState(profiles);
   const fromQuote = useMemo(() => {
     const quote = searchParams.get('quote');
     const customer = searchParams.get('customer');
@@ -177,19 +186,20 @@ export function DepositPage() {
     if (!quote || !customer || !vehicle || !total) return null;
     const totalValue = Number(total.replace(/[^\d]/g, ''));
     return {
-      ...profiles[2],
+      ...demoProfiles[2],
       code: quote,
       customer,
       vehicle,
       quote,
       total: totalValue,
     };
-  }, [searchParams]);
-  const profileList = useMemo(() => fromQuote ? [fromQuote, ...profiles] : profiles, [fromQuote]);
+  }, [demoProfiles, searchParams]);
+  const profileList = useMemo(() => fromQuote ? [fromQuote, ...demoProfiles] : demoProfiles, [demoProfiles, fromQuote]);
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'deposit' | 'payment' | 'expired'>('all');
   const [selectedCode, setSelectedCode] = useState<string | null>(fromQuote?.code ?? null);
-  const [modal, setModal] = useState<'payment' | 'schedule' | 'receipt' | null>(fromQuote ? 'payment' : null);
+  const [modal, setModal] = useState<'payment' | 'schedule' | 'receipt' | null>(null);
+  const [actionNotice, setActionNotice] = useState('');
   const transactions = profileList.flatMap((profile) => profile.transactions.map((transaction) => ({ ...transaction, profile })));
   const filtered = transactions.filter((item) => {
     const matchesQuery = `${item.code} ${item.profile.customer} ${item.profile.contract} ${item.profile.vehicle}`.toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi'));
@@ -197,18 +207,74 @@ export function DepositPage() {
     return matchesQuery && matchesTab;
   });
   const selected = selectedCode ? profileList.find((item) => item.code === selectedCode) ?? null : null;
-  const totalConfirmed = profiles.reduce((sum, item) => sum + item.confirmed, 0);
-  const totalPending = profiles.reduce((sum, item) => sum + item.pending, 0);
-  const totalRemaining = profiles.reduce((sum, item) => sum + item.total - item.confirmed - item.pending, 0);
+  const contractedProfiles = demoProfiles.filter((item) => item.contract !== 'Chưa tạo hợp đồng');
+  const totalConfirmed = contractedProfiles.reduce((sum, item) => sum + item.confirmed, 0);
+  const totalPending = contractedProfiles.reduce((sum, item) => sum + item.pending, 0);
+  const totalRemaining = contractedProfiles.reduce((sum, item) => sum + item.total - item.confirmed - item.pending, 0);
+  const activeContractCount = contractedProfiles.filter((item) => item.confirmed + item.pending < item.total).length;
+
+  const openPaymentForAvailableContract = () => {
+    const availableProfile = contractedProfiles.find((item) => item.total > item.confirmed + item.pending);
+    if (!availableProfile) {
+      setActionNotice('Không có hợp đồng demo còn số dư để ghi nhận khoản thu.');
+      return;
+    }
+    setSelectedCode(availableProfile.code);
+    setModal('payment');
+  };
+
+  const saveDemoPayment = (values: PaymentFormValues): string | null => {
+    if (!selected || selected.contract === 'Chưa tạo hợp đồng') {
+      return 'Chỉ có thể ghi nhận khoản thu demo cho hồ sơ đã có hợp đồng.';
+    }
+
+    const remaining = selected.total - selected.confirmed - selected.pending;
+    if (!Number.isFinite(values.amount) || values.amount <= 0) {
+      return 'Nhập số tiền lớn hơn 0.';
+    }
+    if (values.amount > remaining) {
+      return 'Số tiền vượt quá số dư còn phải thu.';
+    }
+
+    const dateLabel = new Date(`${values.date}T00:00:00`).toLocaleDateString('vi-VN');
+    const installmentNumber = selected.transactions.filter((item) => item.type !== 'Đặt cọc').length + 1;
+    const transaction: Transaction = {
+      code: `PAY-DEMO-${Date.now()}-${selected.transactions.length + 1}`,
+      type: selected.confirmed + selected.pending === 0 ? 'Đặt cọc' : `Thanh toán đợt ${installmentNumber}`,
+      amount: values.amount,
+      date: `${dateLabel} · 00:00`,
+      method: values.method,
+      status: 'pending',
+      note: [
+        'Chờ Finance xác nhận',
+        values.reference.trim() && `Mã tham chiếu: ${values.reference.trim()}`,
+        values.note.trim(),
+      ].filter(Boolean).join(' · '),
+    };
+
+    setDemoProfiles((current) => current.map((profile) => profile.code === selected.code
+      ? {
+        ...profile,
+        pending: profile.pending + values.amount,
+        status: 'paying',
+        transactions: [...profile.transactions, transaction],
+      }
+      : profile));
+    setActionNotice('Đã thêm phiếu thu DEMO ở trạng thái chờ Finance xác nhận; không gửi giao dịch thật.');
+    setModal(null);
+    return null;
+  };
 
   return <main className="receipt-page">
-    <header className="receipt-heading"><div><div className="receipt-breadcrumb">Sales <span>›</span> Đặt cọc & Thanh toán</div><h1><span><WalletCards size={21} /></span>Đặt cọc & Thanh toán</h1><small>Theo dõi hồ sơ thanh toán, phiếu thu và lịch sử giao dịch của khách hàng</small></div><div className="receipt-heading-actions"><label className="receipt-date"><CalendarDays size={14} />Tháng 11, 2026<ChevronDown size={13} /></label><button className="receipt-primary" onClick={() => setModal('payment')} type="button"><Plus size={15} />Ghi nhận thanh toán</button></div></header>
-    <section className="receipt-kpis"><Kpi icon={<CircleDollarSign />} label="Tổng tiền đã thu" value={money(totalConfirmed)} hint="Đã Finance xác nhận" /><Kpi icon={<Clock3 />} label="Chờ xác nhận" value={money(totalPending)} hint="Đang chờ Finance" tone="orange" /><Kpi icon={<WalletCards />} label="Còn phải thu" value={money(totalRemaining)} hint="Theo hồ sơ thanh toán" tone="green" /><Kpi icon={<FileText />} label="Hợp đồng đang thu" value="12" hint="3 hồ sơ hiển thị" tone="pink" /></section>
+    <header className="receipt-heading"><div><div className="receipt-breadcrumb">Sales <span>›</span> Đặt cọc & Thanh toán</div><h1><span><WalletCards size={21} /></span>Đặt cọc & Thanh toán</h1><small>Theo dõi hồ sơ thanh toán, phiếu thu và lịch sử giao dịch của khách hàng</small></div><div className="receipt-heading-actions"><label className="receipt-date"><CalendarDays size={14} />Tháng 11, 2026<ChevronDown size={13} /></label><button className="receipt-primary" onClick={openPaymentForAvailableContract} type="button"><Plus size={15} />Ghi nhận thanh toán demo</button></div></header>
+    <div className="receipt-demo-notice" role="status">DEMO ONLY · Hồ sơ mẫu và thay đổi chỉ tồn tại trong phiên trình duyệt; không gửi Backend. Khoản thu tạo mới luôn ở trạng thái chờ Finance xác nhận.</div>
+    {actionNotice && <p className="receipt-action-notice" role="status">{actionNotice}</p>}
+    <section className="receipt-kpis"><Kpi icon={<CircleDollarSign />} label="Tổng tiền đã thu" value={money(totalConfirmed)} hint="Fixture Finance demo xác nhận" /><Kpi icon={<Clock3 />} label="Chờ xác nhận" value={money(totalPending)} hint="Demo đang chờ Finance" tone="orange" /><Kpi icon={<WalletCards />} label="Còn phải thu" value={money(totalRemaining)} hint="Chỉ hợp đồng đã tạo" tone="green" /><Kpi icon={<FileText />} label="Hợp đồng đang thu" value={String(activeContractCount)} hint="Hồ sơ demo còn số dư" tone="pink" /></section>
     <div className={`receipt-workspace receipt-profile-workspace${selected ? ' receipt-profile-workspace--detail-open' : ''}`}>
       <section className="receipt-list-card receipt-transactions-card"><nav className="receipt-tabs"><button className={activeTab === 'all' ? 'is-active' : ''} onClick={() => setActiveTab('all')} type="button"><Receipt size={13} />Tất cả ({transactions.length})</button><button className={activeTab === 'deposit' ? 'is-active' : ''} onClick={() => setActiveTab('deposit')} type="button">Đặt cọc ({transactions.filter((item) => item.type === 'Đặt cọc').length})</button><button className={activeTab === 'payment' ? 'is-active' : ''} onClick={() => setActiveTab('payment')} type="button">Thanh toán ({transactions.filter((item) => item.type !== 'Đặt cọc').length})</button><button className={activeTab === 'expired' ? 'is-active' : ''} onClick={() => setActiveTab('expired')} type="button">Chờ xác nhận ({transactions.filter((item) => item.status === 'pending').length})</button></nav><div className="receipt-filters"><label><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo mã phiếu, khách hàng, hợp đồng..." /></label><button>Trạng thái <ChevronDown size={13} /></button><button>Phương thức <ChevronDown size={13} /></button><button>Thời gian <ChevronDown size={13} /></button></div><div className="receipt-table-head"><span>Mã phiếu</span><span>Khách hàng</span><span>Hợp đồng</span>      <span>Loại giao dịch</span><span>Số tiền</span><span>Trạng thái</span><span /></div><div className="receipt-transaction-table">{filtered.map((item) => <button className={`receipt-transaction-row${item.profile.code === selectedCode ? ' is-selected' : ''}`} key={item.code} onClick={() => setSelectedCode((current) => current === item.profile.code ? null : item.profile.code)} type="button"><strong>{item.code}</strong><span className="receipt-table-customer"><i>{item.profile.customer.slice(0, 1)}</i><span><b>{item.profile.customer}</b><small>{item.profile.phone} · {item.profile.email}</small></span></span>      <span className="receipt-contract-cell"><b>{item.profile.contract}</b></span><em className={`receipt-type-pill is-${item.type === 'Đặt cọc' ? 'deposit' : 'payment'}`}>{item.type}</em><strong>{money(item.amount)}</strong><em className={`receipt-table-status is-${item.status}`}>{item.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ xác nhận'}</em><span>•••</span></button>)}</div><footer className="receipt-list-footer"><span><button aria-label="Trang trước" type="button">←</button><button aria-label="Trang sau" type="button">→</button></span></footer></section>
       {selected && <PaymentProfilePanel profile={selected} onPayment={() => setModal('payment')} onSchedule={() => setModal('schedule')} onReceipt={() => setModal('receipt')} />}
     </div>
-    {modal && selected && <PaymentModal type={modal} profile={selected} onClose={() => setModal(null)} />}
+    {modal && selected && <PaymentModal type={modal} profile={selected} onClose={() => setModal(null)} onSavePayment={saveDemoPayment} />}
   </main>;
 }
 
@@ -218,15 +284,32 @@ function Kpi({ icon, label, value, hint, tone = 'blue' }: { icon: React.ReactNod
 
 function PaymentProfilePanel({ profile, onPayment, onSchedule, onReceipt }: { profile: PaymentProfile; onPayment: () => void; onSchedule: () => void; onReceipt: () => void }) {
   const remaining = profile.total - profile.confirmed - profile.pending;
-  return <section className="receipt-detail-card receipt-profile-detail"><header className="receipt-profile-detail-heading"><div><small>HỒ SƠ THANH TOÁN</small><h2>{profile.code} · {profile.customer}</h2></div><em className={`receipt-profile-status is-${profile.status}`}>{profile.status === 'paid' ? 'Đã thanh toán đủ' : profile.status === 'paying' ? 'Đang thanh toán' : 'Chờ đặt cọc'}</em></header><div className="receipt-customer-detail"><div className="receipt-customer-avatar">{profile.customer.slice(0, 1)}</div><div><h3>Thông tin khách hàng</h3><span>{profile.phone} · {profile.email}</span><span>{profile.address}</span></div></div><div className="receipt-vehicle-detail"><CarFront size={25} /><div><strong>{profile.vehicle}</strong><small>Báo giá: {profile.quote} · Hợp đồng: {profile.contract}</small></div></div><div className="receipt-balance-grid"><Balance label="Tổng giá trị phải thu" value={money(profile.total)} /><Balance label="Đã xác nhận" value={money(profile.confirmed)} tone="green" /><Balance label="Chờ Finance xác nhận" value={money(profile.pending)} tone="orange" /><Balance label="Còn phải thu" value={money(remaining)} tone="blue" /></div><div className="receipt-collection-bar"><span style={{ width: `${Math.min(((profile.confirmed + profile.pending) / profile.total) * 100, 100)}%` }} /><b>{Math.round(((profile.confirmed + profile.pending) / profile.total) * 100)}% đã ghi nhận</b></div><div className="receipt-next-due"><CalendarDays size={14} /><span>Kỳ thanh toán tiếp theo<strong>{profile.nextDue}</strong></span></div><section className="receipt-history"><h3><History size={15} />Lịch sử phiếu thu ({profile.transactions.length})</h3>{profile.transactions.length ? profile.transactions.map((transaction) => <div className="receipt-history-row" key={transaction.code}><span className="receipt-history-icon"><Receipt size={14} /></span><div><strong>{transaction.code} · {transaction.type}</strong><small>{transaction.date} · {transaction.method}</small><em className={`receipt-transaction-status is-${transaction.status}`}>{transaction.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ Finance xác nhận'}</em></div><b>{money(transaction.amount)}</b></div>) : <div className="receipt-empty-history"><CircleAlert size={18} /><span>Khách chưa phát sinh phiếu thu. Có thể tạo phiếu đặt cọc ngay.</span></div>}</section><div className="receipt-detail-actions"><button onClick={onReceipt} type="button"><Printer size={14} />Xem biên lai</button><button onClick={onSchedule} type="button"><CalendarDays size={14} />Lập lịch thanh toán</button><button className="is-primary" onClick={onPayment} type="button"><Plus size={14} />Ghi nhận thanh toán</button></div></section>;
+  const canRecordPayment = profile.contract !== 'Chưa tạo hợp đồng' && remaining > 0;
+  return <section className="receipt-detail-card receipt-profile-detail"><header className="receipt-profile-detail-heading"><div><small>HỒ SƠ THANH TOÁN</small><h2>{profile.code} · {profile.customer}</h2></div><em className={`receipt-profile-status is-${profile.status}`}>{profile.status === 'paid' ? 'Đã thanh toán đủ' : profile.status === 'paying' ? 'Đang thanh toán' : 'Chờ đặt cọc'}</em></header><div className="receipt-customer-detail"><div className="receipt-customer-avatar">{profile.customer.slice(0, 1)}</div><div><h3>Thông tin khách hàng</h3><span>{profile.phone} · {profile.email}</span><span>{profile.address}</span></div></div><div className="receipt-vehicle-detail"><CarFront size={25} /><div><strong>{profile.vehicle}</strong><small>Báo giá: {profile.quote} · Hợp đồng: {profile.contract}</small></div></div><div className="receipt-balance-grid"><Balance label="Tổng giá trị phải thu" value={money(profile.total)} /><Balance label="Đã xác nhận" value={money(profile.confirmed)} tone="green" /><Balance label="Chờ Finance xác nhận" value={money(profile.pending)} tone="orange" /><Balance label="Còn phải thu" value={money(remaining)} tone="blue" /></div><div className="receipt-collection-bar"><span style={{ width: `${Math.min(((profile.confirmed + profile.pending) / profile.total) * 100, 100)}%` }} /><b>{Math.round(((profile.confirmed + profile.pending) / profile.total) * 100)}% đã ghi nhận</b></div><div className="receipt-next-due"><CalendarDays size={14} /><span>Kỳ thanh toán tiếp theo<strong>{profile.nextDue}</strong></span></div><section className="receipt-history"><h3><History size={15} />Lịch sử phiếu thu ({profile.transactions.length})</h3>{profile.transactions.length ? profile.transactions.map((transaction) => <div className="receipt-history-row" key={transaction.code}><span className="receipt-history-icon"><Receipt size={14} /></span><div><strong>{transaction.code} · {transaction.type}</strong><small>{transaction.date} · {transaction.method}</small><em className={`receipt-transaction-status is-${transaction.status}`}>{transaction.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ Finance xác nhận'}</em></div><b>{money(transaction.amount)}</b></div>) : <div className="receipt-empty-history"><CircleAlert size={18} /><span>Khách chưa phát sinh phiếu thu. Có thể tạo phiếu đặt cọc ngay.</span></div>}</section><div className="receipt-detail-actions"><button onClick={onReceipt} type="button">Xem biên lai</button><button onClick={onSchedule} type="button">Lập lịch thanh toán</button><button className="is-primary" disabled={!canRecordPayment} onClick={onPayment} type="button">Ghi nhận thanh toán demo</button></div></section>;
 }
 
 function Balance({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
   return <div className={`receipt-balance is-${tone}`}><span>{label}</span><strong>{value}</strong></div>;
 }
 
-function PaymentModal({ type, profile, onClose }: { type: 'payment' | 'schedule' | 'receipt'; profile: PaymentProfile; onClose: () => void }) {
-  if (type === 'receipt') return <div className="receipt-modal-backdrop"><section className="receipt-modal receipt-receipt-modal"><header><div><p>BIÊN LAI / LỊCH SỬ PHIẾU THU</p><h2>{profile.customer}</h2><small>{profile.code} · {profile.vehicle}</small></div><button onClick={onClose} type="button"><X size={17} /></button></header><div className="receipt-modal-body"><div className="receipt-receipt-total"><span>Tổng đã xác nhận</span><strong>{money(profile.confirmed)}</strong></div>{profile.transactions.map((transaction) => <div className="receipt-history-row" key={transaction.code}><span className="receipt-history-icon"><Receipt size={14} /></span><div><strong>{transaction.code} · {transaction.type}</strong><small>{transaction.date} · {transaction.method}</small></div><b>{money(transaction.amount)}</b></div>)}</div><footer><button onClick={onClose} type="button">Đóng</button><button className="is-primary" type="button"><Download size={14} />Xuất PDF</button><button type="button"><Printer size={14} />In</button></footer></section></div>;
+function PaymentModal({ type, profile, onClose, onSavePayment }: { type: 'payment' | 'schedule' | 'receipt'; profile: PaymentProfile; onClose: () => void; onSavePayment: (values: PaymentFormValues) => string | null }) {
   const isSchedule = type === 'schedule';
-  return <div className="receipt-modal-backdrop"><section className="receipt-modal"><header><div><p>{isSchedule ? 'KẾ HOẠCH THANH TOÁN' : 'GHI NHẬN KHOẢN THU'}</p><h2>{isSchedule ? 'Lập lịch thanh toán' : 'Tạo phiếu thu'}</h2><small>{profile.customer} · {profile.code}</small></div><button onClick={onClose} type="button"><X size={17} /></button></header><div className="receipt-form"><label>Khách hàng<input defaultValue={profile.customer} /></label><label>Hợp đồng<input defaultValue={profile.contract} /></label><label>Xe<input defaultValue={profile.vehicle} /></label><label>Số tiền {isSchedule ? 'dự kiến' : 'thanh toán'}<input defaultValue={money(Math.max(profile.total - profile.confirmed - profile.pending, 0)).replace(' đ', '')} /></label><label>Ngày {isSchedule ? 'dự kiến' : 'thu tiền'}<input defaultValue="2026-12-20" type="date" /></label><label>Phương thức<select defaultValue="Chuyển khoản"><option>Chuyển khoản</option><option>Tiền mặt</option><option>Quét QR</option></select></label>{!isSchedule && <label>Số chứng từ / mã giao dịch<input placeholder="Nhập mã giao dịch để Finance đối soát" /></label>}<label>Ghi chú<textarea placeholder={isSchedule ? 'Ví dụ: Thanh toán đợt 2 trước ngày giao xe' : 'Nội dung đối soát khoản thu'} /></label></div><footer><button onClick={onClose} type="button">Hủy</button><button className="is-primary" onClick={onClose} type="button"><Check size={14} />{isSchedule ? 'Lưu lịch thanh toán' : 'Lưu phiếu chờ xác nhận'}</button></footer></section></div>;
+  const remaining = Math.max(profile.total - profile.confirmed - profile.pending, 0);
+  const [amount, setAmount] = useState(String(remaining));
+  const [date, setDate] = useState('2026-12-20');
+  const [method, setMethod] = useState('Chuyển khoản');
+  const [reference, setReference] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSchedule) return;
+    const saveError = onSavePayment({ amount: Number(amount), date, method, reference, note });
+    if (saveError) setError(saveError);
+  };
+
+  if (type === 'receipt') return <div className="receipt-modal-backdrop"><section className="receipt-modal receipt-receipt-modal"><header><div><p>BIÊN LAI / LỊCH SỬ PHIẾU THU</p><h2>{profile.customer}</h2><small>{profile.code} · {profile.vehicle}</small></div><button onClick={onClose} type="button"><X size={17} /></button></header><div className="receipt-modal-body"><div className="receipt-receipt-total"><span>Tổng đã xác nhận</span><strong>{money(profile.confirmed)}</strong></div>{profile.transactions.map((transaction) => <div className="receipt-history-row" key={transaction.code}><span className="receipt-history-icon"><Receipt size={14} /></span><div><strong>{transaction.code} · {transaction.type}</strong><small>{transaction.date} · {transaction.method}</small></div><b>{money(transaction.amount)}</b></div>)}</div><footer><button onClick={onClose} type="button">Đóng</button><button className="is-primary" type="button"><Download size={14} />Xuất PDF</button><button type="button"><Printer size={14} />In</button></footer></section></div>;
+
+  return <div className="receipt-modal-backdrop"><section className="receipt-modal"><header><div><p>{isSchedule ? 'KẾ HOẠCH THANH TOÁN' : 'GHI NHẬN KHOẢN THU · DEMO'}</p><h2>{isSchedule ? 'Lập lịch thanh toán' : 'Tạo phiếu thu demo'}</h2><small>{profile.customer} · {profile.code}</small></div><button onClick={onClose} type="button"><X size={17} /></button></header>{isSchedule && <p className="receipt-modal-notice" role="status">Chưa có API lịch thanh toán; không thể lưu hoặc xác nhận lịch thật.</p>}<form className="receipt-form" onSubmit={submit}><label>Khách hàng<input readOnly value={profile.customer} /></label><label>Hợp đồng<input readOnly value={profile.contract} /></label><label>Xe<input readOnly value={profile.vehicle} /></label><label>Số tiền {isSchedule ? 'dự kiến' : 'thanh toán'}<input disabled={isSchedule} min="1" max={remaining} onChange={(event) => setAmount(event.target.value)} required={!isSchedule} type="number" value={amount} /></label><label>Ngày {isSchedule ? 'dự kiến' : 'thu tiền'}<input disabled={isSchedule} onChange={(event) => setDate(event.target.value)} required={!isSchedule} type="date" value={date} /></label><label>Phương thức<select disabled={isSchedule} onChange={(event) => setMethod(event.target.value)} value={method}><option>Chuyển khoản</option><option>Tiền mặt</option><option>Quét QR</option></select></label>{!isSchedule && <label>Số chứng từ / mã giao dịch<input onChange={(event) => setReference(event.target.value)} placeholder="Mã tham chiếu (tùy chọn)" value={reference} /></label>}<label>Ghi chú<textarea disabled={isSchedule} onChange={(event) => setNote(event.target.value)} placeholder="Ghi chú (tùy chọn)" value={note} /></label>{error && <p className="receipt-form-error" role="alert">{error}</p>}<footer><button onClick={onClose} type="button">Hủy</button>{isSchedule ? <button className="is-primary" disabled type="button">Chưa hỗ trợ lưu lịch</button> : <button className="is-primary" type="submit"><Check size={14} />Lưu phiếu thu demo · chờ Finance</button>}</footer></form></section></div>;
 }

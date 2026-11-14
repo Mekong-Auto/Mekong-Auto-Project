@@ -38,6 +38,7 @@ import {
 } from '../../features/sales/mocks/test-drive-demo-store';
 import {
   buildTestDriveDemoAppointment,
+  hasTestDriveScheduleConflict,
   type TestDriveAppointmentInput,
   type TestDriveTerminalStatus,
 } from '../../features/sales/mocks/test-drives-demo';
@@ -154,6 +155,9 @@ export function TestDrivePage() {
       ? () => dialogAppointment.id
       : undefined);
     if (!appointment) return 'Lead phải được liên kết với Customer trước khi đặt lịch lái thử.';
+    if (hasTestDriveScheduleConflict(values, appointments, dialogAppointment?.id)) {
+      return 'Khung giờ này bị trùng với lịch lái thử đang hoạt động của Lead hoặc xe đã chọn.';
+    }
 
     if (dialogAppointment) {
       const updated = rescheduleTestDriveDemoAppointment(
