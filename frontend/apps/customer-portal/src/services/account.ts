@@ -1,74 +1,45 @@
-import {
-  demoJobCard,
-  demoVehicle,
-  recalls,
-  reviews,
-  serviceHistory,
-  type CustomerVehicle,
-  type JobCard,
-  type RecallItem,
-  type ReviewItem,
-  type ServiceHistoryItem,
-} from '../data/account';
+import { reviews, type CustomerVehicle, type JobCard, type ServiceHistoryItem } from '../data/account';
+import { loadJobCard, loadLookup, loadWarranty } from './workshop';
 
-const wait = (ms = 550) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export type { VehicleLookupResult } from '../data/account';
 
 const normalize = (value: string) => value.trim().toUpperCase().replace(/[\s.-]/g, '');
 
-export interface VehicleLookupResult {
-  found: boolean;
-  query: string;
-  vehicle?: CustomerVehicle;
-  recalls: RecallItem[];
-  history: ServiceHistoryItem[];
-  activeJobCard?: JobCard;
-}
-
-/** TODO(api): GET /api/v1/vehicles/{vin} + /api/v1/services/warranty-claims?vin= */
-export async function lookupVehicle(query: string): Promise<VehicleLookupResult> {
-  await wait(650);
+/**
+ * Tra cứu xe theo VIN qua workshop-service.
+ * Khi BE chưa chạy hoặc chưa mở quyền, service tự rơi về dữ liệu demo (xem `source`).
+ */
+export async function lookupVehicle(
+  query: string,
+  options: { authenticated?: boolean } = {},
+) {
   const normalized = normalize(query);
   if (normalized.length < 5) {
-    return { found: false, query, recalls: [], history: [] };
+    return { found: false, query, recalls: [], history: [], mode: 'public' as const, source: 'demo' as const };
   }
-
-  const vin = normalized.length >= 10 ? normalized : demoVehicle.vin;
-  return {
-    found: true,
-    query,
-    vehicle: { ...demoVehicle, vin },
-    recalls,
-    history: serviceHistory,
-    activeJobCard: demoJobCard,
-  };
+  const result = await loadLookup(normalized, options.authenticated ?? false);
+  return { ...result, query };
 }
 
-/** TODO(api): GET /api/v1/services/job-cards?vin= */
+/** Lấy job card đang xử lý của xe (API thật nếu có, ngược lại demo). */
 export async function getJobCard(vin: string): Promise<JobCard | null> {
-  await wait(600);
   const normalized = normalize(vin);
   if (normalized.length < 5) return null;
-  return demoJobCard;
+  const { jobCard } = await loadJobCard(normalized);
+  return jobCard;
 }
 
-/** TODO(api): GET /api/v1/services/warranty-records?vin= */
-export async function getWarranty(vin: string): Promise<{
-  vehicle: CustomerVehicle;
-  history: ServiceHistoryItem[];
-  recalls: RecallItem[];
-} | null> {
-  await wait(600);
+/** Sổ bảo hành: lịch sử job card đã đóng + chiến dịch triệu hồi từ OEM. */
+export async function getWarranty(
+  vin: string,
+): Promise<{ vehicle: CustomerVehicle; history: ServiceHistoryItem[]; recalls: Awaited<ReturnType<typeof loadWarranty>>['recalls']; source?: 'api' | 'demo' } | null> {
   const normalized = normalize(vin);
   if (normalized.length < 5) return null;
-  return {
-    vehicle: { ...demoVehicle, vin: normalized.length >= 10 ? normalized : demoVehicle.vin },
-    history: serviceHistory,
-    recalls,
-  };
+  const result = await loadWarranty(normalized);
+  return { vehicle: result.vehicle, history: result.history, recalls: result.recalls, source: result.source };
 }
 
 /** TODO(api): GET /api/v1/finance/customer-reviews */
-export async function getReviews(): Promise<ReviewItem[]> {
-  await wait(300);
+export async function getReviews() {
   return reviews;
 }

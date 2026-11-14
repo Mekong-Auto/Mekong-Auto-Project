@@ -20,6 +20,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
 import { DatePicker } from '../components/ui/DatePicker';
+import { TimeSlotPicker } from '../components/ui/TimeSlotPicker';
 import { Container, Eyebrow } from '../components/ui/Section';
 
 const serviceTypes = [
@@ -53,7 +54,6 @@ const serviceTypes = [
   },
 ];
 
-const timeSlots = ['08:30', '09:30', '11:00', '13:30', '15:00', '16:30'];
 
 export function ServiceBookingPage() {
   const [step, setStep] = useState(0);
@@ -301,23 +301,7 @@ export function ServiceBookingPage() {
                       </Field>
 
                       <Field label="Khung giờ" required error={errors.slot}>
-                        <div className="flex flex-wrap gap-2">
-                          {timeSlots.map((time) => (
-                            <button
-                              key={time}
-                              type="button"
-                              onClick={() => setSlot(time)}
-                              className={cn(
-                                'h-10 rounded-full border px-4 text-[13px] font-semibold transition-colors',
-                                slot === time
-                                  ? 'border-ink bg-ink text-white'
-                                  : 'border-line text-muted hover:border-ink/30 hover:text-ink',
-                              )}
-                            >
-                              {time}
-                            </button>
-                          ))}
-                        </div>
+                        <TimeSlotPicker value={slot} onChange={setSlot} />
                       </Field>
 
                       <Field label="Mô tả tình trạng" htmlFor="note">

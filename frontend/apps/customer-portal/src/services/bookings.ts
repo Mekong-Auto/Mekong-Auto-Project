@@ -5,6 +5,8 @@ export interface TestDrivePayload {
   phone: string;
   email?: string;
   modelCode: string;
+  trimId?: string;
+  trimName?: string;
   date: string;
   timeSlot: string;
   location: string;
@@ -29,7 +31,7 @@ export async function createTestDrive(payload: TestDrivePayload): Promise<Bookin
   await wait(750);
   return {
     code: makeCode('TD'),
-    message: `Đã ghi nhận lịch lái thử ${payload.modelCode.toUpperCase()} vào ${formatDate(payload.date)} lúc ${payload.timeSlot}.`,
+    message: `Đã ghi nhận lịch lái thử ${payload.modelCode.toUpperCase()}${payload.trimName ? ` ${payload.trimName}` : ''} vào ${formatDate(payload.date)} lúc ${payload.timeSlot}.`,
     scheduledFor: `${payload.date} ${payload.timeSlot}`,
   };
 }
