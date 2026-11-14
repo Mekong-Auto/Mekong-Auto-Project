@@ -38,6 +38,21 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
+/** Điểm "nổi" của màu: bão hoà cao, không quá tối/cháy. */
+function vividScore(hex: string) {
+  const value = hex.replace('#', '');
+  if (value.length !== 6) return 0;
+  const r = parseInt(value.slice(0, 2), 16) / 255;
+  const g = parseInt(value.slice(2, 4), 16) / 255;
+  const b = parseInt(value.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lightness = (max + min) / 2;
+  const delta = max - min;
+  const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1));
+  return saturation - Math.abs(lightness - 0.5) * 0.5;
+}
+
 export function TestDrivePage() {
   const [params] = useSearchParams();
   const preselected = params.get('model') ?? vehicleModels[0].modelCode;
@@ -77,10 +92,9 @@ export function TestDrivePage() {
   const selectedTrim =
     selectedModel.trims.find((trim) => trim.id === selectedTrimId) ?? selectedModel.trims[0];
   const trimIndex = selectedModel.trims.findIndex((trim) => trim.id === selectedTrim.id);
-  // Các bản cùng thế hệ dùng chung bộ ảnh: xoay màu theo thứ tự phiên bản để ảnh khác nhau.
-  const trimColor =
-    selectedTrim.colors[trimIndex % Math.max(1, selectedTrim.colors.length)] ??
-    selectedTrim.colors[0];
+  // Các bản cùng thế hệ dùng chung bộ ảnh: ưu tiên màu nổi rồi xoay theo thứ tự phiên bản.
+  const trimPalette = [...selectedTrim.colors].sort((a, b) => vividScore(b.hex) - vividScore(a.hex));
+  const trimColor = trimPalette[trimIndex % Math.max(1, trimPalette.length)] ?? selectedTrim.colors[0];
   const trimImage = trimColor?.image ?? selectedModel.cardImage;
 
   useEffect(() => {

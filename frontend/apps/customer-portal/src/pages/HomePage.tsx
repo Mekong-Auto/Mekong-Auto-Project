@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -40,17 +40,53 @@ export function HomePage() {
   );
 }
 
+const HERO_IMAGES = [
+  // Ảnh hero gốc của website — luôn giữ trong vòng xoay.
+  { src: '/images/catalog/hero-camry.webp', alt: 'Toyota Camry trên đường phố' },
+  { src: '/images/banner/hero-hilux-gold.webp', alt: 'Toyota Hilux vàng trên bãi sỏi ven sông' },
+  { src: '/images/banner/hero-hilux-lifestyle.webp', alt: 'Toyota Hilux đen bên chủ xe' },
+  { src: '/images/banner/hero-hilux-black.webp', alt: 'Toyota Hilux đen chuyển động trên đường' },
+  { src: '/images/banner/hero-hilux-desert.webp', alt: 'Toyota Hilux trên sa mạc' },
+  { src: '/images/banner/hero-hilux-sunset.webp', alt: 'Toyota Hilux trên đường lúc hoàng hôn' },
+];
+
 function Hero() {
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [previousIndex, setPreviousIndex] = useState<number | null>(null);
+
+  const showHero = (next: number) => {
+    if (next === heroIndex) return;
+    setPreviousIndex(heroIndex);
+    setHeroIndex(next);
+  };
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setPreviousIndex(heroIndex);
+      setHeroIndex((heroIndex + 1) % HERO_IMAGES.length);
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [heroIndex]);
+
   return (
     <section className="relative flex min-h-[92svh] flex-col justify-end overflow-hidden bg-ink">
-      <img
-        src="/images/catalog/hero-camry.webp"
-        alt="Toyota Camry trên đường phố"
-        className="absolute inset-0 size-full object-cover opacity-95 slow-zoom"
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/50 to-ink/5" />
-      <div className="absolute inset-0 hidden bg-gradient-to-r from-ink/90 via-ink/40 to-transparent sm:block" />
-      <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-ink/80 to-transparent" />
+      {HERO_IMAGES.map((image, index) => {
+        const isCurrent = index === heroIndex;
+        const isPrevious = index === previousIndex;
+        return (
+          <img
+            key={image.src}
+            src={image.src}
+            alt={image.alt}
+            className={`pointer-events-none absolute inset-0 size-full object-cover ${
+              isCurrent ? 'hero-fade z-[1]' : isPrevious ? 'z-0' : 'z-0 opacity-0'
+            }`}
+          />
+        );
+      })}
+      <div className="absolute inset-0 z-[2] bg-gradient-to-t from-ink/90 via-ink/35 to-transparent" />
+      <div className="absolute inset-0 z-[2] hidden bg-gradient-to-r from-ink/85 via-ink/30 to-transparent sm:block" />
+      <div className="absolute inset-x-0 top-0 z-[2] h-40 bg-gradient-to-b from-ink/70 to-transparent" />
 
       <Container className="relative z-10 pt-28 pb-12 sm:pt-24 sm:pb-16">
         <div className="max-w-3xl">
@@ -91,13 +127,29 @@ function Hero() {
               <p className="text-[12px] text-white/55">{stat.label}</p>
             </div>
           ))}
-          <a
-            href="#models"
-            className="ml-auto hidden items-center gap-2 text-[12px] font-semibold text-white/60 transition-colors hover:text-white sm:flex"
-          >
-            Cuộn để khám phá
-            <ChevronDown size={15} className="animate-bounce" />
-          </a>
+          <div className="ml-auto flex items-center gap-4">
+            <div className="hidden items-center gap-1.5 sm:flex">
+              {HERO_IMAGES.map((image, index) => (
+                <button
+                  key={image.src}
+                  type="button"
+                  onClick={() => showHero(index)}
+                  aria-label={`Xem ${image.alt}`}
+                  aria-current={index === heroIndex}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    index === heroIndex ? 'w-7 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                  }`}
+                />
+              ))}
+            </div>
+            <a
+              href="#models"
+              className="hidden items-center gap-2 text-[12px] font-semibold text-white/60 transition-colors hover:text-white sm:flex"
+            >
+              Cuộn để khám phá
+              <ChevronDown size={15} className="animate-bounce" />
+            </a>
+          </div>
         </div>
       </Container>
     </section>
