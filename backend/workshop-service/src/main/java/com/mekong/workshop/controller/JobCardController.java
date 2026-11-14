@@ -2,6 +2,8 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
@@ -24,55 +26,67 @@ import java.util.UUID;
 public class JobCardController {
 
     private final JobCardService jobCardService;
+    private final JobCardResponseMapper jobCardResponseMapper;
 
-    public JobCardController(JobCardService jobCardService) {
+    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper) {
         this.jobCardService = jobCardService;
+        this.jobCardResponseMapper = jobCardResponseMapper;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public JobCard create(@RequestBody JobCard jobCard) {
-        return jobCardService.create(jobCard);
+    public JobCardResponse create(@RequestBody JobCard jobCard, Authentication authentication) {
+        return jobCardResponseMapper.toResponse(jobCardService.create(jobCard, authentication.getName()));
     }
 
     @PostMapping("/from-appointment/{appointmentId}")
     @ResponseStatus(HttpStatus.CREATED)
-    public JobCard createFromAppointment(@PathVariable UUID appointmentId, @RequestBody JobCard jobCard) {
-        return jobCardService.createFromAppointment(appointmentId, jobCard);
+    public JobCardResponse createFromAppointment(
+            @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
+        return jobCardResponseMapper.toResponse(
+                jobCardService.createFromAppointment(appointmentId, jobCard, authentication.getName()));
     }
 
     @GetMapping
-    public List<JobCard> getAll(@RequestParam(required = false) String vin, Authentication authentication) {
+    public List<JobCardResponse> getAll(
+            @RequestParam(required = false) String vin, Authentication authentication) {
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         if (customerId != null) {
-            return vin == null || vin.isBlank()
+            List<JobCard> jobCards = vin == null || vin.isBlank()
                     ? jobCardService.getByCustomerId(customerId)
                     : jobCardService.getByCustomerIdAndVin(customerId, vin);
+            return jobCardResponseMapper.toResponses(jobCards);
         }
-        return vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+        List<JobCard> jobCards =
+                vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+        return jobCardResponseMapper.toResponses(jobCards);
     }
 
     @GetMapping("/{id}")
-    public JobCard get(@PathVariable UUID id, Authentication authentication) {
+    public JobCardResponse get(@PathVariable UUID id, Authentication authentication) {
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
-        return customerId == null ? jobCardService.get(id) : jobCardService.get(id, customerId);
+        JobCard jobCard = customerId == null ? jobCardService.get(id) : jobCardService.get(id, customerId);
+        return jobCardResponseMapper.toResponse(jobCard);
     }
 
     @PatchMapping("/{id}/status")
-    public JobCard updateStatus(@PathVariable UUID id, @RequestParam String status) {
-        return jobCardService.updateStatus(id, status);
+    public JobCardResponse updateStatus(
+            @PathVariable UUID id, @RequestParam String status, Authentication authentication) {
+        return jobCardResponseMapper.toResponse(
+                jobCardService.updateStatus(id, status, authentication.getName()));
     }
 
     @PostMapping("/{id}/checkout")
-    public InvoiceDTO checkout(@PathVariable UUID id) {
-        return jobCardService.checkout(id);
+    public InvoiceDTO checkout(@PathVariable UUID id, Authentication authentication) {
+        return jobCardService.checkout(id, authentication.getName());
     }
 
     @PatchMapping("/{id}/assignment")
-    public JobCard assignPersonnel(@PathVariable UUID id,
+    public JobCardResponse assignPersonnel(@PathVariable UUID id,
                                    @RequestParam(required = false) UUID serviceAdvisorId,
                                    @RequestParam(required = false) UUID foremanId) {
-        return jobCardService.assignPersonnel(id, serviceAdvisorId, foremanId);
+        return jobCardResponseMapper.toResponse(
+                jobCardService.assignPersonnel(id, serviceAdvisorId, foremanId));
     }
 
 }

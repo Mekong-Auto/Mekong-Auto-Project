@@ -61,3 +61,27 @@ ON CONFLICT (job_card_id) DO UPDATE SET
     status = EXCLUDED.status,
     start_time = EXCLUDED.start_time,
     created_at = EXCLUDED.created_at;
+
+INSERT INTO public.workshop_personnel(personnel_id, full_name, role_code)
+VALUES
+    ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Cố vấn dịch vụ demo', 'SERVICE_ADVISOR'),
+    ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Quản đốc xưởng demo', 'FOREMAN_QC'),
+    ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'Kỹ thuật viên demo', 'TECHNICIAN')
+ON CONFLICT (personnel_id) DO UPDATE SET
+    full_name = EXCLUDED.full_name,
+    role_code = EXCLUDED.role_code;
+
+INSERT INTO public.job_card_status_history(job_card_id, status, changed_at, changed_by)
+SELECT jc.job_card_id, jc.status, jc.created_at, 'seed'
+FROM public.job_cards jc
+WHERE jc.job_card_id IN (
+    '33333333-3333-3333-3333-333333333333',
+    '44444444-4444-4444-4444-444444444444',
+    '77777777-7777-7777-7777-777777777777'
+)
+AND NOT EXISTS (
+    SELECT 1
+    FROM public.job_card_status_history h
+    WHERE h.job_card_id = jc.job_card_id
+      AND h.status = jc.status
+);

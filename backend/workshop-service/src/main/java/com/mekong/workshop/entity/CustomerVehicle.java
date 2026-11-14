@@ -34,6 +34,12 @@ public class CustomerVehicle {
     @Column(nullable = false, length = 64)
     private String model;
 
+    @Column(length = 64)
+    private String variant;
+
+    @Column(length = 32)
+    private String color;
+
     @Column(name = "production_year", nullable = false)
     private Short productionYear;
 
@@ -42,4 +48,7 @@ public class CustomerVehicle {
 
     @Column(name = "warranty_end_date")
     private LocalDate warrantyEndDate;
+
+    @Column(name = "warranty_km_limit")
+    private Integer warrantyKmLimit;
 }

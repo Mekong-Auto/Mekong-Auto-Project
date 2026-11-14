@@ -2,6 +2,8 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -18,15 +20,18 @@ import static org.mockito.Mockito.when;
 class JobCardControllerTest {
 
     private final JobCardService jobCardService = mock(JobCardService.class);
-    private final JobCardController controller = new JobCardController(jobCardService);
+    private final JobCardResponseMapper responseMapper = mock(JobCardResponseMapper.class);
+    private final JobCardController controller = new JobCardController(jobCardService, responseMapper);
 
     @Test
     void customerListIsScopedToTheAuthenticatedCustomer() {
         UUID customerId = UUID.randomUUID();
-        List<JobCard> expected = List.of(new JobCard());
-        when(jobCardService.getByCustomerId(customerId)).thenReturn(expected);
+        List<JobCard> jobCards = List.of(new JobCard());
+        List<JobCardResponse> expected = List.of();
+        when(jobCardService.getByCustomerId(customerId)).thenReturn(jobCards);
+        when(responseMapper.toResponses(jobCards)).thenReturn(expected);
 
-        List<JobCard> actual = controller.getAll(null, customerAuthentication(customerId));
+        List<JobCardResponse> actual = controller.getAll(null, customerAuthentication(customerId));
 
         assertSame(expected, actual);
         verify(jobCardService).getByCustomerId(customerId);
@@ -35,10 +40,12 @@ class JobCardControllerTest {
     @Test
     void customerVinSearchIsScopedToTheAuthenticatedCustomer() {
         UUID customerId = UUID.randomUUID();
-        List<JobCard> expected = List.of(new JobCard());
-        when(jobCardService.getByCustomerIdAndVin(customerId, "RL4BZ3CDX00000001")).thenReturn(expected);
+        List<JobCard> jobCards = List.of(new JobCard());
+        List<JobCardResponse> expected = List.of();
+        when(jobCardService.getByCustomerIdAndVin(customerId, "RL4BZ3CDX00000001")).thenReturn(jobCards);
+        when(responseMapper.toResponses(jobCards)).thenReturn(expected);
 
-        List<JobCard> actual = controller.getAll(
+        List<JobCardResponse> actual = controller.getAll(
                 "RL4BZ3CDX00000001", customerAuthentication(customerId));
 
         assertSame(expected, actual);
@@ -51,12 +58,17 @@ class JobCardControllerTest {
         InvoiceDTO expected = new InvoiceDTO(
                 "SRV-JC-001", jobCardId, UUID.randomUUID(), UUID.randomUUID(),
                 java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(11));
-        when(jobCardService.checkout(jobCardId)).thenReturn(expected);
+        when(jobCardService.checkout(jobCardId, "advisor")).thenReturn(expected);
 
-        InvoiceDTO actual = controller.checkout(jobCardId);
+        InvoiceDTO actual = controller.checkout(jobCardId, advisorAuthentication());
 
         assertSame(expected, actual);
-        verify(jobCardService).checkout(jobCardId);
+        verify(jobCardService).checkout(jobCardId, "advisor");
+    }
+
+    private UsernamePasswordAuthenticationToken advisorAuthentication() {
+        return new UsernamePasswordAuthenticationToken(
+                "advisor", "password", List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
     }
 
     private UsernamePasswordAuthenticationToken customerAuthentication(UUID customerId) {

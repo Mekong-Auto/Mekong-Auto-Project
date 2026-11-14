@@ -2,17 +2,20 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.QcInspection;
+import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -47,6 +50,9 @@ class JobCardServiceTest {
     @Mock
     private ServiceQuotationRepository serviceQuotationRepository;
 
+    @Mock
+    private JobCardStatusHistoryRepository statusHistoryRepository;
+
     @InjectMocks
     private JobCardService jobCardService;
 
@@ -74,6 +80,41 @@ class JobCardServiceTest {
 
         assertSame(jobCard, jobCardService.get(jobCardId, customerId));
         verify(jobCardRepository).findById(jobCardId);
+    }
+
+    @Test
+    void createRecordsInitialStatusAndActor() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INTAKE");
+        jobCard.setVin("RL4BZ3CDX00000001");
+        when(customerVehicleRepository.existsById(jobCard.getVin())).thenReturn(true);
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.create(jobCard, "advisor");
+
+        ArgumentCaptor<JobCardStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(JobCardStatusHistory.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals(jobCardId, historyCaptor.getValue().getJobCardId());
+        assertEquals("INTAKE", historyCaptor.getValue().getStatus());
+        assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+    }
+
+    @Test
+    void statusUpdateWritesHistoryOnlyForActualTransition() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INTAKE");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.updateStatus(jobCardId, "QUOTED", "advisor");
+        jobCardService.updateStatus(jobCardId, "QUOTED", "advisor");
+
+        ArgumentCaptor<JobCardStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(JobCardStatusHistory.class);
+        verify(statusHistoryRepository, times(1)).save(historyCaptor.capture());
+        assertEquals("QUOTED", historyCaptor.getValue().getStatus());
+        assertEquals("advisor", historyCaptor.getValue().getChangedBy());
     }
 
     @Test

@@ -36,7 +36,7 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | Phân hệ | Phạm vi hiện có | Trạng thái |
 | --- | --- | --- |
 | Appointments | Tạo lịch, xem/phân trang lịch của khách, lọc theo VIN, khách tự hủy khi `BOOKED`; tạo Job Card từ lịch hẹn. | MVP |
-| Job Cards | Tạo, truy vấn, gán nhân sự và quản lý trạng thái. | MVP |
+| Job Cards | Tạo, truy vấn, gán nhân sự, ETA `promisedAt`, timeline trạng thái và quản lý trạng thái. | MVP |
 | Job Tasks | Tạo task, cập nhật trạng thái, gán kỹ thuật viên/khoang và tính lại tiền công. | MVP |
 | Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối. | MVP |
 | QC Inspections | Lưu checklist JSONB và kết quả `PASSED`/`FAILED`; QC đạt là điều kiện cho các bước cuối quy trình. | MVP |
@@ -111,6 +111,19 @@ http://localhost:8084/api/v1/services
 | `PATCH` | `/job-cards/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
 | `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán cố vấn dịch vụ và quản đốc | `200` |
 | `POST` | `/job-cards/{id}/checkout` | Checkout Job Card; không cần request body | `200` |
+
+Các endpoint trả Job Card dùng `JobCardResponse`, gồm các trường dữ liệu Job Card hiện có và `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`. `bayNumber` lấy từ task đang chiếm khoang; nếu không có task đang hoạt động thì lấy khoang đầu tiên theo thứ tự tên task. Tên nhân sự được tra trong bảng tạm `workshop_personnel`. Nếu chưa có bản ghi nhân sự tương ứng, tên cố vấn là `null` và danh sách kỹ thuật viên chỉ gồm tên đã tra được.
+
+Mỗi lần tạo Job Card ghi trạng thái khởi tạo; mỗi lần trạng thái thực sự đổi qua API cập nhật hoặc checkout ghi thêm `job_card_status_history` với thời gian và tài khoản thực hiện. Gửi lại cùng trạng thái không tạo thêm dòng lịch sử.
+
+### Hồ sơ xe và lịch sử dịch vụ
+
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `GET` | `/vehicles/{vin}` | Hồ sơ xe và thông tin bảo hành; Customer chỉ xem xe thuộc mình | `200` |
+| `GET` | `/vehicles/{vin}/service-history` | Job Card `COMPLETED`/`CLOSED` có báo giá `APPROVED`, tổng tiền và danh sách công việc | `200` |
+
+`VehicleProfileDTO` trả VIN, hãng, dòng xe, phiên bản, biển số, năm sản xuất, màu, số km hiện tại, `warrantyEndDate` và `warrantyKmLimit`. Lịch sử chỉ gồm Job Card có ít nhất một báo giá được duyệt; nếu có nhiều báo giá được duyệt, lấy báo giá có `customerApprovedAt` mới nhất và dùng `grandTotal` làm `totalAmount`.
 
 #### Checkout (MVP)
 
@@ -292,6 +305,8 @@ INTAKE -> QUOTED -> CUSTOMER_APPROVED -> IN_PROGRESS
 ```
 
 Trạng thái mặc định là `INTAKE`. API cập nhật trạng thái kiểm tra các chuyển tiếp hợp lệ và yêu cầu có QC `PASSED` khi chuyển sang `QC_PASSED`, `PAYMENT_PENDING` hoặc `COMPLETED`. Khi chuyển sang `COMPLETED` hoặc `CLOSED`, backend tự cập nhật `endTime`.
+
+`promisedAt` là thời điểm dự kiến hoàn tất do cố vấn nhập khi tạo Job Card. `statusHistory` giữ trạng thái khởi tạo và các lần đổi trạng thái được thực hiện qua API.
 
 > **Giới hạn cần lưu ý khi QA:** API `PATCH /job-cards/{id}/status` vẫn cho phép người có quyền chuyển từ `QC_PASSED` sang `PAYMENT_PENDING` hoặc từ `PAYMENT_PENDING` sang `COMPLETED`, miễn là có QC đạt. API này hiện chưa kiểm tra báo giá đã duyệt hoặc xác nhận thanh toán. Vì vậy, dùng endpoint Checkout để kiểm tra đúng điều kiện báo giá; không xem việc đổi trạng thái trực tiếp là bằng chứng đã thanh toán.
 
@@ -529,9 +544,9 @@ Lệnh chạy toàn bộ unit test Workshop:
 mvn -f backend\pom.xml -pl workshop-service -am clean test
 ```
 
-Tại lần xác minh code ngày **2026-11-14**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am test` chạy thành công với **38 tests, 0 failures, 0 errors, 0 skipped**. Các test Checkout nằm trong `JobCardServiceTest` (điều kiện QC, tạo DTO/chuyển trạng thái, idempotency) và `JobCardControllerTest` (controller delegate). Điều phối MVP có 4 test trong `JobTaskServiceTest` (kỹ thuật viên bận, khoang bận, cập nhật task hiện tại, khoang không hoạt động). Các test Customer bổ sung kiểm tra phân quyền sở hữu Appointment, Job Card tasks, và Warranty Claim.
+Tại lần xác minh code ngày **2026-11-14**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **48 tests, 0 failures, 0 errors, 0 skipped**. Các test bao phủ hồ sơ/lịch sử dịch vụ xe, quyền sở hữu VIN, ánh xạ Job Card DTO và ghi timeline trạng thái.
 
-Runtime smoke check dùng Docker Compose ngày **2026-11-14**: Workshop `/` trả `200`; Customer đọc `/appointments/mine` và task thuộc Job Card của mình trả `200`; anonymous `/appointments/mine` trả `401`; Recall public trả `200` khi không gửi credentials; CORS preflight origin cho phép trả `200` với đủ method, origin không khai báo trả `403`. Lệnh send quotation với Advisor và quotation ID không tồn tại trả `404` (`Quotation not found`), xác nhận route được cho qua phân quyền tới xử lý tài nguyên.
+Runtime smoke check dùng Docker Compose ngày **2026-11-14**: `database-init` thoát `0`, gồm migration 008; Workshop khởi động và `/` với credentials `user:password` trả `200`. Customer đọc hồ sơ VIN `RL4BZ3CDX00000001` và lịch sử dịch vụ trả `200` (lịch sử hiện rỗng do chưa có Job Card hoàn tất với báo giá được duyệt); Job Card chi tiết trả thêm `bayNumber`, `advisorName`, `technicianNames` và `statusHistory`. Truy cập hồ sơ xe khi chưa đăng nhập trả `401`. Các kiểm tra trước đó cũng xác nhận Customer đọc `/appointments/mine` và task thuộc Job Card của mình trả `200`; anonymous `/appointments/mine` trả `401`; Recall public trả `200` khi không gửi credentials; CORS preflight origin cho phép trả `200` với đủ method, origin không khai báo trả `403`. Lệnh send quotation với Advisor và quotation ID không tồn tại trả `404` (`Quotation not found`), xác nhận route được cho qua phân quyền tới xử lý tài nguyên.
 
 Đây là unit test dùng mock repository, không thay thế kiểm thử tích hợp HTTP + PostgreSQL. Khi QA kiểm thử thủ công, cần chuẩn bị dữ liệu Job Card, báo giá, phiếu QC và bay trong database.
 
@@ -553,6 +568,10 @@ Runtime smoke check dùng Docker Compose ngày **2026-11-14**: Workshop `/` tr�
 | 12 | Gửi báo giá `DRAFT` và gửi lại báo giá đã đổi trạng thái. | Lần đầu `SENT_TO_CUSTOMER`; lần sau trả `409`. |
 | 13 | Gọi `/public/recalls/check/{vin}` không có credentials. | Endpoint public trả thông tin chiến dịch, không có dữ liệu chủ xe. |
 | 14 | Gửi CORS preflight từ `localhost:5173`, `5174`, `5175` với các method được cấu hình. | Preflight được chấp nhận; origin khác không được cấp CORS. |
+| 15 | Customer xem hồ sơ xe/lịch sử bằng VIN của mình và của khách khác. | VIN của mình trả `200`; VIN khác trả `404`. |
+| 16 | Lịch sử xe có Job Card hoàn tất với báo giá duyệt, chưa duyệt, và nhiều báo giá duyệt. | Chỉ trả Job Card có `APPROVED`; `totalAmount` lấy từ báo giá duyệt mới nhất; `services` gồm tên task. |
+| 17 | Tạo Job Card, chuyển trạng thái, gửi lại trạng thái cũ và checkout. | Ghi trạng thái khởi tạo; thêm đúng một history cho mỗi lần đổi thực tế; giữ `changedBy`/`changedAt`. |
+| 18 | GET danh sách/chi tiết Job Card có bay và nhân sự đã khai báo trong `workshop_personnel`. | Response có `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`. |
 
 Để kiểm thử điều phối, lấy `bay_id` đang hoạt động từ `service_bays`. Cần có hai task khác nhau để xác nhận một task đang chiếm dụng tài nguyên sẽ chặn task còn lại.
 
@@ -563,3 +582,5 @@ Migration `007_workshop_completion.sql` chuyển các trường sau sang JSONB:
 - `checklist_items`
 - `parts_items`
 - `evidence_images`
+
+Migration `008_workshop_vehicle_job_card_timeline.sql` bổ sung dữ liệu phiên bản/màu/giới hạn bảo hành km cho xe, `job_cards.promised_at`, bảng `job_card_status_history` và bảng nhân sự tạm `workshop_personnel`. Compose áp dụng migration này trước `workshop_seed.sql`.

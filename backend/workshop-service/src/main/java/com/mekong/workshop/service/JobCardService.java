@@ -3,10 +3,12 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import org.springframework.http.HttpStatus;
@@ -28,20 +30,29 @@ public class JobCardService {
     private final CustomerVehicleRepository customerVehicleRepository;
     private final QcInspectionRepository qcInspectionRepository;
     private final ServiceQuotationRepository serviceQuotationRepository;
+    private final JobCardStatusHistoryRepository statusHistoryRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
                           CustomerVehicleRepository customerVehicleRepository,
                           QcInspectionRepository qcInspectionRepository,
-                          ServiceQuotationRepository serviceQuotationRepository) {
+                          ServiceQuotationRepository serviceQuotationRepository,
+                          JobCardStatusHistoryRepository statusHistoryRepository) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
         this.customerVehicleRepository = customerVehicleRepository;
         this.qcInspectionRepository = qcInspectionRepository;
         this.serviceQuotationRepository = serviceQuotationRepository;
+        this.statusHistoryRepository = statusHistoryRepository;
     }
 
+    @Transactional
     public JobCard create(JobCard jobCard) {
+        return create(jobCard, "system");
+    }
+
+    @Transactional
+    public JobCard create(JobCard jobCard, String changedBy) {
         validateVin(jobCard.getVin());
         if (jobCard.getJobCardNumber() == null || jobCard.getJobCardNumber().isBlank()) {
             jobCard.setJobCardNumber("JC-" + LocalDateTime.now().format(DateTimeFormatter.BASIC_ISO_DATE)
@@ -62,16 +73,23 @@ public class JobCardService {
         if (jobCard.getIntakeImages() == null) {
             jobCard.setIntakeImages("[]");
         }
-        return jobCardRepository.save(jobCard);
+        JobCard saved = jobCardRepository.save(jobCard);
+        recordStatus(saved, saved.getStatus(), changedBy);
+        return saved;
     }
 
     public JobCard createFromAppointment(UUID appointmentId, JobCard jobCard) {
+        return createFromAppointment(appointmentId, jobCard, "system");
+    }
+
+    @Transactional
+    public JobCard createFromAppointment(UUID appointmentId, JobCard jobCard, String changedBy) {
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found"));
 
         jobCard.setVin(appointment.getVin());
         jobCard.setCustomerId(appointment.getCustomerId());
-        return create(jobCard);
+        return create(jobCard, changedBy);
     }
 
     public List<JobCard> getAll() {
@@ -104,6 +122,11 @@ public class JobCardService {
     }
 
     public JobCard updateStatus(UUID id, String status) {
+        return updateStatus(id, status, "system");
+    }
+
+    @Transactional
+    public JobCard updateStatus(UUID id, String status, String changedBy) {
         JobCard jobCard = get(id);
         if (status == null || status.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status is required");
@@ -123,6 +146,7 @@ public class JobCardService {
                         "Job card cannot reach " + normalizedStatus + " without a PASSED QC inspection");
             }
         }
+        String oldStatus = jobCard.getStatus();
         jobCard.setStatus(normalizedStatus);
         if ("IN_PROGRESS".equals(normalizedStatus) && jobCard.getStartTime() == null) {
             jobCard.setStartTime(LocalDateTime.now());
@@ -130,11 +154,20 @@ public class JobCardService {
         if ("COMPLETED".equals(normalizedStatus) || "CLOSED".equals(normalizedStatus)) {
             jobCard.setEndTime(LocalDateTime.now());
         }
-        return jobCardRepository.save(jobCard);
+        JobCard saved = jobCardRepository.save(jobCard);
+        if (!normalizedStatus.equals(oldStatus)) {
+            recordStatus(saved, normalizedStatus, changedBy);
+        }
+        return saved;
     }
 
     @Transactional
     public InvoiceDTO checkout(UUID id) {
+        return checkout(id, "system");
+    }
+
+    @Transactional
+    public InvoiceDTO checkout(UUID id, String changedBy) {
         JobCard jobCard = get(id);
         ServiceQuotation approvedQuotation = serviceQuotationRepository
                 .findByJobCardIdAndStatus(id, "APPROVED").stream()
@@ -161,7 +194,8 @@ public class JobCardService {
         }
 
         jobCard.setStatus("PAYMENT_PENDING");
-        jobCardRepository.save(jobCard);
+        JobCard saved = jobCardRepository.save(jobCard);
+        recordStatus(saved, "PAYMENT_PENDING", changedBy);
         return createInvoiceDto(jobCard, approvedQuotation);
     }
 
@@ -213,5 +247,14 @@ public class JobCardService {
         if (!customerVehicleRepository.existsById(vin)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN not found in workshop customer vehicles");
         }
+    }
+
+    private void recordStatus(JobCard jobCard, String status, String changedBy) {
+        JobCardStatusHistory history = new JobCardStatusHistory();
+        history.setJobCardId(jobCard.getId());
+        history.setStatus(status);
+        history.setChangedAt(LocalDateTime.now());
+        history.setChangedBy(changedBy == null || changedBy.isBlank() ? "system" : changedBy);
+        statusHistoryRepository.save(history);
     }
 }
