@@ -619,13 +619,13 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
 > Nghiệp vụ nhập kho đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`. Mọi thao tác đều thực thi trong một `@Transactional` duy nhất và tự động rollback nếu xảy ra bất kỳ lỗi nào.
 
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 74 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 79 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả mong đợi: 74 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 79 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 101 bài Test (gồm 74 Unit Tests + 27 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 116 bài Test (gồm 79 Unit Tests + 37 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -635,7 +635,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 107 tests PASS (74 Surefire + 33 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 116 tests PASS (79 Surefire + 37 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.
