@@ -62,6 +62,7 @@ services:
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_workshop_completion.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_workshop_vehicle_job_card_timeline.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_workshop_quotation_version.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
           fi
         done
@@ -201,6 +202,7 @@ services:
       - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - OEM_MOCK_URL=http://mockoon-oem:3001
+      - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
     depends_on:
       - postgres
       - mockoon-oem

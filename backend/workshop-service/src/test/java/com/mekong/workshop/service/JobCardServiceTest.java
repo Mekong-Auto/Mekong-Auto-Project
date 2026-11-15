@@ -5,6 +5,7 @@ import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
@@ -52,6 +53,9 @@ class JobCardServiceTest {
 
     @Mock
     private JobCardStatusHistoryRepository statusHistoryRepository;
+
+    @Mock
+    private PartsClient partsClient;
 
     @InjectMocks
     private JobCardService jobCardService;
@@ -133,6 +137,28 @@ class JobCardServiceTest {
         verify(statusHistoryRepository).save(historyCaptor.capture());
         assertEquals("CANCELLED", historyCaptor.getValue().getStatus());
         assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+    }
+
+    @Test
+    void cancelReleasesApprovedQuotationBeforeSavingCancelledStatus() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        ServiceQuotation quotation = approvedQuotation(jobCardId);
+        quotation.setId(quotationId);
+        quotation.setQuotationVersion(3);
+        quotation.setPartsItems("[{\"partNumber\":\"PT-000001\",\"quantity\":2}]");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+                .thenReturn(List.of(quotation));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.cancel(jobCardId, "Customer cancelled", "advisor");
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(partsClient, jobCardRepository);
+        order.verify(partsClient).releaseParts(jobCardId, new PartsReleaseRequest(
+                quotationId, 3, "JOB_CARD_CANCELLED", "Customer cancelled"));
+        order.verify(jobCardRepository).save(jobCard);
     }
 
     @Test

@@ -133,7 +133,7 @@ Ký hiệu: ✅ đủ · 🟡 một phần · ❌ thiếu.
 | W8 | Warranty claim gửi hãng | Có tạo/list/đổi trạng thái; **không gọi OEM**, không theo dõi duyệt/thanh toán/phụ tùng thu hồi | 🟡 |
 | W9 | Triệu hồi: danh sách VIN, lọc xe bán, mời khách | Chỉ có `check/{vin}`; **không có campaign/list/affected/invite** | ❌ |
 | W10 | Tự gắn hạng mục triệu hồi khi xe vào xưởng | Không có | ❌ |
-| W11 | Phụ tùng: xuất kho, backorder, giữ hàng | Workshop **không gọi parts-service**; báo giá nhập tay | ❌ |
+| W11 | Phụ tùng: xuất kho, backorder, giữ hàng | Đã gọi Parts reserve khi duyệt báo giá và release khi hủy Job Card; chưa triển khai issue vật lý, requisition/backorder | 🟡 |
 | W12 | Nhắc bảo dưỡng theo km/thời gian | Không có | ❌ |
 | W13 | CSAT sau dịch vụ | Không có | ❌ |
 | W14 | Dashboard xưởng | Không có API báo cáo | ❌ |
@@ -230,10 +230,12 @@ DTO task cần thêm `technicianName`, `bayNumber`, `standardLaborHours`, `start
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
 | `PATCH` | `/quotations/{id}/send` | `SERVICE_ADVISOR` | `DRAFT → SENT_TO_CUSTOMER` |
-| `POST` | `/job-cards/{id}/quotations/from-parts` | `SERVICE_ADVISOR` | Nhận danh sách `partNumber + qty`, gọi parts-service lấy giá/tồn, chặn mã sai |
+| `POST` | `/job-cards/{id}/quotations/from-parts` | `SERVICE_ADVISOR` | Đề xuất tiếp theo: nhận danh sách `partNumber + qty`, tra giá/tồn từ Parts; endpoint này chưa triển khai |
 | `GET` | `/quotations/{id}` | `CUSTOMER` (scope), staff | Chi tiết + `partsItems` dạng **mảng** |
 
-**Tích hợp parts-service:** `GET /api/v1/parts/code/{partNumber}` trả `retailPrice`, `stock`; nếu thiếu hàng → trả cảnh báo để advisor tạo requisition.
+**Reserve/Release đã tích hợp trong Workshop:** Khi approve quotation, Workshop gọi `POST /api/v1/parts/job-cards/{jobCardId}/reserve` với `quotationId`, `quotationVersion`, `items[{partNumber, quantity}]` và `notes`. Parts xử lý All-or-Nothing; HTTP `409` (shortages) chặn approve, giữ quotation chưa `APPROVED`. Nếu Job Card bị hủy sau khi đã duyệt báo giá có phụ tùng, Workshop gọi `POST /api/v1/parts/job-cards/{jobCardId}/release` với `quotationId`, `quotationVersion`, `reason`, `notes` trước khi lưu `CANCELLED`. Reserve/release dùng contract trong `backend/parts-service/README.md`; README không quy định Authorization header nên Workshop không tự gửi header này. Cấu hình URL qua `PARTS_SERVICE_URL` (mặc định local `http://localhost:8085`; Compose đặt hostname nội bộ `http://parts-service:8085`). Parts `409` được chuyển tiếp với thông tin thiếu hàng; lỗi kết nối trả `503`, lỗi HTTP upstream khác trả `502`.
+
+Workshop lưu `service_quotations.quotation_version` (mặc định `1`). Khi sửa quotation đã duyệt, cùng `quotationId` được giữ lại, version tăng dần; khi duyệt phiên bản mới Parts thực hiện thay thế reservation nguyên tử theo contract. Chỉ gửi itemized parts; quotation có `totalPartsCost > 0` nhưng không có `partsItems` bị từ chối khi approve.
 
 ### 4.8. Checkout, hoá đơn & giao xe (W7)
 
@@ -320,6 +322,7 @@ Dùng `SimpMessagingTemplate` trong service; FE subscribe qua SockJS `/ws-worksh
 | **Auth** | JWT từ identity-service; bỏ Basic in-memory; `customerId` lấy từ token |
 | **Concurrency** | Gán khoang/KTV phải có unique constraint hoặc `SELECT … FOR UPDATE`; chống 2 request đồng thời |
 | **Idempotency** | Checkout, tạo invoice, submit OEM: dùng `Idempotency-Key` hoặc unique business key |
+| **Parts Service** | Reserve/release theo contract; cấu hình URL qua `PARTS_SERVICE_URL`; lỗi upstream phải thể hiện rõ, không giả định thao tác thành công |
 | **Validation** | VIN 17 ký tự + regex; ngày tương lai; enum hợp lệ; số tiền ≥ 0 |
 | **Upload** | Giới hạn size/type; virus scan nếu có |
 | **Audit** | Ghi ai đổi trạng thái nào, khi nào |
@@ -336,6 +339,7 @@ Dùng `SimpMessagingTemplate` trong service; FE subscribe qua SockJS `/ws-worksh
 |---|---|
 | `job_cards.promised_at` | ETA hứa trả khách |
 | `job_card_status_history` | Timeline có giờ từng bước |
+| `service_quotations.quotation_version` | Version quotation gửi sang Parts để thay reservation nguyên tử |
 | `job_card_images` | Ảnh hiện trạng (thay chuỗi JSON) |
 | `maintenance_packages` | Gói bảo dưỡng theo mốc km |
 | `service_appointments.note`, `created_at`, `updated_at`, `cancelled_reason` | Lịch hẹn đầy đủ |
@@ -467,7 +471,7 @@ curl.exe -u advisor:password http://localhost:8084/api/v1/services/recall-campai
 | **P0** | Hồ sơ xe + lịch sử có chi phí, ETA + status history, tên KTV/cố vấn | 1,5 ngày |
 | **P1** | Upload ảnh, gói bảo dưỡng theo km, invoice + xác nhận thanh toán | 2–3 ngày |
 | **P1** | Warranty claim vòng đời + OEM mock, recall campaign + auto-attach | 3 ngày |
-| **P2** | Parts integration (requisition/backorder), nhắc bảo dưỡng, CSAT | 3 ngày |
+| **P2** | Parts issue vật lý/requisition/backorder, nhắc bảo dưỡng, CSAT | 3 ngày |
 | **P2** | Realtime publish, dashboard báo cáo, audit, phân trang | 2 ngày |
 | **P3** | JWT/identity, chống race bằng lock/constraint, idempotency toàn diện | 2 ngày |
 
