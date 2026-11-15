@@ -704,7 +704,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
   ```
   *Kết quả mong đợi: 140 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 207 bài Test (gồm 140 Unit Tests + 67 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 209 bài Test (gồm 140 Unit Tests + 69 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -714,7 +714,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 207 tests PASS (140 Surefire + 67 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 209 tests PASS (140 Surefire + 69 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.

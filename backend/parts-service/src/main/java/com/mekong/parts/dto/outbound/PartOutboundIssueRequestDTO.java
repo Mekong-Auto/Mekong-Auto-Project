@@ -31,6 +31,12 @@ public class PartOutboundIssueRequestDTO {
     @Size(max = 255, message = "Ghi chú không được vượt quá 255 ký tự")
     private String notes;
 
+    /**
+     * ID người thực hiện xuất kho (kỹ thuật viên / thủ kho).
+     * LƯU Ý BẢO MẬT: Phân hệ hiện tại chưa tích hợp Spring Security JWT.
+     * Trường này tạm thời nhận trực tiếp từ Caller/Payload và chưa được xác thực qua SecurityContext/JWT.
+     * Khi hệ thống triển khai Gateway Authentication / JWT context, trường này sẽ được trích xuất tự động.
+     */
     private UUID performedBy;
 
     public PartOutboundIssueRequestDTO() {

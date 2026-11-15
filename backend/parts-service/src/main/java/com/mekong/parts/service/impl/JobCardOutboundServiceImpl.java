@@ -381,14 +381,25 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
 
         // 5. Kiểm tra xuất kho một phần (Partial Issue) đối với reservation cũ trước khi thay thế
         Map<String, Integer> oldQuantities = new LinkedHashMap<>();
+        PartReservation lockedOldRes = null;
         if (activeOldRes != null) {
+            // Khóa bi quan reservation cũ trước để đồng bộ thứ tự khóa toàn hệ thống (Reservation -> Inventory), triệt tiêu deadlock với Issue
+            lockedOldRes = partReservationRepository.findByIdForUpdate(activeOldRes.getReservationId())
+                    .orElse(activeOldRes);
+
+            if (lockedOldRes.getStatus() != PartReservationStatus.ACTIVE) {
+                throw new PartReservationConflictException(
+                        "Phiếu giữ chỗ phiên bản " + lockedOldRes.getQuotationVersion() +
+                        " không còn ở trạng thái ACTIVE (" + lockedOldRes.getStatus() + "). Không thể thay thế.");
+            }
+
             List<PartReservationItem> oldItems = partReservationItemRepository
-                    .findByReservationReservationId(activeOldRes.getReservationId());
+                    .findByReservationReservationId(lockedOldRes.getReservationId());
             boolean hasPartialIssue = oldItems.stream()
                     .anyMatch(it -> it.getQuantityIssued() != null && it.getQuantityIssued() > 0);
             if (hasPartialIssue) {
                 throw new PartReservationConflictException(
-                        "Phiếu giữ chỗ phiên bản " + activeOldRes.getQuotationVersion() +
+                        "Phiếu giữ chỗ phiên bản " + lockedOldRes.getQuotationVersion() +
                         " đã có phụ tùng được xuất kho một phần (quantity_issued > 0). " +
                         "Không thể tự động thay thế phiên bản khi đã phát sinh xuất kho thực tế.");
             }
@@ -540,11 +551,11 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         }
 
         // 9.2 Chuyển reservation cũ sang CANCELLED
-        if (activeOldRes != null) {
-            activeOldRes.setStatus(PartReservationStatus.CANCELLED);
-            activeOldRes.setNotes("Thay thế bởi phiên bản " + quotationVersion);
-            activeOldRes.setUpdatedAt(now);
-            partReservationRepository.save(activeOldRes);
+        if (lockedOldRes != null) {
+            lockedOldRes.setStatus(PartReservationStatus.CANCELLED);
+            lockedOldRes.setNotes("Thay thế bởi phiên bản " + quotationVersion);
+            lockedOldRes.setUpdatedAt(now);
+            partReservationRepository.save(lockedOldRes);
         }
 
         // 9.3 Tạo bản ghi reservation mới với trạng thái ACTIVE
@@ -666,21 +677,25 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                     .orElse(matchingQuotation.get(0));
         }
 
-        // 4. Idempotency Check: Nếu reservation đã RELEASED hoặc CANCELLED -> không trừ tồn kho lần hai
-        if (targetReservation.getStatus() == PartReservationStatus.RELEASED ||
-            targetReservation.getStatus() == PartReservationStatus.CANCELLED) {
-            return buildReleaseResponse(targetReservation, 0, 0, Collections.emptyList(),
+        // 4. Khóa bi quan reservation trước để đồng bộ thứ tự khóa toàn hệ thống (Reservation -> Inventory), triệt tiêu deadlock với Issue
+        PartReservation lockedReservation = partReservationRepository.findByIdForUpdate(targetReservation.getReservationId())
+                .orElse(targetReservation);
+
+        // Idempotency Check: Nếu reservation đã RELEASED hoặc CANCELLED -> không trừ tồn kho lần hai
+        if (lockedReservation.getStatus() == PartReservationStatus.RELEASED ||
+            lockedReservation.getStatus() == PartReservationStatus.CANCELLED) {
+            return buildReleaseResponse(lockedReservation, 0, 0, Collections.emptyList(),
                     request.getReason() != null ? request.getReason() : "Đã giải phóng trước đó (Idempotent)");
         }
 
         // Nếu đã FULFILLED (đã xuất kho thực tế toàn bộ) -> không còn tồn giữ chỗ để giải phóng
-        if (targetReservation.getStatus() == PartReservationStatus.FULFILLED) {
-            return buildReleaseResponse(targetReservation, 0, 0, Collections.emptyList(), "Đã xuất kho toàn bộ trước đó");
+        if (lockedReservation.getStatus() == PartReservationStatus.FULFILLED) {
+            return buildReleaseResponse(lockedReservation, 0, 0, Collections.emptyList(), "Đã xuất kho toàn bộ trước đó");
         }
 
         // 5. Nạp danh sách items của reservation cần giải phóng
         List<PartReservationItem> items = partReservationItemRepository
-                .findByReservationReservationId(targetReservation.getReservationId());
+                .findByReservationReservationId(lockedReservation.getReservationId());
 
         // 6. Sắp xếp partId tăng dần để triệt tiêu Deadlock (Canonical Lock Order giống Reserve)
         List<PartReservationItem> sortedItems = items.stream()
@@ -739,12 +754,12 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         if (reason != null && (reason.toUpperCase().contains("CANCEL") || reason.equalsIgnoreCase("JOB_CARD_CANCELLED"))) {
             newStatus = PartReservationStatus.CANCELLED;
         }
-        targetReservation.setStatus(newStatus);
-        targetReservation.setUpdatedAt(LocalDateTime.now());
+        lockedReservation.setStatus(newStatus);
+        lockedReservation.setUpdatedAt(LocalDateTime.now());
         if (request.getNotes() != null) {
-            targetReservation.setNotes(request.getNotes());
+            lockedReservation.setNotes(request.getNotes());
         }
-        PartReservation saved = partReservationRepository.save(targetReservation);
+        PartReservation saved = partReservationRepository.save(lockedReservation);
 
         return PartReservationReleaseResponseDTO.builder()
                 .reservationId(saved.getReservationId())
@@ -924,6 +939,13 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         // Khóa bi quan dòng reservation để đồng bộ hóa tuyệt đối các thao tác xuất kho đồng thời
         PartReservation lockedReservation = partReservationRepository.findByIdForUpdate(activeReservation.getReservationId())
                 .orElse(activeReservation);
+
+        // Double-check Idempotency bên trong khóa để xử lý trường hợp 2 request cùng requestId chạy đồng thời
+        Optional<com.mekong.parts.entity.PartOutboundIssue> concurrentRecheck =
+                partOutboundIssueRepository.findByRequestId(request.getRequestId());
+        if (concurrentRecheck.isPresent()) {
+            return buildReplayIssueResponse(concurrentRecheck.get());
+        }
 
         if (lockedReservation.getStatus() != PartReservationStatus.ACTIVE) {
             throw new PartReservationConflictException(

@@ -423,4 +423,156 @@ class PartOutboundIssueIT {
         PartReservation res = partReservationRepository.findById(reservation.getReservationId()).orElseThrow();
         assertThat(res.getStatus()).isEqualTo(PartReservationStatus.FULFILLED);
     }
+
+    @Test
+    @DisplayName("IT-ISSUE-08: Concurrent Idempotency: 2 request cùng requestId chạy đồng thời -> cả 2 trả về 200 OK, kho chỉ trừ 1 lần")
+    void testIssue_ConcurrentIdempotency_SameRequestId_ExecutedSimultaneously() throws InterruptedException {
+        Part p = createTestPart("PT-IDEM-CONCUR");
+        createTestInventory(p.getPartId(), 20, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID sharedRequestId = UUID.randomUUID();
+
+        jobCardOutboundService.reserveJobCardParts(jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(p.getPartNumber(), 4)))
+                        .build());
+
+        int threadCount = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch endLatch = new CountDownLatch(threadCount);
+
+        java.util.List<PartOutboundIssueResponseDTO> responses = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.List<Exception> errors = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        for (int i = 0; i < threadCount; i++) {
+            executor.submit(() -> {
+                try {
+                    startLatch.await();
+                    PartOutboundIssueResponseDTO resp = jobCardOutboundService.issueJobCardParts(jobCardId,
+                            PartOutboundIssueRequestDTO.builder()
+                                    .requestId(sharedRequestId)
+                                    .quotationId(quotationId)
+                                    .quotationVersion(1)
+                                    .items(List.of(new PartOutboundIssueItemRequestDTO(p.getPartNumber(), 4)))
+                                    .build());
+                    responses.add(resp);
+                } catch (Exception ex) {
+                    errors.add(ex);
+                } finally {
+                    endLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        boolean finished = endLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(finished).isTrue();
+        assertThat(errors).isEmpty();
+        assertThat(responses).hasSize(2);
+        // Cả 2 luồng đều nhận cùng 1 issueId
+        assertThat(responses.get(0).getIssueId()).isEqualTo(responses.get(1).getIssueId());
+
+        // Tồn kho chỉ bị trừ duy nhất 1 lần (20 - 4 = 16)
+        PartInventory inv = partInventoryRepository.findByPartId(p.getPartId()).orElseThrow();
+        assertThat(inv.getQuantityOnHand()).isEqualTo(16);
+        assertThat(inv.getQuantityReserved()).isEqualTo(0);
+
+        // Chỉ có đúng 1 giao dịch kho trong audit trail
+        List<PartStockTransaction> txList = partStockTransactionRepository.findByPartIdOrderByCreatedAtDesc(p.getPartId());
+        assertThat(txList).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("IT-ISSUE-09: Deadlock Prevention giữa Issue và Release chạy đồng thời trên cùng Job Card")
+    void testIssueAndRelease_Concurrency_NoDeadlock() throws InterruptedException {
+        Part p1 = createTestPart("PT-DEADLOCK-1");
+        Part p2 = createTestPart("PT-DEADLOCK-2");
+        createTestInventory(p1.getPartId(), 20, 0);
+        createTestInventory(p2.getPartId(), 20, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Giữ 4 của p1 và 4 của p2
+        jobCardOutboundService.reserveJobCardParts(jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .items(List.of(
+                                new PartReservationItemRequestDTO(p1.getPartNumber(), 4),
+                                new PartReservationItemRequestDTO(p2.getPartNumber(), 4)
+                        ))
+                        .build());
+
+        int threadCount = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch endLatch = new CountDownLatch(threadCount);
+
+        AtomicInteger issueSuccess = new AtomicInteger(0);
+        AtomicInteger releaseSuccess = new AtomicInteger(0);
+        java.util.List<Throwable> deadlockErrors = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        // Luồng 1: Gọi Issue
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.issueJobCardParts(jobCardId,
+                        PartOutboundIssueRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .quotationId(quotationId)
+                                .quotationVersion(1)
+                                .items(List.of(
+                                        new PartOutboundIssueItemRequestDTO(p1.getPartNumber(), 2),
+                                        new PartOutboundIssueItemRequestDTO(p2.getPartNumber(), 2)
+                                ))
+                                .build());
+                issueSuccess.incrementAndGet();
+            } catch (Exception ex) {
+                if (ex.getMessage() != null && ex.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockErrors.add(ex);
+                }
+            } finally {
+                endLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Gọi Release
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.releaseJobCardParts(jobCardId,
+                        PartReservationReleaseRequestDTO.builder()
+                                .quotationId(quotationId)
+                                .quotationVersion(1)
+                                .reason("CUSTOMER_CANCELLED")
+                                .build());
+                releaseSuccess.incrementAndGet();
+            } catch (Exception ex) {
+                if (ex.getMessage() != null && ex.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockErrors.add(ex);
+                }
+            } finally {
+                endLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        boolean finished = endLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(finished).isTrue();
+        // Khẳng định KHÔNG CÓ bất kỳ lỗi Deadlock nào từ PostgreSQL
+        assertThat(deadlockErrors).isEmpty();
+
+        // Ít nhất một trong 2 luồng phải thành công
+        assertThat(issueSuccess.get() + releaseSuccess.get()).isGreaterThanOrEqualTo(1);
+    }
 }
