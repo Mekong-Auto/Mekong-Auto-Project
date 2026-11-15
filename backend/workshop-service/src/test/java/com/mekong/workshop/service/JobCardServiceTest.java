@@ -4,13 +4,20 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.RecallCampaignEntity;
+import com.mekong.workshop.entity.RecallCampaignVin;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.RecallCampaignRepository;
+import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -31,6 +38,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 @ExtendWith(MockitoExtension.class)
 class JobCardServiceTest {
@@ -53,8 +62,79 @@ class JobCardServiceTest {
     @Mock
     private JobCardStatusHistoryRepository statusHistoryRepository;
 
+    @Mock
+    private PartsClient partsClient;
+
+    @Mock
+    private RecallCampaignRepository recallCampaignRepository;
+    @Mock
+    private RecallCampaignVinRepository recallCampaignVinRepository;
+    @Mock
+    private JobTaskRepository jobTaskRepository;
+
     @InjectMocks
     private JobCardService jobCardService;
+
+    @Test
+    void createAddsFreeTaskForActiveUnresolvedRecall() {
+        UUID campaignId = UUID.randomUUID();
+        RecallCampaignEntity campaign = new RecallCampaignEntity();
+        campaign.setId(campaignId);
+        campaign.setDefaultTaskName("Recall brake inspection");
+        RecallCampaignVin link = new RecallCampaignVin();
+        link.setCampaignId(campaignId);
+        link.setVin("RL4BZ3CDX00000001");
+        when(recallCampaignRepository.findByStatus("ACTIVE")).thenReturn(List.of(campaign));
+        when(recallCampaignVinRepository.findByVinAndResolvedFalseAndCampaignIdIn(
+                "RL4BZ3CDX00000001", List.of(campaignId))).thenReturn(List.of(link));
+        when(recallCampaignRepository.findById(campaignId)).thenReturn(Optional.of(campaign));
+        when(customerVehicleRepository.existsById("RL4BZ3CDX00000001")).thenReturn(true);
+        jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
+        JobCard card = new JobCard();
+        card.setVin("RL4BZ3CDX00000001");
+        card.setCustomerId(UUID.randomUUID());
+        card.setServiceAdvisorId(UUID.randomUUID());
+        card.setForemanId(UUID.randomUUID());
+        card.setIntakeOdometer(1000);
+        card.setFuelLevel("HALF");
+        card.setInitialSymptoms("Recall");
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        jobCardService.create(card, "advisor");
+
+        ArgumentCaptor<com.mekong.workshop.entity.JobTask> captor =
+                ArgumentCaptor.forClass(com.mekong.workshop.entity.JobTask.class);
+        verify(jobTaskRepository).save(captor.capture());
+        assertEquals("Recall brake inspection", captor.getValue().getTaskName());
+        assertEquals(0, captor.getValue().getHourlyRate().signum());
+    }
+
+    @Test
+    void createDoesNotDuplicateExistingRecallTask() {
+        UUID campaignId = UUID.randomUUID();
+        RecallCampaignEntity campaign = new RecallCampaignEntity();
+        campaign.setId(campaignId);
+        campaign.setDefaultTaskName("Recall brake inspection");
+        RecallCampaignVin link = new RecallCampaignVin();
+        link.setCampaignId(campaignId);
+        link.setVin("RL4BZ3CDX00000001");
+        when(recallCampaignRepository.findByStatus("ACTIVE")).thenReturn(List.of(campaign));
+        when(recallCampaignVinRepository.findByVinAndResolvedFalseAndCampaignIdIn(
+                "RL4BZ3CDX00000001", List.of(campaignId))).thenReturn(List.of(link));
+        when(recallCampaignRepository.findById(campaignId)).thenReturn(Optional.of(campaign));
+        when(customerVehicleRepository.existsById("RL4BZ3CDX00000001")).thenReturn(true);
+        when(jobTaskRepository.existsByJobCardIdAndTaskName(any(), eq("Recall brake inspection"))).thenReturn(true);
+        jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
+        JobCard card = new JobCard();
+        card.setVin("RL4BZ3CDX00000001"); card.setCustomerId(UUID.randomUUID());
+        card.setServiceAdvisorId(UUID.randomUUID()); card.setForemanId(UUID.randomUUID());
+        card.setIntakeOdometer(1000); card.setFuelLevel("HALF"); card.setInitialSymptoms("Recall");
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        jobCardService.create(card, "advisor");
+
+        verify(jobTaskRepository, never()).save(any(JobTask.class));
+    }
 
     @Test
     void customerCannotReadAnotherCustomersJobCard() {
@@ -133,6 +213,28 @@ class JobCardServiceTest {
         verify(statusHistoryRepository).save(historyCaptor.capture());
         assertEquals("CANCELLED", historyCaptor.getValue().getStatus());
         assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+    }
+
+    @Test
+    void cancelReleasesApprovedQuotationBeforeSavingCancelledStatus() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        ServiceQuotation quotation = approvedQuotation(jobCardId);
+        quotation.setId(quotationId);
+        quotation.setQuotationVersion(3);
+        quotation.setPartsItems("[{\"partNumber\":\"PT-000001\",\"quantity\":2}]");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+                .thenReturn(List.of(quotation));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.cancel(jobCardId, "Customer cancelled", "advisor");
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(partsClient, jobCardRepository);
+        order.verify(partsClient).releaseParts(jobCardId, new PartsReleaseRequest(
+                quotationId, 3, "JOB_CARD_CANCELLED", "Customer cancelled"));
+        order.verify(jobCardRepository).save(jobCard);
     }
 
     @Test

@@ -4,16 +4,22 @@ import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
+import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.RecallCampaignRepository;
+import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -31,19 +37,34 @@ public class JobCardService {
     private final QcInspectionRepository qcInspectionRepository;
     private final ServiceQuotationRepository serviceQuotationRepository;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
+    private final PartsClient partsClient;
+    private RecallCampaignRepository recallCampaignRepository;
+    private RecallCampaignVinRepository recallCampaignVinRepository;
+    private JobTaskRepository jobTaskRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
                           CustomerVehicleRepository customerVehicleRepository,
                           QcInspectionRepository qcInspectionRepository,
                           ServiceQuotationRepository serviceQuotationRepository,
-                          JobCardStatusHistoryRepository statusHistoryRepository) {
+                          JobCardStatusHistoryRepository statusHistoryRepository,
+                          PartsClient partsClient) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
         this.customerVehicleRepository = customerVehicleRepository;
         this.qcInspectionRepository = qcInspectionRepository;
         this.serviceQuotationRepository = serviceQuotationRepository;
         this.statusHistoryRepository = statusHistoryRepository;
+        this.partsClient = partsClient;
+    }
+
+    @Autowired
+    public void setRecallDependencies(RecallCampaignRepository campaignRepository,
+                                       RecallCampaignVinRepository vinRepository,
+                                       JobTaskRepository taskRepository) {
+        this.recallCampaignRepository = campaignRepository;
+        this.recallCampaignVinRepository = vinRepository;
+        this.jobTaskRepository = taskRepository;
     }
 
     @Transactional
@@ -75,7 +96,30 @@ public class JobCardService {
         }
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, saved.getStatus(), changedBy);
+        attachActiveRecallTask(saved);
         return saved;
+    }
+
+    private void attachActiveRecallTask(JobCard jobCard) {
+        if (recallCampaignRepository == null || recallCampaignVinRepository == null || jobTaskRepository == null) return;
+        List<UUID> campaignIds = recallCampaignRepository.findByStatus("ACTIVE").stream()
+                .map(com.mekong.workshop.entity.RecallCampaignEntity::getId).toList();
+        if (campaignIds.isEmpty()) return;
+        recallCampaignVinRepository.findByVinAndResolvedFalseAndCampaignIdIn(jobCard.getVin(), campaignIds)
+                .stream().findFirst().ifPresent(link -> recallCampaignRepository.findById(link.getCampaignId())
+                        .ifPresent(campaign -> {
+                            if (jobTaskRepository.existsByJobCardIdAndTaskName(
+                                    jobCard.getId(), campaign.getDefaultTaskName())) {
+                                return;
+                            }
+                            JobTask task = new JobTask();
+                            task.setJobCardId(jobCard.getId());
+                            task.setTaskName(campaign.getDefaultTaskName());
+                            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+                            task.setHourlyRate(java.math.BigDecimal.ZERO);
+                            task.setStatus("PENDING");
+                            jobTaskRepository.save(task);
+                        }));
     }
 
     public JobCard createFromAppointment(UUID appointmentId, JobCard jobCard) {
@@ -172,6 +216,19 @@ public class JobCardService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Job card cannot be cancelled from status " + jobCard.getStatus());
         }
+        ServiceQuotation approvedQuotation = serviceQuotationRepository
+                .findByJobCardIdAndStatus(id, "APPROVED").stream()
+                .max(Comparator.comparing(
+                        ServiceQuotation::getCustomerApprovedAt,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+        if (approvedQuotation != null && hasReservedPartItems(approvedQuotation)) {
+            partsClient.releaseParts(id, new PartsReleaseRequest(
+                    approvedQuotation.getId(),
+                    approvedQuotation.getQuotationVersion(),
+                    "JOB_CARD_CANCELLED",
+                    reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim()));
+        }
         jobCard.setStatus("CANCELLED");
         jobCard.setCancelledReason(reason == null || reason.isBlank()
                 ? "Cancelled by workshop staff" : reason.trim());
@@ -179,6 +236,11 @@ public class JobCardService {
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "CANCELLED", changedBy);
         return saved;
+    }
+
+    private boolean hasReservedPartItems(ServiceQuotation quotation) {
+        String partsItems = quotation.getPartsItems();
+        return partsItems != null && !partsItems.isBlank() && !"[]".equals(partsItems.trim());
     }
 
     @Transactional

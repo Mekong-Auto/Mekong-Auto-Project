@@ -125,18 +125,18 @@ Ký hiệu: ✅ đủ · 🟡 một phần · ❌ thiếu.
 |---|---|---|---|
 | W1 | Đặt hẹn dịch vụ | Có API tạo lịch; `CUSTOMER` được tạo lịch, xem `/appointments/mine` và tự hủy lịch của mình khi `BOOKED`; nhân viên có API quản lý trạng thái | 🟡 |
 | W2 | Tiếp nhận xe (ảnh, tình trạng) | Job card có `intakeImages` (chuỗi), `initialSymptoms`, `fuelLevel`; **không có API upload ảnh** | 🟡 |
-| W3 | Bảo dưỡng theo mốc km | Appointment có `mileageMilestone`; **không có gói bảo dưỡng/định mức theo km** | ❌ |
+| W3 | Bảo dưỡng theo mốc km | Có bảng/seed 4 gói 5k/10k/20k/40k; API list theo `mileageMilestone` và tạo gói | 🟡 |
 | W4 | Báo giá cho khách duyệt | Có tạo, gửi khách (`PATCH /quotations/{id}/send` → `SENT_TO_CUSTOMER`), duyệt và từ chối | ✅ |
 | W5 | Phân công KTV + khoang | Có assign + chống trùng; có API danh sách Bay/KTV kèm trạng thái; chưa chống race | 🟡 |
 | W6 | Theo dõi tiến độ khoang | Có ETA, status history và dữ liệu Bay/KTV; realtime chưa publish | 🟡 |
 | W7 | Quyết toán & giao xe | Checkout MVP trả Invoice DTO; handover chuyển `PAYMENT_PENDING → COMPLETED`; chưa lưu invoice/payment thật | 🟡 |
 | W8 | Warranty claim gửi hãng | Có tạo/list/đổi trạng thái; **không gọi OEM**, không theo dõi duyệt/thanh toán/phụ tùng thu hồi | 🟡 |
-| W9 | Triệu hồi: danh sách VIN, lọc xe bán, mời khách | Chỉ có `check/{vin}`; **không có campaign/list/affected/invite** | ❌ |
-| W10 | Tự gắn hạng mục triệu hồi khi xe vào xưởng | Không có | ❌ |
-| W11 | Phụ tùng: xuất kho, backorder, giữ hàng | Workshop **không gọi parts-service**; báo giá nhập tay | ❌ |
-| W12 | Nhắc bảo dưỡng theo km/thời gian | Không có | ❌ |
-| W13 | CSAT sau dịch vụ | Không có | ❌ |
-| W14 | Dashboard xưởng | Không có API báo cáo | ❌ |
+| W9 | Triệu hồi: danh sách VIN, lọc xe bán, mời khách | Có campaign CRUD tối thiểu, affected VIN và invite; chưa có kênh gửi email/SMS thật | 🟡 |
+| W10 | Tự gắn hạng mục triệu hồi khi xe vào xưởng | Job Card mới tự thêm task miễn phí cho campaign `ACTIVE`, VIN chưa `resolved` | ✅ |
+| W11 | Phụ tùng: xuất kho, backorder, giữ hàng | Đã gọi Parts reserve khi duyệt báo giá và release khi hủy Job Card; chưa triển khai issue vật lý, requisition/backorder | 🟡 |
+| W12 | Nhắc bảo dưỡng theo km/thời gian | Có endpoint staff/customer; tính mốc +5.000 km hoặc +6 tháng từ lần COMPLETED/CLOSED gần nhất | 🟡 |
+| W13 | CSAT sau dịch vụ | Customer gửi một đánh giá sau `COMPLETED`; có API tra cứu và điểm trung bình dashboard | 🟡 |
+| W14 | Dashboard xưởng | Có summary trạng thái Job Card, bay, doanh thu APPROVED của Job Card COMPLETED và CSAT | 🟡 |
 | W15 | 25 khoang | Có bảng `service_bays` và API `GET /service-bays` trả danh sách kèm trạng thái `AVAILABLE`/`BUSY`/`INACTIVE` | 🟡 |
 | W16 | Chống tranh chấp đồng thời | Chỉ kiểm tra trước khi lưu, chưa có lock/constraint | 🟡 |
 | W17 | Auth thật (JWT/identity) | Basic in-memory | ❌ |
@@ -166,11 +166,10 @@ Ký hiệu: ✅ đủ · 🟡 một phần · ❌ thiếu.
 
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
-| `GET` | `/maintenance-packages?model=&km=` | `CUSTOMER`, staff | Danh sách gói theo mốc (5k/10k/20k/40k…) |
-| `GET` | `/maintenance-packages/{id}` | như trên | Chi tiết gói: hạng mục, phụ tùng, giờ công, giá |
-| `POST` | `/job-cards/{id}/apply-package` | `SERVICE_ADVISOR` | Sinh job task + quotation từ gói |
+| `GET` | `/api/v1/services/maintenance-packages?mileageMilestone=` | mọi role đã xác thực | Danh sách gói active theo mốc (5k/10k/20k/40k…) |
+| `POST` | `/api/v1/services/maintenance-packages` | `SERVICE_ADVISOR` | Tạo gói bảo dưỡng |
 
-**Dữ liệu:** bảng `maintenance_packages` (model_code, milestone_km, name, items JSONB, labor_hours, price) + seed theo 3 dòng xe.
+**Dữ liệu:** bảng `maintenance_packages` với `recommended_items` JSONB và seed 4 gói chuẩn.
 
 **UI dùng:** trang Đặt lịch (chọn mốc km), Job card (áp gói), Báo giá.
 
@@ -184,13 +183,12 @@ Ký hiệu: ✅ đủ · 🟡 một phần · ❌ thiếu.
 Trả `[{id,url,type,uploadedAt}]`; giới hạn 5 MB/ảnh, jpg/png/webp; lưu S3/MinIO hoặc filesystem có URL tĩnh.
 Thay `intakeImages` (chuỗi JSON) bằng bảng `job_card_images`.
 
-### 4.4. Hồ sơ xe & lịch sử (W6, W12)
+### 4.4. Hồ sơ xe & lịch sử (W6)
 
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
 | `GET` | `/vehicles/{vin}` | `CUSTOMER` (scope), staff | brand, model, variant, plate, year, color, mileage, `warrantyEndDate`, `warrantyKmLimit` |
 | `GET` | `/vehicles/{vin}/service-history` | `CUSTOMER` | Các job card `COMPLETED/CLOSED` + `totalAmount` + `services[]` |
-| `GET` | `/vehicles/{vin}/maintenance-reminder` | `CUSTOMER` | Mốc km/thời gian tới + đề xuất gói |
 
 `service-history` **phải có tiền** (join quotation `APPROVED`) — hiện FE để `cost = 0`.
 
@@ -230,10 +228,12 @@ DTO task cần thêm `technicianName`, `bayNumber`, `standardLaborHours`, `start
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
 | `PATCH` | `/quotations/{id}/send` | `SERVICE_ADVISOR` | `DRAFT → SENT_TO_CUSTOMER` |
-| `POST` | `/job-cards/{id}/quotations/from-parts` | `SERVICE_ADVISOR` | Nhận danh sách `partNumber + qty`, gọi parts-service lấy giá/tồn, chặn mã sai |
+| `POST` | `/job-cards/{id}/quotations/from-parts` | `SERVICE_ADVISOR` | Đề xuất tiếp theo: nhận danh sách `partNumber + qty`, tra giá/tồn từ Parts; endpoint này chưa triển khai |
 | `GET` | `/quotations/{id}` | `CUSTOMER` (scope), staff | Chi tiết + `partsItems` dạng **mảng** |
 
-**Tích hợp parts-service:** `GET /api/v1/parts/code/{partNumber}` trả `retailPrice`, `stock`; nếu thiếu hàng → trả cảnh báo để advisor tạo requisition.
+**Reserve/Release đã tích hợp trong Workshop:** Khi approve quotation, Workshop gọi `POST /api/v1/parts/job-cards/{jobCardId}/reserve` với `quotationId`, `quotationVersion`, `items[{partNumber, quantity}]` và `notes`. Parts xử lý All-or-Nothing; HTTP `409` (shortages) chặn approve, giữ quotation chưa `APPROVED`. Nếu Job Card bị hủy sau khi đã duyệt báo giá có phụ tùng, Workshop gọi `POST /api/v1/parts/job-cards/{jobCardId}/release` với `quotationId`, `quotationVersion`, `reason`, `notes` trước khi lưu `CANCELLED`. Reserve/release dùng contract trong `backend/parts-service/README.md`; README không quy định Authorization header nên Workshop không tự gửi header này. Cấu hình URL qua `PARTS_SERVICE_URL` (mặc định local `http://localhost:8085`; Compose đặt hostname nội bộ `http://parts-service:8085`). Parts `409` được chuyển tiếp với thông tin thiếu hàng; lỗi kết nối trả `503`, lỗi HTTP upstream khác trả `502`.
+
+Workshop lưu `service_quotations.quotation_version` (mặc định `1`). Khi sửa quotation đã duyệt, cùng `quotationId` được giữ lại, version tăng dần; khi duyệt phiên bản mới Parts thực hiện thay thế reservation nguyên tử theo contract. Chỉ gửi itemized parts; quotation có `totalPartsCost > 0` nhưng không có `partsItems` bị từ chối khi approve.
 
 ### 4.8. Checkout, hoá đơn & giao xe (W7)
 
@@ -264,33 +264,31 @@ DTO task cần thêm `technicianName`, `bayNumber`, `standardLaborHours`, `start
 
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
-| `POST` | `/recall-campaigns` | `SERVICE_ADVISOR` (hoặc ADMIN) | Nhập campaign từ OEM: mã, mô tả, dải VIN, phụ tùng, giờ công |
-| `GET` | `/recall-campaigns` | staff | Danh sách campaign + số VIN ảnh hưởng |
-| `GET` | `/recall-campaigns/{id}/affected-vehicles` | staff | **Lọc trong `customer_vehicles` các VIN đã bán** thuộc dải |
-| `POST` | `/recall-campaigns/{id}/invite` | staff | Gửi mời khách (email/SMS mock) + log |
-| `GET` | `/recalls/check/{vin}` | `CUSTOMER` | Như hiện tại |
-| `GET` | `/public/recalls/check/{vin}` | **không cần auth** | Chỉ trả campaign; không trả dữ liệu chủ xe |
-| `POST` | `/job-cards/{id}/apply-recall` | `SERVICE_ADVISOR` | **Tự gắn hạng mục triệu hồi** khi xe vào xưởng |
+| `GET` | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC` | Danh sách campaign |
+| `POST` | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC` | Tạo campaign và danh sách VIN |
+| `GET` | `/api/v1/services/recalls/campaigns/{id}/affected-vehicles` | staff | Danh sách VIN bị ảnh hưởng |
+| `POST` | `/api/v1/services/recalls/campaigns/{id}/invite` | staff | Mời toàn bộ VIN chưa mời hoặc danh sách chỉ định |
+| `GET` | `/api/v1/services/recalls/check/{vin}` | `CUSTOMER`, staff | Tra cứu OEM như hiện tại |
+| `GET` | `/api/v1/services/public/recalls/check/{vin}` | **không cần auth** | Chỉ trả campaign; không trả dữ liệu chủ xe |
 
-**Dữ liệu:** `recall_campaigns`, `recall_campaign_vehicles(campaign_id, vin, invited_at, status)`.
-**Nghiệm thu:** campaign 50 VIN → lọc đúng 37 xe đã bán (theo kịch bản DT16), mời được, vào xưởng tự thêm task.
+**Dữ liệu:** `recall_campaigns`, `recall_campaign_vins(campaign_id, vin, invited, invited_at, resolved)`.
+**Nghiệm thu:** campaign có VIN mẫu, mời được, Job Card mới của VIN active chưa resolved tự thêm task miễn phí.
 
 ### 4.11. Nhắc bảo dưỡng & CSAT (W12, W13)
 
 | Method | Endpoint | Quyền | Mô tả |
 |---|---|---|---|
-| `GET` | `/reminders?dueWithinDays=` | staff/job | Danh sách xe tới hạn (km/thời gian) |
-| `POST` | `/reminders/run` | system/admin | Sinh thông báo nhắc (email/SMS mock) |
-| `POST` | `/job-cards/{id}/survey` | `CUSTOMER` | CSAT 1–5 + nhận xét sau dịch vụ |
-| `GET` | `/reports/csat` | manager | Điểm trung bình, tỷ lệ phản hồi |
+| `GET` | `/api/v1/services/maintenance-reminders` | `SERVICE_ADVISOR`, `FOREMAN_QC` | Xe với `DUE_SOON`, `OVERDUE`, `UPCOMING` |
+| `GET` | `/api/v1/services/maintenance-reminders/mine` | `CUSTOMER` | Chỉ xe của customer đăng nhập |
+| `POST` | `/api/v1/services/job-cards/{id}/csat` | `CUSTOMER` | CSAT 1–5 sau Job Card `COMPLETED`, mỗi Job Card một lần |
+| `GET` | `/api/v1/services/job-cards/{id}/csat` | customer/staff | Tra cứu đánh giá |
+| `GET` | `/api/v1/services/csat` | staff | Danh sách đánh giá |
 
 ### 4.12. Dashboard xưởng (W14)
 
 | Method | Endpoint | Quyền | Số liệu |
 |---|---|---|---|
-| `GET` | `/reports/workshop-summary?from=&to=` | `FOREMAN_QC`, manager | Lượt xe, doanh thu dịch vụ, tỷ lệ lấp đầy 25 khoang, job card theo trạng thái |
-| `GET` | `/reports/bay-utilization` | manager | % sử dụng theo khoang/ngày |
-| `GET` | `/reports/returning-customers` | manager | Tỷ lệ khách quay lại xưởng |
+| `GET` | `/api/v1/services/dashboard/summary` | `SERVICE_ADVISOR`, `FOREMAN_QC` | Job Card theo trạng thái, bay, doanh thu và CSAT |
 
 ### 4.13. Realtime (W6)
 
@@ -320,6 +318,7 @@ Dùng `SimpMessagingTemplate` trong service; FE subscribe qua SockJS `/ws-worksh
 | **Auth** | JWT từ identity-service; bỏ Basic in-memory; `customerId` lấy từ token |
 | **Concurrency** | Gán khoang/KTV phải có unique constraint hoặc `SELECT … FOR UPDATE`; chống 2 request đồng thời |
 | **Idempotency** | Checkout, tạo invoice, submit OEM: dùng `Idempotency-Key` hoặc unique business key |
+| **Parts Service** | Reserve/release theo contract; cấu hình URL qua `PARTS_SERVICE_URL`; lỗi upstream phải thể hiện rõ, không giả định thao tác thành công |
 | **Validation** | VIN 17 ký tự + regex; ngày tương lai; enum hợp lệ; số tiền ≥ 0 |
 | **Upload** | Giới hạn size/type; virus scan nếu có |
 | **Audit** | Ghi ai đổi trạng thái nào, khi nào |
@@ -336,6 +335,7 @@ Dùng `SimpMessagingTemplate` trong service; FE subscribe qua SockJS `/ws-worksh
 |---|---|
 | `job_cards.promised_at` | ETA hứa trả khách |
 | `job_card_status_history` | Timeline có giờ từng bước |
+| `service_quotations.quotation_version` | Version quotation gửi sang Parts để thay reservation nguyên tử |
 | `job_card_images` | Ảnh hiện trạng (thay chuỗi JSON) |
 | `maintenance_packages` | Gói bảo dưỡng theo mốc km |
 | `service_appointments.note`, `created_at`, `updated_at`, `cancelled_reason` | Lịch hẹn đầy đủ |
@@ -467,7 +467,7 @@ curl.exe -u advisor:password http://localhost:8084/api/v1/services/recall-campai
 | **P0** | Hồ sơ xe + lịch sử có chi phí, ETA + status history, tên KTV/cố vấn | 1,5 ngày |
 | **P1** | Upload ảnh, gói bảo dưỡng theo km, invoice + xác nhận thanh toán | 2–3 ngày |
 | **P1** | Warranty claim vòng đời + OEM mock, recall campaign + auto-attach | 3 ngày |
-| **P2** | Parts integration (requisition/backorder), nhắc bảo dưỡng, CSAT | 3 ngày |
+| **P2** | Parts issue vật lý/requisition/backorder, nhắc bảo dưỡng, CSAT | 3 ngày |
 | **P2** | Realtime publish, dashboard báo cáo, audit, phân trang | 2 ngày |
 | **P3** | JWT/identity, chống race bằng lock/constraint, idempotency toàn diện | 2 ngày |
 

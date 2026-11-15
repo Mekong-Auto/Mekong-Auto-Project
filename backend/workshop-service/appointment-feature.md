@@ -38,13 +38,34 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | Appointments | Tạo lịch, xem/phân trang lịch của khách, lọc theo VIN, khách tự hủy khi `BOOKED`; tạo Job Card từ lịch hẹn. | MVP |
 | Job Cards | Tạo, truy vấn, gán nhân sự, ETA `promisedAt`, timeline trạng thái, hủy Job Card và bàn giao xe sau thanh toán. | MVP |
 | Job Tasks | Tạo task, cập nhật trạng thái, gán kỹ thuật viên/khoang và tính lại tiền công. | MVP |
-| Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối. | MVP |
+| Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối; duy trì `quotationVersion`. | MVP |
+| Parts reservation | Reserve All-or-Nothing khi duyệt báo giá; release reservation trước khi hủy Job Card; versioned replacement khi sửa báo giá đã duyệt. | Client đã tích hợp theo contract; cần Parts Service chạy và expose API tương ứng |
 | QC Inspections | Lưu checklist JSONB và kết quả `PASSED`/`FAILED`; QC đạt là điều kiện cho các bước cuối quy trình. | MVP |
 | Warranty Claims | Tạo/cập nhật yêu cầu bảo hành, kiểm tra VIN và thời hạn bảo hành, lưu minh chứng JSONB. | MVP |
 | Tra cứu triệu hồi | Tra cứu chiến dịch OEM theo VIN; customer route kiểm tra chủ xe, public route chỉ trả chiến dịch. | Mock OEM |
 | Điều phối thông minh | Chặn gán trùng tài nguyên đang bận; kiểm tra khoang tồn tại và đang hoạt động. | MVP; chưa chống tranh chấp đồng thời |
 | Tài nguyên điều phối | Liệt kê Service Bay và Technician kèm trạng thái `AVAILABLE`/`BUSY`/`INACTIVE`. | MVP |
 | Checkout | Kiểm tra báo giá duyệt và QC đạt, chuyển sang `PAYMENT_PENDING`, trả Invoice DTO. | MVP; chưa lưu invoice hoặc xác nhận thanh toán |
+| Maintenance packages | List theo mốc km và tạo gói; migration 011 seed 5k/10k/20k/40k. | MVP |
+| Maintenance reminders | Tính mốc +5.000 km hoặc +6 tháng từ dịch vụ hoàn tất; phân loại `DUE_SOON`/`OVERDUE`/`UPCOMING`. | MVP |
+| CSAT | Customer đánh giá một lần sau Job Card `COMPLETED`; staff tra cứu. | MVP |
+| Recall campaigns | Quản lý campaign/VIN, affected vehicles, invite; Job Card mới tự thêm task recall miễn phí. | MVP; chưa gửi email/SMS thật |
+| Dashboard | Summary Job Card, bay, doanh thu và CSAT. | MVP |
+
+### API mở rộng P2
+
+| Method | Endpoint | Quyền |
+|---|---|---|
+| GET | `/api/v1/services/maintenance-packages?mileageMilestone=` | Authenticated |
+| POST | `/api/v1/services/maintenance-packages` | `SERVICE_ADVISOR` |
+| GET | `/api/v1/services/maintenance-reminders` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| GET | `/api/v1/services/maintenance-reminders/mine` | `CUSTOMER` |
+| POST/GET | `/api/v1/services/job-cards/{id}/csat` | POST `CUSTOMER`; GET customer/staff |
+| GET | `/api/v1/services/csat` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| GET/POST | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| GET | `/api/v1/services/recalls/campaigns/{id}/affected-vehicles` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| POST | `/api/v1/services/recalls/campaigns/{id}/invite` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| GET | `/api/v1/services/dashboard/summary` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 
 ## 2. Khởi chạy
 
@@ -125,7 +146,7 @@ Mỗi lần tạo Job Card ghi trạng thái khởi tạo; mỗi lần trạng t
 
 Alias tương thích: `PATCH /api/v1/job-cards/{id}/cancel?reason={reason}`.
 
-Việc gọi `parts-service` để nhả giữ phụ tùng chưa được triển khai vì contract API phía phụ tùng chưa có trong repository. Điểm tích hợp sẽ được bổ sung sau khi nhận contract chính thức.
+Nếu Job Card có báo giá `APPROVED` chứa item phụ tùng, Workshop gọi Parts `POST /api/v1/parts/job-cards/{jobCardId}/release` trước khi lưu trạng thái `CANCELLED`. Payload gồm `quotationId`, `quotationVersion`, `reason=JOB_CARD_CANCELLED` và `notes`. Nếu Parts từ chối hoặc không kết nối được, trạng thái Job Card không bị chuyển sang `CANCELLED`; lỗi được trả về client.
 
 #### Handover / Complete
 
@@ -229,6 +250,21 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 | `PATCH` | `/quotations/{quotationId}/send` | Cố vấn gửi báo giá; chỉ chuyển `DRAFT` sang `SENT_TO_CUSTOMER` | `200` |
 | `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
 | `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
+
+Khi approve một quotation có phụ tùng, Workshop gọi Parts reserve trước khi lưu trạng thái `APPROVED`. Request outbound:
+
+```json
+{
+  "quotationId": "UUID",
+  "quotationVersion": 1,
+  "items": [
+    { "partNumber": "PT-000001", "quantity": 2 }
+  ],
+  "notes": "Quotation approved"
+}
+```
+
+Parts trả `409` khi không đủ tồn; Workshop giữ nguyên quotation ở trạng thái chưa duyệt và trả lỗi kèm thông tin shortage. Nếu sửa quotation đã duyệt, Workshop giữ nguyên `quotationId`, tăng `quotationVersion`, đặt phiên bản mới về `DRAFT`; khi approve lại, Parts thay thế reservation nguyên tử theo contract. Quotation có tổng chi phí phụ tùng lớn hơn 0 nhưng không có `partsItems` chi tiết sẽ không được duyệt. Parts URL mặc định là `http://localhost:8085`, có thể override bằng `PARTS_SERVICE_URL`; theo README Parts không yêu cầu Authorization header. Lỗi kết nối trả `503`, lỗi HTTP upstream khác trả `502`.
 
 ### QC Inspections
 
@@ -562,6 +598,8 @@ Backend kiểm tra VIN tồn tại và thời hạn bảo hành trên xe tương
 | `422` | VIN hợp lệ nhưng ngoài thời hạn bảo hành |
 | `502` | OEM không truy cập được hoặc trả dữ liệu không hợp lệ |
 | `500` | Lỗi nội bộ máy chủ |
+| `502` | Parts Service trả HTTP lỗi upstream ngoài xung đột tồn kho |
+| `503` | Không kết nối được Parts Service |
 
 ## 8. Kiểm tra và hướng dẫn QA
 
@@ -571,7 +609,7 @@ Lệnh chạy toàn bộ unit test Workshop:
 mvn -f backend\pom.xml -pl workshop-service -am clean test
 ```
 
-Tại lần xác minh code ngày **2026-11-14**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **58 tests, 0 failures, 0 errors, 0 skipped**. Các test bao phủ hồ sơ/lịch sử dịch vụ xe, quyền sở hữu VIN, ánh xạ Job Card DTO, ghi timeline trạng thái, handover/complete và trạng thái tài nguyên Bay/Technician.
+Tại lần xác minh code ngày **2026-11-15**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **70 tests, 0 failures, 0 errors, 0 skipped**. Ngoài các luồng Workshop, test bao phủ reserve thành công, Parts `409` chặn approve, giữ nguyên ID/tăng version khi tạo revision, release trước khi hủy, P2 maintenance/CSAT/recall/dashboard và ánh xạ lỗi kết nối/HTTP của Parts client.
 
 Runtime smoke check dùng Docker Compose ngày **2026-11-14**: `database-init` thoát `0`, gồm migration 008; Workshop khởi động và `/` với credentials `user:password` trả `200`. Customer đọc hồ sơ VIN `RL4BZ3CDX00000001` và lịch sử dịch vụ trả `200` (lịch sử hiện rỗng do chưa có Job Card hoàn tất với báo giá được duyệt); Job Card chi tiết trả thêm `bayNumber`, `advisorName`, `technicianNames` và `statusHistory`. Truy cập hồ sơ xe khi chưa đăng nhập trả `401`. Các kiểm tra trước đó cũng xác nhận Customer đọc `/appointments/mine` và task thuộc Job Card của mình trả `200`; anonymous `/appointments/mine` trả `401`; Recall public trả `200` khi không gửi credentials; CORS preflight origin cho phép trả `200` với đủ method, origin không khai báo trả `403`. Lệnh send quotation với Advisor và quotation ID không tồn tại trả `404` (`Quotation not found`), xác nhận route được cho qua phân quyền tới xử lý tài nguyên.
 
@@ -602,6 +640,9 @@ Runtime smoke check dùng Docker Compose ngày **2026-11-14**: `database-init` t
 | 19 | Hủy Job Card đang hoạt động, hủy Job Card đã hoàn tất hoặc hủy lần hai. | Hủy thành công ghi `CANCELLED` và lý do; các trường hợp bị chặn trả `409`. |
 | 20 | Handover Job Card `PAYMENT_PENDING`; thử handover từ trạng thái khác. | Thành công chuyển `COMPLETED` và ghi history; trạng thái khác trả `409`. |
 | 21 | Lấy danh sách Service Bay và Technician khi có task chiếm dụng. | Trả đúng `BUSY`, `AVAILABLE`, `INACTIVE`; chỉ trả nhân sự role `TECHNICIAN`. |
+| 22 | Duyệt quotation có item phụ tùng và thử thiếu tồn (Parts `409`). | Thành công chỉ khi reserve thành công; `409` không đổi trạng thái sang `APPROVED`, response hiển thị shortage. |
+| 23 | Tạo revision từ quotation đã duyệt rồi approve lại. | Giữ `quotationId`, tăng `quotationVersion`; Parts thay reservation theo version mới. |
+| 24 | Hủy Job Card có quotation đã reserve. | Workshop gọi release với đúng `quotationId`/version trước khi lưu `CANCELLED`; lỗi Parts thì không lưu hủy. |
 
 Để kiểm thử điều phối, lấy `bay_id` đang hoạt động từ `service_bays`. Cần có hai task khác nhau để xác nhận một task đang chiếm dụng tài nguyên sẽ chặn task còn lại.
 
@@ -612,5 +653,152 @@ Migration `007_workshop_completion.sql` chuyển các trường sau sang JSONB:
 - `checklist_items`
 - `parts_items`
 - `evidence_images`
+
+Migration `010_workshop_quotation_version.sql` thêm `service_quotations.quotation_version` (mặc định `1`) để Parts nhận diện và thay reservation theo phiên bản báo giá.
+
+## Ví dụ JSON các API P2
+
+### W3 - Gói bảo dưỡng
+
+```http
+GET /api/v1/services/maintenance-packages?mileageMilestone=10000
+```
+
+```json
+[
+  {
+    "code": "MAINT-10000",
+    "name": "Bảo dưỡng 10.000 km",
+    "mileageMilestone": 10000,
+    "estimatedCost": 1200000,
+    "recommendedItems": "[\"Thay dầu động cơ\",\"Thay lọc dầu\"]",
+    "active": true
+  }
+]
+```
+
+```json
+{
+  "code": "MAINT-60000",
+  "name": "Bảo dưỡng 60.000 km",
+  "mileageMilestone": 60000,
+  "description": "Bảo dưỡng lớn",
+  "estimatedCost": 7500000,
+  "recommendedItems": ["Thay dầu", "Kiểm tra phanh"],
+  "active": true
+}
+```
+
+### W9 - Campaign triệu hồi
+
+```json
+{
+  "campaignCode": "RECALL-2026-001",
+  "title": "Kiểm tra hệ thống phanh",
+  "description": "Chiến dịch kiểm tra miễn phí",
+  "defaultTaskName": "Hạng mục triệu hồi: kiểm tra phanh",
+  "status": "ACTIVE",
+  "vins": ["RL4BZ3CDX00000001", "RL4BZ3CDX00000002"]
+}
+```
+
+```http
+POST /api/v1/services/recalls/campaigns/{id}/invite
+Content-Type: application/json
+```
+
+```json
+{ "vins": ["RL4BZ3CDX00000001"] }
+```
+
+Để mời toàn bộ VIN chưa mời, gửi body rỗng hoặc `{ "vins": [] }`. Response trả các dòng VIN với `invited=true` và `invitedAt`.
+
+### W10 - Tự gắn task triệu hồi
+
+Khi tạo Job Card cho VIN thuộc campaign `ACTIVE` và chưa `resolved`, response Job Card sẽ kèm task được tạo tự động:
+
+```json
+{
+  "taskName": "Hạng mục triệu hồi: kiểm tra phanh",
+  "standardLaborHours": 0,
+  "hourlyRate": 0,
+  "status": "PENDING"
+}
+```
+
+Nếu Job Card đã có task cùng hạng mục triệu hồi, Workshop bỏ qua và không tạo task trùng.
+
+### W12 - Nhắc bảo dưỡng
+
+```http
+GET /api/v1/services/maintenance-reminders/mine
+```
+
+```json
+[
+  {
+    "vin": "RL4BZ3CDX00000001",
+    "brand": "Toyota",
+    "model": "Vios",
+    "currentMileage": 4800,
+    "expectedMileage": 5000,
+    "expectedDate": "2027-05-15",
+    "status": "DUE_SOON"
+  }
+]
+```
+
+`expectedMileage` là mốc active nhỏ nhất lớn hơn số km của lần COMPLETED/CLOSED gần nhất; nếu không còn mốc phù hợp, hệ thống dự phòng cộng 5.000 km.
+
+### W13 - CSAT
+
+```http
+POST /api/v1/services/job-cards/{id}/csat
+Content-Type: application/json
+```
+
+```json
+{ "rating": 5, "comment": "Nhân viên tư vấn tốt, giao xe đúng hẹn." }
+```
+
+```json
+{
+  "jobCardId": "8b5b2a1e-1c2a-4f2c-9a7a-7b5d7cb91c31",
+  "rating": 5,
+  "comment": "Nhân viên tư vấn tốt, giao xe đúng hẹn.",
+  "submittedBy": "customer",
+  "createdAt": "2026-11-15T10:00:00+07:00"
+}
+```
+
+Customer chỉ được đọc/gửi CSAT cho Job Card thuộc tài khoản của mình; tài nguyên khác trả `404`.
+
+### W14 - Dashboard
+
+```http
+GET /api/v1/services/dashboard/summary?from=2026-11-01&to=2026-11-15T23:59:59
+```
+
+```json
+{
+  "totalJobCards": 12,
+  "jobCardsByStatus": { "COMPLETED": 6, "IN_PROGRESS": 3 },
+  "baysByStatus": { "AVAILABLE": 18, "BUSY": 5, "INACTIVE": 2 },
+  "totalRevenue": 84500000,
+  "averageCsat": 4.5,
+  "csatCount": 8
+}
+```
+
+Khoảng thời gian chỉ lọc doanh thu theo thời điểm approve quotation và CSAT theo `createdAt`; mỗi Job Card chỉ lấy quotation APPROVED có `quotationVersion` mới nhất.
+
+## Giới hạn MVP/P2
+
+- Chưa có Finance/payment thật hoặc invoice lưu bền vững.
+- Chưa gửi email/SMS cho recall invitation.
+- Chưa có Parts issue vật lý, requisition/backorder.
+- Chưa có JWT/identity production; Basic Auth hiện tại được giữ nguyên.
+- Dashboard hiện là summary tổng hợp, chưa có báo cáo theo ngày hoặc utilization lịch sử từng bay.
+- Các thay đổi trạng thái và tạo task chưa có cơ chế lock phân tán chống tranh chấp đồng thời.
 
 Migration `008_workshop_vehicle_job_card_timeline.sql` bổ sung dữ liệu phiên bản/màu/giới hạn bảo hành km cho xe, `job_cards.promised_at`, bảng `job_card_status_history` và bảng nhân sự tạm `workshop_personnel`. Compose áp dụng migration này trước `workshop_seed.sql`.
