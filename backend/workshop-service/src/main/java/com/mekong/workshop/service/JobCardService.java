@@ -5,6 +5,7 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
@@ -31,19 +32,22 @@ public class JobCardService {
     private final QcInspectionRepository qcInspectionRepository;
     private final ServiceQuotationRepository serviceQuotationRepository;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
+    private final PartsClient partsClient;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
                           CustomerVehicleRepository customerVehicleRepository,
                           QcInspectionRepository qcInspectionRepository,
                           ServiceQuotationRepository serviceQuotationRepository,
-                          JobCardStatusHistoryRepository statusHistoryRepository) {
+                          JobCardStatusHistoryRepository statusHistoryRepository,
+                          PartsClient partsClient) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
         this.customerVehicleRepository = customerVehicleRepository;
         this.qcInspectionRepository = qcInspectionRepository;
         this.serviceQuotationRepository = serviceQuotationRepository;
         this.statusHistoryRepository = statusHistoryRepository;
+        this.partsClient = partsClient;
     }
 
     @Transactional
@@ -172,6 +176,19 @@ public class JobCardService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Job card cannot be cancelled from status " + jobCard.getStatus());
         }
+        ServiceQuotation approvedQuotation = serviceQuotationRepository
+                .findByJobCardIdAndStatus(id, "APPROVED").stream()
+                .max(Comparator.comparing(
+                        ServiceQuotation::getCustomerApprovedAt,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+        if (approvedQuotation != null && hasReservedPartItems(approvedQuotation)) {
+            partsClient.releaseParts(id, new PartsReleaseRequest(
+                    approvedQuotation.getId(),
+                    approvedQuotation.getQuotationVersion(),
+                    "JOB_CARD_CANCELLED",
+                    reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim()));
+        }
         jobCard.setStatus("CANCELLED");
         jobCard.setCancelledReason(reason == null || reason.isBlank()
                 ? "Cancelled by workshop staff" : reason.trim());
@@ -179,6 +196,11 @@ public class JobCardService {
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "CANCELLED", changedBy);
         return saved;
+    }
+
+    private boolean hasReservedPartItems(ServiceQuotation quotation) {
+        String partsItems = quotation.getPartsItems();
+        return partsItems != null && !partsItems.isBlank() && !"[]".equals(partsItems.trim());
     }
 
     @Transactional
