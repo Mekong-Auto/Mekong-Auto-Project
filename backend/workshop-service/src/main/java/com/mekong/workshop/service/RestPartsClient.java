@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
+import com.mekong.workshop.dto.PartsIssueRequest;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -37,6 +38,11 @@ public class RestPartsClient implements PartsClient {
         post(jobCardId, "release", request);
     }
 
+    @Override
+    public void issueParts(UUID jobCardId, PartsIssueRequest request) {
+        post(jobCardId, "issue", request);
+    }
+
     private void post(UUID jobCardId, String operation, Object body) {
         try {
             restClient.post()
@@ -45,9 +51,15 @@ public class RestPartsClient implements PartsClient {
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException exception) {
-            if (exception.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
+            if (exception.getStatusCode().value() == HttpStatus.CONFLICT.value()
+                    || (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
+                    && "release".equals(operation))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         conflictMessage(operation, exception.getResponseBodyAsString()), exception);
+            }
+            if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Không tìm thấy dữ liệu tương ứng trên Parts service", exception);
             }
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Parts service returned HTTP " + exception.getStatusCode().value()
@@ -62,12 +74,23 @@ public class RestPartsClient implements PartsClient {
         String details = responseBody == null ? "" : responseBody.trim();
         if ("reserve".equals(operation)) {
             try {
-                JsonNode shortages = objectMapper.readTree(details).path("shortages");
+                JsonNode root = objectMapper.readTree(details);
+                JsonNode shortages = root.path("data").path("shortages");
+                if (!shortages.isArray()) {
+                    shortages = root.path("shortages");
+                }
                 if (shortages.isArray() && !shortages.isEmpty()) {
                     String summary = java.util.stream.StreamSupport.stream(shortages.spliterator(), false)
                             .map(shortage -> shortage.path("partNumber").asText("unknown part")
-                                    + " (yêu cầu " + shortage.path("requestedQuantity").asText("?")
-                                    + ", còn " + shortage.path("availableQuantity").asText("?") + ")")
+                                    + (shortage.path("partName").isMissingNode() ? "" :
+                                    " - " + shortage.path("partName").asText())
+                                    + " (yêu cầu " + shortage.path("quantityRequested").asText(
+                                    shortage.path("requestedQuantity").asText("?"))
+                                    + ", còn " + shortage.path("quantityAvailable").asText(
+                                    shortage.path("availableQuantity").asText("?"))
+                                    + ", thiếu " + shortage.path("shortageQuantity").asText("?")
+                                    + (shortage.path("reason").isMissingNode() ? "" :
+                                    ": " + shortage.path("reason").asText()) + ")")
                             .collect(java.util.stream.Collectors.joining(", "));
                     return "Thiếu tồn kho phụ tùng: " + summary;
                 }

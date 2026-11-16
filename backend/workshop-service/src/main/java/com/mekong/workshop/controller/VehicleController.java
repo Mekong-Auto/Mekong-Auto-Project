@@ -27,6 +27,11 @@ public class VehicleController {
         return vehicleService.getVehicle(vin, WorkshopCustomerIdentity.customerId(authentication));
     }
 
+    @GetMapping("/mine")
+    public List<VehicleProfileDTO> getMine(Authentication authentication) {
+        return vehicleService.getMine(WorkshopCustomerIdentity.customerId(authentication));
+    }
+
     @GetMapping("/{vin}/service-history")
     public List<VehicleServiceHistoryDTO> getServiceHistory(
             @PathVariable String vin, Authentication authentication) {

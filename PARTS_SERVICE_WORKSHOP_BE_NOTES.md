@@ -13,7 +13,7 @@ Mục tiêu: Parts Service build/chạy được, có schema + seed đầy đủ
 | Hạng mục | Hiện trạng | Ảnh hưởng |
 |---|---|---|
 | API reserve/release | Đã có ở cả Workshop và Parts; payload cơ bản khớp | Có thể gọi khi Parts chạy |
-| API issue | Parts đã có `POST /job-cards/{id}/issue` | Workshop **chưa gọi**, tồn kho chưa bị trừ thực tế |
+| API issue | Parts đã có `POST /job-cards/{id}/issue`; Workshop gọi best-effort khi Job Card chuyển `IN_PROGRESS` | Cần xác nhận request idempotent và tồn kho bị trừ đúng |
 | Build Docker | `backend/parts-service/Dockerfile` không tồn tại | `docker compose build parts-service` thất bại |
 | Migration Parts | Migration `007`–`010` không được docker-init chạy | Thiếu bảng reservation/outbound; service `ddl-auto: validate` có thể fail startup |
 | Seed 6.000 phụ tùng | Có file SQL nhưng không được nạp tự động | Catalog/tồn kho trống, reserve thất bại |
@@ -107,7 +107,7 @@ POST /api/v1/parts/job-cards/{jobCardId}/issue
 - `requestId` là khóa idempotency, bắt buộc.
 - Retry cùng `requestId` + cùng payload: trả kết quả cũ, không trừ kho lần 2.
 - Retry cùng `requestId` + payload khác: `409 Conflict`.
-- Parts đã có endpoint này tại `JobCardOutboundController.java:114`, nhưng **Workshop chưa gọi**. Vì vậy hiện tại tồn kho chỉ bị giữ, chưa bị trừ thực tế.
+- Parts đã có endpoint này tại `JobCardOutboundController.java:114`. Workshop gọi best-effort khi Job Card chuyển sang `IN_PROGRESS`, với `requestId` ổn định theo Job Card, quotation và quotation version. Nếu Parts trả `503`, Workshop chỉ ghi cảnh báo và không làm hỏng luồng chuyển trạng thái xưởng.
 
 ### 3.4. Mã lỗi Workshop đang map
 
@@ -116,11 +116,12 @@ POST /api/v1/parts/job-cards/{jobCardId}/issue
 | Parts trả | Workshop trả | Ghi chú |
 |---|---|---|
 | `409` | `409` | Cố gắng đọc `shortages` để hiển thị |
-| `4xx` khác | `502 Bad Gateway` | Bao gồm `404` khi không tìm thấy `jobCardId`/`reservationId` |
+| `404` | `404` hoặc lỗi nghiệp vụ tương ứng | Không nên biến lỗi tài nguyên Parts thành `502` |
+| `4xx` khác | `502 Bad Gateway` | Chỉ dùng cho lỗi HTTP Parts chưa có mapping nghiệp vụ riêng |
 | `5xx` | `502 Bad Gateway` | |
 | Không kết nối được | `503 Service Unavailable` | Message “Parts service is unavailable…” |
 
-Lưu ý: thiếu mã phụ tùng trong reserve hiện **không** rơi vào `404`, mà trả `409` như mục 4.6. `404` chỉ còn dùng cho `jobCardId`/`reservationId` không tồn tại, và Workshop đang biến nó thành `502` — cần thống nhất lại mapping này.
+Lưu ý: thiếu mã phụ tùng trong reserve hiện **không** rơi vào `404`, mà trả `409` như mục 4.6. `404` dùng cho tài nguyên Parts không tồn tại; Workshop cần giữ mã lỗi nghiệp vụ rõ ràng thay vì quy đổi máy móc thành `502`.
 
 ---
 
@@ -220,7 +221,8 @@ Duyệt báo giá seed sẽ reserve thất bại vì không tìm thấy `partNum
 
 **Cần**
 
-- Nạp seed Parts sau khi migration chạy xong, idempotent (`ON CONFLICT DO NOTHING`).
+- Nạp seed Parts sau khi migration chạy xong, idempotent (`ON CONFLICT DO NOTHING` hoặc cơ chế tương đương).
+- Bảo đảm chạy lại seed trên volume hiện có không tạo bản ghi trùng hoặc làm sai số lượng tồn kho.
 - Chọn một trong hai cách:
   1. Bổ sung 5 mã demo trên vào `parts` + `part_inventory` với tồn kho > 0.
   2. Đổi `workshop_seed.sql` sang mã `PT-...` có thật trong catalog.
@@ -235,6 +237,8 @@ SELECT part_number, quantity_available
 FROM parts p JOIN part_inventory i USING (part_id)
 WHERE p.part_number IN ('BRK-PAD-VIOS','OIL-5W40','FLT-OIL-FORT','FLT-AIR-HILUX','BAT-12V-HILUX');
 ```
+
+Kết quả nghiệm thu phải chứng minh cả 5 mã demo tồn tại và có `quantity_available > 0`.
 
 ---
 
@@ -357,7 +361,7 @@ Parts chỉ cần đảm bảo:
 
 - Reserve mã không tồn tại **đã** được xử lý thành `409` với `shortages[].reason = "Mã phụ tùng '...' không tồn tại trong danh mục phụ tùng"` (`JobCardOutboundServiceImpl.java:419`). Đây là hành vi đúng, giữ nguyên.
 - Tuy nhiên `conflictType` đang dùng chung `INSUFFICIENT_STOCK_ALL_OR_NOTHING`, dễ gây hiểu nhầm là chỉ thiếu số lượng.
-- `release`/`issue` khi không tìm thấy reservation trả `404`; Workshop map `404` thành `502 Bad Gateway`.
+- `release`/`issue` khi không tìm thấy reservation trả `404`; Workshop cần chuyển thành response nghiệp vụ rõ ràng theo contract, không coi mặc định là lỗi kết nối Parts.
 
 **Cần**
 
@@ -365,7 +369,7 @@ Parts chỉ cần đảm bảo:
   - `PART_NOT_FOUND`
   - `PART_INACTIVE`
 - `404` chỉ dùng khi không tìm thấy `jobCardId`/`reservationId`.
-- Workshop cần map `404` thành lỗi nghiệp vụ rõ ràng thay vì `502`, hoặc Parts trả `409` cho reservation không tồn tại khi release/issue.
+- Workshop đã có hướng xử lý lỗi Parts theo nghiệp vụ; khi thay đổi response `404` của Parts cần giữ rõ nguyên nhân để FE phân biệt dữ liệu không tồn tại và lỗi kết nối.
 
 ---
 
@@ -373,15 +377,15 @@ Parts chỉ cần đảm bảo:
 
 **Hiện trạng**
 
-Parts đã có `/issue`, nhưng Workshop không có tham chiếu nào gọi endpoint này. Vì vậy:
+Workshop đã có luồng gọi `/issue` khi Job Card chuyển sang `IN_PROGRESS`. Cần xác nhận trên Docker Compose rằng:
 
 - `quantity_reserved` tăng khi duyệt báo giá.
-- `quantity_on_hand` **không giảm** khi thợ lấy phụ tùng.
-- Không có `part_stock_transactions` cho xuất xưởng.
+- `quantity_on_hand` giảm đúng khi issue thành công.
+- Có `part_stock_transactions` cho xuất xưởng.
 
 **Cần**
 
-- Workshop gọi `/issue` tại thời điểm thực tế lấy phụ tùng (khuyến nghị: khi job card chuyển `IN_PROGRESS` hoặc khi kỹ thuật viên xác nhận lấy hàng).
+- Workshop gọi `/issue` tại thời điểm Job Card chuyển `IN_PROGRESS`; nếu sau này có bước kỹ thuật viên xác nhận lấy hàng riêng thì cần thống nhất lại trigger để không issue trùng.
 - Workshop sinh `requestId` ổn định cho mỗi lần xuất, lưu lại để retry.
 - Parts giữ nguyên semantics:
   - Xuất một phần → reservation `ACTIVE`, `quantity_issued` tăng.
@@ -598,7 +602,7 @@ Các timestamp trong response Parts đang là `LocalDateTime` không offset. Wor
 1. **P0**: Dockerfile + migration 007–010 + seed 6.000 + đồng bộ mã demo.
 2. **P0**: Thống nhất `job_card_parts`/`part_reservations`.
 3. **P0**: Chốt contract lỗi 409 và mã phụ tùng không tồn tại.
-4. **P0**: Nối issue từ Workshop, bảo đảm trừ kho thực tế.
+4. **P0**: Xác nhận issue end-to-end, bảo đảm trừ kho thực tế và idempotency.
 5. **P1**: Return, backorder/ETA, catalog price lookup.
 6. **P1**: Reservation expiry/bù trừ, API đối soát.
 7. **P2**: Auth nội bộ, timezone, observability, performance.
@@ -632,3 +636,17 @@ Các timestamp trong response Parts đang là `LocalDateTime` không offset. Wor
 - Tài liệu này **không** yêu cầu Parts sửa DB Workshop hoặc ngược lại.
 - Các thay đổi API nên **additive** (thêm field optional) để không phá luồng hiện tại.
 - Trước khi đổi contract 409 hoặc kiểu timestamp, cần thông báo Workshop để cập nhật parser và chạy lại checklist end-to-end.
+
+## 11. Definition of Done cho P0
+
+- `backend/parts-service/Dockerfile` build thành công bằng Docker Compose.
+- `database-init` chạy migration Parts đúng thứ tự `007 → 008 → 009 → 010` và kết thúc với exit code `0`.
+- `/api/v1/parts/health` trả HTTP `200` khi Parts đã sẵn sàng.
+- Seed 6.000 phụ tùng và 5 mã demo chạy idempotent; tất cả mã demo có tồn kho lớn hơn `0`.
+- Không thay đổi contract reserve/release/issue hoặc wrapper lỗi `409.data.shortages`.
+- Kiểm thử end-to-end trên volume mới đạt:
+  1. Reserve thành công.
+  2. Reserve thiếu hàng trả `409` với `data.shortages`.
+  3. Release chuyển reservation về trạng thái phù hợp.
+  4. Issue thành công, trừ tồn kho và retry cùng `requestId` không trừ lần hai.
+- Gửi kèm log `database-init`, trạng thái healthcheck và request/response hoặc log xác nhận của 4 case trên cho team Workshop chạy regression.

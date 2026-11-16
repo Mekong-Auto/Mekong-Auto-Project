@@ -26,4 +26,13 @@ public class WorkshopPersonnel {
 
     @Column(name = "role_code", nullable = false, length = 32)
     private String roleCode;
+
+    @Column(length = 32)
+    private String phone;
+
+    public WorkshopPersonnel(UUID id, String fullName, String roleCode) {
+        this.id = id;
+        this.fullName = fullName;
+        this.roleCode = roleCode;
+    }
 }

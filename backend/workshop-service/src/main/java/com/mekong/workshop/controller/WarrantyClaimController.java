@@ -40,6 +40,11 @@ public class WarrantyClaimController {
                 vin, WorkshopCustomerIdentity.customerId(authentication));
     }
 
+    @GetMapping("/mine")
+    public List<WarrantyClaim> getMine(Authentication authentication) {
+        return warrantyClaimService.getVisibleClaims(null, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
     @PatchMapping("/{id}/status")
     public WarrantyClaim updateStatus(@PathVariable Long id, @RequestParam String status) {
         return warrantyClaimService.updateStatus(id, status);

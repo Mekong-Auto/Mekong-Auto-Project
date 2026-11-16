@@ -35,6 +35,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/**").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/**").hasAnyRole("USER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/recalls/check/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/mine")
+                                .hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/service-history")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
@@ -68,6 +70,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/quotations/*/approve", "/api/v1/services/quotations/*/reject").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/quotations", "/api/v1/services/job-cards/*/quotations/**").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/quotations", "/api/v1/services/job-cards/*/quotations/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/quotations/*").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/tasks").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/complete", "/api/v1/services/job-cards/*/tasks/*/status", "/api/v1/services/job-cards/*/tasks/*/assignment").hasAnyRole("TECHNICIAN", "SERVICE_ADVISOR", "FOREMAN_QC")

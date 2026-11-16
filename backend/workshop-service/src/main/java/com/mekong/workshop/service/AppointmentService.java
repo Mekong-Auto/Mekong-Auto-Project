@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.time.format.DateTimeFormatter;
 
 @Service
 public class AppointmentService {
@@ -36,6 +37,10 @@ public class AppointmentService {
             appointment.setCustomerId(customerId);
             appointment.setServiceAdvisorId(null);
             appointment.setStatus("BOOKED");
+        }
+        if (appointment.getAppointmentCode() == null || appointment.getAppointmentCode().isBlank()) {
+            appointment.setAppointmentCode("APT-" + LocalDateTime.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                    + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT));
         }
         if (appointment.getCustomerId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Customer ID is required");

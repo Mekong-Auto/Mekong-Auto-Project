@@ -23,14 +23,18 @@ ON CONFLICT (vin) DO UPDATE SET
     warranty_km_limit = COALESCE(customer_vehicles.warranty_km_limit, EXCLUDED.warranty_km_limit);
 
 INSERT INTO public.service_appointments
-    (appointment_id, vin, customer_id, service_advisor_id, scheduled_time, mileage_milestone, appointment_type, status)
+    (appointment_id, vin, customer_id, service_advisor_id, scheduled_time, mileage_milestone, appointment_type, status,
+     note, license_plate, appointment_code)
 VALUES
     ('11111111-1111-1111-1111-111111111111', 'RL4BZ3CDX00000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', CURRENT_TIMESTAMP + INTERVAL '1 day', 15000, 'GENERAL_REPAIR', 'BOOKED'),
+     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', CURRENT_TIMESTAMP + INTERVAL '1 day', 15000, 'GENERAL_REPAIR', 'BOOKED',
+     'Kiểm tra phanh', '51A-TEST01', 'APT-20260101-0001'),
     ('22222222-2222-2222-2222-222222222222', 'RL4BZ3CDX00000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', CURRENT_TIMESTAMP + INTERVAL '2 day', 10000, 'PERIODIC_MAINTENANCE', 'ARRIVED'),
+     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', CURRENT_TIMESTAMP + INTERVAL '2 day', 10000, 'PERIODIC_MAINTENANCE', 'ARRIVED',
+     'Bảo dưỡng định kỳ', '51A-TEST02', 'APT-20260101-0002'),
     ('55555555-5555-5555-5555-555555555555', 'RL4BZ3CDX00000003', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', CURRENT_TIMESTAMP + INTERVAL '3 day', 12000, 'GENERAL_REPAIR', 'BOOKED')
+     'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', CURRENT_TIMESTAMP + INTERVAL '3 day', 12000, 'GENERAL_REPAIR', 'BOOKED',
+     'Kiểm tra hệ thống treo', '51A-TEST03', 'APT-20260101-0003')
 ON CONFLICT (appointment_id) DO UPDATE SET
     vin = EXCLUDED.vin,
     customer_id = EXCLUDED.customer_id,
@@ -38,7 +42,10 @@ ON CONFLICT (appointment_id) DO UPDATE SET
     scheduled_time = EXCLUDED.scheduled_time,
     mileage_milestone = EXCLUDED.mileage_milestone,
     appointment_type = EXCLUDED.appointment_type,
-    status = EXCLUDED.status;
+    status = EXCLUDED.status,
+    note = EXCLUDED.note,
+    license_plate = EXCLUDED.license_plate,
+    appointment_code = EXCLUDED.appointment_code;
 
 INSERT INTO public.job_cards
     (job_card_id, job_card_number, vin, customer_id, service_advisor_id, foreman_id,
@@ -81,14 +88,15 @@ ON CONFLICT (job_card_id) DO UPDATE SET
     promised_at = EXCLUDED.promised_at,
     created_at = EXCLUDED.created_at;
 
-INSERT INTO public.workshop_personnel(personnel_id, full_name, role_code)
+INSERT INTO public.workshop_personnel(personnel_id, full_name, role_code, phone)
 VALUES
-    ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Cố vấn dịch vụ demo', 'SERVICE_ADVISOR'),
-    ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Quản đốc xưởng demo', 'FOREMAN_QC'),
-    ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'Kỹ thuật viên demo', 'TECHNICIAN')
+    ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Cố vấn dịch vụ demo', 'SERVICE_ADVISOR', '0900000001'),
+    ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Quản đốc xưởng demo', 'FOREMAN_QC', '0900000002'),
+    ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'Kỹ thuật viên demo', 'TECHNICIAN', '0900000003')
 ON CONFLICT (personnel_id) DO UPDATE SET
     full_name = EXCLUDED.full_name,
-    role_code = EXCLUDED.role_code;
+    role_code = EXCLUDED.role_code,
+    phone = EXCLUDED.phone;
 
 INSERT INTO public.job_tasks
     (task_id, job_card_id, bay_id, technician_id, task_name, standard_labor_hours,

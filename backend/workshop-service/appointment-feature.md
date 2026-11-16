@@ -247,9 +247,12 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 | `POST` | `/job-cards/{jobCardId}/quotations?partsCost={amount}&taxRate={rate}` | Tạo báo giá từ tổng chi phí phụ tùng | `200` |
 | `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết | `200` |
 | `GET` | `/job-cards/{jobCardId}/quotations` | Lấy báo giá của Job Card | `200` |
+| `GET` | `/quotations/{quotationId}` | Lấy một báo giá, có kiểm tra ownership Customer | `200` |
 | `PATCH` | `/quotations/{quotationId}/send` | Cố vấn gửi báo giá; chỉ chuyển `DRAFT` sang `SENT_TO_CUSTOMER` | `200` |
 | `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
 | `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
+| `GET` | `/vehicles/mine` | Danh sách xe của Customer đang đăng nhập | `200` |
+| `GET` | `/warranty-claims/mine` | Danh sách claim bảo hành của Customer | `200` |
 
 Khi approve một quotation có phụ tùng, Workshop gọi Parts reserve trước khi lưu trạng thái `APPROVED`. Request outbound:
 
@@ -611,6 +614,15 @@ mvn -f backend\pom.xml -pl workshop-service -am clean test
 
 Tại lần xác minh code ngày **2026-11-15**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **70 tests, 0 failures, 0 errors, 0 skipped**. Ngoài các luồng Workshop, test bao phủ reserve thành công, Parts `409` chặn approve, giữ nguyên ID/tăng version khi tạo revision, release trước khi hủy, P2 maintenance/CSAT/recall/dashboard và ánh xạ lỗi kết nối/HTTP của Parts client.
 
+### Customer Portal response additions
+
+- Quotation trả `quotationVersion`, `createdAt`, `updatedAt`, `customerRejectedAt`, `isCurrent`.
+- Job Card trả `currentQuotationId`, `advisorPhone`, bay/technician và timestamp ISO-8601 có offset.
+- Task trả `technicianName` và `bayNumber`; vehicle profile/history trả thông tin model, giao xe,
+  số km dịch vụ, loại dịch vụ và đại lý.
+- Public recall hợp nhất campaign nội bộ ACTIVE với OEM; nếu OEM lỗi nhưng nội bộ có dữ liệu,
+  endpoint vẫn trả HTTP 200.
+
 Runtime smoke check dùng Docker Compose ngày **2026-11-14**: `database-init` thoát `0`, gồm migration 008; Workshop khởi động và `/` với credentials `user:password` trả `200`. Customer đọc hồ sơ VIN `RL4BZ3CDX00000001` và lịch sử dịch vụ trả `200` (lịch sử hiện rỗng do chưa có Job Card hoàn tất với báo giá được duyệt); Job Card chi tiết trả thêm `bayNumber`, `advisorName`, `technicianNames` và `statusHistory`. Truy cập hồ sơ xe khi chưa đăng nhập trả `401`. Các kiểm tra trước đó cũng xác nhận Customer đọc `/appointments/mine` và task thuộc Job Card của mình trả `200`; anonymous `/appointments/mine` trả `401`; Recall public trả `200` khi không gửi credentials; CORS preflight origin cho phép trả `200` với đủ method, origin không khai báo trả `403`. Lệnh send quotation với Advisor và quotation ID không tồn tại trả `404` (`Quotation not found`), xác nhận route được cho qua phân quyền tới xử lý tài nguyên.
 
 Đây là unit test dùng mock repository, không thay thế kiểm thử tích hợp HTTP + PostgreSQL. Khi QA kiểm thử thủ công, cần chuẩn bị dữ liệu Job Card, báo giá, phiếu QC và bay trong database.
@@ -796,7 +808,8 @@ Khoảng thời gian chỉ lọc doanh thu theo thời điểm approve quotation
 
 - Chưa có Finance/payment thật hoặc invoice lưu bền vững.
 - Chưa gửi email/SMS cho recall invitation.
-- Chưa có Parts issue vật lý, requisition/backorder.
+- Đã có Parts issue vật lý best-effort khi Job Card vào `IN_PROGRESS` với requestId idempotent;
+  requisition/backorder vẫn ngoài phạm vi MVP.
 - Chưa có JWT/identity production; Basic Auth hiện tại được giữ nguyên.
 - Dashboard hiện là summary tổng hợp, chưa có báo cáo theo ngày hoặc utilization lịch sử từng bay.
 - Các thay đổi trạng thái và tạo task chưa có cơ chế lock phân tán chống tranh chấp đồng thời.
