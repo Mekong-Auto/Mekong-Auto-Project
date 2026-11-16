@@ -4,28 +4,27 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { AlertTriangle, ArrowRight, CheckCircle2, Search } from 'lucide-react';
 import { lookupVehicle } from '../services/account';
+import { isValidVin, normalizeVin, rememberWorkshopVin } from '../lib/workshop-vin';
 import { cn } from '../lib/cn';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Container, Eyebrow, SectionHeading } from '../components/ui/Section';
 import { Skeleton } from '../components/ui/Skeleton';
 
-const VIN_PATTERN = /^[A-HJ-NPR-Z0-9]{17}$/;
 const INVALID_MESSAGE = 'Số VIN Quý khách vừa nhập không đúng hoặc không nằm trong diện triệu hồi.';
 
 export function VinLookupPage() {
   const { isAuthenticated } = useAuth();
   const [params] = useSearchParams();
-  const initial = params.get('vin') ?? '';
-  const [input, setInput] = useState(initial);
-  const [query, setQuery] = useState(initial.trim().toUpperCase());
+  const [input, setInput] = useState(params.get('vin') ?? '');
+  const [query, setQuery] = useState(normalizeVin(params.get('vin')));
   const [error, setError] = useState('');
 
   useEffect(() => {
     const value = params.get('vin');
     if (value) {
       setInput(value);
-      setQuery(value.trim().toUpperCase());
+      setQuery(normalizeVin(value));
     }
   }, [params]);
 
@@ -36,13 +35,17 @@ export function VinLookupPage() {
     retry: false,
   });
 
+  useEffect(() => {
+    if (data?.found && isAuthenticated) rememberWorkshopVin(data.query);
+  }, [data?.found, data?.query, isAuthenticated]);
+
   const notFound = Boolean(data && !data.found);
   const recalls = data?.recalls ?? [];
   const hasRecall = recalls.length > 0;
 
   const submit = () => {
-    const clean = input.trim().toUpperCase().replace(/[\s-]/g, '');
-    if (!VIN_PATTERN.test(clean)) {
+    const clean = normalizeVin(input);
+    if (!isValidVin(clean)) {
       setError(INVALID_MESSAGE);
       setQuery('');
       return;
@@ -151,12 +154,9 @@ export function VinLookupPage() {
                     <p className="mt-2 font-mono text-[15px] font-bold tracking-wide text-ink">
                       {data?.query}
                     </p>
-                    {data?.vehicleSummary ? (
-                      <p className="mt-1 text-[13px] text-muted">
-                        {data.vehicleSummary.model}
-                        {data.vehicleSummary.year ? ` · ${data.vehicleSummary.year}` : ''}
-                      </p>
-                    ) : null}
+                    <p className="mt-1 text-[12px] text-muted">
+                      Tra cứu công khai chỉ kiểm tra chiến dịch triệu hồi, không hiển thị hồ sơ chủ xe.
+                    </p>
                   </div>
                   <Badge tone={hasRecall ? 'warning' : 'success'}>
                     {hasRecall ? 'Có triệu hồi' : 'Không ghi nhận triệu hồi'}
@@ -197,9 +197,9 @@ export function VinLookupPage() {
                   )}
                 </div>
 
-                {hasRecall ? (
+                {hasRecall && data ? (
                   <Link
-                    to="/customer/service-bookings"
+                    to={`/customer/service-bookings?vin=${data.query}`}
                     className={buttonStyles({ size: 'sm', className: 'mt-4' })}
                   >
                     Đặt lịch xử lý <ArrowRight size={14} />
