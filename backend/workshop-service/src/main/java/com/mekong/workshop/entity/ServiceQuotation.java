@@ -53,6 +53,9 @@ public class ServiceQuotation {
     @Column(name = "rejection_reason", length = 1000)
     private String rejectionReason;
 
+    @Column(name = "quotation_version", nullable = false)
+    private Integer quotationVersion = 1;
+
     @Column(nullable = false, length = 24)
     private String status = "DRAFT";
 }

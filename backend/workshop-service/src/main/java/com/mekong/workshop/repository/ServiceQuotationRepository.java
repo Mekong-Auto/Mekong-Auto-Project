@@ -10,4 +10,6 @@ public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotati
     List<ServiceQuotation> findByJobCardId(UUID jobCardId);
 
     List<ServiceQuotation> findByJobCardIdAndStatus(UUID jobCardId, String status);
+
+    List<ServiceQuotation> findByJobCardIdInAndStatus(List<UUID> jobCardIds, String status);
 }

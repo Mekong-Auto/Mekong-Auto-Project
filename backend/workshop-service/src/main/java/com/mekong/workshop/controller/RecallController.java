@@ -31,8 +31,8 @@ public class RecallController {
     @GetMapping("/check/{vin}")
     public RecallCheckResponse checkByVin(@PathVariable String vin, Authentication authentication) {
         String normalizedVin = vin == null ? null : vin.trim().toUpperCase(Locale.ROOT);
-        if (normalizedVin == null || normalizedVin.length() != 17) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must contain exactly 17 characters");
+        if (normalizedVin == null || !normalizedVin.matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
         }
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         if (customerId != null) {

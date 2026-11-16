@@ -1,0 +1,96 @@
+package com.mekong.workshop.service;
+
+import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.WarrantyClaimRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.*;
+
+class WarrantyClaimServiceTest {
+
+    private final WarrantyClaimRepository claimRepository = mock(WarrantyClaimRepository.class);
+    private final CustomerVehicleRepository vehicleRepository = mock(CustomerVehicleRepository.class);
+    private final WarrantyClaimService service = new WarrantyClaimService(claimRepository, vehicleRepository);
+
+    @Test
+    void customerCanCreateClaimForTheirVehicle() {
+        UUID customerId = UUID.randomUUID();
+        WarrantyClaim claim = claim();
+        claim.setId(123L);
+        claim.setStatus("APPROVED");
+        when(vehicleRepository.findById(claim.getVin())).thenReturn(Optional.of(vehicle(customerId)));
+        when(claimRepository.save(claim)).thenReturn(claim);
+
+        WarrantyClaim created = service.create(claim, customerId);
+
+        assertEquals("SUBMITTED", created.getStatus());
+        assertNull(created.getId());
+        verify(claimRepository).save(claim);
+    }
+
+    @Test
+    void customerCannotCreateClaimForAnotherCustomersVehicle() {
+        WarrantyClaim claim = claim();
+        when(vehicleRepository.findById(claim.getVin())).thenReturn(Optional.of(vehicle(UUID.randomUUID())));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.create(claim, UUID.randomUUID()));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(claimRepository, never()).save(any());
+    }
+
+    @Test
+    void customerCannotFilterClaimsByAnotherCustomersVin() {
+        String otherVin = "RL4BZ3CDX00000002";
+        when(vehicleRepository.findById(otherVin)).thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> service.getVisibleClaims(otherVin, UUID.randomUUID()));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verifyNoInteractions(claimRepository);
+    }
+
+    @Test
+    void customerClaimListIsLimitedToTheirVehicles() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        when(vehicleRepository.findByCustomerId(customerId)).thenReturn(List.of(vehicle));
+        when(claimRepository.findByVinIn(List.of(vehicle.getVin()))).thenReturn(List.of(claim()));
+
+        List<WarrantyClaim> claims = service.getVisibleClaims(null, customerId);
+
+        assertEquals(1, claims.size());
+        verify(claimRepository).findByVinIn(List.of(vehicle.getVin()));
+        verify(claimRepository, never()).findAll();
+    }
+
+    private WarrantyClaim claim() {
+        WarrantyClaim claim = new WarrantyClaim();
+        claim.setVin("RL4BZ3CDX00000001");
+        claim.setIssueDescription("Test issue");
+        return claim;
+    }
+
+    private CustomerVehicle vehicle(UUID customerId) {
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin("RL4BZ3CDX00000001");
+        vehicle.setCustomerId(customerId);
+        vehicle.setWarrantyEndDate(LocalDate.now().plusMonths(1));
+        return vehicle;
+    }
+}

@@ -3,13 +3,18 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.entity.CustomerVehicle;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 public class AppointmentService {
@@ -22,16 +27,36 @@ public class AppointmentService {
 
     // Tạo lịch hẹn mới
     public Appointment createAppointment(Appointment appointment) {
+        return createAppointment(appointment, null);
+    }
+
+    public Appointment createAppointment(Appointment appointment, UUID customerId) {
+        appointment.setId(null);
+        if (customerId != null) {
+            appointment.setCustomerId(customerId);
+            appointment.setServiceAdvisorId(null);
+            appointment.setStatus("BOOKED");
+        }
         if (appointment.getCustomerId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Customer ID is required");
         }
-        if (appointment.getAppointmentDate() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Appointment date is required");
+        if (appointment.getAppointmentDate() == null
+                || !appointment.getAppointmentDate().isAfter(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Appointment date must be in the future");
         }
-        if (appointment.getServiceType() == null || appointment.getServiceType().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Service type is required");
+        if (!List.of("PERIODIC_MAINTENANCE", "RECALL", "GENERAL_REPAIR")
+                .contains(appointment.getServiceType())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid appointment service type");
         }
-        validateVin(appointment.getVin());
+        if (appointment.getVin() == null || appointment.getVin().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN is required");
+        }
+        appointment.setVin(appointment.getVin().trim().toUpperCase(Locale.ROOT));
+        if (customerId != null) {
+            validateVinOwnership(appointment.getVin(), customerId);
+        } else {
+            validateVin(appointment.getVin());
+        }
         // Gán trạng thái mặc định theo constraint của cơ sở dữ liệu.
         if (appointment.getStatus() == null || appointment.getStatus().isEmpty()) {
             appointment.setStatus("BOOKED");
@@ -49,7 +74,29 @@ public class AppointmentService {
         return appointmentRepository.findByVin(vin);
     }
 
-    public Appointment updateStatus(java.util.UUID id, String status) {
+    public Page<Appointment> getByCustomerId(UUID customerId, Pageable pageable) {
+        if (customerId == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Customer account is not linked to a vehicle owner");
+        }
+        return appointmentRepository.findByCustomerId(customerId, pageable);
+    }
+
+    public Appointment cancel(UUID id, UUID customerId) {
+        Appointment appointment = appointmentRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found"));
+        if (customerId == null || !customerId.equals(appointment.getCustomerId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found");
+        }
+        if (!"BOOKED".equals(appointment.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Only BOOKED appointments can be cancelled");
+        }
+        appointment.setStatus("CANCELLED");
+        return appointmentRepository.save(appointment);
+    }
+
+    public Appointment updateStatus(UUID id, String status) {
         Appointment appointment = appointmentRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found"));
         if (status == null || status.isBlank()) {
@@ -71,11 +118,22 @@ public class AppointmentService {
         if (vin == null || vin.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN is required");
         }
-        if (vin.length() != 17) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must contain exactly 17 characters");
+        if (vin == null || !vin.matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
         }
         if (!customerVehicleRepository.existsById(vin)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN not found in workshop customer vehicles");
+        }
+    }
+
+    private void validateVinOwnership(String vin, UUID customerId) {
+        if (vin == null || !vin.matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
+        }
+        CustomerVehicle vehicle = customerVehicleRepository.findById(vin)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+        if (!customerId.equals(vehicle.getCustomerId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
         }
     }
 }

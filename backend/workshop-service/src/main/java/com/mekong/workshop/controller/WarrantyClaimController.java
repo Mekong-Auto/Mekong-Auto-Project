@@ -1,8 +1,10 @@
 package com.mekong.workshop.controller;
 
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.service.WarrantyClaimService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,13 +29,15 @@ public class WarrantyClaimController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public WarrantyClaim create(@RequestBody WarrantyClaim claim) {
-        return warrantyClaimService.create(claim);
+    public WarrantyClaim create(@RequestBody WarrantyClaim claim, Authentication authentication) {
+        return warrantyClaimService.create(claim, WorkshopCustomerIdentity.customerId(authentication));
     }
 
     @GetMapping
-    public List<WarrantyClaim> getAll(@RequestParam(required = false) String vin) {
-        return vin == null || vin.isBlank() ? warrantyClaimService.getAll() : warrantyClaimService.getByVin(vin);
+    public List<WarrantyClaim> getAll(
+            @RequestParam(required = false) String vin, Authentication authentication) {
+        return warrantyClaimService.getVisibleClaims(
+                vin, WorkshopCustomerIdentity.customerId(authentication));
     }
 
     @PatchMapping("/{id}/status")

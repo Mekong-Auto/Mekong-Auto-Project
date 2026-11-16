@@ -41,6 +41,11 @@ public class ServiceQuotationController {
         return quotationService.generate(jobCardId, request);
     }
 
+    @PatchMapping("/quotations/{quotationId}/send")
+    public ServiceQuotation send(@PathVariable UUID quotationId) {
+        return quotationService.send(quotationId);
+    }
+
     @GetMapping("/job-cards/{jobCardId}/quotations")
     public List<ServiceQuotation> getByJobCard(@PathVariable UUID jobCardId, Authentication authentication) {
         return quotationService.getByJobCard(jobCardId, WorkshopCustomerIdentity.customerId(authentication));

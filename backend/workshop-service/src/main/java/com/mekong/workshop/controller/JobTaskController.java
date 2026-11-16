@@ -1,8 +1,11 @@
 package com.mekong.workshop.controller;
 
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,9 +24,11 @@ import java.util.UUID;
 public class JobTaskController {
 
     private final JobTaskService jobTaskService;
+    private final JobCardService jobCardService;
 
-    public JobTaskController(JobTaskService jobTaskService) {
+    public JobTaskController(JobTaskService jobTaskService, JobCardService jobCardService) {
         this.jobTaskService = jobTaskService;
+        this.jobCardService = jobCardService;
     }
 
     @PostMapping
@@ -33,7 +38,11 @@ public class JobTaskController {
     }
 
     @GetMapping
-    public List<JobTask> getAll(@PathVariable UUID jobCardId) {
+    public List<JobTask> getAll(@PathVariable UUID jobCardId, Authentication authentication) {
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        if (customerId != null) {
+            jobCardService.get(jobCardId, customerId);
+        }
         return jobTaskService.getByJobCard(jobCardId);
     }
 

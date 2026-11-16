@@ -1,0 +1,100 @@
+package com.mekong.workshop.service;
+
+import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobCardStatusHistory;
+import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.ServiceBayRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class JobCardResponseMapperTest {
+
+    private final JobTaskRepository taskRepository = mock(JobTaskRepository.class);
+    private final ServiceBayRepository bayRepository = mock(ServiceBayRepository.class);
+    private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
+    private final JobCardStatusHistoryRepository historyRepository =
+            mock(JobCardStatusHistoryRepository.class);
+    private final JobCardResponseMapper mapper = new JobCardResponseMapper(
+            taskRepository, bayRepository, personnelRepository, historyRepository);
+
+    @Test
+    void mapsPromisedTimeBayPersonnelNamesAndStatusHistory() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID advisorId = UUID.randomUUID();
+        UUID technicianId = UUID.randomUUID();
+        LocalDateTime promisedAt = LocalDateTime.now().plusHours(3);
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        jobCard.setServiceAdvisorId(advisorId);
+        jobCard.setPromisedAt(promisedAt);
+
+        JobTask task = new JobTask();
+        task.setId(UUID.randomUUID());
+        task.setJobCardId(jobCardId);
+        task.setBayId((short) 7);
+        task.setTechnicianId(technicianId);
+        task.setTaskName("Brake inspection");
+        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task));
+
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getBayNumber()).thenReturn("BAY-07");
+        when(bayRepository.findById((short) 7)).thenReturn(Optional.of(bay));
+        when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of(
+                new WorkshopPersonnel(advisorId, "Advisor Demo", "SERVICE_ADVISOR"),
+                new WorkshopPersonnel(technicianId, "Technician Demo", "TECHNICIAN")));
+        when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of(
+                new JobCardStatusHistory(1L, jobCardId, "INTAKE", promisedAt.minusHours(1), "advisor")));
+
+        JobCardResponse response = mapper.toResponse(jobCard);
+
+        assertEquals(promisedAt, response.promisedAt());
+        assertEquals("BAY-07", response.bayNumber());
+        assertEquals("Advisor Demo", response.advisorName());
+        assertEquals(List.of("Technician Demo"), response.technicianNames());
+        assertEquals("INTAKE", response.statusHistory().get(0).status());
+        assertEquals("advisor", response.statusHistory().get(0).changedBy());
+    }
+
+    @Test
+    void prefersBayAssignedToAnActiveTask() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+
+        JobTask completedTask = new JobTask();
+        completedTask.setJobCardId(jobCardId);
+        completedTask.setBayId((short) 6);
+        completedTask.setTaskName("A completed task");
+        completedTask.setStatus("FINISHED");
+
+        JobTask activeTask = new JobTask();
+        activeTask.setJobCardId(jobCardId);
+        activeTask.setBayId((short) 7);
+        activeTask.setTaskName("Z active task");
+        activeTask.setStatus("IN_PROGRESS");
+        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(completedTask, activeTask));
+
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getBayNumber()).thenReturn("BAY-07");
+        when(bayRepository.findById((short) 7)).thenReturn(Optional.of(bay));
+        when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
+        when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of());
+
+        assertEquals("BAY-07", mapper.toResponse(jobCard).bayNumber());
+    }
+}

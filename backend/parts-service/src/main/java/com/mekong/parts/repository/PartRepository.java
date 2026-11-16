@@ -1,9 +1,11 @@
 package com.mekong.parts.repository;
 
 import com.mekong.parts.entity.Part;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -16,6 +18,13 @@ import java.util.UUID;
  */
 @Repository
 public interface PartRepository extends JpaRepository<Part, UUID> {
+
+    /**
+     * Khóa bi quan (PESSIMISTIC_WRITE) phụ tùng theo UUID phục vụ cập nhật giá vốn / tồn kho đồng thời.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Part p WHERE p.partId = :partId")
+    Optional<Part> findByIdForUpdate(@Param("partId") UUID partId);
 
     /**
      * Tìm phụ tùng chính xác theo mã part_number (duy nhất).

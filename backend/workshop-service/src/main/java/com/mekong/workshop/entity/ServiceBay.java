@@ -17,6 +17,9 @@ public class ServiceBay {
     @Column(name = "bay_id")
     private Short id;
 
+    @Column(name = "bay_number", nullable = false, length = 16)
+    private String bayNumber;
+
     @Column(name = "is_active", nullable = false)
     private boolean active;
 }
