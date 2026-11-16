@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -15,7 +15,13 @@ import { format } from 'date-fns';
 import { cn } from '../lib/cn';
 import { formatVND } from '../lib/format';
 import { maintenancePackages, type MaintenancePackage } from '../data/content';
-import { createServiceBooking } from '../services/bookings';
+import { createServiceBooking, type AppointmentServiceType } from '../services/bookings';
+import {
+  isValidVin,
+  normalizeVin,
+  preferredWorkshopVin,
+  rememberWorkshopVin,
+} from '../lib/workshop-vin';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
@@ -23,13 +29,21 @@ import { DatePicker } from '../components/ui/DatePicker';
 import { TimeSlotPicker } from '../components/ui/TimeSlotPicker';
 import { Container, Eyebrow } from '../components/ui/Section';
 
-const serviceTypes = [
+const serviceTypes: Array<{
+  id: string;
+  name: string;
+  description: string;
+  duration: string;
+  icon: typeof Wrench;
+  apiType: AppointmentServiceType;
+}> = [
   {
     id: 'maintenance',
     name: 'Bảo dưỡng định kỳ',
     description: 'Thay dầu, kiểm tra theo mốc km và vệ sinh hệ thống.',
     duration: '60 – 180 phút',
     icon: Wrench,
+    apiType: 'PERIODIC_MAINTENANCE',
   },
   {
     id: 'repair',
@@ -37,6 +51,7 @@ const serviceTypes = [
     description: 'Khắc phục tiếng kêu, hệ thống phanh, gầm và điện.',
     duration: 'Từ 2 giờ',
     icon: Settings2,
+    apiType: 'GENERAL_REPAIR',
   },
   {
     id: 'recall',
@@ -44,6 +59,7 @@ const serviceTypes = [
     description: 'Xử lý theo chiến dịch triệu hồi hoặc hồ sơ bảo hành.',
     duration: 'Theo hạng mục',
     icon: ShieldCheck,
+    apiType: 'RECALL',
   },
   {
     id: 'body',
@@ -51,15 +67,16 @@ const serviceTypes = [
     description: 'Sửa chữa va chạm, sơn lại và đánh bóng.',
     duration: '1 – 3 ngày',
     icon: Paintbrush,
+    apiType: 'GENERAL_REPAIR',
   },
 ];
 
-
 export function ServiceBookingPage() {
+  const [params] = useSearchParams();
   const [step, setStep] = useState(0);
   const [serviceType, setServiceType] = useState('maintenance');
   const [pkg, setPkg] = useState<MaintenancePackage>(maintenancePackages[0]);
-  const [vin, setVin] = useState('');
+  const [vin, setVin] = useState(() => preferredWorkshopVin(params.get('vin')) ?? '');
   const [plate, setPlate] = useState('');
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
@@ -74,8 +91,10 @@ export function ServiceBookingPage() {
   const mutation = useMutation({ mutationFn: createServiceBooking });
 
   useEffect(() => {
-    if (mutation.isSuccess) window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [mutation.isSuccess]);
+    if (!mutation.isSuccess) return;
+    rememberWorkshopVin(vin);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [mutation.isSuccess, vin]);
 
   const estimate = serviceType === 'maintenance' ? pkg.price : 0;
   const today = format(new Date(), 'yyyy-MM-dd');
@@ -83,7 +102,7 @@ export function ServiceBookingPage() {
   const next = () => {
     const nextErrors: Record<string, string> = {};
     if (step === 1) {
-      if (vin.trim().length < 5) nextErrors.vin = 'Nhập số VIN hoặc biển số để đại lý tra cứu xe';
+      if (!isValidVin(vin)) nextErrors.vin = 'Nhập số VIN gồm 17 ký tự (không gồm I, O, Q)';
       if (!date) nextErrors.date = 'Chọn ngày mong muốn';
       if (!slot) nextErrors.slot = 'Chọn khung giờ';
     }
@@ -93,9 +112,9 @@ export function ServiceBookingPage() {
 
   const submit = () => {
     mutation.mutate({
-      serviceType: service.name,
+      serviceType: service.apiType,
       packageKm: serviceType === 'maintenance' ? pkg.km : undefined,
-      vin: vin.trim(),
+      vin: normalizeVin(vin),
       plate: plate.trim() || undefined,
       date,
       timeSlot: slot,
@@ -154,7 +173,10 @@ export function ServiceBookingPage() {
               </div>
             </dl>
             <div className="mt-7 flex flex-wrap justify-center gap-3">
-              <Link to="/customer/repair-tracking" className={buttonStyles({ variant: 'primary' })}>
+              <Link
+                to={`/customer/repair-tracking?vin=${normalizeVin(vin)}`}
+                className={buttonStyles({ variant: 'primary' })}
+              >
                 Theo dõi tiến độ
               </Link>
               <Link to="/customer" className={buttonStyles({ variant: 'outline' })}>
@@ -272,17 +294,18 @@ export function ServiceBookingPage() {
                     <h2 className="text-lg font-extrabold tracking-tight text-ink">Thông tin xe và lịch hẹn</h2>
                     <div className="mt-4 grid gap-4">
                       <Field
-                        label="Số VIN hoặc biển số"
+                        label="Số VIN"
                         htmlFor="vin"
                         required
                         error={errors.vin}
-                        hint="Ví dụ: MK2026VN0001234 hoặc 60A-123.45"
+                        hint="17 ký tự trên số khung, ví dụ RL4BZ3CDX00000001"
                       >
                         <Input
                           id="vin"
                           value={vin}
                           onChange={(event) => setVin(event.target.value.toUpperCase())}
-                          placeholder="MK2026VN0001234"
+                          placeholder="RL4BZ3CDX00000001"
+                          maxLength={17}
                           className="font-mono uppercase"
                         />
                       </Field>
@@ -372,7 +395,9 @@ export function ServiceBookingPage() {
 
               {mutation.isError ? (
                 <p className="mt-3 text-right text-[12px] font-medium text-red-600">
-                  Có lỗi khi gửi yêu cầu. Vui lòng thử lại.
+                  {mutation.error instanceof Error
+                    ? mutation.error.message
+                    : 'Có lỗi khi gửi yêu cầu. Vui lòng thử lại.'}
                 </p>
               ) : null}
             </div>
