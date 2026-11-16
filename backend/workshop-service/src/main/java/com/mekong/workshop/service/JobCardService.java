@@ -7,6 +7,10 @@ import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.PartsReleaseRequest;
+import com.mekong.workshop.dto.PartsIssueItemDTO;
+import com.mekong.workshop.dto.PartsIssueRequest;
+import com.mekong.workshop.dto.QuotationPart;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
@@ -38,6 +42,7 @@ public class JobCardService {
     private final ServiceQuotationRepository serviceQuotationRepository;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
     private final PartsClient partsClient;
+    private final ObjectMapper objectMapper;
     private RecallCampaignRepository recallCampaignRepository;
     private RecallCampaignVinRepository recallCampaignVinRepository;
     private JobTaskRepository jobTaskRepository;
@@ -48,7 +53,8 @@ public class JobCardService {
                           QcInspectionRepository qcInspectionRepository,
                           ServiceQuotationRepository serviceQuotationRepository,
                           JobCardStatusHistoryRepository statusHistoryRepository,
-                          PartsClient partsClient) {
+                          PartsClient partsClient,
+                          ObjectMapper objectMapper) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
         this.customerVehicleRepository = customerVehicleRepository;
@@ -56,6 +62,7 @@ public class JobCardService {
         this.serviceQuotationRepository = serviceQuotationRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.partsClient = partsClient;
+        this.objectMapper = objectMapper;
     }
 
     @Autowired
@@ -206,7 +213,43 @@ public class JobCardService {
         if (!normalizedStatus.equals(oldStatus)) {
             recordStatus(saved, normalizedStatus, changedBy);
         }
+        if ("IN_PROGRESS".equals(normalizedStatus)) {
+            issueApprovedPartsBestEffort(saved);
+        }
         return saved;
+    }
+
+    private void issueApprovedPartsBestEffort(JobCard jobCard) {
+        ServiceQuotation quotation = serviceQuotationRepository
+                .findByJobCardIdAndStatus(jobCard.getId(), "APPROVED").stream()
+                .max(Comparator.comparing(ServiceQuotation::getQuotationVersion,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+        if (quotation == null || !hasReservedPartItems(quotation)) {
+            return;
+        }
+        try {
+            List<QuotationPart> parts = objectMapper.readValue(quotation.getPartsItems(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
+            List<PartsIssueItemDTO> items = parts.stream()
+                    .map(part -> new PartsIssueItemDTO(part.getPartNumber(), part.getQuantity()))
+                    .toList();
+            UUID requestId = UUID.nameUUIDFromBytes(
+                    (jobCard.getId() + ":" + quotation.getId() + ":" + quotation.getQuotationVersion())
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            partsClient.issueParts(jobCard.getId(), new PartsIssueRequest(requestId, quotation.getId(),
+                    quotation.getQuotationVersion(), items, "Xuất vật tư cho job card", null));
+        } catch (org.springframework.web.server.ResponseStatusException exception) {
+            if (exception.getStatusCode().value() == HttpStatus.SERVICE_UNAVAILABLE.value()) {
+                org.slf4j.LoggerFactory.getLogger(JobCardService.class)
+                        .warn("Parts issue unavailable for job card {}", jobCard.getId(), exception);
+                return;
+            }
+            throw exception;
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Approved quotation contains an invalid parts list", exception);
+        }
     }
 
     @Transactional

@@ -24,4 +24,10 @@ public class RecallCampaignEntity {
     private String status;
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
+    @Column(name = "required_part_code")
+    private String requiredPartCode;
+    @Column(name = "labor_hours")
+    private java.math.BigDecimal laborHours;
+    @Column(name = "issued_at")
+    private OffsetDateTime issuedAt;
 }

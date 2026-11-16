@@ -49,7 +49,18 @@ public class VehicleService {
                 vehicle.getColor(),
                 vehicle.getCurrentMileage(),
                 vehicle.getWarrantyEndDate(),
-                vehicle.getWarrantyKmLimit());
+                vehicle.getWarrantyKmLimit(),
+                vehicle.getDeliveredAt(),
+                vehicle.getModelCode(),
+                vehicle.getCurrentMileage() == null ? null : vehicle.getCurrentMileage() + 5000);
+    }
+
+    public List<VehicleProfileDTO> getMine(UUID customerId) {
+        if (customerId == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
+        }
+        return customerVehicleRepository.findByCustomerId(customerId).stream()
+                .map(vehicle -> getVehicle(vehicle.getVin(), customerId)).toList();
     }
 
     public List<VehicleServiceHistoryDTO> getServiceHistory(String vin, UUID customerId) {
@@ -93,9 +104,13 @@ public class VehicleService {
                 jobCard.getId(),
                 jobCard.getJobCardNumber(),
                 jobCard.getStatus(),
-                jobCard.getEndTime(),
+                jobCard.getEndTime() == null ? null : jobCard.getEndTime()
+                        .atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toOffsetDateTime(),
                 approvedQuotation.getGrandTotal(),
-                services);
+                services,
+                jobCard.getIntakeOdometer(),
+                jobCard.getServiceType(),
+                "Mekong Auto Workshop");
     }
 
     private CustomerVehicle findOwnedVehicle(String vin, UUID customerId) {

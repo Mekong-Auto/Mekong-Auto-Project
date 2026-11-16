@@ -12,6 +12,8 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
 
 @Entity
 @Table(name = "service_appointments")
@@ -35,6 +37,7 @@ public class Appointment {
     private UUID serviceAdvisorId;
 
     @Column(name = "scheduled_time", nullable = false)
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime appointmentDate;
 
     @Column(name = "mileage_milestone")
@@ -45,4 +48,13 @@ public class Appointment {
 
     @Column(nullable = false, length = 16)
     private String status;
+
+    @Column
+    private String note;
+
+    @Column(name = "license_plate", length = 16)
+    private String licensePlate;
+
+    @Column(name = "appointment_code", length = 32, unique = true)
+    private String appointmentCode;
 }
