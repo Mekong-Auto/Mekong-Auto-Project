@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   BadgeCheck,
   CalendarClock,
   Check,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { getJobCard } from '../services/account';
 import { approveQuote, rejectQuote } from '../services/workshop';
-import { demoVehicle } from '../data/account';
+import { resolveWorkshopVin } from '../lib/workshop-vin';
 import { cn } from '../lib/cn';
 import { formatDateTime, formatNumber, formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
@@ -29,33 +30,66 @@ const taskStatusLabel: Record<string, string> = {
   FINISHED: 'Hoàn thành',
 };
 
+type BadgeTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
+
+const statusMeta: Record<string, { label: string; tone: BadgeTone }> = {
+  INTAKE: { label: 'Đã tiếp nhận', tone: 'neutral' },
+  QUOTED: { label: 'Chờ duyệt báo giá', tone: 'warning' },
+  CUSTOMER_APPROVED: { label: 'Đã duyệt báo giá', tone: 'brand' },
+  IN_PROGRESS: { label: 'Đang sửa chữa', tone: 'brand' },
+  QC_PENDING: { label: 'Chờ nghiệm thu', tone: 'warning' },
+  QC_PASSED: { label: 'Đạt QC', tone: 'success' },
+  PAYMENT_PENDING: { label: 'Chờ thanh toán', tone: 'warning' },
+  COMPLETED: { label: 'Hoàn tất', tone: 'success' },
+  CLOSED: { label: 'Đã đóng', tone: 'neutral' },
+  CANCELLED: { label: 'Đã huỷ', tone: 'danger' },
+};
+
+const quoteBadge: Record<string, { label: string; tone: BadgeTone }> = {
+  DRAFT: { label: 'Bản nháp', tone: 'neutral' },
+  SENT_TO_CUSTOMER: { label: 'Chờ duyệt', tone: 'warning' },
+  PARTIALLY_APPROVED: { label: 'Chờ duyệt', tone: 'warning' },
+  APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  REJECTED: { label: 'Đã từ chối', tone: 'danger' },
+};
+
 export function RepairTrackingPage() {
   const [params] = useSearchParams();
-  const vin = params.get('vin')?.trim().toUpperCase() || demoVehicle.vin;
+  const vin = resolveWorkshopVin(params.get('vin'));
 
-  const { data: jobCard, isPending, isFetching, refetch } = useQuery({
+  const {
+    data: jobCard,
+    isPending,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['job-card', vin],
     queryFn: () => getJobCard(vin),
+    retry: false,
   });
   const [pending, setPending] = useState<'APPROVE' | 'REJECT' | null>(null);
   const [actionError, setActionError] = useState('');
 
   const decideQuote = async (action: 'APPROVE' | 'REJECT') => {
-    if (!jobCard?.quote.id) return;
+    if (!jobCard?.quote.id || !jobCard.quote.canApprove) return;
     setPending(action);
     setActionError('');
     try {
       if (action === 'APPROVE') await approveQuote(jobCard.quote.id);
       else await rejectQuote(jobCard.quote.id);
       await refetch();
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Không gửi được yêu cầu, vui lòng thử lại.');
+    } catch (nextError) {
+      setActionError(
+        nextError instanceof Error ? nextError.message : 'Không gửi được yêu cầu, vui lòng thử lại.',
+      );
     } finally {
       setPending(null);
     }
   };
 
-  if (isPending || !jobCard) {
+  if (isPending) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-28" />
@@ -64,6 +98,56 @@ export function RepairTrackingPage() {
       </div>
     );
   }
+
+  if (isError) {
+    return (
+      <div className="rounded-4xl border border-line bg-white p-8 text-center">
+        <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+          <AlertTriangle size={20} />
+        </span>
+        <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được hồ sơ sửa chữa</h1>
+        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
+          {error instanceof Error ? error.message : 'Vui lòng thử lại sau hoặc gọi hotline 1900 6868.'}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button size="sm" onClick={() => refetch()}>
+            <RefreshCw size={14} /> Thử lại
+          </Button>
+          <Link to={`/customer/service-bookings?vin=${vin}`} className={buttonStyles({ variant: 'outline', size: 'sm' })}>
+            Đặt lịch dịch vụ
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!jobCard) {
+    return (
+      <div className="rounded-4xl border border-line bg-white p-8 text-center">
+        <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-mist text-muted">
+          <ClipboardList size={20} />
+        </span>
+        <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa có lệnh sửa chữa</h1>
+        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
+          VIN <span className="font-mono font-semibold text-ink">{vin}</span> chưa có hồ sơ sửa chữa
+          tại xưởng. Khi cố vấn tiếp nhận xe, tiến độ sẽ xuất hiện tại đây.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Link to={`/customer/service-bookings?vin=${vin}`} className={buttonStyles({ size: 'sm' })}>
+            Đặt lịch dịch vụ
+          </Link>
+          <Link to="/customer/vin-lookup" className={buttonStyles({ variant: 'outline', size: 'sm' })}>
+            Tra cứu VIN khác
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const currentStatus = statusMeta[jobCard.status] ?? statusMeta.INTAKE;
+  const currentQuoteBadge = jobCard.quote.status
+    ? quoteBadge[jobCard.quote.status]
+    : undefined;
 
   const currentIndex = Math.max(
     0,
@@ -79,12 +163,12 @@ export function RepairTrackingPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <Badge tone="brand">
+              <Badge tone={currentStatus.tone}>
                 <span className="relative flex size-1.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-75" />
-                  <span className="relative inline-flex size-1.5 rounded-full bg-brand-500" />
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-current" />
                 </span>
-                Đang sửa chữa
+                {currentStatus.label}
               </Badge>
               <span className="text-[11.5px] text-muted">
                 Cập nhật {formatDateTime(jobCard.updatedAt)}
@@ -94,7 +178,8 @@ export function RepairTrackingPage() {
               {jobCard.number}
             </h1>
             <p className="mt-1 text-[13px] text-muted">
-              {jobCard.model} · {jobCard.plate} · {formatNumber(jobCard.mileage)} km
+              {jobCard.model} · {jobCard.plate}
+              {jobCard.mileage !== undefined ? ` · ${formatNumber(jobCard.mileage)} km` : ''}
             </p>
             {jobCard.source === 'api' ? null : (
               <p className="mt-1 text-[10.5px] font-semibold tracking-wide text-muted/80 uppercase">
@@ -113,10 +198,15 @@ export function RepairTrackingPage() {
               <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
               Làm mới
             </button>
-            <a href={`tel:${jobCard.advisor.phone.replace(/\s/g, '')}`} className={buttonStyles({ size: 'sm' })}>
-              <Phone size={14} />
-              Gọi cố vấn
-            </a>
+            {jobCard.advisor.phone ? (
+              <a
+                href={`tel:${jobCard.advisor.phone.replace(/\s/g, '')}`}
+                className={buttonStyles({ size: 'sm' })}
+              >
+                <Phone size={14} />
+                Gọi cố vấn
+              </a>
+            ) : null}
           </div>
         </div>
 
@@ -136,8 +226,19 @@ export function RepairTrackingPage() {
         <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-5 sm:grid-cols-4">
           {[
             { label: 'Khoang', value: jobCard.bay, icon: Wrench },
-            { label: 'Dự kiến xong', value: formatDateTime(jobCard.eta).split(' · ')[0], icon: CalendarClock },
-            { label: 'Hạng mục', value: `${doneTasks}/${jobCard.tasks.length} hoàn thành`, icon: ClipboardList },
+            {
+              label: 'Dự kiến xong',
+              value: jobCard.eta ? formatDateTime(jobCard.eta).split(' · ')[0] : 'Chưa cập nhật',
+              icon: CalendarClock,
+            },
+            {
+              label: 'Hạng mục',
+              value:
+                jobCard.tasks.length > 0
+                  ? `${doneTasks}/${jobCard.tasks.length} hoàn thành`
+                  : 'Chưa cập nhật',
+              icon: ClipboardList,
+            },
             { label: 'Cố vấn', value: jobCard.advisor.name, icon: UserRound },
           ].map((item) => {
             const Icon = item.icon;
@@ -153,6 +254,19 @@ export function RepairTrackingPage() {
           })}
         </dl>
       </div>
+
+      {jobCard.status === 'CANCELLED' ? (
+        <div className="flex items-start gap-3 rounded-3xl border border-red-200 bg-red-50 p-4">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-600" />
+          <div>
+            <p className="text-[13px] font-bold text-red-800">Lệnh sửa chữa đã huỷ</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-red-700/85">
+              {jobCard.cancelledReason?.trim() ||
+                'Vui lòng liên hệ cố vấn dịch vụ để biết thêm chi tiết hoặc đặt lịch mới.'}
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         {/* Timeline */}
@@ -209,35 +323,34 @@ export function RepairTrackingPage() {
           <div className="rounded-4xl border border-line bg-white p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-[15px] font-bold text-ink">Báo giá dịch vụ</h2>
-              {jobCard.quote.approved ? (
-                <Badge tone="success">
-                  <BadgeCheck size={12} /> Đã duyệt
-                </Badge>
-              ) : (
-                <Badge tone="warning">Chờ duyệt</Badge>
-              )}
+              <Badge tone={currentQuoteBadge?.tone ?? 'neutral'}>
+                {currentQuoteBadge?.tone === 'success' ? <BadgeCheck size={12} /> : null}
+                {currentQuoteBadge?.label ?? 'Chưa có'}
+              </Badge>
             </div>
 
-            <dl className="mt-4 space-y-2 text-[13px]">
-              <div className="flex justify-between">
-                <dt className="text-muted">Công sửa chữa</dt>
-                <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.labor)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Phụ tùng</dt>
-                <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.parts)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Thuế VAT (10%)</dt>
-                <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.tax)}</dd>
-              </div>
-              <div className="flex justify-between border-t border-line pt-3">
-                <dt className="font-semibold text-ink">Tổng cộng</dt>
-                <dd className="text-[15px] font-extrabold text-ink tabular-nums">
-                  {formatVND(jobCard.quote.total)}
-                </dd>
-              </div>
-            </dl>
+            {jobCard.hasQuote ? (
+              <dl className="mt-4 space-y-2 text-[13px]">
+                <div className="flex justify-between">
+                  <dt className="text-muted">Công sửa chữa</dt>
+                  <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.labor)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted">Phụ tùng</dt>
+                  <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.parts)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted">Thuế VAT (10%)</dt>
+                  <dd className="font-semibold text-ink tabular-nums">{formatVND(jobCard.quote.tax)}</dd>
+                </div>
+                <div className="flex justify-between border-t border-line pt-3">
+                  <dt className="font-semibold text-ink">Tổng cộng</dt>
+                  <dd className="text-[15px] font-extrabold text-ink tabular-nums">
+                    {formatVND(jobCard.quote.total)}
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
 
             {jobCard.quote.approvedAt ? (
               <p className="mt-3 text-[11.5px] text-muted">
@@ -245,11 +358,11 @@ export function RepairTrackingPage() {
               </p>
             ) : null}
 
-            {jobCard.hasQuote === false ? (
+            {!jobCard.hasQuote ? (
               <p className="mt-3 rounded-2xl bg-mist px-3 py-2 text-[12px] text-muted">
                 Cố vấn chưa gửi báo giá cho xe này.
               </p>
-            ) : jobCard.quote.approved ? null : (
+            ) : jobCard.quote.approved ? null : jobCard.quote.canApprove ? (
               <div className="mt-4 flex gap-2">
                 <Button size="sm" disabled={pending !== null} onClick={() => decideQuote('APPROVE')}>
                   <Check size={14} /> {pending === 'APPROVE' ? 'Đang gửi…' : 'Duyệt báo giá'}
@@ -263,6 +376,12 @@ export function RepairTrackingPage() {
                   <X size={14} /> {pending === 'REJECT' ? 'Đang gửi…' : 'Từ chối'}
                 </Button>
               </div>
+            ) : (
+              <p className="mt-3 rounded-2xl bg-mist px-3 py-2 text-[12px] leading-relaxed text-muted">
+                {jobCard.quote.status === 'REJECTED'
+                  ? 'Bạn đã từ chối báo giá này. Cố vấn sẽ liên hệ để thống nhất lại hạng mục.'
+                  : 'Cố vấn đang hoàn thiện báo giá và sẽ gửi bạn duyệt khi sẵn sàng.'}
+              </p>
             )}
             {actionError ? <p className="mt-2 text-[11.5px] text-red-600">{actionError}</p> : null}
           </div>
@@ -271,10 +390,24 @@ export function RepairTrackingPage() {
           <div className="rounded-4xl bg-ink p-6 text-white">
             <p className="text-[11px] font-bold tracking-[0.16em] text-white/45 uppercase">Cố vấn dịch vụ</p>
             <p className="mt-2 text-lg font-extrabold tracking-tight">{jobCard.advisor.name}</p>
-            <p className="mt-1 text-[12.5px] text-white/60">{jobCard.advisor.phone}</p>
-            <a href={`tel:${jobCard.advisor.phone.replace(/\s/g, '')}`} className={buttonStyles({ variant: 'light', full: true, className: 'mt-4' })}>
-              <Phone size={15} /> Liên hệ ngay
-            </a>
+            <p className="mt-1 text-[12.5px] text-white/60">
+              {jobCard.advisor.phone ?? 'Số điện thoại đang cập nhật'}
+            </p>
+            {jobCard.advisor.phone ? (
+              <a
+                href={`tel:${jobCard.advisor.phone.replace(/\s/g, '')}`}
+                className={buttonStyles({ variant: 'light', full: true, className: 'mt-4' })}
+              >
+                <Phone size={15} /> Liên hệ ngay
+              </a>
+            ) : (
+              <a
+                href="tel:19006868"
+                className={buttonStyles({ variant: 'light', full: true, className: 'mt-4' })}
+              >
+                <Phone size={15} /> Gọi hotline 1900 6868
+              </a>
+            )}
           </div>
         </div>
       </div>
@@ -284,7 +417,7 @@ export function RepairTrackingPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-bold text-ink">Hạng mục công việc</h2>
           <span className="text-[12px] text-muted">
-            {doneTasks}/{jobCard.tasks.length} hoàn thành
+            {jobCard.tasks.length > 0 ? `${doneTasks}/${jobCard.tasks.length} hoàn thành` : 'Chưa cập nhật'}
           </span>
         </div>
 
@@ -312,7 +445,13 @@ export function RepairTrackingPage() {
                 <div className="min-w-0">
                   <p className="truncate text-[13px] font-semibold text-ink">{task.name}</p>
                   <p className="text-[11.5px] text-muted">
-                    {task.technician} · {task.bay} · {task.hours} giờ công
+                    {[
+                      task.technician,
+                      task.bay,
+                      task.hours > 0 ? `${task.hours} giờ công` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Chưa phân công'}
                   </p>
                 </div>
               </div>

@@ -17,8 +17,8 @@ function attachBasicAuth(proxyServer: ProxyLike, credentials: string) {
 /**
  * Dev proxy:
  * - `/api/workshop/*` → workshop-service (quyền customer) cho dữ liệu hồ sơ xe.
- * - `/api/public/recall/*` → workshop-service (quyền advisor) chỉ để tra triệu hồi công khai.
- * Credential nằm phía Node, không vào bundle.
+ * - `/api/public/recall/*` → endpoint public thật, không cần credential.
+ * Credential của phần hồ sơ xe nằm phía Node, không vào bundle.
  */
 const proxy = {
   '/api/workshop': {
@@ -32,9 +32,7 @@ const proxy = {
     target: nodeEnv.WORKSHOP_PROXY_TARGET ?? 'http://localhost:8084',
     changeOrigin: true,
     rewrite: (path: string) =>
-      path.replace(/^\/api\/public\/recall/, '/api/v1/services/recalls/check'),
-    configure: (proxyServer: ProxyLike) =>
-      attachBasicAuth(proxyServer, nodeEnv.WORKSHOP_PUBLIC_BASIC_AUTH ?? 'advisor:password'),
+      path.replace(/^\/api\/public\/recall/, '/api/v1/services/public/recalls/check'),
   },
 };
 
