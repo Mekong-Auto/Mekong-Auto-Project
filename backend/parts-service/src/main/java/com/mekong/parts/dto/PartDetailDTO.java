@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
- * DTO chi tiết phụ tùng kèm đầy đủ thông tin kho hàng và giá vốn.
+ * DTO chi tiết phụ tùng kèm đầy đủ thông tin kho hàng, giá vốn và trạng thái kinh doanh.
  */
 public class PartDetailDTO {
 
@@ -21,6 +21,7 @@ public class PartDetailDTO {
     private Integer quantityAvailable;
     private Integer minSafetyStock;
     private StockStatus stockStatus;
+    private PartCommercialStatus status = PartCommercialStatus.ACTIVE;
 
     public PartDetailDTO() {
     }
@@ -29,6 +30,16 @@ public class PartDetailDTO {
                          BigDecimal unitCost, BigDecimal retailPrice, Short warrantyMonths,
                          String warehouseLocation, Integer quantityOnHand, Integer quantityReserved,
                          Integer quantityAvailable, Integer minSafetyStock, StockStatus stockStatus) {
+        this(partId, partNumber, partName, unit, unitCost, retailPrice, warrantyMonths,
+                warehouseLocation, quantityOnHand, quantityReserved, quantityAvailable,
+                minSafetyStock, stockStatus, PartCommercialStatus.ACTIVE);
+    }
+
+    public PartDetailDTO(UUID partId, String partNumber, String partName, String unit,
+                         BigDecimal unitCost, BigDecimal retailPrice, Short warrantyMonths,
+                         String warehouseLocation, Integer quantityOnHand, Integer quantityReserved,
+                         Integer quantityAvailable, Integer minSafetyStock, StockStatus stockStatus,
+                         PartCommercialStatus status) {
         this.partId = partId;
         this.partNumber = partNumber;
         this.partName = partName;
@@ -42,6 +53,7 @@ public class PartDetailDTO {
         this.quantityAvailable = quantityAvailable;
         this.minSafetyStock = minSafetyStock;
         this.stockStatus = stockStatus;
+        this.status = status != null ? status : PartCommercialStatus.ACTIVE;
     }
 
     public static Builder builder() {
@@ -62,6 +74,7 @@ public class PartDetailDTO {
         private Integer quantityAvailable;
         private Integer minSafetyStock;
         private StockStatus stockStatus;
+        private PartCommercialStatus status = PartCommercialStatus.ACTIVE;
 
         public Builder partId(UUID partId) {
             this.partId = partId;
@@ -98,6 +111,11 @@ public class PartDetailDTO {
             return this;
         }
 
+        public Builder warrantyMonths(Integer warrantyMonths) {
+            this.warrantyMonths = warrantyMonths != null ? warrantyMonths.shortValue() : 0;
+            return this;
+        }
+
         public Builder warehouseLocation(String warehouseLocation) {
             this.warehouseLocation = warehouseLocation;
             return this;
@@ -128,14 +146,18 @@ public class PartDetailDTO {
             return this;
         }
 
+        public Builder status(PartCommercialStatus status) {
+            this.status = status;
+            return this;
+        }
+
         public PartDetailDTO build() {
             return new PartDetailDTO(partId, partNumber, partName, unit, unitCost, retailPrice,
                     warrantyMonths, warehouseLocation, quantityOnHand, quantityReserved,
-                    quantityAvailable, minSafetyStock, stockStatus);
+                    quantityAvailable, minSafetyStock, stockStatus, status);
         }
     }
 
-    // Getters and Setters
     public UUID getPartId() {
         return partId;
     }
@@ -238,5 +260,13 @@ public class PartDetailDTO {
 
     public void setStockStatus(StockStatus stockStatus) {
         this.stockStatus = stockStatus;
+    }
+
+    public PartCommercialStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(PartCommercialStatus status) {
+        this.status = status;
     }
 }

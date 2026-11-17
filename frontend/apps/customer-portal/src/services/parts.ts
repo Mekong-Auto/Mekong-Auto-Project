@@ -1,127 +1,145 @@
 import type { PartDetailDTO, PartsPageResponse, PartSummaryDTO, PartQueryParams } from '@mekong/types';
-import rawPartsData from '../data/parts-6000.json';
+import { env } from '@mekong/config';
 
-const API_BASE = 'http://localhost:8085/api/v1/parts';
+const API_BASE = `${env.partsApiUrl || 'http://localhost:8085'}/api/v1/parts`;
 
-// 6.000 sản phẩm phụ tùng Toyota đồng bộ trực tiếp từ file mekong_parts_6000sp.sql
-const FALLBACK_PARTS: PartDetailDTO[] = rawPartsData as PartDetailDTO[];
-
-/** Lấy danh mục phụ tùng phân trang & tìm kiếm từ Backend API hoặc dữ liệu 6.000 sản phẩm đồng bộ */
+/**
+ * Lấy danh mục phụ tùng phân trang & tìm kiếm trực tiếp từ Backend API (parts-service)
+ * Không sử dụng mock fallback để đảm bảo môi trường kiểm thử QA phản ánh chính xác dữ liệu máy chủ.
+ */
 export async function getParts(params: PartQueryParams = {}): Promise<PartsPageResponse<PartSummaryDTO>> {
-  const { keyword = '', page = 0, size = 12, sort = 'partNumber,asc' } = params;
+  const { keyword = '', status = 'ACTIVE', page = 0, size = 12, sort = 'partNumber,asc' } = params;
+
+  const query = new URLSearchParams();
+  if (keyword.trim()) query.set('keyword', keyword.trim());
+  if (status && status !== 'ALL') query.set('status', status);
+  query.set('page', String(page));
+  query.set('size', String(size));
+  if (sort) query.set('sort', sort);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
 
   try {
-    const query = new URLSearchParams();
-    if (keyword.trim()) query.set('keyword', keyword.trim());
-    query.set('page', String(page));
-    query.set('size', String(size));
-    if (sort) query.set('sort', sort);
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
-
     const res = await fetch(`${API_BASE}?${query.toString()}`, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
-    clearTimeout(timeout);
 
-    if (res.ok) {
-      const json = await res.json();
-      if (json && json.data) {
-        return json.data as PartsPageResponse<PartSummaryDTO>;
-      }
+    if (!res.ok) {
+      throw new Error(`Máy chủ trả về mã lỗi: ${res.status} (${res.statusText || 'Lỗi dịch vụ'})`);
     }
-  } catch {
-    // Backend offline -> Sử dụng kho 6.000 sản phẩm đồng bộ
+
+    const json = await res.json();
+    if (json && json.data) {
+      return json.data as PartsPageResponse<PartSummaryDTO>;
+    }
+
+    throw new Error('Định dạng dữ liệu từ máy chủ phụ tùng không hợp lệ');
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng (parts-service) quá thời gian chờ (Timeout).');
+    }
+    if (err instanceof Error) {
+      if (
+        err.message.includes('Failed to fetch') ||
+        err.message.includes('NetworkError') ||
+        err.message.includes('Load failed')
+      ) {
+        throw new Error(
+          `Không thể kết nối đến máy chủ phụ tùng (${API_BASE}). Vui lòng đảm bảo backend parts-service (cổng 8085) đang hoạt động.`,
+        );
+      }
+      throw err;
+    }
+    throw new Error('Lỗi không xác định khi kết nối máy chủ phụ tùng.');
+  } finally {
+    clearTimeout(timeout);
   }
-
-  // Xử lý tìm kiếm thông minh từ khóa trên toàn bộ 6.000 sản phẩm
-  let filtered = [...FALLBACK_PARTS];
-  if (keyword.trim()) {
-    const tokens = keyword.toLowerCase().split(/\s+/).filter(Boolean);
-    filtered = filtered.filter((p) => {
-      const target = `${p.partNumber} ${p.partName}`.toLowerCase();
-      return tokens.every((token) => target.includes(token));
-    });
-  }
-
-  // Sắp xếp
-  if (sort.startsWith('retailPrice')) {
-    const isDesc = sort.endsWith('desc');
-    filtered.sort((a, b) => (isDesc ? b.retailPrice - a.retailPrice : a.retailPrice - b.retailPrice));
-  } else if (sort.startsWith('partName')) {
-    filtered.sort((a, b) => a.partName.localeCompare(b.partName));
-  } else {
-    filtered.sort((a, b) => a.partNumber.localeCompare(b.partNumber));
-  }
-
-  const totalElements = filtered.length;
-  const totalPages = Math.ceil(totalElements / size) || 1;
-  const start = page * size;
-  const content = filtered.slice(start, start + size);
-
-  return {
-    content,
-    page,
-    size,
-    totalElements,
-    totalPages,
-    first: page === 0,
-    last: page >= totalPages - 1,
-  };
 }
 
-/** Lấy chi tiết phụ tùng theo UUID từ 6.000 sản phẩm */
+/** Lấy chi tiết phụ tùng theo UUID từ Backend API (parts-service) */
 export async function getPartDetailById(id: string): Promise<PartDetailDTO | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
+    const res = await fetch(`${API_BASE}/${id}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
 
-    const res = await fetch(`${API_BASE}/${id}`, { signal: controller.signal });
-    clearTimeout(timeout);
-
-    if (res.ok) {
-      const json = await res.json();
-      if (json && json.data) {
-        return json.data as PartDetailDTO;
-      }
+    if (res.status === 404) {
+      return null;
     }
-  } catch {
-    // Fallback
-  }
 
-  const found = FALLBACK_PARTS.find((p) => p.partId === id);
-  return found ?? null;
+    if (!res.ok) {
+      throw new Error(`Máy chủ trả về mã lỗi: ${res.status}`);
+    }
+
+    const json = await res.json();
+    if (json && json.data) {
+      return json.data as PartDetailDTO;
+    }
+    return null;
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ.');
+    }
+    if (
+      err instanceof Error &&
+      (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))
+    ) {
+      throw new Error(`Không thể kết nối đến máy chủ phụ tùng (${API_BASE}).`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
-/** Tra cứu chi tiết theo mã phụ tùng (SKU) từ 6.000 sản phẩm */
+/** Tra cứu chi tiết theo mã phụ tùng (SKU) từ Backend API (parts-service) */
 export async function getPartDetailByNumber(partNumber: string): Promise<PartDetailDTO | null> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
 
+  try {
     const res = await fetch(`${API_BASE}/code/${encodeURIComponent(partNumber)}`, {
       signal: controller.signal,
+      headers: { Accept: 'application/json' },
     });
-    clearTimeout(timeout);
 
-    if (res.ok) {
-      const json = await res.json();
-      if (json && json.data) {
-        return json.data as PartDetailDTO;
-      }
+    if (res.status === 404) {
+      return null;
     }
-  } catch {
-    // Fallback
-  }
 
-  const found = FALLBACK_PARTS.find((p) => p.partNumber.toLowerCase() === partNumber.toLowerCase());
-  return found ?? null;
+    if (!res.ok) {
+      throw new Error(`Máy chủ trả về mã lỗi: ${res.status}`);
+    }
+
+    const json = await res.json();
+    if (json && json.data) {
+      return json.data as PartDetailDTO;
+    }
+    return null;
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ.');
+    }
+    if (
+      err instanceof Error &&
+      (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))
+    ) {
+      throw new Error(`Không thể kết nối đến máy chủ phụ tùng (${API_BASE}).`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /**
- * Trả về ảnh minh hoạ vector chất lượng cao theo chủng loại của 6.000 linh kiện Toyota
+ * Trả về ảnh minh hoạ vector chất lượng cao theo chủng loại của linh kiện Toyota
  */
 export function getPartImageUrl(partName?: string): string {
   if (!partName) return '/images/parts/toyota-box.svg';
