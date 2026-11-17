@@ -73,12 +73,12 @@ Vite proxy của FE đã đổi `/api/public/recall/*` sang `/api/v1/services/pu
 - Ngay cả khi bổ sung Dockerfile, DB/catalog parts đang trống nên reserve vẫn có thể thất bại.
 
 **Ngoài ra**:
-- Seed quotation `51000001-1000-4000-8000-000000000002` dùng part `BRK-PAD-VIOS`.
-- Catalog `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql` không có `BRK-PAD-VIOS`.
+- Seed quotation `51000001-1000-4000-8000-000000000002` dùng part `PT-000001`.
+- Catalog `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql` có `PT-000001` và tồn kho dương.
 
 **Cần**:
 - Thêm `Dockerfile` cho parts-service, khai báo service trong `docker-compose.yml` và bảo đảm DB parts được migrate/seed khi khởi động.
-- Đồng bộ mã part trong quotation seed với catalog parts (hoặc thêm `BRK-PAD-VIOS` vào parts seed).
+- Đồng bộ mã part trong quotation seed với catalog parts bằng các mã chuẩn `PT-...`; không thêm alias vào parts seed.
 - Smoke test lại luồng approve end-to-end sau khi parts-service chạy; hiện FE chỉ có thể xác minh nhánh lỗi 503.
 
 #### 2.3. Public recall chỉ đọc OEM, bỏ qua campaign nội bộ
@@ -108,7 +108,7 @@ Vite proxy của FE đã đổi `/api/public/recall/*` sang `/api/v1/services/pu
     {
       "campaignId": "RECALL-DEMO-001",
       "campaignName": "Kiểm tra an toàn hệ thống phanh",
-      "requiredPartCode": "BRK-PAD-VIOS",
+      "requiredPartCode": "PT-000001",
       "laborHours": 1.5,
       "issuedAt": "2026-10-01"
     }
@@ -361,7 +361,7 @@ Vite proxy của FE đã đổi `/api/public/recall/*` sang `/api/v1/services/pu
 
 - [ ] `docker compose down -v && docker compose up -d` chạy hết migration, gồm `011_workshop_p2_features.sql`, không có lỗi `maintenance_packages`.
 - [ ] `workshop_seed.sql` tự chạy; job card, task, quotation, vehicle, appointment demo đầy đủ.
-- [ ] `parts-service` build và chạy được, có catalog `BRK-PAD-VIOS`; approve quotation reserve part thành công.
+- [ ] `parts-service` build và chạy được, có catalog `PT-000001`; approve quotation reserve part thành công.
 - [ ] Approve: quotation chuyển `APPROVED`, `customerApprovedAt` đúng giờ Việt Nam, timeline không còn “chờ duyệt”, UI ẩn nút duyệt.
 - [ ] Reject: quotation chuyển `REJECTED`, có `customerRejectedAt` + `rejectionReason`, UI hiện đúng thời điểm từ chối, timeline không còn bước duyệt của quotation hiện tại.
 - [ ] Mỗi job card có một quotation hiện tại rõ ràng (`isCurrent` hoặc `currentQuotationId`), không phụ thuộc thứ tự mảng.

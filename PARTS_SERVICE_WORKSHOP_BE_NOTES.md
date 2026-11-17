@@ -207,26 +207,21 @@ Parts Service dùng `spring.jpa.hibernate.ddl-auto: validate`, nên có thể **
 **Hiện trạng**
 
 - `backend/parts-service/src/main/resources/data/mekong_parts_6000sp.sql` có 6.000 dòng nhưng không được docker-init nạp.
-- Workshop seed dùng các mã sau (`workshop_seed.sql:175` và các dòng tiếp theo):
-  - `BRK-PAD-VIOS`
-  - `OIL-5W40`
-  - `FLT-OIL-FORT`
-  - `FLT-AIR-HILUX`
-  - `BAT-12V-HILUX`
-- Catalog Parts dùng mã dạng `PT-000001` … `PT-006000`; **không có** 5 mã trên.
+- Workshop seed đã dùng trực tiếp 5 mã đầu tiên trong catalog Parts:
+  - `PT-000001` — `[Corolla Cross] Bộ má phanh trước chính hãng - Akebono`, tồn kho `28`, giá bán `1.850.000`.
+  - `PT-000002` — `[Fortuner] Bugi bạch kim Platinum chân dài - Denso`, tồn kho `88`, giá bán `410.000`.
+  - `PT-000003` — `[Hilux] Lọc nhớt động cơ hiệu suất cao - Denso`, tồn kho `84`, giá bán `350.000`.
+  - `PT-000004` — `[Camry] Giảm xóc trước bên lái - Tokico`, tồn kho `18`, giá bán `4.070.000`.
+  - `PT-000005` — `[Innova Cross] Bơm nước trục cơ tăng áp - Toyota Genuine Parts`, tồn kho `92`, giá bán `3.240.000`.
 
-**Hệ quả**
-
-Duyệt báo giá seed sẽ reserve thất bại vì không tìm thấy `partNumber`.
+Các số lượng trong quotation seed đều không vượt quá tồn kho tương ứng.
 
 **Cần**
 
 - Nạp seed Parts sau khi migration chạy xong, idempotent (`ON CONFLICT DO NOTHING` hoặc cơ chế tương đương).
 - Bảo đảm chạy lại seed trên volume hiện có không tạo bản ghi trùng hoặc làm sai số lượng tồn kho.
-- Chọn một trong hai cách:
-  1. Bổ sung 5 mã demo trên vào `parts` + `part_inventory` với tồn kho > 0.
-  2. Đổi `workshop_seed.sql` sang mã `PT-...` có thật trong catalog.
-- Nếu thêm FK `part_inventory.part_id → parts.part_id`, phải đổi thứ tự seed: insert `parts` trước `part_inventory`. File hiện tại bắt đầu bằng `part_inventory`.
+- Không tạo alias hoặc mã demo riêng trong Parts; Workshop seed tham chiếu trực tiếp mã `PT-...` có thật.
+- Nếu thêm FK `part_inventory.part_id → parts.part_id`, phải giữ thứ tự seed: insert `parts` trước `part_inventory`.
 
 **Nghiệm thu**
 
@@ -235,10 +230,10 @@ SELECT count(*) FROM parts;                 -- 6000
 SELECT count(*) FROM part_inventory;        -- 6000
 SELECT part_number, quantity_available
 FROM parts p JOIN part_inventory i USING (part_id)
-WHERE p.part_number IN ('BRK-PAD-VIOS','OIL-5W40','FLT-OIL-FORT','FLT-AIR-HILUX','BAT-12V-HILUX');
+WHERE p.part_number IN ('PT-000001','PT-000002','PT-000003','PT-000004','PT-000005');
 ```
 
-Kết quả nghiệm thu phải chứng minh cả 5 mã demo tồn tại và có `quantity_available > 0`.
+Kết quả nghiệm thu phải chứng minh cả 5 mã chuẩn tồn tại và có `quantity_on_hand > 0`.
 
 ---
 
