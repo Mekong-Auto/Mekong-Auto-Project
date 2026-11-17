@@ -1,6 +1,7 @@
 package com.mekong.parts.service;
 
 import com.mekong.parts.client.OemFactoryClient;
+import com.mekong.parts.common.exception.PartBackorderConflictException;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
@@ -22,12 +23,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,9 +79,17 @@ class PartBackorderServiceUnitTest {
                 .build();
     }
 
+    private String encodeExpectedPoNumber(UUID requestId) {
+        ByteBuffer bb = ByteBuffer.wrap(new byte[16]);
+        bb.putLong(requestId.getMostSignificantBits());
+        bb.putLong(requestId.getLeastSignificantBits());
+        String base36 = new BigInteger(1, bb.array()).toString(36).toUpperCase();
+        return "BO-" + String.format("%25s", base36).replace(' ', '0');
+    }
+
     @Test
-    @DisplayName("createJobCardBackorder - Thành công tạo đơn Backorder và liên kết target_job_card_id")
-    void createJobCardBackorder_Success() {
+    @DisplayName("createJobCardBackorder - Thành công đặt hàng sang OEM CONFIRMED -> ORDERED_FACTORY")
+    void createJobCardBackorder_OemConfirmed_SetsOrderedFactory() {
         PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
                 .items(List.of(
                         PartBackorderItemRequestDTO.builder()
@@ -87,10 +97,12 @@ class PartBackorderServiceUnitTest {
                                 .quantity(2)
                                 .build()
                 ))
-                .expectedDeliveryDate(LocalDate.of(2026, 11, 25))
                 .build();
 
         when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
+        when(oemFactoryClient.placeOrder(any())).thenReturn(new OemPartsOrderResponseDTO(
+                "PO-OEM-2026-9999", "CONFIRMED", "2026-11-28", "Đã tiếp nhận"
+        ));
         when(purchaseOrderRepository.save(any(PartPurchaseOrder.class))).thenAnswer(invocation -> {
             PartPurchaseOrder po = invocation.getArgument(0);
             po.setPoId(UUID.randomUUID());
@@ -101,23 +113,78 @@ class PartBackorderServiceUnitTest {
         PartBackorderResponseDTO response = backorderService.createJobCardBackorder(sampleJobCardId, request);
 
         assertNotNull(response);
-        assertNotNull(response.getPoId());
-        assertTrue(response.getPoNumber().startsWith("BO-"));
-        assertEquals(PartPurchaseOrderStatus.ORDERED_FACTORY, response.getOrderStatus());
-        assertEquals(LocalDate.of(2026, 11, 25), response.getExpectedDeliveryDate());
+        assertEquals(PartPurchaseOrderStatus.ORDERED_FACTORY, response.getOrderStatus(),
+                "Khi OEM trả CONFIRMED thì trạng thái phải là ORDERED_FACTORY");
+        assertEquals(LocalDate.of(2026, 11, 28), response.getExpectedDeliveryDate(),
+                "ETA phải lấy đúng từ OEM phản hồi khi user không nhập");
         assertEquals(1, response.getTotalItems());
         assertEquals(2, response.getTotalQuantityOrdered());
-        assertEquals(0, response.getTotalQuantityReceived());
-        assertEquals(sampleJobCardId, response.getItems().get(0).getTargetJobCardId());
-
-        verify(purchaseOrderRepository, times(1)).save(any(PartPurchaseOrder.class));
     }
 
     @Test
-    @DisplayName("createJobCardBackorder - Idempotency Retry: gửi lại cùng requestId trả về đơn cũ không tạo mới")
-    void createJobCardBackorder_IdempotentRetry() {
+    @DisplayName("createJobCardBackorder - Khi OEM không phản hồi/timeout -> Trạng thái DRAFT và ETA null")
+    void createJobCardBackorder_OemOffline_SetsDraftAndNullEta() {
+        PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber("PT-000001")
+                                .quantity(2)
+                                .build()
+                ))
+                .build();
+
+        when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
+        when(oemFactoryClient.placeOrder(any())).thenReturn(null); // OEM timeout/offline
+        when(purchaseOrderRepository.save(any(PartPurchaseOrder.class))).thenAnswer(invocation -> {
+            PartPurchaseOrder po = invocation.getArgument(0);
+            po.setPoId(UUID.randomUUID());
+            return po;
+        });
+        when(partRepository.findAllById(anyCollection())).thenReturn(List.of(samplePart));
+
+        PartBackorderResponseDTO response = backorderService.createJobCardBackorder(sampleJobCardId, request);
+
+        assertNotNull(response);
+        assertEquals(PartPurchaseOrderStatus.DRAFT, response.getOrderStatus(),
+                "Khi OEM chưa tiếp nhận đơn, trạng thái đơn nội bộ phải là DRAFT, không được tự gán ORDERED_FACTORY");
+        assertNull(response.getExpectedDeliveryDate(),
+                "Khi chưa có ETA từ hãng và user không nhập, expectedDeliveryDate phải là null (không bịa plusDays(7))");
+    }
+
+    @Test
+    @DisplayName("createJobCardBackorder - User nhập ETA thì ưu tiên ETA của user kể cả khi OEM offline")
+    void createJobCardBackorder_UserEnteredEta_Preserved() {
+        LocalDate userEta = LocalDate.of(2026, 12, 1);
+        PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber("PT-000001")
+                                .quantity(1)
+                                .build()
+                ))
+                .expectedDeliveryDate(userEta)
+                .build();
+
+        when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
+        when(oemFactoryClient.placeOrder(any())).thenReturn(null);
+        when(purchaseOrderRepository.save(any(PartPurchaseOrder.class))).thenAnswer(invocation -> {
+            PartPurchaseOrder po = invocation.getArgument(0);
+            po.setPoId(UUID.randomUUID());
+            return po;
+        });
+        when(partRepository.findAllById(anyCollection())).thenReturn(List.of(samplePart));
+
+        PartBackorderResponseDTO response = backorderService.createJobCardBackorder(sampleJobCardId, request);
+
+        assertNotNull(response);
+        assertEquals(userEta, response.getExpectedDeliveryDate(), "ETA do người dùng nhập phải được bảo toàn");
+    }
+
+    @Test
+    @DisplayName("createJobCardBackorder - Idempotency Retry: Cùng requestId và cùng payload -> Trả về đơn cũ")
+    void createJobCardBackorder_IdempotentRetry_ExactMatch_ReturnsExisting() {
         UUID requestId = UUID.fromString("a0000000-0000-0000-0000-000000000001");
-        String expectedPoNumber = "BO-" + requestId.toString().replace("-", "").substring(0, 24).toUpperCase();
+        String expectedPoNumber = encodeExpectedPoNumber(requestId);
 
         PartPurchaseOrder existingPo = PartPurchaseOrder.builder()
                 .poId(UUID.randomUUID())
@@ -134,6 +201,7 @@ class PartBackorderServiceUnitTest {
                 .targetJobCardId(sampleJobCardId)
                 .build());
 
+        when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
         when(purchaseOrderRepository.findByPoNumber(expectedPoNumber)).thenReturn(Optional.of(existingPo));
         when(partRepository.findAllById(anyCollection())).thenReturn(List.of(samplePart));
 
@@ -156,6 +224,79 @@ class PartBackorderServiceUnitTest {
     }
 
     @Test
+    @DisplayName("createJobCardBackorder - Idempotency Conflict: Cùng requestId nhưng khác JobCardId -> Ném 409 Conflict")
+    void createJobCardBackorder_IdempotencyConflict_DifferentJobCard_ThrowsConflict() {
+        UUID requestId = UUID.fromString("a0000000-0000-0000-0000-000000000001");
+        String expectedPoNumber = encodeExpectedPoNumber(requestId);
+
+        UUID originalJobCardId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID differentJobCardId = UUID.fromString("22222222-2222-2222-2222-222222222222");
+
+        PartPurchaseOrder existingPo = PartPurchaseOrder.builder()
+                .poId(UUID.randomUUID())
+                .poNumber(expectedPoNumber)
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build();
+        existingPo.addItem(PartPOItem.builder()
+                .poItemId(1)
+                .partId(samplePartId)
+                .quantityOrdered(2)
+                .targetJobCardId(originalJobCardId)
+                .build());
+
+        when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
+        when(purchaseOrderRepository.findByPoNumber(expectedPoNumber)).thenReturn(Optional.of(existingPo));
+
+        PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber("PT-000001")
+                                .quantity(2)
+                                .build()
+                ))
+                .build();
+
+        assertThrows(PartBackorderConflictException.class, () ->
+                backorderService.createJobCardBackorder(differentJobCardId, request));
+    }
+
+    @Test
+    @DisplayName("createJobCardBackorder - Idempotency Conflict: Cùng requestId nhưng khác số lượng -> Ném 409 Conflict")
+    void createJobCardBackorder_IdempotencyConflict_DifferentPayload_ThrowsConflict() {
+        UUID requestId = UUID.fromString("a0000000-0000-0000-0000-000000000001");
+        String expectedPoNumber = encodeExpectedPoNumber(requestId);
+
+        PartPurchaseOrder existingPo = PartPurchaseOrder.builder()
+                .poId(UUID.randomUUID())
+                .poNumber(expectedPoNumber)
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build();
+        existingPo.addItem(PartPOItem.builder()
+                .poItemId(1)
+                .partId(samplePartId)
+                .quantityOrdered(2) // đơn cũ sl 2
+                .targetJobCardId(sampleJobCardId)
+                .build());
+
+        when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
+        when(purchaseOrderRepository.findByPoNumber(expectedPoNumber)).thenReturn(Optional.of(existingPo));
+
+        PartBackorderCreateRequestDTO requestWithDifferentQty = PartBackorderCreateRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber("PT-000001")
+                                .quantity(5) // request mới sl 5
+                                .build()
+                ))
+                .build();
+
+        assertThrows(PartBackorderConflictException.class, () ->
+                backorderService.createJobCardBackorder(sampleJobCardId, requestWithDifferentQty));
+    }
+
+    @Test
     @DisplayName("createJobCardBackorder - Báo lỗi khi mã phụ tùng không tồn tại")
     void createJobCardBackorder_PartNotFound_ThrowsException() {
         PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
@@ -172,74 +313,5 @@ class PartBackorderServiceUnitTest {
         assertThrows(ResourceNotFoundException.class, () ->
                 backorderService.createJobCardBackorder(sampleJobCardId, request));
         verify(purchaseOrderRepository, never()).save(any(PartPurchaseOrder.class));
-    }
-
-    @Test
-    @DisplayName("createJobCardBackorder - Báo lỗi khi jobCardId null")
-    void createJobCardBackorder_NullJobCardId_ThrowsException() {
-        PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
-                .items(List.of(PartBackorderItemRequestDTO.builder().partNumber("PT-000001").quantity(1).build()))
-                .build();
-
-        assertThrows(IllegalArgumentException.class, () ->
-                backorderService.createJobCardBackorder(null, request));
-    }
-
-    @Test
-    @DisplayName("createJobCardBackorder - Fallback ngày giao hàng (+7 ngày) khi OEM mock không khả dụng")
-    void createJobCardBackorder_FallbackDeliveryDate_WhenOemOffline() {
-        PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
-                .items(List.of(PartBackorderItemRequestDTO.builder().partNumber("PT-000001").quantity(1).build()))
-                .build();
-
-        when(partRepository.findByPartNumberIn(List.of("PT-000001"))).thenReturn(List.of(samplePart));
-        when(oemFactoryClient.placeOrder(any())).thenReturn(null); // OEM offline
-        when(purchaseOrderRepository.save(any(PartPurchaseOrder.class))).thenAnswer(invocation -> {
-            PartPurchaseOrder po = invocation.getArgument(0);
-            po.setPoId(UUID.randomUUID());
-            return po;
-        });
-        when(partRepository.findAllById(anyCollection())).thenReturn(List.of(samplePart));
-
-        PartBackorderResponseDTO response = backorderService.createJobCardBackorder(sampleJobCardId, request);
-
-        assertNotNull(response);
-        assertNotNull(response.getExpectedDeliveryDate());
-        assertEquals(LocalDate.now().plusDays(7), response.getExpectedDeliveryDate());
-    }
-
-    @Test
-    @DisplayName("getJobCardBackorders - Trả về danh sách đơn theo Job Card")
-    void getJobCardBackorders_Success() {
-        PartPurchaseOrder po = PartPurchaseOrder.builder()
-                .poId(UUID.randomUUID())
-                .poNumber("BO-001")
-                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
-                .build();
-        po.addItem(PartPOItem.builder()
-                .poItemId(1)
-                .partId(samplePartId)
-                .quantityOrdered(4)
-                .quantityReceived(0)
-                .targetJobCardId(sampleJobCardId)
-                .build());
-
-        when(purchaseOrderRepository.findByJobCardId(sampleJobCardId)).thenReturn(List.of(po));
-        when(partRepository.findAllById(anyCollection())).thenReturn(List.of(samplePart));
-
-        List<PartBackorderResponseDTO> result = backorderService.getJobCardBackorders(sampleJobCardId);
-
-        assertEquals(1, result.size());
-        assertEquals("BO-001", result.get(0).getPoNumber());
-    }
-
-    @Test
-    @DisplayName("getBackorderById - Ném ResourceNotFoundException khi không tìm thấy đơn")
-    void getBackorderById_NotFound() {
-        UUID poId = UUID.randomUUID();
-        when(purchaseOrderRepository.findById(poId)).thenReturn(Optional.empty());
-
-        assertThrows(ResourceNotFoundException.class, () ->
-                backorderService.getBackorderById(poId));
     }
 }

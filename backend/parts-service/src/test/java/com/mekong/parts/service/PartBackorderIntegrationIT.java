@@ -1,6 +1,7 @@
 package com.mekong.parts.service;
 
 import com.mekong.parts.PartsServiceApplication;
+import com.mekong.parts.common.exception.PartBackorderConflictException;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
@@ -51,7 +52,6 @@ class PartBackorderIntegrationIT {
 
     @BeforeEach
     void setUp() {
-        // Đảm bảo có ít nhất 1 phụ tùng test trong database
         testPart = partRepository.findByPartNumber("PT-000001").orElseGet(() ->
                 partRepository.save(Part.builder()
                         .partNumber("PT-000001")
@@ -66,7 +66,7 @@ class PartBackorderIntegrationIT {
     }
 
     @Test
-    @DisplayName("Tạo Backorder thành công và lưu đúng các bảng PostgreSQL 17")
+    @DisplayName("Tạo Backorder thành công khi kết nối Mockoon OEM: Trạng thái ORDERED_FACTORY và lấy đúng ETA")
     void testCreateBackorder_PersistsToPostgresTables() {
         UUID jobCardId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
@@ -90,6 +90,8 @@ class PartBackorderIntegrationIT {
         assertThat(response.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.ORDERED_FACTORY);
         assertThat(response.getTotalQuantityOrdered()).isEqualTo(4);
         assertThat(response.getTargetJobCardId()).isEqualTo(jobCardId);
+        // Do request có expectedDeliveryDate cụ thể nên ưu tiên ngày này
+        assertThat(response.getExpectedDeliveryDate()).isEqualTo(LocalDate.now().plusDays(10));
 
         // Kiểm tra trực tiếp trong database PostgreSQL 17
         PartPurchaseOrder dbPo = purchaseOrderRepository.findById(response.getPoId()).orElse(null);
@@ -107,7 +109,7 @@ class PartBackorderIntegrationIT {
     }
 
     @Test
-    @DisplayName("Idempotency: Gửi lại cùng requestId không tạo đơn mới và không trùng lặp PO")
+    @DisplayName("Idempotency Retry: Cùng requestId và cùng payload không tạo đơn mới và trả đúng đơn cũ")
     void testIdempotentRetry_DoesNotDuplicatePO() {
         UUID jobCardId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
@@ -126,7 +128,7 @@ class PartBackorderIntegrationIT {
         PartBackorderResponseDTO firstResponse = backorderService.createJobCardBackorder(jobCardId, request);
         assertThat(firstResponse).isNotNull();
 
-        // Lần gọi 2 (retry cùng requestId)
+        // Lần gọi 2 (retry cùng requestId và cùng payload)
         PartBackorderResponseDTO secondResponse = backorderService.createJobCardBackorder(jobCardId, request);
         assertThat(secondResponse).isNotNull();
 
@@ -138,6 +140,67 @@ class PartBackorderIntegrationIT {
                 .filter(po -> po.getPoNumber().equals(firstResponse.getPoNumber()))
                 .count();
         assertThat(count).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("Idempotency Conflict: Cùng requestId nhưng khác JobCardId phải ném PartBackorderConflictException (HTTP 409)")
+    void testIdempotentRetry_DifferentJobCard_ThrowsConflict() {
+        UUID jobCard1 = UUID.randomUUID();
+        UUID jobCard2 = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        PartBackorderCreateRequestDTO request = PartBackorderCreateRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber(testPart.getPartNumber())
+                                .quantity(2)
+                                .build()
+                ))
+                .build();
+
+        // Lần gọi 1 cho jobCard1
+        backorderService.createJobCardBackorder(jobCard1, request);
+
+        // Lần gọi 2 dùng cùng requestId nhưng cho jobCard2 -> Xung đột!
+        assertThatThrownBy(() -> backorderService.createJobCardBackorder(jobCard2, request))
+                .isInstanceOf(PartBackorderConflictException.class)
+                .hasMessageContaining("Payload Mismatch");
+    }
+
+    @Test
+    @DisplayName("Idempotency Conflict: Cùng requestId nhưng khác số lượng phụ tùng phải ném PartBackorderConflictException (HTTP 409)")
+    void testIdempotentRetry_DifferentItems_ThrowsConflict() {
+        UUID jobCard = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        PartBackorderCreateRequestDTO request1 = PartBackorderCreateRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber(testPart.getPartNumber())
+                                .quantity(2)
+                                .build()
+                ))
+                .build();
+
+        PartBackorderCreateRequestDTO request2WithDifferentQty = PartBackorderCreateRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderItemRequestDTO.builder()
+                                .partNumber(testPart.getPartNumber())
+                                .quantity(9)
+                                .build()
+                ))
+                .build();
+
+        // Lần gọi 1
+        backorderService.createJobCardBackorder(jobCard, request1);
+
+        // Lần gọi 2 với số lượng khác
+        assertThatThrownBy(() -> backorderService.createJobCardBackorder(jobCard, request2WithDifferentQty))
+                .isInstanceOf(PartBackorderConflictException.class)
+                .hasMessageContaining("Payload Mismatch");
     }
 
     @Test

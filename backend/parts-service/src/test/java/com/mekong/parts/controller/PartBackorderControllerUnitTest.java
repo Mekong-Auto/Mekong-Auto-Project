@@ -246,4 +246,31 @@ class PartBackorderControllerUnitTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success", is(false)));
     }
+
+    @Test
+    @DisplayName("POST /job-cards/{id}/backorders - Lỗi 409 khi requestId bị xung đột payload hoặc JobCard")
+    void createJobCardBackorder_Conflict_Returns409() throws Exception {
+        when(backorderService.createJobCardBackorder(eq(sampleJobCardId), any(PartBackorderCreateRequestDTO.class)))
+                .thenThrow(new com.mekong.parts.common.exception.PartBackorderConflictException(
+                        "requestId đã tồn tại với thông tin Lệnh sửa chữa khác (Payload Mismatch)"));
+
+        String jsonPayload = """
+                {
+                    "items": [
+                        {
+                            "partNumber": "PT-000001",
+                            "quantity": 2
+                        }
+                    ],
+                    "requestId": "a0000000-0000-0000-0000-000000000001"
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/{jobCardId}/backorders", sampleJobCardId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Payload Mismatch")));
+    }
 }

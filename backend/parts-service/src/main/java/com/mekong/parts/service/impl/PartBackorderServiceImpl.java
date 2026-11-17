@@ -1,6 +1,7 @@
 package com.mekong.parts.service.impl;
 
 import com.mekong.parts.client.OemFactoryClient;
+import com.mekong.parts.common.exception.PartBackorderConflictException;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
@@ -17,13 +18,17 @@ import com.mekong.parts.repository.PartRepository;
 import com.mekong.parts.service.PartBackorderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,21 +71,7 @@ public class PartBackorderServiceImpl implements PartBackorderService {
             throw new IllegalArgumentException("Danh sách phụ tùng cần đặt bù không được để trống");
         }
 
-        // 1. Kiểm tra Idempotency Retry qua requestId nếu client cung cấp
-        String poNumber;
-        if (request.getRequestId() != null) {
-            poNumber = generateDeterministicPoNumber(request.getRequestId());
-            Optional<PartPurchaseOrder> existingPoOpt = purchaseOrderRepository.findByPoNumber(poNumber);
-            if (existingPoOpt.isPresent()) {
-                log.info("Phát hiện request tạo Backorder lặp lại cùng requestId: {}, trả về đơn hiện hữu: {}",
-                        request.getRequestId(), poNumber);
-                return mapToResponse(existingPoOpt.get(), jobCardId);
-            }
-        } else {
-            poNumber = generateUniquePoNumber();
-        }
-
-        // 2. Tra cứu phụ tùng theo mã part_number
+        // 1. Tra cứu và xác thực phụ tùng theo mã part_number
         List<String> requestedPartNumbers = request.getItems().stream()
                 .map(PartBackorderItemRequestDTO::getPartNumber)
                 .filter(Objects::nonNull)
@@ -92,30 +83,80 @@ public class PartBackorderServiceImpl implements PartBackorderService {
         Map<String, Part> partMap = foundParts.stream()
                 .collect(Collectors.toMap(Part::getPartNumber, p -> p));
 
-        // Kiểm tra mã phụ tùng không tồn tại
+        // Kiểm tra nếu có mã phụ tùng không tồn tại trong danh mục
         for (String pn : requestedPartNumbers) {
             if (!partMap.containsKey(pn)) {
                 throw new ResourceNotFoundException("Mã phụ tùng không tồn tại trong danh mục: " + pn);
             }
         }
 
-        // 3. Xác định ngày dự kiến giao hàng (expectedDeliveryDate)
-        LocalDate deliveryDate = request.getExpectedDeliveryDate();
-        if (deliveryDate == null) {
-            // Thử lấy thông tin ngày dự kiến từ Mockoon OEM (best-effort, không ném lỗi nếu OEM offline)
-            OemPartsOrderResponseDTO oemResponse = oemFactoryClient.placeOrder(Map.of(
-                    "referenceId", jobCardId.toString(),
-                    "items", requestedPartNumbers
-            ));
-            if (oemResponse != null && oemResponse.getExpectedDelivery() != null) {
-                try {
-                    deliveryDate = LocalDate.parse(oemResponse.getExpectedDelivery().trim());
-                } catch (Exception ex) {
-                    log.debug("Không thể phân tích ngày dự kiến từ OEM: {}", oemResponse.getExpectedDelivery());
+        // 2. Kiểm tra Idempotency Retry qua requestId nếu client cung cấp
+        String poNumber;
+        if (request.getRequestId() != null) {
+            poNumber = generateDeterministicPoNumber(request.getRequestId());
+            Optional<PartPurchaseOrder> existingPoOpt = purchaseOrderRepository.findByPoNumber(poNumber);
+            if (existingPoOpt.isPresent()) {
+                PartPurchaseOrder existingPo = existingPoOpt.get();
+
+                // Kiểm tra xem đơn cũ có khớp JobCardId không
+                boolean jobCardMatches = existingPo.getItems().stream()
+                        .anyMatch(it -> Objects.equals(it.getTargetJobCardId(), jobCardId));
+
+                // Kiểm tra xem đơn cũ có khớp danh sách phụ tùng và số lượng không
+                Map<UUID, Integer> existingItemMap = existingPo.getItems().stream()
+                        .collect(Collectors.toMap(PartPOItem::getPartId, PartPOItem::getQuantityOrdered, Integer::sum));
+
+                Map<UUID, Integer> reqItemMap = new HashMap<>();
+                for (PartBackorderItemRequestDTO itemReq : request.getItems()) {
+                    Part p = partMap.get(itemReq.getPartNumber().trim());
+                    if (p != null) {
+                        reqItemMap.merge(p.getPartId(), itemReq.getQuantity(), Integer::sum);
+                    }
                 }
+
+                boolean itemsMatch = existingItemMap.equals(reqItemMap);
+
+                if (!jobCardMatches || !itemsMatch) {
+                    log.warn("Idempotency conflict: requestId {} đã tồn tại với thông tin JobCard hoặc danh sách phụ tùng khác",
+                            request.getRequestId());
+                    throw new PartBackorderConflictException(
+                            "requestId '" + request.getRequestId() + "' đã tồn tại với thông tin Lệnh sửa chữa hoặc danh sách phụ tùng khác (Payload Mismatch). " +
+                            "Vui lòng sử dụng requestId mới cho yêu cầu mới.");
+                }
+
+                log.info("Phát hiện request tạo Backorder lặp lại cùng requestId và payload: {}, trả về đơn hiện hữu: {}",
+                        request.getRequestId(), poNumber);
+                return mapToResponse(existingPo, jobCardId);
             }
-            if (deliveryDate == null) {
-                deliveryDate = LocalDate.now(ZoneOffset.UTC).plusDays(7);
+        } else {
+            poNumber = generateUniquePoNumber();
+        }
+
+        // 3. Gửi đơn sang OEM và xác định trạng thái đơn & ngày giao hàng (Expected Delivery Date)
+        // Gọi OEM mock để lấy bằng chứng tiếp nhận đơn hàng từ hãng
+        OemPartsOrderResponseDTO oemResponse = oemFactoryClient.placeOrder(Map.of(
+                "referenceId", jobCardId.toString(),
+                "items", requestedPartNumbers
+        ));
+
+        boolean oemConfirmed = oemResponse != null && "CONFIRMED".equalsIgnoreCase(oemResponse.getStatus());
+
+        // Trạng thái đơn: Chỉ đặt ORDERED_FACTORY khi có bằng chứng hãng đã xác nhận tiếp nhận đơn.
+        // Nếu OEM offline, timeout, hoặc chưa xác nhận -> đặt là DRAFT (đơn nháp chờ gửi lại hãng).
+        PartPurchaseOrderStatus orderStatus = oemConfirmed
+                ? PartPurchaseOrderStatus.ORDERED_FACTORY
+                : PartPurchaseOrderStatus.DRAFT;
+
+        // Xác định ETA (Expected Delivery Date):
+        // 1. Ưu tiên ETA do người dùng nhập trực tiếp (nếu có)
+        // 2. Tiếp theo là ETA hãng xác nhận trả về
+        // 3. Nếu cả hai đều không có hoặc OEM lỗi -> để null (không bịa ra ngày giao hàng tùy tiện)
+        LocalDate deliveryDate = request.getExpectedDeliveryDate();
+        if (deliveryDate == null && oemConfirmed && oemResponse.getExpectedDelivery() != null) {
+            try {
+                deliveryDate = LocalDate.parse(oemResponse.getExpectedDelivery().trim());
+            } catch (Exception ex) {
+                log.debug("Không thể phân tích ngày dự kiến từ phản hồi OEM: {}", oemResponse.getExpectedDelivery());
             }
         }
 
@@ -124,7 +165,7 @@ public class PartBackorderServiceImpl implements PartBackorderService {
         PartPurchaseOrder purchaseOrder = PartPurchaseOrder.builder()
                 .poNumber(poNumber)
                 .createdBy(createdBy)
-                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .orderStatus(orderStatus)
                 .expectedDeliveryDate(deliveryDate)
                 .createdAt(LocalDateTime.now(ZoneOffset.UTC))
                 .build();
@@ -143,11 +184,22 @@ public class PartBackorderServiceImpl implements PartBackorderService {
         }
 
         // Lưu đơn đặt hàng vào database (ACID)
-        PartPurchaseOrder savedPo = purchaseOrderRepository.save(purchaseOrder);
-        log.info("Tạo đơn đặt hàng bù (Backorder) thành công: poNumber={}, poId={}, jobCardId={}",
-                savedPo.getPoNumber(), savedPo.getPoId(), jobCardId);
-
-        return mapToResponse(savedPo, jobCardId);
+        try {
+            PartPurchaseOrder savedPo = purchaseOrderRepository.save(purchaseOrder);
+            log.info("Tạo đơn đặt hàng bù (Backorder) thành công: poNumber={}, poId={}, jobCardId={}, status={}",
+                    savedPo.getPoNumber(), savedPo.getPoId(), jobCardId, savedPo.getOrderStatus());
+            return mapToResponse(savedPo, jobCardId);
+        } catch (DataIntegrityViolationException dive) {
+            // Xử lý race condition khi 2 request cùng requestId chạy đồng thời
+            if (request.getRequestId() != null) {
+                Optional<PartPurchaseOrder> concurrentPo = purchaseOrderRepository.findByPoNumber(poNumber);
+                if (concurrentPo.isPresent()) {
+                    log.info("Race condition resolved: trả về đơn đã được tạo bởi luồng đồng thời cho poNumber: {}", poNumber);
+                    return mapToResponse(concurrentPo.get(), jobCardId);
+                }
+            }
+            throw dive;
+        }
     }
 
     @Override
@@ -184,16 +236,22 @@ public class PartBackorderServiceImpl implements PartBackorderService {
 
     // --- Private Helper Methods ---
 
+    /**
+     * Sinh mã PO tất định từ UUID requestId mà không cắt bớt bất kỳ bit nào.
+     * Sử dụng Base36 biểu diễn trọn vẹn 128 bit của UUID thành chuỗi 25 ký tự.
+     * Thêm tiền tố 'BO-' tạo thành mã 28 ký tự, đảm bảo <= 32 ký tự (VARCHAR(32)) và triệt tiêu 100% đụng độ.
+     */
     private String generateDeterministicPoNumber(UUID requestId) {
-        // Sinh mã PO tối đa 32 ký tự theo chuẩn VARCHAR(32)
-        String cleanUuid = requestId.toString().replace("-", "").toUpperCase();
-        return "BO-" + cleanUuid.substring(0, 24);
+        ByteBuffer bb = ByteBuffer.wrap(new byte[16]);
+        bb.putLong(requestId.getMostSignificantBits());
+        bb.putLong(requestId.getLeastSignificantBits());
+        String base36 = new BigInteger(1, bb.array()).toString(36).toUpperCase();
+        String padded = String.format("%25s", base36).replace(' ', '0');
+        return "BO-" + padded;
     }
 
     private String generateUniquePoNumber() {
-        long timestamp = System.currentTimeMillis();
-        int randomSuffix = (int) (Math.random() * 9000 + 1000);
-        return "BO-" + timestamp + "-" + randomSuffix;
+        return generateDeterministicPoNumber(UUID.randomUUID());
     }
 
     private PartBackorderResponseDTO mapToResponse(PartPurchaseOrder po, UUID filterJobCardId) {
