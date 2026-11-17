@@ -1,0 +1,20 @@
+{
+  "created": [],
+  "updated": {
+    "757ace36-a22f-48e9-bcfd-dc42b092e9c8": {
+      "partName": "[Corolla Cross] Bộ má phanh trước chính hãng - Akebono",
+      "retailPrice": 1850000,
+      "unitCost": 1350000,
+      "unit": "Bộ",
+      "warrantyMonths": 12,
+      "warehouseLocation": "KHO-D-50-K4",
+      "minSafetyStock": 10,
+      "status": "ACTIVE",
+      "stockStatus": "IN_STOCK",
+      "quantityOnHand": 28,
+      "quantityAvailable": 28,
+      "quantityReserved": 0,
+      "isModified": true
+    }
+  }
+}

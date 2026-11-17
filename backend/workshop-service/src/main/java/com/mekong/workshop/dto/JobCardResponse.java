@@ -29,5 +29,6 @@ public record JobCardResponse(
         List<JobCardStatusHistoryDTO> statusHistory,
         String cancelledReason,
         String advisorPhone,
-        UUID currentQuotationId) {
+        UUID currentQuotationId,
+        List<String> intakePhotos) {
 }

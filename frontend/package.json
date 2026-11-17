@@ -8,6 +8,7 @@
     "apps/*"
   ],
   "scripts": {
+    "dev:parts": "node ../backend/parts-service/server.js",
     "dev:customer": "npm run dev --workspace=apps/customer-portal",
     "dev:staff": "npm run dev --workspace=apps/staff-portal",
     "dev:admin": "npm run dev --workspace=apps/admin-portal",

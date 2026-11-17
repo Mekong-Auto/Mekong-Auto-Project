@@ -3,7 +3,10 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsIssueRequest;
+import com.mekong.workshop.dto.PartsBackorderRequest;
+import com.mekong.workshop.dto.PartsBackorderResponse;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface PartsClient {
@@ -13,4 +16,10 @@ public interface PartsClient {
     void releaseParts(UUID jobCardId, PartsReleaseRequest request);
 
     void issueParts(UUID jobCardId, PartsIssueRequest request);
+
+    PartsBackorderResponse createBackorder(UUID jobCardId, PartsBackorderRequest request);
+
+    List<PartsBackorderResponse> getBackorders(UUID jobCardId);
+
+    PartsBackorderResponse getBackorder(UUID poId);
 }

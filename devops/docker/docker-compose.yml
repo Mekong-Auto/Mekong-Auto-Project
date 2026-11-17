@@ -23,6 +23,26 @@ services:
     networks:
       - mekong-net
 
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: mekong-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - mekong-net
+
   database-init:
     image: postgres:17-alpine
     container_name: mekong-database-init
@@ -64,6 +84,7 @@ services:
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_workshop_quotation_version.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/011_workshop_p2_features.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/012_workshop_intake_photos.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
           fi
           if [ "$$database" = "mekong_parts" ]; then
@@ -222,9 +243,15 @@ services:
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - OEM_MOCK_URL=http://mockoon-oem:3001
       - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=mekong-workshop
+      - MINIO_PUBLIC_URL=${MINIO_PUBLIC_URL:-http://localhost:9000}
     depends_on:
       - postgres
       - mockoon-oem
+      - minio
     networks:
       - mekong-net
 
@@ -270,6 +297,7 @@ services:
 
 volumes:
   postgres_data:
+  minio_data:
 
 networks:
   mekong-net:
