@@ -2,8 +2,13 @@ package com.mekong.parts.service;
 
 import com.mekong.parts.PartsServiceApplication;
 import com.mekong.parts.common.exception.PartBackorderConflictException;
+import com.mekong.parts.common.exception.PartReservationConflictException;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.PartReservationItemRequestDTO;
+import com.mekong.parts.dto.PartReservationRequestDTO;
+import com.mekong.parts.dto.PartReservationResponseDTO;
+import com.mekong.parts.dto.PartReservationStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO;
@@ -15,11 +20,15 @@ import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.entity.PartPOItem;
 import com.mekong.parts.entity.PartPurchaseOrder;
+import com.mekong.parts.entity.PartReservation;
+import com.mekong.parts.entity.PartReservationItem;
 import com.mekong.parts.entity.PartStockTransaction;
 import com.mekong.parts.repository.PartInventoryRepository;
 import com.mekong.parts.repository.PartPOItemRepository;
 import com.mekong.parts.repository.PartPurchaseOrderRepository;
 import com.mekong.parts.repository.PartRepository;
+import com.mekong.parts.repository.PartReservationItemRepository;
+import com.mekong.parts.repository.PartReservationRepository;
 import com.mekong.parts.repository.PartStockTransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +70,15 @@ class PartBackorderIntegrationIT {
 
     @Autowired
     private PartStockTransactionRepository partStockTransactionRepository;
+
+    @Autowired
+    private JobCardOutboundService jobCardOutboundService;
+
+    @Autowired
+    private PartReservationRepository partReservationRepository;
+
+    @Autowired
+    private PartReservationItemRepository partReservationItemRepository;
 
     private Part testPart;
 
@@ -751,5 +769,137 @@ class PartBackorderIntegrationIT {
         // PO item chỉ ghi nhận nhận 4 cái, không bị nhân bội số
         PartPOItem dbItem = poItemRepository.findById(item.getPoItemId()).orElseThrow();
         assertThat(dbItem.getQuantityReceived()).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("IT V08 E2E: Chu trình hoàn chỉnh Workshop Reserve (409) -> Backorder -> Receive 2 đợt -> Re-Reserve thành công")
+    void testEndToEnd_ReserveConflict_ThenBackorder_ThenReceive_ThenReserveSuccess() {
+        // 1. Tạo phụ tùng đặc thù cho test E2E để tránh đụng độ
+        String uniqueCode = "E2E-BO-" + UUID.randomUUID().toString().substring(0, 8);
+        Part e2ePart = partRepository.saveAndFlush(Part.builder()
+                .partNumber(uniqueCode)
+                .partName("[IT E2E] Phụ tùng Backorder " + uniqueCode)
+                .unit("Cái")
+                .unitCost(new BigDecimal("1000000.00"))
+                .retailPrice(new BigDecimal("1500000.00"))
+                .minSafetyStock(5)
+                .warrantyMonths((short) 12)
+                .build());
+
+        // Tồn kho ban đầu: onHand = 3, reserved = 0 -> available = 3
+        partInventoryRepository.saveAndFlush(PartInventory.builder()
+                .partId(e2ePart.getPartId())
+                .quantityOnHand(3)
+                .quantityReserved(0)
+                .warehouseLocation("KHO-E2E")
+                .build());
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        int version = 1;
+
+        // 2. Workshop yêu cầu giữ chỗ 10 cái (trong khi kho chỉ có 3 cái khả dụng)
+        PartReservationRequestDTO reserveReq = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(version)
+                .items(List.of(new PartReservationItemRequestDTO(e2ePart.getPartNumber(), 10)))
+                .notes("Workshop yêu cầu giữ chỗ 10 cái cho Job Card")
+                .build();
+
+        // Kỳ vọng: All-or-Nothing từ chối, ném PartReservationConflictException (HTTP 409)
+        PartReservationConflictException conflictEx = org.junit.jupiter.api.Assertions.assertThrows(
+                PartReservationConflictException.class,
+                () -> jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq)
+        );
+        assertThat(conflictEx.getMessage()).contains("All-or-Nothing");
+        assertThat(conflictEx.getConflictData().getShortages()).hasSize(1);
+        assertThat(conflictEx.getConflictData().getShortages().get(0).getShortageQuantity()).isEqualTo(7);
+
+        // 3. Workshop / Cố vấn dịch vụ tạo đơn Backorder đặt bù 7 cái thiếu từ hãng
+        UUID boRequestId = UUID.randomUUID();
+        PartBackorderCreateRequestDTO boRequest = PartBackorderCreateRequestDTO.builder()
+                .requestId(boRequestId)
+                .expectedDeliveryDate(LocalDate.now().plusDays(5))
+                .notes("Đặt hàng bù 7 cái cho Job Card " + jobCardId)
+                .items(List.of(PartBackorderItemRequestDTO.builder()
+                        .partNumber(e2ePart.getPartNumber())
+                        .quantity(7)
+                        .build()))
+                .build();
+
+        PartBackorderResponseDTO boResponse = backorderService.createJobCardBackorder(jobCardId, boRequest);
+        assertThat(boResponse).isNotNull();
+        assertThat(boResponse.getPoId()).isNotNull();
+        assertThat(boResponse.getItems()).hasSize(1);
+        Integer poItemId = boResponse.getItems().get(0).getPoItemId();
+
+        // 4. Đợt 1: Nhà máy giao trước 3 cái (nhận một phần)
+        UUID rcv1RequestId = UUID.randomUUID();
+        PartBackorderReceiveResponseDTO rcv1Resp = backorderService.receiveBackorder(
+                boResponse.getPoId(),
+                PartBackorderReceiveRequestDTO.builder()
+                        .requestId(rcv1RequestId)
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItemId)
+                                .quantity(3)
+                                .unitCost(new BigDecimal("1100000.00"))
+                                .build()))
+                        .build()
+        );
+        assertThat(rcv1Resp.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.IN_TRANSIT);
+        assertThat(rcv1Resp.getTotalQuantityReceivedThisTime()).isEqualTo(3);
+
+        // Kiểm tra tồn kho sau đợt 1: onHand = 3 + 3 = 6
+        PartInventory invAfterRcv1 = partInventoryRepository.findByPartId(e2ePart.getPartId()).orElseThrow();
+        assertThat(invAfterRcv1.getQuantityOnHand()).isEqualTo(6);
+        assertThat(invAfterRcv1.getQuantityAvailable()).isEqualTo(6);
+
+        // Workshop thử gọi Reserve lại: vẫn thiếu (cần 10, mới có 6) -> 409
+        org.junit.jupiter.api.Assertions.assertThrows(
+                PartReservationConflictException.class,
+                () -> jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq)
+        );
+
+        // 5. Đợt 2: Nhà máy giao nốt 4 cái còn lại (nhận đủ đơn)
+        UUID rcv2RequestId = UUID.randomUUID();
+        PartBackorderReceiveResponseDTO rcv2Resp = backorderService.receiveBackorder(
+                boResponse.getPoId(),
+                PartBackorderReceiveRequestDTO.builder()
+                        .requestId(rcv2RequestId)
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItemId)
+                                .quantity(4)
+                                .unitCost(new BigDecimal("1100000.00"))
+                                .build()))
+                        .build()
+        );
+        assertThat(rcv2Resp.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.RECEIVED);
+        assertThat(rcv2Resp.getTotalQuantityReceivedThisTime()).isEqualTo(4);
+
+        // Kiểm tra tồn kho sau đợt 2: onHand = 6 + 4 = 10, available = 10
+        PartInventory invAfterRcv2 = partInventoryRepository.findByPartId(e2ePart.getPartId()).orElseThrow();
+        assertThat(invAfterRcv2.getQuantityOnHand()).isEqualTo(10);
+        assertThat(invAfterRcv2.getQuantityAvailable()).isEqualTo(10);
+
+        // 6. Workshop gọi lại Reserve lần nữa -> THÀNH CÔNG!
+        PartReservationResponseDTO reserveSuccess = jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq);
+        assertThat(reserveSuccess).isNotNull();
+        assertThat(reserveSuccess.getStatus()).isEqualTo(PartReservationStatus.ACTIVE);
+        assertThat(reserveSuccess.getTotalQuantity()).isEqualTo(10);
+
+        // Kiểm tra tồn kho sau khi Reserve thành công:
+        // quantity_on_hand vẫn là 10, quantity_reserved = 10, quantity_available = 0
+        PartInventory invFinal = partInventoryRepository.findByPartId(e2ePart.getPartId()).orElseThrow();
+        assertThat(invFinal.getQuantityOnHand()).isEqualTo(10);
+        assertThat(invFinal.getQuantityReserved()).isEqualTo(10);
+        assertThat(invFinal.getQuantityAvailable()).isZero();
+
+        // Kiểm tra bảng part_reservations
+        PartReservation savedRes = partReservationRepository.findById(reserveSuccess.getReservationId()).orElseThrow();
+        assertThat(savedRes.getStatus()).isEqualTo(PartReservationStatus.ACTIVE);
+        assertThat(savedRes.getJobCardId()).isEqualTo(jobCardId);
+        List<PartReservationItem> resItems = partReservationItemRepository.findByReservationReservationId(reserveSuccess.getReservationId());
+        assertThat(resItems).hasSize(1);
+        assertThat(resItems.get(0).getQuantityReserved()).isEqualTo(10);
     }
 }
