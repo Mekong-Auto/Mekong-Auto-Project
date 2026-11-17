@@ -55,6 +55,9 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 | **Giữ chỗ phụ tùng All-or-Nothing (Stock Reservation V03B)** | Giữ chỗ phụ tùng khi khách duyệt báo giá với cơ chế All-or-Nothing (thiếu 1 món trả 409 từ chối tất cả), khóa bi quan theo thứ tự canonical chống deadlock, tăng `quantity_reserved`, không đổi `quantity_on_hand`, idempotency retry cùng version | `POST /api/v1/parts/job-cards/{jobCardId}/reserve` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java`, `PartReservationRepository.java`, `008_parts_reservations.sql` | **ĐÃ HOÀN THÀNH (TASK V03B)** |
 | **Giải phóng giữ chỗ phụ tùng (Release Reservation V03C)** | Giải phóng phụ tùng khi khách từ chối, hủy báo giá hoặc hủy Job Card; giảm `quantity_reserved` đúng lượng chưa xuất thực tế, không đổi `quantity_on_hand`, idempotent retry, chống deadlock | `POST /api/v1/parts/job-cards/{jobCardId}/release` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java`, `PartReservationRepository.java`, `009_parts_reservation_partial_issue.sql` | **ĐÃ HOÀN THÀNH (TASK V03C)** |
 | **Xuất kho thực tế cho Lệnh sửa chữa (Physical Stock Outbound V04)** | Xuất phụ tùng thực tế từ kho cho kỹ thuật viên xưởng: trừ tồn vật lý `quantity_on_hand` và `quantity_reserved`, ghi nhận `part_stock_transactions` (`OUTBOUND_WORKSHOP`), chuyển trạng thái reservation sang `FULFILLED` khi xuất đủ, Idempotency bền vững chống xuất trùng lặp theo `requestId`, khóa bi quan PESSIMISTIC_WRITE canonical order chống deadlock | `POST /api/v1/parts/job-cards/{jobCardId}/issue` | `JobCardOutboundController.java`, `JobCardOutboundServiceImpl.java`, `PartOutboundIssueRepository.java`, `010_parts_outbound_issues.sql` | **ĐÃ HOÀN THÀNH (TASK V04)** |
+| **Tạo đơn đặt hàng bù theo Job Card (Backorder Creation V06)** | Tạo đơn đặt hàng bù từ hãng OEM cho Job Card xưởng khi thiếu hàng; validate phụ tùng, liên kết `target_job_card_id`, sinh mã `po_number` duy nhất, Idempotency retry an toàn theo `requestId`, tích hợp Mockoon OEM client lấy `expectedDeliveryDate` | `POST /api/v1/parts/job-cards/{jobCardId}/backorders` | `PartBackorderController.java`, `PartBackorderServiceImpl.java`, `PartPurchaseOrderRepository.java`, `PartPOItemRepository.java`, `OemFactoryClient.java` | **ĐÃ HOÀN THÀNH (TASK V06)** |
+| **Tra cứu Backorder theo Job Card (Backorder Query V06)** | Tra cứu tiến độ các đơn đặt hàng bù gắn với một Lệnh sửa chữa cụ thể | `GET /api/v1/parts/job-cards/{jobCardId}/backorders` | `PartBackorderController.java`, `PartBackorderServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK V06)** |
+| **Quản lý danh sách Backorder toàn kho (Backorder List V06)** | Danh sách toàn bộ đơn đặt hàng bù cho màn hình Quản lý Kho của Thủ kho (hỗ trợ lọc theo `orderStatus`) và xem chi tiết theo ID | `GET /api/v1/parts/backorders`<br>`GET /api/v1/parts/backorders/{poId}` | `PartBackorderController.java`, `PartBackorderServiceImpl.java` | **ĐÃ HOÀN THÀNH (TASK V06)** |
 
 ---
 
@@ -166,8 +169,8 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được kh
 | `part_outbound_issues` | Phiếu xuất phụ tùng thực tế theo Job Card (kèm `request_id` Idempotency chống xuất trùng) | **Đã ánh xạ Entity (`PartOutboundIssue.java`)** |
 | `part_outbound_issue_items` | Chi tiết từng phụ tùng được xuất kho trong phiếu xuất kho thực tế | **Đã ánh xạ Entity (`PartOutboundIssueItem.java`)** |
 | `job_card_parts` | Lưu vết cấp phát và sử dụng phụ tùng cho từng lệnh sửa chữa (Job Card) của Xưởng dịch vụ | **Đã ánh xạ Entity (`JobCardPart.java`)** |
-| `parts_purchase_orders` | Đơn đặt hàng phụ tùng từ Nhà máy / Hãng sản xuất OEM | *Đã có schema (Chưa map Entity)* |
-| `parts_po_items` | Danh sách các dòng phụ tùng chi tiết nằm trong đơn đặt hàng hãng | *Đã có schema (Chưa map Entity)* |
+| `parts_purchase_orders` | Đơn đặt hàng phụ tùng từ Nhà máy / Hãng sản xuất OEM | **Đã ánh xạ Entity (`PartPurchaseOrder.java`)** |
+| `parts_po_items` | Danh sách các dòng phụ tùng chi tiết nằm trong đơn đặt hàng hãng (gắn `target_job_card_id`) | **Đã ánh xạ Entity (`PartPOItem.java`)** |
 | `part_substitutes` | Bảng quan hệ các mã phụ tùng thay thế tương đương khi mã chính hết hàng | *Đã có schema (Chưa map Entity)* |
 | `part_counter_sales` | Đơn bán lẻ phụ tùng trực tiếp tại quầy POS cho khách vãng lai | *Đã có schema (Chưa map Entity)* |
 | `part_counter_sale_items`| Chi tiết từng phụ tùng bán ra trong đơn hàng bán lẻ tại quầy | *Đã có schema (Chưa map Entity)* |
@@ -185,7 +188,7 @@ Database chính: `mekong_parts` (PostgreSQL 17). Toàn bộ 9 bảng được kh
 | **Thêm / Sửa / Xóa phụ tùng** | Các API `POST /api/v1/parts`, `PUT /api/v1/parts/{id}`, `DELETE /api/v1/parts/{id}` để quản trị viên tạo mới hoặc điều chỉnh thông số phụ tùng | Chưa triển khai API |
 | **Bán lẻ phụ tùng tại quầy POS** | API tạo đơn bán lẻ, trừ kho khả dụng và phát hành hóa đơn tại quầy cho khách vãng lai | Chưa triển khai API |
 | **Giữ chỗ & Cấp phát cho Xưởng** | API giữ linh kiện theo Job Card xưởng, chuyển trạng thái từ Giữ chỗ (Reserved) sang Đã xuất kho (Issued) | ĐÃ HOÀN THÀNH: Tra cứu, Preview (V01–V02), Reserve All-or-Nothing (V03B), Release (V03C), Atomic Replacement (V03D) và Xuất kho thực tế Issue (V04). |
-| **Đặt hàng Hãng OEM (Backorder)** | API tự động/thủ công tạo đơn mua hàng gửi sang cổng Hãng (Mockoon :3001) khi tồn kho chạm mức tối thiểu | Chưa triển khai API |
+| **Đặt hàng Hãng OEM (Backorder)** | API tạo đơn đặt hàng bù (Backorder) gắn Job Card, tra cứu tiến độ và nhận hàng tự động giữ chỗ (Auto-Reserve) | ĐÃ HOÀN THÀNH TASK V06: Tạo & tra cứu Backorder theo Job Card và danh sách kho; chuẩn bị triển khai V07 (Nhận hàng & Auto-Reserve). |
 
 ---
 

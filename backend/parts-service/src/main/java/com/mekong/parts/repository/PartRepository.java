@@ -32,6 +32,11 @@ public interface PartRepository extends JpaRepository<Part, UUID> {
     Optional<Part> findByPartNumber(String partNumber);
 
     /**
+     * Tìm danh sách phụ tùng theo danh sách mã part_number (hỗ trợ batch lookup).
+     */
+    java.util.List<Part> findByPartNumberIn(java.util.Collection<String> partNumbers);
+
+    /**
      * Kiểm tra sự tồn tại của mã phụ tùng.
      */
     boolean existsByPartNumber(String partNumber);
