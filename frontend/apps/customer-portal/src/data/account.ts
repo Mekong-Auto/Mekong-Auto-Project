@@ -69,6 +69,8 @@ export type JobCardStageKey =
   | 'COMPLETED'
   | 'CLOSED';
 
+export type JobCardStatus = JobCardStageKey | 'CANCELLED';
+
 export interface JobCardStage {
   key: JobCardStageKey;
   label: string;
@@ -92,12 +94,13 @@ export interface JobCard {
   vin: string;
   plate: string;
   model: string;
+  status: JobCardStatus;
   currentStage: JobCardStageKey;
   updatedAt: string;
-  eta: string;
-  advisor: { name: string; phone: string };
+  eta?: string;
+  advisor: { name: string; phone?: string };
   bay: string;
-  mileage: number;
+  mileage?: number;
   symptoms: string;
   stages: JobCardStage[];
   tasks: JobTask[];
@@ -109,7 +112,24 @@ export interface JobCard {
     total: number;
     approved: boolean;
     approvedAt?: string;
+    status?: string;
+    /** Chỉ báo giá đã gửi khách mới được phép duyệt/từ chối. */
+    canApprove?: boolean;
   };
+  /** Có báo giá từ workshop-service hay chưa. */
+  hasQuote?: boolean;
+  quoteStatus?: string;
+  cancelledReason?: string;
+  /** Nguồn dữ liệu: API thật hay dữ liệu demo. */
+  source?: 'api' | 'demo';
+}
+
+export interface VehicleLookupResult {
+  found: boolean;
+  query: string;
+  /** Tra cứu công khai chỉ trả về chiến dịch triệu hồi, không trả hồ sơ chủ xe. */
+  recalls: RecallItem[];
+  source?: 'api' | 'demo';
 }
 
 export const demoJobCard: JobCard = {
@@ -117,6 +137,7 @@ export const demoJobCard: JobCard = {
   vin: 'MK2026VN0001234',
   plate: '60A-123.45',
   model: 'Toyota Camry 2.0Q',
+  status: 'IN_PROGRESS',
   currentStage: 'IN_PROGRESS',
   updatedAt: '2026-11-09T11:42:00+07:00',
   eta: '2026-11-09T15:30:00+07:00',
@@ -154,13 +175,18 @@ export const demoJobCard: JobCard = {
     total: 4_103_000,
     approved: true,
     approvedAt: '2026-11-09T08:48:00+07:00',
+    status: 'APPROVED',
+    canApprove: false,
   },
+  hasQuote: true,
+  quoteStatus: 'APPROVED',
+  source: 'demo',
 };
 
 export interface ServiceHistoryItem {
   id: string;
   date: string;
-  km: number;
+  km?: number;
   title: string;
   type: 'Bảo dưỡng' | 'Sửa chữa' | 'Bảo hành';
   dealer: string;

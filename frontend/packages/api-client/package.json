@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@mekong/config": "*",
-    "@mekong/types": "*"
+    "@mekong/types": "*",
+    "axios": "^1.21.0"
   }
 }

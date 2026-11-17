@@ -1,10 +1,14 @@
+import { workshopHttp } from '@mekong/api-client';
 import { formatDate } from '../lib/format';
+import { normalizeVin } from '../lib/workshop-vin';
 
 export interface TestDrivePayload {
   fullName: string;
   phone: string;
   email?: string;
   modelCode: string;
+  trimId?: string;
+  trimName?: string;
   date: string;
   timeSlot: string;
   location: string;
@@ -29,28 +33,50 @@ export async function createTestDrive(payload: TestDrivePayload): Promise<Bookin
   await wait(750);
   return {
     code: makeCode('TD'),
-    message: `Đã ghi nhận lịch lái thử ${payload.modelCode.toUpperCase()} vào ${formatDate(payload.date)} lúc ${payload.timeSlot}.`,
+    message: `Đã ghi nhận lịch lái thử ${payload.modelCode.toUpperCase()}${payload.trimName ? ` ${payload.trimName}` : ''} vào ${formatDate(payload.date)} lúc ${payload.timeSlot}.`,
     scheduledFor: `${payload.date} ${payload.timeSlot}`,
   };
 }
 
+export type AppointmentServiceType = 'PERIODIC_MAINTENANCE' | 'RECALL' | 'GENERAL_REPAIR';
+
 export interface ServiceBookingPayload {
-  serviceType: string;
+  serviceType: AppointmentServiceType;
   packageKm?: number;
   vin: string;
+  /** UI hiện có nhưng workshop-service chưa lưu các field này. */
   plate?: string;
   date: string;
   timeSlot: string;
   note?: string;
 }
 
-/** TODO(api): POST /api/v1/services/appointments */
+interface AppointmentResponse {
+  id: string;
+  appointmentDate?: string;
+  status?: string;
+}
+
+function slotStart(timeSlot: string): string {
+  const match = timeSlot.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return '08:00';
+  return `${match[1].padStart(2, '0')}:${match[2]}`;
+}
+
+/** POST /api/v1/services/appointments — BE tự gán customerId từ tài khoản đăng nhập. */
 export async function createServiceBooking(payload: ServiceBookingPayload): Promise<BookingResult> {
-  await wait(750);
+  const { data } = await workshopHttp.post<AppointmentResponse>('/appointments', {
+    vin: normalizeVin(payload.vin),
+    appointmentDate: `${payload.date}T${slotStart(payload.timeSlot)}:00`,
+    serviceType: payload.serviceType,
+    ...(payload.packageKm ? { mileageMilestone: payload.packageKm } : {}),
+  });
+
+  const code = data.id ? `APT-${data.id.slice(0, 8).toUpperCase()}` : 'ĐANG CẬP NHẬT';
   return {
-    code: makeCode('SB'),
-    message: `Đã ghi nhận lịch hẹn ${payload.serviceType} cho xe ${payload.vin}.`,
-    scheduledFor: `${payload.date} ${payload.timeSlot}`,
+    code,
+    message: `Đã ghi nhận lịch hẹn cho xe ${normalizeVin(payload.vin)}.`,
+    scheduledFor: data.appointmentDate ?? `${payload.date} ${payload.timeSlot}`,
   };
 }
 

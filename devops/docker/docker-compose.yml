@@ -58,9 +58,35 @@ services:
             mekong_finance) migration=/scripts/migrations/006_finance.sql ;;
           esac
           psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+          if [ "$$database" = "mekong_workshop" ]; then
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_workshop_completion.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_workshop_vehicle_job_card_timeline.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_workshop_quotation_version.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/011_workshop_p2_features.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
+          fi
+          if [ "$$database" = "mekong_parts" ]; then
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_parts_stock_transactions.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_parts_reservations.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_parts_reservation_partial_issue.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_parts_outbound_issues.sql
+            if [ "$${APP_ENV:-development}" != "production" ]; then
+              parts_count=$$(psql -h postgres -U postgres -d "$$database" -tAc "SELECT count(*) FROM public.parts" 2>/dev/null || echo "0")
+              if [ "$$parts_count" -lt 6000 ]; then
+                echo "Seeding mekong_parts (current count: $$parts_count < 6000) for $${APP_ENV:-development} environment..."
+                psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/mekong_parts_6000sp.sql
+              else
+                echo "Table public.parts already contains $$parts_count records (>= 6000). Skipping seed to prevent overwriting existing inventory."
+              fi
+            else
+              echo "Production environment detected (APP_ENV=production). Skipping parts seed."
+            fi
+          fi
         done
     environment:
       PGPASSWORD: MekongAuto2026!Secure
+      APP_ENV: ${APP_ENV:-development}
     networks:
       - mekong-net
 
@@ -92,7 +118,7 @@ services:
   mockoon-oem:
     image: mockoon/cli:latest
     container_name: mekong-mockoon-oem
-    command: ["-d", "data", "--data", "/mockoon/oem-factory-mock.json", "--port", "3001"]
+    command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
     ports:
       - "3001:3001"
     volumes:
@@ -195,6 +221,7 @@ services:
       - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - OEM_MOCK_URL=http://mockoon-oem:3001
+      - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
     depends_on:
       - postgres
       - mockoon-oem
@@ -216,6 +243,12 @@ services:
     depends_on:
       - postgres
       - mockoon-oem
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/api/v1/parts/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
     networks:
       - mekong-net
 

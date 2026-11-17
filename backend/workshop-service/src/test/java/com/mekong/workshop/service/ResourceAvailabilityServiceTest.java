@@ -1,0 +1,82 @@
+package com.mekong.workshop.service;
+
+import com.mekong.workshop.dto.ServiceBayAvailabilityDTO;
+import com.mekong.workshop.dto.TechnicianAvailabilityDTO;
+import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.ServiceBayRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class ResourceAvailabilityServiceTest {
+
+    private final ServiceBayRepository serviceBayRepository = mock(ServiceBayRepository.class);
+    private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
+    private final JobTaskRepository jobTaskRepository = mock(JobTaskRepository.class);
+    private final ResourceAvailabilityService service =
+            new ResourceAvailabilityService(serviceBayRepository, personnelRepository, jobTaskRepository);
+
+    @Test
+    void returnsBayAvailabilityFromOccupyingTasks() {
+        ServiceBay busy = bay((short) 1, "B-01", true);
+        ServiceBay inactive = bay((short) 2, "B-02", false);
+        JobTask task = new JobTask();
+        task.setBayId((short) 1);
+        task.setStatus("IN_PROGRESS");
+        when(serviceBayRepository.findAll()).thenReturn(List.of(busy, inactive));
+        when(jobTaskRepository.findAll()).thenReturn(List.of(task));
+
+        List<ServiceBayAvailabilityDTO> result = service.getServiceBays();
+
+        assertEquals(List.of("BUSY", "INACTIVE"), result.stream().map(ServiceBayAvailabilityDTO::status).toList());
+    }
+
+    @Test
+    void returnsOnlyTechniciansAndMarksBusyTechnician() {
+        UUID busyId = UUID.randomUUID();
+        WorkshopPersonnel busy = personnel(busyId, "KTV 1", "TECHNICIAN");
+        WorkshopPersonnel advisor = personnel(UUID.randomUUID(), "Advisor", "SERVICE_ADVISOR");
+        JobTask task = new JobTask();
+        task.setTechnicianId(busyId);
+        task.setStatus("PAUSED");
+        when(personnelRepository.findAll()).thenReturn(List.of(busy, advisor));
+        when(jobTaskRepository.findAll()).thenReturn(List.of(task));
+
+        List<TechnicianAvailabilityDTO> result = service.getTechnicians();
+
+        assertEquals(1, result.size());
+        assertEquals("BUSY", result.get(0).status());
+        assertEquals(busyId, result.get(0).id());
+    }
+
+    private ServiceBay bay(short id, String number, boolean active) {
+        ServiceBay bay = new ServiceBay();
+        setField(bay, "id", id);
+        setField(bay, "bayNumber", number);
+        setField(bay, "active", active);
+        return bay;
+    }
+
+    private WorkshopPersonnel personnel(UUID id, String name, String role) {
+        return new WorkshopPersonnel(id, name, role);
+    }
+
+    private void setField(ServiceBay bay, String field, Object value) {
+        try {
+            java.lang.reflect.Field declaredField = ServiceBay.class.getDeclaredField(field);
+            declaredField.setAccessible(true);
+            declaredField.set(bay, value);
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+}
