@@ -177,8 +177,12 @@ public class PartCatalogController {
             String prop = sortParams[0].trim();
             String dirStr = sortParams[1].trim();
             validateSortProperty(prop);
-            Sort.Direction direction = Sort.Direction.fromOptionalString(dirStr).orElse(Sort.Direction.ASC);
-            return Sort.by(direction, prop);
+            if (dirStr.equalsIgnoreCase("asc") || dirStr.equalsIgnoreCase("desc")) {
+                Sort.Direction dir = dirStr.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
+                return Sort.by(new Sort.Order(dir, prop));
+            } else {
+                throw new IllegalArgumentException("Chiều sắp xếp không hợp lệ: '" + dirStr + "'. Hỗ trợ: asc, desc");
+            }
         }
 
         List<Sort.Order> orders = new ArrayList<>();
@@ -187,14 +191,21 @@ public class PartCatalogController {
                 continue;
             }
             String[] parts = param.split(",");
-            String prop = parts[0].trim();
-            validateSortProperty(prop);
+            String property = parts[0].trim();
+            validateSortProperty(property);
 
             Sort.Direction direction = Sort.Direction.ASC;
             if (parts.length > 1) {
-                direction = Sort.Direction.fromOptionalString(parts[1].trim()).orElse(Sort.Direction.ASC);
+                String dirStr = parts[1].trim();
+                if (dirStr.equalsIgnoreCase("desc")) {
+                    direction = Sort.Direction.DESC;
+                } else if (dirStr.equalsIgnoreCase("asc")) {
+                    direction = Sort.Direction.ASC;
+                } else {
+                    throw new IllegalArgumentException("Chiều sắp xếp không hợp lệ: '" + dirStr + "'. Hỗ trợ: asc, desc");
+                }
             }
-            orders.add(new Sort.Order(direction, prop));
+            orders.add(new Sort.Order(direction, property));
         }
 
         return orders.isEmpty() ? Sort.by(Sort.Direction.ASC, "partNumber") : Sort.by(orders);
@@ -202,8 +213,9 @@ public class PartCatalogController {
 
     private void validateSortProperty(String property) {
         if (!ALLOWED_SORT_PROPERTIES.contains(property)) {
-            throw new IllegalArgumentException("Thuộc tính sắp xếp không hợp lệ: " + property +
-                    ". Các thuộc tính cho phép: " + ALLOWED_SORT_PROPERTIES);
+            throw new IllegalArgumentException(String.format(
+                    "Trường sắp xếp không hợp lệ: '%s'. Các trường được hỗ trợ: %s",
+                    property, ALLOWED_SORT_PROPERTIES));
         }
     }
 }
