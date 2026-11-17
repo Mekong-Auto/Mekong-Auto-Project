@@ -1,0 +1,35 @@
+package com.mekong.parts.service;
+
+import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderResponseDTO;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Service xử lý nghiệp vụ đặt hàng bù (Backorder) cho Lệnh sửa chữa xưởng.
+ */
+public interface PartBackorderService {
+
+    /**
+     * Tạo đơn đặt hàng bù (Backorder) cho Job Card khi thiếu hàng.
+     * Hỗ trợ Idempotency Retry qua requestId chống tạo đơn trùng lặp.
+     */
+    PartBackorderResponseDTO createJobCardBackorder(UUID jobCardId, PartBackorderCreateRequestDTO request);
+
+    /**
+     * Tra cứu danh sách các đơn Backorder thuộc về một Job Card cụ thể.
+     */
+    List<PartBackorderResponseDTO> getJobCardBackorders(UUID jobCardId);
+
+    /**
+     * Tra cứu toàn bộ danh sách đơn Backorder (hỗ trợ lọc theo trạng thái).
+     */
+    List<PartBackorderResponseDTO> getAllBackorders(PartPurchaseOrderStatus status);
+
+    /**
+     * Tra cứu chi tiết một đơn Backorder theo PO ID.
+     */
+    PartBackorderResponseDTO getBackorderById(UUID poId);
+}
