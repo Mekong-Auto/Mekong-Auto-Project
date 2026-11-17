@@ -22,6 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -194,6 +196,40 @@ public class PartPurchaseOrderServiceImpl implements PartPurchaseOrderService {
             }
             throw dive;
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<PartPurchaseOrderResponseDTO> getPurchaseOrders(PartPurchaseOrderStatus status,
+                                                                LocalDate fromDate,
+                                                                LocalDate toDate,
+                                                                Pageable pageable) {
+        LocalDateTime startDateTime = fromDate != null ? fromDate.atStartOfDay() : null;
+        LocalDateTime endDateTime = toDate != null ? toDate.plusDays(1).atStartOfDay() : null;
+
+        log.debug("Tra cứu danh sách đơn mua hàng OEM: status={}, fromDate={}, toDate={}, pageable={}",
+                status, fromDate, toDate, pageable);
+
+        Page<PartPurchaseOrder> page = purchaseOrderRepository.findStockReplenishmentOrders(
+                status, startDateTime, endDateTime, pageable);
+
+        return page.map(this::mapToResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PartPurchaseOrderResponseDTO getPurchaseOrderById(UUID poId) {
+        if (poId == null) {
+            throw new IllegalArgumentException("Mã đơn mua hàng poId không được để trống");
+        }
+
+        log.debug("Tra cứu chi tiết đơn mua hàng OEM với poId: {}", poId);
+
+        PartPurchaseOrder po = purchaseOrderRepository.findStockReplenishmentOrderById(poId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + poId));
+
+        return mapToResponse(po);
     }
 
     /**

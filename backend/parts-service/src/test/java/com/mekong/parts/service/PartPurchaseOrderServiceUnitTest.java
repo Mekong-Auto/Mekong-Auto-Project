@@ -22,6 +22,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -29,13 +33,16 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -321,5 +328,129 @@ class PartPurchaseOrderServiceUnitTest {
         assertThatThrownBy(() -> purchaseOrderService.createPurchaseOrder(request))
                 .isInstanceOf(PartPurchaseOrderConflictException.class)
                 .hasMessageContaining("thuộc về Đơn đặt bù xe xưởng (Backorder)");
+    }
+
+    @Test
+    @DisplayName("getPurchaseOrders: Phân trang và lọc theo trạng thái, khoảng ngày -> Ánh xạ DTO chính xác")
+    void getPurchaseOrders_WithFilterAndPagination_Success() {
+        LocalDate fromDate = LocalDate.of(2026, 11, 1);
+        LocalDate toDate = LocalDate.of(2026, 11, 15);
+        Pageable pageable = PageRequest.of(0, 10);
+
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(UUID.randomUUID())
+                .poNumber("PO-TEST-00000000000000000001")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .createdAt(LocalDateTime.of(2026, 11, 5, 10, 0))
+                .build();
+        PartPOItem item = PartPOItem.builder()
+                .poItemId(1)
+                .partId(testPart1.getPartId())
+                .quantityOrdered(20)
+                .quantityReceived(5)
+                .targetJobCardId(null)
+                .build();
+        po.addItem(item);
+
+        Page<PartPurchaseOrder> mockPage = new PageImpl<>(List.of(po), pageable, 1);
+
+        when(purchaseOrderRepository.findStockReplenishmentOrders(
+                eq(PartPurchaseOrderStatus.ORDERED_FACTORY),
+                eq(fromDate.atStartOfDay()),
+                eq(toDate.plusDays(1).atStartOfDay()),
+                eq(pageable)
+        )).thenReturn(mockPage);
+
+        when(partRepository.findAllById(anySet())).thenReturn(List.of(testPart1));
+
+        Page<PartPurchaseOrderResponseDTO> result = purchaseOrderService.getPurchaseOrders(
+                PartPurchaseOrderStatus.ORDERED_FACTORY, fromDate, toDate, pageable);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        PartPurchaseOrderResponseDTO dto = result.getContent().get(0);
+        assertThat(dto.getPoNumber()).isEqualTo("PO-TEST-00000000000000000001");
+        assertThat(dto.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.ORDERED_FACTORY);
+        assertThat(dto.getTotalQuantityOrdered()).isEqualTo(20);
+        assertThat(dto.getTotalQuantityReceived()).isEqualTo(5);
+        assertThat(dto.getItems()).hasSize(1);
+        assertThat(dto.getItems().get(0).getQuantityPending()).isEqualTo(15);
+        assertThat(dto.getItems().get(0).getPartNumber()).isEqualTo("PT-000001");
+    }
+
+    @Test
+    @DisplayName("getPurchaseOrders: Khi fromDate và toDate là null -> Truyền null cho startDateTime và endDateTime")
+    void getPurchaseOrders_NullDates_PassedCorrectly() {
+        Pageable pageable = PageRequest.of(0, 20);
+        Page<PartPurchaseOrder> emptyPage = new PageImpl<>(Collections.emptyList(), pageable, 0);
+
+        when(purchaseOrderRepository.findStockReplenishmentOrders(
+                eq(null), eq(null), eq(null), eq(pageable)
+        )).thenReturn(emptyPage);
+
+        Page<PartPurchaseOrderResponseDTO> result = purchaseOrderService.getPurchaseOrders(null, null, null, pageable);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getTotalElements()).isZero();
+        verify(purchaseOrderRepository).findStockReplenishmentOrders(null, null, null, pageable);
+    }
+
+    @Test
+    @DisplayName("getPurchaseOrderById: Tìm thấy đơn -> Trả về chi tiết và tính toán quantityPending đúng")
+    void getPurchaseOrderById_Success() {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("PO-DETAIL-00000000000000000002")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .createdAt(LocalDateTime.now())
+                .build();
+        PartPOItem item1 = PartPOItem.builder()
+                .poItemId(1)
+                .partId(testPart1.getPartId())
+                .quantityOrdered(50)
+                .quantityReceived(20)
+                .build();
+        PartPOItem item2 = PartPOItem.builder()
+                .poItemId(2)
+                .partId(testPart2.getPartId())
+                .quantityOrdered(30)
+                .quantityReceived(30)
+                .build();
+        po.addItem(item1);
+        po.addItem(item2);
+
+        when(purchaseOrderRepository.findStockReplenishmentOrderById(poId)).thenReturn(Optional.of(po));
+        when(partRepository.findAllById(anySet())).thenReturn(List.of(testPart1, testPart2));
+
+        PartPurchaseOrderResponseDTO result = purchaseOrderService.getPurchaseOrderById(poId);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getPoId()).isEqualTo(poId);
+        assertThat(result.getTotalItems()).isEqualTo(2);
+        assertThat(result.getTotalQuantityOrdered()).isEqualTo(80);
+        assertThat(result.getTotalQuantityReceived()).isEqualTo(50);
+        assertThat(result.getItems()).hasSize(2);
+        assertThat(result.getItems().get(0).getQuantityPending()).isEqualTo(30);
+        assertThat(result.getItems().get(1).getQuantityPending()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("getPurchaseOrderById: Không tìm thấy đơn hoặc là đơn Backorder -> Bắn ResourceNotFoundException (404)")
+    void getPurchaseOrderById_NotFoundOrBackorder_ThrowsNotFound() {
+        UUID poId = UUID.randomUUID();
+        when(purchaseOrderRepository.findStockReplenishmentOrderById(poId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> purchaseOrderService.getPurchaseOrderById(poId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + poId);
+    }
+
+    @Test
+    @DisplayName("getPurchaseOrderById: Truyền poId null -> Bắn IllegalArgumentException")
+    void getPurchaseOrderById_NullPoId_ThrowsIllegalArgument() {
+        assertThatThrownBy(() -> purchaseOrderService.getPurchaseOrderById(null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Mã đơn mua hàng poId không được để trống");
     }
 }

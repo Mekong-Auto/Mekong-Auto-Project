@@ -18,6 +18,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -28,10 +32,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -56,6 +63,8 @@ class PartPurchaseOrderControllerUnitTest {
         objectMapper.registerModule(new JavaTimeModule());
 
         mockMvc = MockMvcBuilders.standaloneSetup(purchaseOrderController)
+                .setCustomArgumentResolvers(new org.springframework.data.web.PageableHandlerMethodArgumentResolver())
+                .setConversionService(new org.springframework.format.support.DefaultFormattingConversionService())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -199,5 +208,103 @@ class PartPurchaseOrderControllerUnitTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success", is(false)))
                 .andExpect(jsonPath("$.message", is("requestId đã tồn tại với thông tin đặt hàng khác (Payload Mismatch).")));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/parts/purchase-orders - Thành công 200 OK với phân trang và bộ lọc")
+    void testGetPurchaseOrders_WithFiltersAndPagination_Success() throws Exception {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrderResponseDTO item = PartPurchaseOrderResponseDTO.builder()
+                .poId(poId)
+                .poNumber("PO-TEST-11111111111111111111")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .totalItems(1)
+                .totalQuantityOrdered(15)
+                .totalQuantityReceived(0)
+                .createdAt(LocalDateTime.now())
+                .items(Collections.emptyList())
+                .build();
+
+        Page<PartPurchaseOrderResponseDTO> pageResult = new PageImpl<>(List.of(item), PageRequest.of(0, 10), 1);
+
+        when(purchaseOrderService.getPurchaseOrders(eq(PartPurchaseOrderStatus.ORDERED_FACTORY),
+                eq(LocalDate.of(2026, 11, 1)), eq(LocalDate.of(2026, 11, 30)), any(Pageable.class)))
+                .thenReturn(pageResult);
+
+        mockMvc.perform(get("/api/v1/parts/purchase-orders")
+                        .param("status", "ORDERED_FACTORY")
+                        .param("fromDate", "2026-11-01")
+                        .param("toDate", "2026-11-30")
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", is("Tra cứu danh sách đơn mua hàng OEM thành công")))
+                .andExpect(jsonPath("$.data.content", hasSize(1)))
+                .andExpect(jsonPath("$.data.content[0].poId", is(poId.toString())))
+                .andExpect(jsonPath("$.data.content[0].poNumber", is("PO-TEST-11111111111111111111")))
+                .andExpect(jsonPath("$.data.content[0].orderStatus", is("ORDERED_FACTORY")))
+                .andExpect(jsonPath("$.data.totalElements", is(1)));
+
+        verify(purchaseOrderService).getPurchaseOrders(eq(PartPurchaseOrderStatus.ORDERED_FACTORY),
+                eq(LocalDate.of(2026, 11, 1)), eq(LocalDate.of(2026, 11, 30)), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/parts/purchase-orders/{poId} - Thành công 200 OK trả về chi tiết đơn mua hàng")
+    void testGetPurchaseOrderById_Success() throws Exception {
+        UUID poId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        PartPurchaseOrderResponseDTO mockResponse = PartPurchaseOrderResponseDTO.builder()
+                .poId(poId)
+                .poNumber("PO-DETAIL-99999999999999999999")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .totalItems(1)
+                .totalQuantityOrdered(10)
+                .totalQuantityReceived(4)
+                .createdAt(LocalDateTime.now())
+                .items(List.of(
+                        PartPurchaseOrderItemResponseDTO.builder()
+                                .poItemId(1)
+                                .partId(partId)
+                                .partNumber("PT-000002")
+                                .partName("Lọc dầu động cơ")
+                                .quantityOrdered(10)
+                                .quantityReceived(4)
+                                .quantityPending(6)
+                                .build()
+                ))
+                .build();
+
+        when(purchaseOrderService.getPurchaseOrderById(poId)).thenReturn(mockResponse);
+
+        mockMvc.perform(get("/api/v1/parts/purchase-orders/{poId}", poId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", is("Tra cứu chi tiết đơn mua hàng OEM thành công")))
+                .andExpect(jsonPath("$.data.poId", is(poId.toString())))
+                .andExpect(jsonPath("$.data.poNumber", is("PO-DETAIL-99999999999999999999")))
+                .andExpect(jsonPath("$.data.totalQuantityOrdered", is(10)))
+                .andExpect(jsonPath("$.data.totalQuantityReceived", is(4)))
+                .andExpect(jsonPath("$.data.items[0].quantityPending", is(6)));
+
+        verify(purchaseOrderService).getPurchaseOrderById(poId);
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/parts/purchase-orders/{poId} - Thất bại 404 Not Found khi đơn không tồn tại hoặc là Backorder")
+    void testGetPurchaseOrderById_NotFound_Returns404() throws Exception {
+        UUID nonExistingPoId = UUID.randomUUID();
+
+        when(purchaseOrderService.getPurchaseOrderById(nonExistingPoId))
+                .thenThrow(new ResourceNotFoundException("Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + nonExistingPoId));
+
+        mockMvc.perform(get("/api/v1/parts/purchase-orders/{poId}", nonExistingPoId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.message", is("Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + nonExistingPoId)));
+
+        verify(purchaseOrderService).getPurchaseOrderById(nonExistingPoId);
     }
 }

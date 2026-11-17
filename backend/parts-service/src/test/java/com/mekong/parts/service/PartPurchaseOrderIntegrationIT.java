@@ -18,9 +18,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -221,6 +225,123 @@ class PartPurchaseOrderIntegrationIT {
         // Khẳng định: Trong DB chỉ có duy nhất 1 PO được tạo
         String expectedPoNumber = "PO-" + generateDeterministicBase36(sharedRequestId);
         assertThat(purchaseOrderRepository.findByPoNumber(expectedPoNumber)).isPresent();
+    }
+
+    @Test
+    @DisplayName("Giai đoạn 2: getPurchaseOrders lọc phân trang và TUYỆT ĐỐI không trả nhầm đơn Backorder gắn Job Card")
+    void testGetPurchaseOrders_PaginationAndFilters_ExcludesBackorders() {
+        // 1. Tạo 1 OEM PO bổ sung kho
+        PartPurchaseOrder oemPo = PartPurchaseOrder.builder()
+                .poNumber("PO-OEM-IT-PAGINATION-" + UUID.randomUUID().toString().substring(0, 8))
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .createdBy(UUID.randomUUID())
+                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build();
+        PartPOItem oemItem = PartPOItem.builder()
+                .partId(testPart.getPartId())
+                .quantityOrdered(50)
+                .quantityReceived(10)
+                .targetJobCardId(null)
+                .targetPartRequestId(null)
+                .build();
+        oemPo.addItem(oemItem);
+        PartPurchaseOrder savedOemPo = purchaseOrderRepository.save(oemPo);
+
+        // 2. Tạo 1 Backorder gắn Job Card xưởng
+        PartPurchaseOrder backorderPo = PartPurchaseOrder.builder()
+                .poNumber("BO-JOB-IT-EXCLUDE-" + UUID.randomUUID().toString().substring(0, 8))
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .createdBy(UUID.randomUUID())
+                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build();
+        PartPOItem backorderItem = PartPOItem.builder()
+                .partId(testPart.getPartId())
+                .quantityOrdered(5)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID()) // Gắn Job Card!
+                .build();
+        backorderPo.addItem(backorderItem);
+        PartPurchaseOrder savedBackorderPo = purchaseOrderRepository.save(backorderPo);
+
+        // 3. Tra cứu danh sách đơn mua hàng OEM qua Service
+        Page<PartPurchaseOrderResponseDTO> resultPage = purchaseOrderService.getPurchaseOrders(
+                PartPurchaseOrderStatus.ORDERED_FACTORY,
+                LocalDate.now().minusDays(1),
+                LocalDate.now().plusDays(1),
+                PageRequest.of(0, 50));
+
+        assertThat(resultPage).isNotNull();
+        List<PartPurchaseOrderResponseDTO> content = resultPage.getContent();
+
+        // Xác minh: Chứa savedOemPo
+        boolean containsOemPo = content.stream()
+                .anyMatch(dto -> dto.getPoId().equals(savedOemPo.getPoId()));
+        assertThat(containsOemPo).isTrue();
+
+        // Xác minh: TUYỆT ĐỐI KHÔNG chứa savedBackorderPo
+        boolean containsBackorderPo = content.stream()
+                .anyMatch(dto -> dto.getPoId().equals(savedBackorderPo.getPoId()));
+        assertThat(containsBackorderPo).isFalse();
+
+        // Xác minh toàn bộ các đơn trả về đều có poNumber bắt đầu bằng PO-
+        assertThat(content).allMatch(dto -> dto.getPoNumber().startsWith("PO-"));
+    }
+
+    @Test
+    @DisplayName("Giai đoạn 2: getPurchaseOrderById trả về chi tiết đơn và ném 404 nếu là đơn Backorder hoặc không tồn tại")
+    void testGetPurchaseOrderById_SuccessAndExcludesBackorders() {
+        // 1. Tạo 1 OEM PO bổ sung kho
+        PartPurchaseOrder oemPo = PartPurchaseOrder.builder()
+                .poNumber("PO-DETAIL-IT-" + UUID.randomUUID().toString().substring(0, 8))
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .createdBy(UUID.randomUUID())
+                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build();
+        PartPOItem oemItem = PartPOItem.builder()
+                .partId(testPart.getPartId())
+                .quantityOrdered(30)
+                .quantityReceived(12)
+                .targetJobCardId(null)
+                .build();
+        oemPo.addItem(oemItem);
+        PartPurchaseOrder savedOemPo = purchaseOrderRepository.save(oemPo);
+
+        // 2. Tạo 1 Backorder gắn Job Card
+        PartPurchaseOrder backorderPo = PartPurchaseOrder.builder()
+                .poNumber("BO-DETAIL-IT-" + UUID.randomUUID().toString().substring(0, 8))
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .createdBy(UUID.randomUUID())
+                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build();
+        PartPOItem boItem = PartPOItem.builder()
+                .partId(testPart.getPartId())
+                .quantityOrdered(4)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build();
+        backorderPo.addItem(boItem);
+        PartPurchaseOrder savedBoPo = purchaseOrderRepository.save(backorderPo);
+
+        // 3. Tra cứu OEM PO thành công
+        PartPurchaseOrderResponseDTO oemDetail = purchaseOrderService.getPurchaseOrderById(savedOemPo.getPoId());
+        assertThat(oemDetail).isNotNull();
+        assertThat(oemDetail.getPoId()).isEqualTo(savedOemPo.getPoId());
+        assertThat(oemDetail.getPoNumber()).isEqualTo(savedOemPo.getPoNumber());
+        assertThat(oemDetail.getTotalQuantityOrdered()).isEqualTo(30);
+        assertThat(oemDetail.getTotalQuantityReceived()).isEqualTo(12);
+        assertThat(oemDetail.getItems()).hasSize(1);
+        assertThat(oemDetail.getItems().get(0).getQuantityPending()).isEqualTo(18);
+
+        // 4. Tra cứu với ID của Backorder -> Phải ném ResourceNotFoundException (404)
+        assertThatThrownBy(() -> purchaseOrderService.getPurchaseOrderById(savedBoPo.getPoId()))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + savedBoPo.getPoId());
+
+        // 5. Tra cứu với ID ngẫu nhiên không tồn tại -> Phải ném ResourceNotFoundException (404)
+        UUID nonExistingId = UUID.randomUUID();
+        assertThatThrownBy(() -> purchaseOrderService.getPurchaseOrderById(nonExistingId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + nonExistingId);
     }
 
     private String generateDeterministicBase36(UUID requestId) {
