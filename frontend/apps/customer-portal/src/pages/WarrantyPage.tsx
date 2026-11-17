@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -7,25 +7,30 @@ import {
   CalendarCheck,
   Download,
   Gauge,
+  RefreshCw,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { getWarranty } from '../services/account';
-import { demoVehicle } from '../data/account';
 import { vehicleModels } from '../data/catalog';
+import { resolveWorkshopVin } from '../lib/workshop-vin';
 import { clamp, formatDate, formatNumber, formatVND } from '../lib/format';
 import { cn } from '../lib/cn';
 import { Badge } from '../components/ui/Badge';
-import { buttonStyles } from '../components/ui/Button';
+import { Button, buttonStyles } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 
 export function WarrantyPage() {
-  const { data, isPending } = useQuery({
-    queryKey: ['warranty', demoVehicle.vin],
-    queryFn: () => getWarranty(demoVehicle.vin),
+  const [params] = useSearchParams();
+  const vin = resolveWorkshopVin(params.get('vin'));
+
+  const { data, isPending, isError, error, refetch } = useQuery({
+    queryKey: ['warranty', vin],
+    queryFn: () => getWarranty(vin),
+    retry: false,
   });
 
-  if (isPending || !data) {
+  if (isPending) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-60" />
@@ -35,10 +40,36 @@ export function WarrantyPage() {
     );
   }
 
+  if (isError || !data) {
+    return (
+      <div className="rounded-4xl border border-line bg-white p-8 text-center">
+        <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-mist text-muted">
+          <ShieldCheck size={20} />
+        </span>
+        <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được sổ bảo hành</h1>
+        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
+          {error instanceof Error
+            ? error.message
+            : `Không tìm thấy hồ sơ xe ${vin}. Vui lòng kiểm tra lại VIN hoặc liên hệ hotline 1900 6868.`}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button size="sm" onClick={() => refetch()}>
+            <RefreshCw size={14} /> Thử lại
+          </Button>
+          <Link to="/customer/vin-lookup" className={buttonStyles({ variant: 'outline', size: 'sm' })}>
+            Tra cứu VIN khác
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const model = vehicleModels.find((item) => item.modelCode === data.vehicle.modelCode) ?? vehicleModels[0];
   const kmUsage = clamp((data.vehicle.mileage / data.vehicle.warranty.kmLimit) * 100, 0, 100);
   const pendingRecall = data.recalls.find((item) => item.status === 'CẦN XỬ LÝ');
   const totalSpent = data.history.reduce((sum, item) => sum + item.cost, 0);
+  const expiresAt = data.vehicle.warranty.expiresAt;
+  const warrantyActive = expiresAt ? new Date(expiresAt).getTime() >= Date.now() : undefined;
 
   return (
     <div className="space-y-4">
@@ -48,6 +79,11 @@ export function WarrantyPage() {
           <p className="mt-1 text-[13px] text-muted">
             Toàn bộ lịch sử sửa chữa và bảo dưỡng được lưu theo số VIN, không thể chỉnh sửa.
           </p>
+          {data.source === 'demo' ? (
+            <p className="mt-1 text-[10.5px] font-semibold tracking-wide text-muted/80 uppercase">
+              Dữ liệu demo — backend chưa kết nối
+            </p>
+          ) : null}
         </div>
         <button type="button" className={buttonStyles({ variant: 'outline', size: 'sm' })}>
           <Download size={14} />
@@ -67,13 +103,17 @@ export function WarrantyPage() {
           </div>
           <div className="p-6">
             <div className="flex items-center gap-2">
-              <Badge tone="success">
-                <ShieldCheck size={12} /> Còn bảo hành
-              </Badge>
+              {warrantyActive === undefined ? (
+                <Badge tone="neutral">Chưa có ngày hết hạn</Badge>
+              ) : (
+                <Badge tone={warrantyActive ? 'success' : 'danger'}>
+                  <ShieldCheck size={12} /> {warrantyActive ? 'Còn bảo hành' : 'Hết bảo hành'}
+                </Badge>
+              )}
               <Badge tone="neutral">{data.vehicle.year}</Badge>
             </div>
             <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-ink">
-              {data.vehicle.model} {data.vehicle.variant}
+              {`${data.vehicle.model} ${data.vehicle.variant}`.trim()}
             </h2>
             <p className="mt-1 font-mono text-[12.5px] text-muted">{data.vehicle.vin}</p>
 
@@ -81,7 +121,12 @@ export function WarrantyPage() {
               {[
                 { label: 'Biển số', value: data.vehicle.plate },
                 { label: 'Màu', value: data.vehicle.color },
-                { label: 'Ngày bàn giao', value: formatDate(data.vehicle.deliveredAt) },
+                {
+                  label: 'Ngày bàn giao',
+                  value: data.vehicle.deliveredAt
+                    ? formatDate(data.vehicle.deliveredAt)
+                    : 'Chưa cập nhật',
+                },
                 { label: 'Số km', value: `${formatNumber(data.vehicle.mileage)} km` },
               ].map((item) => (
                 <div key={item.label}>
@@ -114,8 +159,8 @@ export function WarrantyPage() {
           {
             icon: ShieldCheck,
             title: 'Bảo hành cơ bản',
-            value: '3 năm / 100.000 km',
-            note: `Đến ${formatDate(data.vehicle.warranty.expiresAt)}`,
+            value: `${formatNumber(data.vehicle.warranty.kmLimit)} km`,
+            note: expiresAt ? `Đến ${formatDate(expiresAt)}` : 'Chưa cập nhật ngày hết hạn',
           },
           {
             icon: Gauge,
@@ -164,7 +209,7 @@ export function WarrantyPage() {
               </div>
             </div>
             <Link
-              to="/customer/service-bookings"
+              to={`/customer/service-bookings?vin=${vin}`}
               className={buttonStyles({ variant: 'primary', size: 'sm', className: 'shrink-0' })}
             >
               Đặt lịch xử lý
@@ -185,6 +230,12 @@ export function WarrantyPage() {
             </span>
           </div>
         </div>
+
+        {data.history.length === 0 ? (
+          <p className="mt-5 rounded-2xl bg-mist px-4 py-6 text-center text-[12.5px] text-muted">
+            Chưa có lịch sử dịch vụ cho VIN này. Khi xe hoàn tất một lệnh sửa chữa, hồ sơ sẽ xuất hiện tại đây.
+          </p>
+        ) : null}
 
         <ol className="mt-5">
           {data.history.map((item, index) => (
@@ -209,7 +260,8 @@ export function WarrantyPage() {
                   <span className="text-[11.5px] text-muted tabular-nums">{formatDate(item.date)}</span>
                 </div>
                 <p className="mt-0.5 text-[12px] text-muted">
-                  {formatNumber(item.km)} km · {item.dealer}
+                  {item.km !== undefined ? `${formatNumber(item.km)} km · ` : ''}
+                  {item.dealer}
                 </p>
                 <div className="mt-1.5 flex items-center gap-2">
                   <span
@@ -231,11 +283,13 @@ export function WarrantyPage() {
           ))}
         </ol>
 
-        <div className="mt-2 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
-          Mốc bảo dưỡng tiếp theo của xe là{' '}
-          <span className="font-semibold text-ink">{formatNumber(data.vehicle.nextServiceKm)} km</span>. Đại lý
-          sẽ nhắc bạn qua điện thoại và email trước 2 tuần.
-        </div>
+        {data.vehicle.nextServiceKm > 0 ? (
+          <div className="mt-2 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
+            Mốc bảo dưỡng tiếp theo của xe là{' '}
+            <span className="font-semibold text-ink">{formatNumber(data.vehicle.nextServiceKm)} km</span>. Đại lý
+            sẽ nhắc bạn qua điện thoại và email trước 2 tuần.
+          </div>
+        ) : null}
       </div>
     </div>
   );

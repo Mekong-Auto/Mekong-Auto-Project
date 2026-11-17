@@ -1,0 +1,26 @@
+$kind: http-request
+name: http://localhost:8084/api/v1/services/job-cards/e190167d-fac5-4ad8-b3f2-42e446f1e127/status
+description: ""
+url: http://localhost:8084/api/v1/services/job-cards/e190167d-fac5-4ad8-b3f2-42e446f1e127/status?status=QC_PASSED
+method: PATCH
+queryParams:
+  status: QC_PASSED
+body:
+  type: json
+  content: "{\r
+
+    \  \"inspectorId\": \"cccccccc-cccc-cccc-cccc-cccccccccccc\",\r
+
+    \  \"testDriveRequired\": false,\r
+
+    \  \"checklistItems\": \"[{\\\"item\\\":\\\"Kiểm tra rò rỉ dầu\\\",\\\"passed\\\":true}]\",\r
+
+    \  \"result\": \"PASSED\"\r
+
+    }"
+auth:
+  type: basic
+  credentials:
+    username: advisor
+    password: password
+order: 6000

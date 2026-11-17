@@ -1,9 +1,19 @@
 server:
   port: 8084
+  error:
+    include-message: always
+
+workshop:
+  demo:
+    customer-id: ${WORKSHOP_DEMO_CUSTOMER_ID:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}
+  oem:
+    base-url: ${OEM_MOCK_URL:http://localhost:3001}
+  parts:
+    base-url: ${PARTS_SERVICE_URL:http://localhost:8085}
 
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/mekong_auto_db
+    url: jdbc:postgresql://localhost:5432/mekong_workshop
     username: postgres
     password: MekongAuto2026!Secure
     driver-class-name: org.postgresql.Driver

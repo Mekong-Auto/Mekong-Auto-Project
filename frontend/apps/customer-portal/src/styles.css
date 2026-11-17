@@ -97,6 +97,10 @@
     animation: slow-zoom 18s ease-out both;
   }
 
+  .hero-fade {
+    animation: hero-fade 1100ms ease-in-out both;
+  }
+
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
@@ -123,6 +127,15 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes hero-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -158,7 +171,8 @@
 
   .fade-in,
   .rise-in,
-  .slow-zoom {
+  .slow-zoom,
+  .hero-fade {
     animation: none;
   }
 }

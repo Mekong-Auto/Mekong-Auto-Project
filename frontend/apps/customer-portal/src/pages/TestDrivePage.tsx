@@ -14,10 +14,10 @@ import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Checkbox, Field, Input, Select, Textarea } from '../components/ui/Field';
 import { DatePicker } from '../components/ui/DatePicker';
+import { TimeSlotPicker } from '../components/ui/TimeSlotPicker';
 import { Container, Eyebrow } from '../components/ui/Section';
 import { Reveal } from '../components/ui/Reveal';
 
-const timeSlots = ['09:00', '10:30', '14:00', '15:30', '17:00'];
 const locations = ['Showroom Mekong Auto — Biên Hòa', 'Lái thử tại nhà (trong bán kính 15 km)'];
 
 const schema = z.object({
@@ -28,6 +28,7 @@ const schema = z.object({
     .regex(/^0\d{9,10}$/, 'Số điện thoại phải bắt đầu bằng 0 và có 10–11 chữ số'),
   email: z.string().trim().email('Email không hợp lệ').or(z.literal('')),
   modelCode: z.string().min(1, 'Vui lòng chọn dòng xe'),
+  trimId: z.string().min(1, 'Vui lòng chọn phiên bản'),
   date: z.string().min(1, 'Vui lòng chọn ngày lái thử'),
   timeSlot: z.string().min(1, 'Vui lòng chọn khung giờ'),
   location: z.string().min(1),
@@ -36,6 +37,21 @@ const schema = z.object({
 });
 
 type FormValues = z.infer<typeof schema>;
+
+/** Điểm "nổi" của màu: bão hoà cao, không quá tối/cháy. */
+function vividScore(hex: string) {
+  const value = hex.replace('#', '');
+  if (value.length !== 6) return 0;
+  const r = parseInt(value.slice(0, 2), 16) / 255;
+  const g = parseInt(value.slice(2, 4), 16) / 255;
+  const b = parseInt(value.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lightness = (max + min) / 2;
+  const delta = max - min;
+  const saturation = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lightness - 1));
+  return saturation - Math.abs(lightness - 0.5) * 0.5;
+}
 
 export function TestDrivePage() {
   const [params] = useSearchParams();
@@ -56,6 +72,8 @@ export function TestDrivePage() {
       modelCode: vehicleModels.some((model) => model.modelCode === preselected)
         ? preselected
         : vehicleModels[0].modelCode,
+      trimId: (vehicleModels.find((model) => model.modelCode === preselected) ?? vehicleModels[0])
+        .trims[0].id,
       date: '',
       timeSlot: '',
       location: locations[0],
@@ -64,12 +82,26 @@ export function TestDrivePage() {
     },
   });
 
-  const [slot, setSlot] = useState('');
   const selectedCode = watch('modelCode');
   const selectedModel = useMemo(
     () => vehicleModels.find((model) => model.modelCode === selectedCode) ?? vehicleModels[0],
     [selectedCode],
   );
+
+  const selectedTrimId = watch('trimId');
+  const selectedTrim =
+    selectedModel.trims.find((trim) => trim.id === selectedTrimId) ?? selectedModel.trims[0];
+  const trimIndex = selectedModel.trims.findIndex((trim) => trim.id === selectedTrim.id);
+  // Các bản cùng thế hệ dùng chung bộ ảnh: ưu tiên màu nổi rồi xoay theo thứ tự phiên bản.
+  const trimPalette = [...selectedTrim.colors].sort((a, b) => vividScore(b.hex) - vividScore(a.hex));
+  const trimColor = trimPalette[trimIndex % Math.max(1, trimPalette.length)] ?? selectedTrim.colors[0];
+  const trimImage = trimColor?.image ?? selectedModel.cardImage;
+
+  useEffect(() => {
+    if (!selectedModel.trims.some((trim) => trim.id === selectedTrimId)) {
+      setValue('trimId', selectedModel.trims[0].id, { shouldValidate: true });
+    }
+  }, [selectedModel, selectedTrimId, setValue]);
 
   const mutation = useMutation({
     mutationFn: createTestDrive,
@@ -93,6 +125,8 @@ export function TestDrivePage() {
       phone: parsed.data.phone,
       email: parsed.data.email || undefined,
       modelCode: parsed.data.modelCode,
+      trimId: parsed.data.trimId,
+      trimName: `${selectedTrim.name} ${selectedTrim.year}`,
       date: parsed.data.date,
       timeSlot: parsed.data.timeSlot,
       location: parsed.data.location,
@@ -137,6 +171,12 @@ export function TestDrivePage() {
                   <div className="flex justify-between gap-4">
                     <dt className="text-muted">Dòng xe</dt>
                     <dd className="font-semibold text-ink">{selectedModel.name}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted">Phiên bản</dt>
+                    <dd className="font-semibold text-ink">
+                      {selectedTrim.name} · {selectedTrim.year}
+                    </dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-muted">Thời gian</dt>
@@ -200,6 +240,16 @@ export function TestDrivePage() {
                       </Select>
                     </Field>
 
+                    <Field label="Phiên bản" htmlFor="trimId" required error={errors.trimId?.message}>
+                      <Select id="trimId" {...register('trimId')}>
+                        {selectedModel.trims.map((trim) => (
+                          <option key={trim.id} value={trim.id}>
+                            {trim.name} · {trim.year} — từ {formatVND(trim.price)}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+
                     <Field label="Ngày lái thử" htmlFor="date" required error={errors.date?.message}>
                       <DatePicker
                         id="date"
@@ -211,27 +261,10 @@ export function TestDrivePage() {
                     </Field>
 
                     <Field label="Khung giờ" required error={errors.timeSlot?.message}>
-                      <div className="flex flex-wrap gap-2">
-                        {timeSlots.map((time) => (
-                          <button
-                            key={time}
-                            type="button"
-                            onClick={() => {
-                              setSlot(time);
-                              setValue('timeSlot', time, { shouldValidate: true });
-                            }}
-                            className={cn(
-                              'h-10 rounded-full border px-4 text-[13px] font-semibold transition-colors',
-                              slot === time
-                                ? 'border-ink bg-ink text-white'
-                                : 'border-line text-muted hover:border-ink/30 hover:text-ink',
-                            )}
-                          >
-                            {time}
-                          </button>
-                        ))}
-                      </div>
-                      <input type="hidden" {...register('timeSlot')} />
+                      <TimeSlotPicker
+                        value={watch('timeSlot')}
+                        onChange={(value) => setValue('timeSlot', value, { shouldValidate: true })}
+                      />
                     </Field>
 
                     <Field label="Địa điểm" htmlFor="location" error={errors.location?.message}>
@@ -285,22 +318,29 @@ export function TestDrivePage() {
 
           <aside className="space-y-4 lg:sticky lg:top-28">
             <div className="overflow-hidden rounded-4xl border border-line bg-white">
-              <div className="bg-[radial-gradient(125%_125%_at_50%_0%,#fbfcfd_0%,#eef1f5_45%,#dfe4ea_100%)]">
+              <div className="relative bg-[radial-gradient(125%_125%_at_50%_0%,#fbfcfd_0%,#eef1f5_45%,#dfe4ea_100%)]">
                 <img
-                  src={selectedModel.trims[0]?.colors[0]?.image ?? selectedModel.cardImage}
-                  alt={selectedModel.name}
+                  key={`${selectedTrim.id}-${trimColor?.name ?? 'default'}`}
+                  src={trimImage}
+                  alt={`${selectedModel.name} ${selectedTrim.name} — ${trimColor?.name ?? 'minh họa'}`}
                   className="aspect-[1.9/1] w-full object-contain p-4"
                 />
+                <span className="absolute top-3 right-3 rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-bold tracking-[0.12em] text-muted uppercase">
+                  Minh họa
+                </span>
               </div>
               <div className="p-5">
                 <div className="flex items-center gap-2">
                   <Badge tone="neutral">{selectedModel.segment}</Badge>
+                  <Badge tone="neutral">{selectedTrim.year}</Badge>
                   {selectedModel.badge ? <Badge tone="brand">{selectedModel.badge}</Badge> : null}
                 </div>
-                <h2 className="mt-3 text-lg font-extrabold tracking-tight text-ink">{selectedModel.name}</h2>
+                <h2 className="mt-3 text-lg font-extrabold tracking-tight text-ink">
+                  {selectedModel.name} {selectedTrim.name}
+                </h2>
                 <p className="mt-1 text-[13px] text-muted">{selectedModel.tagline}</p>
                 <p className="mt-3 text-[13px] text-muted">
-                  Giá từ <span className="font-bold text-ink">{formatVND(selectedModel.priceFrom)}</span>
+                  Giá <span className="font-bold text-ink">{formatVND(selectedTrim.price)}</span>
                 </p>
               </div>
             </div>
