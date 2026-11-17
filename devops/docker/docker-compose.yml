@@ -66,9 +66,27 @@ services:
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/011_workshop_p2_features.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
           fi
+          if [ "$$database" = "mekong_parts" ]; then
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_parts_stock_transactions.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_parts_reservations.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_parts_reservation_partial_issue.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_parts_outbound_issues.sql
+            if [ "$${APP_ENV:-development}" != "production" ]; then
+              parts_count=$$(psql -h postgres -U postgres -d "$$database" -tAc "SELECT count(*) FROM public.parts" 2>/dev/null || echo "0")
+              if [ "$$parts_count" -lt 6000 ]; then
+                echo "Seeding mekong_parts (current count: $$parts_count < 6000) for $${APP_ENV:-development} environment..."
+                psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/mekong_parts_6000sp.sql
+              else
+                echo "Table public.parts already contains $$parts_count records (>= 6000). Skipping seed to prevent overwriting existing inventory."
+              fi
+            else
+              echo "Production environment detected (APP_ENV=production). Skipping parts seed."
+            fi
+          fi
         done
     environment:
       PGPASSWORD: MekongAuto2026!Secure
+      APP_ENV: ${APP_ENV:-development}
     networks:
       - mekong-net
 
@@ -225,6 +243,12 @@ services:
     depends_on:
       - postgres
       - mockoon-oem
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/api/v1/parts/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
     networks:
       - mekong-net
 
