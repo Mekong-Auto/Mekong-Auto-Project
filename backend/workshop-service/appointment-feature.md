@@ -40,6 +40,7 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | Job Tasks | Tạo task, cập nhật trạng thái, gán kỹ thuật viên/khoang và tính lại tiền công. | MVP |
 | Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối; duy trì `quotationVersion`. | MVP |
 | Parts reservation | Reserve All-or-Nothing khi duyệt báo giá; release reservation trước khi hủy Job Card; versioned replacement khi sửa báo giá đã duyệt. | Client đã tích hợp theo contract; cần Parts Service chạy và expose API tương ứng |
+| Parts backorder | Tạo và tra cứu đơn đặt bù theo Job Card khi Parts trả thiếu hàng; hiển thị trạng thái đơn và ngày dự kiến nhận. | Client/API Workshop đã tích hợp; phụ thuộc Backorder API của Parts |
 | QC Inspections | Lưu checklist JSONB và kết quả `PASSED`/`FAILED`; QC đạt là điều kiện cho các bước cuối quy trình. | MVP |
 | Warranty Claims | Tạo/cập nhật yêu cầu bảo hành, kiểm tra VIN và thời hạn bảo hành, lưu minh chứng JSONB. | MVP |
 | Tra cứu triệu hồi | Tra cứu chiến dịch OEM theo VIN; customer route kiểm tra chủ xe, public route chỉ trả chiến dịch. | Mock OEM |
@@ -268,6 +269,29 @@ Khi approve một quotation có phụ tùng, Workshop gọi Parts reserve trư�
 ```
 
 Parts trả `409` khi không đủ tồn; Workshop giữ nguyên quotation ở trạng thái chưa duyệt và trả lỗi kèm thông tin shortage. Nếu sửa quotation đã duyệt, Workshop giữ nguyên `quotationId`, tăng `quotationVersion`, đặt phiên bản mới về `DRAFT`; khi approve lại, Parts thay thế reservation nguyên tử theo contract. Quotation có tổng chi phí phụ tùng lớn hơn 0 nhưng không có `partsItems` chi tiết sẽ không được duyệt. Parts URL mặc định là `http://localhost:8085`, có thể override bằng `PARTS_SERVICE_URL`; theo README Parts không yêu cầu Authorization header. Lỗi kết nối trả `503`, lỗi HTTP upstream khác trả `502`.
+
+### Backorders
+
+| Method | Endpoint | Mô tả | Thành công |
+| --- | --- | --- | --- |
+| `POST` | `/job-cards/{jobCardId}/backorders` | Cố vấn tạo đơn đặt bù theo danh sách phụ tùng thiếu | `201` |
+| `GET` | `/job-cards/{jobCardId}/backorders` | Xem trạng thái, số lượng đã nhận/còn thiếu và ngày dự kiến của các đơn đặt bù | `200` |
+
+Request tạo backorder được chuyển nguyên dạng theo Parts contract:
+
+```json
+{
+  "items": [
+    { "partNumber": "PT-000001", "quantity": 2, "targetPartRequestId": null }
+  ],
+  "requestId": "UUID",
+  "createdBy": "UUID",
+  "expectedDeliveryDate": "2026-12-01",
+  "notes": "Created after reserve shortage"
+}
+```
+
+Workshop giữ nguyên wrapper response `data` của Parts khi đọc client, đồng thời map lỗi upstream thống nhất với reserve/issue: `409` conflict, `404` không tìm thấy dữ liệu, `502` lỗi HTTP Parts và `503` lỗi kết nối.
 
 ### QC Inspections
 
@@ -612,7 +636,7 @@ Lệnh chạy toàn bộ unit test Workshop:
 mvn -f backend\pom.xml -pl workshop-service -am clean test
 ```
 
-Tại lần xác minh code ngày **2026-11-15**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am clean test` chạy thành công với **70 tests, 0 failures, 0 errors, 0 skipped**. Ngoài các luồng Workshop, test bao phủ reserve thành công, Parts `409` chặn approve, giữ nguyên ID/tăng version khi tạo revision, release trước khi hủy, P2 maintenance/CSAT/recall/dashboard và ánh xạ lỗi kết nối/HTTP của Parts client.
+Tại lần xác minh code ngày **2026-11-17**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am test` chạy thành công với **76 tests, 0 failures, 0 errors, 0 skipped**. Ngoài các luồng Workshop, test bao phủ reserve thành công, Parts `409` chặn approve, backorder create/query, giữ nguyên ID/tăng version khi tạo revision, release trước khi hủy, P2 maintenance/CSAT/recall/dashboard và ánh xạ lỗi kết nối/HTTP của Parts client.
 
 ### Customer Portal response additions
 
@@ -809,7 +833,26 @@ Khoảng thời gian chỉ lọc doanh thu theo thời điểm approve quotation
 - Chưa có Finance/payment thật hoặc invoice lưu bền vững.
 - Chưa gửi email/SMS cho recall invitation.
 - Đã có Parts issue vật lý best-effort khi Job Card vào `IN_PROGRESS` với requestId idempotent;
-  requisition/backorder vẫn ngoài phạm vi MVP.
+- Đã có Parts backorder create/query theo Job Card; nhận hàng và auto-reserve vẫn phụ thuộc Parts Service.
+
+### Ảnh tiếp nhận xe
+
+`POST /api/v1/services/job-cards/{id}/intake-photos` nhận `multipart/form-data` với một hoặc
+nhiều part tên `files`. Chỉ chấp nhận `image/jpeg`, `image/png` và `image/webp`; ảnh được lưu
+trên MinIO tại `job-cards/{jobCardId}/intake/{uuid}.{ext}`. Endpoint dành cho
+`SERVICE_ADVISOR` và `FOREMAN_QC`, trả về `JobCardResponse` có thêm mảng `intakePhotos`.
+
+Ví dụ:
+
+```bash
+curl -u advisor:password -X POST \
+  -F "files=@vehicle-front.jpg;type=image/jpeg" \
+  http://localhost:8084/api/v1/services/job-cards/{id}/intake-photos
+```
+
+Workshop dùng `MINIO_ENDPOINT` để kết nối nội bộ và `MINIO_PUBLIC_URL` để tạo URL mà trình
+duyệt có thể truy cập. Compose mặc định dùng bucket `mekong-workshop`, access key
+`minioadmin`, secret key `minioadmin`.
 - Chưa có JWT/identity production; Basic Auth hiện tại được giữ nguyên.
 - Dashboard hiện là summary tổng hợp, chưa có báo cáo theo ngày hoặc utilization lịch sử từng bay.
 - Các thay đổi trạng thái và tạo task chưa có cơ chế lock phân tán chống tranh chấp đồng thời.

@@ -1,8 +1,11 @@
 package com.mekong.workshop.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mekong.workshop.dto.PartsReservationItemDTO;
 import com.mekong.workshop.dto.PartsReservationRequest;
+import com.mekong.workshop.dto.PartsBackorderItemRequest;
+import com.mekong.workshop.dto.PartsBackorderRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -13,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,6 +28,89 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 class RestPartsClientTest {
+
+    @Test
+    void createsBackorderFromWrappedPartsResponse() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID poId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId + "/backorders"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "items": [{"partNumber": "PT-000001", "quantity": 2}],
+                          "expectedDeliveryDate": "2026-12-01",
+                          "notes": "Shortage"
+                        }
+                        """))
+                .andRespond(withStatus(HttpStatus.CREATED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":{"poId":"%s","poNumber":"PO-001",
+                                "orderStatus":"ORDERED_FACTORY",
+                                "expectedDeliveryDate":"2026-12-01",
+                                "totalItems":1,"totalQuantityOrdered":2,
+                                "totalQuantityReceived":0,"items":[]}}
+                                """.formatted(poId)));
+
+        RestPartsClient client = new RestPartsClient(builder.build(),
+                new ObjectMapper().registerModule(new JavaTimeModule()));
+        var response = client.createBackorder(jobCardId,
+                new PartsBackorderRequest(
+                        List.of(new PartsBackorderItemRequest("PT-000001", 2, null)),
+                        null, null, LocalDate.of(2026, 12, 1), "Shortage"));
+
+        assertEquals(poId, response.poId());
+        assertEquals("ORDERED_FACTORY", response.orderStatus());
+        server.verify();
+    }
+
+    @Test
+    void getsBackordersForJobCardFromWrappedArray() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId + "/backorders"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":[{"poId":"00000000-0000-0000-0000-000000000001",
+                                "poNumber":"PO-001","orderStatus":"IN_TRANSIT",
+                                "expectedDeliveryDate":"2026-12-01","items":[]}]}
+                                """));
+
+        RestPartsClient client = new RestPartsClient(builder.build(),
+                new ObjectMapper().registerModule(new JavaTimeModule()));
+        var response = client.getBackorders(jobCardId);
+
+        assertEquals(1, response.size());
+        assertEquals("IN_TRANSIT", response.get(0).orderStatus());
+        server.verify();
+    }
+
+    @Test
+    void mapsBackorderConflictToConflict() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId + "/backorders"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\":\"requestId already used with different payload\"}"));
+
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> client.createBackorder(jobCardId,
+                        new PartsBackorderRequest(List.of(
+                                new PartsBackorderItemRequest("PT-000001", 1, null)),
+                                UUID.randomUUID(), null, null, null)));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        server.verify();
+    }
 
     @Test
     void mapsPartsConflictToClearConflictWithShortageDetails() {
