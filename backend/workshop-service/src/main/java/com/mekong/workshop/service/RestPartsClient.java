@@ -3,9 +3,11 @@ package com.mekong.workshop.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.dto.PartsBackorderRequest;
+import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
-import com.mekong.workshop.dto.PartsIssueRequest;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -14,6 +16,8 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 @Component
@@ -43,6 +47,32 @@ public class RestPartsClient implements PartsClient {
         post(jobCardId, "issue", request);
     }
 
+    @Override
+    public PartsBackorderResponse createBackorder(UUID jobCardId, PartsBackorderRequest request) {
+        return postForData("/api/v1/parts/job-cards/{jobCardId}/backorders", request,
+                PartsBackorderResponse.class, jobCardId);
+    }
+
+    @Override
+    public List<PartsBackorderResponse> getBackorders(UUID jobCardId) {
+        JsonNode data = getForData("/api/v1/parts/job-cards/{jobCardId}/backorders", jobCardId);
+        try {
+            return Arrays.asList(objectMapper.treeToValue(data, PartsBackorderResponse[].class));
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse(exception);
+        }
+    }
+
+    @Override
+    public PartsBackorderResponse getBackorder(UUID poId) {
+        JsonNode data = getForData("/api/v1/parts/backorders/{poId}", poId);
+        try {
+            return objectMapper.treeToValue(data, PartsBackorderResponse.class);
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse(exception);
+        }
+    }
+
     private void post(UUID jobCardId, String operation, Object body) {
         try {
             restClient.post()
@@ -58,16 +88,82 @@ public class RestPartsClient implements PartsClient {
                         conflictMessage(operation, exception.getResponseBodyAsString()), exception);
             }
             if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Không tìm thấy dữ liệu tương ứng trên Parts service", exception);
+                throw notFound(exception);
             }
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Parts service returned HTTP " + exception.getStatusCode().value()
-                            + " during " + operation, exception);
+            throw badGateway(operation, exception);
         } catch (ResourceAccessException exception) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Parts service is unavailable; please try again later", exception);
+            throw unavailable(exception);
         }
+    }
+
+    private <T> T postForData(String uri, Object body, Class<T> responseType, UUID pathId) {
+        try {
+            JsonNode root = restClient.post()
+                    .uri(uri, pathId)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+            return objectMapper.treeToValue(dataNode(root), responseType);
+        } catch (RestClientResponseException exception) {
+            throw mapHttpException(exception, "backorder");
+        } catch (ResourceAccessException exception) {
+            throw unavailable(exception);
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse(exception);
+        }
+    }
+
+    private JsonNode getForData(String uri, UUID pathId) {
+        try {
+            JsonNode root = restClient.get()
+                    .uri(uri, pathId)
+                    .retrieve()
+                    .body(JsonNode.class);
+            return dataNode(root);
+        } catch (RestClientResponseException exception) {
+            throw mapHttpException(exception, "backorder");
+        } catch (ResourceAccessException exception) {
+            throw unavailable(exception);
+        }
+    }
+
+    private JsonNode dataNode(JsonNode root) {
+        if (root == null || root.path("data").isMissingNode() || root.path("data").isNull()) {
+            return root;
+        }
+        return root.path("data");
+    }
+
+    private ResponseStatusException mapHttpException(RestClientResponseException exception, String operation) {
+        if (exception.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    conflictMessage(operation, exception.getResponseBodyAsString()), exception);
+        }
+        if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+            throw notFound(exception);
+        }
+        throw badGateway(operation, exception);
+    }
+
+    private ResponseStatusException notFound(RestClientResponseException exception) {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "Không tìm thấy dữ liệu tương ứng trên Parts service", exception);
+    }
+
+    private ResponseStatusException badGateway(String operation, RestClientResponseException exception) {
+        return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Parts service returned HTTP " + exception.getStatusCode().value()
+                        + " during " + operation, exception);
+    }
+
+    private ResponseStatusException unavailable(ResourceAccessException exception) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Parts service is unavailable; please try again later", exception);
+    }
+
+    private ResponseStatusException invalidResponse(JsonProcessingException exception) {
+        return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Parts service returned an invalid backorder response", exception);
     }
 
     private String conflictMessage(String operation, String responseBody) {

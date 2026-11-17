@@ -89,6 +89,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/status").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/assignment").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/backorders")
+                                .hasRole("SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/backorders")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "CUSTOMER")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims").hasAnyRole("USER", "CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/warranty-claims/*/status").hasRole("SERVICE_ADVISOR")
