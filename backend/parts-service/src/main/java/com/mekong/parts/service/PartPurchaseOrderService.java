@@ -2,6 +2,8 @@ package com.mekong.parts.service;
 
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.po.PartPurchaseOrderCreateRequestDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveRequestDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveResponseDTO;
 import com.mekong.parts.dto.po.PartPurchaseOrderResponseDTO;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -48,5 +50,17 @@ public interface PartPurchaseOrderService {
      * @throws com.mekong.parts.common.exception.ResourceNotFoundException nếu không tìm thấy hoặc nếu poId thuộc Backorder
      */
     PartPurchaseOrderResponseDTO getPurchaseOrderById(UUID poId);
+
+    /**
+     * Nhận hàng từ nhà máy OEM về kho bổ sung tồn kho đại lý 3S (Stock Replenishment Goods Receipt).
+     * Hỗ trợ nhận từng phần (Partial Receive) hoặc toàn phần, cập nhật tồn kho vật lý quantity_on_hand,
+     * tính toán giá vốn bình quân gia quyền theo StockCostCalculator, ghi nhật ký part_stock_transactions,
+     * bảo đảm an toàn Concurrency, Idempotency Retry và Deadlock Prevention.
+     *
+     * @param poId Mã đơn mua hàng OEM
+     * @param request Dữ liệu nhận hàng chi tiết
+     * @return DTO phản hồi kết quả nhận hàng
+     */
+    PartPurchaseOrderReceiveResponseDTO receivePurchaseOrder(UUID poId, PartPurchaseOrderReceiveRequestDTO request);
 }
 

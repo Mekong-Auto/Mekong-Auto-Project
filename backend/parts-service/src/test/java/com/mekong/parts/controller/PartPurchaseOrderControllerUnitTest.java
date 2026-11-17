@@ -9,6 +9,10 @@ import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.po.PartPurchaseOrderCreateRequestDTO;
 import com.mekong.parts.dto.po.PartPurchaseOrderItemRequestDTO;
 import com.mekong.parts.dto.po.PartPurchaseOrderItemResponseDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveItemRequestDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveItemResponseDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveRequestDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveResponseDTO;
 import com.mekong.parts.dto.po.PartPurchaseOrderResponseDTO;
 import com.mekong.parts.service.PartPurchaseOrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +29,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.math.BigDecimal;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -306,5 +312,103 @@ class PartPurchaseOrderControllerUnitTest {
                 .andExpect(jsonPath("$.message", is("Không tìm thấy đơn mua hàng OEM bổ sung kho với poId: " + nonExistingPoId)));
 
         verify(purchaseOrderService).getPurchaseOrderById(nonExistingPoId);
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/purchase-orders/{poId}/receive - Thành công 200 OK khi nhận hàng từng phần")
+    void testReceivePurchaseOrder_Success() throws Exception {
+        UUID poId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+
+        PartPurchaseOrderReceiveRequestDTO request = PartPurchaseOrderReceiveRequestDTO.builder()
+                .referenceNumber("DN-OEM-2026-001")
+                .notes("Nhận đợt 1 về kho")
+                .items(List.of(
+                        PartPurchaseOrderReceiveItemRequestDTO.builder()
+                                .partNumber("PT-000001")
+                                .quantity(10)
+                                .unitCost(new BigDecimal("1350000.00"))
+                                .build()
+                ))
+                .build();
+
+        PartPurchaseOrderReceiveResponseDTO mockResponse = PartPurchaseOrderReceiveResponseDTO.builder()
+                .poId(poId)
+                .poNumber("PO-RCV-00000000000000000001")
+                .orderStatus(PartPurchaseOrderStatus.IN_TRANSIT)
+                .receivedAt(LocalDateTime.now())
+                .referenceNumber("DN-OEM-2026-001")
+                .fullyReceived(false)
+                .totalQuantityReceivedThisTime(10)
+                .items(List.of(
+                        PartPurchaseOrderReceiveItemResponseDTO.builder()
+                                .poItemId(1)
+                                .partId(partId)
+                                .partNumber("PT-000001")
+                                .partName("Bộ má phanh Corolla Cross")
+                                .quantityReceivedThisTime(10)
+                                .totalQuantityReceived(10)
+                                .quantityOrdered(20)
+                                .remainingQuantity(10)
+                                .previousQuantityOnHand(5)
+                                .newQuantityOnHand(15)
+                                .quantityAvailable(15)
+                                .newUnitCost(new BigDecimal("1350000.00"))
+                                .build()
+                ))
+                .build();
+
+        when(purchaseOrderService.receivePurchaseOrder(eq(poId), any(PartPurchaseOrderReceiveRequestDTO.class)))
+                .thenReturn(mockResponse);
+
+        mockMvc.perform(post("/api/v1/parts/purchase-orders/{poId}/receive", poId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", is("Nhận hàng đơn mua hàng OEM bổ sung kho thành công")))
+                .andExpect(jsonPath("$.data.poId", is(poId.toString())))
+                .andExpect(jsonPath("$.data.orderStatus", is("IN_TRANSIT")))
+                .andExpect(jsonPath("$.data.fullyReceived", is(false)))
+                .andExpect(jsonPath("$.data.totalQuantityReceivedThisTime", is(10)))
+                .andExpect(jsonPath("$.data.items[0].remainingQuantity", is(10)));
+
+        verify(purchaseOrderService).receivePurchaseOrder(eq(poId), any(PartPurchaseOrderReceiveRequestDTO.class));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/purchase-orders/{poId}/receive - Thất bại 400 Bad Request khi danh sách items rỗng")
+    void testReceivePurchaseOrder_EmptyItems_Returns400() throws Exception {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrderReceiveRequestDTO request = PartPurchaseOrderReceiveRequestDTO.builder()
+                .items(Collections.emptyList())
+                .build();
+
+        mockMvc.perform(post("/api/v1/parts/purchase-orders/{poId}/receive", poId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts/purchase-orders/{poId}/receive - Thất bại 400 Bad Request khi số lượng <= 0 hoặc unitCost âm")
+    void testReceivePurchaseOrder_InvalidItem_Returns400() throws Exception {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrderReceiveRequestDTO request = PartPurchaseOrderReceiveRequestDTO.builder()
+                .items(List.of(
+                        PartPurchaseOrderReceiveItemRequestDTO.builder()
+                                .partNumber("PT-000001")
+                                .quantity(0)
+                                .unitCost(new BigDecimal("-100.00"))
+                                .build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/parts/purchase-orders/{poId}/receive", poId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
     }
 }

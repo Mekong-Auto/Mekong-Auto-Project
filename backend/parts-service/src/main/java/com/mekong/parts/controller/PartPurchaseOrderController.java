@@ -3,6 +3,8 @@ package com.mekong.parts.controller;
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.po.PartPurchaseOrderCreateRequestDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveRequestDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderReceiveResponseDTO;
 import com.mekong.parts.dto.po.PartPurchaseOrderResponseDTO;
 import com.mekong.parts.service.PartPurchaseOrderService;
 import jakarta.validation.Valid;
@@ -76,6 +78,21 @@ public class PartPurchaseOrderController {
             @PathVariable("poId") UUID poId) {
         PartPurchaseOrderResponseDTO response = purchaseOrderService.getPurchaseOrderById(poId);
         return ResponseEntity.ok(ApiResponse.ok("Tra cứu chi tiết đơn mua hàng OEM thành công", response));
+    }
+
+    /**
+     * POST /api/v1/parts/purchase-orders/{poId}/receive
+     * Nhận hàng từ nhà máy OEM về kho đại lý 3S (Stock Replenishment Goods Receipt).
+     * Hỗ trợ nhận từng phần (Partial Receive) hoặc toàn phần, cập nhật tồn kho vật lý quantity_on_hand,
+     * tính toán giá vốn bình quân gia quyền theo StockCostCalculator, ghi nhật ký part_stock_transactions,
+     * bảo đảm an toàn Concurrency, Idempotency Retry và Deadlock Prevention.
+     */
+    @PostMapping("/{poId}/receive")
+    public ResponseEntity<ApiResponse<PartPurchaseOrderReceiveResponseDTO>> receivePurchaseOrder(
+            @PathVariable("poId") UUID poId,
+            @Valid @RequestBody PartPurchaseOrderReceiveRequestDTO request) {
+        PartPurchaseOrderReceiveResponseDTO response = purchaseOrderService.receivePurchaseOrder(poId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Nhận hàng đơn mua hàng OEM bổ sung kho thành công", response));
     }
 }
 
