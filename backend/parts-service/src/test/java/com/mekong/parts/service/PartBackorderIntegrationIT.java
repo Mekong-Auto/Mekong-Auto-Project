@@ -6,13 +6,21 @@ import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveItemResponseDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO;
 import com.mekong.parts.dto.backorder.PartBackorderResponseDTO;
 import com.mekong.parts.entity.Part;
+import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.entity.PartPOItem;
 import com.mekong.parts.entity.PartPurchaseOrder;
+import com.mekong.parts.entity.PartStockTransaction;
+import com.mekong.parts.repository.PartInventoryRepository;
 import com.mekong.parts.repository.PartPOItemRepository;
 import com.mekong.parts.repository.PartPurchaseOrderRepository;
 import com.mekong.parts.repository.PartRepository;
+import com.mekong.parts.repository.PartStockTransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,6 +56,12 @@ class PartBackorderIntegrationIT {
     @Autowired
     private PartRepository partRepository;
 
+    @Autowired
+    private PartInventoryRepository partInventoryRepository;
+
+    @Autowired
+    private PartStockTransactionRepository partStockTransactionRepository;
+
     private Part testPart;
 
     @BeforeEach
@@ -61,6 +75,15 @@ class PartBackorderIntegrationIT {
                         .retailPrice(new BigDecimal("1850000.00"))
                         .minSafetyStock(10)
                         .warrantyMonths(12)
+                        .build())
+        );
+
+        partInventoryRepository.findByPartId(testPart.getPartId()).orElseGet(() ->
+                partInventoryRepository.save(PartInventory.builder()
+                        .partId(testPart.getPartId())
+                        .quantityOnHand(10)
+                        .quantityReserved(0)
+                        .warehouseLocation("KHO-TEST")
                         .build())
         );
     }
@@ -308,5 +331,425 @@ class PartBackorderIntegrationIT {
 
         assertThat(completed).isTrue();
         assertThat(successCount.get()).isEqualTo(threadCount);
+    }
+
+    @Test
+    @DisplayName("V06 Audit: Các luồng đồng thời cùng requestId tạo Backorder được đồng bộ an toàn qua Advisory Lock")
+    void testConcurrentCreateBackorder_SameRequestId_Deterministic() throws InterruptedException {
+        int threadCount = 4;
+        ExecutorService executorService = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+        UUID sharedRequestId = UUID.randomUUID();
+        UUID sharedJobCardId = UUID.randomUUID();
+        java.util.concurrent.CopyOnWriteArrayList<String> poNumbers = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        for (int i = 0; i < threadCount; i++) {
+            executorService.submit(() -> {
+                try {
+                    startLatch.await();
+                    PartBackorderResponseDTO response = backorderService.createJobCardBackorder(
+                            sharedJobCardId,
+                            PartBackorderCreateRequestDTO.builder()
+                                    .requestId(sharedRequestId)
+                                    .items(List.of(
+                                            PartBackorderItemRequestDTO.builder()
+                                                    .partNumber(testPart.getPartNumber())
+                                                    .quantity(2)
+                                                    .build()
+                                    ))
+                                    .build()
+                    );
+                    if (response != null && response.getPoNumber() != null) {
+                        poNumbers.add(response.getPoNumber());
+                    }
+                } catch (Exception e) {
+                    // Log error if any
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(10, TimeUnit.SECONDS);
+        executorService.shutdown();
+
+        assertThat(completed).isTrue();
+        assertThat(poNumbers).hasSize(threadCount);
+        // Tất cả 4 luồng đều nhận cùng một poNumber duy nhất
+        String expectedPo = poNumbers.get(0);
+        assertThat(poNumbers).allMatch(p -> p.equals(expectedPo));
+    }
+
+    @Test
+    @DisplayName("V07: Nhận đủ toàn bộ hàng Backorder -> PO chuyển RECEIVED, kho tăng tồn, ghi Stock Transaction")
+    void testReceiveBackorder_FullReceive_Success() {
+        // 1. Tạo một đơn PO ở trạng thái ORDERED_FACTORY
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-001-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem item = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(testPart.getPartId())
+                .quantityOrdered(5)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(item);
+
+        PartInventory initialInv = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow();
+        int initialOnHand = initialInv.getQuantityOnHand();
+        int initialReserved = initialInv.getQuantityReserved();
+
+        // 2. Nhận đủ 5 cái vào kho
+        UUID requestId = UUID.randomUUID();
+        BigDecimal inboundCost = new BigDecimal("1200000.00");
+        PartBackorderReceiveRequestDTO request = PartBackorderReceiveRequestDTO.builder()
+                .requestId(requestId)
+                .referenceNumber("GRN-INT-001")
+                .notes("Nhận đủ hàng từ hãng")
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(item.getPoItemId())
+                                .partId(testPart.getPartId())
+                                .quantity(5)
+                                .unitCost(inboundCost)
+                                .build()
+                ))
+                .build();
+
+        PartBackorderReceiveResponseDTO response = backorderService.receiveBackorder(po.getPoId(), request);
+
+        // 3. Kiểm tra response
+        assertThat(response).isNotNull();
+        assertThat(response.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.RECEIVED);
+        assertThat(response.isFullyReceived()).isTrue();
+        assertThat(response.getTotalQuantityReceivedThisTime()).isEqualTo(5);
+        assertThat(response.getItems()).hasSize(1);
+
+        PartBackorderReceiveItemResponseDTO itemResp = response.getItems().get(0);
+        assertThat(itemResp.getRemainingQuantity()).isEqualTo(0);
+        assertThat(itemResp.getTotalQuantityReceived()).isEqualTo(5);
+        assertThat(itemResp.getNewQuantityOnHand()).isEqualTo(initialOnHand + 5);
+        // quantity_reserved KHÔNG được thay đổi
+        assertThat(itemResp.getQuantityAvailable()).isEqualTo((initialOnHand + 5) - initialReserved);
+
+        // 4. Kiểm tra trong database PostgreSQL
+        PartPurchaseOrder dbPo = purchaseOrderRepository.findById(po.getPoId()).orElseThrow();
+        assertThat(dbPo.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.RECEIVED);
+
+        PartInventory dbInv = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow();
+        assertThat(dbInv.getQuantityOnHand()).isEqualTo(initialOnHand + 5);
+        assertThat(dbInv.getQuantityReserved()).isEqualTo(initialReserved);
+
+        // Kiểm tra audit trail trong bảng part_stock_transactions
+        List<PartStockTransaction> txs = partStockTransactionRepository.findByReferenceNumber("RCV-" + requestId);
+        assertThat(txs).hasSize(1);
+        assertThat(txs.get(0).getTransactionType()).isEqualTo(PartStockTransaction.TYPE_INBOUND_PO);
+        assertThat(txs.get(0).getQuantityChanged()).isEqualTo(5);
+        assertThat(txs.get(0).getUnitCost()).isEqualByComparingTo(inboundCost);
+    }
+
+    @Test
+    @DisplayName("V07: Nhận hàng nhiều đợt (Partial Receive) -> Đợt 1 IN_TRANSIT, Đợt 2 RECEIVED")
+    void testReceiveBackorder_PartialReceive_MultiShipment() {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-002-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem item = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(testPart.getPartId())
+                .quantityOrdered(10)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(item);
+
+        PartInventory initialInv = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow();
+        int initialOnHand = initialInv.getQuantityOnHand();
+
+        // Đợt 1: Nhận 4 cái
+        PartBackorderReceiveResponseDTO shipment1 = backorderService.receiveBackorder(po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder()
+                        .items(List.of(
+                                PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(item.getPoItemId())
+                                        .quantity(4)
+                                        .unitCost(new BigDecimal("1200000.00"))
+                                        .build()
+                        ))
+                        .build());
+
+        assertThat(shipment1.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.IN_TRANSIT);
+        assertThat(shipment1.isFullyReceived()).isFalse();
+        assertThat(shipment1.getItems().get(0).getRemainingQuantity()).isEqualTo(6);
+        assertThat(shipment1.getItems().get(0).getTotalQuantityReceived()).isEqualTo(4);
+
+        PartInventory invAfter1 = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow();
+        assertThat(invAfter1.getQuantityOnHand()).isEqualTo(initialOnHand + 4);
+
+        // Đợt 2: Nhận nốt 6 cái còn lại
+        PartBackorderReceiveResponseDTO shipment2 = backorderService.receiveBackorder(po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder()
+                        .items(List.of(
+                                PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(item.getPoItemId())
+                                        .quantity(6)
+                                        .unitCost(new BigDecimal("1250000.00"))
+                                        .build()
+                        ))
+                        .build());
+
+        assertThat(shipment2.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.RECEIVED);
+        assertThat(shipment2.isFullyReceived()).isTrue();
+        assertThat(shipment2.getItems().get(0).getRemainingQuantity()).isEqualTo(0);
+        assertThat(shipment2.getItems().get(0).getTotalQuantityReceived()).isEqualTo(10);
+
+        PartInventory invAfter2 = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow();
+        assertThat(invAfter2.getQuantityOnHand()).isEqualTo(initialOnHand + 10);
+    }
+
+    @Test
+    @DisplayName("V07: Nhận vượt quá số lượng đặt còn lại phải ném IllegalArgumentException")
+    void testReceiveBackorder_OverReceive_ThrowsIllegalArgumentException() {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-003-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem item = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(testPart.getPartId())
+                .quantityOrdered(4)
+                .quantityReceived(3) // chỉ còn 1
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(item);
+
+        PartBackorderReceiveRequestDTO request = PartBackorderReceiveRequestDTO.builder()
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(item.getPoItemId())
+                                .quantity(2) // đòi nhận 2 -> lỗi
+                                .unitCost(new BigDecimal("1200000.00"))
+                                .build()
+                ))
+                .build();
+
+        assertThatThrownBy(() -> backorderService.receiveBackorder(po.getPoId(), request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("vượt quá số lượng đặt còn lại");
+    }
+
+    @Test
+    @DisplayName("V07 Idempotency: Gửi lại cùng requestId và payload trả về kết quả cũ, không tăng tồn kho lần 2")
+    void testReceiveBackorder_IdempotentRetry_ExactMatch() {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-004-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem item = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(testPart.getPartId())
+                .quantityOrdered(5)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(item);
+
+        UUID requestId = UUID.randomUUID();
+        PartBackorderReceiveRequestDTO request = PartBackorderReceiveRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(item.getPoItemId())
+                                .quantity(3)
+                                .unitCost(new BigDecimal("1200000.00"))
+                                .build()
+                ))
+                .build();
+
+        // Lần gọi 1
+        PartBackorderReceiveResponseDTO resp1 = backorderService.receiveBackorder(po.getPoId(), request);
+        int onHandAfterCall1 = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow().getQuantityOnHand();
+
+        // Lần gọi 2: retry cùng requestId và payload
+        PartBackorderReceiveResponseDTO resp2 = backorderService.receiveBackorder(po.getPoId(), request);
+        int onHandAfterCall2 = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow().getQuantityOnHand();
+
+        assertThat(resp2.getPoId()).isEqualTo(resp1.getPoId());
+        assertThat(resp2.getTotalQuantityReceivedThisTime()).isEqualTo(resp1.getTotalQuantityReceivedThisTime());
+        // Số lượng tồn kho không được tăng lần 2
+        assertThat(onHandAfterCall2).isEqualTo(onHandAfterCall1);
+    }
+
+    @Test
+    @DisplayName("V07 Idempotency Conflict: Cùng requestId nhưng khác số lượng -> Trả về HTTP 409 Conflict")
+    void testReceiveBackorder_IdempotentRetry_DifferentQuantity_ThrowsConflict() {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-005-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem item = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(testPart.getPartId())
+                .quantityOrdered(10)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(item);
+
+        UUID requestId = UUID.randomUUID();
+        PartBackorderReceiveRequestDTO request1 = PartBackorderReceiveRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(item.getPoItemId())
+                                .quantity(2)
+                                .unitCost(new BigDecimal("1200000.00"))
+                                .build()
+                ))
+                .build();
+
+        backorderService.receiveBackorder(po.getPoId(), request1);
+
+        PartBackorderReceiveRequestDTO request2WithDifferentQty = PartBackorderReceiveRequestDTO.builder()
+                .requestId(requestId)
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(item.getPoItemId())
+                                .quantity(5) // khác số lượng
+                                .unitCost(new BigDecimal("1200000.00"))
+                                .build()
+                ))
+                .build();
+
+        assertThatThrownBy(() -> backorderService.receiveBackorder(po.getPoId(), request2WithDifferentQty))
+                .isInstanceOf(PartBackorderConflictException.class)
+                .hasMessageContaining("Payload Mismatch");
+    }
+
+    @Test
+    @DisplayName("V07: Đơn hàng ở trạng thái DRAFT không được phép nhận hàng")
+    void testReceiveBackorder_DraftPO_ThrowsIllegalStateException() {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-DRAFT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.DRAFT)
+                .build());
+
+        PartBackorderReceiveRequestDTO request = PartBackorderReceiveRequestDTO.builder()
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .partId(testPart.getPartId())
+                                .quantity(1)
+                                .unitCost(new BigDecimal("1200000.00"))
+                                .build()
+                ))
+                .build();
+
+        assertThatThrownBy(() -> backorderService.receiveBackorder(po.getPoId(), request))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DRAFT");
+    }
+
+    @Test
+    @DisplayName("V07: Đơn hàng đã ở trạng thái RECEIVED không được phép nhận thêm")
+    void testReceiveBackorder_AlreadyReceivedPO_ThrowsIllegalStateException() {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-REC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.RECEIVED)
+                .build());
+
+        PartBackorderReceiveRequestDTO request = PartBackorderReceiveRequestDTO.builder()
+                .items(List.of(
+                        PartBackorderReceiveItemRequestDTO.builder()
+                                .partId(testPart.getPartId())
+                                .quantity(1)
+                                .unitCost(new BigDecimal("1200000.00"))
+                                .build()
+                ))
+                .build();
+
+        assertThatThrownBy(() -> backorderService.receiveBackorder(po.getPoId(), request))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("RECEIVED");
+    }
+
+    @Test
+    @DisplayName("V07 Concurrency: 4 luồng đồng thời gọi receive cùng requestId được đồng bộ an toàn qua Advisory Lock")
+    void testReceiveBackorder_ConcurrentReceives_SameRequestId() throws InterruptedException {
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-INT-RCV-CONC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem item = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(testPart.getPartId())
+                .quantityOrdered(8)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(item);
+
+        int threadCount = 4;
+        ExecutorService executorService = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+        UUID sharedRequestId = UUID.randomUUID();
+        AtomicInteger successCount = new AtomicInteger(0);
+
+        for (int i = 0; i < threadCount; i++) {
+            executorService.submit(() -> {
+                try {
+                    startLatch.await();
+                    PartBackorderReceiveResponseDTO resp = backorderService.receiveBackorder(
+                            po.getPoId(),
+                            PartBackorderReceiveRequestDTO.builder()
+                                    .requestId(sharedRequestId)
+                                    .items(List.of(
+                                            PartBackorderReceiveItemRequestDTO.builder()
+                                                    .poItemId(item.getPoItemId())
+                                                    .quantity(4)
+                                                    .unitCost(new BigDecimal("1200000.00"))
+                                                    .build()
+                                    ))
+                                    .build()
+                    );
+                    if (resp != null && resp.getTotalQuantityReceivedThisTime() == 4) {
+                        successCount.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    // Log error if any
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(10, TimeUnit.SECONDS);
+        executorService.shutdown();
+
+        assertThat(completed).isTrue();
+        assertThat(successCount.get()).isEqualTo(threadCount);
+
+        // Chỉ có đúng 1 giao dịch kho với reference_number = RCV-<sharedRequestId>
+        List<PartStockTransaction> txs = partStockTransactionRepository.findByReferenceNumber("RCV-" + sharedRequestId);
+        assertThat(txs).hasSize(1);
+        assertThat(txs.get(0).getQuantityChanged()).isEqualTo(4);
+
+        // PO item chỉ ghi nhận nhận 4 cái, không bị nhân bội số
+        PartPOItem dbItem = poItemRepository.findById(item.getPoItemId()).orElseThrow();
+        assertThat(dbItem.getQuantityReceived()).isEqualTo(4);
     }
 }

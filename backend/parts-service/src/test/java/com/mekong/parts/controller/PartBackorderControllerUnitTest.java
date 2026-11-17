@@ -273,4 +273,135 @@ class PartBackorderControllerUnitTest {
                 .andExpect(jsonPath("$.success", is(false)))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Payload Mismatch")));
     }
+
+    @Test
+    @DisplayName("POST /backorders/{poId}/receive - Nhận hàng thành công trả về 200 OK")
+    void receiveBackorder_Success() throws Exception {
+        com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO responseDTO =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO.builder()
+                        .poId(samplePoId)
+                        .poNumber("BO-20261117-001")
+                        .orderStatus(PartPurchaseOrderStatus.RECEIVED)
+                        .fullyReceived(true)
+                        .totalQuantityReceivedThisTime(3)
+                        .receivedAt(LocalDateTime.now())
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemResponseDTO.builder()
+                                        .poItemId(101)
+                                        .partId(UUID.randomUUID())
+                                        .partNumber("PT-000001")
+                                        .partName("Má phanh Corolla Cross")
+                                        .quantityReceivedThisTime(3)
+                                        .totalQuantityReceived(3)
+                                        .quantityOrdered(3)
+                                        .remainingQuantity(0)
+                                        .previousQuantityOnHand(5)
+                                        .newQuantityOnHand(8)
+                                        .quantityAvailable(6)
+                                        .previousUnitCost(java.math.BigDecimal.valueOf(100000))
+                                        .newUnitCost(java.math.BigDecimal.valueOf(110000))
+                                        .build()
+                        ))
+                        .build();
+
+        when(backorderService.receiveBackorder(eq(samplePoId), any(com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.class)))
+                .thenReturn(responseDTO);
+
+        String jsonPayload = """
+                {
+                    "requestId": "b0000000-0000-0000-0000-000000000001",
+                    "referenceNumber": "GRN-2026-001",
+                    "notes": "Nhận đủ đợt 1",
+                    "items": [
+                        {
+                            "partNumber": "PT-000001",
+                            "quantity": 3,
+                            "unitCost": 120000.00
+                        }
+                    ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/backorders/{poId}/receive", samplePoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.poId", is(samplePoId.toString())))
+                .andExpect(jsonPath("$.data.orderStatus", is("RECEIVED")))
+                .andExpect(jsonPath("$.data.fullyReceived", is(true)))
+                .andExpect(jsonPath("$.data.totalQuantityReceivedThisTime", is(3)))
+                .andExpect(jsonPath("$.data.items", hasSize(1)));
+    }
+
+    @Test
+    @DisplayName("POST /backorders/{poId}/receive - Lỗi 400 khi danh sách items rỗng")
+    void receiveBackorder_EmptyItems_Returns400() throws Exception {
+        String jsonPayload = """
+                {
+                    "requestId": "b0000000-0000-0000-0000-000000000001",
+                    "items": []
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/backorders/{poId}/receive", samplePoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("POST /backorders/{poId}/receive - Lỗi 409 khi requestId bị xung đột payload")
+    void receiveBackorder_Conflict_Returns409() throws Exception {
+        when(backorderService.receiveBackorder(eq(samplePoId), any(com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.class)))
+                .thenThrow(new com.mekong.parts.common.exception.PartBackorderConflictException(
+                        "requestId đã tồn tại với thông tin nhận hàng khác (Payload Mismatch)"));
+
+        String jsonPayload = """
+                {
+                    "requestId": "b0000000-0000-0000-0000-000000000001",
+                    "items": [
+                        {
+                            "partNumber": "PT-000001",
+                            "quantity": 2,
+                            "unitCost": 120000.00
+                        }
+                    ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/backorders/{poId}/receive", samplePoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Payload Mismatch")));
+    }
+
+    @Test
+    @DisplayName("POST /backorders/{poId}/receive - Lỗi 400 khi PO đang ở trạng thái DRAFT")
+    void receiveBackorder_DraftPO_Returns400() throws Exception {
+        when(backorderService.receiveBackorder(eq(samplePoId), any(com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.class)))
+                .thenThrow(new IllegalStateException("Không thể nhận hàng cho đơn đặt hàng đang ở trạng thái DRAFT"));
+
+        String jsonPayload = """
+                {
+                    "items": [
+                        {
+                            "partNumber": "PT-000001",
+                            "quantity": 2,
+                            "unitCost": 120000.00
+                        }
+                    ]
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts/backorders/{poId}/receive", samplePoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("DRAFT")));
+    }
 }

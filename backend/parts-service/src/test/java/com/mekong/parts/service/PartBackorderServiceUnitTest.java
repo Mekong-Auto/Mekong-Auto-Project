@@ -9,11 +9,15 @@ import com.mekong.parts.dto.backorder.PartBackorderItemRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderResponseDTO;
 import com.mekong.parts.dto.oem.OemPartsOrderResponseDTO;
 import com.mekong.parts.entity.Part;
+import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.entity.PartPOItem;
 import com.mekong.parts.entity.PartPurchaseOrder;
+import com.mekong.parts.entity.PartStockTransaction;
+import com.mekong.parts.repository.PartInventoryRepository;
 import com.mekong.parts.repository.PartPOItemRepository;
 import com.mekong.parts.repository.PartPurchaseOrderRepository;
 import com.mekong.parts.repository.PartRepository;
+import com.mekong.parts.repository.PartStockTransactionRepository;
 import com.mekong.parts.service.impl.PartBackorderServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -51,7 +55,16 @@ class PartBackorderServiceUnitTest {
     private PartRepository partRepository;
 
     @Mock
+    private PartInventoryRepository partInventoryRepository;
+
+    @Mock
+    private PartStockTransactionRepository partStockTransactionRepository;
+
+    @Mock
     private OemFactoryClient oemFactoryClient;
+
+    @Mock
+    private jakarta.persistence.EntityManager entityManager;
 
     private PartBackorderServiceImpl backorderService;
 
@@ -65,7 +78,10 @@ class PartBackorderServiceUnitTest {
                 purchaseOrderRepository,
                 poItemRepository,
                 partRepository,
-                oemFactoryClient
+                partInventoryRepository,
+                partStockTransactionRepository,
+                oemFactoryClient,
+                entityManager
         );
 
         samplePart = Part.builder()
@@ -313,5 +329,265 @@ class PartBackorderServiceUnitTest {
         assertThrows(ResourceNotFoundException.class, () ->
                 backorderService.createJobCardBackorder(sampleJobCardId, request));
         verify(purchaseOrderRepository, never()).save(any(PartPurchaseOrder.class));
+    }
+
+    @Test
+    @DisplayName("receiveBackorder - Nhận đủ toàn bộ số lượng -> orderStatus = RECEIVED, cập nhật kho và giá vốn")
+    void receiveBackorder_FullReceive_Success() {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("BO-TEST-PO-001")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build();
+        PartPOItem poItem = PartPOItem.builder()
+                .poItemId(1)
+                .partId(samplePartId)
+                .quantityOrdered(4)
+                .quantityReceived(0)
+                .targetJobCardId(sampleJobCardId)
+                .build();
+        po.addItem(poItem);
+
+        PartInventory inventory = PartInventory.builder()
+                .inventoryId(1)
+                .partId(samplePartId)
+                .quantityOnHand(10)
+                .quantityReserved(2)
+                .warehouseLocation("KHO-A1")
+                .build();
+
+        when(purchaseOrderRepository.findByIdForUpdate(poId)).thenReturn(Optional.of(po));
+        when(partRepository.findById(samplePartId)).thenReturn(Optional.of(samplePart));
+        when(partRepository.findByIdForUpdate(samplePartId)).thenReturn(Optional.of(samplePart));
+        when(partInventoryRepository.findByPartIdForUpdate(samplePartId)).thenReturn(Optional.of(inventory));
+        when(partStockTransactionRepository.save(any(PartStockTransaction.class)))
+                .thenAnswer(inv -> {
+                    PartStockTransaction tx = inv.getArgument(0);
+                    tx.setTransactionId(UUID.randomUUID());
+                    return tx;
+                });
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO request =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.builder()
+                        .notes("Nhận đủ 4 bộ má phanh")
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(1)
+                                        .partId(samplePartId)
+                                        .quantity(4)
+                                        .unitCost(BigDecimal.valueOf(120000))
+                                        .build()
+                        ))
+                        .build();
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO response =
+                backorderService.receiveBackorder(poId, request);
+
+        assertNotNull(response);
+        assertEquals(PartPurchaseOrderStatus.RECEIVED, response.getOrderStatus());
+        assertTrue(response.isFullyReceived());
+        assertEquals(4, response.getTotalQuantityReceivedThisTime());
+
+        // Kiểm tra số lượng tồn kho tăng đúng 4 đơn vị
+        assertEquals(14, inventory.getQuantityOnHand());
+        // Số lượng giữ chỗ KHÔNG được thay đổi
+        assertEquals(2, inventory.getQuantityReserved());
+        // Số lượng khả dụng tăng tương ứng
+        assertEquals(12, response.getItems().get(0).getQuantityAvailable());
+
+        // PO item đã nhận đủ 4/4
+        assertEquals(4, poItem.getQuantityReceived());
+        assertEquals(0, response.getItems().get(0).getRemainingQuantity());
+    }
+
+    @Test
+    @DisplayName("receiveBackorder - Nhận một phần (Partial Receive) -> orderStatus = IN_TRANSIT, còn lại 2")
+    void receiveBackorder_PartialReceive_Success() {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("BO-TEST-PO-002")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build();
+        PartPOItem poItem = PartPOItem.builder()
+                .poItemId(1)
+                .partId(samplePartId)
+                .quantityOrdered(4)
+                .quantityReceived(0)
+                .targetJobCardId(sampleJobCardId)
+                .build();
+        po.addItem(poItem);
+
+        PartInventory inventory = PartInventory.builder()
+                .inventoryId(1)
+                .partId(samplePartId)
+                .quantityOnHand(5)
+                .quantityReserved(0)
+                .warehouseLocation("KHO-B2")
+                .build();
+
+        when(purchaseOrderRepository.findByIdForUpdate(poId)).thenReturn(Optional.of(po));
+        when(partRepository.findById(samplePartId)).thenReturn(Optional.of(samplePart));
+        when(partRepository.findByIdForUpdate(samplePartId)).thenReturn(Optional.of(samplePart));
+        when(partInventoryRepository.findByPartIdForUpdate(samplePartId)).thenReturn(Optional.of(inventory));
+        when(partStockTransactionRepository.save(any(PartStockTransaction.class)))
+                .thenAnswer(inv -> {
+                    PartStockTransaction tx = inv.getArgument(0);
+                    tx.setTransactionId(UUID.randomUUID());
+                    return tx;
+                });
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO request =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.builder()
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(1)
+                                        .quantity(2) // nhận 2 trong tổng số 4
+                                        .unitCost(BigDecimal.valueOf(110000))
+                                        .build()
+                        ))
+                        .build();
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO response =
+                backorderService.receiveBackorder(poId, request);
+
+        assertNotNull(response);
+        assertEquals(PartPurchaseOrderStatus.IN_TRANSIT, response.getOrderStatus());
+        assertFalse(response.isFullyReceived());
+        assertEquals(2, response.getTotalQuantityReceivedThisTime());
+        assertEquals(2, poItem.getQuantityReceived());
+        assertEquals(2, response.getItems().get(0).getRemainingQuantity());
+        assertEquals(7, inventory.getQuantityOnHand());
+    }
+
+    @Test
+    @DisplayName("receiveBackorder - Báo lỗi khi nhận vượt số lượng đặt còn lại")
+    void receiveBackorder_OverReceive_ThrowsIllegalArgumentException() {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("BO-TEST-PO-003")
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build();
+        PartPOItem poItem = PartPOItem.builder()
+                .poItemId(1)
+                .partId(samplePartId)
+                .quantityOrdered(4)
+                .quantityReceived(3) // đã nhận 3, chỉ còn 1
+                .build();
+        po.addItem(poItem);
+
+        when(purchaseOrderRepository.findByIdForUpdate(poId)).thenReturn(Optional.of(po));
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO request =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.builder()
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(1)
+                                        .quantity(2) // đòi nhận 2 -> vượt quá 1
+                                        .unitCost(BigDecimal.valueOf(110000))
+                                        .build()
+                        ))
+                        .build();
+
+        assertThrows(IllegalArgumentException.class, () ->
+                backorderService.receiveBackorder(poId, request));
+    }
+
+    @Test
+    @DisplayName("receiveBackorder - Báo lỗi khi PO đang ở trạng thái DRAFT")
+    void receiveBackorder_DraftPO_ThrowsIllegalStateException() {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("BO-TEST-PO-DRAFT")
+                .orderStatus(PartPurchaseOrderStatus.DRAFT)
+                .build();
+
+        when(purchaseOrderRepository.findByIdForUpdate(poId)).thenReturn(Optional.of(po));
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO request =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.builder()
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO.builder()
+                                        .partId(samplePartId)
+                                        .quantity(1)
+                                        .unitCost(BigDecimal.valueOf(110000))
+                                        .build()
+                        ))
+                        .build();
+
+        assertThrows(IllegalStateException.class, () ->
+                backorderService.receiveBackorder(poId, request));
+    }
+
+    @Test
+    @DisplayName("receiveBackorder - Báo lỗi khi PO đã ở trạng thái RECEIVED")
+    void receiveBackorder_AlreadyReceivedPO_ThrowsIllegalStateException() {
+        UUID poId = UUID.randomUUID();
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("BO-TEST-PO-RECEIVED")
+                .orderStatus(PartPurchaseOrderStatus.RECEIVED)
+                .build();
+
+        when(purchaseOrderRepository.findByIdForUpdate(poId)).thenReturn(Optional.of(po));
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO request =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.builder()
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO.builder()
+                                        .partId(samplePartId)
+                                        .quantity(1)
+                                        .unitCost(BigDecimal.valueOf(110000))
+                                        .build()
+                        ))
+                        .build();
+
+        assertThrows(IllegalStateException.class, () ->
+                backorderService.receiveBackorder(poId, request));
+    }
+
+    @Test
+    @DisplayName("receiveBackorder - Idempotency Conflict: cùng requestId nhưng khác số lượng -> Ném 409 Conflict")
+    void receiveBackorder_IdempotencyConflict_ThrowsConflict() {
+        UUID poId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+
+        PartStockTransaction existingTx = PartStockTransaction.builder()
+                .transactionId(UUID.randomUUID())
+                .partId(samplePartId)
+                .referenceNumber("RCV-" + requestId)
+                .quantityChanged(2) // đã nhận sl 2
+                .unitCost(BigDecimal.valueOf(100000))
+                .balanceQuantity(10)
+                .balanceUnitCost(BigDecimal.valueOf(100000))
+                .build();
+
+        PartPurchaseOrder po = PartPurchaseOrder.builder()
+                .poId(poId)
+                .poNumber("BO-TEST-PO-CONFLICT")
+                .orderStatus(PartPurchaseOrderStatus.IN_TRANSIT)
+                .build();
+
+        when(partStockTransactionRepository.findByReferenceNumber("RCV-" + requestId))
+                .thenReturn(List.of(existingTx));
+        when(purchaseOrderRepository.findById(poId)).thenReturn(Optional.of(po));
+
+        com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO requestWithDifferentQty =
+                com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO.builder()
+                        .requestId(requestId)
+                        .items(List.of(
+                                com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO.builder()
+                                        .partId(samplePartId)
+                                        .quantity(5) // gửi yêu cầu sl 5
+                                        .unitCost(BigDecimal.valueOf(100000))
+                                        .build()
+                        ))
+                        .build();
+
+        assertThrows(PartBackorderConflictException.class, () ->
+                backorderService.receiveBackorder(poId, requestWithDifferentQty));
     }
 }

@@ -3,6 +3,8 @@ package com.mekong.parts.controller;
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO;
 import com.mekong.parts.dto.backorder.PartBackorderResponseDTO;
 import com.mekong.parts.service.PartBackorderService;
 import jakarta.validation.Valid;
@@ -81,5 +83,18 @@ public class PartBackorderController {
             @PathVariable("poId") UUID poId) {
         PartBackorderResponseDTO backorder = backorderService.getBackorderById(poId);
         return ResponseEntity.ok(ApiResponse.ok("Tra cứu chi tiết đơn đặt hàng bù thành công", backorder));
+    }
+
+    /**
+     * POST /api/v1/parts/backorders/{poId}/receive
+     * Nhận hàng từ đơn đặt hàng bù (Backorder) từ hãng về kho (hỗ trợ nhận từng phần hoặc toàn bộ).
+     * Cập nhật số lượng tồn kho (quantity_on_hand), tính lại giá vốn bình quân gia quyền và ghi nhận stock transaction.
+     */
+    @PostMapping("/backorders/{poId}/receive")
+    public ResponseEntity<ApiResponse<PartBackorderReceiveResponseDTO>> receiveBackorder(
+            @PathVariable("poId") UUID poId,
+            @Valid @RequestBody PartBackorderReceiveRequestDTO request) {
+        PartBackorderReceiveResponseDTO response = backorderService.receiveBackorder(poId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Nhận hàng vào kho thành công", response));
     }
 }

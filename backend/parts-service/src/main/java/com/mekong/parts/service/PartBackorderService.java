@@ -2,6 +2,8 @@ package com.mekong.parts.service;
 
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO;
 import com.mekong.parts.dto.backorder.PartBackorderResponseDTO;
 
 import java.util.List;
@@ -32,4 +34,11 @@ public interface PartBackorderService {
      * Tra cứu chi tiết một đơn Backorder theo PO ID.
      */
     PartBackorderResponseDTO getBackorderById(UUID poId);
+
+    /**
+     * Nhận hàng phụ tùng từ đơn đặt hàng bù (Backorder) về kho.
+     * Hỗ trợ nhận một phần (Partial Receive) hoặc toàn bộ (Full Receive).
+     * Cập nhật số lượng tồn kho (quantity_on_hand), tính lại giá vốn bình quân gia quyền và ghi nhận stock transaction.
+     */
+    PartBackorderReceiveResponseDTO receiveBackorder(UUID poId, PartBackorderReceiveRequestDTO request);
 }
