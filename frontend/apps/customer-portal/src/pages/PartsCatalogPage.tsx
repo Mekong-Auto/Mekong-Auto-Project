@@ -113,10 +113,10 @@ export function PartsCatalogPage() {
     return tokens.join(' ');
   }, [selectedModel, selectedCategory, keyword]);
 
-  // Query dữ liệu phụ tùng trực tiếp từ Backend API (báo lỗi kết nối nếu backend chưa chạy)
+  // Query dữ liệu phụ tùng trực tiếp từ Backend API (chỉ lấy phụ tùng Đang kinh doanh - ACTIVE)
   const { data, isPending, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['customer-parts-catalog', effectiveKeyword, page, pageSize, sortOption],
-    queryFn: () => getParts({ keyword: effectiveKeyword, page, size: pageSize, sort: sortOption }),
+    queryFn: () => getParts({ keyword: effectiveKeyword, status: 'ACTIVE', page, size: pageSize, sort: sortOption }),
     retry: false,
   });
 
@@ -132,6 +132,10 @@ export function PartsCatalogPage() {
   };
 
   const handleOpenOrder = (part: PartSummaryDTO, type: 'service' | 'pickup' = 'service') => {
+    if (part.status === 'DISCONTINUED') {
+      alert('Sản phẩm này hiện đã ngừng kinh doanh, không thể đặt lịch hẹn lắp đặt.');
+      return;
+    }
     setOrderPart(part);
     setOrderType(type);
     setOrderSuccess(false);
@@ -501,10 +505,12 @@ export function PartsCatalogPage() {
             </div>
           )}
 
-          {/* Grid sản phẩm */}
+          {/* Grid sản phẩm (Chỉ hiển thị phụ tùng Đang kinh doanh) */}
           {!isPending && !isError && data?.content && data.content.length > 0 && (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {data.content.map((part) => {
+              {data.content
+                .filter((part) => (part.status || 'ACTIVE') === 'ACTIVE')
+                .map((part) => {
                 const modelTag = extractCarModel(part.partName);
                 const title = cleanPartName(part.partName);
 
@@ -880,7 +886,11 @@ export function PartsCatalogPage() {
                   </div>
                   <div className="rounded-2xl border border-line bg-mist/60 p-3.5">
                     <span className="text-[11px] font-bold text-muted uppercase">Tình trạng</span>
-                    <p className="mt-0.5 text-sm font-bold text-brand-600">Sẵn hàng tại đại lý</p>
+                    {partDetail.status === 'DISCONTINUED' ? (
+                      <p className="mt-0.5 text-sm font-bold text-rose-600">Ngừng kinh doanh</p>
+                    ) : (
+                      <p className="mt-0.5 text-sm font-bold text-brand-600">Sẵn hàng tại đại lý</p>
+                    )}
                   </div>
                 </div>
 
@@ -893,16 +903,22 @@ export function PartsCatalogPage() {
                     </div>
                   </div>
 
-                  <Button
-                    variant="brand"
-                    size="md"
-                    onClick={() => {
-                      setSelectedPartId(null);
-                      handleOpenOrder(partDetail, 'service');
-                    }}
-                  >
-                    Đặt lịch hẹn lắp đặt ngay
-                  </Button>
+                  {partDetail.status === 'DISCONTINUED' ? (
+                    <Button variant="outline" size="md" disabled className="cursor-not-allowed opacity-60">
+                      Đã ngừng kinh doanh
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="brand"
+                      size="md"
+                      onClick={() => {
+                        setSelectedPartId(null);
+                        handleOpenOrder(partDetail, 'service');
+                      }}
+                    >
+                      Đặt lịch hẹn lắp đặt ngay
+                    </Button>
+                  )}
                 </div>
 
                 <p className="mt-4 text-center text-xs text-muted">

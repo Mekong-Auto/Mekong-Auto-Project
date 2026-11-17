@@ -5,6 +5,8 @@ import type {
   PartQueryParams,
   PartInventoryDTO,
   InventoryQueryParams,
+  CreatePartDTO,
+  UpdatePartDTO,
 } from '@mekong/types';
 import { env } from '@mekong/config';
 
@@ -15,10 +17,11 @@ const API_BASE = `${env.partsApiUrl || 'http://localhost:8085'}/api/v1/parts`;
  * GET /api/v1/parts
  */
 export async function fetchParts(params: PartQueryParams = {}): Promise<PartsPageResponse<PartSummaryDTO>> {
-  const { keyword = '', page = 0, size = 20, sort = 'partNumber,asc' } = params;
+  const { keyword = '', status, page = 0, size = 20, sort = 'partNumber,asc' } = params;
 
   const query = new URLSearchParams();
   if (keyword.trim()) query.set('keyword', keyword.trim());
+  if (status && status !== 'ALL') query.set('status', status);
   query.set('page', String(page));
   query.set('size', String(size));
   if (sort) query.set('sort', sort);
@@ -248,6 +251,168 @@ export async function fetchLowStock(
       );
     }
     throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * 6. Thêm mới phụ tùng vào danh mục (Catalog Create)
+ * POST /api/v1/parts
+ */
+export async function createPart(dto: CreatePartDTO): Promise<PartDetailDTO> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch(API_BASE, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(dto),
+      signal: controller.signal,
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json?.message || `Thêm mới phụ tùng thất bại (Mã lỗi ${res.status})`);
+    }
+
+    if (json && json.data) {
+      return json.data as PartDetailDTO;
+    }
+    throw new Error('Dữ liệu phụ tùng trả về không hợp lệ');
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ (Timeout).');
+    }
+    if (err instanceof Error) {
+      throw err;
+    }
+    throw new Error('Lỗi không xác định khi thêm mới phụ tùng.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * 7. Cập nhật thông tin phụ tùng (Catalog Update)
+ * PUT /api/v1/parts/{id}
+ */
+export async function updatePart(id: string, dto: UpdatePartDTO): Promise<PartDetailDTO> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch(`${API_BASE}/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(dto),
+      signal: controller.signal,
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json?.message || `Cập nhật phụ tùng thất bại (Mã lỗi ${res.status})`);
+    }
+
+    if (json && json.data) {
+      return json.data as PartDetailDTO;
+    }
+    throw new Error('Dữ liệu cập nhật không hợp lệ');
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ (Timeout).');
+    }
+    if (err instanceof Error) {
+      throw err;
+    }
+    throw new Error('Lỗi không xác định khi cập nhật phụ tùng.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * 8. Ngừng kinh doanh phụ tùng (Catalog Discontinue - Soft Delete)
+ * DELETE /api/v1/parts/{id}
+ */
+export async function discontinuePart(id: string): Promise<PartDetailDTO> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch(`${API_BASE}/${id}`, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json?.message || `Ngừng kinh doanh phụ tùng thất bại (Mã lỗi ${res.status})`);
+    }
+
+    if (json && json.data) {
+      return json.data as PartDetailDTO;
+    }
+    throw new Error('Dữ liệu phản hồi không hợp lệ');
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ (Timeout).');
+    }
+    if (err instanceof Error) {
+      throw err;
+    }
+    throw new Error('Lỗi không xác định khi ngừng kinh doanh phụ tùng.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * 9. Kích hoạt lại kinh doanh phụ tùng (Catalog Reactivate)
+ * PATCH /api/v1/parts/{id}/status
+ */
+export async function activatePart(id: string): Promise<PartDetailDTO> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch(`${API_BASE}/${id}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ status: 'ACTIVE' }),
+      signal: controller.signal,
+    });
+
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json?.message || `Kích hoạt kinh doanh phụ tùng thất bại (Mã lỗi ${res.status})`);
+    }
+
+    if (json && json.data) {
+      return json.data as PartDetailDTO;
+    }
+    throw new Error('Dữ liệu phản hồi không hợp lệ');
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ (Timeout).');
+    }
+    if (err instanceof Error) {
+      throw err;
+    }
+    throw new Error('Lỗi không xác định khi kích hoạt lại phụ tùng.');
   } finally {
     clearTimeout(timeout);
   }

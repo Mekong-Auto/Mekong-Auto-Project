@@ -25,7 +25,11 @@ Tài liệu tra cứu nhanh kiến trúc, chức năng, danh mục file và tr�
 | :--- | :--- | :--- | :--- | :---: |
 | **Kết nối PostgreSQL thật & Health Check** | Kết nối database `mekong_parts` qua Docker, kiểm tra tình trạng kết nối và số lượng bảng thực tế trong schema public | `GET /api/v1/parts/health` | `DatabaseHealthController.java`, `application.yml` | ĐÃ HOÀN THÀNH |
 | **Parts Catalog: Danh sách, phân trang & tìm kiếm** | Lấy danh mục phụ tùng phân trang LIMIT/OFFSET tại database, tìm kiếm linh hoạt theo từ khóa trong mã hoặc tên phụ tùng, sắp xếp đa trường | `GET /api/v1/parts` | `PartCatalogController.java`, `PartCatalogServiceImpl.java`, `PartRepository.java` | ĐÃ HOÀN THÀNH |
-| **Tra cứu chi tiết theo UUID** | Lấy thông số kỹ thuật, giá vốn, giá bán lẻ, thời hạn bảo hành, vị trí kho và số lượng tồn theo UUID phụ tùng | `GET /api/v1/parts/{id}` | `PartCatalogController.java`, `PartCatalogServiceImpl.java`, `PartRepository.java` | ĐÃ HOÀN THÀNH |
+| **Catalog CRUD: Thêm mới phụ tùng (T01)** | Thêm phụ tùng mới vào danh mục, kiểm tra trùng SKU, check retailPrice >= unitCost, khởi tạo vị trí kho và tồn kho ban đầu | `POST /api/v1/parts` | `CreatePartRequestDTO.java`, `PartCatalogController.java`, `PartCatalogServiceImpl.java` | ĐÃ HOÀN THÀNH |
+| **Catalog CRUD: Tra cứu chi tiết theo UUID (T02)** | Lấy thông số kỹ thuật, giá vốn, giá bán lẻ, thời hạn bảo hành, vị trí kho và số lượng tồn theo UUID phụ tùng | `GET /api/v1/parts/{id}` | `PartCatalogController.java`, `PartCatalogServiceImpl.java`, `PartRepository.java` | ĐÃ HOÀN THÀNH |
+| **Catalog CRUD: Cập nhật phụ tùng (T03)** | Chỉnh sửa tên, đơn vị, giá vốn, giá niêm yết, thời hạn bảo hành, định mức an toàn, vị trí lưu kho | `PUT /api/v1/parts/{id}` | `UpdatePartRequestDTO.java`, `PartCatalogController.java`, `PartCatalogServiceImpl.java` | ĐÃ HOÀN THÀNH |
+| **Catalog CRUD: Ngừng kinh doanh (T04)** | Ngừng kinh doanh phụ tùng (Soft Delete), bảo lưu toàn bộ lịch sử kho và đơn hàng cũ an toàn tuyệt đối | `DELETE /api/v1/parts/{id}` | `PartCommercialStatus.java`, `PartCatalogController.java`, `PartCatalogServiceImpl.java` | ĐÃ HOÀN THÀNH |
+| **Catalog CRUD: Kích hoạt lại / Lọc trạng thái (T05)** | Mở bán lại phụ tùng và hỗ trợ lọc danh mục theo trạng thái ACTIVE / DISCONTINUED | `PATCH /api/v1/parts/{id}/status` | `PartCommercialStatus.java`, `PartCatalogController.java`, `PartCatalogServiceImpl.java` | ĐÃ HOÀN THÀNH |
 | **Tra cứu chi tiết theo mã phụ tùng (SKU)** | Tra cứu nhanh theo mã định danh duy nhất (`partNumber`) phục vụ quét barcode và bán lẻ tại quầy POS | `GET /api/v1/parts/code/{partNumber}` | `PartCatalogController.java`, `PartCatalogServiceImpl.java`, `PartRepository.java` | ĐÃ HOÀN THÀNH |
 | **Tính toán tồn kho & Chống N+1 query** | Tính toán tự động `quantityAvailable` và trạng thái `stockStatus`; gom batch lookup danh sách kho bằng một truy vấn `IN (...)` cố định 2 queries / request | Nghiệp vụ nội bộ | `PartCatalogServiceImpl.java`, `PartInventoryRepository.java`, `StockStatus.java` | ĐÃ HOÀN THÀNH |
 | **Chuẩn hóa API Envelope & Bắt lỗi toàn cục** | Đóng gói JSON chuẩn hóa `ApiResponse<T>`, bắt lỗi tập trung (400, 404, 500) kèm timestamp và thông điệp tiếng Việt | Dùng chung | `ApiResponse.java`, `GlobalExceptionHandler.java`, `ResourceNotFoundException.java` | ĐÃ HOÀN THÀNH |
@@ -76,9 +80,13 @@ Các API đã sẵn sàng nhận request trên cổng `8085`:
 | Method | Endpoint | Chức năng chính | Controller phụ trách |
 | :---: | :--- | :--- | :--- |
 | `GET` | `/api/v1/parts/health` | Kiểm tra kết nối PostgreSQL và đếm số lượng bảng thực tế | `DatabaseHealthController.java` |
-| `GET` | `/api/v1/parts` | Danh sách phụ tùng phân trang, tìm kiếm theo từ khóa (`keyword`) và sắp xếp (`sort`) | `PartCatalogController.java` |
-| `GET` | `/api/v1/parts/{id}` | Lấy chi tiết thông số, giá vốn, bảo hành và kho theo `UUID` | `PartCatalogController.java` |
+| `GET` | `/api/v1/parts` | Danh sách phụ tùng phân trang, tìm kiếm theo từ khóa (`keyword`), lọc trạng thái (`status`) và sắp xếp (`sort`) | `PartCatalogController.java` |
+| `GET` | `/api/v1/parts/{id}` | Lấy chi tiết thông số, giá vốn, bảo hành và kho theo `UUID` (T02) | `PartCatalogController.java` |
 | `GET` | `/api/v1/parts/code/{partNumber}` | Tra cứu thông số và tồn kho nhanh theo mã định danh duy nhất (SKU) | `PartCatalogController.java` |
+| `POST` | `/api/v1/parts` | Thêm mới phụ tùng vào danh mục kèm tồn kho ban đầu (T01) | `PartCatalogController.java` |
+| `PUT` | `/api/v1/parts/{id}` | Cập nhật thông số, giá vốn, giá bán, vị trí kho phụ tùng (T03) | `PartCatalogController.java` |
+| `DELETE` | `/api/v1/parts/{id}` | Ngừng kinh doanh phụ tùng (Soft Delete bảo lưu lịch sử) (T04) | `PartCatalogController.java` |
+| `PATCH` | `/api/v1/parts/{id}/status` | Kích hoạt lại / Chuyển đổi trạng thái kinh doanh thương mại (T05) | `PartCatalogController.java` |
 
 > [!TIP]
 > Để xem chi tiết tham số query params, ví dụ JSON Request / Response và quy ước mã lỗi (HTTP 200, 400, 404, 500), vui lòng xem tại **[Tài Liệu REST API Danh Mục Phụ Tùng trong README.md](README.md#tài-liệu-rest-api-danh-mục-phụ-tùng-parts-catalog-api-contract)**.

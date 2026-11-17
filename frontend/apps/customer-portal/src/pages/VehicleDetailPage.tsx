@@ -464,15 +464,15 @@ function VehiclePartsRecommendation({ carName }: { carName: string }) {
     }, 3500);
   };
 
-  // Gọi API parts-service (cổng 8085)
+  // Gọi API parts-service (cổng 8085) - chỉ lấy phụ tùng Đang kinh doanh
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['vehicle-recommended-parts', carModel],
-    queryFn: () => getParts({ keyword: carModel, size: 60, sort: 'partNumber,asc' }),
+    queryFn: () => getParts({ keyword: carModel, status: 'ACTIVE', size: 60, sort: 'partNumber,asc' }),
     staleTime: 5 * 60 * 1000,
   });
 
-  const rawParts = data?.content ?? [];
-  const totalParts = data?.totalElements ?? 0;
+  const rawParts = (data?.content ?? []).filter((p) => (p.status || 'ACTIVE') === 'ACTIVE');
+  const totalParts = rawParts.length;
 
   // Chọn chính xác 5 - 6 sản phẩm đại diện cho 5 - 6 nhóm linh kiện khác nhau (không bị trùng loại)
   const recommendedParts = useMemo(() => {

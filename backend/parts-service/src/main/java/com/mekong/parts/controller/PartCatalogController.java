@@ -1,28 +1,39 @@
 package com.mekong.parts.controller;
 
 import com.mekong.parts.common.response.ApiResponse;
+import com.mekong.parts.dto.CreatePartRequestDTO;
 import com.mekong.parts.dto.PageResponse;
+import com.mekong.parts.dto.PartCommercialStatus;
 import com.mekong.parts.dto.PartDetailDTO;
 import com.mekong.parts.dto.PartSummaryDTO;
+import com.mekong.parts.dto.UpdatePartRequestDTO;
 import com.mekong.parts.service.PartCatalogService;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * REST Controller cung cấp API tra cứu danh mục và chi tiết phụ tùng xe.
+ * REST Controller cung cấp API CRUD danh mục và tra cứu phụ tùng xe (T01–T05).
  */
 @RestController
 @RequestMapping("/api/v1/parts")
@@ -41,9 +52,10 @@ public class PartCatalogController {
 
     /**
      * GET /api/v1/parts
-     * Lấy danh sách phụ tùng có phân trang và tìm kiếm theo từ khóa.
+     * Lấy danh sách phụ tùng có phân trang, tìm kiếm theo từ khóa và lọc theo trạng thái.
      *
      * @param keyword Từ khóa tìm kiếm theo mã hoặc tên (tùy chọn)
+     * @param status  Trạng thái kinh doanh (ACTIVE hoặc DISCONTINUED)
      * @param page    Số trang (bắt đầu từ 0, mặc định 0)
      * @param size    Số phần tử mỗi trang (mặc định 20, tối đa 100)
      * @param sort    Tiêu chí sắp xếp (mặc định partNumber,asc)
@@ -51,6 +63,7 @@ public class PartCatalogController {
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<PartSummaryDTO>>> getParts(
             @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "status", required = false) PartCommercialStatus status,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size,
             @RequestParam(value = "sort", defaultValue = "partNumber,asc") String[] sort
@@ -58,7 +71,7 @@ public class PartCatalogController {
         Sort validatedSort = parseAndValidateSort(sort);
         Pageable pageable = PageRequest.of(page, size, validatedSort);
 
-        Page<PartSummaryDTO> pageResult = partCatalogService.getPartsCatalog(keyword, pageable);
+        Page<PartSummaryDTO> pageResult = partCatalogService.getPartsCatalog(keyword, status, pageable);
         PageResponse<PartSummaryDTO> response = PageResponse.from(pageResult);
 
         return ResponseEntity.ok(ApiResponse.ok("Lấy danh mục phụ tùng thành công", response));
@@ -88,6 +101,72 @@ public class PartCatalogController {
         return ResponseEntity.ok(ApiResponse.ok("Tra cứu phụ tùng thành công", detail));
     }
 
+    /**
+     * POST /api/v1/parts
+     * Thêm mới phụ tùng vào danh mục (T01).
+     *
+     * @param request Dữ liệu tạo mới phụ tùng
+     */
+    @PostMapping
+    public ResponseEntity<ApiResponse<PartDetailDTO>> createPart(
+            @Valid @RequestBody CreatePartRequestDTO request
+    ) {
+        PartDetailDTO created = partCatalogService.createPart(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok("Thêm mới phụ tùng vào danh mục thành công", created));
+    }
+
+    /**
+     * PUT /api/v1/parts/{id}
+     * Cập nhật thông tin phụ tùng trong danh mục (T03).
+     *
+     * @param id      UUID của phụ tùng cần sửa
+     * @param request Dữ liệu cập nhật
+     */
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse<PartDetailDTO>> updatePart(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody UpdatePartRequestDTO request
+    ) {
+        PartDetailDTO updated = partCatalogService.updatePart(id, request);
+        return ResponseEntity.ok(ApiResponse.ok("Cập nhật thông tin phụ tùng thành công", updated));
+    }
+
+    /**
+     * DELETE /api/v1/parts/{id}
+     * Ngừng kinh doanh phụ tùng (Soft Delete) (T04).
+     *
+     * @param id UUID của phụ tùng cần ngừng kinh doanh
+     */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<PartDetailDTO>> discontinuePart(
+            @PathVariable("id") UUID id
+    ) {
+        PartDetailDTO discontinued = partCatalogService.discontinuePart(id);
+        return ResponseEntity.ok(ApiResponse.ok("Ngừng kinh doanh phụ tùng thành công", discontinued));
+    }
+
+    /**
+     * PATCH /api/v1/parts/{id}/status
+     * Cập nhật trạng thái kinh doanh / Kích hoạt lại (T05).
+     *
+     * @param id   UUID của phụ tùng
+     * @param body Payload chứa status ("ACTIVE" hoặc "DISCONTINUED")
+     */
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<ApiResponse<PartDetailDTO>> updatePartStatus(
+            @PathVariable("id") UUID id,
+            @RequestBody Map<String, String> body
+    ) {
+        String statusStr = body != null ? body.get("status") : null;
+        PartCommercialStatus status = PartCommercialStatus.ACTIVE;
+        if (statusStr != null && statusStr.equalsIgnoreCase("DISCONTINUED")) {
+            status = PartCommercialStatus.DISCONTINUED;
+        }
+        PartDetailDTO updated = partCatalogService.updatePartStatus(id, status);
+        return ResponseEntity.ok(ApiResponse.ok("Cập nhật trạng thái kinh doanh thành công", updated));
+    }
+
     private Sort parseAndValidateSort(String[] sortParams) {
         if (sortParams == null || sortParams.length == 0) {
             return Sort.by(Sort.Direction.ASC, "partNumber");
@@ -98,12 +177,8 @@ public class PartCatalogController {
             String prop = sortParams[0].trim();
             String dirStr = sortParams[1].trim();
             validateSortProperty(prop);
-            if (dirStr.equalsIgnoreCase("asc") || dirStr.equalsIgnoreCase("desc")) {
-                Sort.Direction dir = dirStr.equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
-                return Sort.by(new Sort.Order(dir, prop));
-            } else {
-                throw new IllegalArgumentException("Chiều sắp xếp không hợp lệ: '" + dirStr + "'. Hỗ trợ: asc, desc");
-            }
+            Sort.Direction direction = Sort.Direction.fromOptionalString(dirStr).orElse(Sort.Direction.ASC);
+            return Sort.by(direction, prop);
         }
 
         List<Sort.Order> orders = new ArrayList<>();
@@ -112,21 +187,14 @@ public class PartCatalogController {
                 continue;
             }
             String[] parts = param.split(",");
-            String property = parts[0].trim();
-            validateSortProperty(property);
+            String prop = parts[0].trim();
+            validateSortProperty(prop);
 
             Sort.Direction direction = Sort.Direction.ASC;
             if (parts.length > 1) {
-                String dirStr = parts[1].trim();
-                if (dirStr.equalsIgnoreCase("desc")) {
-                    direction = Sort.Direction.DESC;
-                } else if (dirStr.equalsIgnoreCase("asc")) {
-                    direction = Sort.Direction.ASC;
-                } else {
-                    throw new IllegalArgumentException("Chiều sắp xếp không hợp lệ: '" + dirStr + "'. Hỗ trợ: asc, desc");
-                }
+                direction = Sort.Direction.fromOptionalString(parts[1].trim()).orElse(Sort.Direction.ASC);
             }
-            orders.add(new Sort.Order(direction, property));
+            orders.add(new Sort.Order(direction, prop));
         }
 
         return orders.isEmpty() ? Sort.by(Sort.Direction.ASC, "partNumber") : Sort.by(orders);
@@ -134,9 +202,8 @@ public class PartCatalogController {
 
     private void validateSortProperty(String property) {
         if (!ALLOWED_SORT_PROPERTIES.contains(property)) {
-            throw new IllegalArgumentException(String.format(
-                    "Trường sắp xếp không hợp lệ: '%s'. Các trường được hỗ trợ: %s",
-                    property, ALLOWED_SORT_PROPERTIES));
+            throw new IllegalArgumentException("Thuộc tính sắp xếp không hợp lệ: " + property +
+                    ". Các thuộc tính cho phép: " + ALLOWED_SORT_PROPERTIES);
         }
     }
 }

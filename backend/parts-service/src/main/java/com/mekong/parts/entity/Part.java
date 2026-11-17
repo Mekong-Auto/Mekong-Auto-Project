@@ -45,6 +45,9 @@ public class Part {
     @Column(name = "min_safety_stock", nullable = false)
     private Integer minSafetyStock = 0;
 
+    @jakarta.persistence.Transient
+    private com.mekong.parts.dto.PartCommercialStatus status = com.mekong.parts.dto.PartCommercialStatus.ACTIVE;
+
     public Part() {
     }
 
@@ -187,6 +190,14 @@ public class Part {
 
     public void setMinSafetyStock(Integer minSafetyStock) {
         this.minSafetyStock = minSafetyStock;
+    }
+
+    public com.mekong.parts.dto.PartCommercialStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(com.mekong.parts.dto.PartCommercialStatus status) {
+        this.status = status != null ? status : com.mekong.parts.dto.PartCommercialStatus.ACTIVE;
     }
 
     @Override

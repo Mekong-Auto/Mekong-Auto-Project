@@ -1,4 +1,28 @@
 export type StockStatus = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NO_INVENTORY_RECORD';
+export type PartCommercialStatus = 'ACTIVE' | 'DISCONTINUED';
+
+export interface CreatePartDTO {
+  partNumber: string;
+  partName: string;
+  unit: string;
+  unitCost: number;
+  retailPrice: number;
+  warrantyMonths?: number;
+  minSafetyStock?: number;
+  warehouseLocation?: string;
+  initialQuantity?: number;
+}
+
+export interface UpdatePartDTO {
+  partName?: string;
+  unit?: string;
+  unitCost?: number;
+  retailPrice?: number;
+  warrantyMonths?: number;
+  minSafetyStock?: number;
+  warehouseLocation?: string;
+  status?: PartCommercialStatus;
+}
 
 export interface PartSummaryDTO {
   partId: string;
@@ -11,6 +35,7 @@ export interface PartSummaryDTO {
   quantityAvailable: number;
   minSafetyStock: number;
   stockStatus: StockStatus;
+  status?: PartCommercialStatus;
 }
 
 export interface PartDetailDTO extends PartSummaryDTO {
@@ -31,6 +56,7 @@ export interface PartInventoryDTO {
   quantityAvailable: number;
   minSafetyStock: number;
   stockStatus: StockStatus;
+  status?: PartCommercialStatus;
 }
 
 export interface InventoryQueryParams {
@@ -54,6 +80,7 @@ export interface PartsPageResponse<T = PartSummaryDTO> {
 
 export interface PartQueryParams {
   keyword?: string;
+  status?: string;
   page?: number;
   size?: number;
   sort?: string;

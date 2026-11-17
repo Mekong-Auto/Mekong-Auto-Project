@@ -8,10 +8,11 @@ const API_BASE = `${env.partsApiUrl || 'http://localhost:8085'}/api/v1/parts`;
  * Không sử dụng mock fallback để đảm bảo môi trường kiểm thử QA phản ánh chính xác dữ liệu máy chủ.
  */
 export async function getParts(params: PartQueryParams = {}): Promise<PartsPageResponse<PartSummaryDTO>> {
-  const { keyword = '', page = 0, size = 12, sort = 'partNumber,asc' } = params;
+  const { keyword = '', status = 'ACTIVE', page = 0, size = 12, sort = 'partNumber,asc' } = params;
 
   const query = new URLSearchParams();
   if (keyword.trim()) query.set('keyword', keyword.trim());
+  if (status && status !== 'ALL') query.set('status', status);
   query.set('page', String(page));
   query.set('size', String(size));
   if (sort) query.set('sort', sort);

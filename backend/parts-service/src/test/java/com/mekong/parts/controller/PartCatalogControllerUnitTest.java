@@ -2,9 +2,12 @@ package com.mekong.parts.controller;
 
 import com.mekong.parts.common.exception.GlobalExceptionHandler;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
+import com.mekong.parts.dto.CreatePartRequestDTO;
+import com.mekong.parts.dto.PartCommercialStatus;
 import com.mekong.parts.dto.PartDetailDTO;
 import com.mekong.parts.dto.PartSummaryDTO;
 import com.mekong.parts.dto.StockStatus;
+import com.mekong.parts.dto.UpdatePartRequestDTO;
 import com.mekong.parts.service.PartCatalogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,7 +30,7 @@ import static org.hamcrest.Matchers.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +63,7 @@ class PartCatalogControllerUnitTest {
                 .quantityAvailable(45)
                 .minSafetyStock(10)
                 .stockStatus(StockStatus.IN_STOCK)
+                .status(PartCommercialStatus.ACTIVE)
                 .build();
     }
 
@@ -78,6 +82,7 @@ class PartCatalogControllerUnitTest {
                 .quantityAvailable(45)
                 .minSafetyStock(10)
                 .stockStatus(StockStatus.IN_STOCK)
+                .status(PartCommercialStatus.ACTIVE)
                 .build();
     }
 
@@ -88,7 +93,7 @@ class PartCatalogControllerUnitTest {
         PartSummaryDTO dto = createSampleSummaryDTO(id, "PT-000001", "Bugi Denso Iridium");
         PageImpl<PartSummaryDTO> page = new PageImpl<>(List.of(dto), PageRequest.of(0, 20), 1);
 
-        when(partCatalogService.getPartsCatalog(eq(null), any())).thenReturn(page);
+        when(partCatalogService.getPartsCatalog(eq(null), eq(null), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/v1/parts")
                         .accept(MediaType.APPLICATION_JSON))
@@ -113,7 +118,7 @@ class PartCatalogControllerUnitTest {
         PartSummaryDTO dto = createSampleSummaryDTO(id, "PT-000005", "Lọc gió cabin Corolla");
         PageImpl<PartSummaryDTO> page = new PageImpl<>(List.of(dto), PageRequest.of(0, 10), 1);
 
-        when(partCatalogService.getPartsCatalog(eq("Corolla"), any())).thenReturn(page);
+        when(partCatalogService.getPartsCatalog(eq("Corolla"), eq(null), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/v1/parts")
                         .param("keyword", "Corolla")
@@ -149,7 +154,7 @@ class PartCatalogControllerUnitTest {
     @Test
     @DisplayName("GET /api/v1/parts với size vượt ngưỡng (>100) trả HTTP 400 Bad Request")
     void getParts_sizeTooLarge_returns400() throws Exception {
-        when(partCatalogService.getPartsCatalog(eq(null), any()))
+        when(partCatalogService.getPartsCatalog(eq(null), eq(null), any()))
                 .thenThrow(new IllegalArgumentException("Kích thước trang (size) tối đa cho phép là 100"));
 
         mockMvc.perform(get("/api/v1/parts")
@@ -161,7 +166,7 @@ class PartCatalogControllerUnitTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/parts/{id} thành công trả HTTP 200 và PartDetailDTO")
+    @DisplayName("GET /api/v1/parts/{id} thành công trả HTTP 200 và PartDetailDTO (T02)")
     void getPartById_success_returns200() throws Exception {
         UUID id = UUID.randomUUID();
         PartDetailDTO detail = createSampleDetailDTO(id, "PT-000010", "Dầu phanh DOT 4");
@@ -229,5 +234,102 @@ class PartCatalogControllerUnitTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success", is(false)))
                 .andExpect(jsonPath("$.message", containsString("Không tìm thấy")));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/parts thành công trả HTTP 201 Created (T01)")
+    void createPart_validRequest_returns201() throws Exception {
+        UUID id = UUID.randomUUID();
+        PartDetailDTO detail = createSampleDetailDTO(id, "PT-009999", "Bugi Denso Mới");
+
+        when(partCatalogService.createPart(any(CreatePartRequestDTO.class))).thenReturn(detail);
+
+        String jsonPayload = """
+                {
+                    "partNumber": "PT-009999",
+                    "partName": "Bugi Denso Mới",
+                    "unit": "Cái",
+                    "unitCost": 180000.00,
+                    "retailPrice": 250000.00,
+                    "warrantyMonths": 12,
+                    "minSafetyStock": 10,
+                    "warehouseLocation": "KHO-A-01-K1",
+                    "initialQuantity": 50
+                }
+                """;
+
+        mockMvc.perform(post("/api/v1/parts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", containsString("thành công")))
+                .andExpect(jsonPath("$.data.partNumber", is("PT-009999")));
+    }
+
+    @Test
+    @DisplayName("PUT /api/v1/parts/{id} thành công trả HTTP 200 (T03)")
+    void updatePart_validRequest_returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        PartDetailDTO detail = createSampleDetailDTO(id, "PT-000010", "Dầu phanh DOT 4 Nâng Cấp");
+
+        when(partCatalogService.updatePart(eq(id), any(UpdatePartRequestDTO.class))).thenReturn(detail);
+
+        String jsonPayload = """
+                {
+                    "partName": "Dầu phanh DOT 4 Nâng Cấp",
+                    "unitCost": 190000.00,
+                    "retailPrice": 270000.00
+                }
+                """;
+
+        mockMvc.perform(put("/api/v1/parts/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.partName", is("Dầu phanh DOT 4 Nâng Cấp")));
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/parts/{id} ngừng kinh doanh thành công trả HTTP 200 (T04)")
+    void discontinuePart_returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        PartDetailDTO detail = PartDetailDTO.builder()
+                .partId(id)
+                .partNumber("PT-000010")
+                .partName("Dầu phanh DOT 4")
+                .unit("Chai")
+                .unitCost(new BigDecimal("180000.00"))
+                .retailPrice(new BigDecimal("250000.00"))
+                .status(PartCommercialStatus.DISCONTINUED)
+                .build();
+
+        when(partCatalogService.discontinuePart(id)).thenReturn(detail);
+
+        mockMvc.perform(delete("/api/v1/parts/{id}", id)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", containsString("Ngừng kinh doanh")));
+    }
+
+    @Test
+    @DisplayName("PATCH /api/v1/parts/{id}/status cập nhật trạng thái kinh doanh trả HTTP 200 (T05)")
+    void updatePartStatus_reactivate_returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        PartDetailDTO detail = createSampleDetailDTO(id, "PT-000010", "Dầu phanh DOT 4");
+
+        when(partCatalogService.updatePartStatus(eq(id), eq(PartCommercialStatus.ACTIVE))).thenReturn(detail);
+
+        mockMvc.perform(patch("/api/v1/parts/{id}/status", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"ACTIVE\"}")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.status", is("ACTIVE")));
     }
 }
