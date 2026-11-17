@@ -1,9 +1,12 @@
 package com.mekong.parts.service.impl;
 
 import com.mekong.parts.common.exception.ResourceNotFoundException;
+import com.mekong.parts.dto.CreatePartRequestDTO;
+import com.mekong.parts.dto.PartCommercialStatus;
 import com.mekong.parts.dto.PartDetailDTO;
 import com.mekong.parts.dto.PartSummaryDTO;
 import com.mekong.parts.dto.StockStatus;
+import com.mekong.parts.dto.UpdatePartRequestDTO;
 import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.repository.PartInventoryRepository;
@@ -17,6 +20,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +28,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Triển khai nghiệp vụ tra cứu và quản lý danh mục phụ tùng.
+ * Triển khai nghiệp vụ tra cứu và quản lý danh mục phụ tùng (Hỗ trợ nghiệp vụ CRUD T01–T05).
  */
 @Service
 @Transactional(readOnly = true)
@@ -43,6 +47,11 @@ public class PartCatalogServiceImpl implements PartCatalogService {
 
     @Override
     public Page<PartSummaryDTO> getPartsCatalog(String keyword, Pageable pageable) {
+        return getPartsCatalog(keyword, null, pageable);
+    }
+
+    @Override
+    public Page<PartSummaryDTO> getPartsCatalog(String keyword, PartCommercialStatus status, Pageable pageable) {
         validatePagination(pageable);
         Pageable effectivePageable = ensureDeterministicSort(pageable);
 
@@ -67,6 +76,7 @@ public class PartCatalogServiceImpl implements PartCatalogService {
                 .collect(Collectors.toMap(PartInventory::getPartId, inv -> inv, (inv1, inv2) -> inv1));
 
         List<PartSummaryDTO> dtoList = partPage.getContent().stream()
+                .filter(part -> status == null || part.getStatus() == status)
                 .map(part -> toSummaryDTO(part, inventoryMap.get(part.getPartId())))
                 .toList();
 
@@ -95,6 +105,150 @@ public class PartCatalogServiceImpl implements PartCatalogService {
 
         PartInventory inventory = partInventoryRepository.findByPartId(part.getPartId()).orElse(null);
         return toDetailDTO(part, inventory);
+    }
+
+    @Override
+    @Transactional
+    public PartDetailDTO createPart(CreatePartRequestDTO request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin yêu cầu thêm mới không được rỗng");
+        }
+
+        String partNumber = request.getPartNumber() != null ? request.getPartNumber().trim().toUpperCase() : null;
+        if (partNumber == null || partNumber.isEmpty()) {
+            throw new IllegalArgumentException("Mã phụ tùng (partNumber) không được để trống");
+        }
+
+        if (partRepository.existsByPartNumber(partNumber)) {
+            throw new IllegalArgumentException("Mã phụ tùng đã tồn tại trong hệ thống: " + partNumber);
+        }
+
+        BigDecimal unitCost = request.getUnitCost();
+        BigDecimal retailPrice = request.getRetailPrice();
+
+        if (unitCost == null || unitCost.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Giá vốn nhập kho không được âm");
+        }
+        if (retailPrice == null || retailPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Giá bán lẻ niêm yết không được âm");
+        }
+        if (retailPrice.compareTo(unitCost) < 0) {
+            throw new IllegalArgumentException("Giá niêm yết bán lẻ không được nhỏ hơn giá vốn nhập kho (retailPrice >= unitCost)");
+        }
+
+        Part newPart = Part.builder()
+                .partNumber(partNumber)
+                .partName(request.getPartName().trim())
+                .unit(request.getUnit().trim())
+                .unitCost(unitCost)
+                .retailPrice(retailPrice)
+                .warrantyMonths(request.getWarrantyMonths())
+                .minSafetyStock(request.getMinSafetyStock())
+                .build();
+        newPart.setStatus(PartCommercialStatus.ACTIVE);
+
+        Part savedPart = partRepository.save(newPart);
+
+        int initialQty = request.getInitialQuantity() != null ? Math.max(0, request.getInitialQuantity()) : 0;
+        String location = request.getWarehouseLocation() != null && !request.getWarehouseLocation().trim().isEmpty()
+                ? request.getWarehouseLocation().trim().toUpperCase()
+                : "KHO-A-01-K1";
+
+        PartInventory newInventory = PartInventory.builder()
+                .partId(savedPart.getPartId())
+                .warehouseLocation(location)
+                .quantityOnHand(initialQty)
+                .quantityReserved(0)
+                .build();
+
+        PartInventory savedInventory = partInventoryRepository.save(newInventory);
+
+        return toDetailDTO(savedPart, savedInventory);
+    }
+
+    @Override
+    @Transactional
+    public PartDetailDTO updatePart(UUID partId, UpdatePartRequestDTO request) {
+        if (partId == null) {
+            throw new IllegalArgumentException("Mã UUID phụ tùng (partId) không được để trống");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Dữ liệu cập nhật không được để trống");
+        }
+
+        Part part = partRepository.findById(partId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phụ tùng với ID: " + partId));
+
+        if (request.getPartName() != null && !request.getPartName().trim().isEmpty()) {
+            part.setPartName(request.getPartName().trim());
+        }
+
+        if (request.getUnit() != null && !request.getUnit().trim().isEmpty()) {
+            part.setUnit(request.getUnit().trim());
+        }
+
+        if (request.getUnitCost() != null) {
+            if (request.getUnitCost().compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Giá vốn không được âm");
+            }
+            part.setUnitCost(request.getUnitCost());
+        }
+
+        if (request.getRetailPrice() != null) {
+            if (request.getRetailPrice().compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Giá niêm yết không được âm");
+            }
+            part.setRetailPrice(request.getRetailPrice());
+        }
+
+        if (part.getRetailPrice().compareTo(part.getUnitCost()) < 0) {
+            throw new IllegalArgumentException("Giá niêm yết bán lẻ không được nhỏ hơn giá vốn nhập kho");
+        }
+
+        if (request.getWarrantyMonths() != null) {
+            part.setWarrantyMonths(request.getWarrantyMonths());
+        }
+
+        if (request.getMinSafetyStock() != null) {
+            part.setMinSafetyStock(request.getMinSafetyStock());
+        }
+
+        if (request.getStatus() != null) {
+            part.setStatus(request.getStatus());
+        }
+
+        Part updatedPart = partRepository.save(part);
+
+        PartInventory inventory = partInventoryRepository.findByPartId(partId).orElse(null);
+        if (inventory != null && request.getWarehouseLocation() != null && !request.getWarehouseLocation().trim().isEmpty()) {
+            inventory.setWarehouseLocation(request.getWarehouseLocation().trim().toUpperCase());
+            inventory = partInventoryRepository.save(inventory);
+        }
+
+        return toDetailDTO(updatedPart, inventory);
+    }
+
+    @Override
+    @Transactional
+    public PartDetailDTO discontinuePart(UUID partId) {
+        return updatePartStatus(partId, PartCommercialStatus.DISCONTINUED);
+    }
+
+    @Override
+    @Transactional
+    public PartDetailDTO updatePartStatus(UUID partId, PartCommercialStatus status) {
+        if (partId == null) {
+            throw new IllegalArgumentException("Mã UUID phụ tùng (partId) không được để trống");
+        }
+
+        Part part = partRepository.findById(partId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phụ tùng với ID: " + partId));
+
+        part.setStatus(status != null ? status : PartCommercialStatus.ACTIVE);
+        Part savedPart = partRepository.save(part);
+
+        PartInventory inventory = partInventoryRepository.findByPartId(partId).orElse(null);
+        return toDetailDTO(savedPart, inventory);
     }
 
     private void validatePagination(Pageable pageable) {
@@ -136,6 +290,7 @@ public class PartCatalogServiceImpl implements PartCatalogService {
                 .quantityAvailable(available)
                 .minSafetyStock(part.getMinSafetyStock())
                 .stockStatus(status)
+                .status(part.getStatus() != null ? part.getStatus() : PartCommercialStatus.ACTIVE)
                 .build();
     }
 
@@ -160,6 +315,7 @@ public class PartCatalogServiceImpl implements PartCatalogService {
                 .quantityAvailable(available)
                 .minSafetyStock(part.getMinSafetyStock())
                 .stockStatus(status)
+                .status(part.getStatus() != null ? part.getStatus() : PartCommercialStatus.ACTIVE)
                 .build();
     }
 
