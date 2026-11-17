@@ -91,6 +91,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/backorders")
                                 .hasRole("SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-photos")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/backorders")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "CUSTOMER")
 

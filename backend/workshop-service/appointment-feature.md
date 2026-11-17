@@ -834,6 +834,25 @@ Khoảng thời gian chỉ lọc doanh thu theo thời điểm approve quotation
 - Chưa gửi email/SMS cho recall invitation.
 - Đã có Parts issue vật lý best-effort khi Job Card vào `IN_PROGRESS` với requestId idempotent;
 - Đã có Parts backorder create/query theo Job Card; nhận hàng và auto-reserve vẫn phụ thuộc Parts Service.
+
+### Ảnh tiếp nhận xe
+
+`POST /api/v1/services/job-cards/{id}/intake-photos` nhận `multipart/form-data` với một hoặc
+nhiều part tên `files`. Chỉ chấp nhận `image/jpeg`, `image/png` và `image/webp`; ảnh được lưu
+trên MinIO tại `job-cards/{jobCardId}/intake/{uuid}.{ext}`. Endpoint dành cho
+`SERVICE_ADVISOR` và `FOREMAN_QC`, trả về `JobCardResponse` có thêm mảng `intakePhotos`.
+
+Ví dụ:
+
+```bash
+curl -u advisor:password -X POST \
+  -F "files=@vehicle-front.jpg;type=image/jpeg" \
+  http://localhost:8084/api/v1/services/job-cards/{id}/intake-photos
+```
+
+Workshop dùng `MINIO_ENDPOINT` để kết nối nội bộ và `MINIO_PUBLIC_URL` để tạo URL mà trình
+duyệt có thể truy cập. Compose mặc định dùng bucket `mekong-workshop`, access key
+`minioadmin`, secret key `minioadmin`.
 - Chưa có JWT/identity production; Basic Auth hiện tại được giữ nguyên.
 - Dashboard hiện là summary tổng hợp, chưa có báo cáo theo ngày hoặc utilization lịch sử từng bay.
 - Các thay đổi trạng thái và tạo task chưa có cơ chế lock phân tán chống tranh chấp đồng thời.
