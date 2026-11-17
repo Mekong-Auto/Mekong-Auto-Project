@@ -833,6 +833,14 @@ class PartBackorderIntegrationIT {
         assertThat(boResponse.getItems()).hasSize(1);
         Integer poItemId = boResponse.getItems().get(0).getPoItemId();
 
+        // Trong môi trường CI (không có Mockoon OEM giả lập), PO tạo ở trạng thái DRAFT.
+        // Mô phỏng nhà máy xác nhận đơn hàng (chuyển sang ORDERED_FACTORY) trước khi nhận hàng.
+        PartPurchaseOrder createdPo = purchaseOrderRepository.findById(boResponse.getPoId()).orElseThrow();
+        if (createdPo.getOrderStatus() == PartPurchaseOrderStatus.DRAFT) {
+            createdPo.setOrderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY);
+            purchaseOrderRepository.saveAndFlush(createdPo);
+        }
+
         // 4. Đợt 1: Nhà máy giao trước 3 cái (nhận một phần)
         UUID rcv1RequestId = UUID.randomUUID();
         PartBackorderReceiveResponseDTO rcv1Resp = backorderService.receiveBackorder(
