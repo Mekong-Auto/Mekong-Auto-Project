@@ -41,6 +41,8 @@ public class SecurityConfig {
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/customer-vehicles")
+                                .hasAnyRole("SERVICE_ADVISOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/service-bays", "/api/v1/services/technicians")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-packages")
@@ -111,7 +113,9 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(
                 "http://localhost:5173",
                 "http://localhost:5174",
-                "http://localhost:5175"));
+                "http://localhost:5175",
+                "http://localhost:8081",
+                "http://localhost:19006"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
         configuration.setAllowCredentials(true);
@@ -134,6 +138,7 @@ public class SecurityConfig {
                         .build(),
                 User.withUsername("advisor").password("{noop}password").roles("SERVICE_ADVISOR").build(),
                 User.withUsername("technician").password("{noop}password").roles("TECHNICIAN").build(),
-                User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build());
+                User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build(),
+                User.withUsername("admin").password("{noop}password").roles("ADMIN").build());
     }
 }

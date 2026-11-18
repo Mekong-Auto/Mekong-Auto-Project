@@ -142,7 +142,7 @@ export const workshopService = {
       }
       return found;
     }
-    const url = resolveServiceUrl('workshop', `/vehicles/${cleanVin}`);
+    const url = resolveServiceUrl('workshop', `/services/vehicles/${cleanVin}`);
     const res = await axiosClient.get<
       CustomerVehicle & { customer?: { full_name?: string; phone?: string } }
     >(url);
@@ -161,7 +161,7 @@ export const workshopService = {
       await new Promise((r) => setTimeout(r, 300));
       return MOCK_RECALLS[cleanVin] || null;
     }
-    const url = resolveServiceUrl('finance', `/services/recalls/check/${cleanVin}`);
+    const url = resolveServiceUrl('workshop', `/services/public/recalls/check/${cleanVin}`);
     const res = await axiosClient.get<RecallAlert | null>(url);
     return res.data;
   },
@@ -207,9 +207,24 @@ export const workshopService = {
 
       return { job_card_number: jobCardNumber };
     }
-    const url = resolveServiceUrl('workshop', '/services/reception');
-    const res = await axiosClient.post<{ job_card_number: string }>(url, payload);
-    return res.data;
+    const url = resolveServiceUrl('workshop', '/services/job-cards');
+    const res = await axiosClient.post<{
+      jobCardNumber?: string;
+      job_card_number?: string;
+    }>(url, {
+      vin: payload.vin,
+      customerId: payload.customer_id,
+      intakeOdometer: payload.mileage_at_intake ?? payload.odo_in ?? payload.mileage_in ?? payload.current_mileage,
+      fuelLevel: payload.fuel_level,
+      intakeImages: payload.intake_images ? JSON.stringify(payload.intake_images) : '[]',
+      initialSymptoms: payload.initial_symptoms ?? payload.task_name,
+      serviceType: payload.service_type ?? 'GENERAL_REPAIR',
+      serviceAdvisorId: payload.service_advisor_id,
+      foremanId: payload.foreman_id,
+    });
+    return {
+      job_card_number: res.data.job_card_number ?? res.data.jobCardNumber ?? '',
+    };
   },
 
   // 4. Lấy danh sách công việc của Kỹ thuật viên tại khoang xưởng
@@ -266,17 +281,24 @@ export const workshopService = {
 
     const url = resolveServiceUrl(
       'workshop',
-      `/services/job-cards/${jobCardId}/status`
+      `/services/job-cards/${jobCardId}/tasks/${taskId}/status?status=${encodeURIComponent(newStatus)}`
     );
-    const res = await axiosClient.put<TechnicianJobTask>(url, {
-      task_id: taskId,
-      status: newStatus,
-      timestamp: nowIso,
-    });
+    const res = await axiosClient.patch<any>(url);
     return {
-      ...res.data,
-      started_at: formatTimeDisplay(res.data.started_at),
-      finished_at: formatTimeDisplay(res.data.finished_at),
+      task_id: res.data.id ?? res.data.task_id ?? taskId,
+      job_card_id: res.data.jobCardId ?? res.data.job_card_id ?? jobCardId,
+      job_card_number: res.data.jobCardNumber ?? res.data.job_card_number ?? '',
+      vin: res.data.vin ?? '',
+      license_plate: res.data.licensePlate ?? res.data.license_plate ?? '',
+      task_name: res.data.taskName ?? res.data.task_name ?? '',
+      standard_labor_hours: res.data.standardLaborHours ?? res.data.standard_labor_hours ?? 0,
+      hourly_rate: res.data.hourlyRate ?? res.data.hourly_rate ?? 0,
+      status: res.data.status ?? newStatus,
+      started_at: formatTimeDisplay(res.data.startedAt ?? res.data.started_at),
+      finished_at: formatTimeDisplay(res.data.finishedAt ?? res.data.finished_at),
+      bay_id: res.data.bayId ?? res.data.bay_id,
+      bay_number: res.data.bayNumber ?? res.data.bay_number,
+      technician_id: res.data.technicianId ?? res.data.technician_id,
     };
   },
 };

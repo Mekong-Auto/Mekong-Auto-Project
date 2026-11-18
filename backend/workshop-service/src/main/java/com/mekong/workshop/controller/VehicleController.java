@@ -37,4 +37,5 @@ public class VehicleController {
             @PathVariable String vin, Authentication authentication) {
         return vehicleService.getServiceHistory(vin, WorkshopCustomerIdentity.customerId(authentication));
     }
+
 }
