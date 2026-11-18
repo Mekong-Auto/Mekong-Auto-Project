@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarPlus, ClipboardList, LogOut, ShieldCheck, Star, UserRound } from 'lucide-react';
+import { CalendarCheck, ClipboardList, LogOut, ShieldCheck, Star, UserRound } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../lib/cn';
 import { demoCustomer, demoVehicle } from '../data/account';
@@ -15,7 +15,7 @@ const items = [
   { to: '/customer/repair-tracking', label: 'Theo dõi sửa chữa', icon: ClipboardList },
   { to: '/customer/warranty', label: 'Sổ bảo hành', icon: ShieldCheck },
   { to: '/customer/reviews', label: 'Đánh giá dịch vụ', icon: Star },
-  { to: '/customer/service-bookings', label: 'Đặt lịch dịch vụ', icon: CalendarPlus },
+  { to: '/customer/appointments', label: 'Lịch hẹn của tôi', icon: CalendarCheck },
 ];
 
 export function CustomerLayout() {
