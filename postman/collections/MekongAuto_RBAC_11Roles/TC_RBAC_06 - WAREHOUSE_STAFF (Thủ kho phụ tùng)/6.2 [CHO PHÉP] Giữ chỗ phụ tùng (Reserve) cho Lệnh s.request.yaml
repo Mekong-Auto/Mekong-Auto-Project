@@ -1,0 +1,30 @@
+$kind: http-request
+name: 6.2 [CHO PHÉP] Giữ chỗ phụ tùng (Reserve) cho Lệnh sửa chữa
+description: "Giữ chỗ 10 phụ tùng PT-000422 cho Job Card độc lập 33333333-...0062 (Idempotent: chạy lại nhiều lần vẫn trả về 201 Created)."
+url: http://localhost:8085/api/v1/parts/job-cards/33333333-3333-3333-3333-333333330062/reserve
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "quotationId": "51000001-1000-4000-8000-000000000062",
+      "quotationVersion": 1,
+      "items": [
+        {
+          "partNumber": "PT-000422",
+          "quantity": 10
+        }
+      ],
+      "notes": "Thủ kho giữ chỗ phụ tùng cho Job Card"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_06.2 - Giữ chỗ phụ tùng thành công (HTTP 200/201)', function () {
+          pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+      });
+    language: text/javascript
+order: 2000

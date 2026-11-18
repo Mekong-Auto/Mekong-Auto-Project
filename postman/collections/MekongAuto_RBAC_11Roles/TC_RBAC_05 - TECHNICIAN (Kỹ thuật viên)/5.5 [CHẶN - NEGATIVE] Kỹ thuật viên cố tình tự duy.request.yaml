@@ -1,0 +1,26 @@
+$kind: http-request
+name: 5.5 [CHẶN - NEGATIVE] Kỹ thuật viên cố tình tự duyệt nghiệm thu QC
+description: Kỹ thuật viên không được phép tự xác nhận QC Passed cho công việc của mình.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/qc-inspections
+method: POST
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0pzh}}"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "inspectorId": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      "testDriveRequired": false,
+      "checklistItems": "[]",
+      "result": "PASSED"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_05.5 - Chặn Kỹ thuật viên tự duyệt QC (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 5000

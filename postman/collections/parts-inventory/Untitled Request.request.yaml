@@ -1,8 +1,0 @@
-$kind: http-request
-description: ""
-url: http://localhost:8085/api/v1/parts/inventory?page=0&size=5
-method: GET
-queryParams:
-  page: "0"
-  size: "5"
-order: 1000

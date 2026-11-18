@@ -1,8 +1,0 @@
-$kind: http-request
-name: http://localhost:8085/api/v1/parts/inventory
-description: ""
-url: http://localhost:8085/api/v1/parts/inventory?status=UNKNOWN_STATUS
-method: GET
-queryParams:
-  status: UNKNOWN_STATUS
-order: 11000

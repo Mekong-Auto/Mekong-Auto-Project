@@ -1,0 +1,31 @@
+$kind: http-request
+name: 6.4 [CHO PHÉP] Tạo đơn đặt hàng hãng (Backorder) gắn trực tiếp với Job Card
+description: Tạo đơn đặt hàng hãng (Backorder) cho phụ tùng thiếu và liên kết đúng với Job Card.
+url: http://localhost:8085/api/v1/parts/job-cards/33333333-3333-3333-3333-333333330062/backorders
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "88888888-1111-4222-8333-444444440064",
+      "createdBy": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+      "items": [
+        {
+          "partNumber": "PT-000022",
+          "quantity": 2
+        }
+      ],
+      "notes": "Đặt hàng hãng bổ sung phụ tùng cho lệnh sửa chữa"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_06.4 - Tạo đơn Backorder gắn với Job Card thành công (HTTP 200/201)', function () {
+          pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+          pm.expect(pm.response.json().success).to.be.true;
+      });
+    language: text/javascript
+order: 4000

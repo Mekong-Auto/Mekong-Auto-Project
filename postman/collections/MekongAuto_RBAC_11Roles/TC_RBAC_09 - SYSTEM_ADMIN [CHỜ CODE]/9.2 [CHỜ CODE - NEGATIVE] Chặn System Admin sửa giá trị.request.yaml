@@ -1,0 +1,9 @@
+$kind: http-request
+name: 9.2 [CHỜ CODE - NEGATIVE] Chặn System Admin sửa giá trị hợp đồng hoặc xác nhận thu tiền
+description: "[KHUNG CHỜ CODE SALES/FINANCE] Bị từ chối 403 Forbidden khi truy cập hoặc chỉnh sửa hợp đồng/hóa đơn."
+url: http://localhost:8082/api/v1/sales/contracts/ecb3b184-9971-465d-8f5e-9485eda96ebe
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_120s}}"
+order: 2000
