@@ -22,6 +22,62 @@ ON CONFLICT (vin) DO UPDATE SET
     warranty_end_date = COALESCE(customer_vehicles.warranty_end_date, EXCLUDED.warranty_end_date),
     warranty_km_limit = COALESCE(customer_vehicles.warranty_km_limit, EXCLUDED.warranty_km_limit);
 
+INSERT INTO public.customer_vehicles
+    (vin, license_plate, customer_id, brand, model, variant, color, production_year,
+     current_mileage, warranty_end_date, warranty_km_limit, delivered_at, model_code)
+SELECT
+    'RL4BZ3CDX' || LPAD(seed_number::text, 8, '0'),
+    '51A-TEST' || LPAD(seed_number::text, 2, '0'),
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    'Toyota',
+    CASE (seed_number - 4) % 5
+        WHEN 0 THEN 'Vios'
+        WHEN 1 THEN 'Fortuner'
+        WHEN 2 THEN 'Hilux'
+        WHEN 3 THEN 'Camry'
+        ELSE 'Innova Cross'
+    END,
+    CASE (seed_number - 4) % 5
+        WHEN 0 THEN '1.5G CVT'
+        WHEN 1 THEN '2.4G 4x2'
+        WHEN 2 THEN '2.4E 4x2'
+        WHEN 3 THEN '2.0G'
+        ELSE '2.0G HEV'
+    END,
+    CASE (seed_number - 4) % 5
+        WHEN 0 THEN 'Bạc'
+        WHEN 1 THEN 'Trắng'
+        WHEN 2 THEN 'Xám'
+        WHEN 3 THEN 'Đen'
+        ELSE 'Nâu'
+    END,
+    2026::smallint,
+    (5000 + seed_number * 250),
+    CURRENT_DATE + INTERVAL '3 years',
+    100000,
+    CURRENT_DATE - ((seed_number % 24) || ' days')::interval,
+    CASE (seed_number - 4) % 5
+        WHEN 0 THEN 'VIOS'
+        WHEN 1 THEN 'FORTUNER'
+        WHEN 2 THEN 'HILUX'
+        WHEN 3 THEN 'CAMRY'
+        ELSE 'INNOVA-CROSS'
+    END
+FROM generate_series(4, 50) AS g(seed_number)
+ON CONFLICT (vin) DO UPDATE SET
+    license_plate = EXCLUDED.license_plate,
+    customer_id = EXCLUDED.customer_id,
+    brand = EXCLUDED.brand,
+    model = EXCLUDED.model,
+    variant = EXCLUDED.variant,
+    color = EXCLUDED.color,
+    production_year = EXCLUDED.production_year,
+    current_mileage = EXCLUDED.current_mileage,
+    warranty_end_date = COALESCE(customer_vehicles.warranty_end_date, EXCLUDED.warranty_end_date),
+    warranty_km_limit = COALESCE(customer_vehicles.warranty_km_limit, EXCLUDED.warranty_km_limit),
+    delivered_at = COALESCE(customer_vehicles.delivered_at, EXCLUDED.delivered_at),
+    model_code = COALESCE(customer_vehicles.model_code, EXCLUDED.model_code);
+
 INSERT INTO public.service_appointments
     (appointment_id, vin, customer_id, service_advisor_id, scheduled_time, mileage_milestone, appointment_type, status,
      note, license_plate, appointment_code)
@@ -70,7 +126,43 @@ VALUES
      'Toyota Hilux: kiem tra he thong treo va ban tai.',
      'GENERAL_REPAIR', 'COMPLETED', CURRENT_TIMESTAMP - INTERVAL '5 days',
      CURRENT_TIMESTAMP - INTERVAL '4 days', CURRENT_TIMESTAMP - INTERVAL '4 days',
-     CURRENT_TIMESTAMP - INTERVAL '5 days')
+     CURRENT_TIMESTAMP - INTERVAL '5 days'),
+    ('88888888-8888-4888-8888-888888888804', 'JC-QUOTATION-DEMO-004', 'RL4BZ3CDX00000004',
+     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+     'cccccccc-cccc-cccc-cccc-cccccccccccc', 6000, 'FULL', '["quotation-demo"]',
+     'Báo giá mẫu độc lập VIN 00000004.', 'GENERAL_REPAIR', 'INTAKE',
+     CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL, CURRENT_TIMESTAMP + INTERVAL '1 day',
+     CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+    ('88888888-8888-4888-8888-888888888805', 'JC-QUOTATION-DEMO-005', 'RL4BZ3CDX00000005',
+     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+     'cccccccc-cccc-cccc-cccc-cccccccccccc', 6250, 'FULL', '["quotation-demo"]',
+     'Báo giá mẫu độc lập VIN 00000005.', 'PERIODIC_MAINTENANCE', 'INTAKE',
+     CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL, CURRENT_TIMESTAMP + INTERVAL '1 day',
+     CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+    ('88888888-8888-4888-8888-888888888806', 'JC-QUOTATION-DEMO-006', 'RL4BZ3CDX00000006',
+     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+     'cccccccc-cccc-cccc-cccc-cccccccccccc', 6500, 'THREE_QUARTER', '["quotation-demo"]',
+     'Báo giá mẫu độc lập VIN 00000006.', 'GENERAL_REPAIR', 'INTAKE',
+     CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL, CURRENT_TIMESTAMP + INTERVAL '1 day',
+     CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+    ('88888888-8888-4888-8888-888888888807', 'JC-QUOTATION-DEMO-007', 'RL4BZ3CDX00000007',
+     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+     'cccccccc-cccc-cccc-cccc-cccccccccccc', 6750, 'THREE_QUARTER', '["quotation-demo"]',
+     'Báo giá mẫu độc lập VIN 00000007.', 'PERIODIC_MAINTENANCE', 'INTAKE',
+     CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL, CURRENT_TIMESTAMP + INTERVAL '1 day',
+     CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+    ('88888888-8888-4888-8888-888888888808', 'JC-QUOTATION-DEMO-008', 'RL4BZ3CDX00000008',
+     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+     'cccccccc-cccc-cccc-cccc-cccccccccccc', 7000, 'HALF', '["quotation-demo"]',
+     'Báo giá mẫu độc lập VIN 00000008.', 'GENERAL_REPAIR', 'INTAKE',
+     CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL, CURRENT_TIMESTAMP + INTERVAL '1 day',
+     CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+    ('88888888-8888-4888-8888-888888888809', 'JC-QUOTATION-DEMO-009', 'RL4BZ3CDX00000009',
+     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+     'cccccccc-cccc-cccc-cccc-cccccccccccc', 7250, 'HALF', '["quotation-demo"]',
+     'Báo giá mẫu độc lập VIN 00000009.', 'PERIODIC_MAINTENANCE', 'INTAKE',
+     CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL, CURRENT_TIMESTAMP + INTERVAL '1 day',
+     CURRENT_TIMESTAMP - INTERVAL '4 hours')
 ON CONFLICT (job_card_id) DO UPDATE SET
     job_card_number = EXCLUDED.job_card_number,
     vin = EXCLUDED.vin,
@@ -176,32 +268,34 @@ ON CONFLICT (task_id) DO UPDATE SET
 
 INSERT INTO public.service_quotations
     (quotation_id, job_card_id, total_labor_cost, total_parts_cost, tax_amount, grand_total,
-     customer_approved_at, parts_items, rejection_reason, status)
+     customer_approved_at, parts_items, rejection_reason, status,
+     quotation_version, is_current, created_at, updated_at)
 VALUES
-    ('51000001-1000-4000-8000-000000000001', '33333333-3333-3333-3333-333333333333',
+    ('51000001-1000-4000-8000-000000000001', '88888888-8888-4888-8888-888888888804',
      1050000, 1850000, 290000, 3190000, CURRENT_TIMESTAMP - INTERVAL '4 hours',
      '[{"partNumber":"PT-000001","partName":"[Corolla Cross] Bộ má phanh trước chính hãng - Akebono","quantity":1,"unitPrice":1850000}]'::jsonb,
-     NULL, 'APPROVED'),
-    ('51000001-1000-4000-8000-000000000002', '33333333-3333-3333-3333-333333333333',
+     NULL, 'APPROVED', 4, TRUE, CURRENT_TIMESTAMP - INTERVAL '5 hours', CURRENT_TIMESTAMP - INTERVAL '4 hours'),
+    ('51000001-1000-4000-8000-000000000002', '88888888-8888-4888-8888-888888888805',
      1050000, 1850000, 290000, 3190000, NULL,
      '[{"partNumber":"PT-000001","partName":"[Corolla Cross] Bộ má phanh trước chính hãng - Akebono","quantity":1,"unitPrice":1850000}]'::jsonb,
-     NULL, 'SENT_TO_CUSTOMER'),
-    ('51000002-1000-4000-8000-000000000001', '44444444-4444-4444-4444-444444444444',
+     NULL, 'SENT_TO_CUSTOMER', 4, TRUE, CURRENT_TIMESTAMP - INTERVAL '5 hours', CURRENT_TIMESTAMP - INTERVAL '3 hours'),
+    ('51000002-1000-4000-8000-000000000001', '88888888-8888-4888-8888-888888888806',
      1237500, 1990000, 322750, 3550250, CURRENT_TIMESTAMP - INTERVAL '46 hours',
      '[{"partNumber":"PT-000002","partName":"[Fortuner] Bugi bạch kim Platinum chân dài - Denso","quantity":4,"unitPrice":410000},{"partNumber":"PT-000003","partName":"[Hilux] Lọc nhớt động cơ hiệu suất cao - Denso","quantity":1,"unitPrice":350000}]'::jsonb,
-     NULL, 'APPROVED'),
-    ('51000002-1000-4000-8000-000000000002', '44444444-4444-4444-4444-444444444444',
+     NULL, 'APPROVED', 4, TRUE, CURRENT_TIMESTAMP - INTERVAL '47 hours', CURRENT_TIMESTAMP - INTERVAL '46 hours'),
+    ('51000002-1000-4000-8000-000000000002', '88888888-8888-4888-8888-888888888807',
      1237500, 1990000, 322750, 3550250, NULL,
      '[{"partNumber":"PT-000002","partName":"[Fortuner] Bugi bạch kim Platinum chân dài - Denso","quantity":4,"unitPrice":410000},{"partNumber":"PT-000003","partName":"[Hilux] Lọc nhớt động cơ hiệu suất cao - Denso","quantity":1,"unitPrice":350000}]'::jsonb,
-     NULL, 'SENT_TO_CUSTOMER'),
-    ('51000003-1000-4000-8000-000000000001', '77777777-7777-7777-7777-777777777777',
+     NULL, 'SENT_TO_CUSTOMER', 4, TRUE, CURRENT_TIMESTAMP - INTERVAL '47 hours', CURRENT_TIMESTAMP - INTERVAL '45 hours'),
+    ('51000003-1000-4000-8000-000000000001', '88888888-8888-4888-8888-888888888808',
      1575000, 7310000, 888500, 9773500, CURRENT_TIMESTAMP - INTERVAL '118 hours',
      '[{"partNumber":"PT-000004","partName":"[Camry] Giảm xóc trước bên lái - Tokico","quantity":1,"unitPrice":4070000},{"partNumber":"PT-000005","partName":"[Innova Cross] Bơm nước trục cơ tăng áp - Toyota Genuine Parts","quantity":1,"unitPrice":3240000}]'::jsonb,
-     NULL, 'APPROVED'),
-    ('51000003-1000-4000-8000-000000000002', '77777777-7777-7777-7777-777777777777',
+     NULL, 'APPROVED', 4, TRUE, CURRENT_TIMESTAMP - INTERVAL '119 hours', CURRENT_TIMESTAMP - INTERVAL '118 hours'),
+    ('51000003-1000-4000-8000-000000000002', '88888888-8888-4888-8888-888888888809',
      1575000, 7310000, 888500, 9773500, NULL,
      '[{"partNumber":"PT-000004","partName":"[Camry] Giảm xóc trước bên lái - Tokico","quantity":1,"unitPrice":4070000},{"partNumber":"PT-000005","partName":"[Innova Cross] Bơm nước trục cơ tăng áp - Toyota Genuine Parts","quantity":1,"unitPrice":3240000}]'::jsonb,
-     'Customer requested a revised estimate before approval.', 'REJECTED')
+     'Customer requested a revised estimate before approval.', 'REJECTED', 4, TRUE,
+     CURRENT_TIMESTAMP - INTERVAL '119 hours', CURRENT_TIMESTAMP - INTERVAL '117 hours')
 ON CONFLICT (quotation_id) DO UPDATE SET
     job_card_id = EXCLUDED.job_card_id,
     total_labor_cost = EXCLUDED.total_labor_cost,
@@ -211,7 +305,11 @@ ON CONFLICT (quotation_id) DO UPDATE SET
     customer_approved_at = EXCLUDED.customer_approved_at,
     parts_items = EXCLUDED.parts_items,
     rejection_reason = EXCLUDED.rejection_reason,
-    status = EXCLUDED.status;
+    status = EXCLUDED.status,
+    quotation_version = EXCLUDED.quotation_version,
+    is_current = EXCLUDED.is_current,
+    created_at = EXCLUDED.created_at,
+    updated_at = EXCLUDED.updated_at;
 
 INSERT INTO public.qc_inspections
     (qc_id, job_card_id, inspector_id, test_drive_required, checklist_items, result, failure_reason, inspected_at)

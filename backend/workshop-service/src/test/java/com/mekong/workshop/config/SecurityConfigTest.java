@@ -17,7 +17,8 @@ class SecurityConfigTest {
         CorsConfiguration configuration = source.getCorsConfiguration(request);
 
         assertEquals(
-                java.util.List.of("http://localhost:5173", "http://localhost:5174", "http://localhost:5175"),
+                java.util.List.of("http://localhost:5173", "http://localhost:5174", "http://localhost:5175",
+                        "http://localhost:8081", "http://localhost:19006"),
                 configuration.getAllowedOrigins());
         assertEquals(
                 java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
