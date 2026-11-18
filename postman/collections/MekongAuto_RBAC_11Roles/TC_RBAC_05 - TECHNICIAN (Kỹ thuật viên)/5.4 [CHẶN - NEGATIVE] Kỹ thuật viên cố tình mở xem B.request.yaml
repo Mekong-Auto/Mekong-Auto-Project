@@ -1,0 +1,16 @@
+$kind: http-request
+name: 5.4 [CHẶN - NEGATIVE] Kỹ thuật viên cố tình mở xem Báo giá tiền của khách
+description: Hệ thống phải chặn 403 Forbidden khi Kỹ thuật viên truy cập màn hình/API báo giá tiền dịch vụ.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/quotations
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0pzh}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_05.4 - Chặn Kỹ thuật viên xem Báo giá tiền (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 4000

@@ -1,8 +1,0 @@
-$kind: http-request
-name: http://localhost:8085/api/v1/parts/inventory
-description: ""
-url: http://localhost:8085/api/v1/parts/inventory?status=NO_INVENTORY_RECORD
-method: GET
-queryParams:
-  status: NO_INVENTORY_RECORD
-order: 8000

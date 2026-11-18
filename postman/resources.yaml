@@ -1,0 +1,15 @@
+# Use this workspace to collaborate
+workspace:
+  id: 3078fe9b-6ec9-42b8-81a5-b37c49d122b4
+
+# Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
+
+cloudResources:
+  collections:
+    ../postman/collections/MekongAuto_RBAC_11Roles: 2d46c48f-245d-43b0-bec6-492c85b60192
+
+# All resources in the `postman/` folder are automatically registered in Local View.
+# Point to additional files outside the `postman/` folder to register them individually. Example:
+#localResources:
+#  collections:
+#    - ../tests/E2E Test Collection/

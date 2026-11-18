@@ -1,0 +1,18 @@
+$kind: http-request
+name: 3.3 [CHẶN - NEGATIVE] Cố vấn thử nhảy cóc trạng thái Job Card sang COMPLETED
+description: Chặn Cố vấn dịch vụ tự ý đổi thẳng trạng thái Job Card sang COMPLETED.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/status?status=COMPLETED
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0tvp}}"
+queryParams:
+  status: COMPLETED
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_03.3 - Chặn nhảy cóc trạng thái sang COMPLETED (HTTP 409 Conflict)', function () {
+          pm.response.to.have.status(409);
+      });
+    language: text/javascript
+order: 3000
