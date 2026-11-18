@@ -27,7 +27,7 @@ export interface UserProfile {
 export interface CustomerVehicle {
   vin: string; // 17 ký tự
   license_plate: string;
-  customer_id: string;
+  customer_id?: string;
   customer_name?: string; // Trường hiển thị kèm theo từ bảng customers
   customer_phone?: string;
   brand: string;
@@ -117,8 +117,8 @@ export interface Lead {
   interested_model_id: number;
   interested_model_name?: string;
   lead_status: LeadStatus;
-  ai_score: number; // 0.00 -> 100.00
-  ai_classification: AIClassification;
+  ai_score: number | null; // 0.00 -> 100.00
+  ai_classification: AIClassification | null;
   last_contact_date?: string | null;
   next_follow_up_date?: string | null;
 }
@@ -161,6 +161,7 @@ export interface TestDriveAppointment {
 
 export interface SalesQuotation {
   quotation_id?: string;
+  quotation_code?: string;
   lead_id: string;
   variant_id: number;
   sales_staff_id: string;

@@ -1,5 +1,5 @@
 // src/app/advisor/dashboard.tsx
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -15,13 +15,23 @@ import {
   Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
-import { CustomerVehicle, RecallAlert } from '../../types/database';
-import { workshopService } from '../../services/workshopService';
+import type { CustomerVehicle } from '../../types/database';
+import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
+import {
+  isWorkshopId,
+  isWorkshopVin,
+  newIntakeCardNumber,
+  type IntakeRecall,
+  type IntakeUploadProgress,
+  type WorkshopJobCard,
+  USE_WORKSHOP_INTAKE_API,
+  workshopIntakeService,
+} from '../../services/workshopIntakeService';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -107,10 +117,10 @@ const resolveVehicleImageSource = (
 };
 
 const FUEL_LEVELS = [
-  { label: '1/4', percent: 25 },
-  { label: '1/2', percent: 50 },
-  { label: '3/4', percent: 75 },
-  { label: 'Đầy bình', percent: 100 },
+  { label: '1/4', percent: 25, value: 'QUARTER' },
+  { label: '1/2', percent: 50, value: 'HALF' },
+  { label: '3/4', percent: 75, value: 'THREE_QUARTER' },
+  { label: 'Đầy bình', percent: 100, value: 'FULL' },
 ];
 const MILESTONES = [5000, 10000, 20000, 40000];
 
@@ -127,11 +137,12 @@ export default function ServiceAdvisorIntakeScreen() {
   const { showModal } = useLuxuryModal();
   const [permission, requestPermission] = useCameraPermissions();
 
-  const [vinInput, setVinInput] = useState('VN1MEKONG20260001');
+  const [vinInput, setVinInput] = useState(USE_WORKSHOP_INTAKE_API ? '' : WORKSHOP_SAMPLE_VINS.recall);
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
-  const [recallAlert, setRecallAlert] = useState<RecallAlert | null>(null);
+  const [recallAlerts, setRecallAlerts] = useState<IntakeRecall[]>([]);
+  const [recallError, setRecallError] = useState(false);
   const [imgFallback, setImgFallback] = useState(false);
 
   const [intakeOdometer, setIntakeOdometer] = useState('');
@@ -139,12 +150,21 @@ export default function ServiceAdvisorIntakeScreen() {
   const [fuelLevel, setFuelLevel] = useState('1/2');
   const [selectedZones, setSelectedZones] = useState<string[]>(['Cản trước']);
   const [initialSymptoms, setInitialSymptoms] = useState('');
-  const [intakeImages, setIntakeImages] = useState<string[]>([]);
-  const [imageZoneLabels, setImageZoneLabels] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<{ asset: ImagePicker.ImagePickerAsset; zone: string }[]>([]);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const [viewerVisible, setViewerVisible] = useState(false);
-  const [viewerIndex, setViewerIndex] = useState(0);
+  const [customerId, setCustomerId] = useState('');
+  const [savedCards, setSavedCards] = useState<WorkshopJobCard[]>([]);
+  const [savedCardsError, setSavedCardsError] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
+  const [intakeComplete, setIntakeComplete] = useState(false);
+  const [openingCardId, setOpeningCardId] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
+  const lookupLock = useRef(false);
+  const submitLock = useRef(false);
+  const pickerLock = useRef(false);
+  const draftCardNumber = useRef<string | null>(null);
+  const formLocked = submitting || uploadProgress !== null;
 
   const currentFuelPercent =
     FUEL_LEVELS.find((f) => f.label === fuelLevel)?.percent ?? 50;
@@ -184,56 +204,94 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const handleLookupVin = useCallback(
     async (vinToSearch?: string) => {
+      if (lookupLock.current || submitLock.current || pickerLock.current || uploadProgress) return;
       const targetVin = (vinToSearch ?? vinInput).trim().toUpperCase();
-      if (targetVin.length < 5) {
+      if (USE_WORKSHOP_INTAKE_API ? !isWorkshopVin(targetVin) : targetVin.length !== 17) {
         showModal({
           type: 'error',
           title: 'Mã VIN chưa hợp lệ',
-          message: 'Vui lòng nhập hoặc quét mã số khung (VIN) hợp lệ trước khi tra cứu!',
+          message: USE_WORKSHOP_INTAKE_API
+            ? 'Nhập hoặc quét VIN 17 ký tự. VIN Workshop không chứa I, O hoặc Q.'
+            : 'Nhập đủ 17 ký tự hoặc chọn VIN mẫu trên màn hình.',
         });
         return;
       }
 
+      lookupLock.current = true;
       setLoading(true);
       setImgFallback(false);
+      setRecallError(false);
+      setSavedCardsError(false);
       try {
-        const [vehicleData, recallData] = await Promise.all([
-          workshopService.getVehicleByVin(targetVin),
-          workshopService.checkRecallByVin(targetVin),
-        ]);
-
+        const intakeApi = USE_WORKSHOP_INTAKE_API ? workshopIntakeService : workshopService;
+        const vehicleData = await intakeApi.getVehicleByVin(targetVin);
+        const changedVehicle = vehicle?.vin !== vehicleData.vin;
         setVehicle(vehicleData);
-        setRecallAlert(recallData);
-        setIntakeOdometer(String(vehicleData.current_mileage + 150));
-
-        if (recallData && !recallData.is_serviced) {
-          setInitialSymptoms(
-            `[TRIỆU HỒI ${recallData.campaign_code}] ${recallData.title}. Kiểm tra bảo dưỡng định kỳ.`
-          );
-        } else {
+        if (changedVehicle) {
+          draftCardNumber.current = null;
+          setRecallAlerts([]);
+          setIntakeOdometer(USE_WORKSHOP_INTAKE_API ? '' : String(vehicleData.current_mileage + 150));
           setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
+          setPhotos([]);
+          setFuelLevel('1/2');
+          setSelectedMilestone(10000);
+          setSelectedZones(['Cản trước']);
+          setCustomerId('');
+          setSavedCards([]);
+        }
+
+        const [recalls, history, appointment] = await Promise.allSettled([
+          intakeApi.checkRecallByVin(targetVin),
+          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
+          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
+        ]);
+        if (recalls.status === 'fulfilled') {
+          const data = recalls.value;
+          const alerts = Array.isArray(data) ? data : data ? [data] : [];
+          setRecallAlerts(alerts.filter((alert) => !alert.is_serviced));
+          if (!USE_WORKSHOP_INTAKE_API && changedVehicle && alerts[0] && !alerts[0].is_serviced) {
+            setInitialSymptoms(
+              `[TRIỆU HỒI ${alerts[0].campaign_code}] ${alerts[0].title}. Kiểm tra bảo dưỡng định kỳ.`
+            );
+          }
+        } else {
+          setRecallAlerts([]);
+          setRecallError(true);
+        }
+        const cards = history.status === 'fulfilled' ? history.value : [];
+        setSavedCards(cards);
+        setSavedCardsError(history.status === 'rejected');
+        if (USE_WORKSHOP_INTAKE_API) {
+          const candidates = new Set(cards.map((card) => card.customerId).filter(Boolean));
+          if (appointment.status === 'fulfilled' && appointment.value) candidates.add(appointment.value);
+          if (candidates.size === 1) {
+            const candidate = [...candidates][0] ?? '';
+            setCustomerId((current) => current || candidate);
+          }
         }
       } catch (err: unknown) {
         setVehicle(null);
-        setRecallAlert(null);
+        setRecallAlerts([]);
+        setSavedCards([]);
         const errorMessage =
           err instanceof Error
             ? err.message
             : 'Lỗi khi tra cứu hồ sơ VIN trong hệ thống.';
         showModal({
           type: 'error',
-          title: 'Không tìm thấy hồ sơ VIN',
+          title: 'Tra cứu VIN thất bại',
           message: errorMessage,
         });
       } finally {
+        lookupLock.current = false;
         setLoading(false);
       }
     },
-    [vinInput, showModal]
+    [vinInput, vehicle, uploadProgress, showModal]
   );
 
   const { refreshing, onRefresh } = useRefresh(async () => {
-    if (vinInput.trim().length >= 5) {
+    if (vinInput.trim().length === 17) {
       await handleLookupVin(vinInput);
     }
   });
@@ -253,52 +311,113 @@ export default function ServiceAdvisorIntakeScreen() {
     setIsScanning(true);
   };
 
-  const handleTakePhoto = async () => {
-    const camPerm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!camPerm.granted) {
+  const handlePickPhoto = async (camera: boolean) => {
+    if (submitLock.current || lookupLock.current || pickerLock.current || intakeComplete) return;
+    pickerLock.current = true;
+    setPickingPhoto(true);
+    const quality = USE_WORKSHOP_INTAKE_API ? 0.5 : 0.7;
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        showModal({
+          type: 'error',
+          title: 'Cần cấp quyền Camera',
+          message: 'Vui lòng cấp quyền Camera để chụp ảnh hiện trạng thân vỏ xe.',
+        });
+        return;
+      }
+      const result = camera
+        ? await ImagePicker.launchCameraAsync({ quality, allowsEditing: true })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality,
+            allowsMultipleSelection: true,
+          });
+      if (!result.canceled) {
+        const selected = result.assets.map((asset) => ({ asset, zone: activeZoneLabel }));
+        setPhotos((current) => [...current, ...selected]);
+      }
+    } catch {
       showModal({
         type: 'error',
-        title: 'Cần cấp quyền Camera',
-        message: 'Vui lòng cấp quyền Camera để chụp ảnh hiện trạng thân vỏ xe.',
+        title: 'Không lấy được ảnh hiện trạng',
+        message: 'Kiểm tra quyền truy cập ảnh hoặc thử chọn ảnh khác.',
       });
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
-      allowsEditing: true,
-    });
-    if (!result.canceled && result.assets[0]?.uri) {
-      setIntakeImages((prev) => [...prev, result.assets[0].uri]);
-      setImageZoneLabels((prev) => [...prev, activeZoneLabel]);
-    }
-  };
-
-  const handlePickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.7,
-      allowsMultipleSelection: true,
-    });
-    if (!result.canceled && result.assets.length > 0) {
-      const uris = result.assets.map((a) => a.uri);
-      const zoneTags = uris.map(() => activeZoneLabel);
-      setIntakeImages((prev) => [...prev, ...uris]);
-      setImageZoneLabels((prev) => [...prev, ...zoneTags]);
+    } finally {
+      pickerLock.current = false;
+      setPickingPhoto(false);
     }
   };
 
   const handleRemoveImage = (index: number) => {
-    setIntakeImages((prev) => prev.filter((_, idx) => idx !== index));
-    setImageZoneLabels((prev) => prev.filter((_, idx) => idx !== index));
+    if (submitLock.current || intakeComplete || index < (uploadProgress?.nextPhoto ?? 0)) return;
+    setPhotos((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleOpenImageViewer = (index: number) => {
-    setViewerIndex(index);
-    setViewerVisible(true);
+    setViewer({
+      images: photos.map(({ asset }) => asset.uri),
+      index,
+      title: `Ảnh hiện trạng xe ${vehicle?.license_plate ?? ''}`,
+    });
+  };
+
+  const resetIntake = () => {
+    draftCardNumber.current = null;
+    setVehicle(null);
+    setRecallAlerts([]);
+    setRecallError(false);
+    setPhotos([]);
+    setInitialSymptoms('');
+    setSavedCards([]);
+    setUploadProgress(null);
+    setIntakeComplete(false);
+    if (USE_WORKSHOP_INTAKE_API) setVinInput('');
+  };
+
+  const openSavedCard = async (id: string) => {
+    if (openingCardId) return;
+    setOpeningCardId(id);
+    try {
+      const card = await workshopIntakeService.getJobCard(id);
+      const images = card.intakePhotos ?? [];
+      const fuelLabel = FUEL_LEVELS.find((level) => level.value === card.fuelLevel)?.label;
+      showModal({
+        type: 'success',
+        title: 'Phiếu tiếp nhận đã lưu',
+        receipt: {
+          code: card.jobCardNumber,
+          badgeText: card.status,
+          primaryLabel: 'Số khung (VIN)',
+          primaryValue: card.vin,
+          rows: [
+            { label: 'ODO lúc tiếp nhận', value: card.intakeOdometer == null ? '—' : `${card.intakeOdometer.toLocaleString('vi-VN')} km` },
+            { label: 'Nhiên liệu', value: fuelLabel ?? card.fuelLevel ?? '—' },
+            { label: 'Ghi chú tiếp nhận', value: card.initialSymptoms || '—' },
+            { label: 'Ảnh trên Workshop', value: String(images.length) },
+          ],
+        },
+        actions: images.length ? [
+          { label: 'Đóng', variant: 'secondary' },
+          {
+            label: 'Xem ảnh đã lưu',
+            onPress: () => setViewer({ images, index: 0, title: card.jobCardNumber }),
+          },
+        ] : [{ label: 'Đóng' }],
+      });
+    } catch (error) {
+      showModal({
+        type: 'error',
+        title: 'Không mở được phiếu',
+        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setOpeningCardId(null);
+    }
   };
 
   const handleSubmitIntake = async () => {
-    if (!vehicle) {
+    if (submitLock.current || lookupLock.current || pickerLock.current || intakeComplete) return;
+    if (!vehicle || vinInput.trim().toUpperCase() !== vehicle.vin) {
       showModal({
         type: 'error',
         title: 'Thiếu thông tin phương tiện',
@@ -307,11 +426,11 @@ export default function ServiceAdvisorIntakeScreen() {
       return;
     }
     const odoNumber = Number(intakeOdometer);
-    if (!intakeOdometer || isNaN(odoNumber) || odoNumber < vehicle.current_mileage) {
+    if (!/^\d+$/.test(intakeOdometer.trim()) || odoNumber > 2147483647 || odoNumber < vehicle.current_mileage) {
       showModal({
         type: 'error',
         title: 'Số ODO không hợp lệ',
-        message: `Số km thực tế vào xưởng phải lớn hơn hoặc bằng mốc gần nhất trong lịch sử (${vehicle.current_mileage.toLocaleString('vi-VN')} km).`,
+        message: `Nhập số km nguyên, từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
       });
       return;
     }
@@ -324,22 +443,48 @@ export default function ServiceAdvisorIntakeScreen() {
       return;
     }
 
-    const zonePrefix =
-      selectedZones.length > 0 ? `[Vị trí kiểm tra: ${selectedZones.join(', ')}] ` : '';
-    const finalSymptoms = initialSymptoms.startsWith('[Vị trí')
-      ? initialSymptoms
-      : `${zonePrefix}${initialSymptoms}`;
+    if (USE_WORKSHOP_INTAKE_API && (!isWorkshopId(customerId) || !photos.length)) {
+      showModal({
+        type: 'error',
+        title: 'Thiếu dữ liệu tiếp nhận',
+        message: 'Kiểm tra UUID khách hàng và đính kèm ít nhất một ảnh JPG, PNG hoặc WebP.',
+      });
+      return;
+    }
 
+    submitLock.current = true;
     setSubmitting(true);
+    let savedProgress = uploadProgress;
     try {
+      if (USE_WORKSHOP_INTAKE_API) {
+        const card = await workshopIntakeService.saveReception({
+          jobCardNumber: draftCardNumber.current ??= newIntakeCardNumber(),
+          vin: vehicle.vin,
+          customerId,
+          odometer: odoNumber,
+          fuelLevel: FUEL_LEVELS.find((level) => level.label === fuelLevel)?.value ?? 'HALF',
+          milestone: selectedMilestone,
+          zones: [...new Set([...selectedZones, ...photos.map((photo) => photo.zone)])],
+          symptoms: initialSymptoms.trim(),
+        }, photos.map((photo) => photo.asset), uploadProgress, (progress) => {
+          savedProgress = progress;
+          setUploadProgress(progress);
+          setSavedCards((cards) => [progress.card, ...cards.filter((item) => item.id !== progress.card.id)]);
+        });
+        setIntakeComplete(true);
+        await openSavedCard(card.id);
+        return;
+      }
+
+      const zonePrefix = selectedZones.length ? `[Vị trí kiểm tra: ${selectedZones.join(', ')}] ` : '';
       const response = await workshopService.createReception({
         vin: vehicle.vin,
         customer_id: vehicle.customer_id,
         intake_odometer: odoNumber,
         mileage_at_intake: odoNumber,
         fuel_level: fuelLevel,
-        intake_images: intakeImages,
-        initial_symptoms: finalSymptoms,
+        intake_images: photos.map((photo) => photo.asset.uri),
+        initial_symptoms: `${zonePrefix}${initialSymptoms}`,
         status: 'INTAKE',
       });
 
@@ -366,7 +511,7 @@ export default function ServiceAdvisorIntakeScreen() {
             },
             {
               label: 'Vùng kiểm tra & Ảnh',
-              value: `${selectedZones.length} vùng • ${intakeImages.length} ảnh`,
+              value: `${selectedZones.length} vùng • ${photos.length} ảnh`,
               highlight: true,
             },
           ],
@@ -375,23 +520,21 @@ export default function ServiceAdvisorIntakeScreen() {
           {
             label: 'Tiếp nhận xe mới',
             variant: 'primary',
-            onPress: () => {
-              setVehicle(null);
-              setRecallAlert(null);
-              setIntakeImages([]);
-              setImageZoneLabels([]);
-              setInitialSymptoms('');
-            },
+            onPress: resetIntake,
           },
         ],
       });
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Vui lòng thử lại.';
       showModal({
         type: 'error',
-        title: 'Lỗi khởi tạo Job Card',
-        message: 'Không thể tạo lệnh sửa chữa lúc này. Vui lòng thử lại.',
+        title: savedProgress ? 'Phiếu đã lưu, ảnh chưa gửi hết' : 'Chưa xác nhận được phiếu',
+        message: savedProgress
+          ? `${savedProgress.card.jobCardNumber} • ${message} Dùng nút Gửi lại ảnh để tiếp tục trên cùng phiếu.`
+          : message,
       });
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   };
@@ -400,17 +543,26 @@ export default function ServiceAdvisorIntakeScreen() {
     showModal({
       type: 'confirm',
       title: 'Đăng xuất ca làm việc?',
-      message: 'Bạn có chắc chắn muốn thoát khỏi phiên làm việc của Cố vấn dịch vụ?',
+      message: uploadProgress && !intakeComplete
+        ? 'Phiếu đã được lưu. Ảnh còn chờ gửi trong phiên này sẽ bị bỏ khi đăng xuất.'
+        : 'Bạn có chắc chắn muốn thoát khỏi phiên làm việc của Cố vấn dịch vụ?',
       actions: [
         { label: 'Ở lại', variant: 'secondary' },
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => router.replace('/?step=login' as Href),
+          onPress: () => {
+            workshopIntakeService.signOut();
+            router.replace({ pathname: '/', params: { step: 'login' } });
+          },
         },
       ],
     });
   };
+
+  if (USE_WORKSHOP_INTAKE_API && !workshopIntakeService.hasSession()) {
+    return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -421,7 +573,7 @@ export default function ServiceAdvisorIntakeScreen() {
           </Text>
           <Text style={styles.roleBadge}>SERVICE ADVISOR • TIẾP NHẬN XƯỞNG</Text>
         </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
+        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout} disabled={submitting || pickingPhoto}>
           <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
           <Text style={styles.logoutText}>Đăng xuất</Text>
         </TouchableOpacity>
@@ -445,7 +597,7 @@ export default function ServiceAdvisorIntakeScreen() {
           {[
             { step: 1, label: 'Định danh VIN', done: true },
             { step: 2, label: 'Hồ sơ xe', done: !!vehicle },
-            { step: 3, label: 'Lập Job Card', done: !!vehicle && intakeImages.length > 0 },
+            { step: 3, label: 'Lập Job Card', done: intakeComplete || (!USE_WORKSHOP_INTAKE_API && !!vehicle && photos.length > 0) },
           ].map((item, idx) => (
             <React.Fragment key={item.step}>
               <View style={styles.stepItem}>
@@ -488,7 +640,9 @@ export default function ServiceAdvisorIntakeScreen() {
         <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
             <View>
-              <Text style={styles.eyebrow}>BƯỚC 1 · TRA CỨU SỐ KHUNG</Text>
+              <Text style={styles.eyebrow}>
+                BƯỚC 1 · {USE_WORKSHOP_INTAKE_API ? 'WORKSHOP THẬT' : 'CHẾ ĐỘ DEMO'}
+              </Text>
               <Text style={styles.sectionTitle}>Định danh phương tiện (VIN)</Text>
             </View>
             <View style={styles.vinCountBadge}>
@@ -505,50 +659,53 @@ export default function ServiceAdvisorIntakeScreen() {
                 placeholderTextColor={COLORS.placeholder}
                 value={vinInput}
                 onChangeText={setVinInput}
+                editable={!formLocked && !loading && !pickingPhoto}
                 autoCapitalize="characters"
                 maxLength={17}
               />
             </View>
-            <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
+            <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner} disabled={formLocked || loading || pickingPhoto}>
               <Ionicons name="scan-outline" size={16} color={COLORS.white} />
               <Text style={styles.scanBtnText}>Quét</Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.quickVinRow}>
-            <Text style={styles.quickLabel}>Mẫu thử:</Text>
+            <Text style={styles.quickLabel}>VIN mẫu</Text>
             <TouchableOpacity
               style={[
                 styles.chip,
-                vinInput === 'VN1MEKONG20260001' && styles.chipActiveWarn,
+                vinInput === WORKSHOP_SAMPLE_VINS.recall && styles.chipActiveWarn,
               ]}
+              disabled={formLocked || loading || pickingPhoto}
               onPress={() => {
-                setVinInput('VN1MEKONG20260001');
-                handleLookupVin('VN1MEKONG20260001');
+                setVinInput(WORKSHOP_SAMPLE_VINS.recall);
+                void handleLookupVin(WORKSHOP_SAMPLE_VINS.recall);
               }}
             >
               <Ionicons name="warning-outline" size={12} color={COLORS.warning} />
-              <Text style={styles.chipText}>VIN Có Triệu Hồi</Text>
+              <Text style={styles.chipText}>Vios • 0001</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[
                 styles.chip,
-                vinInput === 'VN1MEKONG20260002' && styles.chipActiveNormal,
+                vinInput === WORKSHOP_SAMPLE_VINS.standard && styles.chipActiveNormal,
               ]}
+              disabled={formLocked || loading || pickingPhoto}
               onPress={() => {
-                setVinInput('VN1MEKONG20260002');
-                handleLookupVin('VN1MEKONG20260002');
+                setVinInput(WORKSHOP_SAMPLE_VINS.standard);
+                void handleLookupVin(WORKSHOP_SAMPLE_VINS.standard);
               }}
             >
               <Ionicons name="shield-checkmark-outline" size={12} color={COLORS.success} />
-              <Text style={styles.chipText}>VIN Thường</Text>
+              <Text style={styles.chipText}>Fortuner • 0002</Text>
             </TouchableOpacity>
           </View>
 
           <TouchableOpacity
             style={styles.lookupBtn}
             onPress={() => handleLookupVin()}
-            disabled={loading}
+            disabled={formLocked || loading || pickingPhoto}
           >
             {loading ? (
               <ActivityIndicator color={COLORS.white} />
@@ -561,8 +718,15 @@ export default function ServiceAdvisorIntakeScreen() {
           </TouchableOpacity>
         </View>
 
-        {recallAlert && !recallAlert.is_serviced && (
-          <View style={styles.recallBanner}>
+        {recallError && (
+          <View style={styles.recallBanner} accessibilityLiveRegion="polite">
+            <Text style={styles.recallDesc}>
+              Chưa kiểm tra được triệu hồi. Hồ sơ VIN vẫn có thể sử dụng. Tra cứu lại để thử kiểm tra.
+            </Text>
+          </View>
+        )}
+        {recallAlerts.map((recallAlert, index) => (
+          <View key={`${recallAlert.campaign_code}-${index}`} style={styles.recallBanner}>
             <View style={styles.recallHeaderRow}>
               <Ionicons name="warning" size={16} color={COLORS.warning} />
               <Text style={styles.recallTitle}>
@@ -570,15 +734,15 @@ export default function ServiceAdvisorIntakeScreen() {
               </Text>
             </View>
             <Text style={styles.recallName}>{recallAlert.title}</Text>
-            <Text style={styles.recallDesc}>{recallAlert.description}</Text>
-            <View style={styles.recallAutoTagWrap}>
+            {!!recallAlert.description && <Text style={styles.recallDesc}>{recallAlert.description}</Text>}
+            {!USE_WORKSHOP_INTAKE_API && <View style={styles.recallAutoTagWrap}>
               <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
               <Text style={styles.recallAutoTag}>
                 Đã tự động gắn hạng mục triệu hồi miễn phí vào Lệnh sửa chữa
               </Text>
-            </View>
+            </View>}
           </View>
-        )}
+        ))}
 
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
@@ -609,7 +773,7 @@ export default function ServiceAdvisorIntakeScreen() {
             <View style={styles.infoGrid}>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>Chủ sở hữu</Text>
-                <Text style={styles.infoValue}>{vehicle.customer_name}</Text>
+                <Text style={styles.infoValue}>{vehicle.customer_name ?? 'Chưa có tên trong hồ sơ VIN'}</Text>
               </View>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>ODO lịch sử</Text>
@@ -619,7 +783,7 @@ export default function ServiceAdvisorIntakeScreen() {
               </View>
             </View>
 
-            <View style={styles.customerContactRow}>
+            {!!vehicle.customer_phone && <View style={styles.customerContactRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.infoLabel}>Số điện thoại liên hệ</Text>
                 <Text style={styles.phoneText}>{vehicle.customer_phone}</Text>
@@ -637,15 +801,65 @@ export default function ServiceAdvisorIntakeScreen() {
               >
                 <Ionicons name="chatbubble-ellipses-outline" size={16} color={COLORS.text} />
               </TouchableOpacity>
-            </View>
+            </View>}
           </View>
         )}
 
-        {vehicle && (
+        {USE_WORKSHOP_INTAKE_API && vehicle && (
+          <View style={[styles.card, SHADOWS.card]}>
+            <Text style={styles.sectionTitle}>Phiếu đã lưu theo VIN</Text>
+            {savedCardsError && (
+              <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
+                Chưa tải được danh sách phiếu. Tra cứu VIN lại để thử tiếp.
+              </Text>
+            )}
+            {!savedCardsError && !loading && savedCards.length === 0 && (
+              <Text style={styles.infoLabel}>Chưa có phiếu nào cho VIN này.</Text>
+            )}
+            {savedCards.slice(0, 5).map((card) => (
+              <TouchableOpacity
+                key={card.id}
+                style={[styles.photoBtnOutline, styles.savedCardButton]}
+                onPress={() => void openSavedCard(card.id)}
+                disabled={submitting || openingCardId !== null}
+                accessibilityRole="button"
+              >
+                <Text style={styles.photoBtnOutlineText}>{card.jobCardNumber}</Text>
+                {openingCardId === card.id
+                  ? <ActivityIndicator color={COLORS.brand600} />
+                  : <Ionicons name="chevron-forward" size={16} color={COLORS.text} />}
+              </TouchableOpacity>
+            ))}
+            {intakeComplete && (
+              <TouchableOpacity style={styles.submitBtn} onPress={resetIntake} accessibilityRole="button">
+                <Text style={styles.submitBtnText}>Tiếp nhận xe mới</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {vehicle && !intakeComplete && (
           <View style={[styles.card, SHADOWS.card]}>
             <Text style={styles.eyebrow}>BƯỚC 3 · LẬP LỆNH SỬA CHỮA</Text>
             <Text style={styles.sectionTitle}>Checklist Tiếp nhận & Lập Job Card</Text>
 
+            {USE_WORKSHOP_INTAKE_API && (
+              <>
+                <Text style={styles.fieldLabel}>UUID khách hàng *</Text>
+                <TextInput
+                  accessibilityLabel="UUID khách hàng"
+                  style={styles.inputBox}
+                  value={customerId}
+                  onChangeText={setCustomerId}
+                  editable={!formLocked && !loading}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder="Nhập UUID từ hồ sơ khách hàng"
+                  placeholderTextColor={COLORS.placeholder}
+                />
+                <Text style={styles.infoLabel}>Đối chiếu UUID với hồ sơ khách trước khi lập phiếu.</Text>
+              </>
+            )}
             <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
             <View style={styles.odoInputWrap}>
               <Ionicons name="speedometer-outline" size={18} color={COLORS.brand600} />
@@ -654,6 +868,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 keyboardType="numeric"
                 value={intakeOdometer}
                 onChangeText={setIntakeOdometer}
+                editable={!formLocked}
                 placeholder="VD: 10000"
                 placeholderTextColor={COLORS.placeholder}
               />
@@ -669,6 +884,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     styles.optionPill,
                     selectedMilestone === km && styles.optionPillActive,
                   ]}
+                  disabled={formLocked}
                   onPress={() => setSelectedMilestone(km)}
                 >
                   <Text
@@ -717,6 +933,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     styles.optionPill,
                     fuelLevel === item.label && styles.optionPillActive,
                   ]}
+                  disabled={formLocked}
                   onPress={() => setFuelLevel(item.label)}
                 >
                   <Text
@@ -750,6 +967,7 @@ export default function ServiceAdvisorIntakeScreen() {
                       styles.zoneChip,
                       isZoneSelected && styles.zoneChipActive,
                     ]}
+                    disabled={formLocked}
                     onPress={() => handleToggleZone(z.label)}
                   >
                     <Ionicons
@@ -771,44 +989,54 @@ export default function ServiceAdvisorIntakeScreen() {
             </View>
 
             <View style={styles.photoActionRow}>
-              <TouchableOpacity style={styles.photoBtn} onPress={handleTakePhoto}>
+              <TouchableOpacity
+                style={styles.photoBtn}
+                onPress={() => void handlePickPhoto(true)}
+                disabled={submitting || loading || pickingPhoto}
+              >
                 <Ionicons name="camera-outline" size={16} color={COLORS.white} />
                 <Text style={styles.photoBtnText}>Chụp ({activeZoneLabel})</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.photoBtnOutline} onPress={handlePickImage}>
+              <TouchableOpacity
+                style={styles.photoBtnOutline}
+                onPress={() => void handlePickPhoto(false)}
+                disabled={submitting || loading || pickingPhoto}
+              >
                 <Ionicons name="images-outline" size={16} color={COLORS.text} />
                 <Text style={styles.photoBtnOutlineText}>Chọn từ thư viện</Text>
               </TouchableOpacity>
             </View>
 
-            {intakeImages.length > 0 && (
+            {photos.length > 0 && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.imageScroll}
               >
-                {intakeImages.map((uri, idx) => (
-                  <View key={`${uri}-${idx}`} style={styles.thumbWrapper}>
+                {photos.map(({ asset, zone }, idx) => (
+                  <View key={`${asset.uri}-${idx}`} style={styles.thumbWrapper}>
                     <TouchableOpacity
                       activeOpacity={0.85}
                       onPress={() => handleOpenImageViewer(idx)}
                     >
-                      <Image source={{ uri }} style={styles.thumbImage} />
+                      <Image source={{ uri: asset.uri }} style={styles.thumbImage} />
                       <View style={styles.zoneTagOnThumb}>
                         <Text style={styles.zoneTagOnThumbText}>
-                          {imageZoneLabels[idx] || 'Thân vỏ'}
+                          {zone}
                         </Text>
                       </View>
                       <View style={styles.zoomBadge}>
                         <Text style={styles.zoomBadgeText}>🔍 Phóng to</Text>
                       </View>
                     </TouchableOpacity>
-                    <TouchableOpacity
+                    {idx >= (uploadProgress?.nextPhoto ?? 0) && <TouchableOpacity
                       style={styles.removeImgBtn}
                       onPress={() => handleRemoveImage(idx)}
+                      disabled={submitting}
+                      accessibilityLabel={`Xóa ảnh ${idx + 1}`}
                     >
                       <Text style={styles.removeImgText}>✕</Text>
-                    </TouchableOpacity>
+                    </TouchableOpacity>}
                   </View>
                 ))}
               </ScrollView>
@@ -823,20 +1051,29 @@ export default function ServiceAdvisorIntakeScreen() {
               numberOfLines={3}
               value={initialSymptoms}
               onChangeText={setInitialSymptoms}
+              editable={!formLocked}
               placeholder="Ghi nhận vết xước, tiếng kêu lạ hoặc yêu cầu bảo dưỡng..."
               placeholderTextColor={COLORS.placeholder}
             />
 
+            {uploadProgress && (
+              <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
+                {uploadProgress.card.jobCardNumber} • Đã gửi {uploadProgress.nextPhoto}/{photos.length} ảnh
+              </Text>
+            )}
             <TouchableOpacity
               style={styles.submitBtn}
               onPress={handleSubmitIntake}
-              disabled={submitting}
+              disabled={submitting || loading || pickingPhoto}
+              accessibilityRole="button"
             >
               {submitting ? (
                 <ActivityIndicator color={COLORS.white} />
               ) : (
                 <>
-                  <Text style={styles.submitBtnText}>Lập Lệnh Sửa Chữa (Job Card)</Text>
+                  <Text style={styles.submitBtnText}>
+                    {uploadProgress ? 'Gửi lại ảnh' : 'Lập Lệnh Sửa Chữa (Job Card)'}
+                  </Text>
                   <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
                 </>
               )}
@@ -846,11 +1083,11 @@ export default function ServiceAdvisorIntakeScreen() {
       </ScrollView>
 
       <ImageViewer
-        visible={viewerVisible}
-        images={intakeImages}
-        initialIndex={viewerIndex}
-        title={`Ảnh hiện trạng xe ${vehicle?.license_plate ?? ''}`}
-        onClose={() => setViewerVisible(false)}
+        visible={viewer !== null}
+        images={viewer?.images ?? []}
+        initialIndex={viewer?.index ?? 0}
+        title={viewer?.title ?? ''}
+        onClose={() => setViewer(null)}
       />
 
       <Modal visible={isScanning} animationType="slide">
@@ -1470,6 +1707,12 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontWeight: '700',
     fontSize: 12,
+  },
+  savedCardButton: {
+    flex: 0,
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    justifyContent: 'space-between',
   },
 
   imageScroll: { marginTop: 12 },

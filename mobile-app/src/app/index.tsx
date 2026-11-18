@@ -19,6 +19,7 @@ import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-ico
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import { useLuxuryModal } from '../components/LuxuryModal';
+import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
 
 const CAR_IMAGE = require('../../assets/images/car.png');
 
@@ -109,6 +110,7 @@ export default function LuxuryAuthScreen() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const router = useRouter();
   const { showModal } = useLuxuryModal();
 
@@ -118,7 +120,8 @@ export default function LuxuryAuthScreen() {
     }
   }, [params.step]);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
+    if (signingIn) return;
     const cleanUser = username.trim().toLowerCase();
     if (!cleanUser || !password.trim()) {
       showModal({
@@ -129,7 +132,21 @@ export default function LuxuryAuthScreen() {
       return;
     }
 
-    if (cleanUser === 'advisor' && password === '123') {
+    if (cleanUser === 'advisor' && USE_WORKSHOP_INTAKE_API) {
+      setSigningIn(true);
+      try {
+        await workshopIntakeService.signIn(cleanUser, password);
+        router.replace('/advisor/dashboard');
+      } catch (error) {
+        showModal({
+          type: 'error',
+          title: 'Không thể đăng nhập Workshop',
+          message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+        });
+      } finally {
+        setSigningIn(false);
+      }
+    } else if (cleanUser === 'advisor' && password === '123') {
       router.replace('/advisor/dashboard' as Href);
     } else if (cleanUser === 'tech' && password === '123') {
       router.replace('/technician/dashboard' as Href);
@@ -140,7 +157,9 @@ export default function LuxuryAuthScreen() {
         type: 'error',
         title: 'Xác thực không thành công',
         message:
-          'Sai tài khoản hoặc mật khẩu! Gợi ý tài khoản chạy thử:\n• Cố vấn dịch vụ: advisor / 123\n• Kỹ thuật viên: tech / 123\n• Tư vấn bán hàng: sales / 123',
+          USE_WORKSHOP_INTAKE_API
+            ? 'Cố vấn dùng mật khẩu Workshop. Kỹ thuật viên và Tư vấn bán hàng dùng mật khẩu demo 123.'
+            : 'Sai tài khoản hoặc mật khẩu! Gợi ý tài khoản chạy thử:\n• Cố vấn dịch vụ: advisor / 123\n• Kỹ thuật viên: tech / 123\n• Tư vấn bán hàng: sales / 123',
       });
     }
   };
@@ -242,7 +261,9 @@ export default function LuxuryAuthScreen() {
             <View style={styles.inputBox}>
               <TextInput
                 style={styles.input}
-                placeholder="Mật khẩu (mặc định: 123)"
+                placeholder={USE_WORKSHOP_INTAKE_API && username.trim().toLowerCase() === 'advisor'
+                  ? 'Mật khẩu Workshop'
+                  : 'Mật khẩu (demo: 123)'}
                 placeholderTextColor={COLORS.placeholder}
                 secureTextEntry={!showPassword}
                 value={password}
@@ -265,7 +286,9 @@ export default function LuxuryAuthScreen() {
                   type: 'confirm',
                   title: 'Cấp lại mật khẩu nội bộ',
                   message:
-                    'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
+                    USE_WORKSHOP_INTAKE_API
+                      ? 'Liên hệ người phụ trách Workshop để lấy mật khẩu Cố vấn. Mật khẩu demo cho tech và sales là 123.'
+                      : 'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
                   actions: [{ label: 'Đã hiểu', variant: 'primary' }],
                 })
               }
@@ -273,14 +296,19 @@ export default function LuxuryAuthScreen() {
               <Text style={styles.forgotText}>Quên mật khẩu?</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.signInBtn} activeOpacity={0.85} onPress={handleLogin}>
-              <Text style={styles.signInText}>Đăng nhập</Text>
+            <TouchableOpacity
+              style={styles.signInBtn}
+              activeOpacity={0.85}
+              onPress={handleLogin}
+              disabled={signingIn}
+            >
+              <Text style={styles.signInText}>{signingIn ? 'Đang xác thực…' : 'Đăng nhập'}</Text>
               <Ionicons name="arrow-forward" size={17} color={COLORS.white} />
             </TouchableOpacity>
 
             <View style={styles.orRow}>
               <View style={styles.orLine} />
-              <Text style={styles.orText}>Chọn nhanh vai trò Demo</Text>
+              <Text style={styles.orText}>Chọn nhanh vai trò</Text>
               <View style={styles.orLine} />
             </View>
 
@@ -300,7 +328,7 @@ export default function LuxuryAuthScreen() {
                     ]}
                     onPress={() => {
                       setUsername(item.user);
-                      setPassword('123');
+                      setPassword(item.user === 'advisor' && USE_WORKSHOP_INTAKE_API ? '' : '123');
                     }}
                   >
                     <Ionicons

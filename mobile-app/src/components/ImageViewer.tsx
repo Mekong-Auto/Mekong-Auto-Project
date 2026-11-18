@@ -224,6 +224,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
               style={[styles.iconBtn, styles.closeBtn]}
               onPress={onClose}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng trình xem ảnh"
             >
               <Ionicons name="close" size={22} color={COLORS.white} />
             </TouchableOpacity>

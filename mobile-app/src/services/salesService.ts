@@ -11,28 +11,67 @@ import {
   resolveServiceUrl,
   USE_MOCK_API,
 } from './axiosClient';
+import { parseSalesAppointment } from '../utils/salesAppointment';
+import { readDemoSalesRecords, saveDemoSalesRecord } from './salesDemoHistory';
 
-/**
- * Chuẩn hóa chuỗi thời gian hẹn lái thử từ Mobile sang chuẩn ISO-8601 TIMESTAMPTZ cho PostgreSQL
- */
-const toPostgresTimestamp = (displayDate: string): string => {
-  // Nếu người dùng nhập dạng "05/11/2026 - 09:30", chuyển sang ISO-8601
-  const match = displayDate.match(
-    /(\d{1,2})\/(\d{1,2})\/(\d{4})\s*[-•]?\s*(\d{1,2}):(\d{2})/
-  );
-  if (match) {
-    const [, day, month, year, hour, minute] = match;
-    return `${year}-${month.padStart(2, '0')}-${day.padStart(
-      2,
-      '0'
-    )}T${hour.padStart(2, '0')}:${minute}:00+07:00`;
-  }
-  const parsed = new Date(displayDate);
-  return isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+type SalesResponse<T> = { data: T };
+
+type LeadResponse = {
+  leadId: string;
+  customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  assignedSalesStaffId?: string;
+  source: Lead['source'];
+  interestedModelId?: number;
+  leadStatus: Lead['lead_status'];
+  aiScore?: number;
+  aiClassification?: Lead['ai_classification'];
+  lastContactDate?: string;
+  nextFollowUpDate?: string;
 };
 
+type TestDriveResponse = {
+  appointmentId: string;
+  leadId: string;
+  customerId: string;
+  vehicleInventoryId: string;
+  salesStaffId: string;
+  appointmentDate: string;
+  licenseImageUrl: string;
+  status: TestDriveAppointment['status'];
+  feedbackNotes?: string | null;
+};
+
+type QuotationResponse = {
+  quotationId: string;
+  quotationCode: string;
+  leadId: string;
+  variantId: number;
+  salesStaffId: string;
+  basePrice: number;
+  discountAmount: number;
+  registrationFeeEstimated: number;
+  insuranceEstimated: number;
+  totalAmount: number;
+  requiresManagerApproval: boolean;
+  approvalStatus: SalesQuotation['approval_status'];
+};
+
+function requireUploadedLicense(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && url.hostname && !url.username && !url.password) {
+      return url.href;
+    }
+  } catch {
+    // Local camera URIs and missing URLs cannot be read by Sales.
+  }
+  throw new Error('Ảnh bằng lái cần được tải lên kho lưu trữ bảo mật trước khi đặt lịch.');
+}
+
 // 1. Dữ liệu giả lập Khách tiềm năng kèm điểm AI (Bảng leads - mekong_sales & FastAPI SV09)
-let MOCK_LEADS: Lead[] = [
+const MOCK_LEADS: Lead[] = [
   {
     lead_id: 'lead-001',
     customer_id: 'cust-sales-01',
@@ -132,61 +171,118 @@ let MOCK_INVENTORY: VehicleInventoryItem[] = [
   },
 ];
 
-let MOCK_TEST_DRIVES: TestDriveAppointment[] = [];
+const demoRecordId = (prefix: string) =>
+  `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+
+const demoCustomerName = (leadId: string) =>
+  MOCK_LEADS.find((lead) => lead.lead_id === leadId)?.customer_name ?? 'Khách hàng demo';
+
+const demoVehicleName = (car?: VehicleInventoryItem) =>
+  [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || 'Xe demo';
 
 export const salesService = {
-  // Lấy danh sách Lead được phân công (hỗ trợ cả Flat DTO và Nested DTO từ SV02 + SV09)
+  getDemoSalesHistory() {
+    if (!USE_MOCK_API) return { testDrives: [], quotations: [] };
+    return {
+      testDrives: readDemoSalesRecords('testDrives')
+        .sort((a, b) => a.appointment_date.localeCompare(b.appointment_date)),
+      quotations: readDemoSalesRecords('quotations')
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.quotation_id.localeCompare(a.quotation_id)),
+    };
+  },
+
+  // Sales phân trang danh sách Lead và trả điểm AI nếu đã chấm.
   async getAssignedLeads(): Promise<Lead[]> {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 300));
-      return [...MOCK_LEADS].sort((a, b) => b.ai_score - a.ai_score);
+      return [...MOCK_LEADS].sort((a, b) => (b.ai_score ?? -1) - (a.ai_score ?? -1));
     }
     const url = resolveServiceUrl('sales', '/sales/leads');
-    const res = await axiosClient.get<
-      Array<
-        Lead & {
-          customer?: { full_name?: string; phone?: string };
-          interested_model?: { model_name?: string };
-        }
-      >
-    >(url);
-    return res.data
-      .map((item) => ({
-        ...item,
-        customer_name:
-          item.customer_name ?? item.customer?.full_name ?? 'Khách hàng tiềm năng',
-        customer_phone: item.customer_phone ?? item.customer?.phone ?? '',
-        interested_model_name:
-          item.interested_model_name ??
-          item.interested_model?.model_name ??
-          `Mẫu xe #${item.interested_model_id}`,
+    const { data } = await axiosClient.get<SalesResponse<LeadResponse[]>>(url, {
+      params: { sort: 'aiScore,desc' },
+    });
+    if (!Array.isArray(data?.data)) throw new Error('Sales chưa trả về danh sách khách hàng hợp lệ.');
+    return data.data
+      .map((item): Lead => ({
+        lead_id: item.leadId,
+        customer_id: item.customerId,
+        customer_name: item.customerName ?? 'Khách hàng tiềm năng',
+        customer_phone: item.customerPhone ?? '',
+        assigned_sales_staff_id: item.assignedSalesStaffId ?? '',
+        source: item.source,
+        interested_model_id: item.interestedModelId ?? 0,
+        interested_model_name: item.interestedModelId ? `Mẫu xe #${item.interestedModelId}` : undefined,
+        lead_status: item.leadStatus,
+        ai_score: item.aiScore ?? null,
+        ai_classification: item.aiClassification ?? null,
+        last_contact_date: item.lastContactDate,
+        next_follow_up_date: item.nextFollowUpDate,
       }))
-      .sort((a, b) => b.ai_score - a.ai_score);
+      .sort((a, b) => (b.ai_score ?? -1) - (a.ai_score ?? -1));
   },
 
   // Đặt lịch lái thử kèm ảnh bằng lái xe (Bảng test_drive_appointments - mekong_sales)
   async createTestDrive(
     payload: Omit<TestDriveAppointment, 'appointment_id' | 'status'>
   ): Promise<TestDriveAppointment> {
+    const appointmentDate = parseSalesAppointment(payload.appointment_date);
+    if (!payload.license_image_url.trim()) throw new Error('Vui lòng đính kèm ảnh bằng lái.');
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 480));
+      const slotTime = Date.parse(appointmentDate);
+      const hasConflict = readDemoSalesRecords('testDrives').some((item) =>
+        item.status === 'SCHEDULED' &&
+        Math.abs(Date.parse(item.appointment_date) - slotTime) < 60 * 60 * 1000 &&
+        (item.vehicle_inventory_id === payload.vehicle_inventory_id ||
+          (payload.sales_staff_id && item.sales_staff_id === payload.sales_staff_id))
+      );
+      if (hasConflict) throw new Error('Xe hoặc tư vấn viên đã có lịch gần giờ này. Chọn giờ khác.');
       const created: TestDriveAppointment = {
         ...payload,
-        appointment_id: `td-${Date.now()}`,
+        appointment_date: appointmentDate,
+        appointment_id: demoRecordId('TD'),
         status: 'SCHEDULED',
       };
-      MOCK_TEST_DRIVES = [created, ...MOCK_TEST_DRIVES];
-      MOCK_LEADS = MOCK_LEADS.map((l) =>
-        l.lead_id === payload.lead_id ? { ...l, lead_status: 'TEST_DRIVEN' } : l
-      );
+      saveDemoSalesRecord('testDrives', created.appointment_id, {
+        appointment_id: created.appointment_id,
+        lead_id: created.lead_id,
+        vehicle_inventory_id: created.vehicle_inventory_id,
+        sales_staff_id: created.sales_staff_id,
+        appointment_date: created.appointment_date,
+        status: created.status,
+        customer_name: demoCustomerName(created.lead_id),
+        vehicle_name: demoVehicleName(MOCK_INVENTORY.find((car) => car.vin === created.vehicle_inventory_id)),
+      });
       return created;
     }
+    const licenseImageUrl = requireUploadedLicense(payload.license_image_url);
+    const vehicleInventoryId = payload.vehicle_inventory_id.trim().toUpperCase();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vehicleInventoryId)) {
+      throw new Error('Chọn xe lái thử có VIN hợp lệ từ kho xe.');
+    }
     const url = resolveServiceUrl('sales', '/sales/test-drives');
-    const res = await axiosClient.post<TestDriveAppointment>(url, {
-      ...payload,
-      appointment_date: toPostgresTimestamp(payload.appointment_date),
+    const { data } = await axiosClient.post<SalesResponse<TestDriveResponse>>(url, {
+      leadId: payload.lead_id,
+      customerId: payload.customer_id.trim() || undefined,
+      vehicleInventoryId,
+      appointmentDate,
+      licenseImageUrl,
     });
-    return res.data;
+    const appointment = data?.data;
+    if (!appointment?.appointmentId || !Number.isFinite(Date.parse(appointment.appointmentDate))) {
+      throw new Error('Sales chưa xác nhận được mã lịch và thời gian lái thử.');
+    }
+    return {
+      appointment_id: appointment.appointmentId,
+      lead_id: appointment.leadId,
+      customer_id: appointment.customerId,
+      vehicle_inventory_id: appointment.vehicleInventoryId,
+      sales_staff_id: appointment.salesStaffId,
+      appointment_date: appointment.appointmentDate,
+      license_image_url: appointment.licenseImageUrl,
+      status: appointment.status,
+      feedback_notes: appointment.feedbackNotes,
+    };
   },
 
   // Lấy danh sách kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
@@ -274,15 +370,48 @@ export const salesService = {
 
   // Tạo báo giá nhanh lăn bánh (Bảng sales_quotations - mekong_sales SV02)
   async submitQuickQuote(payload: SalesQuotation): Promise<SalesQuotation> {
+    if (!Number.isSafeInteger(payload.discount_amount) || payload.discount_amount < 0 ||
+      (payload.base_price > 0 && payload.discount_amount > payload.base_price)) {
+      throw new Error('Chiết khấu phải là số tiền hợp lệ và không được vượt giá niêm yết.');
+    }
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 450));
-      return {
+      const quote = {
         ...payload,
-        quotation_id: `QT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        quotation_id: demoRecordId('QT'),
       };
+      saveDemoSalesRecord('quotations', quote.quotation_id, {
+        ...quote,
+        customer_name: demoCustomerName(quote.lead_id),
+        vehicle_name: demoVehicleName(MOCK_INVENTORY.find((car) => car.variant_id === quote.variant_id)),
+        created_at: new Date().toISOString(),
+      });
+      return quote;
     }
     const url = resolveServiceUrl('sales', '/sales/quotations');
-    const res = await axiosClient.post<SalesQuotation>(url, payload);
-    return res.data;
+    const { data } = await axiosClient.post<SalesResponse<QuotationResponse>>(url, {
+      leadId: payload.lead_id,
+      variantId: payload.variant_id,
+      discountAmount: payload.discount_amount,
+    });
+    const quote = data?.data;
+    if (!quote?.quotationId || !Number.isFinite(quote.totalAmount) ||
+      !['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'].includes(quote.approvalStatus)) {
+      throw new Error('Sales chưa xác nhận được tổng tiền hoặc trạng thái báo giá.');
+    }
+    return {
+      quotation_id: quote.quotationId,
+      quotation_code: quote.quotationCode,
+      lead_id: quote.leadId,
+      variant_id: quote.variantId,
+      sales_staff_id: quote.salesStaffId,
+      base_price: quote.basePrice,
+      discount_amount: quote.discountAmount,
+      registration_fee_estimated: quote.registrationFeeEstimated,
+      insurance_estimated: quote.insuranceEstimated,
+      total_amount: quote.totalAmount,
+      requires_manager_approval: quote.requiresManagerApproval,
+      approval_status: quote.approvalStatus,
+    };
   },
 };

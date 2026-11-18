@@ -42,14 +42,14 @@
 
 Ứng dụng Mobile giao tiếp với hệ thống Backend thông qua **API Gateway** (hoặc cấu hình port rời cho từng Microservice trong `.env`) tương ứng với 6 cơ sở dữ liệu PostgreSQL độc lập:
 
-| Phân hệ Microservice           | Database Đích     | Phụ trách      | Các Endpoint & Kênh kết nối từ Mobile App                                                                                                                                                                        |
-| :------------------------------- | :------------------ | :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/login` (JWT Token & RBAC Roles)                                                                                                                                                                  |
-| **2. Sales & CRM Service** | `mekong_sales`    | SV02 + SV09 (AI) | `GET /api/v1/sales/leadsPOST /api/v1/sales/test-drives``POST /api/v1/sales/quotations`                                                                                                                              |
-| **3. Vehicle Service**     | `mekong_vehicle`  | SV03             | `GET /api/v1/vehicles/inventoryPOST /api/v1/vehicles/reservations`                                                                                                                                                  |
-| **4. Workshop Service**    | `mekong_workshop` | SV04 (Bình)     | `GET /api/v1/vehicles/{vin}POST /api/v1/services/reception``GET /api/v1/services/job-cards/technician-tasksPUT /api/v1/services/job-cards/{id}/status`**WebSocket:** `ws://<HOST>:8080/ws/service-progress` |
-| **5. Spare Parts Service** | `mekong_parts`    | SV05             | Đồng bộ trạng thái vật tư qua lệnh sửa chữa (`job_card_parts`)                                                                                                                                            |
-| **6. Finance & Recall**    | `mekong_finance`  | SV04 (Bình)     | `GET /api/v1/services/recalls/check/{vin}`                                                                                                                                                                          |
+| Phân hệ Microservice           | Database Đích     | Phụ trách      | Các Endpoint & Kênh kết nối từ Mobile App                                                                                                                                                                                                                                       |
+| :------------------------------- | :------------------ | :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/login` (JWT Token & RBAC Roles)                                                                                                                                                                                                                                 |
+| **2. Sales & CRM Service** | `mekong_sales`    | SV02 + SV09 (AI) | `GET /api/v1/sales/leadsPOST /api/v1/sales/test-drives``POST /api/v1/sales/quotations`                                                                                                                                                                                             |
+| **3. Vehicle Service**     | `mekong_vehicle`  | SV03             | `GET /api/v1/vehicles/inventoryPOST /api/v1/vehicles/reservations`                                                                                                                                                                                                                 |
+| **4. Workshop Service**    | `mekong_workshop` | SV04 (Bình)     | Tiếp nhận thật dùng `GET /api/v1/services/vehicles/{vin}`, `GET /api/v1/services/recalls/check/{vin}`, `POST /api/v1/services/job-cards`, `POST /api/v1/services/job-cards/{id}/intake-photos` và `GET /api/v1/services/job-cards/{id}`. Màn KTV có chế độ demo. |
+| **5. Spare Parts Service** | `mekong_parts`    | SV05             | Đồng bộ trạng thái vật tư qua lệnh sửa chữa (`job_card_parts`)                                                                                                                                                                                                           |
+| **6. Finance**             | `mekong_finance`  | SV04 (Bình)     | Tra cứu triệu hồi trên màn Cố vấn đi qua Workshop Service.                                                                                                                                                                                                                   |
 
 ---
 
@@ -65,3 +65,40 @@ npm install
 npx expo install expo-secure-store
 npx expo start
 ```
+
+### Kiểm thử tiếp nhận với Workshop dev
+
+Ở **Chế độ demo**, chọn **Vios • 0001** (`RL4BZ3CDX00000001`) để thử cả cảnh báo triệu hồi, hoặc **Fortuner • 0002** (`RL4BZ3CDX00000002`) để thử VIN không có cảnh báo. Hai VIN này cũng có trong seed Workshop.
+
+Tạo `.env.local` trong `mobile-app` khi Workshop và MinIO của nhóm đã chạy. Ví dụ dưới đây dùng dữ liệu seed có sẵn của Workshop và địa chỉ máy ảo Android.
+
+```dotenv
+EXPO_PUBLIC_USE_MOCK_API=true
+EXPO_PUBLIC_USE_MOCK_SOCKET=true
+EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API=true
+EXPO_PUBLIC_WORKSHOP_SERVICE_URL=http://10.0.2.2:8084/api/v1
+EXPO_PUBLIC_WORKSHOP_ADVISOR_ID=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
+EXPO_PUBLIC_WORKSHOP_FOREMAN_ID=cccccccc-cccc-cccc-cccc-cccccccccccc
+```
+
+Trên điện thoại thật, thay `10.0.2.2` bằng IP LAN của máy chạy Workshop. Các URL ảnh MinIO trả về với host `localhost` hoặc `127.0.0.1` dùng host Workshop khi mở trong app. Nếu MinIO ở máy khác, dùng môi trường trả về URL ảnh mà thiết bị truy cập được. HTTP Basic ở đây dành cho tài khoản và dữ liệu thử nghiệm trong môi trường Expo dev.
+
+1. Khởi động lại Expo, chọn Cố vấn và đăng nhập `advisor` bằng mật khẩu Workshop do nhóm cung cấp.
+2. Tra VIN seed `RL4BZ3CDX00000001`. Đối chiếu UUID khách hàng gợi ý từ lịch hẹn hoặc phiếu. Nếu Workshop chưa có hồ sơ liên quan, nhập UUID từ hồ sơ khách.
+3. Nhập ODO thực tế, chọn nhiên liệu, mốc bảo dưỡng, vùng kiểm tra và đính kèm ảnh JPG, PNG hoặc WebP. Mốc bảo dưỡng và vùng kiểm tra được lưu trong ghi chú trên phiếu.
+4. Lập phiếu, rồi mở lại từ **Phiếu đã lưu theo VIN** để kiểm tra dữ liệu và chọn **Xem ảnh đã lưu**. Nếu ảnh gửi lỗi, bấm **Gửi lại ảnh** trong cùng phiên. App gửi tiếp các ảnh chưa được xác nhận trên cùng phiếu. Khi mất phản hồi lúc gửi ảnh, hãy mở lại phiếu để xem ảnh đã lên trước khi gửi lại.
+
+Chạy `node --test scripts/workshop-intake.test.cjs` để kiểm tra hợp đồng API. Bộ test tự mở một server HTTP giả lập trên `127.0.0.1` để kiểm tra đăng nhập, tạo phiếu, gửi lại ảnh multipart và đọc lại ảnh. Để nghiệm thu trên thiết bị, dùng Workshop và MinIO thật theo các bước trên.
+
+### Kiểm thử lái thử và báo giá
+
+Giữ `EXPO_PUBLIC_USE_MOCK_API=true` để chạy demo Sales. Đặt lịch dùng giờ Việt Nam, từ 08:00 đến trước 18:00. Báo giá demo dùng phí và hạn mức minh họa.
+
+- Trong **Lead AI & Lái thử**, vào **Lịch đã đặt** để mở lại lịch theo khách hoặc mã phiếu.
+- Trong **Báo giá nhanh**, vào **Báo giá đã tạo** để xem lại chi tiết số tiền và trạng thái duyệt.
+
+Lịch sử demo lưu cục bộ trên thiết bị hoặc trình duyệt. Trong phiên đặt lịch, mở chi tiết và bấm **Xem ảnh bằng lái** để xem ảnh đã đính kèm. Sau khi đăng xuất hoặc tải lại app, phiếu vẫn mở lại được cùng thông tin đã đính kèm. Ảnh và đường dẫn ảnh bằng lái không nằm trong dữ liệu lịch sử được lưu.
+
+Mobile đã chuẩn bị request/response cho API Sales theo `origin/feature/backend-sales` tại `d425b6d`. Phản hồi báo giá của Sales cung cấp tổng tiền, phí và trạng thái duyệt. Đặt lịch thật cần API tải ảnh bằng lái trả URL HTTPS từ kho riêng, cùng tài khoản Sales và dữ liệu lead/xe lái thử của môi trường dev. App giữ nút đặt lịch thật ở trạng thái chờ kho ảnh.
+
+Chạy `node --test scripts/sales.test.cjs` để kiểm tra hợp đồng, lịch hẹn và báo giá mô phỏng.
