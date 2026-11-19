@@ -1,10 +1,12 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
+import com.mekong.workshop.service.JobTaskService;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -21,7 +23,19 @@ class JobCardControllerTest {
 
     private final JobCardService jobCardService = mock(JobCardService.class);
     private final JobCardResponseMapper responseMapper = mock(JobCardResponseMapper.class);
-    private final JobCardController controller = new JobCardController(jobCardService, responseMapper);
+    private final JobTaskService jobTaskService = mock(JobTaskService.class);
+    private final JobCardController controller =
+            new JobCardController(jobCardService, responseMapper, jobTaskService);
+
+    @Test
+    void technicianTasksEndpointDoesNotTreatLiteralPathAsJobCardId() {
+        List<JobTask> expected = List.of(new JobTask());
+        when(jobTaskService.getByTechnician(null)).thenReturn(expected);
+
+        assertSame(expected, controller.getTechnicianTasks(null));
+
+        verify(jobTaskService).getByTechnician(null);
+    }
 
     @Test
     void customerListIsScopedToTheAuthenticatedCustomer() {
