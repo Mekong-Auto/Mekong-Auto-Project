@@ -80,6 +80,32 @@ export async function createServiceBooking(payload: ServiceBookingPayload): Prom
   };
 }
 
+export interface CustomerAppointment {
+  id: string;
+  vin: string;
+  appointmentDate: string;
+  serviceType: AppointmentServiceType;
+  status: string;
+  mileageMilestone?: number;
+}
+
+interface AppointmentPage {
+  content?: CustomerAppointment[];
+}
+
+/** GET /api/v1/services/appointments/mine — danh sách lịch hẹn của tài khoản đang đăng nhập. */
+export async function listMyAppointments(): Promise<CustomerAppointment[]> {
+  const { data } = await workshopHttp.get<AppointmentPage>('/appointments/mine', {
+    params: { size: 50 },
+  });
+  return data.content ?? [];
+}
+
+/** PATCH /api/v1/services/appointments/{id}/cancel */
+export async function cancelAppointment(id: string): Promise<void> {
+  await workshopHttp.patch(`/appointments/${id}/cancel`);
+}
+
 export interface ReviewPayload {
   rating: number;
   scores: Record<string, number>;

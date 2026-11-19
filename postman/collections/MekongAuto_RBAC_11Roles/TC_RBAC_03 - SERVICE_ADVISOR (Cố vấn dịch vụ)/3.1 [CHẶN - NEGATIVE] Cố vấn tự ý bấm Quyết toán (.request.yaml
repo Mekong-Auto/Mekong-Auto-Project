@@ -1,0 +1,16 @@
+$kind: http-request
+name: 3.1 [CHẶN - NEGATIVE] Cố vấn tự ý bấm Quyết toán (Checkout) khi chưa có QC Passed
+description: Job Card 33333333-... đang ở trạng thái IN_PROGRESS. Cố vấn thử bấm Checkout.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/checkout
+method: POST
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0tvp}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_03.1 - Chặn Cố vấn Checkout khi chưa đủ điều kiện QC_PASSED (HTTP 400/409)', function () {
+          pm.expect(pm.response.code).to.be.oneOf([400, 409]);
+      });
+    language: text/javascript
+order: 1000

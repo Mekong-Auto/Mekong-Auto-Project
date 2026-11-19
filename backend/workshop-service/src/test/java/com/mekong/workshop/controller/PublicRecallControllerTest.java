@@ -27,4 +27,15 @@ class PublicRecallControllerTest {
         assertEquals(expected, actual);
         verify(recallService).checkByVin(vin);
     }
+
+    @Test
+    void acceptsAll50VinSeedCodes() {
+        for (int index = 1; index <= 50; index++) {
+            String vin = "RL4BZ3CDX" + String.format("%08d", index);
+            RecallCheckResponse expected = new RecallCheckResponse(vin, true, List.of());
+            when(recallService.checkByVin(vin)).thenReturn(expected);
+
+            assertEquals(expected, controller.checkByVin(vin));
+        }
+    }
 }

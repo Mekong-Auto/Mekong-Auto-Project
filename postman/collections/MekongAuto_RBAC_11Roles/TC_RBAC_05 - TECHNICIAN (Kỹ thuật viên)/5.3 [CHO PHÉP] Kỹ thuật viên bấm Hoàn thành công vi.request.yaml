@@ -1,0 +1,17 @@
+$kind: http-request
+name: 5.3 [CHO PHÉP] Kỹ thuật viên bấm Hoàn thành công việc (FINISHED)
+description: Kỹ thuật viên bấm Hoàn thành tác vụ được giao.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/tasks/a1000001-1000-4000-8000-000000000005/complete
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0pzh}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_05.3 - Hoàn thành công việc FINISHED thành công (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().status).to.eql('FINISHED');
+      });
+    language: text/javascript
+order: 3000

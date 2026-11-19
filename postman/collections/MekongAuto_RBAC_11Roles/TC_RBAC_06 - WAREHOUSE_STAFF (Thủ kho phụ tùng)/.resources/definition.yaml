@@ -1,0 +1,3 @@
+$kind: collection
+description: Thủ kho phụ tùng kiểm tra cảnh báo tồn tối thiểu, giữ hàng, xuất kho theo Job Card và tạo đơn đặt hàng hãng (Backorder).
+order: 6000

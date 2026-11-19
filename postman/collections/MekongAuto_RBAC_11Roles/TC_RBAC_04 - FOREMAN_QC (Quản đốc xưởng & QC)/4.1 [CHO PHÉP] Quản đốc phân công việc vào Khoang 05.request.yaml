@@ -1,0 +1,21 @@
+$kind: http-request
+name: 4.1 [CHO PHÉP] Quản đốc phân công việc vào Khoang 05 và gán Kỹ thuật viên
+description: Quản đốc điều phối công việc số 5 vào Khoang số 05 (bayId=5) và gán cho Kỹ thuật viên rảnh (dddddddd-...0005).
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/tasks/a1000001-1000-4000-8000-000000000005/assignment?technicianId=dddddddd-dddd-dddd-dddd-dddddddd0005&bayId=5
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0d4k}}"
+queryParams:
+  technicianId: dddddddd-dddd-dddd-dddd-dddddddd0005
+  bayId: "5"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_04.1 - Quản đốc gán Khoang 05 và Kỹ thuật viên thành công (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          var jsonData = pm.response.json();
+          pm.expect(jsonData.bayId).to.eql(5);
+      });
+    language: text/javascript
+order: 1000

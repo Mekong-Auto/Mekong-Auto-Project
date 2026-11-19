@@ -9,6 +9,7 @@ import { ServiceBookingPage } from '../pages/ServiceBookingPage';
 import { VinLookupPage } from '../pages/VinLookupPage';
 import { PartsCatalogPage } from '../pages/PartsCatalogPage';
 import { RepairTrackingPage } from '../pages/RepairTrackingPage';
+import { MyBookingsPage } from '../pages/MyBookingsPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -38,6 +39,7 @@ export const customerRoutes: RouteObject[] = [
     element: <CustomerLayout />,
     children: [
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
+      { path: '/customer/appointments', element: <MyBookingsPage /> },
       { path: '/customer/warranty', element: <WarrantyPage /> },
       { path: '/customer/reviews', element: <ReviewPage /> },
     ],

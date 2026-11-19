@@ -1,0 +1,9 @@
+$kind: http-request
+name: 2.2 [CHỜ CODE - NEGATIVE] Sales tự ý gọi API khóa cứng VIN khi chưa thu cọc
+description: "[KHUNG CHỜ CODE VEHICLE-SERVICE] Hệ thống phải chặn 403 Forbidden; Sales chỉ được giữ tạm (SOFT_HOLD), chỉ FINANCE_CASHIER xác nhận cọc mới khóa cứng."
+url: http://localhost:8083/api/v1/vehicles/RL4BZ3CDX00000001/hard-lock
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0wn7}}"
+order: 2000

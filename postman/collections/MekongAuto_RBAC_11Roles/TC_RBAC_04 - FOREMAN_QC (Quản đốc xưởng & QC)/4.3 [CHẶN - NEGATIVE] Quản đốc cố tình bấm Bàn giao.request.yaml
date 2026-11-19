@@ -1,0 +1,16 @@
+$kind: http-request
+name: 4.3 [CHẶN - NEGATIVE] Quản đốc cố tình bấm Bàn giao xe cho khách (Handover)
+description: Quản đốc không được phép thực hiện thủ tục bàn giao xe (chỉ SERVICE_ADVISOR được phép).
+url: http://localhost:8084/api/v1/services/job-cards/44444444-4444-4444-4444-444444444444/handover
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0d4k}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_04.3 - Chặn Quản đốc bàn giao xe trái quyền (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 3000
