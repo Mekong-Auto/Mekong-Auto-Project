@@ -26,6 +26,8 @@ export type TechnicianJobTask = JobTask & {
  * Mở rộng kiểu payload tiếp nhận xe để tương thích mọi tên trường ODO trong JobCard
  */
 export type ReceptionPayload = Partial<JobCard> & {
+  task_name?: string;
+  service_type?: string;
   mileage_at_intake?: number;
   odo_in?: number;
   mileage_in?: number;

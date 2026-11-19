@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
-  ImageSourcePropType,
   ActivityIndicator,
   Modal,
   RefreshControl,
@@ -16,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -29,91 +28,24 @@ import {
   type IntakeRecall,
   type IntakeUploadProgress,
   type WorkshopJobCard,
+  type WorkshopVehicleDraft,
   USE_WORKSHOP_INTAKE_API,
+  WorkshopHttpError,
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
-
-const FALLBACK_CAR_IMAGE = require('../../../assets/images/car.png');
-
-type VehicleBodyType = 'PICKUP' | 'SUV' | 'SEDAN';
+import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { VehicleThumbnail } from '../../components/VehicleThumbnail';
+import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
+import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
 type ExtendedVehicle = CustomerVehicle & {
   color?: string;
   image_url?: string | null;
   imageUrl?: string | null;
-};
-
-const MODEL_CATALOG_URLS: Record<VehicleBodyType, string> = {
-  PICKUP:
-    'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=800&q=80',
-  SUV:
-    'https://images.unsplash.com/photo-1568844293986-8d0400bd4745?auto=format&fit=crop&w=800&q=80',
-  SEDAN:
-    'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=800&q=80',
-};
-
-const normalizeModelText = (val?: string): string => {
-  if (!val) return '';
-  return val
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'd')
-    .toLowerCase();
-};
-
-const detectVehicleBodyType = (modelText?: string): VehicleBodyType => {
-  const norm = normalizeModelText(modelText);
-  if (
-    norm.includes('pickup') ||
-    norm.includes('hilux') ||
-    norm.includes('raptor') ||
-    norm.includes('ban tai') ||
-    norm.includes('4x4')
-  ) {
-    return 'PICKUP';
-  }
-  if (
-    norm.includes('cross') ||
-    norm.includes('suv') ||
-    norm.includes('hev') ||
-    norm.includes('hybrid')
-  ) {
-    return 'SUV';
-  }
-  return 'SEDAN';
-};
-
-const getBodyTypeLabelVi = (bodyType: VehicleBodyType): string => {
-  switch (bodyType) {
-    case 'PICKUP':
-      return 'Bán tải 4x4';
-    case 'SUV':
-      return 'SUV / Crossover';
-    default:
-      return 'Sedan Hạng D';
-  }
-};
-
-const resolveVehicleImageSource = (
-  vehicle: ExtendedVehicle,
-  forceLocalFallback: boolean
-): ImageSourcePropType => {
-  if (forceLocalFallback) {
-    return FALLBACK_CAR_IMAGE;
-  }
-  const remoteUrl = (vehicle.image_url ?? vehicle.imageUrl ?? '').trim();
-  if (remoteUrl.length > 0) {
-    return { uri: remoteUrl };
-  }
-  const bodyType = detectVehicleBodyType(vehicle.model);
-  if (bodyType === 'PICKUP') return { uri: MODEL_CATALOG_URLS.PICKUP };
-  if (bodyType === 'SUV') return { uri: MODEL_CATALOG_URLS.SUV };
-  return FALLBACK_CAR_IMAGE;
 };
 
 const FUEL_LEVELS = [
@@ -141,9 +73,10 @@ export default function ServiceAdvisorIntakeScreen() {
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
+  const [missingVin, setMissingVin] = useState<string | null>(null);
+  const [creatingVehicle, setCreatingVehicle] = useState(false);
   const [recallAlerts, setRecallAlerts] = useState<IntakeRecall[]>([]);
   const [recallError, setRecallError] = useState(false);
-  const [imgFallback, setImgFallback] = useState(false);
 
   const [intakeOdometer, setIntakeOdometer] = useState('');
   const [selectedMilestone, setSelectedMilestone] = useState<number>(10000);
@@ -203,7 +136,7 @@ export default function ServiceAdvisorIntakeScreen() {
   };
 
   const handleLookupVin = useCallback(
-    async (vinToSearch?: string) => {
+    async (vinToSearch?: string, createdVehicle?: CustomerVehicle) => {
       if (lookupLock.current || submitLock.current || pickerLock.current || uploadProgress) return;
       const targetVin = (vinToSearch ?? vinInput).trim().toUpperCase();
       if (USE_WORKSHOP_INTAKE_API ? !isWorkshopVin(targetVin) : targetVin.length !== 17) {
@@ -219,24 +152,28 @@ export default function ServiceAdvisorIntakeScreen() {
 
       lookupLock.current = true;
       setLoading(true);
-      setImgFallback(false);
+      setMissingVin((current) => current === targetVin ? current : null);
       setRecallError(false);
       setSavedCardsError(false);
       try {
         const intakeApi = USE_WORKSHOP_INTAKE_API ? workshopIntakeService : workshopService;
-        const vehicleData = await intakeApi.getVehicleByVin(targetVin);
+        const vehicleData = createdVehicle ?? await intakeApi.getVehicleByVin(targetVin);
         const changedVehicle = vehicle?.vin !== vehicleData.vin;
+        setMissingVin(null);
         setVehicle(vehicleData);
         if (changedVehicle) {
           draftCardNumber.current = null;
           setRecallAlerts([]);
-          setIntakeOdometer(USE_WORKSHOP_INTAKE_API ? '' : String(vehicleData.current_mileage + 150));
+          const initialOdometer = USE_WORKSHOP_INTAKE_API
+            ? createdVehicle ? String(createdVehicle.current_mileage) : ''
+            : String(vehicleData.current_mileage + 150);
+          setIntakeOdometer(initialOdometer);
           setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
           setPhotos([]);
           setFuelLevel('1/2');
           setSelectedMilestone(10000);
           setSelectedZones(['Cản trước']);
-          setCustomerId('');
+          setCustomerId(vehicleData.customer_id ?? '');
           setSavedCards([]);
         }
 
@@ -273,6 +210,11 @@ export default function ServiceAdvisorIntakeScreen() {
         setVehicle(null);
         setRecallAlerts([]);
         setSavedCards([]);
+        if (USE_WORKSHOP_INTAKE_API && err instanceof WorkshopHttpError && err.status === 404) {
+          setMissingVin(targetVin);
+          return;
+        }
+        setMissingVin(null);
         const errorMessage =
           err instanceof Error
             ? err.message
@@ -289,6 +231,21 @@ export default function ServiceAdvisorIntakeScreen() {
     },
     [vinInput, vehicle, uploadProgress, showModal]
   );
+
+  const handleCreateVehicle = async (draft: WorkshopVehicleDraft) => {
+    if (lookupLock.current || submitLock.current || pickerLock.current) return;
+    lookupLock.current = true;
+    setCreatingVehicle(true);
+    let created: CustomerVehicle;
+    try {
+      created = await workshopIntakeService.createVehicle(draft);
+    } finally {
+      lookupLock.current = false;
+      setCreatingVehicle(false);
+    }
+    setVinInput(created.vin);
+    await handleLookupVin(created.vin, created);
+  };
 
   const { refreshing, onRefresh } = useRefresh(async () => {
     if (vinInput.trim().length === 17) {
@@ -566,22 +523,12 @@ export default function ServiceAdvisorIntakeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <View style={{ flex: 1, marginRight: 10 }}>
-          <Text style={styles.brandText}>
-            MekongAuto <Text style={styles.brandAccent}>3S</Text>
-          </Text>
-          <Text style={styles.roleBadge}>SERVICE ADVISOR • TIẾP NHẬN XƯỞNG</Text>
-        </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout} disabled={submitting || pickingPhoto}>
-          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
-          <Text style={styles.logoutText}>Đăng xuất</Text>
-        </TouchableOpacity>
-      </View>
+      <StaffHeader onLogout={handleConfirmLogout} disabled={submitting || pickingPhoto || creatingVehicle} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -593,11 +540,17 @@ export default function ServiceAdvisorIntakeScreen() {
           />
         }
       >
+        <StaffOverview
+          title="Tiếp nhận xe"
+          context="Cố vấn dịch vụ"
+          status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Chế độ demo'}
+          icon="scan-outline"
+        />
         <View style={styles.stepperBar}>
           {[
-            { step: 1, label: 'Định danh VIN', done: true },
+            { step: 1, label: 'Quét VIN', done: true },
             { step: 2, label: 'Hồ sơ xe', done: !!vehicle },
-            { step: 3, label: 'Lập Job Card', done: intakeComplete || (!USE_WORKSHOP_INTAKE_API && !!vehicle && photos.length > 0) },
+            { step: 3, label: 'Lập phiếu', done: intakeComplete || (!USE_WORKSHOP_INTAKE_API && !!vehicle && photos.length > 0) },
           ].map((item, idx) => (
             <React.Fragment key={item.step}>
               <View style={styles.stepItem}>
@@ -639,11 +592,8 @@ export default function ServiceAdvisorIntakeScreen() {
 
         <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
-            <View>
-              <Text style={styles.eyebrow}>
-                BƯỚC 1 · {USE_WORKSHOP_INTAKE_API ? 'WORKSHOP THẬT' : 'CHẾ ĐỘ DEMO'}
-              </Text>
-              <Text style={styles.sectionTitle}>Định danh phương tiện (VIN)</Text>
+            <View style={styles.cardHeading}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Định danh phương tiện (VIN)</Text>
             </View>
             <View style={styles.vinCountBadge}>
               <Text style={styles.vinCountText}>{vinInput.length}/17</Text>
@@ -658,65 +608,93 @@ export default function ServiceAdvisorIntakeScreen() {
                 placeholder="Nhập hoặc quét mã VIN..."
                 placeholderTextColor={COLORS.placeholder}
                 value={vinInput}
-                onChangeText={setVinInput}
-                editable={!formLocked && !loading && !pickingPhoto}
+                onChangeText={(value) => {
+                  setVinInput(value);
+                  setMissingVin(null);
+                }}
+                accessibilityLabel="Số VIN"
+                autoCorrect={false}
+                editable={!formLocked && !loading && !pickingPhoto && !creatingVehicle}
                 autoCapitalize="characters"
                 maxLength={17}
               />
             </View>
-            <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner} disabled={formLocked || loading || pickingPhoto}>
+            <TouchableOpacity
+              style={styles.scanBtn}
+              onPress={handleOpenScanner}
+              disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+              accessibilityRole="button"
+              accessibilityLabel="Quét số VIN"
+            >
               <Ionicons name="scan-outline" size={16} color={COLORS.white} />
-              <Text style={styles.scanBtnText}>Quét</Text>
+              <Text style={styles.scanBtnText}>Quét VIN</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.quickVinRow}>
-            <Text style={styles.quickLabel}>VIN mẫu</Text>
-            <TouchableOpacity
-              style={[
-                styles.chip,
-                vinInput === WORKSHOP_SAMPLE_VINS.recall && styles.chipActiveWarn,
-              ]}
-              disabled={formLocked || loading || pickingPhoto}
-              onPress={() => {
-                setVinInput(WORKSHOP_SAMPLE_VINS.recall);
-                void handleLookupVin(WORKSHOP_SAMPLE_VINS.recall);
-              }}
-            >
-              <Ionicons name="warning-outline" size={12} color={COLORS.warning} />
-              <Text style={styles.chipText}>Vios • 0001</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.chip,
-                vinInput === WORKSHOP_SAMPLE_VINS.standard && styles.chipActiveNormal,
-              ]}
-              disabled={formLocked || loading || pickingPhoto}
-              onPress={() => {
-                setVinInput(WORKSHOP_SAMPLE_VINS.standard);
-                void handleLookupVin(WORKSHOP_SAMPLE_VINS.standard);
-              }}
-            >
-              <Ionicons name="shield-checkmark-outline" size={12} color={COLORS.success} />
-              <Text style={styles.chipText}>Fortuner • 0002</Text>
-            </TouchableOpacity>
-          </View>
+          {!USE_WORKSHOP_INTAKE_API && (
+            <>
+              <Text style={styles.quickLabel}>VIN mẫu</Text>
+              <View style={styles.quickVinRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    vinInput === WORKSHOP_SAMPLE_VINS.recall && styles.chipActiveWarn,
+                  ]}
+                  disabled={formLocked || loading || pickingPhoto}
+                  onPress={() => {
+                    setVinInput(WORKSHOP_SAMPLE_VINS.recall);
+                    void handleLookupVin(WORKSHOP_SAMPLE_VINS.recall);
+                  }}
+                >
+                  <Ionicons name="warning-outline" size={12} color={COLORS.warning} />
+                  <Text style={styles.chipText}>Vios • 0001</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    vinInput === WORKSHOP_SAMPLE_VINS.standard && styles.chipActiveNormal,
+                  ]}
+                  disabled={formLocked || loading || pickingPhoto}
+                  onPress={() => {
+                    setVinInput(WORKSHOP_SAMPLE_VINS.standard);
+                    void handleLookupVin(WORKSHOP_SAMPLE_VINS.standard);
+                  }}
+                >
+                  <Ionicons name="shield-checkmark-outline" size={12} color={COLORS.success} />
+                  <Text style={styles.chipText}>Fortuner • 0002</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
 
           <TouchableOpacity
             style={styles.lookupBtn}
             onPress={() => handleLookupVin()}
-            disabled={formLocked || loading || pickingPhoto}
+            disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+            accessibilityRole="button"
+            accessibilityLabel="Tra cứu hồ sơ VIN"
+            accessibilityState={{ busy: loading }}
           >
             {loading ? (
               <ActivityIndicator color={COLORS.white} />
             ) : (
               <>
                 <Ionicons name="search" size={16} color={COLORS.white} />
-                <Text style={styles.lookupBtnText}>Tra cứu Hồ sơ & Chiến dịch Triệu hồi</Text>
+                <Text style={styles.lookupBtnText}>Tra cứu hồ sơ VIN</Text>
               </>
             )}
           </TouchableOpacity>
         </View>
+
+        {missingVin && (
+          <WorkshopVehicleForm
+            key={missingVin}
+            vin={missingVin}
+            busy={loading || creatingVehicle}
+            onCreate={handleCreateVehicle}
+            onCancel={() => setMissingVin(null)}
+          />
+        )}
 
         {recallError && (
           <View style={styles.recallBanner} accessibilityLiveRegion="polite">
@@ -756,11 +734,11 @@ export default function ServiceAdvisorIntakeScreen() {
                 </View>
               </View>
               <View style={styles.carThumbContainer}>
-                <Image
-                  source={resolveVehicleImageSource(vehicle, imgFallback)}
-                  onError={() => setImgFallback(true)}
+                <VehicleThumbnail
+                  imageUrl={vehicle.image_url ?? vehicle.imageUrl}
+                  modelName={vehicle.model}
+                  color={vehicle.color}
                   style={styles.digitalTwinCarImg}
-                  resizeMode="contain"
                 />
                 <View style={styles.bodyTypeTag}>
                   <Text style={styles.bodyTypeTagText}>
@@ -949,7 +927,7 @@ export default function ServiceAdvisorIntakeScreen() {
             </View>
 
             <View style={styles.photoHeaderRow}>
-              <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>
+              <Text style={[styles.fieldLabel, styles.photoHeaderLabel]}>
                 Vùng kiểm tra thân vỏ & Ảnh hiện trạng
               </Text>
               <Text style={styles.photoCountTag}>
@@ -1116,69 +1094,27 @@ export default function ServiceAdvisorIntakeScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.bg },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 13,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
-  },
-  brandText: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: COLORS.text,
-  },
-  brandAccent: { color: COLORS.brand600 },
-  roleBadge: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-    color: COLORS.brand600,
-    marginTop: 2,
-  },
-  logoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  logoutText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-
-  scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
+  scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
 
   stepperBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
+    paddingHorizontal: SPACING.sm,
     paddingVertical: 10,
     marginBottom: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
   stepItem: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   stepCircle: {
+    flexShrink: 0,
     width: 20,
     height: 20,
     borderRadius: 10,
@@ -1190,23 +1126,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.brand600,
   },
   stepNumber: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     color: COLORS.muted,
   },
   stepNumberActive: {
     color: COLORS.white,
   },
   stepLabel: {
+    flexShrink: 1,
     fontFamily: FONTS.semibold,
     fontSize: 11,
-    fontWeight: '600',
     color: COLORS.muted,
   },
   stepLabelActive: {
     color: COLORS.text,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
   },
   stepConnector: {
     flex: 1,
@@ -1219,7 +1154,7 @@ const styles = StyleSheet.create({
   },
 
   heroCard: {
-    backgroundColor: COLORS.mist,
+    backgroundColor: COLORS.white,
     borderRadius: RADIUS.card,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
@@ -1240,6 +1175,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     marginBottom: SPACING.sm,
   },
+  cardHeading: { flex: 1 },
   vinCountBadge: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 9,
@@ -1249,36 +1185,35 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   vinCountText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   eyebrow: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 1.3,
     color: COLORS.muted,
     marginBottom: 4,
   },
   sectionTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 17,
     lineHeight: 23,
-    fontWeight: '800',
     letterSpacing: -0.3,
     color: COLORS.text,
     marginBottom: SPACING.sm,
   },
 
-  vinRow: { flexDirection: 'row', gap: 10 },
+  vinRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   vinInputWrap: {
-    flex: 1,
+    flexBasis: 240,
+    flexGrow: 1,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 50,
+    minHeight: 50,
     backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -1287,38 +1222,47 @@ const styles = StyleSheet.create({
   },
   vinInput: {
     flex: 1,
-    fontFamily: FONTS.semibold,
+    minWidth: 0,
+    fontFamily: FONTS.bold,
     fontSize: 14,
-    fontWeight: '700',
     letterSpacing: 0.5,
     color: COLORS.text,
   },
   scanBtn: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.pill,
+    minHeight: 48,
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.md,
   },
   scanBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontWeight: '700',
     fontSize: 13,
   },
 
   quickVinRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
-    marginTop: 12,
   },
-  quickLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  quickLabel: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.xs,
+  },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    minHeight: 44,
     backgroundColor: COLORS.white,
     paddingHorizontal: 11,
     paddingVertical: 7,
@@ -1335,28 +1279,29 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.successSoft,
   },
   chipText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
     color: COLORS.text,
-    fontWeight: '700',
   },
 
   lookupBtn: {
     marginTop: 14,
-    height: 50,
-    backgroundColor: COLORS.brand600,
-    borderRadius: RADIUS.pill,
+    minHeight: 50,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 8,
+    paddingHorizontal: SPACING.md,
     ...SHADOWS.card,
   },
   lookupBtnText: {
-    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 14,
-    fontWeight: '700',
   },
 
   recallBanner: {
@@ -1369,17 +1314,15 @@ const styles = StyleSheet.create({
   },
   recallHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   recallTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.warning,
-    fontWeight: '800',
     fontSize: 11,
     letterSpacing: 0.4,
     flexShrink: 1,
   },
   recallName: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.text,
-    fontWeight: '800',
     fontSize: 15,
     marginTop: 6,
   },
@@ -1397,9 +1340,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   recallAutoTag: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.success,
-    fontWeight: '700',
     fontSize: 12,
   },
 
@@ -1414,9 +1356,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   vehicleModelTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     color: COLORS.text,
     marginTop: 2,
   },
@@ -1427,9 +1368,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   plateBadgeText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 12,
-    fontWeight: '800',
     color: COLORS.white,
     backgroundColor: COLORS.brand600,
     paddingHorizontal: 9,
@@ -1437,9 +1377,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   yearBadgeText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.muted,
     backgroundColor: COLORS.white,
     paddingHorizontal: 8,
@@ -1468,9 +1407,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   bodyTypeTagText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 9,
-    fontWeight: '800',
     color: COLORS.white,
   },
 
@@ -1484,18 +1422,16 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   infoLabel: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
     color: COLORS.muted,
     marginBottom: 4,
   },
   infoValue: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 14,
-    fontWeight: '700',
     color: COLORS.text,
   },
   customerContactRow: {
@@ -1510,9 +1446,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   phoneText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   quickActionCircle: {
@@ -1527,7 +1462,6 @@ const styles = StyleSheet.create({
   quickActionCircleText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.white,
   },
   quickActionOutline: {
@@ -1542,9 +1476,8 @@ const styles = StyleSheet.create({
   },
 
   fieldLabel: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 13,
-    fontWeight: '700',
     color: COLORS.text,
     marginTop: 16,
     marginBottom: 8,
@@ -1564,13 +1497,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.bold,
     fontSize: 15,
-    fontWeight: '700',
     color: COLORS.text,
   },
   odoUnit: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.muted,
   },
   inputBox: {
@@ -1594,9 +1525,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   fuelPercentBadge: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 12,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   fuelGaugeTrack: {
@@ -1625,22 +1555,28 @@ const styles = StyleSheet.create({
   optionPillText: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
-    fontWeight: '600',
     color: COLORS.muted,
   },
-  optionPillTextActive: { color: COLORS.white, fontWeight: '700' },
+  optionPillTextActive: { color: COLORS.white, fontFamily: FONTS.bold },
 
   photoHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    columnGap: SPACING.sm,
+    rowGap: SPACING.xs,
     marginTop: 16,
     marginBottom: 8,
   },
+  photoHeaderLabel: {
+    maxWidth: '100%',
+    marginTop: 0,
+    marginBottom: 0,
+  },
   photoCountTag: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 11,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   zoneWrapRow: {
@@ -1665,9 +1601,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brand600,
   },
   zoneChipText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.muted,
   },
   zoneChipTextActive: {
@@ -1686,9 +1621,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontWeight: '700',
     fontSize: 12,
   },
   photoBtnOutline: {
@@ -1703,9 +1637,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoBtnOutlineText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.text,
-    fontWeight: '700',
     fontSize: 12,
   },
   savedCardButton: {
@@ -1734,10 +1667,9 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   zoneTagOnThumbText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
     fontSize: 8,
-    fontWeight: '800',
   },
   zoomBadge: {
     position: 'absolute',
@@ -1749,10 +1681,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   zoomBadgeText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 9,
-    fontWeight: '700',
   },
   removeImgBtn: {
     position: 'absolute',
@@ -1765,13 +1696,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  removeImgText: { color: COLORS.white, fontSize: 11, fontWeight: 'bold' },
+  removeImgText: { color: COLORS.white, fontSize: 11, fontFamily: FONTS.bold },
 
   submitBtn: {
     marginTop: 22,
-    height: 54,
-    backgroundColor: COLORS.ink,
-    borderRadius: RADIUS.pill,
+    minHeight: 52,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1779,10 +1710,11 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   submitBtnText: {
-    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 15,
-    fontWeight: '700',
   },
 
   scannerContainer: { flex: 1, backgroundColor: '#000' },
@@ -1794,15 +1726,13 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.ink,
   },
   scannerTitle: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontWeight: '700',
     fontSize: 14,
   },
   closeScannerText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.errorBright,
-    fontWeight: '700',
     fontSize: 14,
   },
   cameraPreview: { flex: 1 },

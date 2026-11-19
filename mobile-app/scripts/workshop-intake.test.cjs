@@ -92,6 +92,55 @@ test('authenticates Workshop and maps VIN and recall responses', async () => {
   await assert.rejects(service.getVehicleByVin(vin), /đăng nhập/i);
 });
 
+test('creates an explicitly assigned Workshop vehicle and maps the saved owner for intake', async () => {
+  let writes = 0;
+  const service = loadService(({ url, auth, method, data }) => {
+    if (url === '/services/service-bays') return [];
+    assert.equal(url, '/services/customer-vehicles');
+    assert.equal(method, 'POST');
+    assert.equal(auth.username, 'advisor');
+    assert.equal(data.vin, vin);
+    assert.equal(data.customerId, customerId);
+    assert.equal(data.licensePlate, '51A-TEST01');
+    assert.equal(data.brand, 'Toyota');
+    assert.equal(data.model, 'Vios');
+    assert.equal(data.productionYear, 2026);
+    assert.equal(data.currentMileage, 0);
+    writes++;
+    return data;
+  });
+  await service.signIn('advisor', 'dev-password');
+  const draft = {
+    vin: vin.toLowerCase(), customerId, licensePlate: ' 51a-test01 ',
+    brand: ' Toyota ', model: ' Vios ', productionYear: 2026, currentMileage: 0,
+  };
+  await assert.rejects(service.createVehicle({ ...draft, customerId: '' }), /UUID/);
+  assert.equal(writes, 0);
+  const saved = await service.createVehicle(draft);
+  assert.equal(saved.vin, vin);
+  assert.equal(saved.customer_id, customerId);
+  assert.equal(saved.current_mileage, 0);
+  assert.equal(writes, 1);
+});
+
+test('keeps a missing VIN distinct from failed authorization and handles a duplicate create', async () => {
+  let lookupStatus = 404;
+  const httpError = (status) => ({ isAxiosError: true, response: { status } });
+  const service = loadService(({ url, method }) => {
+    if (url === '/services/service-bays') return [];
+    if (method === 'POST') throw httpError(409);
+    throw httpError(lookupStatus);
+  });
+  await service.signIn('advisor', 'dev-password');
+  await assert.rejects(service.getVehicleByVin(vin), { status: 404 });
+  lookupStatus = 403;
+  await assert.rejects(service.getVehicleByVin(vin), /chưa có quyền/i);
+  await assert.rejects(service.createVehicle({
+    vin, customerId, licensePlate: '51A-TEST01', brand: 'Toyota',
+    model: 'Vios', productionYear: 2026, currentMileage: 0,
+  }), { status: 409, message: /tra cứu lại/i });
+});
+
 test('resumes a failed photo upload on the saved card and reopens it', async () => {
   let creates = 0;
   let attempts = 0;

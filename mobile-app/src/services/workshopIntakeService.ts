@@ -25,6 +25,7 @@ export type IntakeRecall = Pick<RecallAlert, 'campaign_code' | 'title' | 'descri
 
 type VehicleResponse = {
   vin: string;
+  customerId?: string;
   licensePlate: string;
   brand: string;
   model: string;
@@ -32,6 +33,22 @@ type VehicleResponse = {
   currentMileage: number;
   color?: string;
 };
+
+export type WorkshopVehicleDraft = {
+  vin: string;
+  customerId: string;
+  licensePlate: string;
+  brand: string;
+  model: string;
+  productionYear: number;
+  currentMileage: number;
+};
+
+export class WorkshopHttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
 
 type RecallResponse = {
   recallFound: boolean;
@@ -106,7 +123,8 @@ async function request<T>(
     switch (error.response?.status) {
       case 401: throw new Error('Workshop từ chối tài khoản hoặc mật khẩu Cố vấn.');
       case 403: throw new Error('Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.');
-      case 404: throw new Error('Workshop không tìm thấy hồ sơ yêu cầu.');
+      case 404: throw new WorkshopHttpError(404, 'Workshop không tìm thấy hồ sơ yêu cầu.');
+      case 409: throw new WorkshopHttpError(409, 'Dữ liệu đã tồn tại trong Workshop.');
       case 413: throw new Error('Ảnh vượt giới hạn của Workshop. Hãy chọn ảnh nhỏ hơn.');
       default:
         throw new Error(error.response
@@ -114,6 +132,23 @@ async function request<T>(
           : 'Không kết nối được Workshop. Kiểm tra mạng và địa chỉ máy chủ rồi thử lại.');
     }
   }
+}
+
+function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
+  if (vehicle?.vin !== vin || typeof vehicle.model !== 'string' ||
+    !Number.isInteger(vehicle.currentMileage)) {
+    throw new Error('Workshop trả về hồ sơ VIN không hợp lệ.');
+  }
+  return {
+    vin: vehicle.vin,
+    license_plate: vehicle.licensePlate,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    production_year: vehicle.productionYear,
+    current_mileage: vehicle.currentMileage,
+    color: vehicle.color,
+    ...(vehicle.customerId && { customer_id: vehicle.customerId }),
+  };
 }
 
 function photoMimeType(photo: IntakePhoto): keyof typeof PHOTO_EXTENSIONS {
@@ -219,19 +254,47 @@ export const workshopIntakeService = {
     const cleanVin = vin.trim().toUpperCase();
     if (!isWorkshopVin(cleanVin)) throw new Error('VIN Workshop phải có 17 ký tự hợp lệ.');
     const vehicle = await request<VehicleResponse>({ url: `/services/vehicles/${cleanVin}` });
-    if (vehicle?.vin !== cleanVin || typeof vehicle.model !== 'string' ||
-      !Number.isInteger(vehicle.currentMileage)) {
-      throw new Error('Workshop trả về hồ sơ VIN không hợp lệ.');
+    return mapVehicle(vehicle, cleanVin);
+  },
+
+  async createVehicle(draft: WorkshopVehicleDraft): Promise<CustomerVehicle> {
+    const vin = draft.vin.trim().toUpperCase();
+    const customerId = draft.customerId.trim().toLowerCase();
+    const licensePlate = draft.licensePlate.trim().toUpperCase();
+    const brand = draft.brand.trim();
+    const model = draft.model.trim();
+    const { productionYear, currentMileage } = draft;
+
+    if (!isWorkshopVin(vin)) throw new Error('VIN Workshop phải có 17 ký tự hợp lệ.');
+    if (!isWorkshopId(customerId)) throw new Error('Nhập đúng UUID của khách hàng.');
+    if (!licensePlate || licensePlate.length > 16) throw new Error('Nhập biển số từ 1 đến 16 ký tự.');
+    if (!brand || brand.length > 32) throw new Error('Nhập hãng xe từ 1 đến 32 ký tự.');
+    if (!model || model.length > 64) throw new Error('Nhập mẫu xe từ 1 đến 64 ký tự.');
+    if (!Number.isInteger(productionYear) || productionYear < 1000 || productionYear > 9999) {
+      throw new Error('Nhập năm sản xuất gồm 4 chữ số.');
     }
-    return {
-      vin: vehicle.vin,
-      license_plate: vehicle.licensePlate,
-      brand: vehicle.brand,
-      model: vehicle.model,
-      production_year: vehicle.productionYear,
-      current_mileage: vehicle.currentMileage,
-      color: vehicle.color,
-    };
+    if (!Number.isInteger(currentMileage) || currentMileage < 0 || currentMileage > 2147483647) {
+      throw new Error('Nhập ODO là số nguyên hợp lệ từ 0 km.');
+    }
+
+    let saved: VehicleResponse;
+    try {
+      saved = await request<VehicleResponse>({
+        method: 'POST',
+        url: '/services/customer-vehicles',
+        data: { vin, customerId, licensePlate, brand, model, productionYear, currentMileage },
+      });
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && error.status === 409) {
+        throw new WorkshopHttpError(409, 'VIN đã có hồ sơ trong Workshop. Hãy tra cứu lại để mở hồ sơ.');
+      }
+      throw error;
+    }
+
+    if (saved?.customerId?.toLowerCase() !== customerId) {
+      throw new Error('Workshop chưa xác nhận đúng chủ xe. Hãy tra cứu lại VIN trước khi gửi lại.');
+    }
+    return mapVehicle(saved, vin);
   },
 
   async checkRecallByVin(vin: string): Promise<IntakeRecall[]> {

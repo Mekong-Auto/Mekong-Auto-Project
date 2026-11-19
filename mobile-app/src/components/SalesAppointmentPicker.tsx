@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import {
@@ -144,9 +144,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.card, ...SHADOWS.modal,
   },
   content: { padding: SPACING.lg, gap: SPACING.sm },
-  title: { color: COLORS.text, fontSize: 19, fontFamily: FONTS.bold, fontWeight: '700' },
+  title: { color: COLORS.text, fontSize: 19, fontFamily: FONTS.bold, },
   monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  month: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, fontWeight: '600' },
+  month: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
   navButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.42 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
@@ -154,10 +154,10 @@ const styles = StyleSheet.create({
   day: { width: '14.2857%', minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
   dayText: { color: COLORS.text, fontSize: 15 },
   selected: { backgroundColor: COLORS.brand600 },
-  selectedText: { color: COLORS.white, fontWeight: '700' },
+  selectedText: { color: COLORS.white, fontFamily: FONTS.bold },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: SPACING.xs },
   timeLabel: { flex: 1, gap: SPACING.xs },
-  caption: { color: COLORS.text, fontFamily: FONTS.semibold, fontWeight: '600', fontSize: 14 },
+  caption: { color: COLORS.text, fontFamily: FONTS.semibold, fontSize: 14 },
   hint: { color: COLORS.muted, fontSize: 12 },
   timeInput: {
     backgroundColor: COLORS.mist, color: COLORS.text, borderWidth: 1, borderColor: COLORS.line,

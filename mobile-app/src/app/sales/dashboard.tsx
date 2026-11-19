@@ -8,7 +8,6 @@ import {
   ScrollView,
   TextInput,
   Image,
-  ImageSourcePropType,
   ActivityIndicator,
   RefreshControl,
   Linking,
@@ -16,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 
 import {
@@ -30,31 +29,15 @@ import {
 } from '../../types/database';
 import { salesService } from '../../services/salesService';
 import { USE_MOCK_API } from '../../services/axiosClient';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
+import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
 import { SalesAppointmentPicker } from '../../components/SalesAppointmentPicker';
 import { defaultSalesAppointment, formatSalesAppointment } from '../../utils/salesAppointment';
-
-const FALLBACK_CAR_IMAGE = require('../../../assets/images/car.png');
-
-type VehicleBodyType = 'PICKUP' | 'SUV' | 'SEDAN';
-
-type ExtendedInventoryItem = VehicleInventoryItem & {
-  image_url?: string | null;
-  imageUrl?: string | null;
-};
-
-const MODEL_CATALOG_URLS: Record<VehicleBodyType, string> = {
-  PICKUP:
-    'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=800&q=80',
-  SUV:
-    'https://images.unsplash.com/photo-1568844293986-8d0400bd4745?auto=format&fit=crop&w=800&q=80',
-  SEDAN:
-    'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=800&q=80',
-};
 
 const normalizeViText = (input?: string): string => {
   if (!input) return '';
@@ -67,42 +50,11 @@ const normalizeViText = (input?: string): string => {
     .trim();
 };
 
-const detectVehicleBodyType = (modelText?: string): VehicleBodyType => {
-  const norm = normalizeViText(modelText);
-  if (
-    norm.includes('pickup') ||
-    norm.includes('hilux') ||
-    norm.includes('raptor') ||
-    norm.includes('ban tai') ||
-    norm.includes('4x4')
-  ) {
-    return 'PICKUP';
-  }
-  if (
-    norm.includes('cross') ||
-    norm.includes('suv') ||
-    norm.includes('hev') ||
-    norm.includes('hybrid')
-  ) {
-    return 'SUV';
-  }
-  return 'SEDAN';
-};
-
-const resolveInventoryImageSource = (
-  car: ExtendedInventoryItem
-): ImageSourcePropType => {
-  const remoteUrl = (car.image_url ?? car.imageUrl ?? '').trim();
-  if (remoteUrl.length > 0) {
-    return { uri: remoteUrl };
-  }
-  const combinedText = `${car.model_name ?? ''} ${car.variant_name ?? ''}`;
-  const bodyType = detectVehicleBodyType(combinedText);
-
-  if (bodyType === 'PICKUP') return { uri: MODEL_CATALOG_URLS.PICKUP };
-  if (bodyType === 'SUV') return { uri: MODEL_CATALOG_URLS.SUV };
-  return FALLBACK_CAR_IMAGE;
-};
+const SALES_TABS = [
+  { id: 'LEADS', label: 'Lead & Lái thử', icon: 'people-outline' },
+  { id: 'INVENTORY', label: 'Kho VIN', icon: 'car-outline' },
+  { id: 'QUOTE', label: 'Báo giá nhanh', icon: 'document-text-outline' },
+] as const;
 
 const formatLeadStatusVi = (status: LeadStatus): string => {
   switch (status) {
@@ -299,8 +251,7 @@ export default function SalesDashboardScreen() {
   }, [vinSearchInput]);
 
   const loadSalesData = useCallback(
-    async (showSpinner = true) => {
-      if (showSpinner) setLoading(true);
+    async (initialLoad: boolean) => {
       try {
         const [leadsData, invData] = await Promise.all([
           salesService.getAssignedLeads(),
@@ -317,7 +268,7 @@ export default function SalesDashboardScreen() {
           message: 'Không thể tải dữ liệu phân hệ Tư vấn bán hàng lúc này.',
         });
       } finally {
-        if (showSpinner) setLoading(false);
+        if (initialLoad) setLoading(false);
       }
     },
     [showModal]
@@ -685,46 +636,25 @@ export default function SalesDashboardScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <View style={{ flex: 1, marginRight: 10 }}>
-          <Text style={styles.brandText}>
-            MekongAuto <Text style={styles.brandAccent}>3S</Text>
-          </Text>
-          <Text style={styles.roleBadge}>CAR SALES STAFF • TƯ VẤN BÁN HÀNG</Text>
-        </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
-          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
-          <Text style={styles.logoutText}>Đăng xuất</Text>
-        </TouchableOpacity>
-      </View>
+      <StaffHeader onLogout={handleConfirmLogout} />
 
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'LEADS' && styles.tabItemActive]}
-          onPress={() => handleSwitchTab('LEADS')}
-        >
-          <Text style={[styles.tabText, activeTab === 'LEADS' && styles.tabTextActive]}>
-            1. Lead AI & Lái thử
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'INVENTORY' && styles.tabItemActive]}
-          onPress={() => handleSwitchTab('INVENTORY')}
-        >
-          <Text
-            style={[styles.tabText, activeTab === 'INVENTORY' && styles.tabTextActive]}
-          >
-            2. Kho VIN & Giữ xe
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'QUOTE' && styles.tabItemActive]}
-          onPress={() => handleSwitchTab('QUOTE')}
-        >
-          <Text style={[styles.tabText, activeTab === 'QUOTE' && styles.tabTextActive]}>
-            3. Báo giá nhanh
-          </Text>
-        </TouchableOpacity>
+      <View style={styles.tabBar} accessibilityRole="tablist">
+        {SALES_TABS.map(({ id, label, icon }) => {
+          const selected = activeTab === id;
+          return (
+            <TouchableOpacity
+              key={id}
+              style={[styles.tabItem, selected && styles.tabItemActive]}
+              onPress={() => handleSwitchTab(id)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={label}
+            >
+              <Ionicons name={icon} size={17} color={selected ? COLORS.white : COLORS.brand700} />
+              <Text style={[styles.tabText, selected && styles.tabTextActive]}>{label}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {loading ? (
@@ -750,6 +680,14 @@ export default function SalesDashboardScreen() {
             />
           }
         >
+          <StaffOverview
+            title="Tư vấn bán hàng"
+            context={activeTab === 'LEADS'
+              ? 'Khách hàng tiềm năng và lịch lái thử'
+              : activeTab === 'INVENTORY' ? 'Tra cứu và giữ xe' : 'Lập và xem báo giá'}
+            status={USE_MOCK_API ? 'Chế độ demo' : undefined}
+            icon="storefront-outline"
+          />
           {USE_MOCK_API && activeTab !== 'INVENTORY' && (
             <View style={styles.historyNav}>
               <TouchableOpacity
@@ -1044,8 +982,7 @@ export default function SalesDashboardScreen() {
                 Khách hàng đang chọn:{' '}
                 <Text
                   style={{
-                    fontFamily: FONTS.bold,
-                    fontWeight: '800',
+                    fontFamily: FONTS.extraBold,
                     color: COLORS.brand600,
                   }}
                 >
@@ -1105,7 +1042,6 @@ export default function SalesDashboardScreen() {
                   const isHeld = car.status === 'HOLD';
                   const isIncoming = car.status === 'INCOMING';
                   const swatchColor = getColorSwatchHex(car.color);
-                  const carImgSource = resolveInventoryImageSource(car);
 
                   return (
                     <View key={car.vin} style={styles.vinCard}>
@@ -1161,10 +1097,11 @@ export default function SalesDashboardScreen() {
                             </View>
                           </View>
                         </View>
-                        <Image
-                          source={carImgSource}
+                        <VehicleThumbnail
+                          imageUrl={car.image_url ?? car.imageUrl}
+                          modelName={`${car.model_name} ${car.variant_name}`}
+                          color={car.color}
                           style={styles.vinCarThumb}
-                          resizeMode="contain"
                         />
                       </View>
 
@@ -1216,7 +1153,7 @@ export default function SalesDashboardScreen() {
               <Text style={styles.sectionTitle}>Tính Báo giá nhanh lăn bánh</Text>
               <Text style={styles.subHint}>
                 Khách hàng:{' '}
-                <Text style={{ fontWeight: '800', color: COLORS.text }}>
+                <Text style={{ fontFamily: FONTS.extraBold, color: COLORS.text }}>
                   {selectedLead?.customer_name}
                 </Text>{' '}
                 {selectedLead?.ai_classification ? `• Nhóm ${selectedLead.ai_classification}` : ''}
@@ -1226,7 +1163,6 @@ export default function SalesDashboardScreen() {
               {uniqueQuoteVariants.map((car) => {
                 const isSelected =
                   selectedVariantCar?.variant_id === car.variant_id;
-                const quoteCarImgSource = resolveInventoryImageSource(car);
 
                 return (
                   <TouchableOpacity
@@ -1237,10 +1173,11 @@ export default function SalesDashboardScreen() {
                     ]}
                     onPress={() => setSelectedVariantCar(car)}
                   >
-                    <Image
-                      source={quoteCarImgSource}
+                    <VehicleThumbnail
+                      imageUrl={car.image_url ?? car.imageUrl}
+                      modelName={`${car.model_name} ${car.variant_name}`}
+                      color={car.color}
                       style={styles.quoteCarThumb}
-                      resizeMode="contain"
                     />
                     <View style={{ flex: 1 }}>
                       <Text
@@ -1405,79 +1342,37 @@ const styles = StyleSheet.create({
   },
   historyNavActive: { backgroundColor: COLORS.brand50 },
   historyNavText: { color: COLORS.muted, fontFamily: FONTS.semibold, fontSize: 13, textAlign: 'center' },
-  historyNavTextActive: { color: COLORS.brand700, fontWeight: '700' },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 13,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
-  },
-  brandText: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: COLORS.text,
-  },
-  brandAccent: { color: COLORS.brand600 },
-  roleBadge: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-    color: COLORS.warning,
-    marginTop: 2,
-  },
-  logoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  logoutText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-
+  historyNavTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
   tabBar: {
+    ...STAFF_CONTENT,
     flexDirection: 'row',
-    backgroundColor: COLORS.white,
     paddingHorizontal: SPACING.md,
     paddingVertical: 10,
-    gap: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
+    gap: SPACING.xs,
   },
   tabItem: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
+    minHeight: 52,
+    paddingVertical: 6,
+    paddingHorizontal: SPACING.xs,
+    gap: 3,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.white,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: COLORS.line,
   },
-  tabItemActive: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
+  tabItemActive: { backgroundColor: COLORS.brand700, borderColor: COLORS.brand700 },
   tabText: {
-    fontFamily: FONTS.semibold,
+    textAlign: 'center',
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.muted,
   },
   tabTextActive: { color: COLORS.white },
 
-  scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
+  scrollContent: { ...STAFF_CONTENT, paddingHorizontal: SPACING.lg, paddingTop: SPACING.xs, paddingBottom: 40 },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.card,
@@ -1487,18 +1382,16 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   eyebrow: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 1.4,
     color: COLORS.muted,
     marginBottom: 4,
   },
   sectionTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 17,
     lineHeight: 23,
-    fontWeight: '800',
     letterSpacing: -0.3,
     color: COLORS.text,
     marginBottom: 8,
@@ -1531,9 +1424,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
   },
   filterChipText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.muted,
   },
   filterChipTextActive: {
@@ -1554,9 +1446,8 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.semibold,
     fontSize: 13,
-    fontWeight: '600',
     color: COLORS.text,
   },
 
@@ -1571,9 +1462,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   emptyStateTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 14,
-    fontWeight: '800',
     color: COLORS.text,
     marginTop: 10,
     textAlign: 'center',
@@ -1586,10 +1476,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   resetFilterBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
   },
 
   leadItem: {
@@ -1616,9 +1505,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   leadName: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     color: COLORS.text,
   },
   aiBadge: {
@@ -1626,7 +1514,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
-  aiBadgeText: { fontFamily: FONTS.bold, fontSize: 11, fontWeight: '800' },
+  aiBadgeText: { fontFamily: FONTS.extraBold, fontSize: 11, },
 
   aiScoreTrack: {
     height: 5,
@@ -1642,9 +1530,8 @@ const styles = StyleSheet.create({
   },
 
   leadCar: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 13,
-    fontWeight: '700',
     color: COLORS.brand600,
     marginTop: 2,
   },
@@ -1669,9 +1556,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   callChipBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.white,
   },
   smsChipBtn: {
@@ -1693,16 +1579,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   leadStatusTag: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.text,
   },
 
   fieldLabel: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.text,
     marginTop: 14,
     marginBottom: 6,
@@ -1722,7 +1606,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.semibold,
     fontSize: 14,
-    fontWeight: '600',
     color: COLORS.text,
   },
   calendarButton: {
@@ -1741,7 +1624,6 @@ const styles = StyleSheet.create({
     height: 46,
     fontFamily: FONTS.semibold,
     fontSize: 14,
-    fontWeight: '600',
     color: COLORS.text,
   },
   photoRow: { flexDirection: 'row', gap: 10 },
@@ -1756,10 +1638,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
   },
   photoBtnOutline: {
     flex: 1,
@@ -1773,10 +1654,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoBtnOutlineText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.text,
     fontSize: 12,
-    fontWeight: '700',
   },
 
   licensePreviewWrap: {
@@ -1804,17 +1684,16 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   licenseOverlayText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 11,
-    fontWeight: '700',
   },
 
   primaryBtn: {
     marginTop: 18,
-    height: 50,
-    backgroundColor: COLORS.ink,
-    borderRadius: RADIUS.pill,
+    minHeight: 50,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1822,10 +1701,11 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   primaryBtnText: {
-    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 14,
-    fontWeight: '700',
   },
 
   vinCard: {
@@ -1837,9 +1717,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.mist,
   },
   vinCode: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 14,
-    fontWeight: '800',
     color: COLORS.text,
   },
   statusPill: {
@@ -1847,7 +1726,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
-  statusPillText: { fontFamily: FONTS.bold, fontSize: 10, fontWeight: '800' },
+  statusPillText: { fontFamily: FONTS.extraBold, fontSize: 10, },
 
   vinCarShowcaseRow: {
     flexDirection: 'row',
@@ -1864,9 +1743,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   carTitle: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   carSpecRow: {
@@ -1896,7 +1774,6 @@ const styles = StyleSheet.create({
   carSpecText: {
     fontFamily: FONTS.semibold,
     fontSize: 11,
-    fontWeight: '600',
     color: COLORS.text,
   },
   carPriceRow: {
@@ -1914,27 +1791,25 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   carPrice: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 14,
-    fontWeight: '800',
     color: COLORS.text,
   },
   holdBtnRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   holdBtn: {
     flex: 1,
-    height: 42,
-    backgroundColor: COLORS.ink,
-    borderRadius: RADIUS.pill,
+    minHeight: 44,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
   },
   holdBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
   },
   conflictBtn: {
     flex: 1,
@@ -1947,10 +1822,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   conflictBtnText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.error,
     fontSize: 12,
-    fontWeight: '800',
   },
 
   variantSelectBtn: {
@@ -1977,9 +1851,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   variantSelectText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
-    fontWeight: '800',
     color: COLORS.text,
   },
   variantSelectSub: {
@@ -1999,7 +1872,6 @@ const styles = StyleSheet.create({
   discountLimitTag: {
     fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.brand600,
   },
 
@@ -2016,10 +1888,9 @@ const styles = StyleSheet.create({
   },
   warningText: {
     flex: 1,
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.semibold,
     fontSize: 11,
     color: COLORS.warning,
-    fontWeight: '600',
     lineHeight: 16,
   },
 
@@ -2038,9 +1909,8 @@ const styles = StyleSheet.create({
   },
   summaryLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
   summaryVal: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.text,
   },
   summaryTotalRow: {
@@ -2050,15 +1920,13 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.line,
   },
   totalLabel: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 14,
-    fontWeight: '800',
     color: COLORS.text,
   },
   totalVal: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 16,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
 });

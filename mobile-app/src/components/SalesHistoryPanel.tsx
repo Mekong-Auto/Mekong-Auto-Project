@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import type { LuxuryReceiptData } from './LuxuryModal';
@@ -137,9 +137,9 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     ...SHADOWS.card,
   },
-  title: { fontSize: 20, fontFamily: FONTS.bold, fontWeight: '700', color: COLORS.text },
+  title: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.text },
   inlineButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: SPACING.xs },
-  link: { color: COLORS.brand600, fontFamily: FONTS.semibold, fontWeight: '600' },
+  link: { color: COLORS.brand600, fontFamily: FONTS.semibold, },
   search: {
     backgroundColor: COLORS.mist, color: COLORS.text, minHeight: 46,
     paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.line,
@@ -150,16 +150,16 @@ const styles = StyleSheet.create({
   },
   itemContent: { flex: 1, gap: SPACING.xs },
   recordHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: SPACING.sm, rowGap: SPACING.xs },
-  code: { color: COLORS.text, fontFamily: FONTS.bold, fontWeight: '700', fontSize: 14 },
+  code: { color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
   badge: {
     color: COLORS.brand700, backgroundColor: COLORS.brand50,
     paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
-    fontSize: 10, fontFamily: FONTS.bold, fontWeight: '700',
+    fontSize: 10, fontFamily: FONTS.bold,
   },
-  customer: { color: COLORS.text, fontFamily: FONTS.semibold, fontWeight: '600', fontSize: 15 },
+  customer: { color: COLORS.text, fontFamily: FONTS.semibold, fontSize: 15 },
   caption: { color: COLORS.muted, fontSize: 13 },
   detailRow: { paddingTop: SPACING.md, gap: SPACING.xs, borderTopColor: COLORS.line, borderTopWidth: 1 },
   detailLabel: { color: COLORS.muted, fontSize: 13 },
-  detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, fontWeight: '600' },
-  highlight: { color: COLORS.brand700, fontWeight: '700' },
+  detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
+  highlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
 });

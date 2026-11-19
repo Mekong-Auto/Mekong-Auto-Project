@@ -13,7 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -316,10 +316,9 @@ const styles = StyleSheet.create({
     marginRight: SPACING.md,
   },
   topTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
     fontSize: 15,
-    fontWeight: '800',
     letterSpacing: -0.2,
   },
   topSub: {
@@ -381,10 +380,9 @@ const styles = StyleSheet.create({
     opacity: 0.35,
   },
   navBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
   },
   dotsRow: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
 // src/app/technician/dashboard.tsx
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Animated,
   Image,
@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
 import {
   workshopService,
@@ -25,7 +25,8 @@ import {
   SocketConnectionState,
   ServiceProgressEvent,
 } from '../../services/socketService';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { StaffHeader, StaffOverview } from '../../components/StaffShell';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -61,8 +62,8 @@ export default function TechnicianDashboardScreen() {
   const [realtimeToast, setRealtimeToast] = useState<string | null>(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
 
-  const toastAnim = useRef(new Animated.Value(0)).current;
-  const newCardAnim = useRef(new Animated.Value(1)).current;
+  const [toastAnim] = useState(() => new Animated.Value(0));
+  const [newCardAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -131,8 +132,7 @@ export default function TechnicianDashboardScreen() {
   );
 
   const fetchTasks = useCallback(
-    async (showSpinner = true) => {
-      if (showSpinner) setLoading(true);
+    async (initialLoad: boolean) => {
       try {
         const data = await workshopService.getTechnicianTasks();
         setTasks(data);
@@ -143,7 +143,7 @@ export default function TechnicianDashboardScreen() {
           message: 'Không thể tải danh sách công việc kỹ thuật. Vui lòng thử lại.',
         });
       } finally {
-        if (showSpinner) setLoading(false);
+        if (initialLoad) setLoading(false);
       }
     },
     [showModal]
@@ -347,25 +347,7 @@ export default function TechnicianDashboardScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {/* HEADER */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.brandText}>
-            MekongAuto <Text style={styles.brandAccent}>3S</Text>
-          </Text>
-          <View style={styles.roleSubRow}>
-            <Text style={styles.roleBadge}>TECHNICIAN • 25 KHOANG</Text>
-            <View style={styles.wsPill}>
-              <View style={styles.wsDot} />
-              <Text style={styles.wsPillText}>{socketLabel}</Text>
-            </View>
-          </View>
-        </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
-          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
-          <Text style={styles.logoutText}>Đăng xuất</Text>
-        </TouchableOpacity>
-      </View>
+      <StaffHeader onLogout={handleConfirmLogout} />
 
       {/* TOAST THÔNG BÁO KHI CÓ LỆNH MỚI ĐẨY VỀ QUA WEBSOCKET */}
       {realtimeToast && (
@@ -407,6 +389,12 @@ export default function TechnicianDashboardScreen() {
           />
         }
       >
+        <StaffOverview
+          title="Công việc tại xưởng"
+          context="Kỹ thuật viên · 25 khoang"
+          status={socketLabel}
+          icon="construct-outline"
+        />
         {/* NÚT GIẢ LẬP QUẢN ĐỐC GIAO VIỆC MỚI (REALTIME WEBSOCKET) */}
         <TouchableOpacity
           activeOpacity={0.85}
@@ -474,7 +462,7 @@ export default function TechnicianDashboardScreen() {
               style={[
                 styles.statLabel,
                 { color: COLORS.brand600 },
-                filter === 'IN_PROGRESS' && { fontWeight: '800' },
+                filter === 'IN_PROGRESS' && { fontFamily: FONTS.extraBold },
               ]}
             >
               Đang thực hiện
@@ -497,7 +485,7 @@ export default function TechnicianDashboardScreen() {
               style={[
                 styles.statLabel,
                 { color: COLORS.success },
-                filter === 'FINISHED' && { fontWeight: '800' },
+                filter === 'FINISHED' && { fontFamily: FONTS.extraBold },
               ]}
             >
               Hoàn thành
@@ -791,84 +779,6 @@ export default function TechnicianDashboardScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.bg },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 13,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
-  },
-  headerLeft: {
-    flex: 1,
-    marginRight: 10,
-  },
-  brandText: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: COLORS.text,
-  },
-  brandAccent: { color: COLORS.brand600 },
-  roleSubRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 3,
-  },
-  roleBadge: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: COLORS.success,
-  },
-  wsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.successSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.successBg,
-  },
-  wsDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.success,
-  },
-  wsPillText: {
-    fontFamily: FONTS.bold,
-    fontSize: 9,
-    fontWeight: '800',
-    color: COLORS.success,
-  },
-  logoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    flexShrink: 0,
-  },
-  logoutText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-
   toastBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -890,13 +800,12 @@ const styles = StyleSheet.create({
   },
   toastText: {
     flex: 1,
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
   },
 
-  scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
+  scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
   realtimeSimBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -917,9 +826,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   realtimeSimTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
-    fontWeight: '800',
     color: COLORS.text,
   },
   realtimeSimSub: {
@@ -949,18 +857,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.successSoft,
   },
   statNumber: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 22,
-    fontWeight: '800',
     color: COLORS.text,
   },
   statNumberActiveDark: { color: COLORS.white },
   statLabel: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.semibold,
     fontSize: 11,
     color: COLORS.muted,
     marginTop: 3,
-    fontWeight: '600',
   },
   statLabelActiveDark: { color: 'rgba(255,255,255,0.75)' },
 
@@ -984,10 +890,9 @@ const styles = StyleSheet.create({
   filterTabText: {
     fontFamily: FONTS.semibold,
     fontSize: 11,
-    fontWeight: '600',
     color: COLORS.muted,
   },
-  filterTabTextActive: { color: COLORS.white, fontWeight: '700' },
+  filterTabTextActive: { color: COLORS.white, fontFamily: FONTS.bold },
 
   taskCard: {
     backgroundColor: COLORS.white,
@@ -1017,16 +922,14 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   bayTagText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
   },
   badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.pill },
   badgeText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 0.4,
   },
 
@@ -1039,22 +942,19 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.line,
   },
   plateText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 18,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   vinSubText: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.semibold,
     fontSize: 12,
     color: COLORS.muted,
-    fontWeight: '600',
     marginTop: 2,
   },
   jcNumber: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 13,
-    fontWeight: '700',
     color: COLORS.text,
   },
   laborHours: {
@@ -1084,15 +984,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   liveClockTitle: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.text,
   },
   liveClockValue: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   liveClockTrack: {
@@ -1124,9 +1022,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   intakeMetaText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.text,
   },
 
@@ -1137,9 +1034,8 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
   },
   taskDescLabel: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 1,
     textTransform: 'uppercase',
     color: COLORS.muted,
@@ -1148,7 +1044,6 @@ const styles = StyleSheet.create({
   taskDescText: {
     fontFamily: FONTS.semibold,
     fontSize: 14,
-    fontWeight: '600',
     color: COLORS.text,
     lineHeight: 20,
   },
@@ -1173,9 +1068,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   intakeGalleryTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 12,
-    fontWeight: '800',
     color: COLORS.text,
   },
   intakeGalleryHint: {
@@ -1214,7 +1108,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 9,
-    fontWeight: '700',
   },
 
   timeRow: {
@@ -1224,56 +1117,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   timeText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
-  timeBold: { fontFamily: FONTS.semibold, fontWeight: '700', color: COLORS.text },
+  timeBold: { fontFamily: FONTS.bold, color: COLORS.text },
 
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   startBtn: {
     flex: 1,
-    height: 46,
-    backgroundColor: COLORS.brand600,
-    borderRadius: RADIUS.pill,
+    minHeight: 46,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
   },
   startBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 13,
-    fontWeight: '700',
   },
   pauseBtn: {
     flex: 1,
-    height: 46,
+    minHeight: 46,
     borderWidth: 1.5,
     borderColor: COLORS.warningBright,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: COLORS.warningSoft,
   },
   pauseBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.warning,
     fontSize: 13,
-    fontWeight: '700',
   },
   finishBtn: {
     flex: 1.5,
-    height: 46,
-    backgroundColor: COLORS.success,
-    borderRadius: RADIUS.pill,
+    minHeight: 46,
+    backgroundColor: COLORS.successStrong,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
   },
   finishBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 13,
-    fontWeight: '700',
   },
 
   emptyBox: { padding: 32, alignItems: 'center', gap: 10 },

@@ -85,6 +85,7 @@ Trên điện thoại thật, thay `10.0.2.2` bằng IP LAN của máy chạy Wo
 
 1. Khởi động lại Expo, chọn Cố vấn và đăng nhập `advisor` bằng mật khẩu Workshop do nhóm cung cấp.
 2. Tra VIN seed `RL4BZ3CDX00000001`. Đối chiếu UUID khách hàng gợi ý từ lịch hẹn hoặc phiếu. Nếu Workshop chưa có hồ sơ liên quan, nhập UUID từ hồ sơ khách.
+   Khi Workshop trả về 404 cho một VIN hợp lệ, nhập UUID chủ xe, biển số, hãng, mẫu, năm sản xuất và ODO ở **Tạo hồ sơ xe mới**. Sau khi lưu qua `POST /api/v1/services/customer-vehicles`, app mở luồng tiếp nhận và điền UUID khách hàng cùng ODO vừa lưu.
 3. Nhập ODO thực tế, chọn nhiên liệu, mốc bảo dưỡng, vùng kiểm tra và đính kèm ảnh JPG, PNG hoặc WebP. Mốc bảo dưỡng và vùng kiểm tra được lưu trong ghi chú trên phiếu.
 4. Lập phiếu, rồi mở lại từ **Phiếu đã lưu theo VIN** để kiểm tra dữ liệu và chọn **Xem ảnh đã lưu**. Nếu ảnh gửi lỗi, bấm **Gửi lại ảnh** trong cùng phiên. App gửi tiếp các ảnh chưa được xác nhận trên cùng phiếu. Khi mất phản hồi lúc gửi ảnh, hãy mở lại phiếu để xem ảnh đã lên trước khi gửi lại.
 
