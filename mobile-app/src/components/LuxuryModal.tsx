@@ -3,7 +3,6 @@ import React, {
   createContext,
   useCallback,
   useContext,
-  useRef,
   useState,
 } from 'react';
 import {
@@ -16,7 +15,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 
 export type LuxuryModalType = 'success' | 'error' | 'confirm';
@@ -76,8 +75,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
     null
   );
 
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.92)).current;
+  const [fadeAnim] = useState(() => new Animated.Value(0));
+  const [scaleAnim] = useState(() => new Animated.Value(0.92));
 
   const showModal = useCallback(
     (options: ShowLuxuryModalOptions) => {
@@ -203,32 +202,25 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                 },
               ]}
             >
-              {/* Biểu tượng trạng thái + tiêu đề */}
-              <View style={styles.headerWrap}>
-                {renderHeaderIcon(modalOptions.type)}
-                <Text style={styles.brandCaption}>MEKONG AUTO 3S • SYSTEM</Text>
-                <Text style={styles.titleText}>{modalOptions.title}</Text>
-                {modalOptions.message ? (
-                  <Text style={styles.messageText}>{modalOptions.message}</Text>
-                ) : null}
-              </View>
+              <ScrollView
+                style={styles.modalBody}
+                persistentScrollbar
+                keyboardShouldPersistTaps="handled"
+              >
+                <View style={styles.headerWrap}>
+                  {renderHeaderIcon(modalOptions.type)}
+                  <Text accessibilityRole="header" style={styles.titleText}>{modalOptions.title}</Text>
+                  {modalOptions.message ? (
+                    <Text style={styles.messageText}>{modalOptions.message}</Text>
+                  ) : null}
+                </View>
 
-              {/* RECEIPT CARD: Phiếu tóm tắt dạng biên lai */}
-              {modalOptions.receipt && (
-                <ScrollView
-                  style={styles.receiptScroll}
-                  showsVerticalScrollIndicator={false}
-                >
+                {modalOptions.receipt && (
                   <View style={styles.receiptCard}>
                     <View style={styles.receiptHeader}>
                       <View style={styles.receiptHeaderText}>
                         <Text style={styles.receiptCodeLabel}>MÃ PHIẾU ĐIỆN TỬ</Text>
-                        <Text
-                          style={styles.receiptCodeValue}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.78}
-                        >
+                        <Text style={styles.receiptCodeValue} selectable>
                           {modalOptions.receipt.code}
                         </Text>
                       </View>
@@ -255,26 +247,19 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                     <View style={styles.dashedDivider} />
 
                     <View style={styles.rowsContainer}>
-                      {modalOptions.receipt.rows.map((row, index) => {
-                        const isSingleTokenCode =
-                          !row.value.includes(' ') && row.value.length >= 14;
-                        return (
-                          <View key={`${row.label}-${index}`} style={styles.receiptRow}>
-                            <Text style={styles.rowLabel}>{row.label}</Text>
-                            <Text
-                              style={[
-                                styles.rowValue,
-                                row.highlight && styles.rowValueHighlight,
-                              ]}
-                              numberOfLines={isSingleTokenCode ? 1 : 2}
-                              adjustsFontSizeToFit={isSingleTokenCode}
-                              minimumFontScale={0.8}
-                            >
-                              {row.value}
-                            </Text>
-                          </View>
-                        );
-                      })}
+                      {modalOptions.receipt.rows.map((row, index) => (
+                        <View key={`${row.label}-${index}`} style={styles.receiptRow}>
+                          <Text style={styles.rowLabel}>{row.label}</Text>
+                          <Text
+                            style={[
+                              styles.rowValue,
+                              row.highlight && styles.rowValueHighlight,
+                            ]}
+                          >
+                            {row.value}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
 
                     <View style={styles.dashedDivider} />
@@ -291,8 +276,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       </Text>
                     </View>
                   </View>
-                </ScrollView>
-              )}
+                )}
+              </ScrollView>
 
               {/* Cụm nút hành động */}
               <View
@@ -317,6 +302,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                           ? styles.actionBtnDanger
                           : styles.actionBtnPrimary,
                       ]}
+                      accessibilityRole="button"
                       onPress={() => handleActionPress(act)}
                     >
                       <Text
@@ -351,7 +337,8 @@ const styles = StyleSheet.create({
   },
   modalContainer: {
     width: '100%',
-    maxWidth: 410,
+    maxWidth: 446,
+    maxHeight: '88%',
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.modal,
     paddingHorizontal: SPACING.xl,
@@ -360,6 +347,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
   },
+  modalBody: { flexGrow: 0, flexShrink: 1 },
   headerWrap: {
     alignItems: 'center',
   },
@@ -373,18 +361,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
   },
-  brandCaption: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.6,
-    color: COLORS.muted,
-    marginBottom: 6,
-  },
   titleText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 20,
-    fontWeight: '800',
     letterSpacing: -0.3,
     color: COLORS.text,
     textAlign: 'center',
@@ -398,11 +377,8 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     textAlign: 'center',
   },
-  receiptScroll: {
-    maxHeight: 300,
-    marginTop: SPACING.lg,
-  },
   receiptCard: {
+    marginTop: SPACING.lg,
     backgroundColor: COLORS.mist,
     borderRadius: RADIUS.xl,
     padding: SPACING.lg,
@@ -411,24 +387,25 @@ const styles = StyleSheet.create({
   },
   receiptHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: SPACING.sm,
   },
   receiptHeaderText: {
-    flex: 1,
+    flexBasis: 174,
+    flexGrow: 1,
+    flexShrink: 1,
   },
   receiptCodeLabel: {
     fontFamily: FONTS.bold,
     fontSize: 10,
-    fontWeight: '700',
     color: COLORS.muted,
     letterSpacing: 1.1,
   },
   receiptCodeValue: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     letterSpacing: -0.2,
     color: COLORS.text,
     marginTop: 3,
@@ -440,10 +417,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   receiptBadgeText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 0.4,
   },
   dashedDivider: {
@@ -464,14 +440,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 10,
     color: COLORS.muted,
-    fontWeight: '700',
     letterSpacing: 1,
     textTransform: 'uppercase',
   },
   primaryValue: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     color: COLORS.brandBlue,
     marginTop: 3,
   },
@@ -485,23 +459,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rowLabel: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.muted,
-    fontWeight: '500',
     flex: 0.9,
   },
   rowValue: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
     color: COLORS.text,
-    fontWeight: '700',
     textAlign: 'right',
     flex: 1.5,
   },
   rowValueHighlight: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.brandBlue,
   },
   receiptFooter: {
@@ -511,10 +483,9 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   timestampText: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.semibold,
     fontSize: 11,
     color: COLORS.muted,
-    fontWeight: '600',
   },
   actionsRow: {
     marginTop: SPACING.xl,
@@ -524,16 +495,16 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   actionBtn: {
-    height: 50,
-    borderRadius: RADIUS.pill,
+    minHeight: 50,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     borderWidth: 1,
   },
   actionBtnPrimary: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.brand700,
+    borderColor: COLORS.brand700,
   },
   actionBtnDanger: {
     backgroundColor: COLORS.error,
@@ -544,9 +515,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   actionBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 14,
-    fontWeight: '700',
   },
   actionBtnTextPrimary: {
     color: COLORS.white,
