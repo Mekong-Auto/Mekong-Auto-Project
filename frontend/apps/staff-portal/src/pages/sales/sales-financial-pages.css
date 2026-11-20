@@ -106,7 +106,33 @@
 }
 
 .sales-financial-table td {
+  padding: 12px;
   border-top: 1px solid #edf1f6;
+  color: #435773;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
+.sales-financial-table tbody tr:hover {
+  background: #fbfcfe;
+}
+
+.sales-financial-table td strong,
+.sales-financial-table td small {
+  display: block;
+}
+
+.sales-financial-table td strong {
+  color: #263d5e;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.sales-financial-table td small {
+  margin-top: 4px;
+  color: #8391a5;
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .sales-financial-table__empty {
@@ -129,6 +155,39 @@
 
 .sales-registration-table {
   min-width: 900px;
+}
+
+.sales-financial-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.sales-financial-status.is-approved,
+.sales-financial-status.is-reconciled {
+  color: #17734d;
+  background: #e8f7ef;
+}
+
+.sales-financial-status.is-review,
+.sales-financial-status.is-refund {
+  color: #a9630a;
+  background: #fff4df;
+}
+
+.sales-financial-status.is-supplement,
+.sales-financial-status.is-waiting {
+  color: #586a83;
+  background: #eef2f7;
+}
+
+.sales-registration-table td.is-refund-due {
+  color: #a9630a;
+  font-weight: 750;
 }
 
 @media (max-width: 760px) {

@@ -449,12 +449,13 @@ function AppointmentDialog({
   onStatusChange: (appointmentId: string, status: TestDriveTerminalStatus, feedbackNotes?: string) => TestDriveDemoRecord | null;
   onFeedbackSave: (appointmentId: string, feedbackNotes: string) => TestDriveDemoRecord | null;
 }) {
+  const eligibleLeads = leads.filter((lead) => customers.some((customer) => customer.id === lead.customerId));
   const requestedLeadId = appointment?.leadId ?? defaultLeadId
     ?? (defaultCustomerId ? leads.find((lead) => lead.customerId === defaultCustomerId)?.id : undefined);
   const hasRequestedCustomerOrLead = Boolean(appointment || defaultLeadId || defaultCustomerId);
   const initialLead = hasRequestedCustomerOrLead
-    ? leads.find((lead) => lead.id === requestedLeadId)
-    : leads[0];
+    ? eligibleLeads.find((lead) => lead.id === requestedLeadId)
+    : eligibleLeads[0];
   const [leadId, setLeadId] = useState(initialLead?.id ?? '');
   const [vehicle, setVehicle] = useState(appointment?.vehicle ?? initialLead?.interestedVehicle ?? '');
   const [date, setDate] = useState(appointment?.date ?? defaultDate);
@@ -462,7 +463,7 @@ function AppointmentDialog({
   const [durationMinutes, setDurationMinutes] = useState(appointment?.durationMinutes ?? 60);
   const [feedbackNotes, setFeedbackNotes] = useState(appointment?.feedbackNotes ?? '');
   const [error, setError] = useState('');
-  const selectedLead = leads.find((lead) => lead.id === leadId);
+  const selectedLead = eligibleLeads.find((lead) => lead.id === leadId);
   const linkedCustomer = customers.find((customer) => customer.id === selectedLead?.customerId);
   const canEditSchedule = !appointment || appointment.status === 'SCHEDULED';
   const canComplete = appointment?.status === 'SCHEDULED';
@@ -516,15 +517,15 @@ function AppointmentDialog({
           <label>
             <span>Lead</span>
             <select disabled={!canEditSchedule} onChange={(event) => {
-              const nextLead = leads.find((lead) => lead.id === event.target.value);
+              const nextLead = eligibleLeads.find((lead) => lead.id === event.target.value);
               setLeadId(event.target.value);
               if (nextLead) setVehicle(nextLead.interestedVehicle === 'Chưa chọn xe' ? '' : nextLead.interestedVehicle);
             }} value={leadId}>
-              <option value="">{leads.length ? 'Chọn Lead đã liên kết với Customer' : 'Chưa có Lead liên kết với Customer'}</option>
-              {leads.map((lead) => <option key={lead.id} value={lead.id}>{lead.customerName} · {lead.id}</option>)}
+              <option value="">{eligibleLeads.length ? 'Chọn Lead đã liên kết với Customer' : 'Chưa có Lead liên kết với Customer'}</option>
+              {eligibleLeads.map((lead) => <option key={lead.id} value={lead.id}>{lead.customerName} · {lead.id}</option>)}
             </select>
           </label>
-          {!selectedLead && <p className="test-drive-form__hint">Chỉ có thể đặt lịch cho Lead đã chuyển thành Customer. Không tìm thấy Lead phù hợp thì hãy liên kết hồ sơ trước.</p>}
+          {!selectedLead && <p className="test-drive-form__hint">Chọn Lead đã chuyển thành Customer. Nếu chưa có, hãy liên kết hồ sơ trước.</p>}
           <label><span>Customer liên kết</span><input readOnly value={linkedCustomer ? `${linkedCustomer.fullName} · ${linkedCustomer.id}` : 'Lead chưa liên kết Customer'} /></label>
           <label><span>Mẫu xe quan tâm</span><select disabled={!canEditSchedule} onChange={(event) => setVehicle(event.target.value)} value={vehicle}><option disabled value="">{vehicleOptions.length ? 'Chọn mẫu xe' : 'Chưa có mẫu xe'}</option>{vehicle && !vehicleOptions.includes(vehicle) && <option value={vehicle}>{vehicle}</option>}{vehicleOptions.map((model) => <option key={model} value={model}>{model}</option>)}</select></label>
           <div className="test-drive-form__row">
