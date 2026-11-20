@@ -251,36 +251,37 @@ export default function SalesDashboardScreen() {
   }, [vinSearchInput]);
 
   const loadSalesData = useCallback(
-    async (initialLoad: boolean) => {
-      try {
-        const [leadsData, invData] = await Promise.all([
-          salesService.getAssignedLeads(),
-          salesService.getVehicleInventory(),
-        ]);
-        setLeads(leadsData);
-        setInventory(invData);
-        setSelectedLead((prev) => prev ?? (leadsData[0] || null));
-        setSelectedVariantCar((prev) => prev ?? (invData[0] || null));
-      } catch {
-        showModal({
-          type: 'error',
-          title: 'Lỗi tải dữ liệu',
-          message: 'Không thể tải dữ liệu phân hệ Tư vấn bán hàng lúc này.',
-        });
-      } finally {
-        if (initialLoad) setLoading(false);
-      }
-    },
+    (signal?: AbortSignal) => Promise.all([
+      salesService.getAssignedLeads(),
+      salesService.getVehicleInventory(),
+    ]).then(([leadsData, invData]) => {
+      if (signal?.aborted) return;
+      setLeads(leadsData);
+      setInventory(invData);
+      setSelectedLead((prev) => prev ?? (leadsData[0] || null));
+      setSelectedVariantCar((prev) => prev ?? (invData[0] || null));
+    }, () => {
+      if (signal?.aborted) return;
+      showModal({
+        type: 'error',
+        title: 'Lỗi tải dữ liệu',
+        message: 'Không thể tải dữ liệu phân hệ Tư vấn bán hàng lúc này.',
+      });
+    }),
     [showModal]
   );
 
   useEffect(() => {
-    loadSalesData(true);
+    const controller = new AbortController();
+    void loadSalesData(controller.signal).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
   }, [loadSalesData]);
 
   const { refreshing, onRefresh } = useRefresh(async () => {
     if (showHistory) loadHistory();
-    else await loadSalesData(false);
+    else await loadSalesData();
   });
 
   const countHot = useMemo(
@@ -432,7 +433,7 @@ export default function SalesDashboardScreen() {
         selectedLead.lead_id,
         simulateConflict
       );
-      await loadSalesData(false);
+      await loadSalesData();
 
       if (result.conflictSuggestion) {
         const alt = result.conflictSuggestion;

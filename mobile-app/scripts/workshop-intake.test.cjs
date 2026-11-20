@@ -24,21 +24,29 @@ function loadWorkshopModule(name, globals) {
   return exports;
 }
 
-function loadService(respond, {
+function loadServiceModule(moduleName, respond, {
   formData = FormData, host = 'localhost', baseURL = `http://${host}:8084/api/v1`,
+  technicianId = 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+  platform = 'android', iosBaseURL, dev = true,
 } = {}) {
-  return loadWorkshopModule('workshopIntakeService', {
+  const globals = {
     URL,
+    btoa,
     Blob,
     FormData: formData,
-    __DEV__: true,
+    __DEV__: dev,
     process: { env: {
       EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API: 'true',
       EXPO_PUBLIC_WORKSHOP_SERVICE_URL: baseURL,
+      EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL: iosBaseURL,
       EXPO_PUBLIC_WORKSHOP_ADVISOR_ID: advisorId,
       EXPO_PUBLIC_WORKSHOP_FOREMAN_ID: foremanId,
+      EXPO_PUBLIC_USE_WORKSHOP_TECH_API: 'true',
+      EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID: technicianId,
     } },
     require: (name) => {
+      if (name === 'react-native') return { Platform: { OS: platform } };
+      if (name === './workshopIntakeService') return loadWorkshopModule('workshopIntakeService', globals);
       assert.equal(name, 'axios');
       if (!respond) return axios;
       return {
@@ -46,8 +54,149 @@ function loadService(respond, {
         isAxiosError: (error) => error?.isAxiosError === true,
       };
     },
-  }).workshopIntakeService;
+  };
+  return loadWorkshopModule(moduleName, globals);
 }
+
+function loadService(respond, settings) {
+  return loadServiceModule('workshopIntakeService', respond, settings).workshopIntakeService;
+}
+
+test('uses the iPhone Workshop URL and rewrites dev photo hosts without changing the Android URL', async () => {
+  const settings = {
+    baseURL: 'http://10.0.2.2:8084/api/v1',
+    iosBaseURL: 'http://192.168.10.10:8084/api/v1',
+  };
+  const photo = 'http://10.0.2.2:9000/mekong-workshop/front.jpg';
+  const otherPhoto = 'https://storage.example.com/workshop/front.jpg';
+  const respond = async ({ baseURL, url }) => {
+    assert.equal(baseURL, settings.iosBaseURL);
+    if (url === '/services/service-bays') return [];
+    assert.equal(url, `/services/job-cards/${cardId}`);
+    return { ...card, intakePhotos: [photo, otherPhoto] };
+  };
+  const ios = loadService(respond, { ...settings, platform: 'ios' });
+  await ios.signIn('advisor', 'advisor-test-password');
+  const stored = await ios.getJobCard(cardId);
+  assert.equal(stored.intakePhotos[0], 'http://192.168.10.10:9000/mekong-workshop/front.jpg');
+  assert.equal(stored.intakePhotos[1], otherPhoto);
+
+  for (const flags of [{ platform: 'android' }, { platform: 'ios', dev: false }]) {
+    const { workshopBaseUrl } = loadServiceModule('workshopIntakeService', null, { ...settings, ...flags });
+    assert.equal(workshopBaseUrl(), settings.baseURL);
+  }
+});
+
+test('loads only the configured Workshop technician tasks and updates the real task by UUID', async () => {
+  const techId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  const taskId = '99999999-9999-9999-9999-999999999999';
+  const task = {
+    id: taskId, jobCardId: cardId, technicianId: techId, bayId: 2, bayNumber: 'BAY-02',
+    taskName: 'Kiểm tra phanh', standardLaborHours: 1.5, hourlyRate: 350000, status: 'DISPATCHED',
+  };
+  const photo = 'http://localhost:9000/workshop/front.png';
+  let statusUpdated = false;
+  const { workshopTechnicianService: service } = loadServiceModule('workshopTechnicianService', (config) => {
+    assert.equal(config.auth.username, 'technician');
+    assert.equal(config.auth.password, 'tech-test-password');
+    if (config.url === '/services/job-cards/technician-tasks') {
+      assert.equal(config.params.technicianId, techId);
+      return [task, { ...task, id: cardId, technicianId: advisorId }];
+    }
+    if (config.url === `/services/job-cards/${cardId}`) {
+      return { ...card, intakePhotos: [photo], intakeOdometer: 12000, fuelLevel: 'HALF' };
+    }
+    if (config.url === `/services/vehicles/${vin}`) return { vin, licensePlate: '51A-TEST01' };
+    if (config.method === 'PATCH') {
+      assert.equal(config.url, `/services/job-cards/${cardId}/tasks/${taskId}/status`);
+      assert.equal(config.params.status, 'IN_PROGRESS');
+      statusUpdated = true;
+      return { ...task, status: 'IN_PROGRESS', startedAt: '2026-11-20T08:15:00' };
+    }
+    assert.fail(`Unexpected request: ${config.url}`);
+  }, { host: '10.0.2.2' });
+
+  await assert.rejects(service.getTechnicianTasks(), /đăng nhập/i);
+  await service.signIn('technician', 'tech-test-password');
+  assert.equal(service.socketConnection().url, 'ws://10.0.2.2:8084/ws/service-progress');
+  assert.equal(service.socketConnection().authorization, `Basic ${btoa('technician:tech-test-password')}`);
+  const tasks = await service.getTechnicianTasks();
+  assert.equal(tasks.length, 1);
+  const [assigned] = tasks;
+  assert.equal(assigned.task_id, taskId);
+  assert.equal(assigned.job_card_id, cardId);
+  assert.equal(assigned.license_plate, '51A-TEST01');
+  assert.equal(assigned.intake_images[0], 'http://10.0.2.2:9000/workshop/front.png');
+  await assert.rejects(service.updateTaskStatus({ ...assigned, technician_id: advisorId }, 'IN_PROGRESS'), /phân công/i);
+  const updated = await service.updateTaskStatus(assigned, 'IN_PROGRESS');
+  assert.equal(statusUpdated, true);
+  assert.equal(updated.started_at, '08:15');
+  assert.equal(updated.status, 'IN_PROGRESS');
+  assert.equal(updated.license_plate, '51A-TEST01');
+  service.signOut();
+  await assert.rejects(service.getTechnicianTasks(), /đăng nhập/i);
+});
+
+test('Workshop technician sign-in validates UUID and requires a working task endpoint', async () => {
+  const { workshopTechnicianService: unconfigured } = loadServiceModule(
+    'workshopTechnicianService',
+    () => assert.fail('No requests without a technician UUID'),
+    { technicianId: '' },
+  );
+  await assert.rejects(unconfigured.signIn('technician', 'tech-test-password'), /UUID/);
+
+  const { workshopTechnicianService: unavailable } = loadServiceModule('workshopTechnicianService', () => {
+    throw { isAxiosError: true, response: { status: 401 } };
+  });
+  await assert.rejects(unavailable.signIn('technician', 'wrong'), /mật khẩu/i);
+  assert.equal(unavailable.hasSession(), false);
+});
+
+test('Workshop realtime authenticates the handshake and refreshes only on the subscribed topic', async () => {
+  const opened = [];
+  let refreshes = 0;
+  let mockDispatches = 0;
+  class FakeSocket {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    constructor(url, protocols, options) {
+      opened.push({ url, protocols, options, socket: this });
+    }
+    send(frame) { this.sent.push(frame); }
+    close() { this.readyState = 3; }
+  }
+  const { socketService } = loadWorkshopModule('socketService', {
+    TextEncoder,
+    URL,
+    WebSocket: FakeSocket,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    process: { env: { EXPO_PUBLIC_USE_MOCK_SOCKET: 'false' } },
+    require: (name) => {
+      assert.equal(name, './axiosClient');
+      return { tokenStorage: { getToken: () => assert.fail('Do not use the JWT session in Workshop dev') } };
+    },
+  });
+  socketService.subscribeProgress(() => mockDispatches++);
+  const url = 'ws://10.0.2.2:8084/ws/service-progress';
+  await socketService.connect({ url, authorization: 'Basic test', onTaskChange: () => refreshes++ });
+  const [connection] = opened;
+  assert.equal(connection.url, url);
+  assert.equal(connection.options.headers.Authorization, 'Basic test');
+  const ws = connection.socket;
+  ws.onopen();
+  ws.onmessage({ data: 'CONNECTED\nversion:1.2\n\n\0' });
+  assert.match(ws.sent[1], /destination:\/topic\/service-progress/);
+  ws.onmessage({ data: 'MESSAGE\ndestination:/topic/other\n\n{}\0' });
+  assert.equal(refreshes, 0);
+  ws.onmessage({ data: '\nMESSAGE\ndestination:/topic/service-progress\n\n{}\0' });
+  assert.equal(refreshes, 1);
+  assert.equal(mockDispatches, 0);
+  socketService.disconnect();
+  ws.onmessage?.({ data: 'MESSAGE\ndestination:/topic/service-progress\n\n{}\0' });
+  assert.equal(refreshes, 1);
+});
 
 test('recognizes the Workshop seed VINs in demo and reports an unknown VIN as demo data', async () => {
   const { workshopService } = loadWorkshopModule('workshopService', {

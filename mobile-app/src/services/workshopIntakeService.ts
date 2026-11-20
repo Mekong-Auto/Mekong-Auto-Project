@@ -1,4 +1,5 @@
 import { create, isAxiosError, type AxiosRequestConfig } from 'axios';
+import { Platform } from 'react-native';
 
 import type { CustomerVehicle, RecallAlert } from '../types/database';
 
@@ -92,8 +93,11 @@ export type IntakePhoto = {
 
 export type IntakeUploadProgress = { card: WorkshopJobCard; nextPhoto: number };
 
-function workshopBaseUrl(): string {
-  const value = process.env.EXPO_PUBLIC_WORKSHOP_SERVICE_URL?.trim();
+export function workshopBaseUrl(): string {
+  const iosAddress = __DEV__ && Platform.OS === 'ios'
+    ? process.env.EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL?.trim()
+    : undefined;
+  const value = iosAddress || process.env.EXPO_PUBLIC_WORKSHOP_SERVICE_URL?.trim();
   if (value) {
     try {
       const url = new URL(value);
@@ -106,22 +110,23 @@ function workshopBaseUrl(): string {
       // A missing or invalid workshop address has the same setup instructions.
     }
   }
-  throw new Error('Đặt EXPO_PUBLIC_WORKSHOP_SERVICE_URL thành địa chỉ Workshop có đuôi /api/v1.');
+  const variable = iosAddress ? 'EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL' : 'EXPO_PUBLIC_WORKSHOP_SERVICE_URL';
+  throw new Error(`Đặt ${variable} thành địa chỉ Workshop có đuôi /api/v1.`);
 }
 
-async function request<T>(
-  config: AxiosRequestConfig,
-  auth = credentials
-): Promise<T> {
-  if (!auth) throw new Error('Vui lòng đăng nhập Cố vấn Workshop.');
+export type WorkshopCredentials = NonNullable<AxiosRequestConfig['auth']>;
 
+export async function requestWithWorkshopAuth<T>(
+  config: AxiosRequestConfig,
+  auth: WorkshopCredentials,
+): Promise<T> {
   try {
     const { data } = await client.request<T>({ ...config, baseURL: workshopBaseUrl(), auth });
     return data;
   } catch (error) {
     if (!isAxiosError(error)) throw error;
     switch (error.response?.status) {
-      case 401: throw new Error('Workshop từ chối tài khoản hoặc mật khẩu Cố vấn.');
+      case 401: throw new Error('Workshop từ chối tài khoản hoặc mật khẩu.');
       case 403: throw new Error('Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.');
       case 404: throw new WorkshopHttpError(404, 'Workshop không tìm thấy hồ sơ yêu cầu.');
       case 409: throw new WorkshopHttpError(409, 'Dữ liệu đã tồn tại trong Workshop.');
@@ -132,6 +137,11 @@ async function request<T>(
           : 'Không kết nối được Workshop. Kiểm tra mạng và địa chỉ máy chủ rồi thử lại.');
     }
   }
+}
+
+function request<T>(config: AxiosRequestConfig, auth = credentials): Promise<T> {
+  if (!auth) return Promise.reject(new Error('Vui lòng đăng nhập Cố vấn Workshop.'));
+  return requestWithWorkshopAuth<T>(config, auth);
 }
 
 function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
@@ -208,15 +218,19 @@ async function listJobCards(vin: string): Promise<WorkshopJobCard[]> {
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
 }
 
+export function workshopPhotoUrls(photos: string[]): string[] {
+  const workshopHost = new URL(workshopBaseUrl()).hostname;
+  return photos.map((url) =>
+    url.replace(/^(https?:\/\/)(?:localhost|127\.0\.0\.1|10\.0\.2\.2)(?=[:/])/i, `$1${workshopHost}`)
+  );
+}
+
 function requireJobCard(card: WorkshopJobCard, expectedId?: string): WorkshopJobCard {
   if (!card || typeof card.id !== 'string' || !isWorkshopId(card.id) ||
     !card.jobCardNumber || (expectedId && card.id !== expectedId)) {
     throw new Error('Workshop không trả về mã phiếu hợp lệ. Hãy kiểm tra phiếu đã lưu trước khi tạo lại.');
   }
-  const workshopHost = new URL(workshopBaseUrl()).hostname;
-  const intakePhotos = card.intakePhotos?.map((url) =>
-    url.replace(/^(https?:\/\/)(?:localhost|127\.0\.0\.1)(?=[:/])/i, `$1${workshopHost}`)
-  );
+  const intakePhotos = card.intakePhotos && workshopPhotoUrls(card.intakePhotos);
   return { ...card, intakePhotos };
 }
 

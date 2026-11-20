@@ -12,11 +12,12 @@ import {
   Modal,
   RefreshControl,
   Linking,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
 import type { CustomerVehicle } from '../../types/database';
@@ -55,6 +56,7 @@ const FUEL_LEVELS = [
   { label: 'Đầy bình', percent: 100, value: 'FULL' },
 ];
 const MILESTONES = [5000, 10000, 20000, 40000];
+const webVinScanner: BarcodeSettings = { barcodeTypes: ['qr'] };
 
 const BODY_ZONES = [
   { id: 'FRONT', label: 'Cản trước', icon: 'car-outline' as const },
@@ -94,6 +96,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
   const lookupLock = useRef(false);
+  const scannerActive = useRef(false);
   const submitLock = useRef(false);
   const pickerLock = useRef(false);
   const draftCardNumber = useRef<string | null>(null);
@@ -254,9 +257,11 @@ export default function ServiceAdvisorIntakeScreen() {
   });
 
   const handleOpenScanner = async () => {
-    if (!permission?.granted) {
-      const res = await requestPermission();
-      if (!res.granted) {
+    if (scannerActive.current) return;
+    scannerActive.current = true;
+    try {
+      if (!permission?.granted && !(await requestPermission()).granted) {
+        scannerActive.current = false;
         showModal({
           type: 'error',
           title: 'Cần cấp quyền Camera',
@@ -264,8 +269,20 @@ export default function ServiceAdvisorIntakeScreen() {
         });
         return;
       }
+      setIsScanning(true);
+    } catch {
+      scannerActive.current = false;
+      showModal({
+        type: 'error',
+        title: 'Không mở được Camera',
+        message: 'Kiểm tra quyền Camera hoặc nhập số VIN để tiếp tục.',
+      });
     }
-    setIsScanning(true);
+  };
+
+  const closeScanner = () => {
+    scannerActive.current = false;
+    setIsScanning(false);
   };
 
   const handlePickPhoto = async (camera: boolean) => {
@@ -1068,26 +1085,34 @@ export default function ServiceAdvisorIntakeScreen() {
         onClose={() => setViewer(null)}
       />
 
-      <Modal visible={isScanning} animationType="slide">
-        <SafeAreaView style={styles.scannerContainer}>
-          <View style={styles.scannerHeader}>
-            <Text style={styles.scannerTitle}>Đưa mã vạch / QR số VIN vào khung</Text>
-            <TouchableOpacity onPress={() => setIsScanning(false)}>
-              <Text style={styles.closeScannerText}>Đóng ✕</Text>
-            </TouchableOpacity>
-          </View>
-          <CameraView
-            style={styles.cameraPreview}
-            onBarcodeScanned={({ data }) => {
-              if (data) {
-                setIsScanning(false);
-                setVinInput(data.toUpperCase());
-                handleLookupVin(data);
-              }
-            }}
-          />
-        </SafeAreaView>
-      </Modal>
+      {isScanning && (
+        <Modal visible animationType="slide" onRequestClose={closeScanner}>
+          <SafeAreaView style={styles.scannerContainer}>
+            <View style={styles.scannerHeader}>
+              <Text style={styles.scannerTitle}>Đưa mã vạch / QR số VIN vào khung</Text>
+              <TouchableOpacity
+                style={styles.closeScanner}
+                onPress={closeScanner}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng quét VIN"
+              >
+                <Text style={styles.closeScannerText}>Đóng ✕</Text>
+              </TouchableOpacity>
+            </View>
+            <CameraView
+              style={styles.cameraPreview}
+              barcodeScannerSettings={Platform.OS === 'web' ? webVinScanner : undefined}
+              onBarcodeScanned={({ data }) => {
+                if (!scannerActive.current || !data.trim()) return;
+                closeScanner();
+                const vin = data.trim().toUpperCase();
+                setVinInput(vin);
+                void handleLookupVin(vin);
+              }}
+            />
+          </SafeAreaView>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }
@@ -1720,15 +1745,22 @@ const styles = StyleSheet.create({
   scannerContainer: { flex: 1, backgroundColor: '#000' },
   scannerHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 20,
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
     backgroundColor: COLORS.ink,
   },
   scannerTitle: {
+    flex: 1,
     fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontSize: 14,
+    fontSize: 16,
+  },
+  closeScanner: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.md,
   },
   closeScannerText: {
     fontFamily: FONTS.bold,

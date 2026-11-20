@@ -1,8 +1,9 @@
 // src/app/technician/dashboard.tsx
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -13,7 +14,7 @@ import {
   Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, useRouter } from 'expo-router';
+import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
 import {
@@ -21,9 +22,14 @@ import {
   TechnicianJobTask,
 } from '../../services/workshopService';
 import {
+  USE_WORKSHOP_TECH_API,
+  workshopTechnicianService,
+} from '../../services/workshopTechnicianService';
+import {
   socketService,
   SocketConnectionState,
   ServiceProgressEvent,
+  USE_MOCK_SOCKET,
 } from '../../services/socketService';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
@@ -32,6 +38,7 @@ import { ImageViewer } from '../../components/ImageViewer';
 import { useRefresh } from '../../hooks/useRefresh';
 
 type FilterType = 'ALL' | 'WAITING' | 'IN_PROGRESS' | 'FINISHED';
+const useNativeWorkshopSocket = USE_WORKSHOP_TECH_API && !USE_MOCK_SOCKET && Platform.OS !== 'web';
 
 const formatDurationClock = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -40,12 +47,25 @@ const formatDurationClock = (totalSeconds: number): string => {
 };
 
 export default function TechnicianDashboardScreen() {
+  if (USE_WORKSHOP_TECH_API && !workshopTechnicianService.hasSession()) {
+    return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
+  }
+  return <TechnicianWorkScreen />;
+}
+
+function bayLabel(task: TechnicianJobTask): string {
+  return task.bay_number ?? (task.bay_id == null ? 'Chưa xếp khoang' : `BAY-${task.bay_id}`);
+}
+
+function TechnicianWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const [tasks, setTasks] = useState<TechnicianJobTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('ALL');
+  const latestTaskRequest = useRef(0);
+  const statusUpdateLock = useRef(false);
 
   // Đồng hồ bấm giờ thực tế (Live Labor Clock) cho các khoang đang sửa chữa
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(845); // Mặc định 14 phút 05 giây
@@ -66,6 +86,7 @@ export default function TechnicianDashboardScreen() {
   const [newCardAnim] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
+    if (USE_WORKSHOP_TECH_API) return;
     const interval = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
@@ -132,16 +153,22 @@ export default function TechnicianDashboardScreen() {
   );
 
   const fetchTasks = useCallback(
-    async (initialLoad: boolean) => {
+    async (initialLoad: boolean, notifyError = true) => {
+      const requestNumber = ++latestTaskRequest.current;
       try {
-        const data = await workshopService.getTechnicianTasks();
-        setTasks(data);
-      } catch {
-        showModal({
-          type: 'error',
-          title: 'Lỗi đồng bộ khoang xưởng',
-          message: 'Không thể tải danh sách công việc kỹ thuật. Vui lòng thử lại.',
-        });
+        const data = await (USE_WORKSHOP_TECH_API ? workshopTechnicianService : workshopService)
+          .getTechnicianTasks();
+        if (requestNumber === latestTaskRequest.current) setTasks(data);
+      } catch (error) {
+        if (notifyError && requestNumber === latestTaskRequest.current) {
+          showModal({
+            type: 'error',
+            title: 'Lỗi đồng bộ khoang xưởng',
+            message: USE_WORKSHOP_TECH_API && error instanceof Error
+              ? error.message
+              : 'Không thể tải danh sách công việc kỹ thuật. Vui lòng thử lại.',
+          });
+        }
       } finally {
         if (initialLoad) setLoading(false);
       }
@@ -149,8 +176,36 @@ export default function TechnicianDashboardScreen() {
     [showModal]
   );
 
+  const invalidateTaskRequests = useCallback(() => { latestTaskRequest.current++; }, []);
+
   useEffect(() => {
-    void fetchTasks(true);
+    const initialLoad = setTimeout(() => void fetchTasks(true), 0);
+    const cancelLoad = () => {
+      clearTimeout(initialLoad);
+      invalidateTaskRequests();
+    };
+    if (USE_WORKSHOP_TECH_API) {
+      if (!useNativeWorkshopSocket) return cancelLoad;
+
+      let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+      const unsubState = socketService.onConnectionStateChange(setSocketState);
+      void socketService.connect({
+        ...workshopTechnicianService.socketConnection(),
+        onTaskChange: () => {
+          if (refreshTimer !== undefined) return;
+          refreshTimer = setTimeout(() => {
+            refreshTimer = undefined;
+            void fetchTasks(false, false);
+          }, 200);
+        },
+      });
+      return () => {
+        cancelLoad();
+        if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+        unsubState();
+        socketService.disconnect();
+      };
+    }
     void socketService.connect();
 
     const unsubState = socketService.onConnectionStateChange((nextState) => {
@@ -165,11 +220,12 @@ export default function TechnicianDashboardScreen() {
     });
 
     return () => {
+      cancelLoad();
       unsubState();
       unsubProgress();
       socketService.disconnect();
     };
-  }, [fetchTasks, triggerRealtimeFeedback]);
+  }, [fetchTasks, invalidateTaskRequests, triggerRealtimeFeedback]);
 
   const { refreshing, onRefresh } = useRefresh(async () => {
     await fetchTasks(false);
@@ -183,28 +239,32 @@ export default function TechnicianDashboardScreen() {
     task: TechnicianJobTask,
     nextStatus: JobTaskStatus
   ) => {
+    if (statusUpdateLock.current) return;
+    statusUpdateLock.current = true;
     setUpdatingId(task.task_id);
     try {
-      const updated = await workshopService.updateTaskStatus(
-        task.task_id,
-        task.job_card_id,
-        nextStatus
-      );
+      const updated = USE_WORKSHOP_TECH_API
+        ? await workshopTechnicianService.updateTaskStatus(task, nextStatus)
+        : await workshopService.updateTaskStatus(task.task_id, task.job_card_id, nextStatus);
+      if (USE_WORKSHOP_TECH_API) {
+        latestTaskRequest.current++;
+        setTasks((current) => current.map((row) => row.task_id === updated.task_id ? updated : row));
+      }
       await fetchTasks(false);
 
       if (nextStatus === 'FINISHED') {
+        const pendingQc = !USE_WORKSHOP_TECH_API || updated.job_card_status === 'QC_PENDING';
         showModal({
           type: 'success',
-          title: 'Hoàn thành sửa chữa',
-          message:
-            'Đã đồng bộ trạng thái HOÀN THÀNH lên bảng Kanban xưởng và chuyển sang chờ Quản đốc nghiệm thu (QC_PENDING).',
+          title: 'Hoàn thành hạng mục',
+          message: pendingQc
+            ? 'Phiếu đã chuyển sang chờ Quản đốc nghiệm thu.'
+            : 'Workshop đã lưu trạng thái hoàn thành cho hạng mục này.',
           receipt: {
             code: updated.job_card_number ?? updated.job_card_id,
-            badgeText: 'CHỜ NGHIỆM THU QC',
+            badgeText: pendingQc ? 'CHỜ NGHIỆM THU QC' : 'ĐÃ HOÀN THÀNH HẠNG MỤC',
             primaryLabel: 'Biển số & Khoang dịch vụ',
-            primaryValue: `${updated.license_plate ?? 'Xe xưởng'} • ${
-              updated.bay_number ?? `BAY-${updated.bay_id}`
-            }`,
+            primaryValue: `${updated.license_plate ?? 'Xe xưởng'} • ${bayLabel(updated)}`,
             rows: [
               { label: 'Số khung (VIN)', value: updated.vin ?? 'Đang cập nhật' },
               { label: 'Hạng mục thực hiện', value: updated.task_name },
@@ -229,13 +289,16 @@ export default function TechnicianDashboardScreen() {
           },
         });
       }
-    } catch {
+    } catch (error) {
       showModal({
         type: 'error',
         title: 'Cập nhật thất bại',
-        message: 'Không thể cập nhật trạng thái công việc lúc này.',
+        message: USE_WORKSHOP_TECH_API && error instanceof Error
+          ? error.message
+          : 'Không thể cập nhật trạng thái công việc lúc này.',
       });
     } finally {
+      statusUpdateLock.current = false;
       setUpdatingId(null);
     }
   };
@@ -247,10 +310,10 @@ export default function TechnicianDashboardScreen() {
     if (nextStatus === 'FINISHED') {
       showModal({
         type: 'confirm',
-        title: 'Xác nhận hoàn tất & chuyển QC?',
-        message: `Bạn xác nhận đã hoàn thành toàn bộ hạng mục cho xe ${
+        title: USE_WORKSHOP_TECH_API ? 'Xác nhận hoàn thành hạng mục?' : 'Xác nhận hoàn tất & chuyển QC?',
+        message: `Bạn xác nhận đã hoàn thành hạng mục cho xe ${
           task.license_plate ?? task.vin ?? ''
-        } tại ${task.bay_number ?? `BAY-${task.bay_id}`}?`,
+        } tại ${bayLabel(task)}?`,
         actions: [
           { label: 'Kiểm tra lại', variant: 'secondary' },
           {
@@ -275,7 +338,10 @@ export default function TechnicianDashboardScreen() {
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => router.replace('/?step=login' as Href),
+          onPress: () => {
+            workshopTechnicianService.signOut();
+            router.replace('/?step=login' as Href);
+          },
         },
       ],
     });
@@ -316,7 +382,7 @@ export default function TechnicianDashboardScreen() {
         return (
           <View style={[styles.badge, { backgroundColor: COLORS.successSoft }]}>
             <Text style={[styles.badgeText, { color: COLORS.success }]}>
-              ✓ ĐÃ XONG (CHỜ QC)
+              {USE_WORKSHOP_TECH_API ? '✓ ĐÃ XONG' : '✓ ĐÃ XONG (CHỜ QC)'}
             </Text>
           </View>
         );
@@ -338,16 +404,16 @@ export default function TechnicianDashboardScreen() {
     { key: 'FINISHED', label: `Đã xong (${countFinished})` },
   ];
 
-  const socketLabel =
-    socketState === 'CONNECTED'
-      ? 'WS LIVE'
-      : socketState === 'MOCK_READY'
-      ? 'WS REALTIME'
-      : 'CONNECTING';
+  const demoSocketLabel =
+    socketState === 'CONNECTED' ? 'WS LIVE' : socketState === 'MOCK_READY' ? 'WS REALTIME' : 'CONNECTING';
+  const workshopSocketLabel = useNativeWorkshopSocket && socketState === 'CONNECTED'
+    ? 'Workshop · Đã kết nối WebSocket'
+    : 'Workshop · Kéo xuống để tải lại';
+  const socketLabel = USE_WORKSHOP_TECH_API ? workshopSocketLabel : demoSocketLabel;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StaffHeader onLogout={handleConfirmLogout} />
+      <StaffHeader onLogout={handleConfirmLogout} disabled={updatingId !== null} />
 
       {/* TOAST THÔNG BÁO KHI CÓ LỆNH MỚI ĐẨY VỀ QUA WEBSOCKET */}
       {realtimeToast && (
@@ -391,12 +457,12 @@ export default function TechnicianDashboardScreen() {
       >
         <StaffOverview
           title="Công việc tại xưởng"
-          context="Kỹ thuật viên · 25 khoang"
+          context={USE_WORKSHOP_TECH_API ? 'Kỹ thuật viên · Việc được giao' : 'Kỹ thuật viên · 25 khoang'}
           status={socketLabel}
           icon="construct-outline"
         />
         {/* NÚT GIẢ LẬP QUẢN ĐỐC GIAO VIỆC MỚI (REALTIME WEBSOCKET) */}
-        <TouchableOpacity
+        {!USE_WORKSHOP_TECH_API && <TouchableOpacity
           activeOpacity={0.85}
           style={[styles.realtimeSimBtn, SHADOWS.card]}
           onPress={handleSimulateRealtimeDispatch}
@@ -413,7 +479,7 @@ export default function TechnicianDashboardScreen() {
             </Text>
           </View>
           <Ionicons name="add-circle" size={22} color={COLORS.brand600} />
-        </TouchableOpacity>
+        </TouchableOpacity>}
 
         {/* 3 Ô THỐNG KÊ BẤM ĐƯỢC TRỰC TIẾP ĐỂ LỌC */}
         <View style={styles.statsRow}>
@@ -554,7 +620,7 @@ export default function TechnicianDashboardScreen() {
                   <View style={styles.bayTag}>
                     <Ionicons name="build-outline" size={12} color={COLORS.white} />
                     <Text style={styles.bayTagText}>
-                      {task.bay_number ?? `BAY-${task.bay_id}`}
+                      {bayLabel(task)}
                     </Text>
                   </View>
                   {renderStatusBadge(task.status)}
@@ -580,7 +646,7 @@ export default function TechnicianDashboardScreen() {
                 </View>
 
                 {/* ĐỒNG HỒ BẤM GIỜ SỬA CHỮA TRỰC TIẾP (LIVE LABOR CLOCK - SHOPMONKEY STYLE) */}
-                {(task.status === 'IN_PROGRESS' || task.status === 'PAUSED') && (
+                {!USE_WORKSHOP_TECH_API && (task.status === 'IN_PROGRESS' || task.status === 'PAUSED') && (
                   <View style={styles.liveClockBox}>
                     <View style={styles.liveClockTop}>
                       <View style={styles.liveClockLeft}>
@@ -753,7 +819,7 @@ export default function TechnicianDashboardScreen() {
                         >
                           <Ionicons name="checkmark" size={15} color={COLORS.white} />
                           <Text style={styles.finishBtnText}>
-                            Hoàn thành (Chuyển QC)
+                            {USE_WORKSHOP_TECH_API ? 'Hoàn thành hạng mục' : 'Hoàn thành (Chuyển QC)'}
                           </Text>
                         </TouchableOpacity>
                       </>

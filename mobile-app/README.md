@@ -81,7 +81,9 @@ EXPO_PUBLIC_WORKSHOP_ADVISOR_ID=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
 EXPO_PUBLIC_WORKSHOP_FOREMAN_ID=cccccccc-cccc-cccc-cccc-cccccccccccc
 ```
 
-Trên điện thoại thật, thay `10.0.2.2` bằng IP LAN của máy chạy Workshop. Các URL ảnh MinIO trả về với host `localhost` hoặc `127.0.0.1` dùng host Workshop khi mở trong app. Nếu MinIO ở máy khác, dùng môi trường trả về URL ảnh mà thiết bị truy cập được. HTTP Basic ở đây dành cho tài khoản và dữ liệu thử nghiệm trong môi trường Expo dev.
+Trên iPhone chạy Expo dev, đặt `EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL` thành URL mà điện thoại truy cập được. Ví dụ `http://192.168.1.10:8084/api/v1` khi Workshop nghe trên IP LAN của máy tính và hai thiết bị dùng cùng mạng. Máy ảo Android tiếp tục dùng `EXPO_PUBLIC_WORKSHOP_SERVICE_URL`. Tải lại app sau khi đổi cấu hình.
+
+Ảnh MinIO trả về với host `localhost`, `127.0.0.1` hoặc `10.0.2.2` sẽ dùng host Workshop của thiết bị và giữ cổng ảnh. Nếu MinIO ở máy khác, dùng URL ảnh mà thiết bị truy cập được. HTTP Basic ở đây dành cho tài khoản và dữ liệu thử nghiệm trong môi trường Expo dev.
 
 1. Khởi động lại Expo, chọn Cố vấn và đăng nhập `advisor` bằng mật khẩu Workshop do nhóm cung cấp.
 2. Tra VIN seed `RL4BZ3CDX00000001`. Đối chiếu UUID khách hàng gợi ý từ lịch hẹn hoặc phiếu. Nếu Workshop chưa có hồ sơ liên quan, nhập UUID từ hồ sơ khách.
@@ -90,6 +92,21 @@ Trên điện thoại thật, thay `10.0.2.2` bằng IP LAN của máy chạy Wo
 4. Lập phiếu, rồi mở lại từ **Phiếu đã lưu theo VIN** để kiểm tra dữ liệu và chọn **Xem ảnh đã lưu**. Nếu ảnh gửi lỗi, bấm **Gửi lại ảnh** trong cùng phiên. App gửi tiếp các ảnh chưa được xác nhận trên cùng phiếu. Khi mất phản hồi lúc gửi ảnh, hãy mở lại phiếu để xem ảnh đã lên trước khi gửi lại.
 
 Chạy `node --test scripts/workshop-intake.test.cjs` để kiểm tra hợp đồng API. Bộ test tự mở một server HTTP giả lập trên `127.0.0.1` để kiểm tra đăng nhập, tạo phiếu, gửi lại ảnh multipart và đọc lại ảnh. Để nghiệm thu trên thiết bị, dùng Workshop và MinIO thật theo các bước trên.
+
+### Kiểm thử Kỹ thuật viên với Workshop dev
+
+Khi Workshop đã chạy với API danh sách công việc theo KTV, thêm vào `.env.local` và khởi động lại Expo.
+
+```dotenv
+EXPO_PUBLIC_USE_MOCK_API=true
+EXPO_PUBLIC_USE_WORKSHOP_TECH_API=true
+EXPO_PUBLIC_WORKSHOP_SERVICE_URL=http://10.0.2.2:8084/api/v1
+EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID=dddddddd-dddd-dddd-dddd-dddddddddddd
+```
+
+Mã trên là UUID KTV trong dữ liệu seed. Dùng UUID và mật khẩu Workshop của môi trường bạn đang thử. Chọn **Kỹ thuật viên** để đăng nhập tài khoản Workshop `technician`. App lọc danh sách theo UUID, gọi `PATCH` để cập nhật trạng thái và lấy thêm chi tiết Job Card để hiển thị VIN, biển số và ảnh. Sales có thể tiếp tục chạy demo trong cấu hình này.
+
+Trên Android/iOS, đặt `EXPO_PUBLIC_USE_MOCK_SOCKET=false` để thử WebSocket native. App lấy host và cổng từ URL Workshop rồi kết nối `/ws/service-progress`. Khi nhận thông báo trên `/topic/service-progress`, app tải lại danh sách của KTV. Trình duyệt và phiên chưa kết nối WebSocket dùng thao tác kéo xuống để tải lại.
 
 ### Kiểm thử lái thử và báo giá
 

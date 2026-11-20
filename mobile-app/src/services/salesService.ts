@@ -293,15 +293,13 @@ export const salesService = {
     }
     const url = resolveServiceUrl('vehicle', '/vehicles/inventory');
     const res = await axiosClient.get<
-      Array<
-        VehicleInventoryItem & {
-          variant?: {
-            variant_name?: string;
-            listed_price?: number;
-            model?: { model_name?: string };
-          };
-        }
-      >
+      (VehicleInventoryItem & {
+        variant?: {
+          variant_name?: string;
+          listed_price?: number;
+          model?: { model_name?: string };
+        };
+      })[]
     >(url);
     return res.data.map((car) => ({
       ...car,

@@ -1,8 +1,9 @@
 // src/services/axiosClient.ts
-import axios, {
-  AxiosError,
-  AxiosInstance,
-  InternalAxiosRequestConfig,
+import {
+  create,
+  type AxiosError,
+  type AxiosInstance,
+  type InternalAxiosRequestConfig,
 } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -138,7 +139,7 @@ export const registerAuthSessionCallbacks = (
 // ============================================================================
 // KHỞI TẠO AXIOS INSTANCE & INTERCEPTORS
 // ============================================================================
-export const axiosClient: AxiosInstance = axios.create({
+export const axiosClient: AxiosInstance = create({
   baseURL: API_BASE_URL,
   timeout: 12000,
   headers: {

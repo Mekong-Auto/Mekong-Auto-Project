@@ -1,22 +1,25 @@
-// src/components/ImageViewer.tsx
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
-  Dimensions,
   GestureResponderEvent,
   Modal,
   PanResponder,
   PanResponderGestureState,
+  PanResponderInstance,
+  Platform,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const nativeAnimations = Platform.OS !== 'web';
 
 export interface ImageViewerProps {
   visible: boolean;
@@ -31,46 +34,62 @@ interface TouchPoint {
   pageY: number;
 }
 
-const getDistance = (touches: readonly TouchPoint[]): number => {
+function getDistance(touches: readonly TouchPoint[]): number {
   if (touches.length < 2) return 0;
-  const dx = touches[0].pageX - touches[1].pageX;
-  const dy = touches[0].pageY - touches[1].pageY;
-  return Math.sqrt(dx * dx + dy * dy);
-};
+  return Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+}
 
-export const ImageViewer: React.FC<ImageViewerProps> = ({
+export function ImageViewer({
   visible,
   images,
   initialIndex = 0,
   title = 'Chi tiết hình ảnh kiểm định',
   onClose,
-}) => {
-  const [currentIndex, setCurrentIndex] = useState<number>(initialIndex);
-  const [isZoomed, setIsZoomed] = useState<boolean>(false);
+}: ImageViewerProps) {
+  if (!visible || images.length === 0) return null;
 
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const translateX = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(0)).current;
-  const backdropOpacity = useRef(new Animated.Value(1)).current;
+  const startIndex = Math.min(Math.max(initialIndex, 0), images.length - 1);
+  return (
+    <ImageViewerModal
+      key={String(startIndex) + ':' + images.length}
+      images={images}
+      initialIndex={startIndex}
+      title={title}
+      onClose={onClose}
+    />
+  );
+}
 
-  const currentScaleRef = useRef<number>(1);
-  const baseDistanceRef = useRef<number | null>(null);
-  const pinchStartScaleRef = useRef<number>(1);
-  const lastTapRef = useRef<number>(0);
+function ImageViewerModal({ images, initialIndex, title, onClose }: Required<Omit<ImageViewerProps, 'visible'>>) {
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const [isZoomed, setIsZoomed] = useState(false);
 
-  const resetTransform = (animated = true) => {
-    currentScaleRef.current = 1;
+  const [scaleAnim] = useState(() => new Animated.Value(1));
+  const [translateX] = useState(() => new Animated.Value(0));
+  const [translateY] = useState(() => new Animated.Value(0));
+  const [backdropOpacity] = useState(() => new Animated.Value(1));
+  const currentScale = useRef(1);
+  const panPosition = useRef({ x: 0, y: 0 });
+  const responder = useRef<PanResponderInstance['panHandlers'] | null>(null);
+  const gesture = useRef({
+    pinchDistance: 0,
+    pinchScale: 1,
+    didPinch: false,
+    startedAt: 0,
+    lastTapAt: 0,
+    origin: { x: 0, y: 0 },
+  });
+
+  const resetTransform = useCallback((animated: boolean) => {
+    currentScale.current = 1;
+    panPosition.current = { x: 0, y: 0 };
     setIsZoomed(false);
     if (animated) {
       Animated.parallel([
-        Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true }),
-        Animated.spring(translateX, { toValue: 0, useNativeDriver: true }),
-        Animated.spring(translateY, { toValue: 0, useNativeDriver: true }),
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 150,
-          useNativeDriver: true,
-        }),
+        Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: nativeAnimations }),
+        Animated.spring(translateX, { toValue: 0, useNativeDriver: nativeAnimations }),
+        Animated.spring(translateY, { toValue: 0, useNativeDriver: nativeAnimations }),
+        Animated.timing(backdropOpacity, { toValue: 1, duration: 150, useNativeDriver: nativeAnimations }),
       ]).start();
     } else {
       scaleAnim.setValue(1);
@@ -78,118 +97,116 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       translateY.setValue(0);
       backdropOpacity.setValue(1);
     }
-  };
+  }, [backdropOpacity, scaleAnim, translateX, translateY]);
 
-  useEffect(() => {
-    if (visible) {
-      const safeIdx = Math.min(Math.max(initialIndex, 0), Math.max(images.length - 1, 0));
-      setCurrentIndex(safeIdx);
-      resetTransform(false);
+  const toggleZoom = useCallback(() => {
+    gesture.current.lastTapAt = 0;
+    if (currentScale.current > 1.05) {
+      resetTransform(true);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, initialIndex, images.length]);
 
-  const handleToggleDoubleTapZoom = () => {
-    const targetScale = currentScaleRef.current > 1.1 ? 1 : 2.4;
-    currentScaleRef.current = targetScale;
-    setIsZoomed(targetScale > 1);
+    currentScale.current = 2.4;
+    setIsZoomed(true);
+    Animated.spring(scaleAnim, {
+      toValue: 2.4,
+      damping: 16,
+      stiffness: 200,
+      useNativeDriver: nativeAnimations,
+    }).start();
+  }, [resetTransform, scaleAnim]);
 
-    Animated.parallel([
-      Animated.spring(scaleAnim, {
-        toValue: targetScale,
-        damping: 16,
-        stiffness: 200,
-        useNativeDriver: true,
-      }),
-      Animated.spring(translateX, { toValue: 0, useNativeDriver: true }),
-      Animated.spring(translateY, { toValue: 0, useNativeDriver: true }),
-    ]).start();
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
+  useLayoutEffect(() => {
+    responder.current = PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gestureState) =>
-        Math.abs(gestureState.dx) > 4 || Math.abs(gestureState.dy) > 4,
+      onMoveShouldSetPanResponder: (_, state) => Math.abs(state.dx) > 4 || Math.abs(state.dy) > 4,
 
-      onPanResponderGrant: (evt: GestureResponderEvent) => {
-        const touches = evt.nativeEvent.touches;
-        if (touches.length === 2) {
-          baseDistanceRef.current = getDistance(touches);
-          pinchStartScaleRef.current = currentScaleRef.current;
-        } else if (touches.length === 1) {
-          const now = Date.now();
-          if (now - lastTapRef.current < 280) {
-            handleToggleDoubleTapZoom();
-            lastTapRef.current = 0;
-          } else {
-            lastTapRef.current = now;
-          }
-        }
+      onPanResponderGrant: (event: GestureResponderEvent) => {
+        const touches = event.nativeEvent.touches;
+        gesture.current = {
+          ...gesture.current,
+          pinchDistance: getDistance(touches),
+          pinchScale: currentScale.current,
+          didPinch: touches.length >= 2,
+          startedAt: Date.now(),
+          origin: panPosition.current,
+        };
       },
 
-      onPanResponderMove: (
-        evt: GestureResponderEvent,
-        gestureState: PanResponderGestureState
-      ) => {
-        const touches = evt.nativeEvent.touches;
-        // Xử lý Pinch-to-Zoom bằng 2 ngón tay
-        if (touches.length === 2) {
-          const dist = getDistance(touches);
-          if (!baseDistanceRef.current) {
-            baseDistanceRef.current = dist;
-            pinchStartScaleRef.current = currentScaleRef.current;
-          } else if (baseDistanceRef.current > 0) {
-            const nextScale = Math.min(
-              Math.max((dist / baseDistanceRef.current) * pinchStartScaleRef.current, 1),
-              3.5
-            );
-            currentScaleRef.current = nextScale;
-            scaleAnim.setValue(nextScale);
-            setIsZoomed(nextScale > 1.05);
+      onPanResponderMove: (event: GestureResponderEvent, state: PanResponderGestureState) => {
+        const touches = event.nativeEvent.touches;
+        const tracking = gesture.current;
+        if (touches.length >= 2) {
+          tracking.didPinch = true;
+          tracking.lastTapAt = 0;
+          const distance = getDistance(touches);
+          if (!tracking.pinchDistance) {
+            tracking.pinchDistance = distance;
+            tracking.pinchScale = currentScale.current;
+            return;
           }
+          const nextScale = Math.min(Math.max(distance / tracking.pinchDistance * tracking.pinchScale, 1), 3.5);
+          currentScale.current = nextScale;
+          scaleAnim.setValue(nextScale);
+          setIsZoomed(nextScale > 1.05);
           return;
         }
+        if (tracking.didPinch) return;
 
-        // Nếu đang phóng to: cho phép kéo di chuyển xem chi tiết ảnh
-        if (currentScaleRef.current > 1.05) {
-          translateX.setValue(gestureState.dx);
-          translateY.setValue(gestureState.dy);
+        if (currentScale.current > 1.05) {
+          const x = tracking.origin.x + state.dx;
+          const y = tracking.origin.y + state.dy;
+          panPosition.current = { x, y };
+          translateX.setValue(x);
+          translateY.setValue(y);
         } else {
-          // Nếu ở kích thước 1x: hỗ trợ vuốt dọc xuống để đóng
-          translateY.setValue(gestureState.dy);
-          const progress = Math.min(Math.abs(gestureState.dy) / 260, 1);
+          translateY.setValue(state.dy);
+          const progress = Math.min(Math.abs(state.dy) / 260, 1);
           backdropOpacity.setValue(1 - progress * 0.55);
         }
       },
 
-      onPanResponderRelease: (_, gestureState: PanResponderGestureState) => {
-        baseDistanceRef.current = null;
-
-        if (currentScaleRef.current <= 1.05) {
-          // Vuốt xuống hoặc vuốt lên đủ xa để đóng trình xem ảnh
-          if (Math.abs(gestureState.dy) > 110 || Math.abs(gestureState.vy) > 1.1) {
-            onClose();
-            return;
-          }
-          resetTransform(true);
+      onPanResponderRelease: (_, state) => {
+        const tracking = gesture.current;
+        if (tracking.didPinch) {
+          tracking.lastTapAt = 0;
+          if (currentScale.current <= 1.05) resetTransform(true);
+          return;
         }
+
+        const horizontal = Math.abs(state.dx);
+        const vertical = Math.abs(state.dy);
+        const now = Date.now();
+        if (horizontal <= 4 && vertical <= 4 && now - tracking.startedAt < 280) {
+          if (tracking.lastTapAt && now - tracking.lastTapAt < 280) toggleZoom();
+          else tracking.lastTapAt = now;
+          return;
+        }
+        tracking.lastTapAt = 0;
+        if (currentScale.current > 1.05) return;
+        if (vertical > horizontal && (vertical > 110 || Math.abs(state.vy) > 1.1)) onClose();
+        else resetTransform(true);
       },
-    })
-  ).current;
 
-  const handleSelectIndex = (nextIdx: number) => {
+      onPanResponderTerminate: () => {
+        gesture.current.lastTapAt = 0;
+        if (currentScale.current <= 1.05) resetTransform(true);
+      },
+    }).panHandlers;
+    return () => { responder.current = null; };
+  }, [backdropOpacity, onClose, resetTransform, scaleAnim, toggleZoom, translateX, translateY]);
+
+  const handleSelectIndex = (nextIndex: number) => {
+    gesture.current.lastTapAt = 0;
     resetTransform(false);
-    setCurrentIndex(nextIdx);
+    setCurrentIndex(nextIndex);
   };
-
-  if (!visible || images.length === 0) return null;
 
   const activeUri = images[currentIndex] ?? images[0];
 
   return (
     <Modal
-      visible={visible}
+      visible
       transparent
       animationType="fade"
       statusBarTranslucent
@@ -197,115 +214,158 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
     >
       <StatusBar barStyle="light-content" />
       <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
-        {/* Thanh công cụ phía trên */}
-        <View style={styles.topBar}>
-          <View style={styles.titleWrap}>
-            <Text style={styles.topTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <Text style={styles.topSub}>
-              Ảnh {currentIndex + 1} / {images.length} • Chạm đúp để phóng to, vuốt xuống để đóng
-            </Text>
-          </View>
-
-          <View style={styles.topActions}>
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={handleToggleDoubleTapZoom}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name={isZoomed ? 'contract-outline' : 'expand-outline'}
-                size={20}
-                color={COLORS.white}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.iconBtn, styles.closeBtn]}
-              onPress={onClose}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Đóng trình xem ảnh"
-            >
-              <Ionicons name="close" size={22} color={COLORS.white} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Vùng hiển thị ảnh tương tác */}
-        <View style={styles.canvasArea} {...panResponder.panHandlers}>
-          <Animated.Image
-            source={{ uri: activeUri }}
-            resizeMode="contain"
-            style={[
-              styles.fullImage,
-              {
-                transform: [
-                  { translateX },
-                  { translateY },
-                  { scale: scaleAnim },
-                ],
-              },
-            ]}
-          />
-        </View>
-
-        {/* Thanh điều hướng nhiều ảnh (nếu có > 1 ảnh) */}
-        {images.length > 1 && (
-          <View style={styles.bottomBar}>
-            <TouchableOpacity
-              style={[
-                styles.navBtn,
-                currentIndex === 0 && styles.navBtnDisabled,
-              ]}
-              disabled={currentIndex === 0}
-              onPress={() => handleSelectIndex(currentIndex - 1)}
-            >
-              <Ionicons name="chevron-back" size={18} color={COLORS.white} />
-              <Text style={styles.navBtnText}>Ảnh trước</Text>
-            </TouchableOpacity>
-
-            <View style={styles.dotsRow}>
-              {images.map((_, idx) => (
-                <View
-                  key={`dot-${idx}`}
-                  style={[
-                    styles.dot,
-                    idx === currentIndex && styles.dotActive,
-                  ]}
-                />
-              ))}
+        <SafeAreaView style={styles.safeArea}>
+          {/* Thanh công cụ phía trên */}
+          <View style={styles.topBar}>
+            <View style={styles.titleWrap}>
+              <Text style={styles.topTitle} numberOfLines={1}>
+                {title}
+              </Text>
+              <Text style={styles.topSub}>
+                Ảnh {currentIndex + 1} / {images.length} • Chạm đúp để phóng to, vuốt xuống để đóng
+              </Text>
             </View>
 
-            <TouchableOpacity
-              style={[
-                styles.navBtn,
-                currentIndex === images.length - 1 && styles.navBtnDisabled,
-              ]}
-              disabled={currentIndex === images.length - 1}
-              onPress={() => handleSelectIndex(currentIndex + 1)}
-            >
-              <Text style={styles.navBtnText}>Ảnh tiếp</Text>
-              <Ionicons name="chevron-forward" size={18} color={COLORS.white} />
-            </TouchableOpacity>
+            <View style={styles.topActions}>
+              <TouchableOpacity
+                style={styles.iconBtn}
+                onPress={toggleZoom}
+                accessibilityRole="button"
+                accessibilityLabel={isZoomed ? 'Thu nhỏ ảnh' : 'Phóng to ảnh'}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name={isZoomed ? 'contract-outline' : 'expand-outline'}
+                  size={20}
+                  color={COLORS.white}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.iconBtn, styles.closeBtn]}
+                onPress={onClose}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng trình xem ảnh"
+              >
+                <Ionicons name="close" size={22} color={COLORS.white} />
+              </TouchableOpacity>
+            </View>
           </View>
-        )}
+
+          {/* Vùng hiển thị ảnh tương tác */}
+          <View
+            style={styles.canvasArea}
+            onStartShouldSetResponder={(event) => responder.current?.onStartShouldSetResponder?.(event) ?? false}
+            onStartShouldSetResponderCapture={(event) => responder.current?.onStartShouldSetResponderCapture?.(event) ?? false}
+            onMoveShouldSetResponder={(event) => responder.current?.onMoveShouldSetResponder?.(event) ?? false}
+            onMoveShouldSetResponderCapture={(event) => responder.current?.onMoveShouldSetResponderCapture?.(event) ?? false}
+            onResponderGrant={(event) => responder.current?.onResponderGrant?.(event)}
+            onResponderReject={(event) => responder.current?.onResponderReject?.(event)}
+            onResponderStart={(event) => responder.current?.onResponderStart?.(event)}
+            onResponderMove={(event) => responder.current?.onResponderMove?.(event)}
+            onResponderEnd={(event) => responder.current?.onResponderEnd?.(event)}
+            onResponderRelease={(event) => responder.current?.onResponderRelease?.(event)}
+            onResponderTerminate={(event) => responder.current?.onResponderTerminate?.(event)}
+            onResponderTerminationRequest={(event) => responder.current?.onResponderTerminationRequest?.(event) ?? true}
+          >
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                {
+                  transform: [
+                    { translateX },
+                    { translateY },
+                    { scale: scaleAnim },
+                  ],
+                },
+              ]}
+            >
+              <ViewerPhoto key={activeUri} uri={activeUri} index={currentIndex} />
+            </Animated.View>
+          </View>
+
+          {/* Thanh điều hướng nhiều ảnh (nếu có > 1 ảnh) */}
+          {images.length > 1 && (
+            <View style={styles.bottomBar}>
+              <TouchableOpacity
+                style={[
+                  styles.navBtn,
+                  currentIndex === 0 && styles.navBtnDisabled,
+                ]}
+                disabled={currentIndex === 0}
+                onPress={() => handleSelectIndex(currentIndex - 1)}
+              >
+                <Ionicons name="chevron-back" size={18} color={COLORS.white} />
+                <Text style={styles.navBtnText}>Ảnh trước</Text>
+              </TouchableOpacity>
+
+              <View style={styles.dotsRow}>
+                {images.map((_, idx) => (
+                  <View
+                    key={`dot-${idx}`}
+                    style={[
+                      styles.dot,
+                      idx === currentIndex && styles.dotActive,
+                    ]}
+                  />
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.navBtn,
+                  currentIndex === images.length - 1 && styles.navBtnDisabled,
+                ]}
+                disabled={currentIndex === images.length - 1}
+                onPress={() => handleSelectIndex(currentIndex + 1)}
+              >
+                <Text style={styles.navBtnText}>Ảnh tiếp</Text>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.white} />
+              </TouchableOpacity>
+            </View>
+          )}
+        </SafeAreaView>
       </Animated.View>
     </Modal>
   );
-};
+}
+
+function ViewerPhoto({ uri, index }: { uri: string; index: number }) {
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
+
+  return (
+    <View style={styles.photo}>
+      <Image
+        style={StyleSheet.absoluteFill}
+        source={uri}
+        contentFit="contain"
+        cachePolicy="memory"
+        alt={`Ảnh ${index + 1}`}
+        onLoad={() => setStatus('loaded')}
+        onError={() => setStatus('failed')}
+      />
+      {status === 'loading' && <ActivityIndicator color={COLORS.white} accessibilityLabel="Đang tải ảnh" />}
+      {status === 'failed' && (
+        <Text accessibilityRole="alert" style={styles.photoError}>
+          Không tải được ảnh. Kiểm tra kết nối rồi mở lại ảnh.
+        </Text>
+      )}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: '#000000',
-    justifyContent: 'space-between',
   },
+  safeArea: { flex: 1 },
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 48,
+    paddingTop: SPACING.md,
     paddingHorizontal: SPACING.xl,
     paddingBottom: SPACING.md,
     backgroundColor: 'rgba(10,12,16,0.72)',
@@ -318,13 +378,13 @@ const styles = StyleSheet.create({
   topTitle: {
     fontFamily: FONTS.extraBold,
     color: COLORS.white,
-    fontSize: 15,
+    fontSize: 16,
     letterSpacing: -0.2,
   },
   topSub: {
     fontFamily: FONTS.regular,
-    color: 'rgba(255,255,255,0.55)',
-    fontSize: 11,
+    color: 'rgba(255,255,255,0.77)',
+    fontSize: 13,
     marginTop: 2,
   },
   topActions: {
@@ -333,9 +393,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: 'rgba(255,255,255,0.14)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.12)',
@@ -352,9 +412,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
   },
-  fullImage: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT * 0.72,
+  photo: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoError: {
+    padding: SPACING.xl,
+    color: COLORS.white,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    textAlign: 'center',
   },
   bottomBar: {
     flexDirection: 'row',
@@ -362,7 +430,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.lg,
-    paddingBottom: 34,
     backgroundColor: 'rgba(10,12,16,0.72)',
   },
   navBtn: {
@@ -373,6 +440,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 14,
+    minHeight: 48,
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
   },
@@ -382,10 +450,13 @@ const styles = StyleSheet.create({
   navBtnText: {
     fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontSize: 12,
+    fontSize: 13,
   },
   dotsRow: {
     flexDirection: 'row',
+    flexShrink: 1,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 6,
   },
   dot: {

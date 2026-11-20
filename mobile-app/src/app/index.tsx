@@ -21,6 +21,7 @@ import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import { MekongBrand } from '../components/StaffShell';
 import { useLuxuryModal } from '../components/LuxuryModal';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
+import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
 
 const HERO_IMAGE = require('../../assets/images/catalog/hero-hilux-sunset.webp');
 
@@ -29,6 +30,13 @@ type Step = 'splash' | 'onboarding' | 'login';
 const THUMB_SIZE = 44;
 const TRACK_PADDING = 6;
 const SWIPE_THRESHOLD = 0.8;
+const technicianUsername = USE_WORKSHOP_TECH_API ? 'technician' : 'tech';
+
+function workshopRole(username: string) {
+  if (USE_WORKSHOP_INTAKE_API && username === 'advisor') return 'advisor';
+  if (USE_WORKSHOP_TECH_API && (username === 'technician' || username === 'tech')) return 'technician';
+  return undefined;
+}
 
 function SwipeToStart({ label, onComplete }: { label: string; onComplete: () => void }) {
   const [trackWidth, setTrackWidth] = useState(0);
@@ -121,11 +129,17 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
       return;
     }
 
-    if (cleanUser === 'advisor' && USE_WORKSHOP_INTAKE_API) {
+    const role = workshopRole(cleanUser);
+    if (role) {
       setSigningIn(true);
       try {
-        await workshopIntakeService.signIn(cleanUser, password);
-        router.replace('/advisor/dashboard');
+        if (role === 'advisor') {
+          await workshopIntakeService.signIn(cleanUser, password);
+          router.replace('/advisor/dashboard');
+        } else {
+          await workshopTechnicianService.signIn(technicianUsername, password);
+          router.replace('/technician/dashboard');
+        }
       } catch (error) {
         showModal({
           type: 'error',
@@ -146,9 +160,7 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
         type: 'error',
         title: 'Xác thực không thành công',
         message:
-          USE_WORKSHOP_INTAKE_API
-            ? 'Cố vấn dùng mật khẩu Workshop. Kỹ thuật viên và Tư vấn bán hàng dùng mật khẩu demo 123.'
-            : 'Sai tài khoản hoặc mật khẩu! Gợi ý tài khoản chạy thử:\n• Cố vấn dịch vụ: advisor / 123\n• Kỹ thuật viên: tech / 123\n• Tư vấn bán hàng: sales / 123',
+          `Kiểm tra lại tài khoản và mật khẩu.\n• Cố vấn: advisor (${USE_WORKSHOP_INTAKE_API ? 'mật khẩu Workshop' : 'demo 123'})\n• Kỹ thuật viên: ${technicianUsername} (${USE_WORKSHOP_TECH_API ? 'mật khẩu Workshop' : 'demo 123'})\n• Bán hàng: sales (demo 123)`,
       });
     }
   };
@@ -233,7 +245,7 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
                 style={styles.input}
                 accessibilityLabel="Tài khoản"
                 autoComplete="username"
-                placeholder="Nhập advisor, tech hoặc sales"
+                placeholder={`Nhập advisor, ${technicianUsername} hoặc sales`}
                 placeholderTextColor={COLORS.placeholder}
                 value={username}
                 onChangeText={setUsername}
@@ -245,7 +257,7 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
             <View style={styles.inputBox}>
               <TextInput
                 style={styles.input}
-                placeholder={USE_WORKSHOP_INTAKE_API && username.trim().toLowerCase() === 'advisor'
+                placeholder={workshopRole(username.trim().toLowerCase())
                   ? 'Mật khẩu Workshop'
                   : 'Mật khẩu (demo: 123)'}
                 placeholderTextColor={COLORS.placeholder}
@@ -278,9 +290,9 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
                   type: 'confirm',
                   title: 'Cấp lại mật khẩu nội bộ',
                   message:
-                    USE_WORKSHOP_INTAKE_API
-                      ? 'Liên hệ người phụ trách Workshop để lấy mật khẩu Cố vấn. Mật khẩu demo cho tech và sales là 123.'
-                      : 'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
+                      USE_WORKSHOP_INTAKE_API || USE_WORKSHOP_TECH_API
+                        ? 'Liên hệ người phụ trách Workshop để lấy mật khẩu tài khoản Workshop. Tài khoản demo dùng mật khẩu 123.'
+                        : 'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
                   actions: [{ label: 'Đã hiểu', variant: 'primary' }],
                 })
               }
@@ -310,7 +322,7 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
             <View style={styles.quickRoleRow}>
               {[
                 { user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline' as const },
-                { user: 'tech', label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
+                { user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
                 { user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline' as const },
               ].map((item) => {
                 const isSelected = username === item.user;
@@ -325,7 +337,7 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
                     ]}
                     onPress={() => {
                       setUsername(item.user);
-                      setPassword(item.user === 'advisor' && USE_WORKSHOP_INTAKE_API ? '' : '123');
+                      setPassword(workshopRole(item.user) ? '' : '123');
                     }}
                   >
                     <Ionicons
