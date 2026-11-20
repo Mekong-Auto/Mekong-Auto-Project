@@ -55,7 +55,17 @@ public class JobTaskService {
     }
 
     public List<JobTask> getByJobCard(UUID jobCardId) {
-        return jobTaskRepository.findByJobCardId(jobCardId).stream().peek(task -> {
+        return enrich(jobTaskRepository.findByJobCardId(jobCardId));
+    }
+
+    public List<JobTask> getByTechnician(UUID technicianId) {
+        return enrich(technicianId == null
+                ? jobTaskRepository.findAll()
+                : jobTaskRepository.findByTechnicianId(technicianId));
+    }
+
+    private List<JobTask> enrich(List<JobTask> tasks) {
+        return tasks.stream().peek(task -> {
             if (personnelRepository != null && task.getTechnicianId() != null) {
                 personnelRepository.findById(task.getTechnicianId())
                         .ifPresent(person -> task.setTechnicianName(person.getFullName()));
