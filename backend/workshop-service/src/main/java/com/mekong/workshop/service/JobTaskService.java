@@ -4,9 +4,11 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -25,13 +27,23 @@ public class JobTaskService {
     private final JobTaskRepository jobTaskRepository;
     private final ServiceQuotationRepository quotationRepository;
     private final ServiceBayRepository serviceBayRepository;
+    private final WorkshopPersonnelRepository personnelRepository;
+
+    @Autowired
+    public JobTaskService(JobTaskRepository jobTaskRepository,
+                          ServiceQuotationRepository quotationRepository,
+    ServiceBayRepository serviceBayRepository,
+    WorkshopPersonnelRepository personnelRepository) {
+        this.jobTaskRepository = jobTaskRepository;
+        this.quotationRepository = quotationRepository;
+        this.serviceBayRepository = serviceBayRepository;
+        this.personnelRepository = personnelRepository;
+    }
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           ServiceQuotationRepository quotationRepository,
                           ServiceBayRepository serviceBayRepository) {
-        this.jobTaskRepository = jobTaskRepository;
-        this.quotationRepository = quotationRepository;
-        this.serviceBayRepository = serviceBayRepository;
+        this(jobTaskRepository, quotationRepository, serviceBayRepository, null);
     }
 
     public JobTask create(UUID jobCardId, JobTask task) {
@@ -43,7 +55,26 @@ public class JobTaskService {
     }
 
     public List<JobTask> getByJobCard(UUID jobCardId) {
-        return jobTaskRepository.findByJobCardId(jobCardId);
+        return enrich(jobTaskRepository.findByJobCardId(jobCardId));
+    }
+
+    public List<JobTask> getByTechnician(UUID technicianId) {
+        return enrich(technicianId == null
+                ? jobTaskRepository.findAll()
+                : jobTaskRepository.findByTechnicianId(technicianId));
+    }
+
+    private List<JobTask> enrich(List<JobTask> tasks) {
+        return tasks.stream().peek(task -> {
+            if (personnelRepository != null && task.getTechnicianId() != null) {
+                personnelRepository.findById(task.getTechnicianId())
+                        .ifPresent(person -> task.setTechnicianName(person.getFullName()));
+            }
+            if (task.getBayId() != null) {
+                serviceBayRepository.findById(task.getBayId())
+                        .ifPresent(bay -> task.setBayNumber(bay.getBayNumber()));
+            }
+        }).toList();
     }
 
     public JobTask updateStatus(UUID taskId, String status) {

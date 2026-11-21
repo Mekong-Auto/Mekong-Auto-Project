@@ -1,0 +1,16 @@
+$kind: http-request
+name: 1.2 [CHO PHÉP] Khách hàng xem danh sách xe chính chủ của mình
+description: Tài khoản customer xem danh sách xe của chính mình.
+url: http://localhost:8084/api/v1/services/vehicles/mine
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_1a38}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_01.2 - Xem danh sách xe chính chủ (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 2000

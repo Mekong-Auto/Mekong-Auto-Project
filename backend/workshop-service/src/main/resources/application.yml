@@ -10,6 +10,12 @@ workshop:
     base-url: ${OEM_MOCK_URL:http://localhost:3001}
   parts:
     base-url: ${PARTS_SERVICE_URL:http://localhost:8085}
+  storage:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket: ${MINIO_BUCKET:mekong-workshop}
+    public-url: ${MINIO_PUBLIC_URL:http://localhost:9000}
 
 spring:
   datasource:

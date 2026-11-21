@@ -68,6 +68,16 @@ export interface ServiceProgressEvent {
 
 type ProgressListener = (event: ServiceProgressEvent) => void;
 type ConnectionListener = (state: SocketConnectionState) => void;
+type WorkshopConnection = {
+  url: string;
+  authorization: string;
+  onTaskChange: () => void;
+};
+type NativeWebSocketConstructor = new (
+  url: string,
+  protocols: string[],
+  options: { headers: Record<string, string> },
+) => WebSocket;
 
 // Kho mẫu kịch bản Quản đốc (FOREMAN_QC) phân công việc mới xuống 25 khoang xưởng
 const MOCK_FOREMAN_DISPATCH_POOL: Omit<
@@ -132,6 +142,7 @@ class WorkshopSocketService {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private shouldReconnect = false;
+  private connectionAttempt = 0;
   private mockSequenceIndex = 0;
 
   public getConnectionState(): SocketConnectionState {
@@ -154,7 +165,7 @@ class WorkshopSocketService {
   /**
    * Mở kết nối STOMP/WebSocket tới /ws/service-progress (hoặc bật chế độ Mock)
    */
-  public async connect(): Promise<void> {
+  public async connect(workshop?: WorkshopConnection): Promise<void> {
     if (USE_MOCK_SOCKET) {
       this.shouldReconnect = false;
       this.setConnectionState('MOCK_READY');
@@ -171,21 +182,30 @@ class WorkshopSocketService {
 
     this.shouldReconnect = true;
     this.setConnectionState('CONNECTING');
+    const attempt = ++this.connectionAttempt;
 
     try {
-      const token = await tokenStorage.getToken();
-      const wsInstance = new WebSocket(WS_SERVICE_PROGRESS_URL);
+      const token = workshop ? null : await tokenStorage.getToken();
+      if (!this.shouldReconnect || this.connectionAttempt !== attempt) return;
+      // React Native accepts handshake headers; the DOM WebSocket type omits that argument.
+      const NativeWebSocket = WebSocket as unknown as NativeWebSocketConstructor;
+      const wsInstance = workshop
+        ? new NativeWebSocket(workshop.url, ['v12.stomp'], { headers: { Authorization: workshop.authorization } })
+        : new WebSocket(WS_SERVICE_PROGRESS_URL);
       this.ws = wsInstance;
 
       wsInstance.onopen = () => {
+        if (this.ws !== wsInstance) return;
         // Gửi STOMP CONNECT Frame chuẩn 1.2 tới Spring Boot WebSocket Broker
         const authHeader = token ? `\nAuthorization:Bearer ${token}` : '';
-        const connectFrame = `CONNECT\naccept-version:1.1,1.2\nheart-beat:10000,10000${authHeader}\n\n\0`;
+        const hostHeader = workshop ? `\nhost:${new URL(workshop.url).host}` : '';
+        const connectFrame = `CONNECT\naccept-version:1.1,1.2\nheart-beat:10000,10000${hostHeader}${authHeader}\n\n\0`;
         wsInstance.send(connectFrame);
       };
 
       wsInstance.onmessage = (event: WebSocketMessageEvent) => {
-        const rawData = typeof event.data === 'string' ? event.data : '';
+        if (this.ws !== wsInstance) return;
+        const rawData = typeof event.data === 'string' ? event.data.trimStart() : '';
         if (!rawData) return;
 
         if (rawData.startsWith('CONNECTED')) {
@@ -200,6 +220,13 @@ class WorkshopSocketService {
         if (rawData.startsWith('MESSAGE')) {
           const bodySeparatorIndex = rawData.indexOf('\n\n');
           if (bodySeparatorIndex !== -1) {
+            if (workshop) {
+              const headers = rawData.slice(0, bodySeparatorIndex).split('\n');
+              if (headers.includes(`destination:${STOMP_TOPIC_SERVICE_PROGRESS}`)) {
+                workshop.onTaskChange();
+              }
+              return;
+            }
             const jsonBody = rawData
               .slice(bodySeparatorIndex + 2)
               .replace(/\0+$/, '')
@@ -252,20 +279,16 @@ class WorkshopSocketService {
         }
       };
 
-      wsInstance.onerror = () => {
-        this.scheduleReconnect();
+      const reconnect = () => {
+        if (this.ws !== wsInstance) return;
+        this.ws = null;
+        if (wsInstance.readyState < WebSocket.CLOSING) wsInstance.close();
+        this.scheduleReconnect(workshop);
       };
-
-      wsInstance.onclose = () => {
-        this.stopHeartbeat();
-        if (this.shouldReconnect) {
-          this.scheduleReconnect();
-        } else {
-          this.setConnectionState('DISCONNECTED');
-        }
-      };
+      wsInstance.onerror = reconnect;
+      wsInstance.onclose = reconnect;
     } catch {
-      this.scheduleReconnect();
+      if (this.connectionAttempt === attempt) this.scheduleReconnect(workshop);
     }
   }
 
@@ -285,7 +308,7 @@ class WorkshopSocketService {
     }
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(workshop?: WorkshopConnection): void {
     this.stopHeartbeat();
     if (!this.shouldReconnect || USE_MOCK_SOCKET) return;
     if (this.reconnectTimer) return;
@@ -293,7 +316,7 @@ class WorkshopSocketService {
     this.setConnectionState('RECONNECTING');
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      void this.connect();
+      void this.connect(workshop);
     }, 4000);
   }
 
@@ -353,21 +376,23 @@ class WorkshopSocketService {
    */
   public disconnect(): void {
     this.shouldReconnect = false;
+    this.connectionAttempt++;
     this.stopHeartbeat();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.ws) {
+    const socket = this.ws;
+    this.ws = null;
+    if (socket) {
       try {
-        if (this.ws.readyState === WebSocket.OPEN) {
-          this.ws.send('DISCONNECT\n\n\0');
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send('DISCONNECT\n\n\0');
         }
-        this.ws.close();
+        socket.close();
       } catch {
         // Bỏ qua lỗi khi đóng socket
       }
-      this.ws = null;
     }
     this.setConnectionState('DISCONNECTED');
   }

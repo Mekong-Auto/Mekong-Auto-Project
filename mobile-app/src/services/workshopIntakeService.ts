@@ -1,0 +1,364 @@
+import { create, isAxiosError, type AxiosRequestConfig } from 'axios';
+import { Platform } from 'react-native';
+
+import type { CustomerVehicle, RecallAlert } from '../types/database';
+
+export const USE_WORKSHOP_INTAKE_API = __DEV__ &&
+  process.env.EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API?.toLowerCase() === 'true';
+
+const VIN_PATTERN = /^[A-HJ-NPR-Z0-9]{17}$/;
+const UUID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const PHOTO_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+} as const;
+
+const client = create({ timeout: 15000 });
+let credentials: AxiosRequestConfig['auth'];
+
+export const isWorkshopVin = (vin: string) => VIN_PATTERN.test(vin.trim().toUpperCase());
+export const isWorkshopId = (id: string) => UUID_PATTERN.test(id.trim());
+export const newIntakeCardNumber = () =>
+  `JC-MOB-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
+
+export type IntakeRecall = Pick<RecallAlert, 'campaign_code' | 'title' | 'description' | 'is_serviced'>;
+
+type VehicleResponse = {
+  vin: string;
+  customerId?: string;
+  licensePlate: string;
+  brand: string;
+  model: string;
+  productionYear: number;
+  currentMileage: number;
+  color?: string;
+};
+
+export type WorkshopVehicleDraft = {
+  vin: string;
+  customerId: string;
+  licensePlate: string;
+  brand: string;
+  model: string;
+  productionYear: number;
+  currentMileage: number;
+};
+
+export class WorkshopHttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+type RecallResponse = {
+  recallFound: boolean;
+  campaigns: {
+    campaignId: string;
+    campaignName: string;
+    requiredPartCode?: string;
+  }[];
+};
+
+export type WorkshopJobCard = {
+  id: string;
+  jobCardNumber: string;
+  vin: string;
+  customerId?: string;
+  intakeOdometer?: number;
+  fuelLevel?: string;
+  initialSymptoms?: string;
+  status: string;
+  createdAt?: string;
+  intakePhotos?: string[];
+};
+
+export type IntakeDraft = {
+  jobCardNumber: string;
+  vin: string;
+  customerId: string;
+  odometer: number;
+  fuelLevel: string;
+  milestone: number;
+  zones: string[];
+  symptoms: string;
+};
+
+export type IntakePhoto = {
+  uri: string;
+  file?: File;
+  fileName?: string | null;
+  mimeType?: string;
+};
+
+export type IntakeUploadProgress = { card: WorkshopJobCard; nextPhoto: number };
+
+export function workshopBaseUrl(): string {
+  const iosAddress = __DEV__ && Platform.OS === 'ios'
+    ? process.env.EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL?.trim()
+    : undefined;
+  const value = iosAddress || process.env.EXPO_PUBLIC_WORKSHOP_SERVICE_URL?.trim();
+  if (value) {
+    try {
+      const url = new URL(value);
+      if ((url.protocol === 'http:' || url.protocol === 'https:') &&
+        url.pathname.replace(/\/+$/, '') === '/api/v1' &&
+        !url.username && !url.password && !url.search && !url.hash) {
+        return url.href.replace(/\/+$/, '');
+      }
+    } catch {
+      // A missing or invalid workshop address has the same setup instructions.
+    }
+  }
+  const variable = iosAddress ? 'EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL' : 'EXPO_PUBLIC_WORKSHOP_SERVICE_URL';
+  throw new Error(`Đặt ${variable} thành địa chỉ Workshop có đuôi /api/v1.`);
+}
+
+export type WorkshopCredentials = NonNullable<AxiosRequestConfig['auth']>;
+
+export async function requestWithWorkshopAuth<T>(
+  config: AxiosRequestConfig,
+  auth: WorkshopCredentials,
+): Promise<T> {
+  try {
+    const { data } = await client.request<T>({ ...config, baseURL: workshopBaseUrl(), auth });
+    return data;
+  } catch (error) {
+    if (!isAxiosError(error)) throw error;
+    switch (error.response?.status) {
+      case 401: throw new Error('Workshop từ chối tài khoản hoặc mật khẩu.');
+      case 403: throw new Error('Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.');
+      case 404: throw new WorkshopHttpError(404, 'Workshop không tìm thấy hồ sơ yêu cầu.');
+      case 409: throw new WorkshopHttpError(409, 'Dữ liệu đã tồn tại trong Workshop.');
+      case 413: throw new Error('Ảnh vượt giới hạn của Workshop. Hãy chọn ảnh nhỏ hơn.');
+      default:
+        throw new Error(error.response
+          ? `Workshop không xử lý được yêu cầu (HTTP ${error.response.status}).`
+          : 'Không kết nối được Workshop. Kiểm tra mạng và địa chỉ máy chủ rồi thử lại.');
+    }
+  }
+}
+
+function request<T>(config: AxiosRequestConfig, auth = credentials): Promise<T> {
+  if (!auth) return Promise.reject(new Error('Vui lòng đăng nhập Cố vấn Workshop.'));
+  return requestWithWorkshopAuth<T>(config, auth);
+}
+
+function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
+  if (vehicle?.vin !== vin || typeof vehicle.model !== 'string' ||
+    !Number.isInteger(vehicle.currentMileage)) {
+    throw new Error('Workshop trả về hồ sơ VIN không hợp lệ.');
+  }
+  return {
+    vin: vehicle.vin,
+    license_plate: vehicle.licensePlate,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    production_year: vehicle.productionYear,
+    current_mileage: vehicle.currentMileage,
+    color: vehicle.color,
+    ...(vehicle.customerId && { customer_id: vehicle.customerId }),
+  };
+}
+
+function photoMimeType(photo: IntakePhoto): keyof typeof PHOTO_EXTENSIONS {
+  const type = (photo.file?.type || photo.mimeType)?.toLowerCase();
+  if (type && Object.hasOwn(PHOTO_EXTENSIONS, type)) {
+    return type as keyof typeof PHOTO_EXTENSIONS;
+  }
+  if (!type || type === 'application/octet-stream') {
+    const extension = (photo.fileName || photo.uri).split(/[?#]/, 1)[0].split('.').pop()?.toLowerCase();
+    if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
+    if (extension === 'png') return 'image/png';
+    if (extension === 'webp') return 'image/webp';
+  }
+  throw new Error('Workshop hỗ trợ ảnh JPG, PNG và WebP. Hãy chụp hoặc chọn ảnh khác.');
+}
+
+async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
+  const serviceAdvisorId = process.env.EXPO_PUBLIC_WORKSHOP_ADVISOR_ID?.trim() ?? '';
+  const foremanId = process.env.EXPO_PUBLIC_WORKSHOP_FOREMAN_ID?.trim() ?? '';
+  if (!isWorkshopId(serviceAdvisorId) || !isWorkshopId(foremanId)) {
+    throw new Error('Cấu hình UUID cố vấn và quản đốc Workshop trước khi lập phiếu.');
+  }
+
+  const notes = [
+    `Mốc bảo dưỡng: ${draft.milestone} km`,
+    draft.zones.length ? `Vùng kiểm tra: ${draft.zones.join(', ')}` : '',
+    draft.symptoms,
+  ].filter(Boolean).join('\n');
+  try {
+    return requireJobCard(await request<WorkshopJobCard>({
+      method: 'POST',
+      url: '/services/job-cards',
+      data: {
+        jobCardNumber: draft.jobCardNumber,
+        vin: draft.vin,
+        customerId: draft.customerId.trim(),
+        serviceAdvisorId,
+        foremanId,
+        intakeOdometer: draft.odometer,
+        fuelLevel: draft.fuelLevel,
+        initialSymptoms: notes,
+        serviceType: 'PERIODIC_MAINTENANCE',
+      },
+    }));
+  } catch (error) {
+    // The database enforces unique job card numbers, including after a lost response.
+    const cards = await listJobCards(draft.vin).catch(() => []);
+    const existing = cards.find((card) => card.jobCardNumber === draft.jobCardNumber);
+    if (existing) return requireJobCard(existing);
+    throw error;
+  }
+}
+
+async function listJobCards(vin: string): Promise<WorkshopJobCard[]> {
+  const cards = await request<WorkshopJobCard[]>({ url: '/services/job-cards', params: { vin } });
+  return cards.filter((card) => card.vin === vin)
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+}
+
+export function workshopPhotoUrls(photos: string[]): string[] {
+  const workshopHost = new URL(workshopBaseUrl()).hostname;
+  return photos.map((url) =>
+    url.replace(/^(https?:\/\/)(?:localhost|127\.0\.0\.1|10\.0\.2\.2)(?=[:/])/i, `$1${workshopHost}`)
+  );
+}
+
+function requireJobCard(card: WorkshopJobCard, expectedId?: string): WorkshopJobCard {
+  if (!card || typeof card.id !== 'string' || !isWorkshopId(card.id) ||
+    !card.jobCardNumber || (expectedId && card.id !== expectedId)) {
+    throw new Error('Workshop không trả về mã phiếu hợp lệ. Hãy kiểm tra phiếu đã lưu trước khi tạo lại.');
+  }
+  const intakePhotos = card.intakePhotos && workshopPhotoUrls(card.intakePhotos);
+  return { ...card, intakePhotos };
+}
+
+async function uploadPhoto(id: string, photo: IntakePhoto): Promise<WorkshopJobCard> {
+  const type = photoMimeType(photo);
+  const name = `intake.${PHOTO_EXTENSIONS[type]}`;
+  const files = new FormData();
+  if (photo.file) {
+    const file = photo.file.type === type ? photo.file : new Blob([photo.file], { type });
+    files.append('files', file, photo.file.name || name);
+  } else {
+    // React Native FormData supports file objects backed by a device URI.
+    files.append('files', { uri: photo.uri, name, type } as unknown as Blob);
+  }
+  return requireJobCard(await request<WorkshopJobCard>({
+    method: 'POST',
+    url: `/services/job-cards/${id}/intake-photos`,
+    data: files,
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 45000,
+  }), id);
+}
+
+export const workshopIntakeService = {
+  async signIn(username: string, password: string): Promise<void> {
+    const auth = { username, password };
+    await request({ url: '/services/service-bays' }, auth);
+    credentials = auth;
+  },
+
+  signOut(): void { credentials = undefined; },
+  hasSession(): boolean { return credentials !== undefined; },
+
+  async getVehicleByVin(vin: string): Promise<CustomerVehicle> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) throw new Error('VIN Workshop phải có 17 ký tự hợp lệ.');
+    const vehicle = await request<VehicleResponse>({ url: `/services/vehicles/${cleanVin}` });
+    return mapVehicle(vehicle, cleanVin);
+  },
+
+  async createVehicle(draft: WorkshopVehicleDraft): Promise<CustomerVehicle> {
+    const vin = draft.vin.trim().toUpperCase();
+    const customerId = draft.customerId.trim().toLowerCase();
+    const licensePlate = draft.licensePlate.trim().toUpperCase();
+    const brand = draft.brand.trim();
+    const model = draft.model.trim();
+    const { productionYear, currentMileage } = draft;
+
+    if (!isWorkshopVin(vin)) throw new Error('VIN Workshop phải có 17 ký tự hợp lệ.');
+    if (!isWorkshopId(customerId)) throw new Error('Nhập đúng UUID của khách hàng.');
+    if (!licensePlate || licensePlate.length > 16) throw new Error('Nhập biển số từ 1 đến 16 ký tự.');
+    if (!brand || brand.length > 32) throw new Error('Nhập hãng xe từ 1 đến 32 ký tự.');
+    if (!model || model.length > 64) throw new Error('Nhập mẫu xe từ 1 đến 64 ký tự.');
+    if (!Number.isInteger(productionYear) || productionYear < 1000 || productionYear > 9999) {
+      throw new Error('Nhập năm sản xuất gồm 4 chữ số.');
+    }
+    if (!Number.isInteger(currentMileage) || currentMileage < 0 || currentMileage > 2147483647) {
+      throw new Error('Nhập ODO là số nguyên hợp lệ từ 0 km.');
+    }
+
+    let saved: VehicleResponse;
+    try {
+      saved = await request<VehicleResponse>({
+        method: 'POST',
+        url: '/services/customer-vehicles',
+        data: { vin, customerId, licensePlate, brand, model, productionYear, currentMileage },
+      });
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && error.status === 409) {
+        throw new WorkshopHttpError(409, 'VIN đã có hồ sơ trong Workshop. Hãy tra cứu lại để mở hồ sơ.');
+      }
+      throw error;
+    }
+
+    if (saved?.customerId?.toLowerCase() !== customerId) {
+      throw new Error('Workshop chưa xác nhận đúng chủ xe. Hãy tra cứu lại VIN trước khi gửi lại.');
+    }
+    return mapVehicle(saved, vin);
+  },
+
+  async checkRecallByVin(vin: string): Promise<IntakeRecall[]> {
+    const result = await request<RecallResponse>({
+      url: `/services/recalls/check/${encodeURIComponent(vin)}`,
+    });
+    return result.recallFound ? result.campaigns.map((campaign) => ({
+      campaign_code: campaign.campaignId,
+      title: campaign.campaignName,
+      description: campaign.requiredPartCode ? `Mã phụ tùng: ${campaign.requiredPartCode}` : '',
+      is_serviced: false,
+    })) : [];
+  },
+
+  listJobCards,
+
+  async getAppointmentCustomerId(vin: string): Promise<string | undefined> {
+    const appointments = await request<{ customerId?: string; status: string }[]>({
+      url: '/services/appointments', params: { vin },
+    });
+    const ids = new Set(appointments
+      .filter((item) => item.status !== 'CANCELLED' && item.customerId && isWorkshopId(item.customerId))
+      .map((item) => item.customerId));
+    return ids.size === 1 ? [...ids][0] : undefined;
+  },
+
+  async getJobCard(id: string): Promise<WorkshopJobCard> {
+    if (!isWorkshopId(id)) throw new Error('Mã phiếu Workshop không hợp lệ.');
+    return requireJobCard(await request<WorkshopJobCard>({ url: `/services/job-cards/${id}` }), id);
+  },
+
+  async saveReception(
+    draft: IntakeDraft,
+    photos: IntakePhoto[],
+    progress: IntakeUploadProgress | null,
+    onProgress: (value: IntakeUploadProgress) => void
+  ): Promise<WorkshopJobCard> {
+    if (!photos.length) throw new Error('Vui lòng đính kèm ít nhất một ảnh hiện trạng.');
+    // Check all pending files before creating a card or starting the next upload.
+    photos.slice(progress?.nextPhoto ?? 0).forEach(photoMimeType);
+
+    let current = progress;
+    if (!current) {
+      current = { card: await createJobCard(draft), nextPhoto: 0 };
+      onProgress(current);
+    }
+    for (let index = current.nextPhoto; index < photos.length; index++) {
+      current = { card: await uploadPhoto(current.card.id, photos[index]), nextPhoto: index + 1 };
+      onProgress(current);
+    }
+    return current.card;
+  },
+};

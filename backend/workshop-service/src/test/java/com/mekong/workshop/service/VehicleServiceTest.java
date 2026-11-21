@@ -110,6 +110,30 @@ class VehicleServiceTest {
         verifyNoInteractions(taskRepository);
     }
 
+    @Test
+    void createsNewCustomerVehicleAndNormalizesVin() {
+        CustomerVehicle vehicle = vehicle(UUID.randomUUID());
+        vehicle.setVin("rl4bz3cdx00000050");
+        when(vehicleRepository.existsById("RL4BZ3CDX00000050")).thenReturn(false);
+        when(vehicleRepository.save(any(CustomerVehicle.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CustomerVehicle saved = service.create(vehicle);
+
+        assertEquals("RL4BZ3CDX00000050", saved.getVin());
+        verify(vehicleRepository).save(saved);
+    }
+
+    @Test
+    void rejectsDuplicateCustomerVehicleVin() {
+        CustomerVehicle vehicle = vehicle(UUID.randomUUID());
+        when(vehicleRepository.existsById(VIN)).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> service.create(vehicle));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+    }
+
     private CustomerVehicle vehicle(UUID customerId) {
         CustomerVehicle vehicle = new CustomerVehicle();
         vehicle.setVin(VIN);

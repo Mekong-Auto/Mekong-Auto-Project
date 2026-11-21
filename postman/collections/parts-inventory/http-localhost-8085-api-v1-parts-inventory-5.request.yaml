@@ -1,8 +1,0 @@
-$kind: http-request
-name: http://localhost:8085/api/v1/parts/inventory
-description: ""
-url: http://localhost:8085/api/v1/parts/inventory?status=OUT_OF_STOCK
-method: GET
-queryParams:
-  status: OUT_OF_STOCK
-order: 9000

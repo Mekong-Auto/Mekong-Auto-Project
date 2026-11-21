@@ -9,7 +9,10 @@ import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -18,6 +21,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.time.ZoneId;
+import java.time.LocalDateTime;
 
 @Service
 public class JobCardResponseMapper {
@@ -28,15 +33,30 @@ public class JobCardResponseMapper {
     private final ServiceBayRepository serviceBayRepository;
     private final WorkshopPersonnelRepository personnelRepository;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
+    private final ServiceQuotationRepository quotationRepository;
+    private final JobCardIntakePhotoRepository intakePhotoRepository;
+
+    @Autowired
+    public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
+                                 ServiceBayRepository serviceBayRepository,
+                                 WorkshopPersonnelRepository personnelRepository,
+                                 JobCardStatusHistoryRepository statusHistoryRepository,
+                                 ServiceQuotationRepository quotationRepository,
+                                 JobCardIntakePhotoRepository intakePhotoRepository) {
+        this.jobTaskRepository = jobTaskRepository;
+        this.serviceBayRepository = serviceBayRepository;
+        this.personnelRepository = personnelRepository;
+        this.statusHistoryRepository = statusHistoryRepository;
+        this.quotationRepository = quotationRepository;
+        this.intakePhotoRepository = intakePhotoRepository;
+    }
 
     public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
                                  ServiceBayRepository serviceBayRepository,
                                  WorkshopPersonnelRepository personnelRepository,
                                  JobCardStatusHistoryRepository statusHistoryRepository) {
-        this.jobTaskRepository = jobTaskRepository;
-        this.serviceBayRepository = serviceBayRepository;
-        this.personnelRepository = personnelRepository;
-        this.statusHistoryRepository = statusHistoryRepository;
+        this(jobTaskRepository, serviceBayRepository, personnelRepository, statusHistoryRepository,
+                null, null);
     }
 
     public JobCardResponse toResponse(JobCard jobCard) {
@@ -105,7 +125,17 @@ public class JobCardResponseMapper {
                 advisorName,
                 technicianNames,
                 statusHistory,
-                jobCard.getCancelledReason());
+                jobCard.getCancelledReason(),
+                personnelById.containsKey(jobCard.getServiceAdvisorId())
+                        ? personnelById.get(jobCard.getServiceAdvisorId()).getPhone() : null,
+                quotationRepository == null ? null : quotationRepository.findByJobCardId(jobCard.getId()).stream()
+                        .filter(com.mekong.workshop.entity.ServiceQuotation::isCurrent)
+                        .map(com.mekong.workshop.entity.ServiceQuotation::getId)
+                        .findFirst().orElse(null),
+                intakePhotoRepository == null ? List.of() : intakePhotoRepository
+                        .findByJobCardIdOrderByCreatedAtAsc(jobCard.getId()).stream()
+                        .map(com.mekong.workshop.entity.JobCardIntakePhoto::getPhotoUrl)
+                        .toList());
     }
 
     public List<JobCardResponse> toResponses(List<JobCard> jobCards) {

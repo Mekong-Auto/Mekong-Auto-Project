@@ -1,0 +1,33 @@
+$kind: collection
+description: Bộ kiểm thử Phân quyền & Bảo mật 11 Vai trò (TC_RBAC_01 -> TC_RBAC_10) - Phiên bản URL tĩnh & Header chuẩn chống lỗi mất biến trên Git Workspace.
+variables:
+  - key: basic_auth_1a38
+    secret: true
+    disabled: false
+  - key: basic_auth_0wn7
+    secret: true
+    disabled: false
+  - key: basic_auth_0tvp
+    secret: true
+    disabled: false
+  - key: basic_auth_0d4k
+    secret: true
+    disabled: false
+  - key: basic_auth_0pzh
+    secret: true
+    disabled: false
+  - key: basic_auth_01qr
+    secret: true
+    disabled: false
+  - key: basic_auth_1d50
+    secret: true
+    disabled: false
+  - key: basic_auth_120s
+    secret: true
+    disabled: false
+  - key: basic_auth_0z3s
+    secret: true
+    disabled: false
+  - key: basic_auth_0dvc
+    secret: true
+    disabled: false

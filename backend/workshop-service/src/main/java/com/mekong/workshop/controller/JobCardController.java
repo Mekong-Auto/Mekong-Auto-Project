@@ -5,6 +5,7 @@ import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
+import com.mekong.workshop.service.JobTaskService;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -27,10 +28,17 @@ public class JobCardController {
 
     private final JobCardService jobCardService;
     private final JobCardResponseMapper jobCardResponseMapper;
+    private final JobTaskService jobTaskService;
 
-    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper) {
+    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper,
+                             JobTaskService jobTaskService) {
         this.jobCardService = jobCardService;
         this.jobCardResponseMapper = jobCardResponseMapper;
+        this.jobTaskService = jobTaskService;
+    }
+
+    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper) {
+        this(jobCardService, jobCardResponseMapper, null);
     }
 
     @PostMapping
@@ -45,6 +53,12 @@ public class JobCardController {
             @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
         return jobCardResponseMapper.toResponse(
                 jobCardService.createFromAppointment(appointmentId, jobCard, authentication.getName()));
+    }
+
+    @GetMapping("/technician-tasks")
+    public List<com.mekong.workshop.entity.JobTask> getTechnicianTasks(
+            @RequestParam(required = false) UUID technicianId) {
+        return jobTaskService.getByTechnician(technicianId);
     }
 
     @GetMapping

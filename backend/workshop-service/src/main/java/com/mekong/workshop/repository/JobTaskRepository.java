@@ -14,6 +14,8 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
 
     List<JobTask> findByJobCardIdIn(List<UUID> jobCardIds);
 
+    List<JobTask> findByTechnicianId(UUID technicianId);
+
     boolean existsByJobCardIdAndTaskName(UUID jobCardId, String taskName);
 
     boolean existsByTechnicianIdAndStatusInAndIdNot(UUID technicianId, List<String> statuses, UUID taskId);

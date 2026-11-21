@@ -1,0 +1,9 @@
+$kind: http-request
+name: 10.2 [CHỜ CODE] General Manager xem Dashboard 3S toàn diện (Chế độ Read-only)
+description: "[KHUNG CHỜ CODE EXECUTIVE] Giám đốc đại lý xem toàn bộ chỉ số 3S và tra cứu vòng đời VIN ở chế độ chỉ đọc."
+url: http://localhost:8082/api/v1/executive/dashboard-3s
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0dvc}}"
+order: 2000

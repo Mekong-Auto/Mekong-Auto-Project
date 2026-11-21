@@ -51,4 +51,10 @@ public class CustomerVehicle {
 
     @Column(name = "warranty_km_limit")
     private Integer warrantyKmLimit;
+
+    @Column(name = "delivered_at")
+    private LocalDate deliveredAt;
+
+    @Column(name = "model_code")
+    private String modelCode;
 }

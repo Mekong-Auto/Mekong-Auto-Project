@@ -1,0 +1,17 @@
+$kind: http-request
+name: 1.1 [CHO PHÉP] Tra cứu thông tin triệu hồi chung theo VIN (Public Recall)
+description: Khách hàng được phép tra cứu thông tin triệu hồi chung theo mã VIN 17 ký tự.
+url: http://localhost:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_01.1 - Cho phép tra cứu triệu hồi chung (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          var jsonData = pm.response.json();
+          pm.expect(jsonData.vin).to.eql('RL4BZ3CDX00000001');
+      });
+    language: text/javascript
+order: 1000

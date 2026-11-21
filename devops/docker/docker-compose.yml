@@ -23,6 +23,26 @@ services:
     networks:
       - mekong-net
 
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: mekong-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - mekong-net
+
   database-init:
     image: postgres:17-alpine
     container_name: mekong-database-init
@@ -64,11 +84,30 @@ services:
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_workshop_quotation_version.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/011_workshop_p2_features.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/012_workshop_intake_photos.sql
             psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
+          fi
+          if [ "$$database" = "mekong_parts" ]; then
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_parts_stock_transactions.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_parts_reservations.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_parts_reservation_partial_issue.sql
+            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_parts_outbound_issues.sql
+            if [ "$${APP_ENV:-development}" != "production" ]; then
+              parts_count=$$(psql -h postgres -U postgres -d "$$database" -tAc "SELECT count(*) FROM public.parts" 2>/dev/null || echo "0")
+              if [ "$$parts_count" -lt 6000 ]; then
+                echo "Seeding mekong_parts (current count: $$parts_count < 6000) for $${APP_ENV:-development} environment..."
+                psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/mekong_parts_6000sp.sql
+              else
+                echo "Table public.parts already contains $$parts_count records (>= 6000). Skipping seed to prevent overwriting existing inventory."
+              fi
+            else
+              echo "Production environment detected (APP_ENV=production). Skipping parts seed."
+            fi
           fi
         done
     environment:
       PGPASSWORD: MekongAuto2026!Secure
+      APP_ENV: ${APP_ENV:-development}
     networks:
       - mekong-net
 
@@ -204,9 +243,15 @@ services:
       - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
       - OEM_MOCK_URL=http://mockoon-oem:3001
       - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=mekong-workshop
+      - MINIO_PUBLIC_URL=${MINIO_PUBLIC_URL:-http://localhost:9000}
     depends_on:
       - postgres
       - mockoon-oem
+      - minio
     networks:
       - mekong-net
 
@@ -225,6 +270,12 @@ services:
     depends_on:
       - postgres
       - mockoon-oem
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/api/v1/parts/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
     networks:
       - mekong-net
 
@@ -246,6 +297,7 @@ services:
 
 volumes:
   postgres_data:
+  minio_data:
 
 networks:
   mekong-net:

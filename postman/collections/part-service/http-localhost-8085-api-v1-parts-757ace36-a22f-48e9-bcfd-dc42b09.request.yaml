@@ -1,6 +1,0 @@
-$kind: http-request
-name: http://localhost:8085/api/v1/parts/757ace36-a22f-48e9-bcfd-dc42b092e9c8
-description: ""
-url: http://localhost:8085/api/v1/parts/757ace36-a22f-48e9-bcfd-dc42b092e9c8
-method: GET
-order: 6000

@@ -9,7 +9,10 @@ import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.entity.JobCardStatusHistory;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,17 +33,29 @@ public class ServiceQuotationService {
     private final JobCardRepository jobCardRepository;
     private final ObjectMapper objectMapper;
     private final PartsClient partsClient;
+    private final JobCardStatusHistoryRepository statusHistoryRepository;
+
+    @Autowired
+    public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
+                                   JobTaskRepository jobTaskRepository,
+                                   JobCardRepository jobCardRepository,
+                                   ObjectMapper objectMapper,
+                                   PartsClient partsClient,
+                                   JobCardStatusHistoryRepository statusHistoryRepository) {
+        this.quotationRepository = quotationRepository;
+        this.jobTaskRepository = jobTaskRepository;
+        this.jobCardRepository = jobCardRepository;
+        this.objectMapper = objectMapper;
+        this.partsClient = partsClient;
+        this.statusHistoryRepository = statusHistoryRepository;
+    }
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
                                    JobCardRepository jobCardRepository,
                                    ObjectMapper objectMapper,
                                    PartsClient partsClient) {
-        this.quotationRepository = quotationRepository;
-        this.jobTaskRepository = jobTaskRepository;
-        this.jobCardRepository = jobCardRepository;
-        this.objectMapper = objectMapper;
-        this.partsClient = partsClient;
+        this(quotationRepository, jobTaskRepository, jobCardRepository, objectMapper, partsClient, null);
     }
 
     @Transactional
@@ -61,17 +76,30 @@ public class ServiceQuotationService {
         BigDecimal grandTotal = laborCost.add(safePartsCost).add(taxAmount)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        ServiceQuotation quotation = latestApprovedQuotation(jobCardId);
-        if (quotation == null) {
-            quotation = new ServiceQuotation();
-            quotation.setQuotationVersion(1);
-        } else {
-            int currentVersion = quotation.getQuotationVersion() == null
-                    ? 1 : quotation.getQuotationVersion();
-            quotation.setQuotationVersion(currentVersion + 1);
-            quotation.setCustomerApprovedAt(null);
-            quotation.setRejectionReason(null);
+        List<ServiceQuotation> previous = quotationRepository.findByJobCardId(jobCardId);
+        ServiceQuotation legacyApproved = latestApprovedQuotation(jobCardId);
+        if (previous.isEmpty() && legacyApproved != null) {
+            legacyApproved.setQuotationVersion((legacyApproved.getQuotationVersion() == null ? 1
+                    : legacyApproved.getQuotationVersion()) + 1);
+            legacyApproved.setStatus("DRAFT");
+            legacyApproved.setCurrent(true);
+            legacyApproved.setCustomerApprovedAt(null);
+            legacyApproved.setRejectionReason(null);
+            legacyApproved.setUpdatedAt(LocalDateTime.now());
+            return quotationRepository.save(legacyApproved);
         }
+        previous.forEach(existing -> existing.setCurrent(false));
+        if (!previous.isEmpty()) {
+            quotationRepository.saveAll(previous);
+        }
+        ServiceQuotation quotation = new ServiceQuotation();
+        int nextVersion = previous.stream()
+                .map(ServiceQuotation::getQuotationVersion)
+                .filter(java.util.Objects::nonNull)
+                .max(Integer::compareTo).orElse(0) + 1;
+        quotation.setQuotationVersion(nextVersion);
+        quotation.setCurrent(true);
+        quotation.setCreatedAt(LocalDateTime.now());
         quotation.setJobCardId(jobCardId);
         quotation.setTotalLaborCost(laborCost);
         quotation.setTotalPartsCost(safePartsCost.setScale(2, RoundingMode.HALF_UP));
@@ -79,6 +107,7 @@ public class ServiceQuotationService {
         quotation.setGrandTotal(grandTotal);
         quotation.setPartsItems("[]");
         quotation.setStatus("DRAFT");
+        quotation.setUpdatedAt(LocalDateTime.now());
         return quotationRepository.save(quotation);
     }
 
@@ -87,12 +116,20 @@ public class ServiceQuotationService {
         return quotationRepository.findByJobCardId(jobCardId);
     }
 
+    public ServiceQuotation getById(UUID quotationId, UUID customerId) {
+        ServiceQuotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+        validateCustomerOwnership(quotation.getJobCardId(), customerId);
+        return quotation;
+    }
+
     @org.springframework.transaction.annotation.Transactional
     public ServiceQuotation approve(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
-        if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())) {
+        if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
+                || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Only DRAFT, SENT_TO_CUSTOMER, or PARTIALLY_APPROVED quotations can be approved");
         }
@@ -101,6 +138,7 @@ public class ServiceQuotationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Itemized parts are required before approving a quotation with parts cost");
         }
+        boolean reserved = false;
         if (!quotationParts.isEmpty()) {
             List<PartsReservationItemDTO> items = quotationParts.stream()
                     .map(this::toReservationItem)
@@ -110,10 +148,27 @@ public class ServiceQuotationService {
                     quotation.getQuotationVersion(),
                     items,
                     "Quotation approved"));
+            reserved = true;
         }
         quotation.setStatus("APPROVED");
         quotation.setCustomerApprovedAt(LocalDateTime.now());
-        return quotationRepository.save(quotation);
+        quotation.setUpdatedAt(LocalDateTime.now());
+        try {
+            return quotationRepository.save(quotation);
+        } catch (RuntimeException exception) {
+            if (reserved) {
+                try {
+                    partsClient.releaseParts(quotation.getJobCardId(), new com.mekong.workshop.dto.PartsReleaseRequest(
+                            quotation.getId(), quotation.getQuotationVersion(), "APPROVAL_ROLLBACK",
+                            "Rollback do lỗi lưu báo giá"));
+                } catch (RuntimeException releaseException) {
+                    org.slf4j.LoggerFactory.getLogger(ServiceQuotationService.class)
+                            .error("Unable to compensate Parts reservation for quotation {}",
+                                    quotation.getId(), releaseException);
+                }
+            }
+            throw exception;
+        }
     }
 
     public ServiceQuotation send(UUID quotationId) {
@@ -124,6 +179,7 @@ public class ServiceQuotationService {
                     "Only DRAFT quotations can be sent to the customer");
         }
         quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setUpdatedAt(LocalDateTime.now());
         return quotationRepository.save(quotation);
     }
 
@@ -194,12 +250,20 @@ public class ServiceQuotationService {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
-        if ("APPROVED".equals(quotation.getStatus())) {
+        if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
+                || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Approved quotation cannot be rejected");
         }
         quotation.setStatus("REJECTED");
         quotation.setRejectionReason(reason == null || reason.isBlank()
                 ? "Rejected by customer" : reason.trim());
+        quotation.setCustomerRejectedAt(LocalDateTime.now());
+        quotation.setUpdatedAt(LocalDateTime.now());
+        if (statusHistoryRepository != null) {
+            statusHistoryRepository.save(new JobCardStatusHistory(null, quotation.getJobCardId(),
+                    "QUOTATION_REJECTED", LocalDateTime.now(),
+                    customerId == null ? "system" : customerId.toString()));
+        }
         return quotationRepository.save(quotation);
     }
 

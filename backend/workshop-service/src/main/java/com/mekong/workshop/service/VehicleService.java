@@ -11,6 +11,7 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Comparator;
@@ -49,7 +50,52 @@ public class VehicleService {
                 vehicle.getColor(),
                 vehicle.getCurrentMileage(),
                 vehicle.getWarrantyEndDate(),
-                vehicle.getWarrantyKmLimit());
+                vehicle.getWarrantyKmLimit(),
+                vehicle.getDeliveredAt(),
+                vehicle.getModelCode(),
+                vehicle.getCurrentMileage() == null ? null : vehicle.getCurrentMileage() + 5000);
+    }
+
+    public List<VehicleProfileDTO> getMine(UUID customerId) {
+        if (customerId == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
+        }
+        return customerVehicleRepository.findByCustomerId(customerId).stream()
+                .map(vehicle -> getVehicle(vehicle.getVin(), customerId)).toList();
+    }
+
+    @Transactional
+    public CustomerVehicle create(CustomerVehicle vehicle) {
+        if (vehicle == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vehicle payload is required");
+        }
+        String vin = vehicle.getVin() == null ? "" : vehicle.getVin().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!vin.matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
+        }
+        if (customerVehicleRepository.existsById(vin)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Vehicle VIN already exists");
+        }
+        vehicle.setVin(vin);
+        if (vehicle.getCustomerId() == null) {
+            vehicle.setCustomerId(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+        }
+        if (vehicle.getBrand() == null || vehicle.getBrand().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Brand is required");
+        }
+        if (vehicle.getModel() == null || vehicle.getModel().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Model is required");
+        }
+        if (vehicle.getProductionYear() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Production year is required");
+        }
+        if (vehicle.getCurrentMileage() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current mileage is required");
+        }
+        if (vehicle.getLicensePlate() == null || vehicle.getLicensePlate().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "License plate is required");
+        }
+        return customerVehicleRepository.save(vehicle);
     }
 
     public List<VehicleServiceHistoryDTO> getServiceHistory(String vin, UUID customerId) {
@@ -93,9 +139,13 @@ public class VehicleService {
                 jobCard.getId(),
                 jobCard.getJobCardNumber(),
                 jobCard.getStatus(),
-                jobCard.getEndTime(),
+                jobCard.getEndTime() == null ? null : jobCard.getEndTime()
+                        .atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toOffsetDateTime(),
                 approvedQuotation.getGrandTotal(),
-                services);
+                services,
+                jobCard.getIntakeOdometer(),
+                jobCard.getServiceType(),
+                "Mekong Auto Workshop");
     }
 
     private CustomerVehicle findOwnedVehicle(String vin, UUID customerId) {

@@ -35,10 +35,14 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/**").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/**").hasAnyRole("USER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/recalls/check/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/mine")
+                                .hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/service-history")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/customer-vehicles")
+                                .hasAnyRole("SERVICE_ADVISOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/service-bays", "/api/v1/services/technicians")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-packages")
@@ -68,6 +72,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/quotations/*/approve", "/api/v1/services/quotations/*/reject").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/quotations", "/api/v1/services/job-cards/*/quotations/**").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/quotations", "/api/v1/services/job-cards/*/quotations/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/quotations/*").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/tasks").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/complete", "/api/v1/services/job-cards/*/tasks/*/status", "/api/v1/services/job-cards/*/tasks/*/assignment").hasAnyRole("TECHNICIAN", "SERVICE_ADVISOR", "FOREMAN_QC")
@@ -86,6 +91,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/status").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/assignment").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/backorders")
+                                .hasRole("SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-photos")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/backorders")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "CUSTOMER")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims").hasAnyRole("USER", "CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/warranty-claims/*/status").hasRole("SERVICE_ADVISOR")
@@ -102,7 +113,9 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(
                 "http://localhost:5173",
                 "http://localhost:5174",
-                "http://localhost:5175"));
+                "http://localhost:5175",
+                "http://localhost:8081",
+                "http://localhost:19006"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
         configuration.setAllowCredentials(true);
@@ -125,6 +138,7 @@ public class SecurityConfig {
                         .build(),
                 User.withUsername("advisor").password("{noop}password").roles("SERVICE_ADVISOR").build(),
                 User.withUsername("technician").password("{noop}password").roles("TECHNICIAN").build(),
-                User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build());
+                User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build(),
+                User.withUsername("admin").password("{noop}password").roles("ADMIN").build());
     }
 }

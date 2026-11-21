@@ -6,5 +6,10 @@ public record RecallCampaign(
         String campaignId,
         String campaignName,
         String requiredPartCode,
-        BigDecimal laborHours) {
+        BigDecimal laborHours,
+        java.time.OffsetDateTime issuedAt) {
+    public RecallCampaign(String campaignId, String campaignName, String requiredPartCode,
+                          BigDecimal laborHours) {
+        this(campaignId, campaignName, requiredPartCode, laborHours, null);
+    }
 }

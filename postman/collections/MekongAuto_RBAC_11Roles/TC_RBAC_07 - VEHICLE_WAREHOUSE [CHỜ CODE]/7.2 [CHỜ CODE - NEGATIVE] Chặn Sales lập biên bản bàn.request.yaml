@@ -1,0 +1,9 @@
+$kind: http-request
+name: 7.2 [CHỜ CODE - NEGATIVE] Chặn Sales lập biên bản bàn giao xe khi PDI chưa PASSED
+description: "[KHUNG CHỜ CODE SALES-SERVICE] Hệ thống phải chặn 400/409 không cho phép bàn giao xe khi pdi_status != PASSED."
+url: http://localhost:8082/api/v1/sales/handovers
+method: POST
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0wn7}}"
+order: 2000

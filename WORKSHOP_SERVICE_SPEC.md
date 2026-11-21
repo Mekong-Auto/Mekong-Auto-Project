@@ -233,7 +233,19 @@ DTO task cần thêm `technicianName`, `bayNumber`, `standardLaborHours`, `start
 
 **Reserve/Release đã tích hợp trong Workshop:** Khi approve quotation, Workshop gọi `POST /api/v1/parts/job-cards/{jobCardId}/reserve` với `quotationId`, `quotationVersion`, `items[{partNumber, quantity}]` và `notes`. Parts xử lý All-or-Nothing; HTTP `409` (shortages) chặn approve, giữ quotation chưa `APPROVED`. Nếu Job Card bị hủy sau khi đã duyệt báo giá có phụ tùng, Workshop gọi `POST /api/v1/parts/job-cards/{jobCardId}/release` với `quotationId`, `quotationVersion`, `reason`, `notes` trước khi lưu `CANCELLED`. Reserve/release dùng contract trong `backend/parts-service/README.md`; README không quy định Authorization header nên Workshop không tự gửi header này. Cấu hình URL qua `PARTS_SERVICE_URL` (mặc định local `http://localhost:8085`; Compose đặt hostname nội bộ `http://parts-service:8085`). Parts `409` được chuyển tiếp với thông tin thiếu hàng; lỗi kết nối trả `503`, lỗi HTTP upstream khác trả `502`.
 
-Workshop lưu `service_quotations.quotation_version` (mặc định `1`). Khi sửa quotation đã duyệt, cùng `quotationId` được giữ lại, version tăng dần; khi duyệt phiên bản mới Parts thực hiện thay thế reservation nguyên tử theo contract. Chỉ gửi itemized parts; quotation có `totalPartsCost > 0` nhưng không có `partsItems` bị từ chối khi approve.
+Workshop lưu `service_quotations.quotation_version` (mặc định `1`). Khi tạo revision cho cùng Job Card,
+các bản cũ được đánh dấu `isCurrent=false`, bản mới tăng version và là current; Parts nhận đúng
+`quotationId`/version của bản mới. Chỉ gửi itemized parts; quotation có `totalPartsCost > 0` nhưng không
+có `partsItems` bị từ chối khi approve. Khi vào `IN_PROGRESS`, Workshop best-effort gọi Parts `issue`
+với `requestId` ổn định; Parts unavailable chỉ ghi cảnh báo, không chặn trạng thái xưởng.
+
+### 4.7.1. Customer Portal vehicle APIs
+
+| Method | Endpoint | Quyền | Mô tả |
+|---|---|---|---|
+| `GET` | `/vehicles/mine` | `CUSTOMER` | Xe thuộc customer đang đăng nhập |
+| `GET` | `/vehicles/{vin}` | customer sở hữu/staff | Hồ sơ xe, hạn bảo hành, model code và mốc dịch vụ tiếp theo |
+| `GET` | `/vehicles/{vin}/service-history` | customer sở hữu/staff | Lịch sử COMPLETED/CLOSED, quotation APPROVED, intake odometer và service type |
 
 ### 4.8. Checkout, hoá đơn & giao xe (W7)
 

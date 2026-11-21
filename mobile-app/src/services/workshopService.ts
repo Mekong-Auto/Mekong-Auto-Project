@@ -20,12 +20,15 @@ export type TechnicianJobTask = JobTask & {
   intake_images?: string[];
   mileage_at_intake?: number;
   fuel_level?: string;
+  job_card_status?: string;
 };
 
 /**
  * Mở rộng kiểu payload tiếp nhận xe để tương thích mọi tên trường ODO trong JobCard
  */
 export type ReceptionPayload = Partial<JobCard> & {
+  task_name?: string;
+  service_type?: string;
   mileage_at_intake?: number;
   odo_in?: number;
   mileage_in?: number;
@@ -48,8 +51,33 @@ const formatTimeDisplay = (rawTime?: string | null): string | null => {
   });
 };
 
-// Dữ liệu giả lập khớp chuẩn bảng customer_vehicles (mekong_workshop)
+export const WORKSHOP_SAMPLE_VINS = {
+  recall: 'RL4BZ3CDX00000001',
+  standard: 'RL4BZ3CDX00000002',
+} as const;
+
+// Giữ VIN mẫu đồng nhất với dữ liệu seed Workshop và OEM Mockoon.
 const MOCK_VEHICLES: Record<string, CustomerVehicle> = {
+  [WORKSHOP_SAMPLE_VINS.recall]: {
+    vin: WORKSHOP_SAMPLE_VINS.recall,
+    license_plate: '51A-TEST01',
+    customer_name: 'Khách hàng demo',
+    brand: 'Toyota',
+    model: 'Vios',
+    production_year: 2026,
+    current_mileage: 15000,
+    color: 'Bạc',
+  },
+  [WORKSHOP_SAMPLE_VINS.standard]: {
+    vin: WORKSHOP_SAMPLE_VINS.standard,
+    license_plate: '51A-TEST02',
+    customer_name: 'Khách hàng demo',
+    brand: 'Toyota',
+    model: 'Fortuner',
+    production_year: 2026,
+    current_mileage: 10000,
+    color: 'Trắng',
+  },
   VN1MEKONG20260001: {
     vin: 'VN1MEKONG20260001',
     license_plate: '60A-888.99',
@@ -76,6 +104,14 @@ const MOCK_VEHICLES: Record<string, CustomerVehicle> = {
 
 // Dữ liệu giả lập khớp chuẩn bảng recall_campaigns & recall_vins (mekong_finance)
 const MOCK_RECALLS: Record<string, RecallAlert> = {
+  [WORKSHOP_SAMPLE_VINS.recall]: {
+    campaign_id: 2,
+    campaign_code: 'RC-2026-TAKATA-01',
+    title: 'Chiến dịch thay thế cụm bơm khí túi khí phía người lái',
+    description: 'Mã phụ tùng: AIRBAG-MODULE-01',
+    vin: WORKSHOP_SAMPLE_VINS.recall,
+    is_serviced: false,
+  },
   VN1MEKONG20260001: {
     campaign_id: 1,
     campaign_code: 'RC-2026-AIRBAG',
@@ -138,11 +174,13 @@ export const workshopService = {
       await new Promise((r) => setTimeout(r, 380));
       const found = MOCK_VEHICLES[cleanVin];
       if (!found) {
-        throw new Error('Không tìm thấy hồ sơ VIN này trong hệ thống!');
+        throw new Error(
+          `VIN này chưa có trong dữ liệu demo. Chọn VIN mẫu trên màn hình hoặc nhập ${WORKSHOP_SAMPLE_VINS.recall}.`
+        );
       }
       return found;
     }
-    const url = resolveServiceUrl('workshop', `/vehicles/${cleanVin}`);
+    const url = resolveServiceUrl('workshop', `/services/vehicles/${cleanVin}`);
     const res = await axiosClient.get<
       CustomerVehicle & { customer?: { full_name?: string; phone?: string } }
     >(url);
@@ -161,7 +199,7 @@ export const workshopService = {
       await new Promise((r) => setTimeout(r, 300));
       return MOCK_RECALLS[cleanVin] || null;
     }
-    const url = resolveServiceUrl('finance', `/services/recalls/check/${cleanVin}`);
+    const url = resolveServiceUrl('workshop', `/services/public/recalls/check/${cleanVin}`);
     const res = await axiosClient.get<RecallAlert | null>(url);
     return res.data;
   },
@@ -207,9 +245,24 @@ export const workshopService = {
 
       return { job_card_number: jobCardNumber };
     }
-    const url = resolveServiceUrl('workshop', '/services/reception');
-    const res = await axiosClient.post<{ job_card_number: string }>(url, payload);
-    return res.data;
+    const url = resolveServiceUrl('workshop', '/services/job-cards');
+    const res = await axiosClient.post<{
+      jobCardNumber?: string;
+      job_card_number?: string;
+    }>(url, {
+      vin: payload.vin,
+      customerId: payload.customer_id,
+      intakeOdometer: payload.mileage_at_intake ?? payload.odo_in ?? payload.mileage_in ?? payload.current_mileage,
+      fuelLevel: payload.fuel_level,
+      intakeImages: payload.intake_images ? JSON.stringify(payload.intake_images) : '[]',
+      initialSymptoms: payload.initial_symptoms ?? payload.task_name,
+      serviceType: payload.service_type ?? 'GENERAL_REPAIR',
+      serviceAdvisorId: payload.service_advisor_id,
+      foremanId: payload.foreman_id,
+    });
+    return {
+      job_card_number: res.data.job_card_number ?? res.data.jobCardNumber ?? '',
+    };
   },
 
   // 4. Lấy danh sách công việc của Kỹ thuật viên tại khoang xưởng
@@ -266,17 +319,24 @@ export const workshopService = {
 
     const url = resolveServiceUrl(
       'workshop',
-      `/services/job-cards/${jobCardId}/status`
+      `/services/job-cards/${jobCardId}/tasks/${taskId}/status?status=${encodeURIComponent(newStatus)}`
     );
-    const res = await axiosClient.put<TechnicianJobTask>(url, {
-      task_id: taskId,
-      status: newStatus,
-      timestamp: nowIso,
-    });
+    const res = await axiosClient.patch<any>(url);
     return {
-      ...res.data,
-      started_at: formatTimeDisplay(res.data.started_at),
-      finished_at: formatTimeDisplay(res.data.finished_at),
+      task_id: res.data.id ?? res.data.task_id ?? taskId,
+      job_card_id: res.data.jobCardId ?? res.data.job_card_id ?? jobCardId,
+      job_card_number: res.data.jobCardNumber ?? res.data.job_card_number ?? '',
+      vin: res.data.vin ?? '',
+      license_plate: res.data.licensePlate ?? res.data.license_plate ?? '',
+      task_name: res.data.taskName ?? res.data.task_name ?? '',
+      standard_labor_hours: res.data.standardLaborHours ?? res.data.standard_labor_hours ?? 0,
+      hourly_rate: res.data.hourlyRate ?? res.data.hourly_rate ?? 0,
+      status: res.data.status ?? newStatus,
+      started_at: formatTimeDisplay(res.data.startedAt ?? res.data.started_at),
+      finished_at: formatTimeDisplay(res.data.finishedAt ?? res.data.finished_at),
+      bay_id: res.data.bayId ?? res.data.bay_id,
+      bay_number: res.data.bayNumber ?? res.data.bay_number,
+      technician_id: res.data.technicianId ?? res.data.technician_id,
     };
   },
 };
