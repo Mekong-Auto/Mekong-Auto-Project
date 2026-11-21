@@ -44,7 +44,6 @@ export interface ServiceBookingPayload {
   serviceType: AppointmentServiceType;
   packageKm?: number;
   vin: string;
-  /** UI hiện có nhưng workshop-service chưa lưu các field này. */
   plate?: string;
   date: string;
   timeSlot: string;
@@ -55,6 +54,7 @@ interface AppointmentResponse {
   id: string;
   appointmentDate?: string;
   status?: string;
+  appointmentCode?: string;
 }
 
 function slotStart(timeSlot: string): string {
@@ -70,9 +70,13 @@ export async function createServiceBooking(payload: ServiceBookingPayload): Prom
     appointmentDate: `${payload.date}T${slotStart(payload.timeSlot)}:00`,
     serviceType: payload.serviceType,
     ...(payload.packageKm ? { mileageMilestone: payload.packageKm } : {}),
+    ...(payload.plate ? { licensePlate: payload.plate } : {}),
+    ...(payload.note ? { note: payload.note } : {}),
   });
 
-  const code = data.id ? `APT-${data.id.slice(0, 8).toUpperCase()}` : 'ĐANG CẬP NHẬT';
+  const code =
+    data.appointmentCode ??
+    (data.id ? `APT-${data.id.slice(0, 8).toUpperCase()}` : 'ĐANG CẬP NHẬT');
   return {
     code,
     message: `Đã ghi nhận lịch hẹn cho xe ${normalizeVin(payload.vin)}.`,
@@ -87,6 +91,28 @@ export interface CustomerAppointment {
   serviceType: AppointmentServiceType;
   status: string;
   mileageMilestone?: number;
+  licensePlate?: string;
+  note?: string;
+  appointmentCode?: string;
+}
+
+export interface MyVehicle {
+  vin: string;
+  brand?: string;
+  model?: string;
+  variant?: string;
+  licensePlate?: string;
+  productionYear?: number;
+  color?: string;
+  currentMileage?: number;
+  warrantyEndDate?: string;
+  nextServiceKm?: number;
+}
+
+/** GET /api/v1/services/vehicles/mine — xe thuộc tài khoản đang đăng nhập. */
+export async function listMyVehicles(): Promise<MyVehicle[]> {
+  const { data } = await workshopHttp.get<MyVehicle[]>('/vehicles/mine');
+  return data;
 }
 
 interface AppointmentPage {
@@ -104,21 +130,4 @@ export async function listMyAppointments(): Promise<CustomerAppointment[]> {
 /** PATCH /api/v1/services/appointments/{id}/cancel */
 export async function cancelAppointment(id: string): Promise<void> {
   await workshopHttp.patch(`/appointments/${id}/cancel`);
-}
-
-export interface ReviewPayload {
-  rating: number;
-  scores: Record<string, number>;
-  content: string;
-  name: string;
-}
-
-/** TODO(api): POST /api/v1/finance/customer-reviews */
-export async function submitReview(payload: ReviewPayload): Promise<BookingResult> {
-  await wait(650);
-  return {
-    code: makeCode('RV'),
-    message: `Cảm ơn ${payload.name}! Đánh giá ${payload.rating} sao của bạn đã được ghi nhận.`,
-    scheduledFor: new Date().toISOString(),
-  };
 }
