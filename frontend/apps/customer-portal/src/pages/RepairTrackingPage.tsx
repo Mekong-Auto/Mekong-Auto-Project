@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { getJobCard } from '../services/account';
 import { approveQuote, rejectQuote } from '../services/workshop';
-import { resolveWorkshopVin } from '../lib/workshop-vin';
+import { usePreferredVin } from '../lib/use-preferred-vin';
 import { cn } from '../lib/cn';
 import { formatDateTime, formatNumber, formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
@@ -55,7 +55,7 @@ const quoteBadge: Record<string, { label: string; tone: BadgeTone }> = {
 
 export function RepairTrackingPage() {
   const [params] = useSearchParams();
-  const vin = resolveWorkshopVin(params.get('vin'));
+  const vin = usePreferredVin(params.get('vin'));
 
   const {
     data: jobCard,

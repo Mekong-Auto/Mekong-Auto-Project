@@ -165,12 +165,18 @@ export function MyBookingsPage() {
                       <span className="text-[11.5px] text-muted">
                         {serviceTypeLabel[appointment.serviceType] ?? appointment.serviceType}
                       </span>
+                      {appointment.appointmentCode ? (
+                        <span className="font-mono text-[11px] text-muted">
+                          {appointment.appointmentCode}
+                        </span>
+                      ) : null}
                     </div>
                     <p className="mt-3 text-[17px] font-extrabold tracking-tight text-ink">
                       {formatDateTime(appointment.appointmentDate)}
                     </p>
                     <p className="mt-1 text-[12.5px] text-muted">
                       VIN <span className="font-mono font-semibold text-ink">{appointment.vin}</span>
+                      {appointment.licensePlate ? ` · ${appointment.licensePlate}` : ''}
                       {appointment.mileageMilestone
                         ? ` · ${formatNumber(appointment.mileageMilestone)} km`
                         : ''}

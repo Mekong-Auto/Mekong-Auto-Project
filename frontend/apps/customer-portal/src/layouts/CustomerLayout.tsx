@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, ClipboardList, LogOut, ShieldCheck, Star, UserRound } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../lib/cn';
 import { demoCustomer, demoVehicle } from '../data/account';
+import { listMyVehicles } from '../services/bookings';
 import { formatDate } from '../lib/format';
 import { Navbar } from '../components/site/Navbar';
 import { Footer } from '../components/site/Footer';
@@ -23,6 +25,22 @@ export function CustomerLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const displayName = user?.displayName ?? demoCustomer.fullName;
+
+  const { data: myVehicles } = useQuery({
+    queryKey: ['my-vehicles'],
+    queryFn: listMyVehicles,
+    enabled: isAuthenticated,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const primaryVehicle = myVehicles?.[0];
+  const vehicleName = primaryVehicle
+    ? [primaryVehicle.brand, primaryVehicle.model, primaryVehicle.variant].filter(Boolean).join(' ')
+    : `${demoVehicle.model} ${demoVehicle.variant}`;
+  const vehicleMeta =
+    (primaryVehicle
+      ? [primaryVehicle.licensePlate, primaryVehicle.color].filter(Boolean).join(' · ')
+      : '') || `${demoVehicle.plate} · ${demoVehicle.color}`;
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -58,12 +76,11 @@ export function CustomerLayout() {
                     <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">
                       Xe của tôi
                     </p>
-                    <p className="mt-1 text-[13px] font-bold text-ink">
-                      {demoVehicle.model} {demoVehicle.variant}
-                    </p>
-                    <p className="text-[12px] text-muted">
-                      {demoVehicle.plate} · {demoVehicle.color}
-                    </p>
+                    <p className="mt-1 text-[13px] font-bold text-ink">{vehicleName}</p>
+                    <p className="text-[12px] text-muted">{vehicleMeta}</p>
+                    {myVehicles && myVehicles.length > 1 ? (
+                      <p className="mt-1 text-[11px] text-muted">và {myVehicles.length - 1} xe khác</p>
+                    ) : null}
                   </div>
                 </div>
 

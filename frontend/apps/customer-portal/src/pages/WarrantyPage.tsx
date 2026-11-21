@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { getWarranty } from '../services/account';
 import { vehicleModels } from '../data/catalog';
-import { resolveWorkshopVin } from '../lib/workshop-vin';
+import { usePreferredVin } from '../lib/use-preferred-vin';
 import { clamp, formatDate, formatNumber, formatVND } from '../lib/format';
 import { cn } from '../lib/cn';
 import { Badge } from '../components/ui/Badge';
@@ -22,7 +22,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 
 export function WarrantyPage() {
   const [params] = useSearchParams();
-  const vin = resolveWorkshopVin(params.get('vin'));
+  const vin = usePreferredVin(params.get('vin'));
 
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ['warranty', vin],
