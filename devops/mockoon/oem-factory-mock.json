@@ -45,7 +45,7 @@
               "value": "application/json"
             }
           ],
-          "body": "[\n  {\n    \"vin\": \"MK2026VN9990101\",\n    \"model\": \"Mekong Ranger Wildtrak\",\n    \"version\": \"2.0L Bi-Turbo 4x4\",\n    \"color\": \"Đỏ Cam\",\n    \"engineNumber\": \"EN20260991\",\n    \"etaDate\": \"2026-11-15\",\n    \"status\": \"IN_TRANSIT\"\n  }\n]"
+          "body": "[\n  {\n    \"vin\": \"RL4BZ3CDX99900101\",\n    \"model\": \"Mekong Ranger Wildtrak\",\n    \"version\": \"2.0L Bi-Turbo 4x4\",\n    \"color\": \"Đỏ Cam\",\n    \"engineNumber\": \"EN20260991\",\n    \"etaDate\": \"2026-12-05\",\n    \"status\": \"IN_TRANSIT\"\n  }\n]"
         }
       ]
     },
@@ -87,7 +87,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"orderId\": \"PO-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"status\": \"CONFIRMED\",\n  \"expectedDelivery\": \"2026-11-08\",\n  \"message\": \"Đã ghi nhận đơn đặt hàng phụ tùng chính hãng\"\n}"
+          "body": "{\n  \"orderId\": \"PO-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"status\": \"CONFIRMED\",\n  \"expectedDelivery\": \"2026-12-01\",\n  \"message\": \"Đã ghi nhận đơn đặt hàng phụ tùng chính hãng\"\n}"
         }
       ]
     }
