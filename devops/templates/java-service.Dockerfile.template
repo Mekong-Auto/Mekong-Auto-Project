@@ -1,0 +1,58 @@
+# =============================================================================
+# MEKONG AUTO 3S - DOCKERFILE MẪU CHO CÁC DỊCH VỤ JAVA SPRING BOOT MỚI
+# Dùng cho: api-gateway (8080), identity-service (8081), sales-service (8082),
+#           vehicle-service (8083), finance-service (8086)
+#
+# HƯỚNG DẪN SỬ DỤNG (chỉ mất 30 giây):
+#   1. Copy file này vào: backend/<SERVICE_NAME>/Dockerfile
+#   2. Thay thế 3 chỗ:
+#        - <SERVICE_NAME>  -> tên thư mục module (VD: sales-service)
+#        - <PORT>          -> cổng của dịch vụ  (VD: 8082)
+#        - <HEALTH_PATH>   -> đường dẫn health  (VD: /api/v1/sales/health hoặc /)
+#   3. Trong devops/docker/docker-compose.yml: xóa dòng `profiles: ["pending"]`
+#      của dịch vụ tương ứng để bật chạy chung toàn hệ thống.
+# =============================================================================
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+
+# 1. Copy toàn bộ pom.xml và common-library trước để tận dụng Docker Layer Cache
+COPY pom.xml ./pom.xml
+COPY common-library/pom.xml ./common-library/pom.xml
+COPY api-gateway/pom.xml ./api-gateway/pom.xml
+COPY identity-service/pom.xml ./identity-service/pom.xml
+COPY sales-service/pom.xml ./sales-service/pom.xml
+COPY vehicle-service/pom.xml ./vehicle-service/pom.xml
+COPY workshop-service/pom.xml ./workshop-service/pom.xml
+COPY parts-service/pom.xml ./parts-service/pom.xml
+COPY finance-service/pom.xml ./finance-service/pom.xml
+COPY common-library/src ./common-library/src
+
+RUN mvn -B -pl common-library -am install -DskipTests \
+    && mvn -B -pl <SERVICE_NAME> dependency:go-offline
+
+# 2. Copy mã nguồn của dịch vụ và đóng gói JAR
+COPY <SERVICE_NAME>/src ./<SERVICE_NAME>/src
+RUN mvn -B -pl <SERVICE_NAME> -am package -DskipTests
+
+# -----------------------------------------------------------------------------
+# Runtime Image gọn nhẹ, chạy bằng tài khoản thường (non-root)
+# -----------------------------------------------------------------------------
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+
+RUN apk add --no-cache curl tzdata \
+    && addgroup -S appgroup \
+    && adduser -S appuser -G appgroup
+
+ENV TZ=Asia/Ho_Chi_Minh
+
+COPY --from=build --chown=appuser:appgroup /build/<SERVICE_NAME>/target/<SERVICE_NAME>-*.jar app.jar
+USER appuser
+
+EXPOSE <PORT>
+
+# Chấp nhận HTTP 200 (endpoint công khai) hoặc 401 (khi bật Spring Security)
+HEALTHCHECK --interval=15s --timeout=5s --start-period=35s --retries=5 \
+  CMD sh -c 'code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:<PORT><HEALTH_PATH>); [ "$code" = "200" ] || [ "$code" = "401" ]'
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
