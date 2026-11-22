@@ -2,14 +2,17 @@
 -- Uses existing workshop tables only.
 INSERT INTO public.customer_vehicles
     (vin, license_plate, customer_id, brand, model, variant, color, production_year,
-     current_mileage, warranty_end_date, warranty_km_limit)
+     current_mileage, warranty_end_date, warranty_km_limit, delivered_at, model_code)
 VALUES
     ('RL4BZ3CDX00000001', '51A-TEST01', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Toyota', 'Vios',
-     '1.5G CVT', 'Bạc', 2026, 15000, CURRENT_DATE + INTERVAL '3 years', 100000),
+     '1.5G CVT', 'Bạc', 2026, 15000, CURRENT_DATE + INTERVAL '3 years', 100000,
+     CURRENT_DATE - INTERVAL '30 days', 'VIOS'),
     ('RL4BZ3CDX00000002', '51A-TEST02', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Toyota', 'Fortuner',
-     '2.4G 4x2', 'Trắng', 2026, 10000, CURRENT_DATE + INTERVAL '3 years', 100000),
+     '2.4G 4x2', 'Trắng', 2026, 10000, CURRENT_DATE + INTERVAL '3 years', 100000,
+     CURRENT_DATE - INTERVAL '45 days', 'FORTUNER'),
     ('RL4BZ3CDX00000003', '51A-TEST03', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Toyota', 'Hilux',
-     '2.4E 4x2', 'Xám', 2026, 12000, CURRENT_DATE + INTERVAL '3 years', 100000)
+     '2.4E 4x2', 'Xám', 2026, 12000, CURRENT_DATE + INTERVAL '3 years', 100000,
+     CURRENT_DATE - INTERVAL '60 days', 'HILUX')
 ON CONFLICT (vin) DO UPDATE SET
     license_plate = EXCLUDED.license_plate,
     customer_id = EXCLUDED.customer_id,
@@ -20,7 +23,18 @@ ON CONFLICT (vin) DO UPDATE SET
     production_year = EXCLUDED.production_year,
     current_mileage = EXCLUDED.current_mileage,
     warranty_end_date = COALESCE(customer_vehicles.warranty_end_date, EXCLUDED.warranty_end_date),
-    warranty_km_limit = COALESCE(customer_vehicles.warranty_km_limit, EXCLUDED.warranty_km_limit);
+    warranty_km_limit = COALESCE(customer_vehicles.warranty_km_limit, EXCLUDED.warranty_km_limit),
+    delivered_at = CURRENT_DATE - ((CASE customer_vehicles.vin
+        WHEN 'RL4BZ3CDX00000001' THEN 30
+        WHEN 'RL4BZ3CDX00000002' THEN 45
+        WHEN 'RL4BZ3CDX00000003' THEN 60
+        ELSE 0 END) || ' days')::interval,
+    model_code = CASE customer_vehicles.vin
+        WHEN 'RL4BZ3CDX00000001' THEN 'VIOS'
+        WHEN 'RL4BZ3CDX00000002' THEN 'FORTUNER'
+        WHEN 'RL4BZ3CDX00000003' THEN 'HILUX'
+        ELSE customer_vehicles.model_code
+    END;
 
 INSERT INTO public.customer_vehicles
     (vin, license_plate, customer_id, brand, model, variant, color, production_year,
@@ -197,58 +211,58 @@ SELECT seed.task_id, seed.job_card_id, bay.bay_id, seed.technician_id, seed.task
        seed.standard_labor_hours, seed.hourly_rate, seed.status, seed.started_at, seed.finished_at
 FROM (VALUES
     ('a1000001-1000-4000-8000-000000000001'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Brake system diagnosis', 0.80::numeric, 350000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Chẩn đoán hệ thống phanh', 0.80::numeric, 350000::numeric,
      'IN_PROGRESS', 'BAY-01', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 hours', NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000002'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Inspect front brake pads', 0.60::numeric, 350000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric, 350000::numeric,
      'PENDING', 'BAY-02', NULL::timestamp, NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000003'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Check brake disc wear', 0.50::numeric, 350000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Kiểm tra độ mòn đĩa phanh', 0.50::numeric, 350000::numeric,
      'PENDING', 'BAY-03', NULL::timestamp, NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000004'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Investigate road noise', 0.70::numeric, 350000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Kiểm tra tiếng ồn khi lái', 0.70::numeric, 350000::numeric,
      'PENDING', 'BAY-04', NULL::timestamp, NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000005'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Road test', 0.40::numeric, 350000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Lái thử kiểm tra xe', 0.40::numeric, 350000::numeric,
      'PENDING', 'BAY-05', NULL::timestamp, NULL::timestamp),
     ('b1000002-1000-4000-8000-000000000001'::uuid, '44444444-4444-4444-4444-444444444444'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Engine oil and filter service', 0.50::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Thay dầu động cơ và lọc dầu', 0.50::numeric, 450000::numeric,
      'FINISHED', 'BAY-06', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '47 hours'),
     ('b1000002-1000-4000-8000-000000000002'::uuid, '44444444-4444-4444-4444-444444444444'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Tire rotation', 0.50::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Luân chuyển vị trí lốp', 0.50::numeric, 450000::numeric,
      'FINISHED', 'BAY-07', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '46 hours'),
     ('b1000002-1000-4000-8000-000000000003'::uuid, '44444444-4444-4444-4444-444444444444'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Brake inspection', 0.75::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Kiểm tra hệ thống phanh', 0.75::numeric, 450000::numeric,
      'FINISHED', 'BAY-08', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '45 hours'),
     ('b1000002-1000-4000-8000-000000000004'::uuid, '44444444-4444-4444-4444-444444444444'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Diagnostic scan', 0.50::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Chẩn đoán lỗi bằng máy', 0.50::numeric, 450000::numeric,
      'FINISHED', 'BAY-09', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '44 hours'),
     ('b1000002-1000-4000-8000-000000000005'::uuid, '44444444-4444-4444-4444-444444444444'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Road test', 0.50::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Lái thử kiểm tra xe', 0.50::numeric, 450000::numeric,
      'FINISHED', 'BAY-10', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '43 hours'),
     ('c1000003-1000-4000-8000-000000000001'::uuid, '77777777-7777-7777-7777-777777777777'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Suspension inspection', 0.75::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Kiểm tra hệ thống treo', 0.75::numeric, 450000::numeric,
      'FINISHED', 'BAY-11', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '119 hours'),
     ('c1000003-1000-4000-8000-000000000002'::uuid, '77777777-7777-7777-7777-777777777777'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Engine air filter replacement', 0.50::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Thay lọc gió động cơ', 0.50::numeric, 450000::numeric,
      'FINISHED', 'BAY-12', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '118 hours'),
     ('c1000003-1000-4000-8000-000000000003'::uuid, '77777777-7777-7777-7777-777777777777'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Wheel alignment', 1.00::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Cân chỉnh góc đặt bánh xe', 1.00::numeric, 450000::numeric,
      'FINISHED', 'BAY-13', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '117 hours'),
     ('c1000003-1000-4000-8000-000000000004'::uuid, '77777777-7777-7777-7777-777777777777'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Battery health test', 0.50::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Kiểm tra tình trạng ắc quy', 0.50::numeric, 450000::numeric,
      'FINISHED', 'BAY-14', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '116 hours'),
     ('c1000003-1000-4000-8000-000000000005'::uuid, '77777777-7777-7777-7777-777777777777'::uuid,
-     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Road test', 0.75::numeric, 450000::numeric,
+     'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, 'Lái thử kiểm tra xe', 0.75::numeric, 450000::numeric,
      'FINISHED', 'BAY-15', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 days',
      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '115 hours')
 ) AS seed(task_id, job_card_id, technician_id, task_name, standard_labor_hours, hourly_rate,
@@ -271,6 +285,10 @@ INSERT INTO public.service_quotations
      customer_approved_at, parts_items, rejection_reason, status,
      quotation_version, is_current, created_at, updated_at)
 VALUES
+    ('50000001-1000-4000-8000-000000000001', '33333333-3333-3333-3333-333333333333',
+     350000, 550000, 90000, 990000, NULL,
+     '[{"partNumber":"PT-000008","partName":"[Vios] Dây curoa tổng 7PK1930 - Aisin","quantity":1,"unitPrice":550000}]'::jsonb,
+     NULL, 'SENT_TO_CUSTOMER', 1, TRUE, CURRENT_TIMESTAMP - INTERVAL '2 hours', CURRENT_TIMESTAMP - INTERVAL '1 hour'),
     ('51000001-1000-4000-8000-000000000001', '88888888-8888-4888-8888-888888888804',
      1050000, 1850000, 290000, 3190000, CURRENT_TIMESTAMP - INTERVAL '4 hours',
      '[{"partNumber":"PT-000001","partName":"[Corolla Cross] Bộ má phanh trước chính hãng - Akebono","quantity":1,"unitPrice":1850000}]'::jsonb,
@@ -311,6 +329,19 @@ ON CONFLICT (quotation_id) DO UPDATE SET
     created_at = EXCLUDED.created_at,
     updated_at = EXCLUDED.updated_at;
 
+WITH ranked AS (
+    SELECT quotation_id,
+           ROW_NUMBER() OVER (
+               PARTITION BY job_card_id
+               ORDER BY quotation_version DESC, updated_at DESC NULLS LAST, created_at DESC NULLS LAST, quotation_id DESC
+           ) AS rn
+    FROM public.service_quotations
+)
+UPDATE public.service_quotations q
+SET is_current = (r.rn = 1)
+FROM ranked r
+WHERE q.quotation_id = r.quotation_id;
+
 INSERT INTO public.qc_inspections
     (qc_id, job_card_id, inspector_id, test_drive_required, checklist_items, result, failure_reason, inspected_at)
 VALUES
@@ -321,11 +352,11 @@ VALUES
      CURRENT_TIMESTAMP - INTERVAL '2 hours'),
     ('61000002-1000-4000-8000-000000000001', '44444444-4444-4444-4444-444444444444',
      'cccccccc-cccc-cccc-cccc-cccccccccccc', TRUE,
-     '[{"item":"Fluid leaks","passed":true},{"item":"Brake operation","passed":true},{"item":"Road test","passed":true}]'::jsonb,
+     '[{"item":"Rò rỉ dầu/nhớt","passed":true},{"item":"Hoạt động phanh","passed":true},{"item":"Lái thử kiểm tra xe","passed":true}]'::jsonb,
      'PASSED', NULL, CURRENT_TIMESTAMP - INTERVAL '1 hour'),
     ('61000003-1000-4000-8000-000000000001', '77777777-7777-7777-7777-777777777777',
      'cccccccc-cccc-cccc-cccc-cccccccccccc', TRUE,
-     '[{"item":"Suspension fasteners","passed":true},{"item":"Wheel alignment","passed":true},{"item":"Road test","passed":true}]'::jsonb,
+     '[{"item":"Bu-lông hệ thống treo","passed":true},{"item":"Cân chỉnh góc đặt bánh xe","passed":true},{"item":"Lái thử kiểm tra xe","passed":true}]'::jsonb,
      'PASSED', NULL, CURRENT_TIMESTAMP - INTERVAL '4 days')
 ON CONFLICT (qc_id) DO UPDATE SET
     job_card_id = EXCLUDED.job_card_id,
@@ -335,6 +366,13 @@ ON CONFLICT (qc_id) DO UPDATE SET
     result = EXCLUDED.result,
     failure_reason = EXCLUDED.failure_reason,
     inspected_at = EXCLUDED.inspected_at;
+
+DELETE FROM public.csat_surveys
+WHERE job_card_id IN (
+    '33333333-3333-3333-3333-333333333333',
+    '44444444-4444-4444-4444-444444444444',
+    '77777777-7777-7777-7777-777777777777'
+);
 
 INSERT INTO public.warranty_claims
     (id, vin, customer_name, issue_description, status, claim_date, evidence_images)

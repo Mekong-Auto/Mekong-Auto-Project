@@ -153,6 +153,7 @@ public class ServiceQuotationService {
         quotation.setStatus("APPROVED");
         quotation.setCustomerApprovedAt(LocalDateTime.now());
         quotation.setUpdatedAt(LocalDateTime.now());
+        markAsCurrent(quotation);
         try {
             return quotationRepository.save(quotation);
         } catch (RuntimeException exception) {
@@ -180,6 +181,7 @@ public class ServiceQuotationService {
         }
         quotation.setStatus("SENT_TO_CUSTOMER");
         quotation.setUpdatedAt(LocalDateTime.now());
+        markAsCurrent(quotation);
         return quotationRepository.save(quotation);
     }
 
@@ -264,7 +266,25 @@ public class ServiceQuotationService {
                     "QUOTATION_REJECTED", LocalDateTime.now(),
                     customerId == null ? "system" : customerId.toString()));
         }
+        markAsCurrent(quotation);
         return quotationRepository.save(quotation);
+    }
+
+    private void markAsCurrent(ServiceQuotation quotation) {
+        List<ServiceQuotation> quotations = quotationRepository.findByJobCardId(quotation.getJobCardId());
+        boolean changed = false;
+        for (ServiceQuotation existing : quotations) {
+            boolean shouldBeCurrent = existing.getId().equals(quotation.getId());
+            if (existing.isCurrent() != shouldBeCurrent) {
+                existing.setCurrent(shouldBeCurrent);
+                changed = true;
+            }
+        }
+        if (changed) {
+            quotationRepository.saveAll(quotations);
+        } else {
+            quotation.setCurrent(true);
+        }
     }
 
     private void validateCustomerOwnership(UUID jobCardId, UUID customerId) {
