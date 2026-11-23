@@ -1,0 +1,202 @@
+package com.mekong.sales;
+
+import com.mekong.sales.dto.request.*;
+import com.mekong.sales.entity.*;
+import com.mekong.sales.exception.*;
+import com.mekong.sales.mapper.LeadMapper;
+import com.mekong.sales.repository.*;
+import com.mekong.sales.security.*;
+import com.mekong.sales.service.*;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+
+class LeadServiceTest {
+    private final LeadRepository leads = mock(LeadRepository.class);
+    private final CustomerRepository customers = mock(CustomerRepository.class);
+    private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
+    private final java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-11-21T10:00:00.123456Z"), java.time.ZoneOffset.UTC);
+    private final jakarta.persistence.EntityManager entityManager = mock(jakarta.persistence.EntityManager.class);
+    private final LeadAssignmentRepository assignments = mock(LeadAssignmentRepository.class);
+    private final LeadService service = new LeadService(leads, customers, actors, new LeadMapper(), clock, entityManager, assignments);
+    private final UUID owner = UUID.randomUUID(), id = UUID.randomUUID(), customerId = UUID.randomUUID();
+    private final OffsetDateTime old = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+    private Lead lead;
+    @BeforeEach void setup() {
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        lead = new Lead(); lead.setAssignedSalesStaffId(owner); lead.setCustomerId(customerId);
+        lead.setSource(LeadSource.WEB_PORTAL); lead.setInterestedModelId(1); lead.setStatus(LeadStatus.NEW);
+        lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD); org.springframework.test.util.ReflectionTestUtils.setField(lead, "updatedAt", old);
+        when(leads.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(lead));
+        when(leads.findByLeadIdAndAssignedSalesStaffId(id, owner)).thenReturn(Optional.of(lead));
+        var customer = new Customer();
+        org.springframework.test.util.ReflectionTestUtils.setField(customer, "customerId", customerId);
+        customer.setFullName("TEST-P3 Customer"); customer.setPhone("0999300001");
+        when(customers.findById(customerId)).thenReturn(Optional.of(customer));
+        doAnswer(invocation -> {
+            org.springframework.test.util.ReflectionTestUtils.setField(invocation.getArgument(0, Lead.class), "updatedAt",
+                    OffsetDateTime.parse("2026-11-21T10:00:00.123456Z"));
+            return null;
+        }).when(entityManager).refresh(any(Lead.class));
+        when(leads.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+    }
+    private CreateLeadRequest request() {
+        var request = new CreateLeadRequest(); request.setCustomerId(customerId.toString());
+        request.setInterestedModelId(1); request.setSource(LeadSource.WEB_PORTAL); return request;
+    }
+    @Test void staffCreatesSelfAssignedLeadWithTemporaryAiDefaults() {
+        var response = service.create(request());
+        assertThat(response.assignedSalesStaffId()).isEqualTo(owner);
+        assertThat(response.score()).isEqualByComparingTo("0");
+        assertThat(response.temperature()).isEqualTo(AiClassification.COLD);
+        assertThat(response.status()).isEqualTo(LeadStatus.NEW);
+        var invalid = request(); invalid.setAssignedSalesStaffId(null);
+        assertThatThrownBy(() -> service.create(invalid)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+    @Test void managerRequiresAssignedUuidAndDoesNotModifyCustomer() {
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
+        assertThatThrownBy(() -> service.create(request())).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var request = request(); request.setAssignedSalesStaffId(owner.toString());
+        assertThat(service.create(request).assignedSalesStaffId()).isEqualTo(owner);
+        verify(customers, never()).save(any());
+        when(customers.findById(customerId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.create(request)).isInstanceOf(CustomerNotFoundException.class);
+    }
+    @Test void emptyAndIdenticalPatchPreserveUpdatedAtAndNeverFlush() {
+        assertThat(service.patch(id, new PatchLeadRequest()).updatedAt()).isEqualTo(old);
+        var request = new PatchLeadRequest(); request.setInterestedModelId(1); request.setSource(LeadSource.WEB_PORTAL);
+        request.setLastContactDate(null); request.setNextFollowUpDate(null);
+        assertThat(service.patch(id, request).updatedAt()).isEqualTo(old);
+        verify(leads, never()).saveAndFlush(any());
+    }
+    @Test void sameInstantWithDifferentOffsetIsNotAChange() {
+        lead.setLastContactDate(old);
+        var request = new PatchLeadRequest(); request.setLastContactDate(old.withOffsetSameInstant(java.time.ZoneOffset.ofHours(7)));
+        assertThat(service.patch(id, request).updatedAt()).isEqualTo(old);
+        verify(leads, never()).saveAndFlush(any());
+    }
+    @Test void changedPatchUpdatesTimestampAndExplicitNullClearsDate() {
+        lead.setNextFollowUpDate(old);
+        var request = new PatchLeadRequest(); request.setNextFollowUpDate(null); request.setInterestedModelId(2);
+        var result = service.patch(id, request);
+        assertThat(result.updatedAt()).isAfter(old); assertThat(result.nextFollowUpDate()).isNull();
+        assertThat(result.interestedModelId()).isEqualTo(2); verify(leads).saveAndFlush(lead);
+    }
+    @Test void successfulStatusUpdatesTimestampAndInvalidStatusNeverFlushes() {
+        var request = new LeadStatusRequest(); request.setStatus(LeadStatus.TEST_DRIVEN);
+        assertThat(service.status(id, request).updatedAt()).isAfter(old);
+        reset(leads); when(leads.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(lead));
+        request.setStatus(LeadStatus.CONTACTED);
+        assertThatThrownBy(() -> service.status(id, request)).isInstanceOf(LeadStatusException.class);
+        verify(leads, never()).saveAndFlush(any());
+    }
+    @Test void ownershipIsPartOfBothReadAndLockedQueries() {
+        UUID other = UUID.randomUUID();
+        assertThatThrownBy(() -> service.get(other)).isInstanceOf(LeadNotFoundException.class);
+        assertThatThrownBy(() -> service.patch(other, new PatchLeadRequest())).isInstanceOf(LeadNotFoundException.class);
+        var status = new LeadStatusRequest(); status.setStatus(LeadStatus.CONTACTED);
+        assertThatThrownBy(() -> service.status(other, status)).isInstanceOf(LeadNotFoundException.class);
+        verify(leads).findByLeadIdAndAssignedSalesStaffId(other, owner);
+        verify(leads, times(2)).lockByIdAndOwner(other, owner);
+        verify(leads, never()).lockById(any()); verify(leads, never()).findById(any());
+    }
+    @Test void managerUsesUnrestrictedLockAndStaffCannotSupplyOwnerFilter() {
+        var request = new LeadListRequest(); request.setAssignedSalesStaffId(owner.toString());
+        assertThatThrownBy(() -> service.list(request)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("SALES_MANAGER", "CAR_SALES_STAFF")));
+        when(leads.lockById(id)).thenReturn(Optional.of(lead));
+        service.patch(id, new PatchLeadRequest()); verify(leads).lockById(id);
+    }
+    @Test void legacyNullCustomerIsReturnedAndListBatchesSummaries() {
+        lead.setCustomerId(null);
+        assertThat(service.get(id).customer()).isNull();
+        when(leads.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Lead>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(lead), PageRequest.of(0, 20), 1));
+        assertThat(service.list(new LeadListRequest()).data().getFirst().customer()).isNull();
+        verify(customers, never()).findAllById(any());
+        lead.setCustomerId(customerId);
+        var summary = customers.findById(customerId).orElseThrow();
+        when(customers.findAllById(Set.of(customerId))).thenReturn(List.of(summary));
+        assertThat(service.list(new LeadListRequest()).data().getFirst().customer().fullName()).isEqualTo("TEST-P3 Customer");
+        verify(customers).findAllById(Set.of(customerId));
+    }
+    @Test void allStatusPairsFollowPolicyIncludingTerminalStates() {
+        var progress = List.of(LeadStatus.NEW, LeadStatus.CONTACTED, LeadStatus.TEST_DRIVEN, LeadStatus.NEGOTIATING);
+        for (LeadStatus from : LeadStatus.values()) for (LeadStatus to : LeadStatus.values()) {
+            boolean allowed = progress.contains(from) && (to == LeadStatus.LOST || progress.indexOf(to) > progress.indexOf(from));
+            if (to == LeadStatus.WON) {
+                assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("LEAD_STATUS_NOT_ALLOWED"));
+            } else if (allowed) assertThatCode(() -> LeadStatusPolicy.check(from, to)).doesNotThrowAnyException();
+            else assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
+                    e -> { assertThat(e.getCode()).isEqualTo("LEAD_STATUS_TRANSITION_INVALID");
+                        assertThat(e.getFrom()).isEqualTo(from); assertThat(e.getTo()).isEqualTo(to); });
+        }
+    }
+    @Test void assignmentChangesOwnerAndRecordsHistoryUnderLockBeforeRefresh() {
+        when(leads.lockById(id)).thenReturn(Optional.of(lead));
+        org.springframework.test.util.ReflectionTestUtils.setField(lead, "createdAt", old);
+        var request = new LeadAssignmentRequest(); UUID nextOwner = UUID.randomUUID();
+        request.setAssignedSalesStaffId(nextOwner.toString());
+        var response = service.assignment(id, request);
+        assertThat(response.assignedSalesStaffId()).isEqualTo(nextOwner);
+        assertThat(response.updatedAt()).isEqualTo(OffsetDateTime.parse("2026-11-21T10:00:00.123456Z"));
+        assertThat(response.createdAt()).isEqualTo(old);
+        var saved = org.mockito.ArgumentCaptor.forClass(LeadAssignment.class);
+        var order = inOrder(leads, assignments, entityManager);
+        order.verify(leads).lockById(id);
+        order.verify(assignments).save(saved.capture());
+        order.verify(leads).saveAndFlush(lead);
+        order.verify(entityManager).refresh(lead);
+        assertThat(saved.getValue().getFromSalesStaffId()).isEqualTo(owner);
+        assertThat(saved.getValue().getToSalesStaffId()).isEqualTo(response.assignedSalesStaffId());
+    }
+    @Test void sameOwnerAssignmentDoesNotFlushOrChangeTimestamp() {
+        when(leads.lockById(id)).thenReturn(Optional.of(lead));
+        var request = new LeadAssignmentRequest(); request.setAssignedSalesStaffId(owner.toString());
+        assertThat(service.assignment(id, request).updatedAt()).isEqualTo(old);
+        verify(leads, never()).saveAndFlush(any());
+    }
+    @Test void terminalAssignmentIsRejectedEvenForSameOwnerAndMissingIsNotFound() {
+        when(leads.lockById(id)).thenReturn(Optional.of(lead));
+        var request = new LeadAssignmentRequest(); request.setAssignedSalesStaffId(owner.toString());
+        for (LeadStatus terminal : List.of(LeadStatus.WON, LeadStatus.LOST)) {
+            lead.setStatus(terminal);
+            assertThatThrownBy(() -> service.assignment(id, request)).isInstanceOfSatisfying(
+                    LeadAssignmentNotAllowedException.class, e -> assertThat(e.getStatus()).isEqualTo(terminal));
+        }
+        assertThatThrownBy(() -> service.assignment(UUID.randomUUID(), request)).isInstanceOf(LeadNotFoundException.class);
+        verify(leads, never()).saveAndFlush(any());
+    }
+    @Test void ordinaryPatchAndStatusNeverChangeOwner() {
+        var patch = new PatchLeadRequest(); patch.setSource(LeadSource.EVENT);
+        assertThat(service.patch(id, patch).assignedSalesStaffId()).isEqualTo(owner);
+        var status = new LeadStatusRequest(); status.setStatus(LeadStatus.CONTACTED);
+        assertThat(service.status(id, status).assignedSalesStaffId()).isEqualTo(owner);
+    }
+    @Test @SuppressWarnings("unchecked")
+    void listCapturesOneUntruncatedCutoffFromClock() {
+        var countingClock = mock(java.time.Clock.class);
+        when(countingClock.instant()).thenReturn(clock.instant()); when(countingClock.getZone()).thenReturn(java.time.ZoneOffset.UTC);
+        var timed = new LeadService(leads, customers, actors, new LeadMapper(), countingClock, entityManager, assignments);
+        when(leads.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Lead>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+        var request = new LeadListRequest(); request.setOverdue("true"); timed.list(request);
+        verify(countingClock, times(1)).instant();
+        var spec = org.mockito.ArgumentCaptor.forClass(org.springframework.data.jpa.domain.Specification.class);
+        verify(leads).findAll(spec.capture(), any(Pageable.class));
+        jakarta.persistence.criteria.Root<Lead> root = mock(jakarta.persistence.criteria.Root.class);
+        jakarta.persistence.criteria.Path<OffsetDateTime> due = mock(jakarta.persistence.criteria.Path.class);
+        jakarta.persistence.criteria.Path<Object> state = mock(jakarta.persistence.criteria.Path.class);
+        var builder = mock(jakarta.persistence.criteria.CriteriaBuilder.class);
+        when(root.<OffsetDateTime>get("nextFollowUpDate")).thenReturn(due); when(root.get("status")).thenReturn(state);
+        spec.getValue().toPredicate(root, null, builder);
+        verify(builder).lessThan(due, OffsetDateTime.parse("2026-11-21T10:00:00.123456Z"));
+    }
+}

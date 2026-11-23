@@ -1,0 +1,57 @@
+server:
+  port: ${SALES_PORT:8082}
+
+spring:
+  application:
+    name: sales-service
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    log-request-details: false
+  datasource:
+    url: ${SALES_DB_URL}
+    username: ${SALES_DB_USERNAME}
+    password: ${SALES_DB_PASSWORD}
+    hikari:
+      connection-timeout: 5000
+  jpa:
+    show-sql: false
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+# Prevent framework diagnostics from printing Customer payloads, queries or bind values.
+logging:
+  level:
+    org.springframework.web: "OFF"
+    org.springframework.jdbc.core: "OFF"
+    com.zaxxer.hikari.pool: "OFF"
+    org.postgresql: "OFF"
+    org.hibernate.SQL: "OFF"
+    org.hibernate.orm.jdbc: "OFF"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+
+sales:
+  features:
+    test-drives-enabled: false
+    quotations-enabled: false
+    contracts-enabled: false
+  vehicle:
+    dev-jdbc-enabled: false
+    dev-jdbc-database: mekong_vehicle
+  quotation:
+    staff-discount-limit-percent: ${SALES_QUOTATION_STAFF_DISCOUNT_LIMIT_PERCENT:0}
+  test-drive:
+    slot-minutes: ${SALES_TEST_DRIVE_SLOT_MINUTES:60}
+    lock-timeout-seconds: ${SALES_TEST_DRIVE_LOCK_TIMEOUT_SECONDS:5}
+  cors:
+    allowed-origins: ${SALES_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  security:
+    dev-auth-enabled: ${SALES_SECURITY_DEV_AUTH_ENABLED:false}
+    issuer: ${SALES_JWT_ISSUER:}
+    jwk-set-uri: ${SALES_JWT_JWK_SET_URI:}
+    audience: ${SALES_JWT_AUDIENCE:}
+    roles-claim: ${SALES_JWT_ROLES_CLAIM:roles}

@@ -1,0 +1,9 @@
+server:
+  address: 127.0.0.1
+
+sales:
+  features:
+    test-drives-enabled: true
+    quotations-enabled: true
+  vehicle:
+    dev-jdbc-enabled: true
