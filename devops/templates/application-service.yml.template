@@ -1,0 +1,44 @@
+# =============================================================================
+# MEKONG AUTO 3S - FILE CẤU HÌNH SPRING BOOT MẪU (application.yml)
+# Hướng dẫn: Copy file này vào backend/<SERVICE_NAME>/src/main/resources/application.yml
+# rồi thay <SERVICE_NAME>, <PORT>, <DB_NAME> theo bảng chuẩn bên dưới:
+#
+#   api-gateway      | Port: 8080 | Không cần DB
+#   identity-service | Port: 8081 | DB: mekong_identity
+#   sales-service    | Port: 8082 | DB: mekong_sales
+#   vehicle-service  | Port: 8083 | DB: mekong_vehicle
+#   workshop-service | Port: 8084 | DB: mekong_workshop
+#   parts-service    | Port: 8085 | DB: mekong_parts
+#   finance-service  | Port: 8086 | DB: mekong_finance
+# =============================================================================
+
+server:
+  port: ${SERVER_PORT:<PORT>}
+
+spring:
+  application:
+    name: <SERVICE_NAME>
+
+  # Dùng biến môi trường để chạy khớp cả máy local lẫn Docker (không hardcode mật khẩu)
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:<DB_NAME>}}
+    username: ${SPRING_DATASOURCE_USERNAME:${DB_USER:postgres}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:MekongAuto2026!Secure}}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 20000
+
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      # Khuyến nghị dùng validate để không tự ý sửa sai thiết kế bảng của nhóm
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+
+logging:
+  level:
+    com.mekong: INFO
+    org.springframework.web: INFO

@@ -37,10 +37,6 @@ public class JobCardController {
         this.jobTaskService = jobTaskService;
     }
 
-    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper) {
-        this(jobCardService, jobCardResponseMapper, null);
-    }
-
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public JobCardResponse create(@RequestBody JobCard jobCard, Authentication authentication) {

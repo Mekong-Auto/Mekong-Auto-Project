@@ -43,3 +43,9 @@ Thumbs.db
 # Ảnh gốc dung lượng lớn (đã xử lý thành WebP trong apps/customer-portal/public/images/catalog)
 **/images_version2/
 
+# DevOps - Chặn file sao lưu CSDL và file bí mật môi trường cục bộ
+devops/docker/.db-backup/
+devops/backups/
+devops/docker/.env
+
+

@@ -12010,3 +12010,45 @@ ON CONFLICT DO NOTHING;
 
 -- Sequence sync for identity column
 SELECT setval(pg_get_serial_sequence('public.part_inventory', 'inventory_id'), COALESCE((SELECT MAX(inventory_id) FROM public.part_inventory), 1));
+
+-- Demo reservations matching workshop quotations in SENT_TO_CUSTOMER state.
+-- These rows are ACTIVE and quantity_issued = 0, so approval can be idempotent and 200 OK.
+INSERT INTO public.part_reservations
+    (reservation_id, job_card_id, quotation_id, quotation_version, status, notes)
+VALUES
+    ('91000001-1000-4000-8000-000000000001', '88888888-8888-4888-8888-888888888805',
+     '51000001-1000-4000-8000-000000000002', 4, 'ACTIVE', 'Workshop demo: báo giá VIN 00000005'),
+    ('91000002-1000-4000-8000-000000000001', '88888888-8888-4888-8888-888888888807',
+     '51000002-1000-4000-8000-000000000002', 4, 'ACTIVE', 'Workshop demo: báo giá VIN 00000007')
+ON CONFLICT (quotation_id, quotation_version) DO UPDATE SET
+    job_card_id = EXCLUDED.job_card_id,
+    status = EXCLUDED.status,
+    notes = EXCLUDED.notes,
+    updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC';
+
+INSERT INTO public.part_reservation_items
+    (item_id, reservation_id, part_id, part_number, quantity_reserved, quantity_issued)
+VALUES
+    ('92000001-1000-4000-8000-000000000001', '91000001-1000-4000-8000-000000000001',
+     '757ace36-a22f-48e9-bcfd-dc42b092e9c8', 'PT-000001', 1, 0),
+    ('92000002-1000-4000-8000-000000000001', '91000002-1000-4000-8000-000000000001',
+     '3be67388-5502-4a91-befa-512a9958ecad', 'PT-000002', 4, 0),
+    ('92000002-1000-4000-8000-000000000002', '91000002-1000-4000-8000-000000000001',
+     'b411c80e-fec9-48f1-b9c6-79ca731013da', 'PT-000003', 1, 0)
+ON CONFLICT (reservation_id, part_id) DO UPDATE SET
+    part_number = EXCLUDED.part_number,
+    quantity_reserved = EXCLUDED.quantity_reserved,
+    quantity_issued = EXCLUDED.quantity_issued;
+
+WITH active_holds AS (
+    SELECT pri.part_id,
+           SUM(pri.quantity_reserved - pri.quantity_issued) AS quantity_reserved
+    FROM public.part_reservation_items pri
+    JOIN public.part_reservations pr ON pr.reservation_id = pri.reservation_id
+    WHERE pr.status = 'ACTIVE'
+    GROUP BY pri.part_id
+)
+UPDATE public.part_inventory pi
+SET quantity_reserved = active_holds.quantity_reserved
+FROM active_holds
+WHERE pi.part_id = active_holds.part_id;
