@@ -1,0 +1,41 @@
+$kind: http-request
+name: 1.7 [HỒI QUY BUG_AI_02 - Bước 2] Chấm điểm Lead với has_test_drive=1, has_quotation=1
+description: Xác nhận 2 cờ nghiệp vụ has_test_drive và has_quotation thực sự làm thay đổi xác suất dự đoán.
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-FLAGS-1",
+      "source": "Website",
+      "interested_model_id": "Model-A",
+      "budget_min": 500000000,
+      "budget_max": 800000000,
+      "lead_status": "Qualified",
+      "ai_score": 68,
+      "ai_classification": "Medium",
+      "budget_ratio": 0.62,
+      "days_since_last_contact": 6,
+      "lead_age_days": 12,
+      "days_to_next_follow_up": 4,
+      "has_test_drive": 1,
+      "has_quotation": 1,
+      "is_recent_contact": 0,
+      "is_follow_up_soon": 1
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('BUG_AI_02 Regression - Xác suất thay đổi khi đổi has_test_drive & has_quotation', function () {
+        pm.response.to.have.status(200);
+        var baseline = pm.collectionVariables.get('ai_prob_baseline');
+        var current = String(pm.response.json().probability);
+        pm.expect(baseline).to.not.be.empty;
+        pm.expect(current).to.not.eql(baseline);
+    });
+  language: text/javascript
+order: 7000

@@ -1,0 +1,20 @@
+$kind: http-request
+name: 2B.2 [TC_SIM_02B] Kiểm tra Job Tasks xác nhận hạng mục triệu hồi miễn phí (0 VNĐ)
+description: 'Đọc danh sách task của Job Card vừa tạo: phải có hạng mục triệu hồi tự sinh với standardLaborHours = 0 và hourlyRate = 0.'
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{sim_job_card_id}}/tasks'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: '{{auth_advisor}}'
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02B.2 - Hạng mục triệu hồi được tự động gắn với chi phí khách trả = 0 VNĐ', function () {
+        pm.response.to.have.status(200);
+        var tasks = pm.response.json();
+        pm.expect(tasks).to.be.an('array').that.is.not.empty;
+        var recallTask = tasks.find(function (t) { return Number(t.hourlyRate) === 0 && Number(t.standardLaborHours) === 0; });
+        pm.expect(recallTask, 'Phải có task triệu hồi miễn phí 0 VNĐ').to.exist;
+    });
+  language: text/javascript
+order: 5000

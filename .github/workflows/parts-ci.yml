@@ -61,11 +61,12 @@ jobs:
           PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
           PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
           PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/005_parts.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/007_parts_stock_transactions.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/008_parts_reservations.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/009_parts_reservation_partial_issue.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/010_parts_outbound_issues.sql"
+          LC_ALL=C
+          for f in "Data Mekong-Auto/postgresql/migrations/"[0-9][0-9][0-9]_parts.sql "Data Mekong-Auto/postgresql/migrations/"[0-9][0-9][0-9]_parts_*.sql; do
+            [ -f "$f" ] || continue
+            echo "Applying $f..."
+            PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "$f"
+          done
 
       - name: Run Maven Verify (Unit & PostgreSQL Integration Tests)
         env:

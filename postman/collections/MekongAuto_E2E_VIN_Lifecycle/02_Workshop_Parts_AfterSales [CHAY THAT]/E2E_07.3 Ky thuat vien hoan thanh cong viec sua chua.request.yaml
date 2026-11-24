@@ -1,0 +1,17 @@
+$kind: http-request
+name: E2E_07.3 [TC_E2E_07] Kỹ thuật viên bấm Hoàn thành công việc (FINISHED)
+description: Kỹ thuật viên xác nhận hoàn tất hạng mục sửa chữa trên khoang.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/tasks/{{e2e_task_id}}/complete'
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: '{{auth_technician}}'
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_07.3 - Kỹ thuật viên hoàn thành công việc (HTTP 200, FINISHED)', function () {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('FINISHED');
+    });
+  language: text/javascript
+order: 11000

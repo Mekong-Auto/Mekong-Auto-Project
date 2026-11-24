@@ -1,0 +1,20 @@
+$kind: http-request
+name: E2E_08.4 [TC_E2E_08] Tra cứu lịch sử dịch vụ đầy đủ của VIN (8084)
+description: Xác nhận lệnh sửa chữa vừa hoàn tất đã xuất hiện liền mạch trong lịch sử bảo dưỡng của số VIN.
+url: '{{workshop_base_url}}/api/v1/services/vehicles/{{e2e_vin}}/service-history'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: '{{auth_customer}}'
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_08.4 - Lịch sử dịch vụ VIN chứa lệnh sửa chữa vừa hoàn tất (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var history = pm.response.json();
+        var jcId = pm.collectionVariables.get('e2e_job_card_id');
+        var found = history.some(function (item) { return item.jobCardId === jcId; });
+        pm.expect(found, 'Job Card vừa hoàn tất phải có trong lịch sử VIN').to.be.true;
+    });
+  language: text/javascript
+order: 18000

@@ -23,6 +23,7 @@
 ### 1.3. Nâng cấp `docker-compose.yml` chạy 1 lệnh ổn định
 - **[devops/docker/docker-compose.yml](docker/docker-compose.yml):**
   - Bỏ dòng `version: '3.8'` lỗi thời; tham số hóa toàn bộ mật khẩu/cấu hình sang `${BIEN:-mac_dinh}` (vẫn giữ nguyên giá trị mặc định để máy đồng đội chạy bình thường không cần cấu hình thêm).
+  - **Tự động quét mọi file SQL migration mới (`001..099`):** `database-init` tự động phát hiện và nạp toàn bộ migration mới theo đúng thứ tự số trên cả 6 database khi đồng đội cập nhật code, không cần sửa thủ công `docker-compose.yml`.
   - **Chống ghi đè seed khi chạy lại:** Bọc cả `workshop_seed.sql` và `mekong_parts_6000sp.sql` bằng điều kiện `APP_ENV != production` và kiểm tra số dòng đã có (`< 50` xe / `< 6000` phụ tùng) để chạy `docker compose up -d` nhiều lần liên tiếp không làm mất dữ liệu test.
   - **Giới hạn RAM chống tràn bộ nhớ:** Gắn `mem_limit: 512m` (riêng `api-gateway` `384m`) và `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0` cho toàn bộ 7 dịch vụ Java + `ai-service`.
   - **Ghim phiên bản ảnh Docker cố định (`@sha256:...`):** Ghim cố định digest của `minio`, `mockoon-oem` và `adminer` để tránh thay đổi bất ngờ trước ngày bảo vệ.
@@ -53,7 +54,7 @@
 | Mockoon OEM Factory | `mekong-mockoon-oem` | `3001` | `http://localhost:3001/api/v1/oem/recalls` | Đang hoạt động (`healthy`) |
 | AI Service (FastAPI) | `mekong-ai-service` | `8000` | `http://localhost:8000/` | Đang hoạt động (`healthy`) |
 | Parts Service | `mekong-parts-service` | `8085` | `http://localhost:8085/api/v1/parts/health` | Đang hoạt động (`healthy`) |
-| Workshop Service | `mekong-workshop-service` | `8084` | `http://localhost:8084/` | Đã đóng gói *(chờ SV04 sửa lỗi 2 constructor ở `JobCardController.java`)* |
+| Workshop Service | `mekong-workshop-service` | `8084` | `http://localhost:8084/` | Đang hoạt động (`healthy`) |
 | 5 dịch vụ chờ code | `api-gateway`, `identity`, `sales`, `vehicle`, `finance` | `8080`–`8083`, `8086` | Profile `pending` | Sẵn sàng gỡ `pending` khi có code |
 
 ---
@@ -145,7 +146,7 @@ Khi các bạn phụ trách `api-gateway`, `identity-service`, `sales-service`, 
 
 | Hiện tượng | Nguyên nhân | Cách xử lý nhanh |
 | :--- | :--- | :--- |
-| `mekong-workshop-service` ăn CPU cao, cứ vài giây tự tắt và khởi động lại (`Restarting (1)`) | Lỗi code Java trong `JobCardController.java` của SV04 đang có 2 constructor nên Spring Boot báo `BeanInstantiationException: No default constructor found`. | Tạm dừng riêng container này để máy hết tốn CPU: `docker stop mekong-workshop-service`, đồng thời gửi Issue cho SV04 xóa constructor cũ rồi chạy lại `docker compose -f devops/docker/docker-compose.yml up --build -d workshop-service`. |
+| Container ứng dụng gặp lỗi code lúc khởi động | Nếu thành viên đẩy nhầm code lỗi (ví dụ quên `@Autowired` hoặc sai cấu hình), cơ chế `restart: on-failure:5` sẽ thử lại 5 lần rồi **tự dừng hẳn (0% CPU)** để bảo vệ máy không bị treo. | Xem nguyên nhân bằng `docker logs <ten-container> --tail 50`, sau khi sửa xong chạy lại `docker compose -f devops/docker/docker-compose.yml up --build -d <ten-dich-vu>`. |
 | Windows chặn chạy file `.ps1` (*"running scripts is disabled"*) | Chính sách mặc định ExecutionPolicy của Windows PowerShell. | Thêm tiền tố `powershell -ExecutionPolicy Bypass -File .\devops\scripts\...` như các lệnh ở Phần 3 và Phần 4. |
 | Báo lỗi cổng đã bị chiếm (`port is already allocated`) | Trên máy đang chạy sẵn PostgreSQL/Redis local hoặc Java chạy ngoài IDE cùng cổng (`5432`, `8084`, `8085`, `8000`). | Tắt dịch vụ/IDE đang chiếm cổng đó rồi chạy lại `docker compose up -d`. |
 | `docker info` báo không kết nối được `dockerDesktopLinuxEngine` | Chưa mở ứng dụng Docker Desktop trên Windows. | Mở Docker Desktop, chờ khoảng 20–30 giây cho báo *Engine running* rồi chạy lại lệnh. |
@@ -157,6 +158,6 @@ Khi các bạn phụ trách `api-gateway`, `identity-service`, `sales-service`, 
 - **AI Service (`pytest tests/ -v`):** `10/10 PASSED` (`5.57s`).
 - **Backend Java (`mvn -B test`):** `BUILD SUCCESS` 9/9 module (`parts-service` 177/177 unit tests PASS).
 - **Web Frontend:** `type-check` PASS, `vitest` 11/11 PASS, `build` cả 3 portal PASS.
-- **Docker Compose & Container sống thực tế:** 8/9 container hoạt động ổn định (`postgres`, `database-init` Exited 0, `redis`, `minio`, `mockoon-oem`, `ai-service` 12ms, `parts-service` 19ms, `adminer` 22ms); riêng `workshop-service` chờ SV04 sửa lỗi 2 constructor đã ghi nhận ở Phần 6.
+- **Docker Compose & Container sống thực tế (cập nhật 24/11/2026 — sau PR #34):** **9/9 container hoạt động ổn định và rất nhẹ** (`postgres` 53MB, `database-init` Exited 0 tự nạp đủ 17/17 migration trên 6 CSDL, `redis` 7MB, `minio` 91MB, `mockoon-oem` 61MB, `adminer` 18MB, `ai-service` 148MB, `parts-service` 235MB, `workshop-service` đều `healthy`; `smoke-test.ps1` đạt **9/9 PASS**).
 - **Backup & Restore thực tế:** Sao lưu thành công 6/6 CSDL (`mekong_parts` 1.222 KB, tổng 6 file đầy đủ) và khôi phục thành công `mekong_parts` (`RESTORE_EXIT=0`, đủ `6.000` mã phụ tùng nguyên vẹn tiếng Việt UTF-8).
 - **GitHub Actions YAML:** Hợp lệ 5/5 workflow (`ai-ci`, `backend-ci`, `frontend-ci`, `parts-ci`, `docker-ci`).

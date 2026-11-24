@@ -1,0 +1,25 @@
+$kind: http-request
+name: E2E_08.3 [TC_E2E_08] Khách hàng gửi đánh giá hài lòng CSAT 5 sao (8084)
+description: Khách hàng đánh giá 5 sao sau khi hoàn tất dịch vụ bảo dưỡng.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/csat'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_customer}}'
+body:
+  type: json
+  content: |-
+    {
+      "rating": 5,
+      "comment": "Dich vu bao duong nhanh chong, minh bach - E2E QA Test"
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_08.3 - Gửi đánh giá CSAT 5 sao thành công (HTTP 200/201)', function () {
+        pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+        pm.expect(pm.response.json().rating).to.eql(5);
+    });
+  language: text/javascript
+order: 17000

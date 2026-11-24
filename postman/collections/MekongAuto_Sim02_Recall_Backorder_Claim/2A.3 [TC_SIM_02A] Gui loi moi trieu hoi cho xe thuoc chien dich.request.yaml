@@ -1,0 +1,28 @@
+$kind: http-request
+name: 2A.3 [TC_SIM_02A] Gửi lời mời triệu hồi cho các xe đã bán trong chiến dịch (8084)
+description: Gọi API gửi lời mời triệu hồi hàng loạt và xác nhận trạng thái invited = true.
+url: '{{workshop_base_url}}/api/v1/services/recalls/campaigns/{{sim_campaign_id}}/invite'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_advisor}}'
+body:
+  type: json
+  content: |-
+    {
+      "vins": [
+        "{{sim_vin}}"
+      ]
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02A.3 - Đánh dấu gửi lời mời triệu hồi thành công (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var arr = pm.response.json();
+        pm.expect(arr).to.be.an('array').that.is.not.empty;
+        pm.expect(arr[0].invited).to.be.true;
+    });
+  language: text/javascript
+order: 3000
