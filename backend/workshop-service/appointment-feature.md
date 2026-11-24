@@ -17,6 +17,8 @@
 | CORS local | `http://localhost:5173`, `5174`, `5175`; methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` |
 | Cập nhật tài liệu | 2026-11-14 |
 
+| Múi giờ (Timezone) | `Asia/Ho_Chi_Minh` (local time, không offset) cho tất cả `LocalDateTime` API (`appointmentDate`, `claimDate`, `customerApprovedAt`, `statusHistory.changedAt`, `issuedAt`, v.v.). BE cấu hình Jackson `Asia/Ho_Chi_Minh`; nếu đổi sang offset thì đổi một lần và ghi vào SPEC để FE cập nhật test.
+
 ## 1. Phạm vi và trạng thái
 
 Các tính năng dưới đây mô tả phạm vi hiện có, không đồng nghĩa mọi luồng đã được tích hợp end-to-end hoặc sẵn sàng production.
@@ -122,6 +124,8 @@ http://localhost:8084/api/v1/services
 | `GET` | `/appointments?vin={vin}` | Lọc theo VIN | `200` |
 | `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Nhân viên cập nhật trạng thái | `200` |
 
+**Kiểm tra sức chứa khung giờ (`SLOT_FULL`)**: mỗi slot lịch là 30 phút, capacity = số `service_bays` đang `active`. Khi tạo Appointment, backend đếm số lịch đã BOOKED/ARRIVED trong cùng slot; vượt capacity → trả `409` với `code: "SLOT_FULL"` và message tiếng Việt `Khung giờ bạn chọn đã đầy, vui lòng chọn giờ khác.` Hủy 1 lịch (`CANCELLED`) thì slot được giải phóng; 2 request song song không vượt capacity (kiểm tra atomic trong transaction).
+
 ### Job Cards
 
 | Method | Endpoint | Mô tả | Thành công |
@@ -136,6 +140,8 @@ http://localhost:8084/api/v1/services
 | `PATCH` | `/job-cards/{id}/handover` hoặc `/complete` | Xác nhận thanh toán và bàn giao xe; chỉ chuyển `PAYMENT_PENDING` sang `COMPLETED` | `200` |
 | `PATCH` | `/job-cards/{id}/assignment?serviceAdvisorId={id}&foremanId={id}` | Gán cố vấn dịch vụ và quản đốc | `200` |
 | `POST` | `/job-cards/{id}/checkout` | Checkout Job Card; không cần request body | `200` |
+
+**Polling 30s cho khách theo dõi job card**: endpoint `GET /job-cards/{id}` trả header `Cache-Control: no-store` để ngăn proxy/browser cache lại phản hồi quá 30s. Payload nên nhẹ (không join table nặng hay gọi parts-service trong mỗi đọc); FE quyết định polling chuỗi `IN_PROGRESS → QC_PENDING → COMPLETED` và tự dừng khi job kết thúc.
 
 Các endpoint trả Job Card dùng `JobCardResponse`, gồm các trường dữ liệu Job Card hiện có và `promisedAt`, `bayNumber`, `advisorName`, `technicianNames`, `statusHistory`, `cancelledReason`. `bayNumber` lấy từ task đang chiếm khoang; nếu không có task đang hoạt động thì lấy khoang đầu tiên theo thứ tự tên task. Tên nhân sự được tra trong bảng tạm `workshop_personnel`. Nếu chưa có bản ghi nhân sự tương ứng, tên cố vấn là `null` và danh sách kỹ thuật viên chỉ gồm tên đã tra được.
 
@@ -253,6 +259,9 @@ curl.exe -i -u advisor:password -X POST "http://localhost:8084/api/v1/services/j
 | `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
 | `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
 | `GET` | `/vehicles/mine` | Danh sách xe của Customer đang đăng nhập | `200` |
+
+**Thứ tự ổn định (stable sort)**: `/vehicles/mine` trả về sắp xếp theo `deliveredAt DESC, vin ASC` để khách không bị "nhảy xe" giữa các lần tải. FE coi phần tử đầu tiên là xe mặc định khi localStorage/URL không có VIN.
+
 | `GET` | `/warranty-claims/mine` | Danh sách claim bảo hành của Customer | `200` |
 
 Khi approve một quotation có phụ tùng, Workshop gọi Parts reserve trước khi lưu trạng thái `APPROVED`. Request outbound:
@@ -315,6 +324,31 @@ Workshop giữ nguyên wrapper response `data` của Parts khi đọc client, đ
 | --- | --- | --- | --- |
 | `GET` | `/recalls/check/{vin}` | Tra cứu chiến dịch triệu hồi từ OEM theo VIN; khách hàng chỉ được tra cứu xe thuộc tài khoản của mình. Trả `recallFound` cùng chi tiết chiến dịch khi xe bị ảnh hưởng. | `200` |
 | `GET` | `/public/recalls/check/{vin}` | Tra cứu public, chỉ trả dữ liệu chiến dịch; không truy vấn/trả thông tin chủ xe | `200` |
+
+**`remedyType` và `completionStatus` trên recall check**: response của recall check trả thêm 2 field optional (backward-compatible):
+- `remedyType`: cách khắc phục theo chiến dịch — `REPLACE_ALL` (thay bắt buộc toàn bộ VIN), `INSPECT_AND_REPLACE` (kiểm tra checklist, đạt tiêu chí mới thay), `SOFTWARE_UPDATE` (nạp phần mềm), `INSPECT_ONLY` (chỉ kiểm tra). Missing field → client hiện fallback "Liên hệ cố vấn để biết xe thuộc diện thay thế hay kiểm tra trước."
+- `completionStatus`: trạng thái hoàn thành theo VIN — `NOT_STARTED` (mặc định), `COMPLETED`, `CUSTOMER_DECLINED`.
+
+Response mẫu khi có chiến dịch (có `remedyType`):
+
+```json
+{
+  "vin": "RL4BZ3CDX00000001",
+  "recallFound": true,
+  "campaigns": [
+    {
+      "campaignId": "RC-2026-TAKATA-01",
+      "campaignName": "Chiến dịch thay thế cụm bơm khí túi khí phía người lái",
+      "requiredPartCode": "AIRBAG-MODULE-01",
+      "laborHours": 1.5,
+      "remedyType": "REPLACE_ALL",
+      "completionStatus": "NOT_STARTED"
+    }
+  ]
+}
+```
+
+Các giá trị `remedyType` hợp lệ: `REPLACE_ALL`, `INSPECT_AND_REPLACE`, `SOFTWARE_UPDATE`, `INSPECT_ONLY`. Nếu `INSPECT_*`, Job Card phải có checklist kiểm tra tương ứng.
 
 Khi nhân viên quét/nhập VIN ở màn hình tiếp nhận, frontend cần gọi API này trước khi lập Job Card và hiển thị cảnh báo cùng mã chiến dịch, phụ tùng yêu cầu và số giờ công nếu `recallFound=true`. Nếu OEM không truy cập được hoặc trả dữ liệu không hợp lệ, API trả lỗi `502`; không được hiểu lỗi này là xe không thuộc diện triệu hồi. Cấu hình URL qua `OEM_MOCK_URL`.
 
@@ -605,15 +639,18 @@ Backend kiểm tra VIN tồn tại và thời hạn bảo hành trên xe tương
 
 ## 7. JSON lỗi chuẩn
 
+Body lỗi chuẩn là `ApiError` record `(int status, String code, String message, LocalDateTime timestamp)` — field `code` là optional (nullable), backward-compatible với client cũ:
+
 ```json
 {
   "status": 409,
-  "message": "Job card cannot be completed without a PASSED QC inspection",
+  "code": "QUOTATION_INVALID_STATE",
+  "message": "Báo giá vừa thay đổi trạng thái, vui lòng làm mới và thử lại.",
   "timestamp": "2026-11-13T10:49:31.585"
 }
 ```
 
-`timestamp` là thời điểm phát sinh lỗi theo giờ server. Các mã lỗi thường gặp:
+`timestamp` là thời điểm phát sinh lỗi theo giờ server (`Asia/Ho_Chi_Minh`). Các mã lỗi thường gặp:
 
 | HTTP status | Ý nghĩa |
 | --- | --- |
@@ -627,6 +664,20 @@ Backend kiểm tra VIN tồn tại và thời hạn bảo hành trên xe tương
 | `500` | Lỗi nội bộ máy chủ |
 | `502` | Parts Service trả HTTP lỗi upstream ngoài xung đột tồn kho |
 | `503` | Không kết nối được Parts Service |
+
+### Danh sách `code` nghiệp vụ
+
+Các `code` được gán tập trung qua `BusinessException` và `GlobalExceptionHandler`:
+
+| code | HTTP | Khi nào | Message tiếng Việt |
+| --- | --- | --- | --- |
+| `QUOTATION_INVALID_STATE` | `409` | Duyệt/từ chối báo giá ở trạng thái không hợp lệ (`DRAFT`/`SENT_TO_CUSTOMER`/`PARTIALLY_APPROVED` mới được duyệt) | `Báo giá vừa thay đổi trạng thái, vui lòng làm mới và thử lại.` |
+| `RESERVATION_VERSION_CONFLICT` | `409` | Parts trả `409` do `quotationVersion` lệch khi approve/sửa báo giá | `Phụ tùng vừa được x cập nhật, vui lòng làm mới báo giá và thử lại.` |
+| `PARTS_RESERVATION_CONFLICT` | `409` | Parts trả `409` do xung đột giữ chỗ khác (không phải version) | `Phụ tùng vừa được giữ chỗ bởi yêu cầu khác, vui lòng thử lại sau.` |
+| `PARTS_UNAVAILABLE` | `503` | Parts Service không kết nối được hoặc không giữ được hàng khi approve | `Phụ tùng đang tạm hết, vui lòng liên hệ cố vấn hoặc thử lại sau.` |
+| `SLOT_FULL` | `409` | Tạo Appointment vượt sức chứa khung giờ (xem §3 Appointments) | `Khung giờ bạn chọn đã đầy, vui lòng chọn giờ khác.` |
+| `CSAT_ALREADY_EXISTS` | `409` | Gửi CSAT lần hai cho cùng Job Card | `Bạn đã đánh giá lệnh sửa chữa này rồi.` |
+| `VEHICLE_NOT_FOUND` | `404` | VIN không thuộc khách đang đăng nhập hoặc không tồn tại | `Không tìm thấy xe này trong tài khoản của bạn.` |
 
 ## 8. Kiểm tra và hướng dẫn QA
 
@@ -692,6 +743,13 @@ Migration `007_workshop_completion.sql` chuyển các trường sau sang JSONB:
 
 Migration `010_workshop_quotation_version.sql` thêm `service_quotations.quotation_version` (mặc định `1`) để Parts nhận diện và thay reservation theo phiên bản báo giá.
 
+| Migration `013_workshop_recall_remedy.sql` | Tạo/thêm trường `remedy_type` & `completion_status` cho bảng recall: |
+| --- | --- |
+| `ALTER TABLE public.recall_campaigns` | `ADD COLUMN IF NOT EXISTS remedy_type VARCHAR(32)` |
+| `ALTER TABLE public.recall_campaign_vins` | `ADD COLUMN IF NOT EXISTS completion_status VARCHAR(32) NOT NULL DEFAULT 'NOT_STARTED'` |
+| `UPDATE public.recall_campaign_vins` | `SET completion_status = 'NOT_STARTED' WHERE completion_status IS NULL` |
+| `UPDATE public.recall_campaigns` | `SET remedy_type = 'REPLACE_ALL' WHERE campaign_code = 'RECALL-DEMO-001'` |
+
 ## Ví dụ JSON các API P2
 
 ### W3 - Gói bảo dưỡng
@@ -734,9 +792,12 @@ GET /api/v1/services/maintenance-packages?mileageMilestone=10000
   "description": "Chiến dịch kiểm tra miễn phí",
   "defaultTaskName": "Hạng mục triệu hồi: kiểm tra phanh",
   "status": "ACTIVE",
+  "remedyType": "REPLACE_ALL",
   "vins": ["RL4BZ3CDX00000001", "RL4BZ3CDX00000002"]
 }
 ```
+
+`remedyType` là field optional (nullable) trên campaign; giá trị hợp lệ: `REPLACE_ALL`, `INSPECT_AND_REPLACE`, `SOFTWARE_UPDATE`, `INSPECT_ONLY`. Mặc định `REPLACE_ALL` nếu không truyền (xem §3.5). Campaign có `completionStatus` theo VIN (mặc định `NOT_STARTED`).
 
 ```http
 POST /api/v1/services/recalls/campaigns/{id}/invite
@@ -785,6 +846,8 @@ GET /api/v1/services/maintenance-reminders/mine
 ```
 
 `expectedMileage` là mốc active nhỏ nhất lớn hơn số km của lần COMPLETED/CLOSED gần nhất; nếu không còn mốc phù hợp, hệ thống dự phòng cộng 5.000 km.
+
+**Quy tắc làm tròn `nextServiceKm`**: mức tiếp theo được tính tròn theo mốc bảo dưỡng 5.000 km. Quy tắc: `(floor((currentMileage + delta)/5000) + 1) * 5000` với fallback `(floor(currentMileage/5000) + 1) * 5000`; mức không âm. Ví dụ: `currentMileage` 0 → `nextServiceKm` 5000; 6.000 → 10.000 (không là 11.000); 12.000 → 15.000; 15.000 → 20.000. `nextServiceKm` phải khớp `expectedMileage` của reminder (xem mục 2.2 trong `WORKSHOP_BE_FE_HANDOFF_2026-11-24.md`).
 
 ### W13 - CSAT
 

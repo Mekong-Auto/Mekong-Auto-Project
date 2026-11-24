@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
@@ -34,6 +35,7 @@ import java.util.UUID;
 
 @Service
 public class JobCardService {
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final JobCardRepository jobCardRepository;
     private final AppointmentRepository appointmentRepository;
@@ -83,7 +85,7 @@ public class JobCardService {
     public JobCard create(JobCard jobCard, String changedBy) {
         validateVin(jobCard.getVin());
         if (jobCard.getJobCardNumber() == null || jobCard.getJobCardNumber().isBlank()) {
-            jobCard.setJobCardNumber("JC-" + LocalDateTime.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+            jobCard.setJobCardNumber("JC-" + LocalDateTime.now(VIETNAM_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE)
                     + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         }
         if (jobCard.getStatus() == null || jobCard.getStatus().isBlank()) {
@@ -93,10 +95,10 @@ public class JobCardService {
             jobCard.setServiceType("GENERAL_REPAIR");
         }
         if (jobCard.getCreatedAt() == null) {
-            jobCard.setCreatedAt(LocalDateTime.now());
+            jobCard.setCreatedAt(LocalDateTime.now(VIETNAM_ZONE));
         }
         if (jobCard.getStartTime() == null) {
-            jobCard.setStartTime(LocalDateTime.now());
+            jobCard.setStartTime(LocalDateTime.now(VIETNAM_ZONE));
         }
         if (jobCard.getIntakeImages() == null) {
             jobCard.setIntakeImages("[]");
@@ -204,10 +206,10 @@ public class JobCardService {
         String oldStatus = jobCard.getStatus();
         jobCard.setStatus(normalizedStatus);
         if ("IN_PROGRESS".equals(normalizedStatus) && jobCard.getStartTime() == null) {
-            jobCard.setStartTime(LocalDateTime.now());
+            jobCard.setStartTime(LocalDateTime.now(VIETNAM_ZONE));
         }
         if ("COMPLETED".equals(normalizedStatus) || "CLOSED".equals(normalizedStatus)) {
-            jobCard.setEndTime(LocalDateTime.now());
+            jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
         }
         JobCard saved = jobCardRepository.save(jobCard);
         if (!normalizedStatus.equals(oldStatus)) {
@@ -275,7 +277,7 @@ public class JobCardService {
         jobCard.setStatus("CANCELLED");
         jobCard.setCancelledReason(reason == null || reason.isBlank()
                 ? "Cancelled by workshop staff" : reason.trim());
-        jobCard.setEndTime(LocalDateTime.now());
+        jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "CANCELLED", changedBy);
         return saved;
@@ -294,7 +296,7 @@ public class JobCardService {
                     "Job card can be handed over only from PAYMENT_PENDING");
         }
         jobCard.setStatus("COMPLETED");
-        jobCard.setEndTime(LocalDateTime.now());
+        jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "COMPLETED", changedBy);
         return saved;
@@ -392,7 +394,7 @@ public class JobCardService {
         JobCardStatusHistory history = new JobCardStatusHistory();
         history.setJobCardId(jobCard.getId());
         history.setStatus(status);
-        history.setChangedAt(LocalDateTime.now());
+        history.setChangedAt(LocalDateTime.now(VIETNAM_ZONE));
         history.setChangedBy(changedBy == null || changedBy.isBlank() ? "system" : changedBy);
         statusHistoryRepository.save(history);
     }

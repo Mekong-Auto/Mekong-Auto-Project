@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/v1/services")
@@ -47,7 +48,9 @@ public class ServiceQuotationController {
     }
 
     @GetMapping("/job-cards/{jobCardId}/quotations")
-    public List<ServiceQuotation> getByJobCard(@PathVariable UUID jobCardId, Authentication authentication) {
+    public List<ServiceQuotation> getByJobCard(@PathVariable UUID jobCardId, Authentication authentication,
+                                               HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
         return quotationService.getByJobCard(jobCardId, WorkshopCustomerIdentity.customerId(authentication));
     }
 

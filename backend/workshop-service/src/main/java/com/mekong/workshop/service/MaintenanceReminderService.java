@@ -43,7 +43,7 @@ public class MaintenanceReminderService {
                 .map(MaintenancePackage::getMileageMilestone)
                 .filter(milestone -> milestone > baseMileage)
                 .findFirst()
-                .orElse(baseMileage + 5000);
+                .orElse(((baseMileage / 5000) + 1) * 5000);
         LocalDate expectedDate = baseDate.plusMonths(6);
         boolean overdue = vehicle.getCurrentMileage() >= expectedMileage || LocalDate.now().isAfter(expectedDate);
         boolean dueSoon = !overdue && (vehicle.getCurrentMileage() >= expectedMileage - 500

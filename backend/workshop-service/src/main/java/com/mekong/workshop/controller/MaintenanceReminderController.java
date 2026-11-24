@@ -17,6 +17,6 @@ public class MaintenanceReminderController {
     @GetMapping("/mine")
     public List<MaintenanceReminderDTO> mine(Authentication authentication) {
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
-        return service.list(customerId);
+        return customerId == null ? List.of() : service.list(customerId);
     }
 }

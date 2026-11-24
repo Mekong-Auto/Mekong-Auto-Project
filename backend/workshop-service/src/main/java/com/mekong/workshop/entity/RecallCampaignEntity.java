@@ -30,4 +30,6 @@ public class RecallCampaignEntity {
     private java.math.BigDecimal laborHours;
     @Column(name = "issued_at")
     private OffsetDateTime issuedAt;
+    @Column(name = "remedy_type", length = 32)
+    private String remedyType;
 }
