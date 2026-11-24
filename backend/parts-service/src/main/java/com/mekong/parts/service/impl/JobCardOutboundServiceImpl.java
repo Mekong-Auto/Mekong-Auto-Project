@@ -31,6 +31,9 @@ import com.mekong.parts.service.JobCardOutboundService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import lombok.extern.slf4j.Slf4j;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -49,9 +52,12 @@ import java.util.stream.Collectors;
 /**
  * Hiện thực hóa nghiệp vụ tra cứu, xem trước cấp phát, giữ chỗ và giải phóng phụ tùng cho Lệnh sửa chữa (Workshop Stock Outbound & Reservation).
  */
+@Slf4j
 @Service
 @Transactional(readOnly = true)
 public class JobCardOutboundServiceImpl implements JobCardOutboundService {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(JobCardOutboundServiceImpl.class);
 
     private final JobCardPartRepository jobCardPartRepository;
     private final PartRepository partRepository;
@@ -61,6 +67,26 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
     private final com.mekong.parts.repository.PartStockTransactionRepository partStockTransactionRepository;
     private final com.mekong.parts.repository.PartOutboundIssueRepository partOutboundIssueRepository;
     private final com.mekong.parts.repository.PartOutboundIssueItemRepository partOutboundIssueItemRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.mekong.parts.repository.PartBackorderHoldRepository partBackorderHoldRepository;
+
+    private void acquireAdvisoryLock(String lockKey) {
+        if (entityManager == null || lockKey == null) {
+            return;
+        }
+        try {
+            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                    .setParameter("lockKey", lockKey)
+                    .getSingleResult();
+            log.debug("Đã khóa pg_advisory_xact_lock thành công cho key: {}", lockKey);
+        } catch (Exception ex) {
+            log.warn("Không thể khóa pg_advisory_xact_lock cho key: {} - {}", lockKey, ex.getMessage());
+        }
+    }
 
     public JobCardOutboundServiceImpl(JobCardPartRepository jobCardPartRepository,
                                      PartRepository partRepository,
@@ -303,6 +329,9 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
             throw new IllegalArgumentException("Danh sách phụ tùng cần giữ chỗ không được để trống");
         }
 
+        // Cấp độ 0 trong hệ thống khóa: Khóa Advisory Lock trên Job Card để tuần tự hóa các thao tác trên cùng Lệnh sửa chữa
+        acquireAdvisoryLock("JC-" + jobCardId);
+
         UUID quotationId = request.getQuotationId();
         Integer quotationVersion = request.getQuotationVersion();
 
@@ -346,9 +375,7 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         List<PartReservation> activeForJobCard = partReservationRepository
                 .findByJobCardIdAndStatus(jobCardId, PartReservationStatus.ACTIVE);
         for (PartReservation oldRes : activeForJobCard) {
-            boolean isAutoHold = (oldRes.getNotes() != null && oldRes.getNotes().contains("AUTO_HOLD"))
-                    || oldRes.getQuotationId().equals(jobCardId);
-            if (!oldRes.getQuotationId().equals(quotationId) && !isAutoHold) {
+            if (!oldRes.getQuotationId().equals(quotationId)) {
                 throw new PartReservationConflictException(
                         "Lệnh sửa chữa này đã tồn tại giữ chỗ (ACTIVE) thuộc Báo giá khác (" + oldRes.getQuotationId() +
                         "). Vui lòng hủy/giải phóng (Release) trước khi giữ chỗ cho báo giá mới.");
@@ -367,27 +394,16 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                         ") cũ hơn phiên bản đang hoạt động (" + activeOldRes.getQuotationVersion() + ").");
             }
         } else {
-            // Kiểm tra xem có reservation ACTIVE nào được tạo bởi Auto-Hold cho Job Card này không để kế thừa
-            for (PartReservation oldRes : activeForJobCard) {
-                if ((oldRes.getNotes() != null && oldRes.getNotes().contains("AUTO_HOLD"))
-                        || oldRes.getQuotationId().equals(jobCardId)) {
-                    activeOldRes = oldRes;
-                    break;
-                }
-            }
-
-            if (activeOldRes == null) {
-                // Không có ACTIVE reservation, nhưng kiểm tra xem có phiên bản lịch sử nào lớn hơn hoặc bằng không (Late-arriving older version)
-                List<PartReservation> allForQuotation = partReservationRepository
-                        .findByQuotationIdOrderByQuotationVersionDesc(quotationId);
-                if (!allForQuotation.isEmpty()) {
-                    PartReservation latestHistorical = allForQuotation.get(0);
-                    if (quotationVersion <= latestHistorical.getQuotationVersion()) {
-                        throw new PartReservationConflictException(
-                                "Phiên bản báo giá " + quotationVersion +
-                                " không hợp lệ vì đã tồn tại phiên bản " + latestHistorical.getQuotationVersion() +
-                                " (" + latestHistorical.getStatus() + "). Yêu cầu bị từ chối để tránh ghi đè lịch sử.");
-                    }
+            // Không có ACTIVE reservation, nhưng kiểm tra xem có phiên bản lịch sử nào lớn hơn hoặc bằng không (Late-arriving older version)
+            List<PartReservation> allForQuotation = partReservationRepository
+                    .findByQuotationIdOrderByQuotationVersionDesc(quotationId);
+            if (!allForQuotation.isEmpty()) {
+                PartReservation latestHistorical = allForQuotation.get(0);
+                if (quotationVersion <= latestHistorical.getQuotationVersion()) {
+                    throw new PartReservationConflictException(
+                            "Phiên bản báo giá " + quotationVersion +
+                            " không hợp lệ vì đã tồn tại phiên bản " + latestHistorical.getQuotationVersion() +
+                            " (" + latestHistorical.getStatus() + "). Yêu cầu bị từ chối để tránh ghi đè lịch sử.");
                 }
             }
         }
@@ -500,12 +516,22 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
             }
         }
 
+        // Tra cứu các phiếu Backorder Hold đang ở trạng thái HELD cho Job Card này
+        List<com.mekong.parts.entity.PartBackorderHold> activeHolds = (partBackorderHoldRepository != null)
+                ? partBackorderHoldRepository.findByJobCardIdAndStatusForUpdate(jobCardId, com.mekong.parts.dto.PartBackorderHoldStatus.HELD)
+                : Collections.emptyList();
+        Map<UUID, List<com.mekong.parts.entity.PartBackorderHold>> holdsByPartId = activeHolds.stream()
+                .collect(Collectors.groupingBy(com.mekong.parts.entity.PartBackorderHold::getPartId));
+
         // 8. Tính chênh lệch delta và kiểm tra tồn khả dụng theo quy tắc All-or-Nothing
         for (Part part : sortedParts) {
             String pNum = part.getPartNumber();
             int requested = aggregatedQuantities.getOrDefault(pNum, 0);
             int oldReserved = oldQuantities.getOrDefault(pNum, 0);
-            int delta = requested - oldReserved;
+            int heldForThisPart = holdsByPartId.getOrDefault(part.getPartId(), Collections.emptyList()).stream()
+                    .mapToInt(com.mekong.parts.entity.PartBackorderHold::getRemainingHoldQuantity)
+                    .sum();
+            int delta = requested - oldReserved - heldForThisPart;
 
             PartInventory inventory = lockedInventories.get(part.getPartId());
             int onHand = (inventory != null && inventory.getQuantityOnHand() != null) ? inventory.getQuantityOnHand() : 0;
@@ -519,7 +545,7 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                             .partNumber(pNum)
                             .partName(part.getPartName())
                             .quantityRequested(requested)
-                            .quantityAvailable(available + oldReserved)
+                            .quantityAvailable(available + oldReserved + heldForThisPart)
                             .shortageQuantity(delta - available)
                             .reason("Tồn kho khả dụng không đủ (cần thêm: " + delta + ", khả dụng: " + available + ")")
                             .build());
@@ -545,12 +571,14 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         // 9. Cả danh sách ĐỦ hàng -> Tiến hành cập nhật kho và thay thế nguyên tử
         LocalDateTime now = LocalDateTime.now();
 
-        // 9.1 Cập nhật quantity_reserved trong PartInventory cho tất cả phụ tùng tham gia
+        // 9.1 Cập nhật quantity_reserved trong PartInventory (không cộng trùng lượng đã giữ bởi Hold)
         for (Part part : sortedParts) {
             String pNum = part.getPartNumber();
             int requested = aggregatedQuantities.getOrDefault(pNum, 0);
             int oldReserved = oldQuantities.getOrDefault(pNum, 0);
-            int delta = requested - oldReserved;
+            int heldForThisPart = holdsByPartId.getOrDefault(part.getPartId(), Collections.emptyList()).stream()
+                    .mapToInt(com.mekong.parts.entity.PartBackorderHold::getRemainingHoldQuantity)
+                    .sum();
 
             PartInventory inventory = lockedInventories.get(part.getPartId());
             if (inventory == null) {
@@ -558,7 +586,9 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
             }
 
             int currentReserved = inventory.getQuantityReserved() != null ? inventory.getQuantityReserved() : 0;
-            int newReserved = Math.max(0, currentReserved + delta);
+            int deltaReserved = Math.max(0, requested - oldReserved - heldForThisPart);
+            int deltaReleased = Math.max(0, oldReserved - requested);
+            int newReserved = Math.max(0, currentReserved + deltaReserved - deltaReleased);
             inventory.setQuantityReserved(newReserved);
             partInventoryRepository.save(inventory);
         }
@@ -618,6 +648,32 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
 
         PartReservation saved = partReservationRepository.save(reservation);
 
+        // Chuyển giao các phiếu Backorder Hold sang Quotation Reservation chính thức (Atomic Adoption)
+        if (partBackorderHoldRepository != null && !activeHolds.isEmpty()) {
+            for (Part part : sortedParts) {
+                String pNum = part.getPartNumber();
+                int requested = aggregatedQuantities.getOrDefault(pNum, 0);
+                int oldReserved = oldQuantities.getOrDefault(pNum, 0);
+                int neededFromHold = Math.max(0, requested - oldReserved);
+
+                List<com.mekong.parts.entity.PartBackorderHold> pHolds = holdsByPartId.getOrDefault(part.getPartId(), Collections.emptyList());
+                int remToAdopt = neededFromHold;
+                for (com.mekong.parts.entity.PartBackorderHold h : pHolds) {
+                    if (remToAdopt <= 0) break;
+                    int hRem = h.getRemainingHoldQuantity();
+                    int adopt = Math.min(remToAdopt, hRem);
+                    h.setQuantityAdopted(h.getQuantityAdopted() + adopt);
+                    if (h.getRemainingHoldQuantity() == 0) {
+                        h.setStatus(com.mekong.parts.dto.PartBackorderHoldStatus.ADOPTED);
+                    }
+                    h.setAdoptedAt(now);
+                    h.setAdoptedReservationId(saved.getReservationId());
+                    partBackorderHoldRepository.save(h);
+                    remToAdopt -= adopt;
+                }
+            }
+        }
+
         // Gán itemId cho từng response (an toàn với null itemId trong mock)
         Map<UUID, UUID> partToItemId = new LinkedHashMap<>();
         if (saved.getItems() != null) {
@@ -656,6 +712,9 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
             throw new IllegalArgumentException("quotationId không được để trống");
         }
 
+        // Cấp độ 0 trong hệ thống khóa: Khóa Advisory Lock trên Job Card
+        acquireAdvisoryLock("JC-" + jobCardId);
+
         UUID quotationId = request.getQuotationId();
         Integer reqVersion = request.getQuotationVersion();
 
@@ -665,21 +724,12 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
             throw new ResourceNotFoundException("Không tìm thấy thông tin giữ chỗ phụ tùng cho Lệnh sửa chữa " + jobCardId);
         }
 
-        // 2. Tìm phiếu giữ chỗ khớp quotationId
+        // 2. Tìm phiếu giữ chỗ khớp quotationId (Tuyệt đối không dùng fallback nhận vơ Báo giá khác hoặc ID giả)
         List<PartReservation> matchingQuotation = reservations.stream()
                 .filter(r -> r.getQuotationId().equals(quotationId))
                 .collect(Collectors.toList());
         if (matchingQuotation.isEmpty()) {
-            // Hỗ trợ giải phóng phiếu giữ chỗ tạo tự động bởi Auto-Hold
-            List<PartReservation> autoHoldRes = reservations.stream()
-                    .filter(r -> r.getStatus() == PartReservationStatus.ACTIVE &&
-                            ((r.getNotes() != null && r.getNotes().contains("AUTO_HOLD")) || r.getQuotationId().equals(jobCardId)))
-                    .collect(Collectors.toList());
-            if (!autoHoldRes.isEmpty()) {
-                matchingQuotation = autoHoldRes;
-            } else {
-                throw new IllegalArgumentException("Báo giá " + quotationId + " không khớp với thông tin giữ chỗ của Lệnh sửa chữa " + jobCardId);
-            }
+            throw new IllegalArgumentException("Báo giá " + quotationId + " không khớp với thông tin giữ chỗ của Lệnh sửa chữa " + jobCardId);
         }
 
         // 3. Nếu request truyền quotationVersion, phải khớp chính xác version để tránh giải phóng nhầm phiên bản mới
@@ -889,6 +939,9 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
             throw new IllegalArgumentException("Danh sách phụ tùng cần xuất kho không được để trống");
         }
 
+        // Cấp độ 0 trong hệ thống khóa: Khóa Advisory Lock trên Job Card
+        acquireAdvisoryLock("JC-" + jobCardId);
+
         // 1. Kiểm tra Idempotency bền vững qua bảng part_outbound_issues
         Optional<com.mekong.parts.entity.PartOutboundIssue> existingIssueOpt =
                 partOutboundIssueRepository.findByRequestId(request.getRequestId());
@@ -939,16 +992,6 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         List<PartReservation> quotationReservations = reservations.stream()
                 .filter(r -> r.getQuotationId().equals(request.getQuotationId()))
                 .collect(Collectors.toList());
-
-        if (quotationReservations.isEmpty()) {
-            List<PartReservation> autoHoldRes = reservations.stream()
-                    .filter(r -> r.getStatus() == PartReservationStatus.ACTIVE &&
-                            ((r.getNotes() != null && r.getNotes().contains("AUTO_HOLD")) || r.getQuotationId().equals(jobCardId)))
-                    .collect(Collectors.toList());
-            if (!autoHoldRes.isEmpty()) {
-                quotationReservations = autoHoldRes;
-            }
-        }
 
         if (quotationReservations.isEmpty()) {
             throw new PartReservationConflictException(

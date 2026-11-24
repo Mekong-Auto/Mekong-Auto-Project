@@ -84,6 +84,9 @@ public class PartBackorderAutoHoldIT {
     @Autowired
     private PartStockTransactionRepository partStockTransactionRepository;
 
+    @Autowired
+    private com.mekong.parts.repository.PartBackorderHoldRepository partBackorderHoldRepository;
+
     private Part createTestPart(String prefix) {
         String code = prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
         return partRepository.saveAndFlush(Part.builder()
@@ -158,17 +161,19 @@ public class PartBackorderAutoHoldIT {
         assertThat(inv.getQuantityReserved()).isEqualTo(5);
         assertThat(inv.getQuantityAvailable()).isZero();
 
-        // Kiểm tra bản ghi PartReservation
-        List<PartReservation> reservations = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
-        assertThat(reservations).hasSize(1);
-        PartReservation res = reservations.get(0);
-        assertThat(res.getStatus()).isEqualTo(PartReservationStatus.ACTIVE);
-        assertThat(res.getNotes()).contains("AUTO_HOLD");
+        // Kiểm tra bản ghi PartBackorderHold độc lập (không tạo PartReservation giả khi chưa có báo giá)
+        List<com.mekong.parts.entity.PartBackorderHold> holds = partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(holds).hasSize(1);
+        com.mekong.parts.entity.PartBackorderHold hold = holds.get(0);
+        assertThat(hold.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.HELD);
+        assertThat(hold.getQuantityHeld()).isEqualTo(5);
+        assertThat(hold.getQuantityAdopted()).isZero();
+        assertThat(hold.getQuantityReleased()).isZero();
+        assertThat(hold.getPartId()).isEqualTo(part.getPartId());
 
-        List<PartReservationItem> resItems = partReservationItemRepository.findByReservationReservationId(res.getReservationId());
-        assertThat(resItems).hasSize(1);
-        assertThat(resItems.get(0).getPartId()).isEqualTo(part.getPartId());
-        assertThat(resItems.get(0).getQuantityReserved()).isEqualTo(5);
+        // Xác nhận không tạo PartReservation giả
+        List<PartReservation> reservations = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(reservations).isEmpty();
 
         // Kiểm tra audit trail trong part_stock_transactions
         List<PartStockTransaction> txs = partStockTransactionRepository.findByReferenceNumber("RCV-" + requestId);
@@ -247,12 +252,16 @@ public class PartBackorderAutoHoldIT {
         assertThat(inv2.getQuantityReserved()).isEqualTo(8); // 3 + 5 = 8 giữ chỗ
         assertThat(inv2.getQuantityAvailable()).isEqualTo(2); // 2 tồn chung vẫn nguyên vẹn
 
-        // Kiểm tra reservation record: chỉ có 1 reservation cho Job Card, được cộng dồn lên 8
+        // Kiểm tra bản ghi PartBackorderHold: có 2 đợt hold độc lập (3 cái và 5 cái) cho Job Card, tổng cộng 8 cái
+        List<com.mekong.parts.entity.PartBackorderHold> holds = partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(holds).hasSize(2);
+        int totalHeld = holds.stream().mapToInt(com.mekong.parts.entity.PartBackorderHold::getQuantityHeld).sum();
+        assertThat(totalHeld).isEqualTo(8);
+        assertThat(holds).allMatch(h -> h.getStatus() == com.mekong.parts.dto.PartBackorderHoldStatus.HELD);
+
+        // Xác nhận không tạo PartReservation giả khi chưa có báo giá
         List<PartReservation> reservations = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
-        assertThat(reservations).hasSize(1);
-        List<PartReservationItem> resItems = partReservationItemRepository.findByReservationReservationId(reservations.get(0).getReservationId());
-        assertThat(resItems).hasSize(1);
-        assertThat(resItems.get(0).getQuantityReserved()).isEqualTo(8);
+        assertThat(reservations).isEmpty();
     }
 
     @Test
@@ -369,11 +378,15 @@ public class PartBackorderAutoHoldIT {
         assertThat(inv.getQuantityReserved()).isEqualTo(2);
         assertThat(inv.getQuantityAvailable()).isEqualTo(3);
 
-        // Bản ghi reservation chỉ giữ đúng 2
+        // Bản ghi PartBackorderHold chỉ giữ đúng nhu cầu thiếu (2 cái)
+        List<com.mekong.parts.entity.PartBackorderHold> holds = partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(holds).hasSize(1);
+        assertThat(holds.get(0).getQuantityHeld()).isEqualTo(2);
+        assertThat(holds.get(0).getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.HELD);
+
+        // Xác nhận không tạo PartReservation giả
         List<PartReservation> reservations = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
-        assertThat(reservations).hasSize(1);
-        List<PartReservationItem> items = partReservationItemRepository.findByReservationReservationId(reservations.get(0).getReservationId());
-        assertThat(items.get(0).getQuantityReserved()).isEqualTo(2);
+        assertThat(reservations).isEmpty();
 
         // Trạng thái JobCardPart được cập nhật thành RESERVED
         List<JobCardPart> jcParts = jobCardPartRepository.findByJobCardId(jobCardId);
@@ -560,7 +573,7 @@ public class PartBackorderAutoHoldIT {
     }
 
     @Test
-    @DisplayName("8. Chu trình Xuất kho (Issue) trực tiếp từ Auto-Held Reservation")
+    @DisplayName("8. Chu trình Xuất kho (Issue): Không cho phép xuất trực tiếp khi chưa Adopt Báo giá hợp lệ")
     void testAutoHold_IssueLifecycle() {
         Part part = createTestPart("AH-ISSUE");
         createInventory(part.getPartId(), 0, 0);
@@ -581,7 +594,7 @@ public class PartBackorderAutoHoldIT {
                 .build());
         po.addItem(poItem);
 
-        // Nhận hàng -> Auto-Hold 3 cái
+        // Nhận hàng -> Auto-Hold 3 cái vào bảng PartBackorderHold
         backorderService.receiveBackorder(
                 po.getPoId(),
                 PartBackorderReceiveRequestDTO.builder()
@@ -601,9 +614,9 @@ public class PartBackorderAutoHoldIT {
         assertThat(invBeforeIssue.getQuantityOnHand()).isEqualTo(3);
         assertThat(invBeforeIssue.getQuantityReserved()).isEqualTo(3);
 
-        // Xuất kho trực tiếp cho Job Card (dùng jobCardId làm quotationId theo Auto-Hold)
+        // 1. Thử xuất kho trực tiếp khi chưa có Báo giá chính thức -> Bị từ chối (không dùng ID giả nhận vơ)
         UUID issueRequestId = UUID.randomUUID();
-        PartOutboundIssueResponseDTO issueRes = jobCardOutboundService.issueJobCardParts(
+        assertThatThrownBy(() -> jobCardOutboundService.issueJobCardParts(
                 jobCardId,
                 PartOutboundIssueRequestDTO.builder()
                         .requestId(issueRequestId)
@@ -611,7 +624,32 @@ public class PartBackorderAutoHoldIT {
                         .quotationVersion(1)
                         .items(List.of(new PartOutboundIssueItemRequestDTO(part.getPartNumber(), 3)))
                         .performedBy(UUID.randomUUID())
-                        .notes("Xuất kho từ hàng Auto-Hold")
+                        .notes("Thử xuất kho khi chưa có báo giá")
+                        .build()
+        )).isInstanceOf(Exception.class);
+
+        // 2. Workshop hoàn tất Báo giá chính thức và gọi Reserve -> Kích hoạt cơ chế Chuyển giao (Adoption) nguyên tử
+        UUID formalQuotationId = UUID.randomUUID();
+        jobCardOutboundService.reserveJobCardParts(
+                jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(formalQuotationId)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 3)))
+                        .notes("Chính thức giữ chỗ sau khi khách duyệt")
+                        .build()
+        );
+
+        // 3. Xuất kho chính thức theo Báo giá hợp lệ
+        PartOutboundIssueResponseDTO issueRes = jobCardOutboundService.issueJobCardParts(
+                jobCardId,
+                PartOutboundIssueRequestDTO.builder()
+                        .requestId(issueRequestId)
+                        .quotationId(formalQuotationId)
+                        .quotationVersion(1)
+                        .items(List.of(new PartOutboundIssueItemRequestDTO(part.getPartNumber(), 3)))
+                        .performedBy(UUID.randomUUID())
+                        .notes("Xuất kho từ hàng Auto-Hold đã được Adopt")
                         .build()
         );
 
@@ -627,7 +665,7 @@ public class PartBackorderAutoHoldIT {
     }
 
     @Test
-    @DisplayName("9. Chu trình Giải phóng (Release) trực tiếp từ Auto-Held Reservation")
+    @DisplayName("9. Chu trình Giải phóng (Release): Không cho phép giải phóng khi chưa có Báo giá hợp lệ")
     void testAutoHold_ReleaseLifecycle() {
         Part part = createTestPart("AH-REL");
         createInventory(part.getPartId(), 0, 0);
@@ -664,11 +702,30 @@ public class PartBackorderAutoHoldIT {
                         .build()
         );
 
-        // Giải phóng giữ chỗ (Release)
-        PartReservationReleaseResponseDTO relRes = jobCardOutboundService.releaseJobCardParts(
+        // 1. Giải phóng giữ chỗ trực tiếp khi chưa có Báo giá -> Bị từ chối vì thiếu căn cứ Báo giá
+        assertThatThrownBy(() -> jobCardOutboundService.releaseJobCardParts(
                 jobCardId,
                 PartReservationReleaseRequestDTO.builder()
                         .quotationId(jobCardId)
+                        .reason("Khách hàng hủy sửa chữa")
+                        .build()
+        )).isInstanceOf(Exception.class);
+
+        // 2. Khi Workshop đã liên kết Báo giá (Adoption) -> Giải phóng thành công
+        UUID formalQuotationId = UUID.randomUUID();
+        jobCardOutboundService.reserveJobCardParts(
+                jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(formalQuotationId)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 5)))
+                        .build()
+        );
+
+        PartReservationReleaseResponseDTO relRes = jobCardOutboundService.releaseJobCardParts(
+                jobCardId,
+                PartReservationReleaseRequestDTO.builder()
+                        .quotationId(formalQuotationId)
                         .reason("Khách hàng hủy sửa chữa")
                         .build()
         );
@@ -708,7 +765,7 @@ public class PartBackorderAutoHoldIT {
                 .build());
         po.addItem(poItem);
 
-        // Nhận hàng -> Auto-Hold 4 cái
+        // Nhận hàng -> Auto-Hold 4 cái vào bảng part_backorder_holds
         backorderService.receiveBackorder(
                 po.getPoId(),
                 PartBackorderReceiveRequestDTO.builder()
@@ -745,12 +802,18 @@ public class PartBackorderAutoHoldIT {
         assertThat(inv.getQuantityReserved()).isEqualTo(4);
         assertThat(inv.getQuantityAvailable()).isZero();
 
-        // Bản ghi Auto-Hold cũ đã được đánh dấu CANCELLED, bản ghi mới mang quotationId chính thức
+        // Bản ghi PartBackorderHold được chuyển sang ADOPTED và liên kết với reservationId chính thức
+        List<com.mekong.parts.entity.PartBackorderHold> holds = partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(holds).hasSize(1);
+        com.mekong.parts.entity.PartBackorderHold hold = holds.get(0);
+        assertThat(hold.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.ADOPTED);
+        assertThat(hold.getQuantityAdopted()).isEqualTo(4);
+        assertThat(hold.getAdoptedReservationId()).isEqualTo(formalRes.getReservationId());
+
+        // Chỉ có đúng 1 bản ghi PartReservation ACTIVE chính thức, không có bản ghi CANCELLED rác
         List<PartReservation> allRes = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
-        long activeCount = allRes.stream().filter(r -> r.getStatus() == PartReservationStatus.ACTIVE).count();
-        long cancelledCount = allRes.stream().filter(r -> r.getStatus() == PartReservationStatus.CANCELLED).count();
-        assertThat(activeCount).isEqualTo(1);
-        assertThat(cancelledCount).isEqualTo(1);
+        assertThat(allRes).hasSize(1);
+        assertThat(allRes.get(0).getStatus()).isEqualTo(PartReservationStatus.ACTIVE);
     }
 
     @Test

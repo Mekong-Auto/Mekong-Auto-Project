@@ -80,6 +80,9 @@ public class PartBackorderServiceImpl implements PartBackorderService {
     private final PartReservationRepository partReservationRepository;
     private final PartReservationItemRepository partReservationItemRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.mekong.parts.repository.PartBackorderHoldRepository partBackorderHoldRepository;
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -403,19 +406,37 @@ public class PartBackorderServiceImpl implements PartBackorderService {
             pairs.add(new ReceiveItemPair(itemReq, matchedPoItem, part));
         }
 
-        // 5. Khóa bi quan Part và PartInventory theo thứ tự partId tăng dần để triệt tiêu Deadlock
+        // Level 0 trong hệ thống khóa: Khóa Advisory Lock trên các Job Card mục tiêu theo thứ tự tăng dần
+        List<UUID> targetJobCardIds = pairs.stream()
+                .map(p -> p.poItem().getTargetJobCardId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
+        targetJobCardIds.forEach(jcId -> acquireAdvisoryLock("JC-" + jcId));
+
+        // Level 2 trong hệ thống khóa: Khóa bi quan PartReservation ACTIVE hiện hữu của các Job Card TRƯỚC khi khóa tồn kho
+        // Thứ tự khóa đồng bộ toàn hệ thống: Advisory(JobCard) -> PO -> PartReservation -> PartInventory -> Part
+        Map<UUID, PartReservation> activeReservationCache = new HashMap<>();
+        if (partReservationRepository != null) {
+            for (UUID jcId : targetJobCardIds) {
+                List<PartReservation> activeList = partReservationRepository
+                        .findByJobCardIdAndStatus(jcId, PartReservationStatus.ACTIVE);
+                if (!activeList.isEmpty()) {
+                    PartReservation lockedRes = partReservationRepository
+                            .findByIdForUpdate(activeList.get(0).getReservationId())
+                            .orElse(activeList.get(0));
+                    activeReservationCache.put(jcId, lockedRes);
+                }
+            }
+        }
+
+        // Level 3 trong hệ thống khóa: Khóa bi quan Part và PartInventory theo thứ tự partId tăng dần để triệt tiêu Deadlock
         List<UUID> distinctPartIds = pairs.stream()
                 .map(p -> p.part().getPartId())
                 .distinct()
                 .sorted()
                 .toList();
-
-        // Khóa Advisory Lock trên các Job Card mục tiêu để tránh race condition giữa các đợt nhận và giữ chỗ đồng thời
-        pairs.stream()
-                .map(p -> p.poItem().getTargetJobCardId())
-                .filter(Objects::nonNull)
-                .distinct()
-                .forEach(jcId -> acquireAdvisoryLock("JC-" + jcId));
 
         Map<UUID, Part> lockedPartMap = new HashMap<>();
         Map<UUID, PartInventory> lockedInventoryMap = new HashMap<>();
@@ -434,7 +455,6 @@ public class PartBackorderServiceImpl implements PartBackorderService {
         List<PartBackorderReceiveItemResponseDTO> responseItems = new ArrayList<>();
         int totalQtyReceivedThisTime = 0;
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        Map<UUID, PartReservation> activeReservationCache = new HashMap<>();
 
         String refNo = request.getRequestId() != null
                 ? "RCV-" + request.getRequestId()
@@ -479,7 +499,7 @@ public class PartBackorderServiceImpl implements PartBackorderService {
             int holdQty = 0;
 
             if (targetJobCardId != null && partReservationRepository != null) {
-                // 1. Xác định nhu cầu còn thiếu thực tế của Job Card
+                // 1. Xác định nhu cầu còn thiếu thực tế của Job Card (Không fallback quantity_ordered khi không có căn cứ)
                 JobCardPart targetJobCardPart = null;
                 if (targetPartRequestId != null && jobCardPartRepository != null) {
                     targetJobCardPart = jobCardPartRepository.findById(targetPartRequestId)
@@ -494,29 +514,8 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                             .orElse(null);
                 }
 
-                int totalRemainingNeeded;
-                if (targetJobCardPart != null) {
-                    if (targetJobCardPart.getStatus() == JobCardPartStatus.ISSUED || targetJobCardPart.getStatus() == JobCardPartStatus.RETURNED) {
-                        totalRemainingNeeded = 0;
-                    } else {
-                        int requested = targetJobCardPart.getQuantityRequested() != null ? targetJobCardPart.getQuantityRequested() : 0;
-                        int issued = targetJobCardPart.getQuantityIssued() != null ? targetJobCardPart.getQuantityIssued() : 0;
-                        totalRemainingNeeded = Math.max(0, requested - issued);
-                    }
-                } else {
-                    totalRemainingNeeded = poItem.getQuantityOrdered() != null ? poItem.getQuantityOrdered() : qtyThisTime;
-                }
-
-                // 2. Tra cứu phiếu giữ chỗ ACTIVE hiện hữu cho Job Card
+                // Tra cứu phiếu giữ chỗ ACTIVE hiện hữu cho Job Card (đã được khóa bi quan ở Level 2)
                 PartReservation activeRes = activeReservationCache.get(targetJobCardId);
-                if (activeRes == null) {
-                    List<PartReservation> activeResList = partReservationRepository
-                            .findByJobCardIdAndStatus(targetJobCardId, PartReservationStatus.ACTIVE);
-                    if (!activeResList.isEmpty()) {
-                        activeRes = activeResList.get(0);
-                        activeReservationCache.put(targetJobCardId, activeRes);
-                    }
-                }
 
                 int currentlyHeldUnissued = 0;
                 PartReservationItem resItemForPart = null;
@@ -528,11 +527,39 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                     if (resItemForPart != null) {
                         int rQty = resItemForPart.getQuantityReserved() != null ? resItemForPart.getQuantityReserved() : 0;
                         int iQty = resItemForPart.getQuantityIssued() != null ? resItemForPart.getQuantityIssued() : 0;
-                        currentlyHeldUnissued = Math.max(0, rQty - iQty);
+                        currentlyHeldUnissued += Math.max(0, rQty - iQty);
                     }
                 }
 
-                // 3. Tính số lượng Auto-Hold: chỉ giữ lượng còn thiếu thực tế, không vượt quá đợt nhận và nhu cầu
+                // Cộng dồn lượng đã được giữ bởi các PartBackorderHold (HELD) chưa được adopt
+                if (partBackorderHoldRepository != null) {
+                    List<com.mekong.parts.entity.PartBackorderHold> existingHolds = partBackorderHoldRepository
+                            .findByJobCardIdAndStatus(targetJobCardId, com.mekong.parts.dto.PartBackorderHoldStatus.HELD);
+                    int holdTotal = existingHolds.stream()
+                            .filter(h -> Objects.equals(h.getPartId(), part.getPartId()))
+                            .mapToInt(com.mekong.parts.entity.PartBackorderHold::getRemainingHoldQuantity)
+                            .sum();
+                    currentlyHeldUnissued += holdTotal;
+                }
+
+                int totalRemainingNeeded = 0;
+                if (targetJobCardPart != null) {
+                    if (targetJobCardPart.getStatus() != JobCardPartStatus.ISSUED
+                            && targetJobCardPart.getStatus() != JobCardPartStatus.RETURNED) {
+                        int requested = targetJobCardPart.getQuantityRequested() != null ? targetJobCardPart.getQuantityRequested() : 0;
+                        int issued = targetJobCardPart.getQuantityIssued() != null ? targetJobCardPart.getQuantityIssued() : 0;
+                        totalRemainingNeeded = Math.max(0, requested - issued);
+                    }
+                } else if (resItemForPart != null) {
+                    // Nếu không có JobCardPart nhưng có reservation item thuộc active quotation reservation
+                    int rQty = resItemForPart.getQuantityReserved() != null ? resItemForPart.getQuantityReserved() : 0;
+                    int iQty = resItemForPart.getQuantityIssued() != null ? resItemForPart.getQuantityIssued() : 0;
+                    totalRemainingNeeded = Math.max(0, rQty - iQty);
+                } else if (poItem.getTargetJobCardId() != null && poItem.getQuantityOrdered() != null) {
+                    totalRemainingNeeded = poItem.getQuantityOrdered();
+                }
+
+                // 2. Tính số lượng Auto-Hold: Chỉ giữ lượng thiếu thực tế
                 int netShortage = Math.max(0, totalRemainingNeeded - currentlyHeldUnissued);
                 holdQty = Math.min(qtyThisTime, netShortage);
 
@@ -563,38 +590,27 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                         activeRes.setUpdatedAt(now);
                         activeRes = partReservationRepository.save(activeRes);
                         activeReservationCache.put(targetJobCardId, activeRes);
-                    } else {
-                        List<PartReservation> historical = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(targetJobCardId);
-                        UUID quotationId;
-                        int quotationVersion;
-                        if (!historical.isEmpty()) {
-                            quotationId = historical.get(0).getQuotationId();
-                            quotationVersion = historical.get(0).getQuotationVersion() + 1;
-                        } else {
-                            quotationId = targetJobCardId;
-                            quotationVersion = 1;
-                        }
 
-                        PartReservation newRes = PartReservation.builder()
+                        log.info("Auto-Hold vào Quotation Reservation thành công cho Job Card {} (Quotation: {}, v{}): partId={}, partNumber={}, holdQty={}, totalReserved={}",
+                                targetJobCardId, activeRes.getQuotationId(), activeRes.getQuotationVersion(),
+                                part.getPartId(), part.getPartNumber(), holdQty, inventory.getQuantityReserved());
+                    } else if (partBackorderHoldRepository != null) {
+                        // Tạo phiếu giữ hàng độc lập PartBackorderHold không dùng quotationId/version giả!
+                        com.mekong.parts.entity.PartBackorderHold hold = com.mekong.parts.entity.PartBackorderHold.builder()
                                 .jobCardId(targetJobCardId)
-                                .quotationId(quotationId)
-                                .quotationVersion(quotationVersion)
-                                .status(PartReservationStatus.ACTIVE)
-                                .notes("AUTO_HOLD:PO-" + po.getPoNumber())
-                                .createdAt(now)
-                                .build();
-
-                        PartReservationItem newItem = PartReservationItem.builder()
-                                .reservation(newRes)
+                                .poId(po.getPoId())
+                                .poItemId(poItem.getPoItemId())
                                 .partId(part.getPartId())
-                                .partNumber(part.getPartNumber())
-                                .quantityReserved(holdQty)
-                                .quantityIssued(0)
+                                .quantityHeld(holdQty)
+                                .quantityAdopted(0)
+                                .quantityReleased(0)
+                                .status(com.mekong.parts.dto.PartBackorderHoldStatus.HELD)
+                                .notes("BACKORDER_HOLD:PO-" + po.getPoNumber())
                                 .createdAt(now)
                                 .build();
-                        newRes.addItem(newItem);
-                        activeRes = partReservationRepository.save(newRes);
-                        activeReservationCache.put(targetJobCardId, activeRes);
+                        partBackorderHoldRepository.save(hold);
+                        log.info("Đã tạo PartBackorderHold độc lập cho Job Card {}: holdId={}, partId={}, qtyHeld={}, totalReserved={}",
+                                targetJobCardId, hold.getHoldId(), part.getPartId(), holdQty, inventory.getQuantityReserved());
                     }
 
                     if (targetJobCardPart != null && jobCardPartRepository != null) {
@@ -603,9 +619,6 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                             jobCardPartRepository.save(targetJobCardPart);
                         }
                     }
-
-                    log.info("Auto-Hold thành công cho Job Card {}: partId={}, partNumber={}, holdQty={}, totalReserved={}",
-                            targetJobCardId, part.getPartId(), part.getPartNumber(), holdQty, inventory.getQuantityReserved());
                 }
             }
 
