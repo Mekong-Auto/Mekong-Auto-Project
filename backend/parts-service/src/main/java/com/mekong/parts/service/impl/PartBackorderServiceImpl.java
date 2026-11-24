@@ -3,7 +3,9 @@ package com.mekong.parts.service.impl;
 import com.mekong.parts.client.OemFactoryClient;
 import com.mekong.parts.common.exception.PartBackorderConflictException;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
+import com.mekong.parts.dto.JobCardPartStatus;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.PartReservationStatus;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemResponseDTO;
@@ -13,15 +15,21 @@ import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO;
 import com.mekong.parts.dto.backorder.PartBackorderResponseDTO;
 import com.mekong.parts.dto.oem.OemPartsOrderResponseDTO;
+import com.mekong.parts.entity.JobCardPart;
 import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.entity.PartPOItem;
 import com.mekong.parts.entity.PartPurchaseOrder;
+import com.mekong.parts.entity.PartReservation;
+import com.mekong.parts.entity.PartReservationItem;
 import com.mekong.parts.entity.PartStockTransaction;
+import com.mekong.parts.repository.JobCardPartRepository;
 import com.mekong.parts.repository.PartInventoryRepository;
 import com.mekong.parts.repository.PartPOItemRepository;
 import com.mekong.parts.repository.PartPurchaseOrderRepository;
 import com.mekong.parts.repository.PartRepository;
+import com.mekong.parts.repository.PartReservationItemRepository;
+import com.mekong.parts.repository.PartReservationRepository;
 import com.mekong.parts.repository.PartStockTransactionRepository;
 import com.mekong.parts.service.PartBackorderService;
 import com.mekong.parts.service.StockCostCalculator;
@@ -68,6 +76,9 @@ public class PartBackorderServiceImpl implements PartBackorderService {
     private final PartInventoryRepository partInventoryRepository;
     private final PartStockTransactionRepository partStockTransactionRepository;
     private final OemFactoryClient oemFactoryClient;
+    private final JobCardPartRepository jobCardPartRepository;
+    private final PartReservationRepository partReservationRepository;
+    private final PartReservationItemRepository partReservationItemRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -79,7 +90,10 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                                    PartInventoryRepository partInventoryRepository,
                                    PartStockTransactionRepository partStockTransactionRepository,
                                    OemFactoryClient oemFactoryClient,
-                                   EntityManager entityManager) {
+                                   EntityManager entityManager,
+                                   JobCardPartRepository jobCardPartRepository,
+                                   PartReservationRepository partReservationRepository,
+                                   PartReservationItemRepository partReservationItemRepository) {
         this.purchaseOrderRepository = purchaseOrderRepository;
         this.poItemRepository = poItemRepository;
         this.partRepository = partRepository;
@@ -87,13 +101,27 @@ public class PartBackorderServiceImpl implements PartBackorderService {
         this.partStockTransactionRepository = partStockTransactionRepository;
         this.oemFactoryClient = oemFactoryClient;
         this.entityManager = entityManager;
+        this.jobCardPartRepository = jobCardPartRepository;
+        this.partReservationRepository = partReservationRepository;
+        this.partReservationItemRepository = partReservationItemRepository;
+    }
+
+    public PartBackorderServiceImpl(PartPurchaseOrderRepository purchaseOrderRepository,
+                                   PartPOItemRepository poItemRepository,
+                                   PartRepository partRepository,
+                                   PartInventoryRepository partInventoryRepository,
+                                   PartStockTransactionRepository partStockTransactionRepository,
+                                   OemFactoryClient oemFactoryClient,
+                                   EntityManager entityManager) {
+        this(purchaseOrderRepository, poItemRepository, partRepository, partInventoryRepository,
+                partStockTransactionRepository, oemFactoryClient, entityManager, null, null, null);
     }
 
     public PartBackorderServiceImpl(PartPurchaseOrderRepository purchaseOrderRepository,
                                    PartPOItemRepository poItemRepository,
                                    PartRepository partRepository,
                                    OemFactoryClient oemFactoryClient) {
-        this(purchaseOrderRepository, poItemRepository, partRepository, null, null, oemFactoryClient, null);
+        this(purchaseOrderRepository, poItemRepository, partRepository, null, null, oemFactoryClient, null, null, null, null);
     }
 
     @Override
@@ -382,6 +410,13 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                 .sorted()
                 .toList();
 
+        // Khóa Advisory Lock trên các Job Card mục tiêu để tránh race condition giữa các đợt nhận và giữ chỗ đồng thời
+        pairs.stream()
+                .map(p -> p.poItem().getTargetJobCardId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .forEach(jcId -> acquireAdvisoryLock("JC-" + jcId));
+
         Map<UUID, Part> lockedPartMap = new HashMap<>();
         Map<UUID, PartInventory> lockedInventoryMap = new HashMap<>();
 
@@ -395,10 +430,11 @@ public class PartBackorderServiceImpl implements PartBackorderService {
             lockedInventoryMap.put(pid, lockedInventory);
         }
 
-        // 6. Thực hiện cập nhật tồn kho, tính giá vốn và ghi nhật ký giao dịch kho
+        // 6. Thực hiện cập nhật tồn kho, tính giá vốn, Auto-Hold cho Job Card và ghi nhật ký giao dịch kho
         List<PartBackorderReceiveItemResponseDTO> responseItems = new ArrayList<>();
         int totalQtyReceivedThisTime = 0;
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        Map<UUID, PartReservation> activeReservationCache = new HashMap<>();
 
         String refNo = request.getRequestId() != null
                 ? "RCV-" + request.getRequestId()
@@ -432,10 +468,146 @@ public class PartBackorderServiceImpl implements PartBackorderService {
             part.setUnitCost(newUnitCost);
             partRepository.save(part);
 
-            // Cập nhật số lượng tồn kho (chỉ tăng quantity_on_hand, KHÔNG tăng quantity_reserved)
+            // Cập nhật số lượng tồn kho (tăng quantity_on_hand)
             int prevOnHand = inventory.getQuantityOnHand();
             int newOnHand = prevOnHand + qtyThisTime;
             inventory.setQuantityOnHand(newOnHand);
+
+            // Auto-Hold: Tự động bảo vệ hàng cho đúng Job Card mục tiêu trong cùng Transaction
+            UUID targetJobCardId = poItem.getTargetJobCardId();
+            UUID targetPartRequestId = poItem.getTargetPartRequestId();
+            int holdQty = 0;
+
+            if (targetJobCardId != null && partReservationRepository != null) {
+                // 1. Xác định nhu cầu còn thiếu thực tế của Job Card
+                JobCardPart targetJobCardPart = null;
+                if (targetPartRequestId != null && jobCardPartRepository != null) {
+                    targetJobCardPart = jobCardPartRepository.findById(targetPartRequestId)
+                            .filter(jcp -> Objects.equals(jcp.getJobCardId(), targetJobCardId) && Objects.equals(jcp.getPartId(), part.getPartId()))
+                            .orElse(null);
+                }
+                if (targetJobCardPart == null && jobCardPartRepository != null) {
+                    List<JobCardPart> jcpList = jobCardPartRepository.findByJobCardId(targetJobCardId);
+                    targetJobCardPart = jcpList.stream()
+                            .filter(jcp -> Objects.equals(jcp.getPartId(), part.getPartId()))
+                            .findFirst()
+                            .orElse(null);
+                }
+
+                int totalRemainingNeeded;
+                if (targetJobCardPart != null) {
+                    if (targetJobCardPart.getStatus() == JobCardPartStatus.ISSUED || targetJobCardPart.getStatus() == JobCardPartStatus.RETURNED) {
+                        totalRemainingNeeded = 0;
+                    } else {
+                        int requested = targetJobCardPart.getQuantityRequested() != null ? targetJobCardPart.getQuantityRequested() : 0;
+                        int issued = targetJobCardPart.getQuantityIssued() != null ? targetJobCardPart.getQuantityIssued() : 0;
+                        totalRemainingNeeded = Math.max(0, requested - issued);
+                    }
+                } else {
+                    totalRemainingNeeded = poItem.getQuantityOrdered() != null ? poItem.getQuantityOrdered() : qtyThisTime;
+                }
+
+                // 2. Tra cứu phiếu giữ chỗ ACTIVE hiện hữu cho Job Card
+                PartReservation activeRes = activeReservationCache.get(targetJobCardId);
+                if (activeRes == null) {
+                    List<PartReservation> activeResList = partReservationRepository
+                            .findByJobCardIdAndStatus(targetJobCardId, PartReservationStatus.ACTIVE);
+                    if (!activeResList.isEmpty()) {
+                        activeRes = activeResList.get(0);
+                        activeReservationCache.put(targetJobCardId, activeRes);
+                    }
+                }
+
+                int currentlyHeldUnissued = 0;
+                PartReservationItem resItemForPart = null;
+                if (activeRes != null && activeRes.getItems() != null) {
+                    resItemForPart = activeRes.getItems().stream()
+                            .filter(it -> Objects.equals(it.getPartId(), part.getPartId()))
+                            .findFirst()
+                            .orElse(null);
+                    if (resItemForPart != null) {
+                        int rQty = resItemForPart.getQuantityReserved() != null ? resItemForPart.getQuantityReserved() : 0;
+                        int iQty = resItemForPart.getQuantityIssued() != null ? resItemForPart.getQuantityIssued() : 0;
+                        currentlyHeldUnissued = Math.max(0, rQty - iQty);
+                    }
+                }
+
+                // 3. Tính số lượng Auto-Hold: chỉ giữ lượng còn thiếu thực tế, không vượt quá đợt nhận và nhu cầu
+                int netShortage = Math.max(0, totalRemainingNeeded - currentlyHeldUnissued);
+                holdQty = Math.min(qtyThisTime, netShortage);
+
+                if (holdQty > 0) {
+                    int prevReserved = inventory.getQuantityReserved() != null ? inventory.getQuantityReserved() : 0;
+                    inventory.setQuantityReserved(prevReserved + holdQty);
+
+                    if (activeRes != null) {
+                        if (resItemForPart != null) {
+                            resItemForPart.setQuantityReserved(resItemForPart.getQuantityReserved() + holdQty);
+                            if (partReservationItemRepository != null) {
+                                partReservationItemRepository.save(resItemForPart);
+                            }
+                        } else {
+                            PartReservationItem newItem = PartReservationItem.builder()
+                                    .reservation(activeRes)
+                                    .partId(part.getPartId())
+                                    .partNumber(part.getPartNumber())
+                                    .quantityReserved(holdQty)
+                                    .quantityIssued(0)
+                                    .createdAt(now)
+                                    .build();
+                            activeRes.addItem(newItem);
+                            if (partReservationItemRepository != null) {
+                                partReservationItemRepository.save(newItem);
+                            }
+                        }
+                        activeRes.setUpdatedAt(now);
+                        activeRes = partReservationRepository.save(activeRes);
+                        activeReservationCache.put(targetJobCardId, activeRes);
+                    } else {
+                        List<PartReservation> historical = partReservationRepository.findByJobCardIdOrderByCreatedAtDesc(targetJobCardId);
+                        UUID quotationId;
+                        int quotationVersion;
+                        if (!historical.isEmpty()) {
+                            quotationId = historical.get(0).getQuotationId();
+                            quotationVersion = historical.get(0).getQuotationVersion() + 1;
+                        } else {
+                            quotationId = targetJobCardId;
+                            quotationVersion = 1;
+                        }
+
+                        PartReservation newRes = PartReservation.builder()
+                                .jobCardId(targetJobCardId)
+                                .quotationId(quotationId)
+                                .quotationVersion(quotationVersion)
+                                .status(PartReservationStatus.ACTIVE)
+                                .notes("AUTO_HOLD:PO-" + po.getPoNumber())
+                                .createdAt(now)
+                                .build();
+
+                        PartReservationItem newItem = PartReservationItem.builder()
+                                .reservation(newRes)
+                                .partId(part.getPartId())
+                                .partNumber(part.getPartNumber())
+                                .quantityReserved(holdQty)
+                                .quantityIssued(0)
+                                .createdAt(now)
+                                .build();
+                        newRes.addItem(newItem);
+                        activeRes = partReservationRepository.save(newRes);
+                        activeReservationCache.put(targetJobCardId, activeRes);
+                    }
+
+                    if (targetJobCardPart != null && jobCardPartRepository != null) {
+                        if (currentlyHeldUnissued + holdQty >= totalRemainingNeeded) {
+                            targetJobCardPart.setStatus(JobCardPartStatus.RESERVED);
+                            jobCardPartRepository.save(targetJobCardPart);
+                        }
+                    }
+
+                    log.info("Auto-Hold thành công cho Job Card {}: partId={}, partNumber={}, holdQty={}, totalReserved={}",
+                            targetJobCardId, part.getPartId(), part.getPartNumber(), holdQty, inventory.getQuantityReserved());
+                }
+            }
 
             if (itemReq.getWarehouseLocation() != null && !itemReq.getWarehouseLocation().isBlank()) {
                 inventory.setWarehouseLocation(itemReq.getWarehouseLocation().trim());

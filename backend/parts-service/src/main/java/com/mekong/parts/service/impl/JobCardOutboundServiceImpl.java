@@ -346,7 +346,9 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         List<PartReservation> activeForJobCard = partReservationRepository
                 .findByJobCardIdAndStatus(jobCardId, PartReservationStatus.ACTIVE);
         for (PartReservation oldRes : activeForJobCard) {
-            if (!oldRes.getQuotationId().equals(quotationId)) {
+            boolean isAutoHold = (oldRes.getNotes() != null && oldRes.getNotes().contains("AUTO_HOLD"))
+                    || oldRes.getQuotationId().equals(jobCardId);
+            if (!oldRes.getQuotationId().equals(quotationId) && !isAutoHold) {
                 throw new PartReservationConflictException(
                         "Lệnh sửa chữa này đã tồn tại giữ chỗ (ACTIVE) thuộc Báo giá khác (" + oldRes.getQuotationId() +
                         "). Vui lòng hủy/giải phóng (Release) trước khi giữ chỗ cho báo giá mới.");
@@ -365,16 +367,27 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                         ") cũ hơn phiên bản đang hoạt động (" + activeOldRes.getQuotationVersion() + ").");
             }
         } else {
-            // Không có ACTIVE reservation, nhưng kiểm tra xem có phiên bản lịch sử nào lớn hơn hoặc bằng không (Late-arriving older version)
-            List<PartReservation> allForQuotation = partReservationRepository
-                    .findByQuotationIdOrderByQuotationVersionDesc(quotationId);
-            if (!allForQuotation.isEmpty()) {
-                PartReservation latestHistorical = allForQuotation.get(0);
-                if (quotationVersion <= latestHistorical.getQuotationVersion()) {
-                    throw new PartReservationConflictException(
-                            "Phiên bản báo giá " + quotationVersion +
-                            " không hợp lệ vì đã tồn tại phiên bản " + latestHistorical.getQuotationVersion() +
-                            " (" + latestHistorical.getStatus() + "). Yêu cầu bị từ chối để tránh ghi đè lịch sử.");
+            // Kiểm tra xem có reservation ACTIVE nào được tạo bởi Auto-Hold cho Job Card này không để kế thừa
+            for (PartReservation oldRes : activeForJobCard) {
+                if ((oldRes.getNotes() != null && oldRes.getNotes().contains("AUTO_HOLD"))
+                        || oldRes.getQuotationId().equals(jobCardId)) {
+                    activeOldRes = oldRes;
+                    break;
+                }
+            }
+
+            if (activeOldRes == null) {
+                // Không có ACTIVE reservation, nhưng kiểm tra xem có phiên bản lịch sử nào lớn hơn hoặc bằng không (Late-arriving older version)
+                List<PartReservation> allForQuotation = partReservationRepository
+                        .findByQuotationIdOrderByQuotationVersionDesc(quotationId);
+                if (!allForQuotation.isEmpty()) {
+                    PartReservation latestHistorical = allForQuotation.get(0);
+                    if (quotationVersion <= latestHistorical.getQuotationVersion()) {
+                        throw new PartReservationConflictException(
+                                "Phiên bản báo giá " + quotationVersion +
+                                " không hợp lệ vì đã tồn tại phiên bản " + latestHistorical.getQuotationVersion() +
+                                " (" + latestHistorical.getStatus() + "). Yêu cầu bị từ chối để tránh ghi đè lịch sử.");
+                    }
                 }
             }
         }
@@ -657,7 +670,16 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                 .filter(r -> r.getQuotationId().equals(quotationId))
                 .collect(Collectors.toList());
         if (matchingQuotation.isEmpty()) {
-            throw new IllegalArgumentException("Báo giá " + quotationId + " không khớp với thông tin giữ chỗ của Lệnh sửa chữa " + jobCardId);
+            // Hỗ trợ giải phóng phiếu giữ chỗ tạo tự động bởi Auto-Hold
+            List<PartReservation> autoHoldRes = reservations.stream()
+                    .filter(r -> r.getStatus() == PartReservationStatus.ACTIVE &&
+                            ((r.getNotes() != null && r.getNotes().contains("AUTO_HOLD")) || r.getQuotationId().equals(jobCardId)))
+                    .collect(Collectors.toList());
+            if (!autoHoldRes.isEmpty()) {
+                matchingQuotation = autoHoldRes;
+            } else {
+                throw new IllegalArgumentException("Báo giá " + quotationId + " không khớp với thông tin giữ chỗ của Lệnh sửa chữa " + jobCardId);
+            }
         }
 
         // 3. Nếu request truyền quotationVersion, phải khớp chính xác version để tránh giải phóng nhầm phiên bản mới
@@ -917,6 +939,16 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
         List<PartReservation> quotationReservations = reservations.stream()
                 .filter(r -> r.getQuotationId().equals(request.getQuotationId()))
                 .collect(Collectors.toList());
+
+        if (quotationReservations.isEmpty()) {
+            List<PartReservation> autoHoldRes = reservations.stream()
+                    .filter(r -> r.getStatus() == PartReservationStatus.ACTIVE &&
+                            ((r.getNotes() != null && r.getNotes().contains("AUTO_HOLD")) || r.getQuotationId().equals(jobCardId)))
+                    .collect(Collectors.toList());
+            if (!autoHoldRes.isEmpty()) {
+                quotationReservations = autoHoldRes;
+            }
+        }
 
         if (quotationReservations.isEmpty()) {
             throw new PartReservationConflictException(
