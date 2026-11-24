@@ -1,0 +1,3 @@
+$kind: folder
+description: Chạy thật liên hoàn 100% từ Đặt lịch -> Job Card -> Báo giá -> Khách duyệt (tự giữ phụ tùng 8085) -> IN_PROGRESS (tự xuất phụ tùng 8085) -> KTV hoàn thành -> QC Passed -> Checkout (TC_FIN_02) -> Handover -> CSAT 5 sao -> Lịch sử VIN.
+order: 2000

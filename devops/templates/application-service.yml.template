@@ -31,7 +31,6 @@ spring:
       connection-timeout: 20000
 
   jpa:
-    database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       # Khuyến nghị dùng validate để không tự ý sửa sai thiết kế bảng của nhóm
       ddl-auto: validate

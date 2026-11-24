@@ -1,0 +1,18 @@
+$kind: http-request
+name: 2A.1 [TC_SIM_02A] Lấy chiến dịch triệu hồi 50 VIN từ Mockoon OEM (3001)
+description: Kiểm chứng cổng hãng giả lập trả về đúng 50 mã VIN chuẩn 17 ký tự.
+url: '{{oem_base_url}}/api/v1/oem/recalls'
+method: GET
+headers:
+  Accept: application/json
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02A.1 - Mockoon OEM trả về đủ 50 VIN chuẩn 17 ký tự (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var json = pm.response.json();
+        pm.expect(json.affectedVins).to.be.an('array').with.lengthOf(50);
+        json.affectedVins.forEach(function (v) { pm.expect(v.length).to.eql(17); });
+    });
+  language: text/javascript
+order: 1000

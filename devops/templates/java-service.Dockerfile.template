@@ -30,9 +30,9 @@ COPY common-library/src ./common-library/src
 RUN mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl <SERVICE_NAME> dependency:go-offline
 
-# 2. Copy mã nguồn của dịch vụ và đóng gói JAR
+# 2. Copy mã nguồn của dịch vụ và đóng gói JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY <SERVICE_NAME>/src ./<SERVICE_NAME>/src
-RUN mvn -B -pl <SERVICE_NAME> -am package -DskipTests
+RUN mvn -B -pl <SERVICE_NAME> package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Runtime Image gọn nhẹ, chạy bằng tài khoản thường (non-root)

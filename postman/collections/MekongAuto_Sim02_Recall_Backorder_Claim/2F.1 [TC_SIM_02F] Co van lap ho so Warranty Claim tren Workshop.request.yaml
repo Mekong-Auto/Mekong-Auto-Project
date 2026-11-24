@@ -1,0 +1,29 @@
+$kind: http-request
+name: 2F.1 [TC_SIM_02F] Cố vấn lập hồ sơ Warranty/Recall Claim trên Workshop (8084)
+description: Tạo hồ sơ yêu cầu hãng thanh toán cho xe triệu hồi còn hạn bảo hành.
+url: '{{workshop_base_url}}/api/v1/services/warranty-claims'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_advisor}}'
+body:
+  type: json
+  content: |-
+    {
+      "vin": "{{sim_vin}}",
+      "customerName": "Khách hàng demo",
+      "issueDescription": "Yeu cau hang thanh toan chi phi sua chua trieu hoi (TC_SIM_02F)",
+      "evidenceImages": "[\"https://minio.local/mekong-workshop/recall-proof-01.jpg\"]"
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02F.1 - Lập hồ sơ Warranty Claim trên Workshop thành công (HTTP 201)', function () {
+        pm.response.to.have.status(201);
+        var json = pm.response.json();
+        pm.expect(json.vin).to.eql(pm.collectionVariables.get('sim_vin'));
+        pm.expect(json.status).to.eql('SUBMITTED');
+    });
+  language: text/javascript
+order: 8000

@@ -23,11 +23,16 @@ if (-not (Test-Path $ComposeFile)) {
     exit 1
 }
 
-Write-Host "[1/3] Starting PostgreSQL 17, database-init, Redis, MinIO, Adminer, Mockoon OEM..." -ForegroundColor Yellow
-docker compose -f $ComposeFile up -d postgres database-init redis minio adminer mockoon-oem
-
+Write-Host "[1/3] Starting PostgreSQL 17, Redis, MinIO, Adminer, Mockoon OEM & refreshing database-init..." -ForegroundColor Yellow
+docker compose -f $ComposeFile up -d postgres redis minio adminer mockoon-oem
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[ERROR] Failed to start infrastructure. Make sure Docker Desktop is running." -ForegroundColor Red
+    exit 1
+}
+
+docker compose -f $ComposeFile up -d --force-recreate database-init
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[ERROR] Failed to start database-init." -ForegroundColor Red
     exit 1
 }
 

@@ -1,0 +1,31 @@
+$kind: http-request
+name: E2E_06.1 [TC_E2E_06] Cố vấn tiếp nhận xe & chuyển Lịch hẹn sang Job Card (8084)
+description: Tạo Job Card tự động kế thừa VIN và customerId từ lịch hẹn ở bước E2E_05.1.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/from-appointment/{{e2e_appointment_id}}'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_advisor}}'
+body:
+  type: json
+  content: |-
+    {
+      "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "foremanId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "intakeOdometer": 15050,
+      "fuelLevel": "THREE_QUARTER",
+      "intakeImages": "[\"front.jpg\",\"rear.jpg\",\"left.jpg\",\"right.jpg\"]",
+      "initialSymptoms": "Bao duong moc 15.000 km va kiem tra ma phanh (E2E)"
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_06.1 - Tạo Job Card từ lịch hẹn thành công (HTTP 201, status INTAKE)', function () {
+        pm.response.to.have.status(201);
+        var json = pm.response.json();
+        pm.expect(json.status).to.eql('INTAKE');
+        pm.collectionVariables.set('e2e_job_card_id', json.id);
+    });
+  language: text/javascript
+order: 2000

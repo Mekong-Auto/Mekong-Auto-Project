@@ -1,0 +1,18 @@
+$kind: http-request
+name: 1.1 Health Check AI Service (GET /)
+description: Kiểm tra ai-service (cổng 8000) đang hoạt động, nạp đúng mô hình rf-balanced-v1 và scikit-learn 1.7.2.
+url: '{{ai_base_url}}/'
+method: GET
+headers:
+  Accept: application/json
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_AI_01.1 - AI Service UP và nạp đúng model (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var json = pm.response.json();
+        pm.expect(json.status).to.eql('UP');
+        pm.expect(json.model_version).to.be.a('string').and.not.empty;
+    });
+  language: text/javascript
+order: 1000

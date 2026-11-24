@@ -1,0 +1,42 @@
+$kind: http-request
+name: E2E_05.1 [TC_E2E_05] Khách hàng đặt lịch bảo dưỡng định kỳ cho VIN (8084)
+description: Khách hàng dùng Customer Portal đặt lịch bảo dưỡng; pre-script tự sinh khung giờ tương lai để chạy lặp nhiều lần không trùng slot.
+url: '{{workshop_base_url}}/api/v1/services/appointments'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_customer}}'
+body:
+  type: json
+  content: |-
+    {
+      "vin": "{{e2e_vin}}",
+      "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "appointmentDate": "{{e2e_appt_date}}",
+      "mileageMilestone": 15000,
+      "serviceType": "PERIODIC_MAINTENANCE",
+      "note": "Bao duong dinh ky 15.000 km - Luong E2E tu dong"
+    }
+scripts:
+- type: beforeRequest
+  code: |-
+    var d = new Date();
+    d.setDate(d.getDate() + 10 + Math.floor(Math.random() * 60));
+    var hours = ['08', '09', '10', '14', '15'];
+    var hh = hours[Math.floor(Math.random() * hours.length)];
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    var iso = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + hh + ':00:00';
+    pm.collectionVariables.set('e2e_appt_date', iso);
+  language: text/javascript
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_05.1 - Đặt lịch hẹn bảo dưỡng thành công (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var json = pm.response.json();
+        pm.expect(json.vin).to.eql(pm.collectionVariables.get('e2e_vin'));
+        pm.expect(json.status).to.eql('BOOKED');
+        pm.collectionVariables.set('e2e_appointment_id', json.id);
+    });
+  language: text/javascript
+order: 1000

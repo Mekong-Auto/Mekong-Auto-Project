@@ -26,8 +26,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
+      start_period: 5s
       retries: 20
     networks:
       - mekong-net
@@ -67,37 +68,28 @@ services:
     command:
       - |
         set -e
+        export LC_ALL=C
         for database in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
           if ! psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -tAc "SELECT 1 FROM pg_database WHERE datname = '$$database'" | grep -q 1; then
             psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$database"
           fi
           psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/00_create_databases.sql
           case "$$database" in
-            mekong_identity) script=/scripts/01_identity.sql ;;
-            mekong_vehicle) script=/scripts/02_vehicle.sql ;;
-            mekong_sales) script=/scripts/03_sales.sql ;;
-            mekong_workshop) script=/scripts/04_workshop.sql ;;
-            mekong_parts) script=/scripts/05_parts.sql ;;
-            mekong_finance) script=/scripts/06_finance.sql ;;
+            mekong_identity) svc=identity; script=/scripts/01_identity.sql ;;
+            mekong_vehicle)  svc=vehicle;  script=/scripts/02_vehicle.sql ;;
+            mekong_sales)    svc=sales;    script=/scripts/03_sales.sql ;;
+            mekong_workshop) svc=workshop; script=/scripts/04_workshop.sql ;;
+            mekong_parts)    svc=parts;    script=/scripts/05_parts.sql ;;
+            mekong_finance)  svc=finance;  script=/scripts/06_finance.sql ;;
           esac
           psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$script"
-          case "$$database" in
-            mekong_identity) migration=/scripts/migrations/001_identity.sql ;;
-            mekong_sales) migration=/scripts/migrations/002_sales.sql ;;
-            mekong_vehicle) migration=/scripts/migrations/003_vehicle.sql ;;
-            mekong_workshop) migration=/scripts/migrations/004_workshop.sql ;;
-            mekong_parts) migration=/scripts/migrations/005_parts.sql ;;
-            mekong_finance) migration=/scripts/migrations/006_finance.sql ;;
-          esac
-          psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+          # Tu dong quet va nap toan bo file migration theo dung thu tu so (ke ca khi dev them 014, 015...)
+          for migration in /scripts/migrations/[0-9][0-9][0-9]_"$$svc".sql /scripts/migrations/[0-9][0-9][0-9]_"$$svc"_*.sql; do
+            [ -f "$$migration" ] || continue
+            echo "Applying $$migration to $$database..."
+            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+          done
           if [ "$$database" = "mekong_workshop" ]; then
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_workshop_completion.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_workshop_vehicle_job_card_timeline.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_workshop_quotation_version.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/011_workshop_p2_features.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/012_workshop_intake_photos.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/013_workshop_recall_remedy.sql
             if [ "$${APP_ENV:-development}" != "production" ]; then
               workshop_vehicles_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.customer_vehicles" 2>/dev/null || echo "0")
               if [ "$$workshop_vehicles_count" -lt 50 ]; then
@@ -111,10 +103,6 @@ services:
             fi
           fi
           if [ "$$database" = "mekong_parts" ]; then
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_parts_stock_transactions.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_parts_reservations.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_parts_reservation_partial_issue.sql
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_parts_outbound_issues.sql
             if [ "$${APP_ENV:-development}" != "production" ]; then
               parts_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.parts" 2>/dev/null || echo "0")
               if [ "$$parts_count" -lt 6000 ]; then
@@ -179,9 +167,9 @@ services:
       - ../mockoon/oem-factory-mock.json:/mockoon/oem-factory-mock.json:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/oem/recalls').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      start_period: 10s
+      start_period: 5s
       retries: 10
     networks:
       - mekong-net
@@ -194,7 +182,7 @@ services:
       context: ../../ai-service
       dockerfile: Dockerfile
     container_name: mekong-ai-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8000:8000"
@@ -220,7 +208,7 @@ services:
       context: ../../backend
       dockerfile: parts-service/Dockerfile
     container_name: mekong-parts-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8085:8085"
@@ -252,7 +240,7 @@ services:
       context: ../../backend
       dockerfile: workshop-service/Dockerfile
     container_name: mekong-workshop-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8084:8084"
@@ -279,7 +267,7 @@ services:
       minio:
         condition: service_healthy
       parts-service:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8084/); [ \"$$code\" = \"200\" ] || [ \"$$code\" = \"401\" ]"]
       interval: 15s
@@ -299,7 +287,7 @@ services:
       context: ../../backend
       dockerfile: api-gateway/Dockerfile
     container_name: mekong-api-gateway
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 384m
     ports:
       - "8080:8080"
@@ -319,7 +307,7 @@ services:
       context: ../../backend
       dockerfile: identity-service/Dockerfile
     container_name: mekong-identity-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8081:8081"
@@ -343,7 +331,7 @@ services:
       context: ../../backend
       dockerfile: sales-service/Dockerfile
     container_name: mekong-sales-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8082:8082"
@@ -370,7 +358,7 @@ services:
       context: ../../backend
       dockerfile: vehicle-service/Dockerfile
     container_name: mekong-vehicle-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8083:8083"
@@ -394,7 +382,7 @@ services:
       context: ../../backend
       dockerfile: finance-service/Dockerfile
     container_name: mekong-finance-service
-    restart: unless-stopped
+    restart: on-failure:5
     mem_limit: 512m
     ports:
       - "8086:8086"

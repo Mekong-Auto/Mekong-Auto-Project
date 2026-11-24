@@ -67,6 +67,16 @@ Write-Host "============================================================" -Foreg
 Write-Host " MEKONG AUTO 3S - SYSTEM HEALTH SMOKE TEST" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
+# Wait up to 45s if any mekong-* container is still in 'starting' health state right after `docker compose up -d`
+for ($w = 0; $w -lt 15; $w++) {
+    $starting = docker ps --filter "name=mekong-" --filter "health=starting" --format "{{.Names}}" 2>$null
+    if (-not $starting) { break }
+    if ($w -eq 0) {
+        Write-Host "[WAIT] Containers still warming up ($($starting -join ', '))... waiting up to 45s" -ForegroundColor Yellow
+    }
+    Start-Sleep -Seconds 3
+}
+
 # 1. PostgreSQL 17 + 6 databases
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $pgReady = docker exec $PostgresContainer pg_isready -U $PostgresUser 2>&1
