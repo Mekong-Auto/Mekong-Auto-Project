@@ -1,7 +1,10 @@
 package com.mekong.parts.entity;
 
+import com.mekong.parts.dto.PartCommercialStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -45,14 +48,21 @@ public class Part {
     @Column(name = "min_safety_stock", nullable = false)
     private Integer minSafetyStock = 0;
 
-    @jakarta.persistence.Transient
-    private com.mekong.parts.dto.PartCommercialStatus status = com.mekong.parts.dto.PartCommercialStatus.ACTIVE;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private PartCommercialStatus status = PartCommercialStatus.ACTIVE;
 
     public Part() {
     }
 
     public Part(UUID partId, String partNumber, String partName, String unit,
                 BigDecimal unitCost, BigDecimal retailPrice, Short warrantyMonths, Integer minSafetyStock) {
+        this(partId, partNumber, partName, unit, unitCost, retailPrice, warrantyMonths, minSafetyStock, PartCommercialStatus.ACTIVE);
+    }
+
+    public Part(UUID partId, String partNumber, String partName, String unit,
+                BigDecimal unitCost, BigDecimal retailPrice, Short warrantyMonths, Integer minSafetyStock,
+                PartCommercialStatus status) {
         this.partId = partId;
         this.partNumber = partNumber;
         this.partName = partName;
@@ -61,6 +71,7 @@ public class Part {
         this.retailPrice = retailPrice;
         this.warrantyMonths = warrantyMonths != null ? warrantyMonths : 0;
         this.minSafetyStock = minSafetyStock != null ? minSafetyStock : 0;
+        this.status = status != null ? status : PartCommercialStatus.ACTIVE;
     }
 
     public static Builder builder() {
@@ -76,6 +87,7 @@ public class Part {
         private BigDecimal retailPrice;
         private Short warrantyMonths = 0;
         private Integer minSafetyStock = 0;
+        private PartCommercialStatus status = PartCommercialStatus.ACTIVE;
 
         public Builder partId(UUID partId) {
             this.partId = partId;
@@ -122,8 +134,13 @@ public class Part {
             return this;
         }
 
+        public Builder status(PartCommercialStatus status) {
+            this.status = status != null ? status : PartCommercialStatus.ACTIVE;
+            return this;
+        }
+
         public Part build() {
-            return new Part(partId, partNumber, partName, unit, unitCost, retailPrice, warrantyMonths, minSafetyStock);
+            return new Part(partId, partNumber, partName, unit, unitCost, retailPrice, warrantyMonths, minSafetyStock, status);
         }
     }
 

@@ -130,6 +130,47 @@ class PartCatalogControllerUnitTest {
     }
 
     @Test
+    @DisplayName("GET /api/v1/parts với status DISCONTINUED trả HTTP 200")
+    void getParts_withStatusDiscontinued_returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        PartSummaryDTO dto = PartSummaryDTO.builder()
+                .partId(id)
+                .partNumber("PT-DISC-01")
+                .partName("Lọc xăng ngừng kinh doanh")
+                .unit("Cái")
+                .retailPrice(new BigDecimal("100000.00"))
+                .status(PartCommercialStatus.DISCONTINUED)
+                .build();
+        PageImpl<PartSummaryDTO> page = new PageImpl<>(List.of(dto), PageRequest.of(0, 10), 1);
+
+        when(partCatalogService.getPartsCatalog(eq(null), eq(PartCommercialStatus.DISCONTINUED), any())).thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/parts")
+                        .param("status", "DISCONTINUED")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].partNumber", is("PT-DISC-01")))
+                .andExpect(jsonPath("$.data.content[0].status", is("DISCONTINUED")));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/parts với keyword và status kết hợp trả HTTP 200")
+    void getParts_withKeywordAndStatus_returns200() throws Exception {
+        UUID id = UUID.randomUUID();
+        PartSummaryDTO dto = createSampleSummaryDTO(id, "PT-000005", "Lọc gió cabin Corolla");
+        PageImpl<PartSummaryDTO> page = new PageImpl<>(List.of(dto), PageRequest.of(0, 10), 1);
+
+        when(partCatalogService.getPartsCatalog(eq("Corolla"), eq(PartCommercialStatus.ACTIVE), any())).thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/parts")
+                        .param("keyword", "Corolla")
+                        .param("status", "ACTIVE")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].partName", containsString("Corolla")));
+    }
+
+    @Test
     @DisplayName("GET /api/v1/parts với sort không hợp lệ trả HTTP 400 Bad Request")
     void getParts_invalidSortProperty_returns400() throws Exception {
         mockMvc.perform(get("/api/v1/parts")
