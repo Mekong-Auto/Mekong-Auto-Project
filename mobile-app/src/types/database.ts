@@ -1,0 +1,185 @@
+// src/types/database.ts
+// Bộ kiểu dữ liệu TypeScript chuẩn hóa theo CSDL 3NF của Mekong Auto 3S
+
+// ==========================================
+// 1. PHÂN HỆ TÀI KHOẢN & PHÂN QUYỀN (mekong_identity)
+// ==========================================
+export type MobileRoleCode = 
+  | 'CAR_SALES_STAFF'   // Tư vấn bán xe
+  | 'SERVICE_ADVISOR'   // Cố vấn dịch vụ
+  | 'TECHNICIAN';       // Kỹ thuật viên xưởng
+
+export interface UserProfile {
+  user_id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  user_type: 'CUSTOMER' | 'INTERNAL';
+  role_code: MobileRoleCode;
+  is_active: boolean;
+}
+
+// ==========================================
+// 2. PHÂN HỆ XƯỞNG DỊCH VỤ (mekong_workshop & mekong_finance)
+// Dành cho: SERVICE_ADVISOR & TECHNICIAN
+// ==========================================
+export interface CustomerVehicle {
+  vin: string; // 17 ký tự
+  license_plate: string;
+  customer_id?: string;
+  customer_name?: string; // Trường hiển thị kèm theo từ bảng customers
+  customer_phone?: string;
+  brand: string;
+  model: string;
+  production_year: number;
+  current_mileage: number;
+  color?: string;      // Màu sơn thực tế từ DB
+  image_url?: string;  // URL ảnh xe từ Backend (nếu có)
+  imageUrl?: string;   // Tương thích chuẩn camelCase từ @mekong/types
+}
+
+export type JobCardStatus =
+  | 'INTAKE'
+  | 'QUOTED'
+  | 'CUSTOMER_APPROVED'
+  | 'IN_PROGRESS'
+  | 'QC_PENDING'
+  | 'QC_PASSED'
+  | 'PAYMENT_PENDING'
+  | 'COMPLETED'
+  | 'CLOSED';
+
+export interface JobCard {
+  job_card_id: string;
+  job_card_number: string; // VD: JC-2026-1024
+  vin: string;
+  customer_id: string;
+  service_advisor_id: string;
+  foreman_id?: string;
+  intake_odometer: number; // Số km lúc vào xưởng
+  fuel_level: string;      // Mức nhiên liệu (VD: '1/4', '1/2', '3/4', 'Full')
+  intake_images: string[]; // Mảng URI ảnh chụp trầy xước/hiện trạng xe
+  initial_symptoms: string;// Yêu cầu/triệu chứng khách mô tả
+  status: JobCardStatus;
+  start_time?: string | null;
+  end_time?: string | null;
+  created_at: string;
+}
+
+export type JobTaskStatus = 
+  | 'PENDING' 
+  | 'DISPATCHED' 
+  | 'IN_PROGRESS' 
+  | 'PAUSED' 
+  | 'FINISHED';
+
+export interface JobTask {
+  task_id: string;
+  job_card_id: string;
+  job_card_number?: string;
+  vin?: string;
+  license_plate?: string;
+  bay_id: number | null;
+  bay_number?: string; // VD: BAY-01 -> BAY-25
+  technician_id: string | null;
+  task_name: string;
+  standard_labor_hours: number;
+  hourly_rate: number;
+  status: JobTaskStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface RecallAlert {
+  campaign_id: number;
+  campaign_code: string;
+  title: string;
+  description: string;
+  vin: string;
+  is_serviced: boolean;
+}
+
+// ==========================================
+// 3. PHÂN HỆ KINH DOANH & KHO XE (mekong_sales & mekong_vehicle)
+// Dành cho: CAR_SALES_STAFF
+// ==========================================
+export type LeadStatus = 'NEW' | 'CONTACTED' | 'TEST_DRIVEN' | 'NEGOTIATING' | 'WON' | 'LOST';
+export type AIClassification = 'HOT' | 'WARM' | 'COLD';
+
+export interface Lead {
+  lead_id: string;
+  customer_id?: string | null;
+  customer_name: string; // Hiển thị trên danh sách Lead
+  customer_phone: string;
+  assigned_sales_staff_id: string;
+  source: 'WEB_PORTAL' | 'SHOWROOM_DIRECT' | 'HOTLINE' | 'FACEBOOK' | 'EVENT';
+  interested_model_id: number;
+  interested_model_name?: string;
+  lead_status: LeadStatus;
+  ai_score: number | null; // 0.00 -> 100.00
+  ai_classification: AIClassification | null;
+  last_contact_date?: string | null;
+  next_follow_up_date?: string | null;
+}
+
+export type VehicleInventoryStatus =
+  | 'INCOMING'
+  | 'IN_WAREHOUSE'
+  | 'DISPLAY'
+  | 'TEST_DRIVE'
+  | 'HOLD'
+  | 'SOLD'
+  | 'DELIVERED';
+
+export interface VehicleInventoryItem {
+  vin: string;
+  variant_id: number;
+  model_name?: string;
+  variant_name?: string;
+  listed_price?: number;
+  engine_number: string;
+  color: string;
+  status: VehicleInventoryStatus;
+  location: string;
+  pdi_status: 'PENDING' | 'PASSED' | 'FAILED';
+  image_url?: string;  // URL ảnh xe từ Backend (nếu có)
+  imageUrl?: string;   // Tương thích chuẩn camelCase từ @mekong/types 
+}
+
+export interface TestDriveAppointment {
+  appointment_id: string;
+  lead_id: string;
+  customer_id: string;
+  vehicle_inventory_id: string; // Số VIN xe lái thử
+  sales_staff_id: string;
+  appointment_date: string;
+  license_image_url: string; // Ảnh chụp bằng lái xe bằng Camera
+  status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+  feedback_notes?: string | null;
+}
+
+export interface SalesQuotation {
+  quotation_id?: string;
+  quotation_code?: string;
+  lead_id: string;
+  variant_id: number;
+  sales_staff_id: string;
+  base_price: number;
+  discount_amount: number;
+  registration_fee_estimated: number;
+  insurance_estimated: number;
+  total_amount: number;
+  requires_manager_approval: boolean;
+  approval_status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+}
+
+export interface VinReservation {
+  reservation_id: string;
+  vin: string;
+  lead_id: string;
+  sales_staff_id: string;
+  hold_type: 'PRE_ORDER_INCOMING' | 'STOCK_HOLD';
+  status: 'PENDING_DEPOSIT' | 'LOCKED' | 'EXPIRED' | 'CANCELLED' | 'CONVERTED_CONTRACT';
+  expires_at: string;
+}

@@ -1,0 +1,16 @@
+$kind: http-request
+name: 3.2 [CHẶN - NEGATIVE] Cố vấn tự ý bấm Bàn giao xe (Handover) khi chưa thanh toán
+description: Chặn bàn giao xe khi trạng thái chưa ở mức PAYMENT_PENDING / chưa quyết toán.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/handover
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0tvp}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_03.2 - Chặn Cố vấn bàn giao xe khi chưa thanh toán (HTTP 409 Conflict)', function () {
+          pm.response.to.have.status(409);
+      });
+    language: text/javascript
+order: 2000

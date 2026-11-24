@@ -1,0 +1,32 @@
+# Loại trừ môi trường ảo Python trên máy cá nhân (nặng hàng trăm MB và không tương thích Linux)
+.venv/
+.venv*/
+venv/
+env/
+ENV/
+
+# Loại trừ file biên dịch tạm và bộ nhớ đệm kiểm thử
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Loại trừ sổ nháp nghiên cứu/huấn luyện và dữ liệu mẫu không cần lúc chạy API
+notebooks/
+data/
+tests/
+src/
+
+# Loại trừ tài liệu, lịch sử Git, log và cấu hình cá nhân
+.git/
+.gitignore
+*.md
+*.log
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,4 +1,22 @@
 import type { RouteObject } from 'react-router-dom';
+import { PartsCatalogPage } from '../pages/parts/PartsCatalogPage';
 
-/** Parts routes are owned by FE 3. Add feature routes here as they are implemented. */
-export const partsRoutes: RouteObject[] = [];
+/** Parts routes are owned by FE 3. */
+export const partsRoutes: RouteObject[] = [
+  {
+    path: '/staff/parts',
+    element: <PartsCatalogPage />,
+  },
+  {
+    path: '/staff/parts/catalog',
+    element: <PartsCatalogPage initialTab="catalog" />,
+  },
+  {
+    path: '/staff/parts/inventory',
+    element: <PartsCatalogPage initialTab="inventory" />,
+  },
+  {
+    path: '/staff/parts/low-stock',
+    element: <PartsCatalogPage initialTab="low-stock" />,
+  },
+];

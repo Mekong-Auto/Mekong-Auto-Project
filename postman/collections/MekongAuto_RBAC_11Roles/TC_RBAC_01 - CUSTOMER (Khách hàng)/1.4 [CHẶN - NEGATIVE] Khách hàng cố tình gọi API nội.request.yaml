@@ -1,0 +1,29 @@
+$kind: http-request
+name: 1.4 [CHẶN - NEGATIVE] Khách hàng cố tình gọi API nội bộ tự tạo Lệnh sửa chữa (Job Card)
+description: Khách hàng cố tình gửi lệnh POST tạo Job Card (chức năng chỉ dành cho SERVICE_ADVISOR).
+url: http://localhost:8084/api/v1/services/job-cards
+method: POST
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_1a38}}"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "vin": "RL4BZ3CDX00000001",
+      "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "foremanId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "intakeOdometer": 16000,
+      "fuelLevel": "HALF",
+      "initialSymptoms": "Khách tự tạo lệnh trái phép"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_01.4 - Chặn CUSTOMER gọi API tạo Job Card nội bộ (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 4000

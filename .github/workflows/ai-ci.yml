@@ -8,6 +8,12 @@ on:
   pull_request:
     paths:
       - 'ai-service/**'
+      - '.github/workflows/ai-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-and-lint:

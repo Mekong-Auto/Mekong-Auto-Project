@@ -1,3 +1,10 @@
+import { AppProviders } from './app/providers';
+import { CustomerRoutes } from './routes/customer-routes';
+
 export function App() {
-  return <main>Customer Portal — scaffold</main>;
+  return (
+    <AppProviders>
+      <CustomerRoutes />
+    </AppProviders>
+  );
 }

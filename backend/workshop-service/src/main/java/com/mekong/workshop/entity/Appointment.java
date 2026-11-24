@@ -1,5 +1,6 @@
 package com.mekong.workshop.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -10,24 +11,50 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
 
 @Entity
-@Table(name = "appointments")
+@Table(name = "service_appointments")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class Appointment {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "appointment_id")
+    private UUID id;
 
+    @Column(nullable = false, length = 17)
     private String vin;
-    private String customerName;
-    private String customerPhone;
+
+    @Column(name = "customer_id", nullable = false)
+    private UUID customerId;
+
+    @Column(name = "service_advisor_id")
+    private UUID serviceAdvisorId;
+
+    @Column(name = "scheduled_time", nullable = false)
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime appointmentDate;
+
+    @Column(name = "mileage_milestone")
+    private Integer mileageMilestone;
+
+    @Column(name = "appointment_type", nullable = false, length = 24)
     private String serviceType;
-    private String description;
+
+    @Column(nullable = false, length = 16)
     private String status;
-    private LocalDateTime createdAt;
+
+    @Column
+    private String note;
+
+    @Column(name = "license_plate", length = 16)
+    private String licensePlate;
+
+    @Column(name = "appointment_code", length = 32, unique = true)
+    private String appointmentCode;
 }

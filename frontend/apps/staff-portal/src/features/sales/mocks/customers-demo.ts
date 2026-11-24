@@ -2,6 +2,23 @@ import type { CustomerCrmDemoRecord } from '../types';
 
 export const customersDemo: CustomerCrmDemoRecord[] = [
   {
+    id: 'CUS-2026-007',
+    fullName: 'Lê Hoàng Bảo',
+    phone: '0909 123 456',
+    email: 'hoangbao@example.test',
+    avatarTone: 'blue',
+    acquisitionSource: 'Showroom',
+    interestedVehicle: 'Toyota Corolla Cross',
+    assignedSalesperson: 'Trần Quốc Bảo',
+    sourceLeadIds: ['LD-2026-007'],
+    lastContactLabel: '17/11/2026, 09:20',
+    lastContactAt: '17/11/2026 09:20',
+    interactions: [
+      { id: 'LD-2026-007-1', at: '17/11/2026 09:00', description: 'Tạo Lead từ Showroom' },
+      { id: 'LD-2026-007-2', at: '17/11/2026 09:20', description: 'Đã chuyển đổi thành Customer' },
+    ],
+  },
+  {
     id: 'CUS-2026-1042',
     fullName: 'Trần Thanh Tâm',
     phone: '0908 314 625',

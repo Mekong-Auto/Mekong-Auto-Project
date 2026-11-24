@@ -23,31 +23,33 @@ describe('sales test drive demo data', () => {
   });
 
   it('builds a scheduled appointment only for the Lead’s linked Customer', () => {
-    const lead = leadsDemo.find((item) => item.id === 'LD-2026-006');
+    const lead = leadsDemo.find((item) => item.id === 'LD-2026-007');
     const customer = customersDemo.find((item) => item.id === lead?.customerId);
     expect(lead).toBeDefined();
     expect(customer).toBeDefined();
     if (!lead || !customer) return;
 
+    const existingAppointments = createTestDriveDemoAppointments(new Date(2026, 10, 15));
     const result = buildTestDriveDemoAppointment({
       leadId: lead.id,
       customerId: customer.id,
       vehicle: lead.interestedVehicle,
       date: '2026-11-17',
-      time: '09:30',
+      time: '09:00',
       durationMinutes: 60,
     }, leadsDemo, customersDemo, () => 'TD-TEST-1');
     const invalidLink = buildTestDriveDemoAppointment({
       leadId: lead.id,
-      customerId: customersDemo[0].id,
+      customerId: customersDemo.find((item) => item.id !== customer.id)?.id ?? '',
       vehicle: lead.interestedVehicle,
       date: '2026-11-17',
-      time: '09:30',
+      time: '09:00',
       durationMinutes: 60,
     }, leadsDemo, customersDemo, () => 'TD-TEST-2');
 
     expect(result?.id).toBe('TD-TEST-1');
     expect(result?.status).toBe('SCHEDULED');
+    expect(hasTestDriveScheduleConflict(result!, existingAppointments)).toBe(false);
     expect(invalidLink).toBeNull();
   });
 

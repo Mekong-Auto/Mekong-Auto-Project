@@ -2,6 +2,25 @@ import type { LeadPipelineDemoRecord } from '../types';
 
 export const leadsDemo: LeadPipelineDemoRecord[] = [
   {
+    id: 'LD-2026-007',
+    customerId: 'CUS-2026-007',
+    customerName: 'Lê Hoàng Bảo',
+    customerPhone: '0909 123 456',
+    customerEmail: 'hoangbao@example.test',
+    interestedVehicle: 'Toyota Corolla Cross',
+    assignedTo: 'Trần Quốc Bảo',
+    receivedOn: '17/11/2026',
+    source: 'Showroom',
+    score: 86,
+    temperature: 'HOT',
+    status: 'Đã chuyển đổi',
+    avatarTone: 'blue',
+    activities: [
+      { id: 'LD-2026-007-1', at: '17/11/2026 09:00', description: 'Tạo Lead từ Showroom' },
+      { id: 'LD-2026-007-2', at: '17/11/2026 09:20', description: 'Đã chuyển đổi thành Customer' },
+    ],
+  },
+  {
     id: 'LD-2026-001',
     customerId: 'CUS-2026-001',
     customerName: 'Nguyễn Minh Anh',

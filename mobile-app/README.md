@@ -1,0 +1,122 @@
+# 🛞 Mekong Auto 3S — Ứng dụng Di động Nội bộ (Staff Mobile App - SV08)
+
+Ứng dụng di động đa nền tảng (**React Native + Expo Router + TypeScript**) thuộc hệ thống quản lý đại lý ô tô chính hãng **Mekong Auto 3S (Sales – Service – Spare Parts)** tại Đồng Nai.
+
+Ứng dụng được thiết kế theo ngôn ngữ **"Luxury Minimalist"** (Trắng – Đen – Xanh dương), phục vụ trực tiếp 3 vai trò tác nghiệp hiện trường tại bãi xe, 25 khoang xưởng dịch vụ và khu vực lái thử ngoài showroom.
+
+---
+
+## 1. Tiến độ Hoàn thành Nhiệm vụ SV08 (Mobile Developer)
+
+### Phân hệ Cố vấn Dịch vụ (`SERVICE_ADVISOR`)
+
+- [X] **Định danh phương tiện & Quét mã VIN:** Tích hợp `expo-camera` quét Barcode/QR số khung (VIN 17 ký tự) và tra cứu hồ sơ xe lưu hành (`customer_vehicles`).
+- [X] **Cảnh báo Triệu hồi tự động (Recall Alert):** Tự động kiểm tra chiến dịch triệu hồi (`recall_campaigns`, `recall_vins`), bật khung cảnh báo đỏ và tự động đính kèm hạng mục triệu hồi vào phiếu tiếp nhận.
+- [X] **Checklist Tiếp nhận & Lập Lệnh sửa chữa (Job Card):** Kiểm tra ràng buộc số ODO vào xưởng (`intake_odometer >= current_mileage`), chọn mốc bảo dưỡng định kỳ (`5k / 10k / 20k / 40k km`), mức nhiên liệu (`fuel_level`), chụp/chọn nhiều ảnh vết trầy xước thân vỏ (`intake_images` JSONB) và khởi tạo mã lệnh `JC-2026-xxxx`.
+
+### Phân hệ Kỹ thuật viên (`TECHNICIAN`)
+
+- [X] **Điều phối 25 Khoang xưởng (`BAY-01` → `BAY-25`):** Hiển thị danh sách hạng mục kỹ thuật (`job_tasks`) được giao kèm giờ công định mức (`standard_labor_hours`) và biển số xe.
+- [X] **Cập nhật tiến độ sửa chữa Real-time:** Thao tác chuyển trạng thái *Chờ nhận việc (`DISPATCHED`)* → *Bắt đầu thực hiện (`IN_PROGRESS`)* → *Tạm dừng (`PAUSED`)* → *Hoàn thành chờ nghiệm thu (`FINISHED` / `QC_PENDING`)*.
+- [X] **Đồng bộ WebSocket STOMP (`/ws/service-progress`):** Tích hợp `socketService` tự động lắng nghe lệnh phân công mới từ Quản đốc (`FOREMAN_QC`), hỗ trợ nút giả lập sự kiện Realtime kèm hiệu ứng rung xúc giác (Vibration) và Toast thông báo.
+
+### Phân hệ Tư vấn Bán hàng (`CAR_SALES_STAFF`)
+
+- [X] **Quản lý Lead chấm điểm AI (AI Lead Scoring):** Hiển thị danh sách khách hàng tiềm năng (`leads`) sắp xếp theo điểm số AI (`ai_score` 0–100) và nhãn phân loại `🔥 HOT`, `⚡ WARM`, `❄️ COLD`.
+- [X] **Bộ lọc Chip AI & Tìm kiếm Kho VIN thông minh:** Lọc tức thì theo nhóm `HOT / WARM / COLD` (chạm lại để bỏ lọc) và tìm kiếm kho xe VIN không phân biệt hoa thường/dấu tiếng Việt có debounce `250ms`.
+- [X] **Đặt lịch lái thử & Ràng buộc Bằng lái xe:** Chụp/đính kèm ảnh Giấy phép lái xe (`license_image_url` bắt buộc `NOT NULL` theo CSDL) trước khi xác nhận lịch hẹn (`test_drive_appointments`).
+- [X] **Tra cứu Tồn kho VIN & Chống giữ trùng xe (Tình huống 1):** Khóa giữ số VIN (`STOCK_HOLD` / `PRE_ORDER_INCOMING`), mô phỏng xử lý xung đột khi 2 tư vấn viên cùng giữ chiếc bán tải màu đỏ cuối cùng và tự động đề xuất xe đang vận chuyển từ hãng (`INCOMING`).
+- [X] **Báo giá nhanh lăn bánh (`sales_quotations`):** Tự động tính thuế trước bạ (10%), phí biển số, bảo hiểm vật chất và kiểm tra hạn mức chiết khấu tự quyết (20.000.000 VNĐ) để gắn cờ `requires_manager_approval = true` trình `SALES_MANAGER` phê duyệt.
+
+### Nâng cấp UI/UX & Hạ tầng Kỹ thuật
+
+- [X] **Hệ thống Design Tokens tập trung (`src/theme/tokens.ts`):** Đồng bộ toàn bộ bảng màu, bo góc, bóng đổ và typography từ màn hình đăng nhập.
+- [X] **Custom `LuxuryModal` & `ReceiptCard`:** Thay thế 100% `Alert.alert` mặc định bằng hộp thoại bo góc lớn, hiệu ứng `Animated` (fade + scale) và phiếu biên lai điện tử (Receipt Card).
+- [X] **Trình xem ảnh toàn màn hình (`ImageViewer`):** Hỗ trợ chạm đúp (double-tap zoom `2.4x`), chụm 2 ngón tay (`pinch-to-zoom`) và vuốt dọc để đóng khi kiểm tra ảnh vết xước xe hoặc ảnh bằng lái.
+- [X] **Kéo xuống để làm mới (`Pull-to-Refresh`):** Tích hợp hook `useRefresh` (`~800ms`) trên cả 3 màn hình vai trò.
+- [X] **Hạ tầng `axiosClient` & Định tuyến Microservices:** Tự động đính kèm `Authorization: Bearer <JWT>` qua `expo-secure-store`, bắt lỗi `401 Unauthorized` / mất mạng bằng tiếng Việt.
+
+---
+
+## 2. Kiến trúc Kết nối Microservices (6 Databases)
+
+Ứng dụng Mobile giao tiếp với hệ thống Backend thông qua **API Gateway** (hoặc cấu hình port rời cho từng Microservice trong `.env`) tương ứng với 6 cơ sở dữ liệu PostgreSQL độc lập:
+
+| Phân hệ Microservice           | Database Đích     | Phụ trách      | Các Endpoint & Kênh kết nối từ Mobile App                                                                                                                                                                                                                                       |
+| :------------------------------- | :------------------ | :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/login` (JWT Token & RBAC Roles)                                                                                                                                                                                                                                 |
+| **2. Sales & CRM Service** | `mekong_sales`    | SV02 + SV09 (AI) | `GET /api/v1/sales/leadsPOST /api/v1/sales/test-drives``POST /api/v1/sales/quotations`                                                                                                                                                                                             |
+| **3. Vehicle Service**     | `mekong_vehicle`  | SV03             | `GET /api/v1/vehicles/inventoryPOST /api/v1/vehicles/reservations`                                                                                                                                                                                                                 |
+| **4. Workshop Service**    | `mekong_workshop` | SV04 (Bình)     | Tiếp nhận thật dùng `GET /api/v1/services/vehicles/{vin}`, `GET /api/v1/services/recalls/check/{vin}`, `POST /api/v1/services/job-cards`, `POST /api/v1/services/job-cards/{id}/intake-photos` và `GET /api/v1/services/job-cards/{id}`. Màn KTV có chế độ demo. |
+| **5. Spare Parts Service** | `mekong_parts`    | SV05             | Đồng bộ trạng thái vật tư qua lệnh sửa chữa (`job_card_parts`)                                                                                                                                                                                                           |
+| **6. Finance**             | `mekong_finance`  | SV04 (Bình)     | Tra cứu triệu hồi trên màn Cố vấn đi qua Workshop Service.                                                                                                                                                                                                                   |
+
+---
+
+## 3. Hướng dẫn Cài đặt & Khởi chạy
+
+### Bước 1: Cài đặt thư viện
+
+Mở Terminal và di chuyển vào thư mục `mobile-app`:
+
+```bash
+cd mobile-app
+npm install
+npx expo install expo-secure-store
+npx expo start
+```
+
+### Kiểm thử tiếp nhận với Workshop dev
+
+Ở **Chế độ demo**, chọn **Vios • 0001** (`RL4BZ3CDX00000001`) để thử cả cảnh báo triệu hồi, hoặc **Fortuner • 0002** (`RL4BZ3CDX00000002`) để thử VIN không có cảnh báo. Hai VIN này cũng có trong seed Workshop.
+
+Tạo `.env.local` trong `mobile-app` khi Workshop và MinIO của nhóm đã chạy. Ví dụ dưới đây dùng dữ liệu seed có sẵn của Workshop và địa chỉ máy ảo Android.
+
+```dotenv
+EXPO_PUBLIC_USE_MOCK_API=true
+EXPO_PUBLIC_USE_MOCK_SOCKET=true
+EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API=true
+EXPO_PUBLIC_WORKSHOP_SERVICE_URL=http://10.0.2.2:8084/api/v1
+EXPO_PUBLIC_WORKSHOP_ADVISOR_ID=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb
+EXPO_PUBLIC_WORKSHOP_FOREMAN_ID=cccccccc-cccc-cccc-cccc-cccccccccccc
+```
+
+Trên iPhone chạy Expo dev, đặt `EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL` thành URL mà điện thoại truy cập được. Ví dụ `http://192.168.1.10:8084/api/v1` khi Workshop nghe trên IP LAN của máy tính và hai thiết bị dùng cùng mạng. Máy ảo Android tiếp tục dùng `EXPO_PUBLIC_WORKSHOP_SERVICE_URL`. Tải lại app sau khi đổi cấu hình.
+
+Ảnh MinIO trả về với host `localhost`, `127.0.0.1` hoặc `10.0.2.2` sẽ dùng host Workshop của thiết bị và giữ cổng ảnh. Nếu MinIO ở máy khác, dùng URL ảnh mà thiết bị truy cập được. HTTP Basic ở đây dành cho tài khoản và dữ liệu thử nghiệm trong môi trường Expo dev.
+
+1. Khởi động lại Expo, chọn Cố vấn và đăng nhập `advisor` bằng mật khẩu Workshop do nhóm cung cấp.
+2. Tra VIN seed `RL4BZ3CDX00000001`. Đối chiếu UUID khách hàng gợi ý từ lịch hẹn hoặc phiếu. Nếu Workshop chưa có hồ sơ liên quan, nhập UUID từ hồ sơ khách.
+   Khi Workshop trả về 404 cho một VIN hợp lệ, nhập UUID chủ xe, biển số, hãng, mẫu, năm sản xuất và ODO ở **Tạo hồ sơ xe mới**. Sau khi lưu qua `POST /api/v1/services/customer-vehicles`, app mở luồng tiếp nhận và điền UUID khách hàng cùng ODO vừa lưu.
+3. Nhập ODO thực tế, chọn nhiên liệu, mốc bảo dưỡng, vùng kiểm tra và đính kèm ảnh JPG, PNG hoặc WebP. Mốc bảo dưỡng và vùng kiểm tra được lưu trong ghi chú trên phiếu.
+4. Lập phiếu, rồi mở lại từ **Phiếu đã lưu theo VIN** để kiểm tra dữ liệu và chọn **Xem ảnh đã lưu**. Nếu ảnh gửi lỗi, bấm **Gửi lại ảnh** trong cùng phiên. App gửi tiếp các ảnh chưa được xác nhận trên cùng phiếu. Khi mất phản hồi lúc gửi ảnh, hãy mở lại phiếu để xem ảnh đã lên trước khi gửi lại.
+
+Chạy `node --test scripts/workshop-intake.test.cjs` để kiểm tra hợp đồng API. Bộ test tự mở một server HTTP giả lập trên `127.0.0.1` để kiểm tra đăng nhập, tạo phiếu, gửi lại ảnh multipart và đọc lại ảnh. Để nghiệm thu trên thiết bị, dùng Workshop và MinIO thật theo các bước trên.
+
+### Kiểm thử Kỹ thuật viên với Workshop dev
+
+Khi Workshop đã chạy với API danh sách công việc theo KTV, thêm vào `.env.local` và khởi động lại Expo.
+
+```dotenv
+EXPO_PUBLIC_USE_MOCK_API=true
+EXPO_PUBLIC_USE_WORKSHOP_TECH_API=true
+EXPO_PUBLIC_WORKSHOP_SERVICE_URL=http://10.0.2.2:8084/api/v1
+EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID=dddddddd-dddd-dddd-dddd-dddddddddddd
+```
+
+Mã trên là UUID KTV trong dữ liệu seed. Dùng UUID và mật khẩu Workshop của môi trường bạn đang thử. Chọn **Kỹ thuật viên** để đăng nhập tài khoản Workshop `technician`. App lọc danh sách theo UUID, gọi `PATCH` để cập nhật trạng thái và lấy thêm chi tiết Job Card để hiển thị VIN, biển số và ảnh. Sales có thể tiếp tục chạy demo trong cấu hình này.
+
+Trên Android/iOS, đặt `EXPO_PUBLIC_USE_MOCK_SOCKET=false` để thử WebSocket native. App lấy host và cổng từ URL Workshop rồi kết nối `/ws/service-progress`. Khi nhận thông báo trên `/topic/service-progress`, app tải lại danh sách của KTV. Trình duyệt và phiên chưa kết nối WebSocket dùng thao tác kéo xuống để tải lại.
+
+### Kiểm thử lái thử và báo giá
+
+Giữ `EXPO_PUBLIC_USE_MOCK_API=true` để chạy demo Sales. Đặt lịch dùng giờ Việt Nam, từ 08:00 đến trước 18:00. Báo giá demo dùng phí và hạn mức minh họa.
+
+- Trong **Lead AI & Lái thử**, vào **Lịch đã đặt** để mở lại lịch theo khách hoặc mã phiếu.
+- Trong **Báo giá nhanh**, vào **Báo giá đã tạo** để xem lại chi tiết số tiền và trạng thái duyệt.
+
+Lịch sử demo lưu cục bộ trên thiết bị hoặc trình duyệt. Trong phiên đặt lịch, mở chi tiết và bấm **Xem ảnh bằng lái** để xem ảnh đã đính kèm. Sau khi đăng xuất hoặc tải lại app, phiếu vẫn mở lại được cùng thông tin đã đính kèm. Ảnh và đường dẫn ảnh bằng lái không nằm trong dữ liệu lịch sử được lưu.
+
+Mobile đã chuẩn bị request/response cho API Sales theo `origin/feature/backend-sales` tại `d425b6d`. Phản hồi báo giá của Sales cung cấp tổng tiền, phí và trạng thái duyệt. Đặt lịch thật cần API tải ảnh bằng lái trả URL HTTPS từ kho riêng, cùng tài khoản Sales và dữ liệu lead/xe lái thử của môi trường dev. App giữ nút đặt lịch thật ở trạng thái chờ kho ảnh.
+
+Chạy `node --test scripts/sales.test.cjs` để kiểm tra hợp đồng, lịch hẹn và báo giá mô phỏng.

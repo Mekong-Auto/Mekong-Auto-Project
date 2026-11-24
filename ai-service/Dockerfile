@@ -1,0 +1,33 @@
+# =============================================================================
+# MEKONG AUTO 3S - AI SERVICE DOCKERFILE (FastAPI + scikit-learn 1.7.2)
+# =============================================================================
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8000 \
+    TZ=Asia/Ho_Chi_Minh
+
+WORKDIR /app
+
+# 1. Tận dụng Docker Layer Cache: chỉ cài lại thư viện khi requirements.txt thay đổi
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt
+
+# 2. Chỉ copy mã nguồn API và mô hình đã huấn luyện (.joblib)
+COPY app ./app
+COPY models ./models
+
+# 3. Tạo tài khoản thường (non-root) để chạy ứng dụng an toàn hơn
+RUN adduser --disabled-password --gecos "" appuser \
+    && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+# 4. Kiểm tra sức khỏe dịch vụ bằng Python chuẩn (không cần cài thêm curl)
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)" || exit 1
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

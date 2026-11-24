@@ -1,0 +1,3 @@
+$kind: collection
+description: Kiểm tra Cố vấn dịch vụ không được tự ý quyết toán hoặc bàn giao xe khi chưa đạt QC Passed và chưa thanh toán.
+order: 3000

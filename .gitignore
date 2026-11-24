@@ -11,6 +11,8 @@
 *$py.class
 **/.pytest_cache/
 .venv/
+.venv*/
+**/.venv*/
 env/
 venv/
 ENV/
@@ -37,4 +39,13 @@ ENV/
 Thumbs.db
 [Dd]esktop.ini
 .DS_Store
+
+# Ảnh gốc dung lượng lớn (đã xử lý thành WebP trong apps/customer-portal/public/images/catalog)
+**/images_version2/
+
+# DevOps - Chặn file sao lưu CSDL và file bí mật môi trường cục bộ
+devops/docker/.db-backup/
+devops/backups/
+devops/docker/.env
+
 

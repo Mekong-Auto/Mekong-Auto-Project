@@ -1,0 +1,28 @@
+$kind: http-request
+name: 4.2 [CHO PHÉP] Quản đốc xác nhận nghiệm thu chất lượng đạt (QC Passed)
+description: "Quản đốc chạy thử và xác nhận xe đạt tiêu chuẩn kỹ thuật (result: PASSED)."
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/qc-inspections
+method: POST
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0d4k}}"
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "inspectorId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "testDriveRequired": true,
+      "checklistItems": "[{\"item\":\"Kiểm tra hệ thống phanh\",\"passed\":true},{\"item\":\"Chạy thử đường trường\",\"passed\":true}]",
+      "result": "PASSED"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_04.2 - Quản đốc tạo phiếu nghiệm thu QC PASSED thành công (HTTP 201 Created)', function () {
+          pm.response.to.have.status(201);
+          var jsonData = pm.response.json();
+          pm.expect(jsonData.result).to.eql('PASSED');
+      });
+    language: text/javascript
+order: 2000
