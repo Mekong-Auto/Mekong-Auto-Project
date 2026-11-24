@@ -13,5 +13,8 @@ public enum PartBackorderHoldStatus {
     ADOPTED,
 
     /** Đã giải phóng hoàn toàn về tồn kho khả dụng chung (khi Job Card hủy hoặc giảm nhu cầu) */
-    RELEASED
+    RELEASED,
+
+    /** Đã đóng (kết hợp cả chuyển giao một phần và giải phóng phần còn lại, số lượng giữ còn lại = 0) */
+    CLOSED
 }

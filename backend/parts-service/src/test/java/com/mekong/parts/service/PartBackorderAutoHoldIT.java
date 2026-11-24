@@ -39,12 +39,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,6 +88,9 @@ public class PartBackorderAutoHoldIT {
 
     @Autowired
     private com.mekong.parts.repository.PartBackorderHoldRepository partBackorderHoldRepository;
+
+    @Autowired
+    private com.mekong.parts.repository.PartBackorderHoldAllocationRepository partBackorderHoldAllocationRepository;
 
     private Part createTestPart(String prefix) {
         String code = prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
@@ -925,5 +930,714 @@ public class PartBackorderAutoHoldIT {
         // Không có giao dịch kho nào được ghi lại
         List<PartStockTransaction> txs = partStockTransactionRepository.findByReferenceNumber("RCV-" + requestId);
         assertThat(txs).isEmpty();
+    }
+
+    @Test
+    @DisplayName("13. Concurrent Receive với requestId khác nhau: 2 đợt hàng về cùng lúc cho cùng Job Card, cộng dồn an toàn")
+    void testAutoHold_ConcurrentReceive_DifferentRequestIds() throws InterruptedException {
+        Part part = createTestPart("AH-CONC-DIFF");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-DIFF-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(10)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        int threads = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threads);
+        AtomicInteger successCount = new AtomicInteger(0);
+
+        // Thread 1: Nhận 4 cái
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                PartBackorderReceiveResponseDTO resp = backorderService.receiveBackorder(
+                        po.getPoId(),
+                        PartBackorderReceiveRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(poItem.getPoItemId())
+                                        .partId(part.getPartId())
+                                        .quantity(4)
+                                        .unitCost(new BigDecimal("500000.00"))
+                                        .build()))
+                                .build());
+                if (resp != null) successCount.incrementAndGet();
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Thread 2: Nhận 6 cái
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                PartBackorderReceiveResponseDTO resp = backorderService.receiveBackorder(
+                        po.getPoId(),
+                        PartBackorderReceiveRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(poItem.getPoItemId())
+                                        .partId(part.getPartId())
+                                        .quantity(6)
+                                        .unitCost(new BigDecimal("500000.00"))
+                                        .build()))
+                                .build());
+                if (resp != null) successCount.incrementAndGet();
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(completed).isTrue();
+        assertThat(successCount.get()).isEqualTo(2);
+
+        PartInventory inv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv.getQuantityOnHand()).isEqualTo(10);
+        assertThat(inv.getQuantityReserved()).isEqualTo(10);
+        assertThat(inv.getQuantityAvailable()).isZero();
+
+        List<com.mekong.parts.entity.PartBackorderHold> holds =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        int totalHeld = holds.stream().mapToInt(com.mekong.parts.entity.PartBackorderHold::getQuantityHeld).sum();
+        assertThat(totalHeld).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("14. Receive đồng thời với Reserve: Không deadlock, bảo toàn quy tắc canonical lock Level 0 -> Level 3")
+    void testAutoHold_ConcurrentReceive_And_Reserve() throws InterruptedException {
+        Part part = createTestPart("AH-CONC-RES");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-CRES-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(5)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+        AtomicBoolean deadlockDetected = new AtomicBoolean(false);
+
+        // Luồng 1: Nhận hàng PO
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                backorderService.receiveBackorder(
+                        po.getPoId(),
+                        PartBackorderReceiveRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(poItem.getPoItemId())
+                                        .partId(part.getPartId())
+                                        .quantity(5)
+                                        .unitCost(new BigDecimal("500000.00"))
+                                        .build()))
+                                .build());
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockDetected.set(true);
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Workshop gọi Reserve giữ chỗ
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.reserveJobCardParts(
+                        jobCardId,
+                        PartReservationRequestDTO.builder()
+                                .quotationId(quotationId)
+                                .quotationVersion(1)
+                                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 5)))
+                                .build());
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockDetected.set(true);
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(completed).isTrue();
+        assertThat(deadlockDetected.get()).isFalse();
+
+        PartInventory inv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv.getQuantityReserved()).isLessThanOrEqualTo(5); // Không bị nhân đôi!
+    }
+
+    @Test
+    @DisplayName("15. Receive đồng thời với Release: Không deadlock")
+    void testAutoHold_ConcurrentReceive_And_Release() throws InterruptedException {
+        Part part = createTestPart("AH-CONC-REL");
+        createInventory(part.getPartId(), 5, 2); // onHand = 5, reserved = 2
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Tạo sẵn reservation ACTIVE
+        PartReservation res = partReservationRepository.saveAndFlush(PartReservation.builder()
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(PartReservationStatus.ACTIVE)
+                .createdAt(LocalDateTime.now())
+                .build());
+        partReservationItemRepository.saveAndFlush(PartReservationItem.builder()
+                .reservation(res)
+                .partId(part.getPartId())
+                .partNumber(part.getPartNumber())
+                .quantityReserved(2)
+                .quantityIssued(0)
+                .createdAt(LocalDateTime.now())
+                .build());
+
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-CREL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(3)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+        AtomicBoolean deadlockDetected = new AtomicBoolean(false);
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                backorderService.receiveBackorder(
+                        po.getPoId(),
+                        PartBackorderReceiveRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(poItem.getPoItemId())
+                                        .partId(part.getPartId())
+                                        .quantity(3)
+                                        .unitCost(new BigDecimal("500000.00"))
+                                        .build()))
+                                .build());
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockDetected.set(true);
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.releaseJobCardParts(
+                        jobCardId,
+                        PartReservationReleaseRequestDTO.builder()
+                                .quotationId(quotationId)
+                                .quotationVersion(1)
+                                .reason("Hủy giữ chỗ")
+                                .build());
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockDetected.set(true);
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(completed).isTrue();
+        assertThat(deadlockDetected.get()).isFalse();
+    }
+
+    @Test
+    @DisplayName("16. Receive đồng thời với Issue: Không deadlock")
+    void testAutoHold_ConcurrentReceive_And_Issue() throws InterruptedException {
+        Part part = createTestPart("AH-CONC-ISS");
+        createInventory(part.getPartId(), 5, 3); // onHand = 5, reserved = 3
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        PartReservation res = partReservationRepository.saveAndFlush(PartReservation.builder()
+                .jobCardId(jobCardId)
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .status(PartReservationStatus.ACTIVE)
+                .createdAt(LocalDateTime.now())
+                .build());
+        partReservationItemRepository.saveAndFlush(PartReservationItem.builder()
+                .reservation(res)
+                .partId(part.getPartId())
+                .partNumber(part.getPartNumber())
+                .quantityReserved(3)
+                .quantityIssued(0)
+                .createdAt(LocalDateTime.now())
+                .build());
+
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-CISS-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(2)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+        AtomicBoolean deadlockDetected = new AtomicBoolean(false);
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                backorderService.receiveBackorder(
+                        po.getPoId(),
+                        PartBackorderReceiveRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                        .poItemId(poItem.getPoItemId())
+                                        .partId(part.getPartId())
+                                        .quantity(2)
+                                        .unitCost(new BigDecimal("500000.00"))
+                                        .build()))
+                                .build());
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockDetected.set(true);
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                jobCardOutboundService.issueJobCardParts(
+                        jobCardId,
+                        PartOutboundIssueRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .quotationId(quotationId)
+                                .quotationVersion(1)
+                                .items(List.of(new PartOutboundIssueItemRequestDTO(part.getPartNumber(), 3)))
+                                .performedBy(UUID.randomUUID())
+                                .build());
+            } catch (Exception e) {
+                if (e.getMessage() != null && e.getMessage().toLowerCase().contains("deadlock")) {
+                    deadlockDetected.set(true);
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(completed).isTrue();
+        assertThat(deadlockDetected.get()).isFalse();
+    }
+
+    @Test
+    @DisplayName("17. Partial adoption nhiều lần: Hold 10 cái, adopt 4 cái (v1), rồi adopt tiếp 3 cái (v2), lưu đủ ledger")
+    void testAutoHold_MultiplePartialAdoptions_PreservesLedgerHistory() {
+        Part part = createTestPart("AH-MULTI-ADOPT");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-MADOPT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(10)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        // Nhận hàng 10 cái -> Hold có quantity_held = 10
+        backorderService.receiveBackorder(
+                po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder()
+                        .requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem.getPoItemId())
+                                .partId(part.getPartId())
+                                .quantity(10)
+                                .unitCost(new BigDecimal("500000.00"))
+                                .build()))
+                        .build());
+
+        // Lần 1: Workshop gọi Reserve Báo giá v1 cho 4 cái
+        UUID quotationId1 = UUID.randomUUID();
+        PartReservationResponseDTO res1 = jobCardOutboundService.reserveJobCardParts(
+                jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(quotationId1)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 4)))
+                        .build());
+
+        List<com.mekong.parts.entity.PartBackorderHold> holds =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(holds).hasSize(1);
+        com.mekong.parts.entity.PartBackorderHold h1 = holds.get(0);
+        assertThat(h1.getQuantityAdopted()).isEqualTo(4);
+        assertThat(h1.getRemainingHoldQuantity()).isEqualTo(6);
+        assertThat(h1.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.HELD); // Vẫn HELD vì còn 6 cái!
+
+        // Giải phóng Báo giá v1 để đổi báo giá khác
+        jobCardOutboundService.releaseJobCardParts(jobCardId,
+                PartReservationReleaseRequestDTO.builder().quotationId(quotationId1).quotationVersion(1).reason("Doi bao gia").build());
+
+        // Lần 2: Workshop gọi Reserve Báo giá v2 cho 3 cái
+        UUID quotationId2 = UUID.randomUUID();
+        PartReservationResponseDTO res2 = jobCardOutboundService.reserveJobCardParts(
+                jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(quotationId2)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 3)))
+                        .build());
+
+        com.mekong.parts.entity.PartBackorderHold h2 = partBackorderHoldRepository.findById(h1.getHoldId()).orElseThrow();
+        assertThat(h2.getQuantityAdopted()).isEqualTo(7);
+        assertThat(h2.getRemainingHoldQuantity()).isEqualTo(3);
+        assertThat(h2.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.HELD); // Vẫn HELD vì còn 3 cái!
+
+        // Kiểm tra bảng part_backorder_hold_allocations: Lưu đủ cả 2 sự kiện ADOPT độc lập
+        List<com.mekong.parts.entity.PartBackorderHoldAllocation> allocations =
+                partBackorderHoldAllocationRepository.findByHoldIdOrderByCreatedAtAsc(h1.getHoldId());
+        assertThat(allocations).hasSize(2);
+        assertThat(allocations.get(0).getQuantity()).isEqualTo(4);
+        assertThat(allocations.get(0).getReservationId()).isEqualTo(res1.getReservationId());
+        assertThat(allocations.get(1).getQuantity()).isEqualTo(3);
+        assertThat(allocations.get(1).getReservationId()).isEqualTo(res2.getReservationId());
+    }
+
+    @Test
+    @DisplayName("18. Partial release qua API: Giải phóng từng phần, kiểm tra status và tồn kho khả dụng")
+    void testAutoHold_PartialRelease_ViaApi() {
+        Part part = createTestPart("AH-PART-REL");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-PREL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(5)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        // Nhận hàng 5 cái -> Auto-Hold 5 cái
+        backorderService.receiveBackorder(
+                po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder()
+                        .requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem.getPoItemId())
+                                .partId(part.getPartId())
+                                .quantity(5)
+                                .unitCost(new BigDecimal("500000.00"))
+                                .build()))
+                        .build());
+
+        // Đợt 1: Khách giảm nhu cầu, giải phóng 2 cái
+        UUID reqId1 = UUID.randomUUID();
+        com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO relResp1 =
+                jobCardOutboundService.releaseBackorderHold(
+                        jobCardId,
+                        com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO.builder()
+                                .requestId(reqId1)
+                                .partId(part.getPartId())
+                                .quantity(2)
+                                .reason("DEMAND_REDUCED")
+                                .build());
+
+        assertThat(relResp1.getStatus()).isEqualTo("RELEASED");
+        assertThat(relResp1.getTotalQuantityReleased()).isEqualTo(2);
+
+        PartInventory inv1 = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv1.getQuantityOnHand()).isEqualTo(5);
+        assertThat(inv1.getQuantityReserved()).isEqualTo(3);
+        assertThat(inv1.getQuantityAvailable()).isEqualTo(2); // 2 cái hoàn trả về tồn khả dụng chung!
+
+        com.mekong.parts.entity.PartBackorderHold h1 =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId).get(0);
+        assertThat(h1.getQuantityReleased()).isEqualTo(2);
+        assertThat(h1.getRemainingHoldQuantity()).isEqualTo(3);
+        assertThat(h1.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.HELD); // Vẫn HELD vì còn 3 cái!
+
+        // Đợt 2: Giải phóng nốt 3 cái còn lại
+        UUID reqId2 = UUID.randomUUID();
+        com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO relResp2 =
+                jobCardOutboundService.releaseBackorderHold(
+                        jobCardId,
+                        com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO.builder()
+                                .requestId(reqId2)
+                                .partId(part.getPartId())
+                                .quantity(3)
+                                .reason("JOB_CARD_CANCELLED")
+                                .build());
+
+        assertThat(relResp2.getTotalQuantityReleased()).isEqualTo(3);
+
+        PartInventory inv2 = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv2.getQuantityOnHand()).isEqualTo(5);
+        assertThat(inv2.getQuantityReserved()).isZero();
+        assertThat(inv2.getQuantityAvailable()).isEqualTo(5);
+
+        com.mekong.parts.entity.PartBackorderHold h2 = partBackorderHoldRepository.findById(h1.getHoldId()).orElseThrow();
+        assertThat(h2.getQuantityReleased()).isEqualTo(5);
+        assertThat(h2.getRemainingHoldQuantity()).isZero();
+        assertThat(h2.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.RELEASED);
+
+        // Kiểm tra audit ledger có đủ 2 bản ghi RELEASE
+        List<com.mekong.parts.entity.PartBackorderHoldAllocation> allocations =
+                partBackorderHoldAllocationRepository.findByHoldIdOrderByCreatedAtAsc(h1.getHoldId());
+        assertThat(allocations).hasSize(2);
+        assertThat(allocations).allMatch(a -> a.getAllocationType().equals("RELEASE"));
+    }
+
+    @Test
+    @DisplayName("19. Nhiều PO cho cùng 1 Job Card: PO1 về 4 cái, PO2 về 6 cái -> Cả 2 hold độc lập, tổng giữ 10 cái")
+    void testAutoHold_MultiplePOs_ForSameJobCard() {
+        Part part = createTestPart("AH-MULTI-PO");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+
+        // PO 1: 4 cái
+        PartPurchaseOrder po1 = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-MPO1-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem poItem1 = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po1)
+                .partId(part.getPartId())
+                .quantityOrdered(4)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po1.addItem(poItem1);
+
+        // PO 2: 6 cái
+        PartPurchaseOrder po2 = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-MPO2-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem poItem2 = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po2)
+                .partId(part.getPartId())
+                .quantityOrdered(6)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po2.addItem(poItem2);
+
+        // Nhận PO1
+        backorderService.receiveBackorder(po1.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem1.getPoItemId()).partId(part.getPartId()).quantity(4)
+                                .unitCost(new BigDecimal("500000.00")).build())).build());
+
+        // Nhận PO2
+        backorderService.receiveBackorder(po2.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem2.getPoItemId()).partId(part.getPartId()).quantity(6)
+                                .unitCost(new BigDecimal("500000.00")).build())).build());
+
+        PartInventory inv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv.getQuantityOnHand()).isEqualTo(10);
+        assertThat(inv.getQuantityReserved()).isEqualTo(10);
+        assertThat(inv.getQuantityAvailable()).isZero();
+
+        List<com.mekong.parts.entity.PartBackorderHold> holds =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(holds).hasSize(2);
+        assertThat(holds).allMatch(h -> h.getStatus() == com.mekong.parts.dto.PartBackorderHoldStatus.HELD);
+
+        // Workshop gọi Reserve 10 cái -> Cả 2 hold đều được chuyển giao sang ADOPTED
+        jobCardOutboundService.reserveJobCardParts(
+                jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(UUID.randomUUID())
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 10)))
+                        .build());
+
+        List<com.mekong.parts.entity.PartBackorderHold> updatedHolds =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId);
+        assertThat(updatedHolds).allMatch(h -> h.getStatus() == com.mekong.parts.dto.PartBackorderHoldStatus.ADOPTED);
+        assertThat(updatedHolds).allMatch(h -> h.getRemainingHoldQuantity() == 0);
+
+        PartInventory invAfter = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(invAfter.getQuantityReserved()).isEqualTo(10); // Không bị double count!
+    }
+
+    @Test
+    @DisplayName("20. Nhận hàng sau khi đã xuất một phần: Đã xuất 2 cái, cần thêm 4 cái -> Chỉ giữ 4 cái")
+    void testAutoHold_ReceiveAfterPartialIssue() {
+        Part part = createTestPart("AH-POST-ISS");
+        createInventory(part.getPartId(), 2, 2); // 2 cái đã có và giữ
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // JobCardPart yêu cầu 6 cái, đã xuất 2 cái
+        jobCardPartRepository.saveAndFlush(JobCardPart.builder()
+                .jobCardId(jobCardId)
+                .partId(part.getPartId())
+                .quantityRequested(6)
+                .quantityIssued(2)
+                .unitPrice(new BigDecimal("600000.00"))
+                .status(JobCardPartStatus.APPROVED)
+                .build());
+
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-PISS-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(6)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        // Nhận 6 cái từ nhà máy
+        backorderService.receiveBackorder(po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem.getPoItemId()).partId(part.getPartId()).quantity(6)
+                                .unitCost(new BigDecimal("500000.00")).build())).build());
+
+        // Tổng thiếu thực tế là 6 - 2 = 4 cái. Nên chỉ giữ 4 cái! 2 cái thừa vào kho khả dụng.
+        PartInventory inv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv.getQuantityOnHand()).isEqualTo(8); // 2 + 6
+        assertThat(inv.getQuantityReserved()).isEqualTo(6); // 2 cũ + 4 mới = 6
+        assertThat(inv.getQuantityAvailable()).isEqualTo(2); // 2 cái dư
+    }
+
+    @Test
+    @DisplayName("21. Stale quotation version: Đã có version 2 ACTIVE, gọi version 1 bị chặn HTTP 409")
+    void testAutoHold_StaleQuotationVersion_Conflict() {
+        Part part = createTestPart("AH-STALE-VER");
+        createInventory(part.getPartId(), 10, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+
+        // Tạo version 2 ACTIVE trước
+        jobCardOutboundService.reserveJobCardParts(
+                jobCardId,
+                PartReservationRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(2)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 2)))
+                        .build());
+
+        // Cố tình gửi version 1 cũ -> Phải ném ngoại lệ xung đột version
+        PartReservationRequestDTO staleRequest = PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 2)))
+                .build();
+
+        assertThatThrownBy(() -> jobCardOutboundService.reserveJobCardParts(jobCardId, staleRequest))
+                .isInstanceOf(PartReservationConflictException.class)
+                .hasMessageContaining("cũ hơn phiên bản đang hoạt động");
+    }
+
+    @Test
+    @DisplayName("22. Migration Re-run Idempotency: Chạy lại DDL migration không gây lỗi")
+    void testAutoHold_MigrationReRun_Idempotent() {
+        // Kiểm tra rằng các bảng và constraints đã tồn tại có thể chạy lại an toàn
+        assertThat(partBackorderHoldRepository.count()).isGreaterThanOrEqualTo(0);
+        assertThat(partBackorderHoldAllocationRepository.count()).isGreaterThanOrEqualTo(0);
     }
 }

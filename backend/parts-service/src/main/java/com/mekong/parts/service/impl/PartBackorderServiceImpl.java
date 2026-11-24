@@ -556,7 +556,16 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                     int iQty = resItemForPart.getQuantityIssued() != null ? resItemForPart.getQuantityIssued() : 0;
                     totalRemainingNeeded = Math.max(0, rQty - iQty);
                 } else if (poItem.getTargetJobCardId() != null && poItem.getQuantityOrdered() != null) {
-                    totalRemainingNeeded = poItem.getQuantityOrdered();
+                    if (poItemRepository != null) {
+                        List<PartPOItem> jcPoItems = poItemRepository.findByTargetJobCardId(targetJobCardId);
+                        totalRemainingNeeded = jcPoItems.stream()
+                                .filter(it -> Objects.equals(it.getPartId(), part.getPartId()))
+                                .mapToInt(it -> it.getQuantityOrdered() != null ? it.getQuantityOrdered() : 0)
+                                .sum();
+                    }
+                    if (totalRemainingNeeded == 0) {
+                        totalRemainingNeeded = poItem.getQuantityOrdered();
+                    }
                 }
 
                 // 2. Tính số lượng Auto-Hold: Chỉ giữ lượng thiếu thực tế
