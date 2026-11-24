@@ -95,5 +95,7 @@ public class SalesContract {
     public OffsetDateTime getSignedAt() { return signedAt; }
     public boolean isPdiPassedSnapshot() { return pdiPassedSnapshot; }
 
+    public void markPdiPassed() { pdiPassedSnapshot = true; }
+
     public void changePaymentMethodExpected(ContractPaymentMethod value) { this.paymentMethodExpected = value; }
 }

@@ -48,6 +48,15 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/health").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/vehicle-handovers", "/api/v1/sales/vehicle-handovers/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER", "CUSTOMER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/vehicle-handovers/*/complete",
+                                "/api/v1/sales/contracts/*/vehicle-handover")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/sales/vehicle-handovers/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/vin-reservations").equals(request.getRequestURI())
                                 && request.getParameterMap().containsKey("salesStaffId"))

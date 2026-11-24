@@ -42,6 +42,7 @@ sales:
     vin-reservations-enabled: false
     registration-expenses-enabled: false
     bank-loan-dossiers-enabled: false
+    vehicle-handovers-enabled: false
   vin-reservation:
     hold-minutes: 2880
     max-extension-minutes: 4320
