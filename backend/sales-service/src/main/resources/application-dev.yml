@@ -10,5 +10,6 @@ sales:
     registration-expenses-enabled: true
     bank-loan-dossiers-enabled: true
     vehicle-handovers-enabled: true
+    finance-confirmations-enabled: true
   vehicle:
     dev-jdbc-enabled: true

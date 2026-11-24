@@ -22,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "sales.features.contracts-enabled=false",
         "sales.features.bank-loan-dossiers-enabled=false",
         "sales.features.vehicle-handovers-enabled=false",
+        "sales.features.finance-confirmations-enabled=false",
         "sales.features.quotations-enabled=false",
         "sales.features.test-drives-enabled=false",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
@@ -43,6 +44,7 @@ class SalesFeatureGateIntegrationTest {
     @MockitoBean VinReservationService reservations;
     @MockitoBean TestDriveService testDrives;
     @MockitoBean ContractService contracts;
+    @MockitoBean FinanceConfirmationService financeConfirmations;
     @MockitoBean ContractRepository contractRepository;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;

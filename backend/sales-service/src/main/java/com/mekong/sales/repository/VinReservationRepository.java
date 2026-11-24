@@ -14,6 +14,8 @@ public interface VinReservationRepository extends JpaRepository<VinReservation, 
     boolean existsByQuotationIdAndStatusIn(UUID quotationId, Collection<VinReservationStatus> statuses);
     boolean existsByVinAndStatusIn(String vin, Collection<VinReservationStatus> statuses);
 
+    boolean existsByDepositIdAndIdNot(UUID depositId, UUID id);
+
     @Query("""
             select count(r) > 0 from VinReservation r
             where r.vin = :vin and r.status = com.mekong.sales.entity.VinReservationStatus.PENDING_DEPOSIT
