@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '../lib/cn';
+import { describeApiError } from '../lib/api-error';
 import { formatVND } from '../lib/format';
 import { maintenancePackages, type MaintenancePackage } from '../data/content';
 import { createServiceBooking, type AppointmentServiceType } from '../services/bookings';
@@ -395,9 +396,7 @@ export function ServiceBookingPage() {
 
               {mutation.isError ? (
                 <p className="mt-3 text-right text-[12px] font-medium text-red-600">
-                  {mutation.error instanceof Error
-                    ? mutation.error.message
-                    : 'Có lỗi khi gửi yêu cầu. Vui lòng thử lại.'}
+                  {describeApiError(mutation.error, 'Có lỗi khi gửi yêu cầu. Vui lòng thử lại.')}
                 </p>
               ) : null}
             </div>

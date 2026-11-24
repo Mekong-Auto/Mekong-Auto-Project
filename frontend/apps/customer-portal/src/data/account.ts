@@ -208,6 +208,8 @@ export interface RecallItem {
   laborHours: number;
   status: 'CẦN XỬ LÝ' | 'ĐÃ XỬ LÝ';
   issuedAt: string;
+  /** Cách khắc phục do hãng quy định cho chiến dịch (xem lib/remedy.ts). */
+  remedyType?: string;
 }
 
 export const recalls: RecallItem[] = [

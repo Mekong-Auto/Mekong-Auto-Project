@@ -5,6 +5,7 @@ import { useAuth } from '@mekong/auth';
 import { AlertTriangle, ArrowRight, CheckCircle2, Search } from 'lucide-react';
 import { lookupVehicle } from '../services/account';
 import { isValidVin, normalizeVin, rememberWorkshopVin } from '../lib/workshop-vin';
+import { describeRemedy, REMEDY_FALLBACK_LABEL, REMEDY_FREE_NOTE } from '../lib/remedy';
 import { cn } from '../lib/cn';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -177,18 +178,36 @@ export function VinLookupPage() {
                   </p>
 
                   {hasRecall ? (
-                    <ul className="mt-3 space-y-2.5 text-[12.5px] leading-relaxed text-amber-900/90">
-                      {recalls.map((recall) => (
-                        <li key={recall.id}>
-                          <p className="font-bold">Chiến dịch: {recall.campaign}</p>
-                          <p>{recall.description}</p>
-                          <p className="text-[11.5px]">
-                            Phụ tùng: {recall.requiredPart} · {recall.laborHours} giờ công · miễn phí theo
-                            chính sách hãng
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
+                    <>
+                      <ul className="mt-3 space-y-2.5 text-[12.5px] leading-relaxed text-amber-900/90">
+                        {recalls.map((recall) => {
+                          const remedy = describeRemedy(recall.remedyType);
+                          const partLine = [
+                            recall.requiredPart ? `Phụ tùng: ${recall.requiredPart}` : null,
+                            recall.laborHours ? `${recall.laborHours} giờ công` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
+                          return (
+                            <li key={recall.id}>
+                              <p className="font-bold">Chiến dịch: {recall.campaign}</p>
+                              <p>{recall.description}</p>
+                              {partLine ? <p className="text-[11.5px]">{partLine}</p> : null}
+                              {remedy ? (
+                                <>
+                                  <p className="text-[11.5px] font-semibold">{remedy.label}</p>
+                                  <p className="text-[11px]">{remedy.note}</p>
+                                </>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {recalls.some((recall) => !describeRemedy(recall.remedyType)) ? (
+                        <p className="mt-2.5 text-[11.5px] font-semibold">{REMEDY_FALLBACK_LABEL}</p>
+                      ) : null}
+                      <p className="mt-1 text-[11px]">{REMEDY_FREE_NOTE}</p>
+                    </>
                   ) : (
                     <p className="mt-1.5 text-[12.5px] leading-relaxed text-emerald-800/80">
                       Theo dữ liệu hiện có tại thời điểm tra cứu, VIN này không nằm trong chiến dịch triệu
