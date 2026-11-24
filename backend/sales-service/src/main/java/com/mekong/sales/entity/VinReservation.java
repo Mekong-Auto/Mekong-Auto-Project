@@ -72,6 +72,11 @@ public class VinReservation {
         status = VinReservationStatus.CONVERTED_CONTRACT;
     }
 
+    public void confirmDeposit(UUID confirmedDepositId) {
+        depositId = confirmedDepositId;
+        status = VinReservationStatus.LOCKED;
+    }
+
     public UUID getId() { return id; }
     public String getVin() { return vin; }
     public UUID getLeadId() { return leadId; }

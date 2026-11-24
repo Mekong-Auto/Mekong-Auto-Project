@@ -23,6 +23,11 @@ import org.slf4j.LoggerFactory;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    @ExceptionHandler(FinanceConfirmationException.class)
+    public ResponseEntity<ApiErrorResponse> financeConfirmation(FinanceConfirmationException exception,
+            HttpServletRequest request) {
+        return response(exception.getStatus(), exception.getCode(), exception.getMessage(), Map.of(), request);
+    }
     @ExceptionHandler(FeatureRealigningException.class)
     public ResponseEntity<ApiErrorResponse> featureRealigning(FeatureRealigningException exception, HttpServletRequest request) {
         return response(503, "FEATURE_REALIGNING_IN_PROGRESS", exception.getMessage(),

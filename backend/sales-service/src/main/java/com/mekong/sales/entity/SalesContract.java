@@ -97,5 +97,10 @@ public class SalesContract {
 
     public void markPdiPassed() { pdiPassedSnapshot = true; }
 
+    public void confirmPaidAmount(BigDecimal amount) {
+        paidAmount = amount;
+        contractStatus = amount.compareTo(totalPrice) == 0 ? ContractStatus.FULLY_PAID : ContractStatus.DEPOSITED;
+    }
+
     public void changePaymentMethodExpected(ContractPaymentMethod value) { this.paymentMethodExpected = value; }
 }
