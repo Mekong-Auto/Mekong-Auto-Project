@@ -66,7 +66,11 @@ class JwtSecurityIntegrationTest {
 
     @AfterAll static void stopJwks() { JWKS.stop(0); }
     @Autowired MockMvc mvc;
+    @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
+    @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
+    @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
+    @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;

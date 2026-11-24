@@ -19,8 +19,9 @@ public final class ContractSpecifications {
             if (staff != null) predicates.add(builder.equal(root.get("salesStaffId"), staff));
             if (request.getLeadId() != null) predicates.add(builder.equal(root.get("leadId"), request.getLeadId()));
             if (request.getCustomerId() != null) predicates.add(builder.equal(root.get("customerId"), request.getCustomerId()));
+            if (request.getReservationId() != null) predicates.add(builder.equal(root.get("reservationId"), request.getReservationId()));
             if (request.getQuotationId() != null) predicates.add(builder.equal(root.get("quotationId"), request.getQuotationId()));
-            if (request.getPaymentMethod() != null) predicates.add(builder.equal(root.get("paymentMethod"), request.getPaymentMethod()));
+            if (request.getPaymentMethodExpected() != null) predicates.add(builder.equal(root.get("paymentMethodExpected"), request.getPaymentMethodExpected()));
             if (request.getContractStatus() != null) predicates.add(builder.equal(root.get("contractStatus"), request.getContractStatus()));
             if (request.getQ() != null && !request.getQ().isBlank()) {
                 String pattern = "%" + CustomerSpecifications.escape(request.getQ().toLowerCase(Locale.ROOT)) + "%";
@@ -30,7 +31,7 @@ public final class ContractSpecifications {
                         builder.like(builder.lower(customer.get("fullName")), pattern, '\\'),
                         builder.like(customer.get("phone"), pattern, '\\')));
                 predicates.add(builder.or(builder.like(builder.lower(root.get("contractNumber")), pattern, '\\'),
-                        root.get("customerId").in(customers)));
+                        builder.like(builder.lower(root.get("vin")), pattern, '\\'), root.get("customerId").in(customers)));
             }
             return builder.and(predicates.toArray(Predicate[]::new));
         };

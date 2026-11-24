@@ -34,7 +34,7 @@ public final class DevJdbcVehicleClient implements VehicleClient {
         this.dataSource = dataSource;
     }
 
-    public void probe(String expectedDatabase, boolean testDrivesEnabled, boolean quotationsEnabled) throws SQLException {
+    public void probe(String expectedDatabase, boolean needsVin, boolean quotationsEnabled) throws SQLException {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement check = readQuery(connection, CHECK_SESSION);
              var session = check.executeQuery()) {
@@ -42,7 +42,7 @@ public final class DevJdbcVehicleClient implements VehicleClient {
                 throw new SQLException("Vehicle database or transaction read-only mode did not match");
             }
             // Verify the exact projection and catalog joins before enabling the feature.
-            if (testDrivesEnabled) find(connection, "");
+            if (needsVin) find(connection, "");
             if (quotationsEnabled) findVariant(connection, 0);
         }
     }

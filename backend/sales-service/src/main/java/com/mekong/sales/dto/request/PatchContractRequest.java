@@ -4,11 +4,11 @@ import com.fasterxml.jackson.annotation.*;
 import com.mekong.sales.entity.ContractPaymentMethod;
 
 public class PatchContractRequest {
-    private ContractPaymentMethod paymentMethod;
+    private ContractPaymentMethod paymentMethodExpected;
 
-    public ContractPaymentMethod getPaymentMethod() { return paymentMethod; }
+    public ContractPaymentMethod getPaymentMethodExpected() { return paymentMethodExpected; }
     @JsonSetter(nulls = Nulls.FAIL)
-    public void setPaymentMethod(String value) { paymentMethod = ContractPaymentMethod.valueOf(value); }
+    public void setPaymentMethodExpected(String value) { paymentMethodExpected = ContractPaymentMethod.valueOf(value); }
 
     @JsonAnySetter
     public void rejectUnexpectedField(String name, Object value) {

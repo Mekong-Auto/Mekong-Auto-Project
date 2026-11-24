@@ -17,13 +17,29 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     @ExceptionHandler(FeatureRealigningException.class)
     public ResponseEntity<ApiErrorResponse> featureRealigning(FeatureRealigningException exception, HttpServletRequest request) {
         return response(503, "FEATURE_REALIGNING_IN_PROGRESS", exception.getMessage(),
                 Map.of("reenablePhase", exception.getReenablePhase()), request);
+    }
+
+    @ExceptionHandler(RegistrationExpenseException.class)
+    public ResponseEntity<ApiErrorResponse> registrationExpense(RegistrationExpenseException exception, HttpServletRequest request) {
+        return response(exception.getStatus(), exception.getCode(), exception.getMessage(), Map.of(), request);
+    }
+    @ExceptionHandler(BankLoanDossierException.class)
+    public ResponseEntity<ApiErrorResponse> bankLoanDossier(BankLoanDossierException exception, HttpServletRequest request) {
+        return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
+    }
+    @ExceptionHandler(VinReservationException.class)
+    public ResponseEntity<ApiErrorResponse> vinReservation(VinReservationException exception, HttpServletRequest request) {
+        return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
     }
 
     @ExceptionHandler(ContractException.class)
@@ -47,6 +63,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(LeadNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> leadNotFound(LeadNotFoundException exception, HttpServletRequest request) {
         return response(404, "LEAD_NOT_FOUND", "Lead not found", Map.of(), request);
+    }
+
+    @ExceptionHandler(LeadActivityException.class)
+    public ResponseEntity<ApiErrorResponse> leadActivity(LeadActivityException exception, HttpServletRequest request) {
+        return response(422, exception.getCode(), exception.getMessage(), Map.of(), request);
     }
 
     @ExceptionHandler(LeadStatusException.class)
@@ -119,7 +140,18 @@ public class GlobalExceptionHandler {
             int status = error.getStatusCode().value();
             return response(status, code(status), message(status), Map.of(), request);
         }
+        log.error("Unhandled sales-service exception class={} message={}",
+                exception.getClass().getName(), sanitize(exception.getMessage()), exception);
         return response(500, "INTERNAL_ERROR", "An unexpected error occurred", Map.of(), request);
+    }
+
+    private static String sanitize(String message) {
+        if (message == null) return "";
+        return message.replaceAll("(?i)jdbc:[^\\s]+", "[jdbc-redacted]")
+                .replaceAll("(?i)password\\s*=\\s*[^\\s]+", "password=[redacted]")
+                .replaceAll("(?i)bearer\\s+[^\\s]+", "Bearer [redacted]")
+                .replaceAll("(?i)\\b\\d{9,15}\\b", "[number-redacted]")
+                .replaceAll("(?i)\\b[0-9a-f]{8}-[0-9a-f-]{27,36}\\b", "[uuid-redacted]");
     }
 
     private static String code(int status) {

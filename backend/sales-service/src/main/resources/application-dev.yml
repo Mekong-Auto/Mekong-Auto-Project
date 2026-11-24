@@ -5,5 +5,9 @@ sales:
   features:
     test-drives-enabled: true
     quotations-enabled: true
+    vin-reservations-enabled: true
+    contracts-enabled: true
+    registration-expenses-enabled: true
+    bank-loan-dossiers-enabled: true
   vehicle:
     dev-jdbc-enabled: true

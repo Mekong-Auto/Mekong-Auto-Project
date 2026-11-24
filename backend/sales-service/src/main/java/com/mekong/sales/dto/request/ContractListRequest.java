@@ -12,8 +12,8 @@ public class ContractListRequest {
     @Min(1) @Max(100) private int pageSize = 20;
     @Pattern(regexp = "^(createdAt|totalPrice),(asc|desc)$")
     private String sort = "createdAt,desc";
-    private UUID quotationId, leadId, customerId, salesStaffId;
-    private ContractPaymentMethod paymentMethod;
+    private UUID reservationId, quotationId, leadId, customerId, salesStaffId;
+    private ContractPaymentMethod paymentMethodExpected;
     private ContractStatus contractStatus;
     private String q;
 
@@ -23,6 +23,8 @@ public class ContractListRequest {
     public void setPageSize(int value) { pageSize = value; }
     public String getSort() { return sort; }
     public void setSort(String value) { sort = value; }
+    public UUID getReservationId() { return reservationId; }
+    public void setReservationId(String value) { reservationId = CurrentActor.parseUserId(value); }
     public UUID getQuotationId() { return quotationId; }
     public void setQuotationId(String value) { quotationId = CurrentActor.parseUserId(value); }
     public UUID getLeadId() { return leadId; }
@@ -31,8 +33,8 @@ public class ContractListRequest {
     public void setCustomerId(String value) { customerId = CurrentActor.parseUserId(value); }
     public UUID getSalesStaffId() { return salesStaffId; }
     public void setSalesStaffId(String value) { salesStaffId = CurrentActor.parseUserId(value); }
-    public ContractPaymentMethod getPaymentMethod() { return paymentMethod; }
-    public void setPaymentMethod(ContractPaymentMethod value) { paymentMethod = value; }
+    public ContractPaymentMethod getPaymentMethodExpected() { return paymentMethodExpected; }
+    public void setPaymentMethodExpected(ContractPaymentMethod value) { paymentMethodExpected = value; }
     public ContractStatus getContractStatus() { return contractStatus; }
     public void setContractStatus(ContractStatus value) { contractStatus = value; }
     public String getQ() { return q; }

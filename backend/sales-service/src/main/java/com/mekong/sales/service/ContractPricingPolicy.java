@@ -8,23 +8,15 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class ContractPricingPolicy {
-    public Amounts fromQuotation(SalesQuotation quotation) {
-        BigDecimal vehicle = quotation.getBasePrice().subtract(quotation.getDiscountAmount());
-        BigDecimal insurance = quotation.getInsuranceEstimated();
-        BigDecimal onBehalf = quotation.getRegistrationFeeEstimated();
-        BigDecimal total = vehicle.add(insurance).add(onBehalf);
-        if (total.compareTo(quotation.getTotalAmount()) != 0) throw inconsistent();
-        return new Amounts(money(vehicle), money(insurance), money(onBehalf), money(total));
-    }
-
-    public void verifyServiceFees(BigDecimal contractFee, BigDecimal sum) {
-        if (contractFee.compareTo(sum == null ? BigDecimal.ZERO : sum) != 0) throw inconsistent();
-    }
-
-    private static BigDecimal money(BigDecimal amount) {
-        if (amount.signum() < 0 || amount.compareTo(QuotationPricingPolicy.MAX) > 0) throw inconsistent();
+    public BigDecimal fromQuotation(SalesQuotation quotation) {
+        BigDecimal net = quotation.getTotalAmount().subtract(quotation.getRegistrationFeeEstimated());
+        BigDecimal expected = quotation.getBasePrice().subtract(quotation.getDiscountAmount())
+                .add(quotation.getAccessoriesAmount()).add(quotation.getInsuranceEstimated());
+        if (net.compareTo(expected) != 0 || net.signum() < 0 || net.compareTo(QuotationPricingPolicy.MAX) > 0) {
+            throw inconsistent();
+        }
         try {
-            return amount.setScale(2, RoundingMode.UNNECESSARY);
+            return net.setScale(2, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException exception) {
             throw inconsistent();
         }
@@ -32,9 +24,5 @@ public class ContractPricingPolicy {
 
     private static ContractException inconsistent() {
         return new ContractException(500, "CONTRACT_AMOUNT_INCONSISTENT");
-    }
-
-    public record Amounts(BigDecimal vehicle, BigDecimal insurance, BigDecimal onBehalf, BigDecimal total) {
-        @Override public String toString() { return "ContractAmounts"; }
     }
 }

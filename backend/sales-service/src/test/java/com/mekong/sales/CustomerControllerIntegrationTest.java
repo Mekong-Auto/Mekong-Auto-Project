@@ -2,6 +2,10 @@ package com.mekong.sales;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.sales.entity.Customer;
+import com.mekong.sales.entity.BankLoanDossierStatus;
+import com.mekong.sales.entity.ContractPaymentMethod;
+import com.mekong.sales.entity.ContractStatus;
+import com.mekong.sales.entity.SalesContract;
 import com.mekong.sales.repository.CustomerRepository;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +20,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -24,8 +31,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "debug=false",
         "sales.security.dev-auth-enabled=true",
         "sales.vehicle.dev-jdbc-enabled=false",
+        "sales.features.vin-reservations-enabled=false",
         "sales.features.quotations-enabled=false",
         "sales.features.test-drives-enabled=false",
+        "sales.features.contracts-enabled=true",
+        "sales.features.bank-loan-dossiers-enabled=false",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"
 })
@@ -36,7 +46,11 @@ class CustomerControllerIntegrationTest {
     private final UUID id = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
+    @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
+    @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
+    @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
@@ -66,6 +80,27 @@ class CustomerControllerIntegrationTest {
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder auth(
             org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, String role) {
         return request.header("X-Dev-User-Id", USER).header("X-Dev-Role", role);
+    }
+
+    @Test
+    void contractPatchChecksActiveDossierWhenDossierEndpointsAreDisabled() throws Exception {
+        var contract = mock(SalesContract.class);
+        when(contract.getContractStatus()).thenReturn(ContractStatus.DRAFT);
+        when(contract.getPaymentMethodExpected()).thenReturn(ContractPaymentMethod.FINANCING);
+        when(contracts.lockById(id)).thenReturn(Optional.of(contract));
+        var closed = List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED);
+        when(bankLoanDossiers.existsByContractIdAndStatusNotIn(id, closed)).thenReturn(true);
+
+        mvc.perform(auth(patch("/api/v1/sales/contracts/" + id), "SALES_MANAGER").contentType("application/json")
+                        .content("{\"paymentMethodExpected\":\"CASH\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("LOAN_DOSSIER_EXISTS"));
+
+        var order = inOrder(contracts, bankLoanDossiers);
+        order.verify(contracts).lockById(id);
+        order.verify(bankLoanDossiers).existsByContractIdAndStatusNotIn(id, closed);
+        verifyNoMoreInteractions(contracts, bankLoanDossiers);
+        org.mockito.Mockito.verify(contract, org.mockito.Mockito.never()).changePaymentMethodExpected(any());
     }
 
     @Test

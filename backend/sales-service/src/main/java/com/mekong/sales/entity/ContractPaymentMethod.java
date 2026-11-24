@@ -1,3 +1,3 @@
 package com.mekong.sales.entity;
 
-public enum ContractPaymentMethod { CASH, BANK_INSTALLMENT }
+public enum ContractPaymentMethod { CASH, BANK_TRANSFER, FINANCING, OTHER }

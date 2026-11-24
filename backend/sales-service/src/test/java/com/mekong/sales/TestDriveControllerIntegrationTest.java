@@ -24,6 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {"debug=false", "sales.security.dev-auth-enabled=true",
         "sales.vehicle.dev-jdbc-enabled=false",
+        "sales.features.vin-reservations-enabled=false",
         "sales.features.quotations-enabled=false",
         "sales.features.test-drives-enabled=true",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
@@ -34,7 +35,11 @@ class TestDriveControllerIntegrationTest {
     private static final String BASE = "/api/v1/sales/test-drives";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
+    @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
+    @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
+    @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;

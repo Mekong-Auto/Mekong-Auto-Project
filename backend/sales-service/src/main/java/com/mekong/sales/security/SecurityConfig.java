@@ -49,6 +49,18 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/health").permitAll()
                         .requestMatchers(request -> "GET".equals(request.getMethod())
+                                && (request.getContextPath() + "/api/v1/sales/vin-reservations").equals(request.getRequestURI())
+                                && request.getParameterMap().containsKey("salesStaffId"))
+                        .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/vin-reservations", "/api/v1/sales/vin-reservations/**")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/vin-reservations/*/extend").hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/vin-reservations", "/api/v1/sales/vin-reservations/*/cancel")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/contracts").equals(request.getRequestURI())
                                 && request.getParameterMap().containsKey("salesStaffId"))
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER")

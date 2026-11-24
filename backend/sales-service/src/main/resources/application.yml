@@ -39,9 +39,21 @@ sales:
     test-drives-enabled: false
     quotations-enabled: false
     contracts-enabled: false
+    vin-reservations-enabled: false
+    registration-expenses-enabled: false
+    bank-loan-dossiers-enabled: false
+  vin-reservation:
+    hold-minutes: 2880
+    max-extension-minutes: 4320
+    max-total-hold-days: 14
+    lock-timeout-seconds: 5
+    expiry-job-enabled: false
+    expiry-interval-ms: 60000
   vehicle:
     dev-jdbc-enabled: false
     dev-jdbc-database: mekong_vehicle
+  lead-activity:
+    max-future-skew: 5m
   quotation:
     staff-discount-limit-percent: ${SALES_QUOTATION_STAFF_DISCOUNT_LIMIT_PERCENT:0}
   test-drive:

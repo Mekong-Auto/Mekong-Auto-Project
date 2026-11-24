@@ -41,11 +41,6 @@ public class ContractController {
         return ApiResponse.of(service.patch(parseId(id), request));
     }
 
-    @PostMapping("/{id}/cancel") @PreAuthorize(WRITE)
-    public ApiResponse<ContractResponse> cancel(@PathVariable("id") String id, @Valid @RequestBody(required=false) CancelContractRequest request) {
-        return ApiResponse.of(service.cancel(parseId(id), request == null ? null : request.getReason()));
-    }
-
     private static UUID parseId(String id) {
         try {
             return CurrentActor.parseUserId(id);

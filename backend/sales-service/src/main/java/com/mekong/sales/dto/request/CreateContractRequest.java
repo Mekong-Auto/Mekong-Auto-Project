@@ -8,17 +8,17 @@ import java.util.UUID;
 
 public class CreateContractRequest {
     @NotBlank
-    private String quotationId;
-    private ContractPaymentMethod paymentMethod = ContractPaymentMethod.CASH;
+    private String reservationId;
+    private ContractPaymentMethod paymentMethodExpected = ContractPaymentMethod.BANK_TRANSFER;
 
-    public UUID getQuotationId() { return CurrentActor.parseUserId(quotationId); }
-    public void setQuotationId(String value) {
+    public UUID getReservationId() { return CurrentActor.parseUserId(reservationId); }
+    public void setReservationId(String value) {
         if (value != null) CurrentActor.parseUserId(value);
-        quotationId = value;
+        reservationId = value;
     }
-    public ContractPaymentMethod getPaymentMethod() { return paymentMethod; }
+    public ContractPaymentMethod getPaymentMethodExpected() { return paymentMethodExpected; }
     @JsonSetter(nulls = Nulls.FAIL)
-    public void setPaymentMethod(String value) { paymentMethod = ContractPaymentMethod.valueOf(value); }
+    public void setPaymentMethodExpected(String value) { paymentMethodExpected = ContractPaymentMethod.valueOf(value); }
 
     @JsonAnySetter
     public void rejectUnexpectedField(String name, Object value) {

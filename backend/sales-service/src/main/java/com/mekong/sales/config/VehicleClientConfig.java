@@ -40,8 +40,9 @@ public class VehicleClientConfig {
             config.setInitializationFailTimeout(-1);
             pool = new HikariDataSource(config);
             var adapter = new DevJdbcVehicleClient(pool);
-            if (features.testDrivesEnabled() || features.quotationsEnabled()) {
-                adapter.probe(database, features.testDrivesEnabled(), features.quotationsEnabled());
+            boolean needsVin = features.testDrivesEnabled() || features.vinReservationsEnabled();
+            if (needsVin || features.quotationsEnabled()) {
+                adapter.probe(database, needsVin, features.quotationsEnabled());
             }
             return new VehicleConnection(pool, adapter);
         } catch (RuntimeException | SQLException failure) {

@@ -9,13 +9,14 @@ import com.mekong.sales.repository.*;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import jakarta.persistence.EntityManager;
-import java.time.Clock;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.Objects;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
@@ -29,35 +30,38 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ContractService {
-    private static final List<ContractItemType> SERVICE_TYPES = List.of(ContractItemType.INSURANCE, ContractItemType.EXTENDED_WARRANTY);
     private final ContractRepository contracts;
     private final ContractItemRepository items;
     private final QuotationRepository quotations;
     private final LeadRepository leads;
+    private final VinReservationRepository reservations;
     private final CustomerRepository customers;
     private final CurrentActorProvider actors;
     private final ContractMapper mapper;
     private final ContractPricingPolicy pricing;
     private final ContractNumberGenerator numbers;
+    private final BankLoanDossierRepository bankLoanDossiers;
     private final EntityManager entityManager;
-    private final Clock clock;
+    private final JdbcTemplate jdbc;
     private final TransactionTemplate createAttempt;
 
     public ContractService(ContractRepository contracts, ContractItemRepository items, QuotationRepository quotations,
-            LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, ContractMapper mapper,
-            ContractPricingPolicy pricing, ContractNumberGenerator numbers, EntityManager entityManager, Clock clock,
-            PlatformTransactionManager transactions) {
+            LeadRepository leads, VinReservationRepository reservations, CustomerRepository customers, CurrentActorProvider actors, ContractMapper mapper,
+            ContractPricingPolicy pricing, ContractNumberGenerator numbers, EntityManager entityManager, JdbcTemplate jdbc,
+            PlatformTransactionManager transactions, BankLoanDossierRepository bankLoanDossiers) {
         this.contracts = contracts;
         this.items = items;
         this.quotations = quotations;
         this.leads = leads;
+        this.reservations = reservations;
         this.customers = customers;
         this.actors = actors;
         this.mapper = mapper;
         this.pricing = pricing;
         this.numbers = numbers;
+        this.bankLoanDossiers = bankLoanDossiers;
         this.entityManager = entityManager;
-        this.clock = clock;
+        this.jdbc = jdbc;
         this.createAttempt = new TransactionTemplate(transactions);
         createAttempt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         createAttempt.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -68,43 +72,87 @@ public class ContractService {
             throw new IllegalStateException("Contract creation retry requires a non-transactional caller");
         }
         CurrentActor actor = actors.current();
+        UUID reservationId = request.getReservationId();
+        ContractNumberGenerator.Number previous = null;
         for (int attempt = 0; attempt < 5; attempt++) {
+            UUID quotationId = reservation(reservationId, actor, false).getQuotationId();
+            var attemptedNumber = new AtomicReference<>(previous);
             try {
-                return createAttempt.execute(status -> insert(request, actor));
+                return createAttempt.execute(status -> insert(request, actor, quotationId, attemptedNumber));
             } catch (RuntimeException exception) {
                 String constraint = uniqueConstraint(exception);
-                if ("ux_sales_contracts_active_quotation".equals(constraint)) throw duplicateQuotation();
+                if ("sales_contracts_vin_key".equals(constraint)) {
+                    throw new ContractException(409, "CONTRACT_VIN_ALREADY_USED");
+                }
                 if (!"sales_contracts_contract_number_key".equals(constraint)) throw exception;
+                previous = attemptedNumber.get();
             }
         }
         throw new ContractException(503, "CONTRACT_NUMBER_GENERATION_FAILED");
     }
 
-    private ContractResponse insert(CreateContractRequest request, CurrentActor actor) {
-        UUID quotationId = request.getQuotationId();
-        var quotation = (staffOnly(actor) ? quotations.lockByIdAndOwner(quotationId, actor.userId()) : quotations.lockById(quotationId))
-                .orElseThrow(() -> new QuotationException(404, "QUOTATION_NOT_FOUND"));
+    private ContractResponse insert(CreateContractRequest request, CurrentActor actor, UUID quotationId,
+            AtomicReference<ContractNumberGenerator.Number> attemptedNumber) {
+        SalesQuotation quotation = quotationId == null ? null : quotations.lockById(quotationId)
+                .orElseThrow(() -> new ContractException(404, "QUOTATION_NOT_FOUND"));
+        VinReservation reservation = reservation(request.getReservationId(), actor, true);
+        if (!Objects.equals(quotationId, reservation.getQuotationId())) {
+            throw new ContractException(422, "RESERVATION_WITHOUT_QUOTATION");
+        }
+        if (contracts.existsByReservationId(reservation.getId())) {
+            throw new ContractException(409, "CONTRACT_ALREADY_EXISTS_FOR_RESERVATION");
+        }
+        if (contracts.existsByVin(reservation.getVin())) {
+            throw new ContractException(409, "CONTRACT_VIN_ALREADY_USED");
+        }
+        OffsetDateTime now = databaseTime();
+        requireActiveReservation(reservation, now);
+        if (quotation == null) throw new ContractException(422, "RESERVATION_WITHOUT_QUOTATION");
         if (quotation.getApprovalStatus() != QuotationApprovalStatus.APPROVED) {
             throw new ContractException(422, "QUOTATION_NOT_APPROVED", Map.of("status", quotation.getApprovalStatus().name()));
         }
-        Lead lead = leads.findById(quotation.getLeadId()).orElseThrow(LeadNotFoundException::new);
+        requireUnexpiredQuotation(quotation, now);
+        if (!quotation.getLeadId().equals(reservation.getLeadId())) {
+            throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
+        }
+        Lead lead = leads.findById(reservation.getLeadId()).orElseThrow(LeadNotFoundException::new);
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
         }
         if (lead.getCustomerId() == null) throw new ContractException(422, "LEAD_WITHOUT_CUSTOMER");
-        if (contracts.existsByQuotationIdAndContractStatusNot(quotationId, ContractStatus.CANCELLED)) {
-            throw duplicateQuotation();
-        }
-        var amounts = pricing.fromQuotation(quotation);
-        var contract = contracts.saveAndFlush(new SalesContract(numbers.next(), quotationId, quotation.getLeadId(),
-                lead.getCustomerId(), quotation.getSalesStaffId(), request.getPaymentMethod(), amounts.vehicle(),
-                amounts.insurance(), amounts.onBehalf(), amounts.total()));
-        if (amounts.insurance().signum() > 0) {
-            items.saveAndFlush(new SalesContractItem(contract.getId(), amounts.insurance()));
-        }
-        pricing.verifyServiceFees(contract.getServiceFeeTotal(), items.sumByContractAndTypes(contract.getId(), SERVICE_TYPES));
+
+        var total = pricing.fromQuotation(quotation);
+        int year = now.getYear();
+        var previous = attemptedNumber.get();
+        var number = numbers.next(year, previous != null && previous.year() == year ? previous.suffix() : 0);
+        attemptedNumber.set(number);
+        now = databaseTime();
+        requireActiveReservation(reservation, now);
+        requireUnexpiredQuotation(quotation, now);
+        SalesContract contract = contracts.saveAndFlush(new SalesContract(number.value(), reservation,
+                lead.getCustomerId(), request.getPaymentMethodExpected(), total));
         entityManager.refresh(contract);
         return detail(contract);
+    }
+
+    private VinReservation reservation(UUID id, CurrentActor actor, boolean lock) {
+        var result = staffOnly(actor)
+                ? (lock ? reservations.lockByIdAndOwner(id, actor.userId()) : reservations.findByIdAndSalesStaffId(id, actor.userId()))
+                : (lock ? reservations.lockById(id) : reservations.findById(id));
+        return result.orElseThrow(() -> new ContractException(404, "RESERVATION_NOT_FOUND"));
+    }
+
+    private static void requireActiveReservation(VinReservation reservation, OffsetDateTime now) {
+        if (!reservation.getStatus().isActive() || !reservation.getExpiresAt().isAfter(now)) {
+            throw new ContractException(422, "RESERVATION_NOT_ELIGIBLE_FOR_CONTRACT",
+                    Map.of("status", reservation.getStatus().name()));
+        }
+    }
+
+    private static void requireUnexpiredQuotation(SalesQuotation quotation, OffsetDateTime now) {
+        if (quotation.getValidUntil() != null && !quotation.getValidUntil().isAfter(now)) {
+            throw new ContractException(422, "QUOTATION_EXPIRED");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -127,23 +175,17 @@ public class ContractService {
     public ContractResponse patch(UUID id, PatchContractRequest request) {
         var contract = find(id, true);
         if (contract.getContractStatus() != ContractStatus.DRAFT) throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
-        var method = request.getPaymentMethod();
-        if (method != null && method != contract.getPaymentMethod()) {
-            contract.changePaymentMethod(method, now());
+        var method = request.getPaymentMethodExpected();
+        if (method != null && method != contract.getPaymentMethodExpected()) {
+            if (contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
+                    && bankLoanDossiers.existsByContractIdAndStatusNotIn(id,
+                            List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED))) {
+                throw new ContractException(422, "LOAN_DOSSIER_EXISTS");
+            }
+            contract.changePaymentMethodExpected(method);
             contracts.flush();
+            entityManager.refresh(contract);
         }
-        return detail(contract);
-    }
-
-    @Transactional
-    public ContractResponse cancel(UUID id, String reason) {
-        var contract = find(id, true);
-        if (contract.getContractStatus() != ContractStatus.DRAFT) {
-            throw new ContractException(422, "CONTRACT_STATUS_TRANSITION_INVALID",
-                    Map.of("from", contract.getContractStatus().name(), "to", ContractStatus.CANCELLED.name()));
-        }
-        contract.cancel(reason, now());
-        contracts.flush();
         return detail(contract);
     }
 
@@ -165,12 +207,9 @@ public class ContractService {
                 && !actor.roles().contains("FINANCE_CASHIER");
     }
 
-    private OffsetDateTime now() {
-        return OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(ChronoUnit.MILLIS);
-    }
-
-    private static ContractException duplicateQuotation() {
-        return new ContractException(409, "CONTRACT_ALREADY_EXISTS_FOR_QUOTATION");
+    private OffsetDateTime databaseTime() {
+        return jdbc.queryForObject("SELECT clock_timestamp()",
+                (row, index) -> row.getObject(1, OffsetDateTime.class)).withOffsetSameInstant(ZoneOffset.UTC);
     }
 
     private static String uniqueConstraint(Throwable exception) {

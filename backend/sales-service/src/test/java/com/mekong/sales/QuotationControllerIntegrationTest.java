@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties={"debug=false","sales.security.dev-auth-enabled=true",
         "sales.vehicle.dev-jdbc-enabled=false",
+        "sales.features.vin-reservations-enabled=false",
         "sales.features.quotations-enabled=true",
         "sales.features.test-drives-enabled=false",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
@@ -35,7 +36,11 @@ class QuotationControllerIntegrationTest {
     private static final UUID ID=UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
+    @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
+    @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
+    @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;

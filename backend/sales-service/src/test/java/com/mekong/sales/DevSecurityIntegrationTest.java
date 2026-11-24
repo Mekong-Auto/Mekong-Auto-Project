@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "debug=false",
         "sales.security.dev-auth-enabled=true",
         "sales.vehicle.dev-jdbc-enabled=false",
+        "sales.features.vin-reservations-enabled=false",
         "sales.features.quotations-enabled=false",
         "sales.features.test-drives-enabled=false",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,"
@@ -39,7 +40,11 @@ class DevSecurityIntegrationTest {
     private static final String USER = "11111111-1111-4111-8111-111111111111";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
+    @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
+    @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
+    @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;

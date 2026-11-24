@@ -12,8 +12,18 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface ContractRepository extends JpaRepository<SalesContract, UUID>, JpaSpecificationExecutor<SalesContract> {
+    boolean existsByVinAndContractStatusNot(String vin, ContractStatus status);
+
     Optional<SalesContract> findByIdAndSalesStaffId(UUID id, UUID staff);
-    boolean existsByQuotationIdAndContractStatusNot(UUID quotationId, ContractStatus status);
+    boolean existsByReservationId(UUID reservationId);
+    boolean existsByReservationIdAndContractStatusNot(UUID reservationId, ContractStatus status);
+    boolean existsByVin(String vin);
+
+    @Query(value = """
+            SELECT coalesce(max(CAST(right(contract_number, 4) AS integer)), 0)
+            FROM public.sales_contracts WHERE contract_number ~ :pattern
+            """, nativeQuery = true)
+    int maxContractNumberSuffix(@Param("pattern") String pattern);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from SalesContract c where c.id = :id")

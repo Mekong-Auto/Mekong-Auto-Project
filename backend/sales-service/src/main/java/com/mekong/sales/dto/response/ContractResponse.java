@@ -7,11 +7,11 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-public record ContractResponse(UUID id, String contractNumber, UUID quotationId, UUID leadId, UUID customerId,
-        ContractCustomerSummary customer, UUID salesStaffId, String vin, BigDecimal vehiclePrice,
-        BigDecimal accessoryTotal, BigDecimal serviceFeeTotal, BigDecimal onBehalfTotal, BigDecimal totalPrice,
-        BigDecimal paidAmount, ContractPaymentMethod paymentMethod, ContractStatus contractStatus,
+public record ContractResponse(UUID id, String contractNumber, UUID quotationId, UUID reservationId, UUID leadId, UUID customerId,
+        ContractCustomerSummary customer, UUID salesStaffId, String vin, BigDecimal totalPrice,
+        BigDecimal paidAmount, ContractStatus contractStatus, ContractPaymentMethod paymentMethodExpected,
+        OffsetDateTime signedAt, boolean pdiPassedSnapshot,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<ContractItemResponse> items,
-        OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime cancelledAt, String cancelReason) {
+        OffsetDateTime createdAt, OffsetDateTime updatedAt) {
     @Override public String toString() { return "ContractResponse"; }
 }
