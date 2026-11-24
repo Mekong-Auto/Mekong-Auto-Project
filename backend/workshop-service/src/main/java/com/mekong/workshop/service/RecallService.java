@@ -78,7 +78,7 @@ public class RecallService {
                 .filter(affectedVin -> affectedVin != null)
                 .anyMatch(affectedVin -> normalizedVin.equalsIgnoreCase(affectedVin.trim()));
             if (affected) campaigns.add(new RecallCampaign(campaign.campaignId(), campaign.campaignName(),
-                    campaign.requiredPartCode(), campaign.laborHours(), null));
+                    campaign.requiredPartCode(), campaign.laborHours(), null, null, "NOT_STARTED"));
         }
         if (campaignRepository != null && vinRepository != null) {
             Map<UUID, RecallCampaignEntity> active = campaignRepository.findByStatus("ACTIVE").stream()
@@ -88,7 +88,9 @@ public class RecallService {
                         RecallCampaignEntity internal = active.get(link.getCampaignId());
                         if (internal != null) campaigns.add(new RecallCampaign(internal.getCampaignCode(),
                                 internal.getTitle(), internal.getRequiredPartCode(), internal.getLaborHours(),
-                                internal.getIssuedAt() == null ? internal.getCreatedAt() : internal.getIssuedAt()));
+                                internal.getIssuedAt() == null ? internal.getCreatedAt() : internal.getIssuedAt(),
+                                internal.getRemedyType(),
+                                link.getCompletionStatus() == null ? "NOT_STARTED" : link.getCompletionStatus()));
                     });
         }
         if (campaigns.isEmpty() && oemUnavailable) {

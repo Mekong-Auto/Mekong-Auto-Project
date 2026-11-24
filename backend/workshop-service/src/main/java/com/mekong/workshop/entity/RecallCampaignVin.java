@@ -24,4 +24,6 @@ public class RecallCampaignVin {
     private OffsetDateTime invitedAt;
     @Column(nullable = false)
     private boolean resolved;
+    @Column(name = "completion_status", length = 32)
+    private String completionStatus;
 }

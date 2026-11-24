@@ -20,13 +20,16 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import java.util.Comparator;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.exception.BusinessException;
 
 @Service
 public class ServiceQuotationService {
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
@@ -85,7 +88,7 @@ public class ServiceQuotationService {
             legacyApproved.setCurrent(true);
             legacyApproved.setCustomerApprovedAt(null);
             legacyApproved.setRejectionReason(null);
-            legacyApproved.setUpdatedAt(LocalDateTime.now());
+            legacyApproved.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
             return quotationRepository.save(legacyApproved);
         }
         previous.forEach(existing -> existing.setCurrent(false));
@@ -99,7 +102,7 @@ public class ServiceQuotationService {
                 .max(Integer::compareTo).orElse(0) + 1;
         quotation.setQuotationVersion(nextVersion);
         quotation.setCurrent(true);
-        quotation.setCreatedAt(LocalDateTime.now());
+        quotation.setCreatedAt(LocalDateTime.now(VIETNAM_ZONE));
         quotation.setJobCardId(jobCardId);
         quotation.setTotalLaborCost(laborCost);
         quotation.setTotalPartsCost(safePartsCost.setScale(2, RoundingMode.HALF_UP));
@@ -107,7 +110,7 @@ public class ServiceQuotationService {
         quotation.setGrandTotal(grandTotal);
         quotation.setPartsItems("[]");
         quotation.setStatus("DRAFT");
-        quotation.setUpdatedAt(LocalDateTime.now());
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         return quotationRepository.save(quotation);
     }
 
@@ -130,8 +133,8 @@ public class ServiceQuotationService {
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
                 || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Only DRAFT, SENT_TO_CUSTOMER, or PARTIALLY_APPROVED quotations can be approved");
+            throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
+                    "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
         }
         List<QuotationPart> quotationParts = readParts(quotation);
         if (quotationParts.isEmpty() && quotation.getTotalPartsCost().signum() > 0) {
@@ -151,8 +154,8 @@ public class ServiceQuotationService {
             reserved = true;
         }
         quotation.setStatus("APPROVED");
-        quotation.setCustomerApprovedAt(LocalDateTime.now());
-        quotation.setUpdatedAt(LocalDateTime.now());
+        quotation.setCustomerApprovedAt(LocalDateTime.now(VIETNAM_ZONE));
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         markAsCurrent(quotation);
         try {
             return quotationRepository.save(quotation);
@@ -180,7 +183,7 @@ public class ServiceQuotationService {
                     "Only DRAFT quotations can be sent to the customer");
         }
         quotation.setStatus("SENT_TO_CUSTOMER");
-        quotation.setUpdatedAt(LocalDateTime.now());
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         markAsCurrent(quotation);
         return quotationRepository.save(quotation);
     }
@@ -254,16 +257,17 @@ public class ServiceQuotationService {
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
                 || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Approved quotation cannot be rejected");
+            throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
+                    "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
         }
         quotation.setStatus("REJECTED");
         quotation.setRejectionReason(reason == null || reason.isBlank()
                 ? "Rejected by customer" : reason.trim());
-        quotation.setCustomerRejectedAt(LocalDateTime.now());
-        quotation.setUpdatedAt(LocalDateTime.now());
+        quotation.setCustomerRejectedAt(LocalDateTime.now(VIETNAM_ZONE));
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         if (statusHistoryRepository != null) {
             statusHistoryRepository.save(new JobCardStatusHistory(null, quotation.getJobCardId(),
-                    "QUOTATION_REJECTED", LocalDateTime.now(),
+                    "QUOTATION_REJECTED", LocalDateTime.now(VIETNAM_ZONE),
                     customerId == null ? "system" : customerId.toString()));
         }
         markAsCurrent(quotation);

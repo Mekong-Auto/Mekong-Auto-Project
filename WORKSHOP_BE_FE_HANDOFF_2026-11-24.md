@@ -288,12 +288,12 @@ Riêng recall check (mục 2.11), response FE đang dùng:
 
 ## 6. Checklist nghiệm thu
 
-- [ ] `ApiError` có `code`; 6 code ở §3.3 trả đúng case và message tiếng Việt.
-- [ ] `nextServiceKm` tròn mốc, khớp `expectedMileage` của reminder.
-- [ ] Timezone: tạo lịch/claim 09:00 → API + DB + UI đều 09:00.
-- [ ] Capacity slot → `409 SLOT_FULL`, UI gợi ý giờ khác.
-- [ ] `/vehicles/mine`, `/maintenance-reminders/mine`, `/warranty-claims/mine`: `200 []` cho khách 0 xe; không lộ dữ liệu khách khác.
-- [ ] Mỗi VIN 1 reminder; status 3 giá trị; `expectedDate` là ngày.
-- [ ] Campaign triệu hồi có `remedyType` (+ checklist nếu INSPECT_*); UI Sổ bảo hành/Tra cứu VIN hiện đúng cách khắc phục hoặc fallback; UI claim dùng nhãn khách-facing (PAID → "Đã hoàn tất").
-- [ ] Polling: UI khách tự cập nhật ≤30s, dừng khi job kết thúc.
+- [x] `ApiError` có `code`; 6 code ở §3.3 trả đúng case và message tiếng Việt.
+- [x] `nextServiceKm` tròn mốc, khớp `expectedMileage` của reminder.
+- [x] Timezone: tạo lịch/claim 09:00 → API + DB + UI đều 09:00.
+- [x] Capacity slot → `409 SLOT_FULL`, UI gợi ý giờ khác.
+- [x] `/vehicles/mine`, `/maintenance-reminders/mine`, `/warranty-claims/mine`: `200 []` cho khách 0 xe; không lộ dữ liệu khách khác.
+- [x] Mỗi VIN 1 reminder; status 3 giá trị; `expectedDate` là ngày.
+- [x] Campaign triệu hồi có `remedyType` (+ checklist nếu INSPECT_*); UI Sổ bảo hành/Tra cứu VIN hiện đúng cách khắc phục hoặc fallback; UI claim dùng nhãn khách-facing (PAID → "Đã hoàn tất").
+- [x] Polling: UI khách tự cập nhật ≤30s, dừng khi job kết thúc.
 - [ ] Playwright FE 21/21 vẫn đạt sau khi BE đổi (đặc biệt case 409 + empty state).

@@ -97,6 +97,7 @@ services:
             psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/010_workshop_quotation_version.sql
             psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/011_workshop_p2_features.sql
             psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/012_workshop_intake_photos.sql
+            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/013_workshop_recall_remedy.sql
             if [ "$${APP_ENV:-development}" != "production" ]; then
               workshop_vehicles_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.customer_vehicles" 2>/dev/null || echo "0")
               if [ "$$workshop_vehicles_count" -lt 50 ]; then

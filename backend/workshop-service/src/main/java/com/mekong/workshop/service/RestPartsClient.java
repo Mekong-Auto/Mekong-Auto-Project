@@ -8,6 +8,7 @@ import com.mekong.workshop.dto.PartsBackorderResponse;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
+import com.mekong.workshop.exception.BusinessException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -84,8 +85,7 @@ public class RestPartsClient implements PartsClient {
             if (exception.getStatusCode().value() == HttpStatus.CONFLICT.value()
                     || (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
                     && "release".equals(operation))) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        conflictMessage(operation, exception.getResponseBodyAsString()), exception);
+                throw conflict(operation, exception.getResponseBodyAsString());
             }
             if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
                 throw notFound(exception);
@@ -134,10 +134,9 @@ public class RestPartsClient implements PartsClient {
         return root.path("data");
     }
 
-    private ResponseStatusException mapHttpException(RestClientResponseException exception, String operation) {
+    private RuntimeException mapHttpException(RestClientResponseException exception, String operation) {
         if (exception.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    conflictMessage(operation, exception.getResponseBodyAsString()), exception);
+            return conflict(operation, exception.getResponseBodyAsString());
         }
         if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
             throw notFound(exception);
@@ -156,14 +155,26 @@ public class RestPartsClient implements PartsClient {
                         + " during " + operation, exception);
     }
 
-    private ResponseStatusException unavailable(ResourceAccessException exception) {
-        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                "Parts service is unavailable; please try again later", exception);
+    private BusinessException unavailable(ResourceAccessException exception) {
+        return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PARTS_UNAVAILABLE",
+                "Parts service is unavailable. Phụ tùng đang tạm gián đoạn. Vui lòng thử lại sau hoặc liên hệ cố vấn dịch vụ.", exception);
     }
 
     private ResponseStatusException invalidResponse(JsonProcessingException exception) {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "Parts service returned an invalid backorder response", exception);
+    }
+
+    private BusinessException conflict(String operation, String responseBody) {
+        String details = conflictMessage(operation, responseBody);
+        boolean versionConflict = responseBody != null
+                && (responseBody.toLowerCase(java.util.Locale.ROOT).contains("version")
+                || responseBody.toLowerCase(java.util.Locale.ROOT).contains("quotation"));
+        String code = versionConflict ? "RESERVATION_VERSION_CONFLICT" : "PARTS_RESERVATION_CONFLICT";
+        String message = versionConflict
+                ? "Phụ tùng vừa được xưởng cập nhật hoặc phiên bản báo giá đã thay đổi. Vui lòng tải lại báo giá."
+                : details;
+        return new BusinessException(HttpStatus.CONFLICT, code, message);
     }
 
     private String conflictMessage(String operation, String responseBody) {
