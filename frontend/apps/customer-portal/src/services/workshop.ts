@@ -111,6 +111,8 @@ interface RecallCheckApi {
     requiredPartCode: string;
     laborHours: number;
     issuedAt?: string;
+    /** REPLACE_ALL | INSPECT_AND_REPLACE | SOFTWARE_UPDATE | INSPECT_ONLY — optional, BE bổ sung sau. */
+    remedyType?: string;
   }>;
 }
 
@@ -418,6 +420,7 @@ function mapRecall(campaigns: NonNullable<RecallCheckApi['campaigns']>): RecallI
     laborHours: campaign.laborHours,
     status: 'CẦN XỬ LÝ',
     issuedAt: campaign.issuedAt ?? '',
+    remedyType: campaign.remedyType,
   }));
 }
 
@@ -486,6 +489,38 @@ export async function approveQuote(quotationId: string): Promise<void> {
 
 export async function rejectQuote(quotationId: string, reason?: string): Promise<void> {
   await rejectQuotation(quotationId, reason);
+}
+
+export interface MaintenanceReminder {
+  vin: string;
+  brand?: string;
+  model?: string;
+  currentMileage?: number;
+  expectedMileage?: number;
+  expectedDate?: string;
+  status?: 'OVERDUE' | 'DUE_SOON' | 'UPCOMING' | string;
+}
+
+/** GET /maintenance-reminders/mine — nhắc bảo dưỡng do BE tính theo gói bảo dưỡng. */
+export async function listMyMaintenanceReminders(): Promise<MaintenanceReminder[]> {
+  const { data } = await workshopHttp.get<MaintenanceReminder[]>('/maintenance-reminders/mine');
+  return data;
+}
+
+export interface WarrantyClaimItem {
+  id: number;
+  vin: string;
+  customerName?: string | null;
+  issueDescription?: string | null;
+  status?: string | null;
+  claimDate?: string | null;
+  evidenceImages?: string | null;
+}
+
+/** GET /warranty-claims/mine — hồ sơ bảo hành hãng của các xe thuộc tài khoản. */
+export async function listMyWarrantyClaims(): Promise<WarrantyClaimItem[]> {
+  const { data } = await workshopHttp.get<WarrantyClaimItem[]>('/warranty-claims/mine');
+  return data;
 }
 
 export interface JobCardSummary {

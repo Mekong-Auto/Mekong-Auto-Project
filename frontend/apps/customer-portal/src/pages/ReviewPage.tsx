@@ -6,6 +6,7 @@ import { ratingBreakdown, ratingDistribution } from '../data/account';
 import { getReviews } from '../services/account';
 import { getCsatSurvey, listJobCardSummaries, submitCsatSurvey } from '../services/workshop';
 import { usePreferredVin } from '../lib/use-preferred-vin';
+import { describeApiError } from '../lib/api-error';
 import { cn } from '../lib/cn';
 import { formatDate, formatDateTime } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
@@ -13,16 +14,18 @@ import { Button } from '../components/ui/Button';
 import { Field, Textarea } from '../components/ui/Field';
 import { Stars } from '../components/ui/Stars';
 import { Skeleton } from '../components/ui/Skeleton';
+import { NoVehicleState } from '../components/customer/NoVehicleState';
 
 export function ReviewPage() {
   const [params] = useSearchParams();
-  const vin = usePreferredVin(params.get('vin'));
+  const { vin, isPending: vinPending, isError: vinError } = usePreferredVin(params.get('vin'));
   const queryClient = useQueryClient();
   const { data: reviews, isPending } = useQuery({ queryKey: ['reviews'], queryFn: getReviews });
 
   const { data: jobCards } = useQuery({
-    queryKey: ['job-card-summaries', vin],
-    queryFn: () => listJobCardSummaries(vin),
+    queryKey: ['job-card-summaries', vin ?? 'none'],
+    queryFn: () => listJobCardSummaries(vin!),
+    enabled: Boolean(vin),
     retry: false,
   });
   const completedCard = [...(jobCards ?? [])]
@@ -51,6 +54,31 @@ export function ReviewPage() {
   useEffect(() => {
     if (mutation.isSuccess) window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [mutation.isSuccess]);
+
+  if (vinPending) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-28" />
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
+
+  if (!vin) {
+    return vinError ? (
+      <div className="rounded-4xl border border-line bg-white p-8 text-center">
+        <h1 className="text-xl font-extrabold text-ink">Chưa tải được danh sách xe</h1>
+        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
+          Vui lòng tải lại trang hoặc gọi hotline 1900 6868.
+        </p>
+      </div>
+    ) : (
+      <NoVehicleState
+        title="Chưa có xe để đánh giá"
+        description="Đánh giá dịch vụ mở ra khi xe của bạn hoàn tất sửa chữa tại xưởng và đã được gắn vào tài khoản."
+      />
+    );
+  }
 
   const totalReviews = ratingDistribution.reduce((sum, item) => sum + item.count, 0);
   const average = 4.9;
@@ -156,9 +184,7 @@ export function ReviewPage() {
 
               {mutation.isError ? (
                 <p className="mt-3 text-[11.5px] text-red-600">
-                  {mutation.error instanceof Error
-                    ? mutation.error.message
-                    : 'Không gửi được đánh giá, vui lòng thử lại.'}
+                  {describeApiError(mutation.error, 'Không gửi được đánh giá, vui lòng thử lại.')}
                 </p>
               ) : null}
 

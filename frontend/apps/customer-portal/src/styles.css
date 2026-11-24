@@ -176,3 +176,48 @@
     animation: none;
   }
 }
+
+/* In sổ bảo hành: ẩn khung điều hướng, chỉ giữ nội dung hồ sơ xe. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  /* Sidebar bị ẩn nhưng grid vẫn giữ cột 264px, đổi về 1 cột khi in. */
+  .customer-layout-grid {
+    display: block !important;
+  }
+
+  .bg-mist,
+  .bg-mist-2 {
+    background: #fff !important;
+  }
+
+  .rounded-4xl,
+  .rounded-3xl,
+  .rounded-2xl {
+    break-inside: avoid;
+  }
+
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+}

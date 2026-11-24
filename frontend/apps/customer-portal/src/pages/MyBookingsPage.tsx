@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { cancelAppointment, listMyAppointments, type CustomerAppointment } from '../services/bookings';
+import { describeApiError } from '../lib/api-error';
 import { formatDateTime, formatNumber } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -49,9 +50,7 @@ export function MyBookingsPage() {
       await cancelAppointment(appointment.id);
       await refetch();
     } catch (nextError) {
-      setActionError(
-        nextError instanceof Error ? nextError.message : 'Không huỷ được lịch hẹn, vui lòng thử lại.',
-      );
+      setActionError(describeApiError(nextError, 'Không huỷ được lịch hẹn, vui lòng thử lại.'));
     } finally {
       setCancellingId(null);
       setConfirmingId(null);
@@ -107,7 +106,7 @@ export function MyBookingsPage() {
           </span>
           <h2 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được lịch hẹn</h2>
           <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
-            {error instanceof Error ? error.message : 'Vui lòng thử lại sau hoặc gọi hotline 1900 6868.'}
+            {describeApiError(error, 'Vui lòng thử lại sau hoặc gọi hotline 1900 6868.')}
           </p>
           <Button size="sm" className="mt-5" onClick={() => refetch()}>
             <RefreshCw size={14} /> Thử lại

@@ -24,7 +24,7 @@ export function Footer() {
   const [subscribed, setSubscribed] = useState(false);
 
   return (
-    <footer className="bg-ink text-white">
+    <footer className="print-hide bg-ink text-white">
       <div className="mx-auto w-full max-w-[1320px] px-5 pt-16 pb-10 sm:px-8 lg:px-12">
         <div className="grid gap-12 lg:grid-cols-[1.4fr_repeat(3,1fr)]">
           <div>
