@@ -1,17 +1,45 @@
+# =============================================================================
+# MEKONG AUTO 3S - PARTS SERVICE DOCKERFILE (Java 21 LTS + Spring Boot)
+# Build context: ../../backend
+# =============================================================================
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 
-COPY . .
+# 1. Copy toàn bộ file cấu hình pom.xml và common-library trước để tận dụng Docker Layer Cache
+COPY pom.xml ./pom.xml
+COPY common-library/pom.xml ./common-library/pom.xml
+COPY api-gateway/pom.xml ./api-gateway/pom.xml
+COPY identity-service/pom.xml ./identity-service/pom.xml
+COPY sales-service/pom.xml ./sales-service/pom.xml
+COPY vehicle-service/pom.xml ./vehicle-service/pom.xml
+COPY workshop-service/pom.xml ./workshop-service/pom.xml
+COPY parts-service/pom.xml ./parts-service/pom.xml
+COPY finance-service/pom.xml ./finance-service/pom.xml
+COPY common-library/src ./common-library/src
 
-RUN mvn -pl parts-service -am package -DskipTests
+# Cài đặt common-library và tải sẵn thư viện phụ thuộc của parts-service vào cache
+RUN mvn -B -pl common-library -am install -DskipTests \
+    && mvn -B -pl parts-service dependency:go-offline
 
+# 2. Copy mã nguồn parts-service và đóng gói file JAR (dùng luôn common-library đã cài sẵn trong cache)
+COPY parts-service/src ./parts-service/src
+RUN mvn -B -pl parts-service package -DskipTests
+
+# -----------------------------------------------------------------------------
+# Giai đoạn chạy thực tế (Runtime Image gọn nhẹ, chạy bằng user không phải root)
+# -----------------------------------------------------------------------------
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-# Cài đặt curl phục vụ healthcheck
-RUN apk add --no-cache curl
+# Cài curl phục vụ HEALTHCHECK, tzdata cho múi giờ Việt Nam và tạo user thường (non-root)
+RUN apk add --no-cache curl tzdata \
+    && addgroup -S appgroup \
+    && adduser -S appuser -G appgroup
 
-COPY --from=build /build/parts-service/target/parts-service-*.jar app.jar
+ENV TZ=Asia/Ho_Chi_Minh
+
+COPY --from=build --chown=appuser:appgroup /build/parts-service/target/parts-service-*.jar app.jar
+USER appuser
 
 EXPOSE 8085
 

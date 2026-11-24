@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Phone } from 'lucide-react';
-import type { VehicleModelDetail } from '../../data/catalog';
+import type { ColorOption, VehicleModelDetail } from '../../data/catalog';
 import { cn } from '../../lib/cn';
 import { formatPriceShort, formatVND, monthlyEstimate } from '../../lib/format';
 import { dealer } from '../../data/content';
 import { buttonStyles } from '../ui/Button';
 import { ColorSwatches } from './ColorSwatches';
+
+/** Ưu tiên màu tiêu chuẩn (không phụ phí) làm lựa chọn mặc định. */
+const defaultColorCode = (colors: ColorOption[]) =>
+  (colors.find((item) => !item.priceDelta) ?? colors[0])?.code ?? '';
 
 export function Configurator({
   model,
@@ -18,8 +22,11 @@ export function Configurator({
   onTrimChange: (id: string) => void;
 }) {
   const trim = model.trims.find((item) => item.id === trimId) ?? model.trims[0];
-  const [colorCode, setColorCode] = useState(trim.colors[0]?.code ?? '');
-  const color = trim.colors.find((item) => item.code === colorCode) ?? trim.colors[0];
+  const [colorCode, setColorCode] = useState(() => defaultColorCode(trim.colors));
+  const color =
+    trim.colors.find((item) => item.code === colorCode) ??
+    trim.colors.find((item) => !item.priceDelta) ??
+    trim.colors[0];
 
   /** Gộp ảnh của mọi phiên bản để crossfade khi đổi màu hoặc đổi phiên bản. */
   const images = useMemo(() => {
@@ -32,13 +39,14 @@ export function Configurator({
     return [...seen.entries()].map(([src, name]) => ({ src, name }));
   }, [model.trims]);
 
-  const monthly = monthlyEstimate(trim.price);
+  const monthly = monthlyEstimate(trim.price + (color?.priceDelta ?? 0));
+  const priceDelta = color?.priceDelta ?? 0;
 
   const selectTrim = (id: string) => {
     const next = model.trims.find((item) => item.id === id);
     if (!next) return;
     onTrimChange(id);
-    setColorCode(next.colors[0]?.code ?? '');
+    setColorCode(defaultColorCode(next.colors));
   };
 
   return (
@@ -68,7 +76,7 @@ export function Configurator({
         {/* Dải màu ngay dưới ảnh */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="flex items-center gap-3">
-            <ColorSwatches colors={trim.colors} value={colorCode} onChange={setColorCode} />
+            <ColorSwatches colors={trim.colors} value={color?.code ?? ''} onChange={setColorCode} />
             <span className="text-[12.5px] font-semibold text-ink">{color?.name}</span>
           </div>
           <a
@@ -88,8 +96,14 @@ export function Configurator({
                 Giá niêm yết · {trim.name} {trim.year}
               </p>
               <p className="mt-1 text-3xl font-extrabold tracking-tight text-ink tabular-nums">
-                {formatVND(trim.price)}
+                {formatVND(trim.price + priceDelta)}
               </p>
+              {priceDelta > 0 ? (
+                <p className="mt-1 text-[12px] text-muted">
+                  Đã gồm <span className="font-semibold text-ink">+{formatVND(priceDelta)}</span> phụ phí
+                  màu {color?.name}
+                </p>
+              ) : null}
               <p className="mt-1 text-[12px] text-muted">
                 Trả góp từ <span className="font-semibold text-ink">{formatVND(monthly)}/tháng</span> · vay
                 80%, 84 tháng, lãi suất tham khảo 8,5%/năm

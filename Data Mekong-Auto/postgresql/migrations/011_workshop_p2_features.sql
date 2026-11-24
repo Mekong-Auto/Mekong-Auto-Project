@@ -56,6 +56,23 @@ ALTER TABLE public.service_quotations
     ADD COLUMN IF NOT EXISTS customer_rejected_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS is_current BOOLEAN NOT NULL DEFAULT TRUE;
 
+WITH ranked AS (
+    SELECT quotation_id,
+           ROW_NUMBER() OVER (
+               PARTITION BY job_card_id
+               ORDER BY quotation_version DESC, updated_at DESC NULLS LAST, created_at DESC NULLS LAST, quotation_id DESC
+           ) AS rn
+    FROM public.service_quotations
+)
+UPDATE public.service_quotations q
+SET is_current = (r.rn = 1)
+FROM ranked r
+WHERE q.quotation_id = r.quotation_id;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_service_quotations_one_current
+    ON public.service_quotations(job_card_id)
+    WHERE is_current;
+
 CREATE UNIQUE INDEX IF NOT EXISTS ux_service_appointments_code
     ON public.service_appointments(appointment_code);
 

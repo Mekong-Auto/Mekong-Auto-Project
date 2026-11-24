@@ -1,0 +1,18 @@
+$kind: http-request
+name: E2E_04 [CHỜ CODE] Thu đủ 100%, tách khoản thu hộ 100tr & Bàn giao xe (8086/8082)
+description: 'Khung chờ finance/sales-service: doanh thu ghi nhận 790tr, thu hộ tách riêng 100tr (TC_FIN_01).'
+url: '{{finance_base_url}}/api/v1/finance/contracts/settle'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "vin": "RL4BZ3CDX20260001",
+      "vehicleRevenue": 790000000,
+      "passThroughFees": 100000000,
+      "totalCustomerPaid": 890000000
+    }
+order: 4000

@@ -1,0 +1,34 @@
+$kind: http-request
+name: 2E.1 [TC_SIM_02E] Thủ kho ghi nhận hàng Backorder từ hãng về kho (8085)
+description: Nhận đủ 2 phụ tùng PT-000022 từ đơn Backorder sim_po_id, cập nhật tồn kho và lịch sử giao dịch.
+url: '{{parts_base_url}}/api/v1/parts/backorders/{{sim_po_id}}/receive'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "{{$guid}}",
+      "referenceNumber": "OEM-GRN-SIM02E",
+      "performedBy": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+      "notes": "Nhan hang Backorder tu nha may OEM (TC_SIM_02E)",
+      "items": [
+        {
+          "partNumber": "PT-000022",
+          "quantity": 2,
+          "unitCost": 150000
+        }
+      ]
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02E.1 - Nhận hàng Backorder về kho thành công (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var json = pm.response.json();
+        pm.expect(json.success).to.be.true;
+    });
+  language: text/javascript
+order: 7000

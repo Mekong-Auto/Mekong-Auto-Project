@@ -1,0 +1,19 @@
+$kind: http-request
+name: E2E_07.2 [TC_E2E_07] Chuyển Job Card sang IN_PROGRESS (tự động xuất kho phụ tùng 8085)
+description: Khi bắt đầu sửa chữa, workshop-service tự động gọi parts-service:8085 xuất kho vật lý trừ tồn PT-000001.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/status?status=IN_PROGRESS'
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: '{{auth_foreman}}'
+queryParams:
+  status: IN_PROGRESS
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_07.2 - Job Card sang IN_PROGRESS & tự động xuất phụ tùng (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('IN_PROGRESS');
+    });
+  language: text/javascript
+order: 10000

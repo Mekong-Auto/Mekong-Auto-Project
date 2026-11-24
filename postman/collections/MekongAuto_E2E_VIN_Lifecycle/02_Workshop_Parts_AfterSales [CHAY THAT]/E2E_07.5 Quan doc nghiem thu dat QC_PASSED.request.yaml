@@ -1,0 +1,27 @@
+$kind: http-request
+name: E2E_07.5 [TC_E2E_07] Quản đốc lập phiếu nghiệm thu đạt (QC PASSED)
+description: Quản đốc chạy thử và xác nhận xe đạt 100% tiêu chuẩn kỹ thuật.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/qc-inspections'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_foreman}}'
+body:
+  type: json
+  content: |-
+    {
+      "inspectorId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "testDriveRequired": true,
+      "checklistItems": "[{\"item\":\"Kiểm tra má phanh mới\",\"passed\":true},{\"item\":\"Chạy thử đường trường\",\"passed\":true}]",
+      "result": "PASSED"
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_07.5 - Lập phiếu QC PASSED thành công (HTTP 201)', function () {
+        pm.response.to.have.status(201);
+        pm.expect(pm.response.json().result).to.eql('PASSED');
+    });
+  language: text/javascript
+order: 13000

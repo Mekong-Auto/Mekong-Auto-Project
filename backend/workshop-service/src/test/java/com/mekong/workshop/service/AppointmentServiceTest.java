@@ -4,6 +4,8 @@ import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.ServiceBayRepository;
+import com.mekong.workshop.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -29,6 +31,9 @@ class AppointmentServiceTest {
 
     @Mock
     private CustomerVehicleRepository customerVehicleRepository;
+
+    @Mock
+    private ServiceBayRepository serviceBayRepository;
 
     @InjectMocks
     private AppointmentService appointmentService;
@@ -67,6 +72,7 @@ class AppointmentServiceTest {
         vehicle.setVin(vin);
         vehicle.setCustomerId(customerId);
         when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
+        when(serviceBayRepository.countByActiveTrue()).thenReturn(10L);
         when(appointmentRepository.save(appointment)).thenReturn(appointment);
 
         Appointment created = appointmentService.createAppointment(appointment, customerId);
@@ -144,6 +150,27 @@ class AppointmentServiceTest {
                 () -> appointmentService.cancel(appointmentId, customerId));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    void customerBookingReturnsSlotFullAtBayCapacity() {
+        Appointment appointment = new Appointment();
+        appointment.setVin(vin);
+        appointment.setAppointmentDate(LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1).withMinute(30).withSecond(0).withNano(0));
+        appointment.setServiceType("GENERAL_REPAIR");
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin(vin);
+        vehicle.setCustomerId(customerId);
+        when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
+        when(serviceBayRepository.countByActiveTrue()).thenReturn(2L);
+        when(appointmentRepository.countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndStatusNot(
+                any(LocalDateTime.class), any(LocalDateTime.class), eq("CANCELLED"))).thenReturn(2L);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(appointment, customerId));
+
+        assertEquals("SLOT_FULL", exception.getCode());
         verify(appointmentRepository, never()).save(any());
     }
 }

@@ -18,8 +18,13 @@
           "rules": [],
           "statusCode": 200,
           "label": "Danh sach VIN thuoc dien trieu hoi tui khi",
-          "headers": [{ "key": "Content-Type", "value": "application/json" }],
-          "body": "{\n  \"campaignId\": \"RC-2026-TAKATA-01\",\n  \"campaignName\": \"Chiến dịch thay thế cụm bơm khí túi khí phía người lái\",\n  \"affectedVins\": [\n    \"RL4BZ3CDX00000001\",\n    \"MK2026VN0001001\",\n    \"MK2026VN0001002\",\n    \"MK2026VN0001003\",\n    \"MK2026VN0001037\"\n  ],\n  \"requiredPartCode\": \"AIRBAG-MODULE-01\",\n  \"laborHours\": 1.5\n}"
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"campaignId\": \"RC-2026-TAKATA-01\",\n  \"campaignName\": \"Chiến dịch thay thế cụm bơm khí túi khí phía người lái\",\n  \"affectedVins\": [\n    \"RL4BZ3CDX00000001\",\n    \"RL4BZ3CDX00000002\",\n    \"RL4BZ3CDX00000003\",\n    \"RL4BZ3CDX00000004\",\n    \"RL4BZ3CDX00000005\",\n    \"RL4BZ3CDX00000006\",\n    \"RL4BZ3CDX00000007\",\n    \"RL4BZ3CDX00000008\",\n    \"RL4BZ3CDX00000009\",\n    \"RL4BZ3CDX00000010\",\n    \"RL4BZ3CDX00000011\",\n    \"RL4BZ3CDX00000012\",\n    \"RL4BZ3CDX00000013\",\n    \"RL4BZ3CDX00000014\",\n    \"RL4BZ3CDX00000015\",\n    \"RL4BZ3CDX00000016\",\n    \"RL4BZ3CDX00000017\",\n    \"RL4BZ3CDX00000018\",\n    \"RL4BZ3CDX00000019\",\n    \"RL4BZ3CDX00000020\",\n    \"RL4BZ3CDX00000021\",\n    \"RL4BZ3CDX00000022\",\n    \"RL4BZ3CDX00000023\",\n    \"RL4BZ3CDX00000024\",\n    \"RL4BZ3CDX00000025\",\n    \"RL4BZ3CDX00000026\",\n    \"RL4BZ3CDX00000027\",\n    \"RL4BZ3CDX00000028\",\n    \"RL4BZ3CDX00000029\",\n    \"RL4BZ3CDX00000030\",\n    \"RL4BZ3CDX00000031\",\n    \"RL4BZ3CDX00000032\",\n    \"RL4BZ3CDX00000033\",\n    \"RL4BZ3CDX00000034\",\n    \"RL4BZ3CDX00000035\",\n    \"RL4BZ3CDX00000036\",\n    \"RL4BZ3CDX00000037\",\n    \"RL4BZ3CDX00000038\",\n    \"RL4BZ3CDX00000039\",\n    \"RL4BZ3CDX00000040\",\n    \"RL4BZ3CDX00000041\",\n    \"RL4BZ3CDX00000042\",\n    \"RL4BZ3CDX00000043\",\n    \"RL4BZ3CDX00000044\",\n    \"RL4BZ3CDX00000045\",\n    \"RL4BZ3CDX00000046\",\n    \"RL4BZ3CDX00000047\",\n    \"RL4BZ3CDX00000048\",\n    \"RL4BZ3CDX00000049\",\n    \"RL4BZ3CDX00000050\"\n  ],\n  \"requiredPartCode\": \"AIRBAG-MODULE-01\",\n  \"laborHours\": 1.5\n}"
         }
       ]
     },
@@ -34,8 +39,13 @@
           "rules": [],
           "statusCode": 200,
           "label": "Danh sach xe dang ve",
-          "headers": [{ "key": "Content-Type", "value": "application/json" }],
-          "body": "[\n  {\n    \"vin\": \"MK2026VN9990101\",\n    \"model\": \"Mekong Ranger Wildtrak\",\n    \"version\": \"2.0L Bi-Turbo 4x4\",\n    \"color\": \"Đỏ Cam\",\n    \"engineNumber\": \"EN20260991\",\n    \"etaDate\": \"2026-11-15\",\n    \"status\": \"IN_TRANSIT\"\n  }\n]"
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "[\n  {\n    \"vin\": \"RL4BZ3CDX99900101\",\n    \"model\": \"Mekong Ranger Wildtrak\",\n    \"version\": \"2.0L Bi-Turbo 4x4\",\n    \"color\": \"Đỏ Cam\",\n    \"engineNumber\": \"EN20260991\",\n    \"etaDate\": \"2026-12-05\",\n    \"status\": \"IN_TRANSIT\"\n  }\n]"
         }
       ]
     },
@@ -50,7 +60,12 @@
           "rules": [],
           "statusCode": 201,
           "label": "Ho so bao hanh chap nhan thanh toan",
-          "headers": [{ "key": "Content-Type", "value": "application/json" }],
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
           "body": "{\n  \"claimId\": \"CLM-{{faker 'string.alphanumeric' 8}}\",\n  \"status\": \"APPROVED\",\n  \"approvedAmount\": 4500000,\n  \"message\": \"Hãng xe đã phê duyệt chi trả bảo hành\"\n}"
         }
       ]
@@ -66,8 +81,13 @@
           "rules": [],
           "statusCode": 201,
           "label": "Xac nhan don dat hang phu tung tu nha may",
-          "headers": [{ "key": "Content-Type", "value": "application/json" }],
-          "body": "{\n  \"orderId\": \"PO-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"status\": \"CONFIRMED\",\n  \"expectedDelivery\": \"2026-11-08\",\n  \"message\": \"Đã ghi nhận đơn đặt hàng phụ tùng chính hãng\"\n}"
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"orderId\": \"PO-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"status\": \"CONFIRMED\",\n  \"expectedDelivery\": \"2026-12-01\",\n  \"message\": \"Đã ghi nhận đơn đặt hàng phụ tùng chính hãng\"\n}"
         }
       ]
     }

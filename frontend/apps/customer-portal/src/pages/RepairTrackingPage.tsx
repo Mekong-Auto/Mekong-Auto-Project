@@ -15,12 +15,14 @@ import {
 } from 'lucide-react';
 import { getJobCard } from '../services/account';
 import { approveQuote, rejectQuote } from '../services/workshop';
-import { resolveWorkshopVin } from '../lib/workshop-vin';
+import { usePreferredVin } from '../lib/use-preferred-vin';
+import { describeApiError } from '../lib/api-error';
 import { cn } from '../lib/cn';
 import { formatDateTime, formatNumber, formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
+import { NoVehicleState } from '../components/customer/NoVehicleState';
 
 const taskStatusLabel: Record<string, string> = {
   PENDING: 'Chờ thực hiện',
@@ -55,7 +57,7 @@ const quoteBadge: Record<string, { label: string; tone: BadgeTone }> = {
 
 export function RepairTrackingPage() {
   const [params] = useSearchParams();
-  const vin = resolveWorkshopVin(params.get('vin'));
+  const { vin, isPending: vinPending, isError: vinError } = usePreferredVin(params.get('vin'));
 
   const {
     data: jobCard,
@@ -65,9 +67,15 @@ export function RepairTrackingPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['job-card', vin],
-    queryFn: () => getJobCard(vin),
+    queryKey: ['job-card', vin ?? 'none'],
+    queryFn: () => getJobCard(vin!),
+    enabled: Boolean(vin),
     retry: false,
+    // Khi xe đang sửa/chờ QC, khách không cần F5: tự cập nhật mỗi 30 giây.
+    refetchInterval: (query) => {
+      const status = (query.state.data as { status?: string } | null)?.status;
+      return status === 'IN_PROGRESS' || status === 'QC_PENDING' ? 30_000 : false;
+    },
   });
   const [pending, setPending] = useState<'APPROVE' | 'REJECT' | null>(null);
   const [actionError, setActionError] = useState('');
@@ -81,13 +89,37 @@ export function RepairTrackingPage() {
       else await rejectQuote(jobCard.quote.id);
       await refetch();
     } catch (nextError) {
-      setActionError(
-        nextError instanceof Error ? nextError.message : 'Không gửi được yêu cầu, vui lòng thử lại.',
-      );
+      setActionError(describeApiError(nextError, 'Không gửi được yêu cầu, vui lòng thử lại.'));
     } finally {
       setPending(null);
     }
   };
+
+  if (vinPending) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-28" />
+        <Skeleton className="h-64" />
+        <Skeleton className="h-48" />
+      </div>
+    );
+  }
+
+  if (!vin) {
+    return vinError ? (
+      <div className="rounded-4xl border border-line bg-white p-8 text-center">
+        <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+          <AlertTriangle size={20} />
+        </span>
+        <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được danh sách xe</h1>
+        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
+          Vui lòng tải lại trang hoặc gọi hotline 1900 6868.
+        </p>
+      </div>
+    ) : (
+      <NoVehicleState />
+    );
+  }
 
   if (isPending) {
     return (
@@ -107,7 +139,10 @@ export function RepairTrackingPage() {
         </span>
         <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được hồ sơ sửa chữa</h1>
         <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
-          {error instanceof Error ? error.message : 'Vui lòng thử lại sau hoặc gọi hotline 1900 6868.'}
+          {describeApiError(
+            error,
+            `Không tìm thấy hồ sơ sửa chữa cho xe ${vin} trong tài khoản của bạn. Vui lòng thử lại hoặc gọi hotline 1900 6868.`,
+          )}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button size="sm" onClick={() => refetch()}>
@@ -173,6 +208,15 @@ export function RepairTrackingPage() {
               <span className="text-[11.5px] text-muted">
                 Cập nhật {formatDateTime(jobCard.updatedAt)}
               </span>
+              {jobCard.status === 'IN_PROGRESS' || jobCard.status === 'QC_PENDING' ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600">
+                  <span className="relative flex size-1.5">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />
+                    <span className="relative inline-flex size-1.5 rounded-full bg-brand-500" />
+                  </span>
+                  Tự động cập nhật mỗi 30 giây
+                </span>
+              ) : null}
             </div>
             <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
               {jobCard.number}

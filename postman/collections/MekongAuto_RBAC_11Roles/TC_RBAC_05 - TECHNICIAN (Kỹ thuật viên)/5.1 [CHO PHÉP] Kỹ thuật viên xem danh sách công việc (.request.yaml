@@ -1,0 +1,17 @@
+$kind: http-request
+name: 5.1 [CHO PHÉP] Kỹ thuật viên xem danh sách công việc (Không lộ SĐT khách)
+description: Kỹ thuật viên xem danh sách hạng mục công việc của Job Card và kiểm tra dữ liệu trả về không chứa SĐT khách hàng.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/tasks
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0pzh}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_05.1 - Kỹ thuật viên xem danh sách việc & ẩn thông tin liên hệ khách (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.text()).to.not.include('customerPhone');
+      });
+    language: text/javascript
+order: 1000

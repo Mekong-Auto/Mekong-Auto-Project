@@ -1,0 +1,54 @@
+import { ApiError } from '@mekong/api-client';
+
+/** Mã lỗi ổn định BE cần trả kèm body lỗi (xem tài liệu handoff BE 2026-11-24 §3.3). */
+const CODE_MESSAGES: Record<string, string> = {
+  PARTS_UNAVAILABLE:
+    'Phụ tùng cho hạng mục này đang tạm hết. Vui lòng liên hệ cố vấn dịch vụ để được giữ hàng hoặc dời lịch.',
+  QUOTATION_INVALID_STATE:
+    'Báo giá vừa thay đổi trạng thái nên thao tác chưa được ghi nhận. Vui lòng tải lại và thử lại.',
+  RESERVATION_VERSION_CONFLICT:
+    'Phụ tùng vừa được xưởng cập nhật. Vui lòng tải lại trang rồi thử lại.',
+  SLOT_FULL:
+    'Khung giờ bạn chọn đã đầy. Vui lòng chọn khung giờ khác hoặc liên hệ hotline 1900 6868.',
+  CSAT_ALREADY_EXISTS: 'Bạn đã đánh giá lệnh sửa chữa này rồi.',
+  VEHICLE_NOT_FOUND: 'Không tìm thấy xe này trong tài khoản của bạn.',
+};
+
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const details = error.details as { code?: unknown } | undefined;
+  return typeof details?.code === 'string' ? details.code : undefined;
+}
+
+/**
+ * Chuyển lỗi API thành câu tiếng Việt hiển thị được.
+ * `fallback` dùng cho 404/400 để câu phù hợp ngữ cảnh từng màn hình.
+ */
+export function describeApiError(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) {
+    return error instanceof Error && error.message.trim() ? error.message : fallback;
+  }
+
+  const code = getApiErrorCode(error);
+  if (code && CODE_MESSAGES[code]) return CODE_MESSAGES[code];
+
+  if (error.status === 0) {
+    return 'Không kết nối được hệ thống. Vui lòng kiểm tra mạng và thử lại.';
+  }
+  if (error.status === 401 || error.status === 403) {
+    return 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.';
+  }
+  if (error.status === 404) {
+    return fallback;
+  }
+  if (error.status === 409) {
+    return 'Dữ liệu vừa được cập nhật ở nơi khác. Vui lòng tải lại trang và thử lại.';
+  }
+  if (error.status === 400 || error.status === 422) {
+    return fallback;
+  }
+  if (error.status >= 500) {
+    return 'Hệ thống đang tạm gián đoạn. Vui lòng thử lại sau ít phút.';
+  }
+  return fallback;
+}

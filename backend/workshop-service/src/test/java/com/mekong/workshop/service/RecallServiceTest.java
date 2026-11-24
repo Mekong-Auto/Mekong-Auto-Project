@@ -46,6 +46,7 @@ class RecallServiceTest {
         assertEquals("RL4BZ3CDX00000001", response.vin());
         assertEquals("RC-2026-TAKATA-01", response.campaigns().get(0).campaignId());
         assertEquals("AIRBAG-MODULE-01", response.campaigns().get(0).requiredPartCode());
+        assertEquals("NOT_STARTED", response.campaigns().get(0).completionStatus());
     }
 
     @Test

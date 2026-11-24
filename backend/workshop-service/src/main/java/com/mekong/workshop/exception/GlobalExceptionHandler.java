@@ -21,11 +21,20 @@ public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiError> handle(BusinessException exception) {
+        HttpStatus status = exception.getStatus();
+        return ResponseEntity.status(status)
+                .body(error(status.value(), exception.getCode(),
+                        exception.getReason() == null ? exception.getMessage() : exception.getReason()));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiError> handle(ResponseStatusException exception) {
         HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
         return ResponseEntity.status(exception.getStatusCode())
                 .body(error(status == null ? 500 : status.value(),
+                        null,
                         exception.getReason() == null ? exception.getMessage() : exception.getReason()));
     }
 
@@ -37,7 +46,7 @@ public class GlobalExceptionHandler {
             MissingServletRequestParameterException.class
     })
     public ResponseEntity<ApiError> handleBadRequest(Exception exception) {
-        return ResponseEntity.badRequest().body(error(400,
+        return ResponseEntity.badRequest().body(error(400, null,
                 exception instanceof MethodArgumentNotValidException validation
                         ? validation.getBindingResult().getAllErrors().get(0).getDefaultMessage()
                         : exception instanceof HttpMessageNotReadableException
@@ -48,22 +57,23 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleConflict(DataIntegrityViolationException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(error(409, "Database constraint violation"));
+                .body(error(409, null, "Xảy ra xung đột dữ liệu. Vui lòng thử lại."));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(NoResourceFoundException exception) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(404, "Resource not found"));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(404, null, "Không tìm thấy tài nguyên."));
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpected(Exception exception) {
         logger.error("Unhandled workshop API exception", exception);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(error(500, "Internal server error"));
+                .body(error(500, null, "Hệ thống đang gặp sự cố. Vui lòng thử lại sau."));
     }
 
-    private ApiError error(int status, String message) {
-        return new ApiError(status, message, LocalDateTime.now());
+    private ApiError error(int status, String code, String message) {
+        return new ApiError(status, code, message,
+                LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
     }
 }

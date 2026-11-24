@@ -40,11 +40,13 @@ interface JobCardApi {
   promisedAt?: string;
   bayNumber?: string;
   advisorName?: string;
+  advisorPhone?: string;
   technicianNames?: string[];
   statusHistory?: Array<{ status: string; changedAt: string; changedBy?: string }>;
   cancelledReason?: string;
   intakeOdometer?: number;
   initialSymptoms?: string;
+  currentQuotationId?: string;
 }
 
 interface JobTaskApi {
@@ -53,7 +55,9 @@ interface JobTaskApi {
   status: string;
   standardLaborHours?: number;
   technicianId?: string;
+  technicianName?: string;
   bayId?: number;
+  bayNumber?: string;
 }
 
 interface QuotationApi {
@@ -64,6 +68,11 @@ interface QuotationApi {
   taxAmount?: number;
   grandTotal?: number;
   customerApprovedAt?: string;
+  customerRejectedAt?: string;
+  quotationVersion?: number;
+  updatedAt?: string;
+  /** workshop-service đánh dấu báo giá đang có hiệu lực bằng cờ `current`. */
+  current?: boolean;
 }
 
 interface VehicleProfileApi {
@@ -77,6 +86,9 @@ interface VehicleProfileApi {
   currentMileage?: number;
   warrantyEndDate?: string;
   warrantyKmLimit?: number;
+  deliveredAt?: string;
+  modelCode?: string;
+  nextServiceKm?: number;
 }
 
 interface VehicleServiceHistoryApi {
@@ -85,6 +97,9 @@ interface VehicleServiceHistoryApi {
   completedAt?: string;
   totalAmount?: number;
   services?: string[];
+  intakeOdometer?: number;
+  serviceType?: string;
+  dealerName?: string;
 }
 
 interface RecallCheckApi {
@@ -95,6 +110,9 @@ interface RecallCheckApi {
     campaignName: string;
     requiredPartCode: string;
     laborHours: number;
+    issuedAt?: string;
+    /** REPLACE_ALL | INSPECT_AND_REPLACE | SOFTWARE_UPDATE | INSPECT_ONLY — optional, BE bổ sung sau. */
+    remedyType?: string;
   }>;
 }
 
@@ -106,7 +124,7 @@ const STAGE_ORDER: JobCardStageKey[] = STAGE_META.map((stage) => stage.key);
 
 const BARE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 
-/** workshop-service lưu timestamp UTC nhưng trả LocalDateTime không kèm offset. */
+/** workshop-service hiện trả timestamp có offset; chỉ thêm Z cho dữ liệu cũ không kèm offset. */
 function asUtc(value?: string): string | undefined {
   return value && BARE_TIMESTAMP.test(value) ? `${value}Z` : value;
 }
@@ -141,8 +159,8 @@ function mapTasks(tasks: JobTaskApi[]): JobCard['tasks'] {
     id: task.id,
     name: task.taskName,
     status: task.status as JobTaskStatus,
-    bay: task.bayId ? `K${task.bayId}` : undefined,
-    technician: task.technicianId ? 'Kỹ thuật viên' : undefined,
+    bay: task.bayNumber?.trim() || (task.bayId ? `K${task.bayId}` : undefined),
+    technician: task.technicianName?.trim() || (task.technicianId ? 'Kỹ thuật viên' : undefined),
     hours: task.standardLaborHours ?? 0,
   }));
 }
@@ -157,7 +175,10 @@ function lastMatchingIndex(
   return -1;
 }
 
-function mapQuote(quotes: QuotationApi[]): JobCard['quote'] {
+function mapQuote(
+  quotes: QuotationApi[],
+  currentQuotationId?: string,
+): JobCard['quote'] {
   const actionableIndex = lastMatchingIndex(
     quotes,
     (quote) => quote.status === 'SENT_TO_CUSTOMER' || quote.status === 'PARTIALLY_APPROVED',
@@ -174,10 +195,18 @@ function mapQuote(quotes: QuotationApi[]): JobCard['quote'] {
     )[0];
 
   let latest: QuotationApi | undefined;
-  if (actionableIndex >= 0) {
+  const flagged = quotes.find((quote) => quote.current === true);
+  const byId = currentQuotationId
+    ? quotes.find((quote) => quote.id === currentQuotationId)
+    : undefined;
+  if (byId) {
+    latest = byId;
+  } else if (flagged) {
+    latest = flagged;
+  } else if (actionableIndex >= 0) {
     latest = quotes[actionableIndex];
   } else if (rejectedIndex >= 0 && (!approved || rejectedIndex > approved.index)) {
-    // API trả theo thứ tự tạo; quotation bị từ chối sau cùng là báo giá hiện tại.
+    // Fallback cho dữ liệu cũ chưa có cờ current: báo giá bị từ chối sau cùng là hiện tại.
     latest = quotes[rejectedIndex];
   } else if (approved) {
     latest = approved.quote;
@@ -224,13 +253,14 @@ function mapVehicle(
     plate: profile.licensePlate?.trim() || 'Đang cập nhật',
     model,
     variant: profile.variant?.trim() ?? '',
-    modelCode: (profile.model ?? '').trim().toLowerCase().replace(/\s+/g, '-'),
+    modelCode:
+      profile.modelCode?.trim().toLowerCase() ||
+      (profile.model ?? '').trim().toLowerCase().replace(/\s+/g, '-'),
     color: profile.color?.trim() || 'Đang cập nhật',
     year: profile.productionYear ?? new Date().getFullYear(),
-    // workshop-service chưa trả ngày bàn giao; để trống để UI hiển thị "Chưa cập nhật".
-    deliveredAt: '',
+    deliveredAt: profile.deliveredAt ?? '',
     mileage: latestMileage,
-    nextServiceKm: nextServiceKm(latestMileage),
+    nextServiceKm: profile.nextServiceKm ?? nextServiceKm(latestMileage),
     warranty: {
       activatedAt: '',
       expiresAt: profile.warrantyEndDate ?? '',
@@ -248,18 +278,19 @@ function mapHistory(history: VehicleServiceHistoryApi[], jobs: JobCardApi[]): Se
     .map((item) => {
       const job = jobById.get(item.jobCardId);
       const services = item.services ?? [];
+      const serviceType = item.serviceType ?? job?.serviceType;
       return {
         id: item.jobCardId,
         date: asUtc(item.completedAt) ?? '',
-        km: job?.intakeOdometer,
+        km: item.intakeOdometer ?? job?.intakeOdometer,
         title: services.length > 0 ? services.join(' · ') : `Dịch vụ ${item.jobCardNumber}`,
         type:
-          job?.serviceType === 'RECALL'
+          serviceType === 'RECALL'
             ? 'Bảo hành'
-            : job?.serviceType === 'PERIODIC_MAINTENANCE'
+            : serviceType === 'PERIODIC_MAINTENANCE'
               ? 'Bảo dưỡng'
               : 'Sửa chữa',
-        dealer: 'Mekong Auto',
+        dealer: item.dealerName?.trim() || 'Mekong Auto',
         cost: Number(item.totalAmount ?? 0),
       };
     });
@@ -274,7 +305,7 @@ function toJobCardView(
 ): JobCard {
   const profile = vehicle ? mapVehicle(vehicle, job.intakeOdometer, [job]) : null;
   const status = stageFromStatus(job.status);
-  const quote = mapQuote(quotes);
+  const quote = mapQuote(quotes, job.currentQuotationId);
   const updatedAt =
     asUtc(job.statusHistory?.at(-1)?.changedAt ?? job.endTime ?? job.startTime ?? job.createdAt) ??
     '';
@@ -290,7 +321,7 @@ function toJobCardView(
     eta: asUtc(job.promisedAt),
     advisor: {
       name: job.advisorName?.trim() || 'Cố vấn dịch vụ',
-      phone: undefined,
+      phone: job.advisorPhone?.trim() || undefined,
     },
     bay: job.bayNumber?.trim() || '—',
     mileage: job.intakeOdometer ?? profile?.mileage,
@@ -353,8 +384,14 @@ export async function loadJobCard(
 
     const [detail, tasks, quotes, vehicle] = await Promise.all([
       apiGetJobCard(latest.id),
-      optional(() => getJobTasks(latest.id), [] as JobTaskApi[]),
-      optional(() => listQuotations(latest.id), [] as QuotationApi[]),
+      optional(
+        async () => (await getJobTasks(latest.id)) as unknown as JobTaskApi[],
+        [] as JobTaskApi[],
+      ),
+      optional(
+        async () => (await listQuotations(latest.id)) as unknown as QuotationApi[],
+        [] as QuotationApi[],
+      ),
       optional(() => getVehicleProfile(vin), null as VehicleProfileApi | null),
     ]);
 
@@ -382,7 +419,8 @@ function mapRecall(campaigns: NonNullable<RecallCheckApi['campaigns']>): RecallI
     requiredPart: campaign.requiredPartCode,
     laborHours: campaign.laborHours,
     status: 'CẦN XỬ LÝ',
-    issuedAt: '',
+    issuedAt: campaign.issuedAt ?? '',
+    remedyType: campaign.remedyType,
   }));
 }
 
@@ -451,4 +489,82 @@ export async function approveQuote(quotationId: string): Promise<void> {
 
 export async function rejectQuote(quotationId: string, reason?: string): Promise<void> {
   await rejectQuotation(quotationId, reason);
+}
+
+export interface MaintenanceReminder {
+  vin: string;
+  brand?: string;
+  model?: string;
+  currentMileage?: number;
+  expectedMileage?: number;
+  expectedDate?: string;
+  status?: 'OVERDUE' | 'DUE_SOON' | 'UPCOMING' | string;
+}
+
+/** GET /maintenance-reminders/mine — nhắc bảo dưỡng do BE tính theo gói bảo dưỡng. */
+export async function listMyMaintenanceReminders(): Promise<MaintenanceReminder[]> {
+  const { data } = await workshopHttp.get<MaintenanceReminder[]>('/maintenance-reminders/mine');
+  return data;
+}
+
+export interface WarrantyClaimItem {
+  id: number;
+  vin: string;
+  customerName?: string | null;
+  issueDescription?: string | null;
+  status?: string | null;
+  claimDate?: string | null;
+  evidenceImages?: string | null;
+}
+
+/** GET /warranty-claims/mine — hồ sơ bảo hành hãng của các xe thuộc tài khoản. */
+export async function listMyWarrantyClaims(): Promise<WarrantyClaimItem[]> {
+  const { data } = await workshopHttp.get<WarrantyClaimItem[]>('/warranty-claims/mine');
+  return data;
+}
+
+export interface JobCardSummary {
+  id: string;
+  jobCardNumber: string;
+  status: string;
+  serviceType?: string;
+  createdAt?: string;
+  endTime?: string;
+}
+
+/** Danh sách job card của VIN (BE giới hạn theo khách đang đăng nhập). */
+export async function listJobCardSummaries(vin: string): Promise<JobCardSummary[]> {
+  const { data } = await workshopHttp.get<JobCardSummary[]>('/job-cards', { params: { vin } });
+  return data;
+}
+
+export interface CsatSurvey {
+  jobCardId: string;
+  rating: number;
+  comment?: string;
+  createdAt?: string;
+}
+
+/** GET /job-cards/{id}/csat — 404 khi job card chưa được đánh giá. */
+export async function getCsatSurvey(jobCardId: string): Promise<CsatSurvey | null> {
+  try {
+    const { data } = await workshopHttp.get<CsatSurvey>(`/job-cards/${jobCardId}/csat`);
+    return data;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** POST /job-cards/{id}/csat — chỉ job card COMPLETED và mỗi job card một lần. */
+export async function submitCsatSurvey(
+  jobCardId: string,
+  rating: number,
+  comment?: string,
+): Promise<CsatSurvey> {
+  const { data } = await workshopHttp.post<CsatSurvey>(`/job-cards/${jobCardId}/csat`, {
+    rating,
+    comment,
+  });
+  return data;
 }

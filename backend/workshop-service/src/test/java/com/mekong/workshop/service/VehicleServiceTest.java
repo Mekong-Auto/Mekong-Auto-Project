@@ -10,6 +10,8 @@ import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.entity.MaintenancePackage;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,8 +34,11 @@ class VehicleServiceTest {
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final JobTaskRepository taskRepository = mock(JobTaskRepository.class);
+    private final MaintenancePackageRepository maintenancePackageRepository =
+            mock(MaintenancePackageRepository.class);
     private final VehicleService service = new VehicleService(
-            vehicleRepository, jobCardRepository, quotationRepository, taskRepository);
+            vehicleRepository, jobCardRepository, quotationRepository, taskRepository,
+            maintenancePackageRepository);
 
     @Test
     void returnsVehicleProfileForOwner() {
@@ -108,6 +113,62 @@ class VehicleServiceTest {
 
         assertEquals(List.of(), service.getServiceHistory(VIN, customerId));
         verifyNoInteractions(taskRepository);
+    }
+
+    @Test
+    void createsNewCustomerVehicleAndNormalizesVin() {
+        CustomerVehicle vehicle = vehicle(UUID.randomUUID());
+        vehicle.setVin("rl4bz3cdx00000050");
+        when(vehicleRepository.existsById("RL4BZ3CDX00000050")).thenReturn(false);
+        when(vehicleRepository.save(any(CustomerVehicle.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CustomerVehicle saved = service.create(vehicle);
+
+        assertEquals("RL4BZ3CDX00000050", saved.getVin());
+        verify(vehicleRepository).save(saved);
+    }
+
+    @Test
+    void rejectsDuplicateCustomerVehicleVin() {
+        CustomerVehicle vehicle = vehicle(UUID.randomUUID());
+        when(vehicleRepository.existsById(VIN)).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> service.create(vehicle));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+    }
+
+    @Test
+    void nextServiceKmUsesRoundedFiveThousandFallback() {
+        UUID customerId = UUID.randomUUID();
+        when(maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc())
+                .thenReturn(List.of());
+
+        for (int[] mileageAndExpected : new int[][]{
+                {0, 5000}, {6000, 10000}, {12000, 15000}, {15000, 20000}
+        }) {
+            CustomerVehicle vehicle = vehicle(customerId);
+            vehicle.setCurrentMileage(mileageAndExpected[0]);
+            when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+
+            assertEquals(mileageAndExpected[1], service.getVehicle(VIN, customerId).nextServiceKm());
+        }
+    }
+
+    @Test
+    void nextServiceKmUsesNextActiveMaintenanceMilestone() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setCurrentMileage(6000);
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setMileageMilestone(10000);
+        maintenancePackage.setActive(true);
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc())
+                .thenReturn(List.of(maintenancePackage));
+
+        assertEquals(10000, service.getVehicle(VIN, customerId).nextServiceKm());
     }
 
     private CustomerVehicle vehicle(UUID customerId) {

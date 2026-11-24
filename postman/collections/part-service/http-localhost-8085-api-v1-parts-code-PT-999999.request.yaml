@@ -1,6 +1,0 @@
-$kind: http-request
-name: http://localhost:8085/api/v1/parts/code/PT-999999
-description: ""
-url: http://localhost:8085/api/v1/parts/code/PT-999999
-method: GET
-order: 8000

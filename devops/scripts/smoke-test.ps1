@@ -1,0 +1,132 @@
+<#
+.SYNOPSIS
+    Quick health check (Smoke Test) for Mekong Auto 3S infrastructure and active services.
+.DESCRIPTION
+    Run after `docker compose -f devops/docker/docker-compose.yml up --build -d`
+    to verify all infrastructure containers and service endpoints respond properly.
+.EXAMPLE
+    .\devops\scripts\smoke-test.ps1
+#>
+[CmdletBinding()]
+param(
+    [string]$PostgresContainer = "mekong-postgres-17",
+    [string]$RedisContainer = "mekong-redis",
+    [string]$PostgresUser = $(if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { "postgres" })
+)
+
+$ErrorActionPreference = "Continue"
+$results = @()
+
+function Add-Result {
+    param([string]$Service, [string]$Endpoint, [bool]$Passed, [string]$Detail, [long]$DurationMs)
+    $script:results += [PSCustomObject]@{
+        Service  = $Service
+        Status   = if ($Passed) { "PASS" } else { "FAIL" }
+        TimeMs   = $DurationMs
+        Endpoint = $Endpoint
+        Detail   = $Detail
+    }
+}
+
+function Test-HttpEndpoint {
+    param(
+        [string]$Name,
+        [string]$Url,
+        [int[]]$ExpectedCodes = @(200),
+        [string]$ContainText = ""
+    )
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $resp = Invoke-WebRequest -Uri $Url -Method Get -TimeoutSec 5 -UseBasicParsing
+        $code = [int]$resp.StatusCode
+        $body = $resp.Content
+    }
+    catch {
+        if ($_.Exception.Response) {
+            $code = [int]$_.Exception.Response.StatusCode
+            $body = ""
+        }
+        else {
+            $sw.Stop()
+            Add-Result -Service $Name -Endpoint $Url -Passed $false -Detail $_.Exception.Message -DurationMs $sw.ElapsedMilliseconds
+            return
+        }
+    }
+    $sw.Stop()
+
+    $codeOk = $ExpectedCodes -contains $code
+    $bodyOk = [string]::IsNullOrEmpty($ContainText) -or ($body -like "*$ContainText*")
+    $ok = $codeOk -and $bodyOk
+    $detail = "HTTP $code"
+    if (-not $bodyOk) { $detail += " (missing '$ContainText')" }
+
+    Add-Result -Service $Name -Endpoint $Url -Passed $ok -Detail $detail -DurationMs $sw.ElapsedMilliseconds
+}
+
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host " MEKONG AUTO 3S - SYSTEM HEALTH SMOKE TEST" -ForegroundColor Cyan
+Write-Host "============================================================" -ForegroundColor Cyan
+
+# Wait up to 45s if any mekong-* container is still in 'starting' health state right after `docker compose up -d`
+for ($w = 0; $w -lt 15; $w++) {
+    $starting = docker ps --filter "name=mekong-" --filter "health=starting" --format "{{.Names}}" 2>$null
+    if (-not $starting) { break }
+    if ($w -eq 0) {
+        Write-Host "[WAIT] Containers still warming up ($($starting -join ', '))... waiting up to 45s" -ForegroundColor Yellow
+    }
+    Start-Sleep -Seconds 3
+}
+
+# 1. PostgreSQL 17 + 6 databases
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$pgReady = docker exec $PostgresContainer pg_isready -U $PostgresUser 2>&1
+$pgOk = ($LASTEXITCODE -eq 0)
+$dbCount = 0
+if ($pgOk) {
+    $dbList = docker exec $PostgresContainer psql -U $PostgresUser -d postgres -tAc "SELECT count(*) FROM pg_database WHERE datname IN ('mekong_identity','mekong_vehicle','mekong_sales','mekong_workshop','mekong_parts','mekong_finance')" 2>$null
+    if ($dbList) { [int]::TryParse($dbList.Trim(), [ref]$dbCount) | Out-Null }
+}
+$sw.Stop()
+Add-Result -Service "PostgreSQL 17" -Endpoint "localhost:5432" -Passed ($pgOk -and $dbCount -eq 6) -Detail "pg_isready=$pgOk, databases=$dbCount/6" -DurationMs $sw.ElapsedMilliseconds
+
+# 2. Redis 7
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$redisOut = docker exec $RedisContainer redis-cli ping 2>&1
+$redisOk = ($LASTEXITCODE -eq 0 -and ($redisOut -match "PONG"))
+$sw.Stop()
+Add-Result -Service "Redis 7" -Endpoint "localhost:6379" -Passed $redisOk -Detail "$redisOut" -DurationMs $sw.ElapsedMilliseconds
+
+# 3. MinIO Storage
+Test-HttpEndpoint -Name "MinIO Storage" -Url "http://localhost:9000/minio/health/live" -ExpectedCodes @(200)
+
+# 4. Adminer Web UI
+Test-HttpEndpoint -Name "Adminer Web" -Url "http://localhost:8087/" -ExpectedCodes @(200)
+
+# 5. Mockoon OEM Factory API (verify 50th VIN exists)
+Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/recalls" -ExpectedCodes @(200) -ContainText "RL4BZ3CDX00000050"
+
+# 6. AI Service (FastAPI)
+Test-HttpEndpoint -Name "AI Service" -Url "http://localhost:8000/" -ExpectedCodes @(200) -ContainText "UP"
+
+# 7. Parts Service (Spring Boot)
+Test-HttpEndpoint -Name "Parts Service" -Url "http://localhost:8085/api/v1/parts/health" -ExpectedCodes @(200) -ContainText "UP"
+
+# 8. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
+Test-HttpEndpoint -Name "Workshop Service" -Url "http://localhost:8084/" -ExpectedCodes @(200, 401)
+Test-HttpEndpoint -Name "Workshop Recall API" -Url "http://localhost:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" -ExpectedCodes @(200) -ContainText "recallFound"
+
+Write-Host ""
+$results | Format-Table -AutoSize
+
+$passCount = ($results | Where-Object { $_.Status -eq "PASS" }).Count
+$failCount = ($results | Where-Object { $_.Status -eq "FAIL" }).Count
+$total = $results.Count
+
+if ($failCount -eq 0) {
+    Write-Host "RESULT: PASS $passCount/$total CHECKS - ALL SYSTEMS READY!" -ForegroundColor Green
+    exit 0
+}
+else {
+    Write-Host "RESULT: $passCount/$total PASSED, $failCount FAILED. Check details above." -ForegroundColor Red
+    exit 1
+}

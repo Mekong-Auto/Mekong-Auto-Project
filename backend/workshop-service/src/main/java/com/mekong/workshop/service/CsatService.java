@@ -7,7 +7,9 @@ import com.mekong.workshop.repository.JobCardRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import com.mekong.workshop.exception.BusinessException;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 @Service
@@ -25,12 +27,13 @@ public class CsatService {
         if (!"COMPLETED".equals(card.getStatus()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "CSAT is available only after service completion");
         if (surveyRepository.findByJobCardId(jobCardId).isPresent())
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Job card has already been rated");
+            throw new BusinessException(HttpStatus.CONFLICT, "CSAT_ALREADY_EXISTS",
+                    "Bạn đã đánh giá lệnh sửa chữa này rồi.");
         if (request == null || request.rating() == null || request.rating() < 1 || request.rating() > 5)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Rating must be between 1 and 5");
         CsatSurvey survey = new CsatSurvey();
         survey.setJobCardId(jobCardId); survey.setRating(request.rating()); survey.setComment(request.comment());
-        survey.setSubmittedBy(submittedBy); survey.setCreatedAt(OffsetDateTime.now());
+        survey.setSubmittedBy(submittedBy); survey.setCreatedAt(OffsetDateTime.now(ZoneOffset.ofHours(7)));
         return surveyRepository.save(survey);
     }
     public CsatSurvey get(UUID jobCardId, UUID customerId) {

@@ -5,30 +5,68 @@ import {
   ArrowRight,
   BadgeCheck,
   CalendarCheck,
-  Download,
   Gauge,
+  Printer,
   RefreshCw,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import { getWarranty } from '../services/account';
+import { listMyMaintenanceReminders } from '../services/workshop';
 import { vehicleModels } from '../data/catalog';
-import { resolveWorkshopVin } from '../lib/workshop-vin';
+import { usePreferredVin } from '../lib/use-preferred-vin';
+import { describeApiError } from '../lib/api-error';
+import { describeRemedy, REMEDY_FALLBACK_LABEL, REMEDY_FREE_NOTE } from '../lib/remedy';
 import { clamp, formatDate, formatNumber, formatVND } from '../lib/format';
 import { cn } from '../lib/cn';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
+import { NoVehicleState } from '../components/customer/NoVehicleState';
+
+const reminderMeta: Record<string, { label: string; tone: 'brand' | 'success' | 'warning' | 'danger' | 'neutral' }> = {
+  OVERDUE: { label: 'Quá hạn bảo dưỡng', tone: 'danger' },
+  DUE_SOON: { label: 'Sắp đến hạn', tone: 'warning' },
+  UPCOMING: { label: 'Sắp tới', tone: 'neutral' },
+};
 
 export function WarrantyPage() {
   const [params] = useSearchParams();
-  const vin = resolveWorkshopVin(params.get('vin'));
+  const { vin, isPending: vinPending, isError: vinError } = usePreferredVin(params.get('vin'));
 
   const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ['warranty', vin],
-    queryFn: () => getWarranty(vin),
+    queryKey: ['warranty', vin ?? 'none'],
+    queryFn: () => getWarranty(vin!),
+    enabled: Boolean(vin),
     retry: false,
   });
+  const { data: reminders } = useQuery({
+    queryKey: ['maintenance-reminders', 'mine'],
+    queryFn: listMyMaintenanceReminders,
+    enabled: Boolean(vin),
+    retry: false,
+  });
+
+  if (vinPending) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-60" />
+        <Skeleton className="h-40" />
+        <Skeleton className="h-64" />
+      </div>
+    );
+  }
+
+  if (!vin) {
+    return vinError ? (
+      <WarrantyError
+        message="Không tải được danh sách xe của tài khoản. Vui lòng thử tải lại trang."
+        onRetry={() => window.location.reload()}
+      />
+    ) : (
+      <NoVehicleState />
+    );
+  }
 
   if (isPending) {
     return (
@@ -42,25 +80,13 @@ export function WarrantyPage() {
 
   if (isError || !data) {
     return (
-      <div className="rounded-4xl border border-line bg-white p-8 text-center">
-        <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-mist text-muted">
-          <ShieldCheck size={20} />
-        </span>
-        <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được sổ bảo hành</h1>
-        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">
-          {error instanceof Error
-            ? error.message
-            : `Không tìm thấy hồ sơ xe ${vin}. Vui lòng kiểm tra lại VIN hoặc liên hệ hotline 1900 6868.`}
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Button size="sm" onClick={() => refetch()}>
-            <RefreshCw size={14} /> Thử lại
-          </Button>
-          <Link to="/customer/vin-lookup" className={buttonStyles({ variant: 'outline', size: 'sm' })}>
-            Tra cứu VIN khác
-          </Link>
-        </div>
-      </div>
+      <WarrantyError
+        message={describeApiError(
+          error,
+          `Không tìm thấy hồ sơ xe ${vin} trong tài khoản của bạn. Vui lòng kiểm tra lại VIN hoặc liên hệ hotline 1900 6868.`,
+        )}
+        onRetry={() => refetch()}
+      />
     );
   }
 
@@ -70,10 +96,21 @@ export function WarrantyPage() {
   const totalSpent = data.history.reduce((sum, item) => sum + item.cost, 0);
   const expiresAt = data.vehicle.warranty.expiresAt;
   const warrantyActive = expiresAt ? new Date(expiresAt).getTime() >= Date.now() : undefined;
+  const reminder = reminders?.find((item) => item.vin === vin);
+  const reminderBadge = reminderMeta[reminder?.status ?? ''] ?? reminderMeta.UPCOMING;
+  const recallRemedy = describeRemedy(pendingRecall?.remedyType);
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="print-only mb-2 border-b border-line pb-3">
+        <p className="text-[10.5px] font-bold tracking-[0.18em] text-muted uppercase">Mekong Auto</p>
+        <p className="text-xl font-extrabold tracking-tight text-ink">Sổ bảo hành điện tử</p>
+        <p className="mt-1 text-[12px] text-muted">
+          VIN <span className="font-mono">{vin}</span> · In ngày {new Date().toLocaleDateString('vi-VN')}
+        </p>
+      </div>
+
+      <div className="print-hide flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">Sổ bảo hành điện tử</h1>
           <p className="mt-1 text-[13px] text-muted">
@@ -85,9 +122,13 @@ export function WarrantyPage() {
             </p>
           ) : null}
         </div>
-        <button type="button" className={buttonStyles({ variant: 'outline', size: 'sm' })}>
-          <Download size={14} />
-          Tải sổ bảo hành (PDF)
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className={buttonStyles({ variant: 'outline', size: 'sm', className: 'print-hide' })}
+        >
+          <Printer size={14} />
+          In sổ bảo hành (PDF)
         </button>
       </div>
 
@@ -206,11 +247,18 @@ export function WarrantyPage() {
                   {pendingRecall.campaign} · {pendingRecall.description}. Phụ tùng {pendingRecall.requiredPart},
                   thời gian xử lý {pendingRecall.laborHours} giờ.
                 </p>
+                <p className="mt-1.5 text-[12px] font-semibold text-amber-900">
+                  {recallRemedy?.label ?? REMEDY_FALLBACK_LABEL}
+                </p>
+                {recallRemedy ? (
+                  <p className="text-[11.5px] leading-relaxed text-amber-800/80">{recallRemedy.note}</p>
+                ) : null}
+                <p className="mt-0.5 text-[11.5px] text-amber-800/80">{REMEDY_FREE_NOTE}</p>
               </div>
             </div>
             <Link
               to={`/customer/service-bookings?vin=${vin}`}
-              className={buttonStyles({ variant: 'primary', size: 'sm', className: 'shrink-0' })}
+              className={buttonStyles({ variant: 'primary', size: 'sm', className: 'print-hide shrink-0' })}
             >
               Đặt lịch xử lý
               <ArrowRight size={14} />
@@ -283,13 +331,58 @@ export function WarrantyPage() {
           ))}
         </ol>
 
-        {data.vehicle.nextServiceKm > 0 ? (
+        {reminder ? (
+          <div className="mt-2 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p>
+                Theo nhắc bảo dưỡng, xe cần vào xưởng ở mốc{' '}
+                <span className="font-semibold text-ink">
+                  {formatNumber(reminder.expectedMileage ?? 0)} km
+                </span>
+                {reminder.expectedDate ? (
+                  <>
+                    {' '}
+                    (dự kiến <span className="font-semibold text-ink">{formatDate(reminder.expectedDate)}</span>)
+                  </>
+                ) : null}
+                .
+              </p>
+              <Badge tone={reminderBadge.tone}>{reminderBadge.label}</Badge>
+            </div>
+            <p className="mt-1">
+              Đại lý sẽ nhắc bạn qua điện thoại và email trước 2 tuần.{' '}
+              <Link to={`/customer/service-bookings?vin=${vin}`} className="font-semibold text-brand-600">
+                Đặt lịch bảo dưỡng
+              </Link>
+            </p>
+          </div>
+        ) : data.vehicle.nextServiceKm > 0 ? (
           <div className="mt-2 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
             Mốc bảo dưỡng tiếp theo của xe là{' '}
             <span className="font-semibold text-ink">{formatNumber(data.vehicle.nextServiceKm)} km</span>. Đại lý
             sẽ nhắc bạn qua điện thoại và email trước 2 tuần.
           </div>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+function WarrantyError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="rounded-4xl border border-line bg-white p-8 text-center">
+      <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-mist text-muted">
+        <ShieldCheck size={20} />
+      </span>
+      <h1 className="mt-4 text-xl font-extrabold text-ink">Chưa tải được sổ bảo hành</h1>
+      <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-muted">{message}</p>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">
+        <Button size="sm" onClick={onRetry}>
+          <RefreshCw size={14} /> Thử lại
+        </Button>
+        <Link to="/customer/vin-lookup" className={buttonStyles({ variant: 'outline', size: 'sm' })}>
+          Tra cứu VIN khác
+        </Link>
       </div>
     </div>
   );

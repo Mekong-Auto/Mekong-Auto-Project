@@ -3,6 +3,8 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.ServiceBayRepository;
+import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.entity.CustomerVehicle;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
 
 @Service
 public class AppointmentService {
@@ -25,6 +28,9 @@ public class AppointmentService {
 
     @Autowired
     private CustomerVehicleRepository customerVehicleRepository;
+
+    @Autowired
+    private ServiceBayRepository serviceBayRepository;
 
     // Tạo lịch hẹn mới
     public Appointment createAppointment(Appointment appointment) {
@@ -39,14 +45,14 @@ public class AppointmentService {
             appointment.setStatus("BOOKED");
         }
         if (appointment.getAppointmentCode() == null || appointment.getAppointmentCode().isBlank()) {
-            appointment.setAppointmentCode("APT-" + LocalDateTime.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+            appointment.setAppointmentCode("APT-" + LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).format(DateTimeFormatter.BASIC_ISO_DATE)
                     + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT));
         }
         if (appointment.getCustomerId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Customer ID is required");
         }
         if (appointment.getAppointmentDate() == null
-                || !appointment.getAppointmentDate().isAfter(LocalDateTime.now())) {
+                || !appointment.getAppointmentDate().isAfter(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Appointment date must be in the future");
         }
         if (!List.of("PERIODIC_MAINTENANCE", "RECALL", "GENERAL_REPAIR")
@@ -65,6 +71,21 @@ public class AppointmentService {
         // Gán trạng thái mặc định theo constraint của cơ sở dữ liệu.
         if (appointment.getStatus() == null || appointment.getStatus().isEmpty()) {
             appointment.setStatus("BOOKED");
+        }
+        if (serviceBayRepository != null) {
+            LocalDateTime slotStart = appointment.getAppointmentDate()
+                    .withMinute(appointment.getAppointmentDate().getMinute() < 30 ? 0 : 30)
+                    .withSecond(0)
+                    .withNano(0);
+            LocalDateTime slotEnd = slotStart.plusMinutes(30);
+            long activeAppointments = appointmentRepository
+                    .countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndStatusNot(
+                            slotStart, slotEnd, "CANCELLED");
+            long capacity = serviceBayRepository.countByActiveTrue();
+            if (capacity == 0 || activeAppointments >= capacity) {
+                throw new BusinessException(HttpStatus.CONFLICT, "SLOT_FULL",
+                        "Khung giờ bạn chọn đã đầy. Vui lòng chọn khung giờ khác.");
+            }
         }
         return appointmentRepository.save(appointment);
     }
@@ -136,9 +157,11 @@ public class AppointmentService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
         }
         CustomerVehicle vehicle = customerVehicleRepository.findById(vin)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe này trong tài khoản của bạn."));
         if (!customerId.equals(vehicle.getCustomerId())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                    "Không tìm thấy xe này trong tài khoản của bạn.");
         }
     }
 }

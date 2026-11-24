@@ -1,0 +1,17 @@
+$kind: http-request
+name: E2E_03 [CHỜ CODE] Kế toán xác nhận thu cọc 50tr -> Khóa cứng VIN (8086)
+description: 'Khung chờ finance-service: xác nhận tiền cọc kích hoạt trạng thái HARD_LOCKED cho VIN.'
+url: '{{finance_base_url}}/api/v1/finance/deposits/confirm'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "vin": "RL4BZ3CDX20260001",
+      "amount": 50000000,
+      "paymentMethod": "BANK_TRANSFER"
+    }
+order: 3000

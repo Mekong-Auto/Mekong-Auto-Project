@@ -1,21 +1,22 @@
-import { useEffect, useState } from 'react';
-import { useColorScheme as useRNColorScheme } from 'react-native';
+import { useSyncExternalStore } from 'react';
+import type { ColorSchemeName } from 'react-native';
 
-/**
- * To support static rendering, this value needs to be re-calculated on the client side for web
- */
-export function useColorScheme() {
-  const [hasHydrated, setHasHydrated] = useState(false);
+const darkModeQuery = '(prefers-color-scheme: dark)';
 
-  useEffect(() => {
-    setHasHydrated(true);
-  }, []);
+function subscribe(onChange: () => void) {
+  const preference = window.matchMedia(darkModeQuery);
+  preference.addEventListener('change', onChange);
+  return () => preference.removeEventListener('change', onChange);
+}
 
-  const colorScheme = useRNColorScheme();
+function getColorScheme(): ColorSchemeName {
+  return window.matchMedia(darkModeQuery).matches ? 'dark' : 'light';
+}
 
-  if (hasHydrated) {
-    return colorScheme;
-  }
-
+function getServerColorScheme(): ColorSchemeName {
   return 'light';
+}
+
+export function useColorScheme() {
+  return useSyncExternalStore(subscribe, getColorScheme, getServerColorScheme);
 }

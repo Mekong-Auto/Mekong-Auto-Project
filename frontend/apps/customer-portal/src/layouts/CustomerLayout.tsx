@@ -1,9 +1,12 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarPlus, ClipboardList, LogOut, ShieldCheck, Star, UserRound } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { CalendarCheck, CarFront, ChevronRight, ClipboardList, FileCheck2, LogOut, ShieldCheck, Star, UserRound } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../lib/cn';
-import { demoCustomer, demoVehicle } from '../data/account';
+import { demoCustomer } from '../data/account';
+import { listMyVehicles } from '../services/bookings';
+import { preferredWorkshopVin } from '../lib/workshop-vin';
 import { formatDate } from '../lib/format';
 import { Navbar } from '../components/site/Navbar';
 import { Footer } from '../components/site/Footer';
@@ -12,17 +15,44 @@ import { buttonStyles } from '../components/ui/Button';
 import { Container } from '../components/ui/Section';
 
 const items = [
+  { to: '/customer/garage', label: 'Xe của tôi', icon: CarFront },
   { to: '/customer/repair-tracking', label: 'Theo dõi sửa chữa', icon: ClipboardList },
   { to: '/customer/warranty', label: 'Sổ bảo hành', icon: ShieldCheck },
+  { to: '/customer/warranty-claims', label: 'Hồ sơ bảo hành', icon: FileCheck2 },
   { to: '/customer/reviews', label: 'Đánh giá dịch vụ', icon: Star },
-  { to: '/customer/service-bookings', label: 'Đặt lịch dịch vụ', icon: CalendarPlus },
+  { to: '/customer/appointments', label: 'Lịch hẹn của tôi', icon: CalendarCheck },
 ];
 
 export function CustomerLayout() {
   const { isAuthenticated, user, signOut } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const displayName = user?.displayName ?? demoCustomer.fullName;
+
+  const {
+    data: myVehicles,
+    isPending: vehiclesPending,
+    isError: vehiclesError,
+    refetch: refetchVehicles,
+  } = useQuery({
+    queryKey: ['my-vehicles'],
+    queryFn: listMyVehicles,
+    enabled: isAuthenticated,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const pageVin = preferredWorkshopVin(new URLSearchParams(search).get('vin'));
+  const storedVin = preferredWorkshopVin();
+  const primaryVehicle =
+    (pageVin ? myVehicles?.find((vehicle) => vehicle.vin === pageVin) : undefined) ??
+    (storedVin ? myVehicles?.find((vehicle) => vehicle.vin === storedVin) : undefined) ??
+    myVehicles?.[0];
+  const vehicleName = primaryVehicle
+    ? [primaryVehicle.brand, primaryVehicle.model, primaryVehicle.variant].filter(Boolean).join(' ')
+    : '';
+  const vehicleMeta = primaryVehicle
+    ? [primaryVehicle.licensePlate, primaryVehicle.color].filter(Boolean).join(' · ')
+    : '';
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -31,11 +61,11 @@ export function CustomerLayout() {
   return (
     <div className="min-h-screen bg-mist">
       <Navbar />
-      <div className="pt-24 pb-20 lg:pt-28">
+      <div className="pt-24 pb-20 lg:pt-28 print:pt-0 print:pb-0">
         <Container>
           {isAuthenticated ? (
-            <div className="grid gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8">
-              <aside className="lg:sticky lg:top-28 lg:self-start">
+            <div className="customer-layout-grid grid gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8">
+              <aside className="print-hide">
                 <div className="rounded-4xl border border-line bg-white p-5">
                   <div className="flex items-center gap-3">
                     <span className="inline-flex size-11 items-center justify-center rounded-full bg-ink text-[15px] font-bold text-white">
@@ -55,19 +85,60 @@ export function CustomerLayout() {
                   </div>
 
                   <div className="mt-5 rounded-2xl bg-mist p-3">
-                    <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">
-                      Xe của tôi
-                    </p>
-                    <p className="mt-1 text-[13px] font-bold text-ink">
-                      {demoVehicle.model} {demoVehicle.variant}
-                    </p>
-                    <p className="text-[12px] text-muted">
-                      {demoVehicle.plate} · {demoVehicle.color}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">
+                        Xe của tôi
+                      </p>
+                      {!vehiclesPending && !vehiclesError && myVehicles && myVehicles.length > 0 ? (
+                        <span className="text-[10.5px] font-semibold text-muted">
+                          {myVehicles.length} xe
+                        </span>
+                      ) : null}
+                    </div>
+                    {vehiclesPending ? (
+                      <div className="mt-2 space-y-1.5">
+                        <span className="block h-3.5 w-3/4 animate-pulse rounded bg-line" />
+                        <span className="block h-3 w-1/2 animate-pulse rounded bg-line" />
+                      </div>
+                    ) : vehiclesError ? (
+                      <button
+                        type="button"
+                        onClick={() => refetchVehicles()}
+                        className="mt-1 text-left text-[12px] text-muted"
+                      >
+                        Không tải được danh sách xe.{' '}
+                        <span className="font-semibold text-brand-600">Thử lại</span>
+                      </button>
+                    ) : primaryVehicle ? (
+                      <>
+                        <p className="mt-1 text-[13px] font-bold text-ink">{vehicleName}</p>
+                        <p className="text-[12px] text-muted">{vehicleMeta}</p>
+                      </>
+                    ) : (
+                      <p className="mt-1 text-[12.5px] font-semibold text-ink">
+                        Chưa có xe trong tài khoản
+                      </p>
+                    )}
+                    {!vehiclesPending && !vehiclesError ? (
+                      <Link
+                        to="/customer/garage"
+                        className="mt-3 flex items-center justify-between border-t border-line pt-2 text-[11px] font-semibold text-brand-600"
+                      >
+                        <span>
+                          {myVehicles && myVehicles.length > 1
+                            ? `Xem tất cả ${myVehicles.length} xe`
+                            : primaryVehicle
+                              ? 'Quản lý xe'
+                              : 'Xem hướng dẫn gắn xe'}
+                        </span>
+                        <ChevronRight size={13} />
+                      </Link>
+                    ) : null}
                   </div>
                 </div>
 
-                <nav className="mt-4 flex gap-2 overflow-x-auto rounded-3xl border border-line bg-white p-2 no-scrollbar lg:flex-col lg:overflow-visible">
+                {/* Menu dính theo màn hình; profile/thẻ xe phía trên cuộn theo nội dung. */}
+                <nav className="mt-4 flex gap-2 overflow-x-auto rounded-3xl border border-line bg-white p-2 no-scrollbar lg:sticky lg:top-28 lg:flex-col lg:overflow-visible">
                   {items.map((item) => {
                     const Icon = item.icon;
                     return (
@@ -76,7 +147,7 @@ export function CustomerLayout() {
                         to={item.to}
                         className={({ isActive }) =>
                           cn(
-                            'flex shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold transition-colors',
+                            'flex shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2 text-[13px] font-semibold transition-colors',
                             isActive ? 'bg-ink text-white' : 'text-ink-2 hover:bg-mist',
                           )
                         }
@@ -93,7 +164,7 @@ export function CustomerLayout() {
                       signOut();
                       navigate('/customer');
                     }}
-                    className="flex shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold text-muted transition-colors hover:bg-mist hover:text-ink"
+                    className="flex shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2 text-[13px] font-semibold text-muted transition-colors hover:bg-mist hover:text-ink"
                   >
                     <LogOut size={16} />
                     Đăng xuất

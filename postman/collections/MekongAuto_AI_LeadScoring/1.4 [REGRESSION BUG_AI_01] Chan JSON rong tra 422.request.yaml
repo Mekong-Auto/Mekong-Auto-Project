@@ -1,0 +1,19 @@
+$kind: http-request
+name: 1.4 [HỒI QUY BUG_AI_01] Chặn JSON rỗng {} trả về HTTP 422
+description: 'Kiểm chứng lỗi BUG_AI_01 đã được SV09 sửa: gửi {} không được trả 200 OK mà phải chặn 422.'
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('BUG_AI_01 Regression - JSON rỗng bị từ chối (HTTP 422)', function () {
+        pm.expect(pm.response.code).to.be.oneOf([400, 422]);
+    });
+  language: text/javascript
+order: 4000

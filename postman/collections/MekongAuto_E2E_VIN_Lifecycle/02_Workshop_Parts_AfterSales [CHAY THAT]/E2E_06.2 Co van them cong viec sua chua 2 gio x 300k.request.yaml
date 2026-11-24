@@ -1,0 +1,27 @@
+$kind: http-request
+name: E2E_06.2 [TC_E2E_06] Cố vấn thêm công việc sửa chữa (2.0 giờ x 300.000 = 600.000đ)
+description: Thêm hạng mục công lao động để làm cơ sở tính báo giá tự động.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/tasks'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_advisor}}'
+body:
+  type: json
+  content: |-
+    {
+      "taskName": "Thay bo ma phanh truoc va kiem tra bao duong 15.000 km",
+      "standardLaborHours": 2.0,
+      "hourlyRate": 300000
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_06.2 - Thêm công việc sửa chữa thành công (HTTP 201)', function () {
+        pm.response.to.have.status(201);
+        var json = pm.response.json();
+        pm.collectionVariables.set('e2e_task_id', json.id);
+    });
+  language: text/javascript
+order: 3000

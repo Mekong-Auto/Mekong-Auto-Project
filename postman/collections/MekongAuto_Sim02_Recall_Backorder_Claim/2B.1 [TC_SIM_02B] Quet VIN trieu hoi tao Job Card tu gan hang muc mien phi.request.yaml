@@ -1,0 +1,33 @@
+$kind: http-request
+name: 2B.1 [TC_SIM_02B] Tiếp nhận VIN triệu hồi RL4BZ3CDX00000001 -> Tạo Job Card (8084)
+description: Khi tạo Job Card cho VIN nằm trong chiến dịch triệu hồi ACTIVE, hệ thống tự động gắn thêm JobTask triệu hồi 0 VNĐ.
+url: '{{workshop_base_url}}/api/v1/services/job-cards'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: '{{auth_advisor}}'
+body:
+  type: json
+  content: |-
+    {
+      "vin": "{{sim_vin}}",
+      "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "foremanId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "intakeOdometer": 15500,
+      "fuelLevel": "HALF",
+      "initialSymptoms": "Xe vao xuong kiem tra chien dich trieu hoi (TC_SIM_02B)",
+      "serviceType": "RECALL_SERVICE"
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02B.1 - Tạo Job Card cho VIN triệu hồi thành công (HTTP 201)', function () {
+        pm.response.to.have.status(201);
+        var json = pm.response.json();
+        pm.expect(json.vin).to.eql(pm.collectionVariables.get('sim_vin'));
+        pm.collectionVariables.set('sim_job_card_id', json.id);
+    });
+  language: text/javascript
+order: 4000

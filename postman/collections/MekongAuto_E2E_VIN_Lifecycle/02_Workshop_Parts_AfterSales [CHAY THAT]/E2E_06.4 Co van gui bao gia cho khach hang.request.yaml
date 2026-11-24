@@ -1,0 +1,17 @@
+$kind: http-request
+name: E2E_06.4 [TC_E2E_06] Cố vấn gửi báo giá cho khách hàng (SENT_TO_CUSTOMER)
+description: Chuyển báo giá từ DRAFT sang SENT_TO_CUSTOMER để khách hàng duyệt trên Customer Portal.
+url: '{{workshop_base_url}}/api/v1/services/quotations/{{e2e_quotation_id}}/send'
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: '{{auth_advisor}}'
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_06.4 - Gửi báo giá cho khách thành công (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('SENT_TO_CUSTOMER');
+    });
+  language: text/javascript
+order: 5000

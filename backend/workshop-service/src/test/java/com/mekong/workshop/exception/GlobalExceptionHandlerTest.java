@@ -33,4 +33,14 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, handler.handleBadRequest(exception).getStatusCode());
     }
+
+    @Test
+    void businessExceptionReturnsVietnameseCodeAndMessage() {
+        var response = handler.handle(new BusinessException(
+                HttpStatus.CONFLICT, "SLOT_FULL", "Khung giờ bạn chọn đã đầy."));
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertEquals("SLOT_FULL", response.getBody().code());
+        assertEquals("Khung giờ bạn chọn đã đầy.", response.getBody().message());
+    }
 }

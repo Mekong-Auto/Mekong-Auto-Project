@@ -9,8 +9,11 @@ import { ServiceBookingPage } from '../pages/ServiceBookingPage';
 import { VinLookupPage } from '../pages/VinLookupPage';
 import { PartsCatalogPage } from '../pages/PartsCatalogPage';
 import { RepairTrackingPage } from '../pages/RepairTrackingPage';
+import { MyBookingsPage } from '../pages/MyBookingsPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
+import { GaragePage } from '../pages/GaragePage';
+import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
@@ -37,8 +40,11 @@ export const customerRoutes: RouteObject[] = [
   {
     element: <CustomerLayout />,
     children: [
+      { path: '/customer/garage', element: <GaragePage /> },
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
+      { path: '/customer/appointments', element: <MyBookingsPage /> },
       { path: '/customer/warranty', element: <WarrantyPage /> },
+      { path: '/customer/warranty-claims', element: <WarrantyClaimsPage /> },
       { path: '/customer/reviews', element: <ReviewPage /> },
     ],
   },

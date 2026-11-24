@@ -79,7 +79,7 @@ export async function getJobCard(id: string): Promise<WorkshopJobCard> {
   return data;
 }
 
-/** Customer hiện chưa được cấp quyền đọc tasks — sẽ trả 403 cho tới khi BE mở. */
+/** Customer được đọc tasks của job card thuộc mình; task đã có technicianName/bayNumber. */
 export async function getJobTasks(jobCardId: string): Promise<WorkshopJobTask[]> {
   const { data } = await workshopHttp.get<WorkshopJobTask[]>(`/job-cards/${jobCardId}/tasks`);
   return data;
@@ -109,7 +109,7 @@ export async function checkRecall(vin: string): Promise<RecallCheckResult> {
 
 /**
  * Tra cứu triệu hồi công khai — không cần đăng nhập, không trả dữ liệu chủ xe.
- * BE hiện chưa có endpoint public; dev proxy dùng tài khoản dịch vụ cho tới khi BE bổ sung.
+ * Proxy dev map `/api/public/recall/*` → `/api/v1/services/public/recalls/check/*` (không Basic Auth).
  */
 export async function checkPublicRecall(vin: string): Promise<RecallCheckResult> {
   const { data } = await publicWorkshopHttp.get<RecallCheckResult>(`/recall/${encodeURIComponent(vin)}`);

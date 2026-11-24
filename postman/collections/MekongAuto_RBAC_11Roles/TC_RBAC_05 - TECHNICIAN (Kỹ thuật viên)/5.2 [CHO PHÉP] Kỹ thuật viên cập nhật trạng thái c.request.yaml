@@ -1,0 +1,19 @@
+$kind: http-request
+name: 5.2 [CHO PHÉP] Kỹ thuật viên cập nhật trạng thái công việc sang IN_PROGRESS
+description: Kỹ thuật viên bấm Bắt đầu / Đang thực hiện (IN_PROGRESS) trên ứng dụng.
+url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/tasks/a1000001-1000-4000-8000-000000000005/status?status=IN_PROGRESS
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "{{basic_auth_0pzh}}"
+queryParams:
+  status: IN_PROGRESS
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_05.2 - Cập nhật trạng thái IN_PROGRESS thành công (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().status).to.eql('IN_PROGRESS');
+      });
+    language: text/javascript
+order: 2000
