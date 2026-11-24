@@ -30,6 +30,7 @@ public class RecallCampaignService {
         campaign.setCampaignCode(request.campaignCode().trim()); campaign.setTitle(request.title().trim());
         campaign.setDescription(request.description()); campaign.setDefaultTaskName(request.defaultTaskName());
         campaign.setStatus(request.status() == null ? "ACTIVE" : request.status().toUpperCase(Locale.ROOT));
+        campaign.setRemedyType(normalizeRemedyType(request.remedyType()));
         campaign.setCreatedAt(OffsetDateTime.now());
         campaign = campaignRepository.save(campaign);
         saveVins(campaign, request.vins());
@@ -54,11 +55,23 @@ public class RecallCampaignService {
         values.stream().filter(Objects::nonNull).map(String::trim).distinct().forEach(v -> {
             RecallCampaignVin row = new RecallCampaignVin();
             row.setCampaignId(campaign.getId()); row.setVin(v.toUpperCase(Locale.ROOT));
+            row.setCompletionStatus("NOT_STARTED");
             vinRepository.save(row);
         });
     }
     private RecallCampaignEntity require(UUID id) {
         return campaignRepository.findById(id).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Recall campaign not found"));
+    }
+
+    private String normalizeRemedyType(String remedyType) {
+        if (remedyType == null) return null;
+        String normalized = remedyType.toUpperCase(Locale.ROOT);
+        if (!List.of("REPLACE_ALL", "INSPECT_AND_REPLACE", "SOFTWARE_UPDATE", "INSPECT_ONLY")
+                .contains(normalized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Invalid recall remedy type");
+        }
+        return normalized;
     }
 }

@@ -9,6 +9,8 @@ import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,15 +29,25 @@ public class VehicleService {
     private final JobCardRepository jobCardRepository;
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
+    private final MaintenancePackageRepository maintenancePackageRepository;
 
     public VehicleService(CustomerVehicleRepository customerVehicleRepository,
                           JobCardRepository jobCardRepository,
                           ServiceQuotationRepository quotationRepository,
                           JobTaskRepository jobTaskRepository) {
+        this(customerVehicleRepository, jobCardRepository, quotationRepository, jobTaskRepository, null);
+    }
+
+    public VehicleService(CustomerVehicleRepository customerVehicleRepository,
+                          JobCardRepository jobCardRepository,
+                          ServiceQuotationRepository quotationRepository,
+                          JobTaskRepository jobTaskRepository,
+                          MaintenancePackageRepository maintenancePackageRepository) {
         this.customerVehicleRepository = customerVehicleRepository;
         this.jobCardRepository = jobCardRepository;
         this.quotationRepository = quotationRepository;
         this.jobTaskRepository = jobTaskRepository;
+        this.maintenancePackageRepository = maintenancePackageRepository;
     }
 
     public VehicleProfileDTO getVehicle(String vin, UUID customerId) {
@@ -53,14 +65,18 @@ public class VehicleService {
                 vehicle.getWarrantyKmLimit(),
                 vehicle.getDeliveredAt(),
                 vehicle.getModelCode(),
-                vehicle.getCurrentMileage() == null ? null : vehicle.getCurrentMileage() + 5000);
+                calculateNextServiceKm(vehicle.getCurrentMileage()));
     }
 
     public List<VehicleProfileDTO> getMine(UUID customerId) {
         if (customerId == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
+            return List.of();
         }
         return customerVehicleRepository.findByCustomerId(customerId).stream()
+                .sorted(Comparator.comparing(
+                        CustomerVehicle::getDeliveredAt,
+                        Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(CustomerVehicle::getVin))
                 .map(vehicle -> getVehicle(vehicle.getVin(), customerId)).toList();
     }
 
@@ -154,10 +170,29 @@ public class VehicleService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
         }
         CustomerVehicle vehicle = customerVehicleRepository.findById(normalizedVin)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe này trong tài khoản của bạn."));
         if (customerId != null && !customerId.equals(vehicle.getCustomerId())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                    "Không tìm thấy xe này trong tài khoản của bạn.");
         }
         return vehicle;
+    }
+
+    private Integer calculateNextServiceKm(Integer currentMileage) {
+        if (currentMileage == null) {
+            return null;
+        }
+        if (maintenancePackageRepository != null) {
+            Integer milestone = maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc().stream()
+                    .map(com.mekong.workshop.entity.MaintenancePackage::getMileageMilestone)
+                    .filter(value -> value != null && value > currentMileage)
+                    .findFirst()
+                    .orElse(null);
+            if (milestone != null) {
+                return milestone;
+            }
+        }
+        return ((currentMileage / 5000) + 1) * 5000;
     }
 }

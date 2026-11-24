@@ -8,4 +8,6 @@ import org.springframework.stereotype.Repository;
 public interface ServiceBayRepository extends JpaRepository<ServiceBay, Short> {
 
     boolean existsByIdAndActiveTrue(Short id);
+
+    long countByActiveTrue();
 }

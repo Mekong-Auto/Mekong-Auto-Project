@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/v1/services/job-cards/{jobCardId}/tasks")
@@ -38,12 +39,18 @@ public class JobTaskController {
     }
 
     @GetMapping
-    public List<JobTask> getAll(@PathVariable UUID jobCardId, Authentication authentication) {
+    public List<JobTask> getAll(@PathVariable UUID jobCardId, Authentication authentication,
+                                HttpServletResponse response) {
+        if (response != null) response.setHeader("Cache-Control", "no-store");
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         if (customerId != null) {
             jobCardService.get(jobCardId, customerId);
         }
         return jobTaskService.getByJobCard(jobCardId);
+    }
+
+    public List<JobTask> getAll(UUID jobCardId, Authentication authentication) {
+        return getAll(jobCardId, authentication, null);
     }
 
     @PatchMapping("/{taskId}/status")

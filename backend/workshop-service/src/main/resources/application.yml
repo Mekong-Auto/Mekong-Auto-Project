@@ -18,6 +18,8 @@ workshop:
     public-url: ${MINIO_PUBLIC_URL:http://localhost:9000}
 
 spring:
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
   datasource:
     url: jdbc:postgresql://localhost:5432/mekong_workshop
     username: postgres
