@@ -19,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class VehicleService {
@@ -38,6 +39,7 @@ public class VehicleService {
         this(customerVehicleRepository, jobCardRepository, quotationRepository, jobTaskRepository, null);
     }
 
+    @Autowired
     public VehicleService(CustomerVehicleRepository customerVehicleRepository,
                           JobCardRepository jobCardRepository,
                           ServiceQuotationRepository quotationRepository,
