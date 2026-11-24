@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "sales.features.vin-reservations-enabled=false",
         "sales.features.contracts-enabled=false",
         "sales.features.bank-loan-dossiers-enabled=false",
+        "sales.features.vehicle-handovers-enabled=false",
         "sales.features.quotations-enabled=false",
         "sales.features.test-drives-enabled=false",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
@@ -44,6 +45,7 @@ class SalesFeatureGateIntegrationTest {
     @MockitoBean ContractService contracts;
     @MockitoBean ContractRepository contractRepository;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
+    @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
     @Test
     void bankLoanFeatureDisabledReturns503() throws Exception {
         String path = "/api/v1/sales/bank-loan-dossiers";
@@ -67,7 +69,11 @@ class SalesFeatureGateIntegrationTest {
                 {"8.5c", "POST", "quotations/" + ID + "/approve"},
                 {"8.5c", "POST", "quotations/" + ID + "/reject"},
                 {"P8\u2032", "GET", "contracts"}, {"P8\u2032", "GET", "contracts/" + ID},
-                {"P8\u2032", "POST", "contracts"}, {"P8\u2032", "PATCH", "contracts/" + ID}}) {
+                {"P8\u2032", "POST", "contracts"}, {"P8\u2032", "PATCH", "contracts/" + ID},
+                {"P13", "GET", "vehicle-handovers"}, {"P13", "GET", "vehicle-handovers/" + ID},
+                {"P13", "POST", "contracts/" + ID + "/vehicle-handover"},
+                {"P13", "PATCH", "vehicle-handovers/" + ID},
+                {"P13", "POST", "vehicle-handovers/" + ID + "/complete"}}) {
             String path = "/api/v1/sales/" + route[2];
             mvc.perform(request(HttpMethod.valueOf(route[1]), path)
                     .header("X-Dev-User-Id", ACTOR).header("X-Dev-Role", "SALES_MANAGER"))

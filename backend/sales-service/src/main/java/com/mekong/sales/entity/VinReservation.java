@@ -67,6 +67,11 @@ public class VinReservation {
         if (manager != null) approvedByManagerId = manager;
     }
 
+    public void convertToContract() {
+        if (!status.isActive()) throw new IllegalStateException("Only active reservations can be converted");
+        status = VinReservationStatus.CONVERTED_CONTRACT;
+    }
+
     public UUID getId() { return id; }
     public String getVin() { return vin; }
     public UUID getLeadId() { return leadId; }
