@@ -1,0 +1,98 @@
+[
+  {
+    "code": "BUG_AI_01",
+    "title": "[BUG_AI_01] [ai-service] Gửi JSON rỗng {} vào POST /api/ai/lead-score không báo lỗi mà vẫn trả về 200 OK",
+    "labels": ["bug", "ai-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV09 đã đổi kiểu nhận dữ liệu của `/api/ai/lead-score` sang `LeadScoreRequest` tại commit `0ff2217`. Kiểm thử hồi quy trên `pytest` và Postman `MekongAuto_AI_LeadScoring` (Request `1.4`) xác nhận gửi `{}` đã bị chặn với mã `422 Unprocessable Entity`.",
+    "body": "### Thông tin chung\n- **Phân hệ:** `ai-service` (Cổng `8000` - Nhánh `ai-service`)\n- **Vị trí trong code:** `ai-service/app/main.py` (hàm `_coerce_legacy_payload` và `score_lead`)\n- **Mức độ ưu tiên:** Cao (Major) — Vi phạm tiêu chí *Input sai phải bị từ chối bằng HTTP 400/422*\n- **Mã Test liên quan:** `TC_AI_01`\n\n### Các bước tái hiện (Steps to Reproduce)\n1. Mở Postman, chọn `POST http://localhost:8000/api/ai/lead-score`.\n2. Tại tab Body (`raw - JSON`), nhập payload rỗng `{}` và bấm **Send**.\n\n### Kết quả thực tế lúc phát hiện\n- Hệ thống trả về **`200 OK`** kèm dữ liệu tự sinh:\n```json\n{\n  \"lead_id\": \"LEGACY-LEAD\",\n  \"probability\": 0.295,\n  \"level\": \"COLD\",\n  \"model_version\": \"rf-balanced-v1\",\n  \"segment\": \"Cold\"\n}\n```\n\n### Kết quả mong đợi\n- Từ chối request và trả về **`422 Unprocessable Entity`** báo thiếu các trường bắt buộc.\n\n### Nguyên nhân & Hướng xử lý\n- Hàm `_coerce_legacy_payload(payload: dict)` kiểm tra `if \"source\" in payload or \"budget_min\" in payload:`. Khi gửi `{}`, code hiểu nhầm là payload kiểu cũ nên tự gán giá trị mặc định `LEGACY-LEAD`.\n- Đổi endpoint `/api/ai/lead-score` sang nhận trực tiếp schema `LeadScoreRequest`."
+  },
+  {
+    "code": "BUG_AI_02",
+    "title": "[BUG_AI_02] [ai-service] Hai trường has_test_drive và has_quotation bị mô hình bỏ qua, không làm thay đổi điểm dự đoán",
+    "labels": ["bug", "ai-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV09 đã bổ sung đủ 15 đặc trưng vào dữ liệu huấn luyện `build_features.py` và train lại file `lead_scoring_random_forest_pipeline.joblib` tại commit `0ff2217`. Kiểm thử hồi quy trên Postman `MekongAuto_AI_LeadScoring` (Request `1.6` & `1.7`) xác nhận xác suất `probability` thay đổi rõ rệt khi đổi 2 cờ từ `0` sang `1`.",
+    "body": "### Thông tin chung\n- **Phân hệ:** `ai-service` (Cổng `8000`)\n- **Vị trí trong code:** `src/models/train_final_model.py`, `src/features/build_features.py`, `data/processed/mock_leads.csv`\n- **Mức độ ưu tiên:** Cao (Major) — Lệch đồng bộ giữa Feature của mô hình huấn luyện và Schema API\n- **Mã Test liên quan:** `TC_AI_01`\n\n### Các bước tái hiện (Steps to Reproduce)\n1. Gửi `POST http://localhost:8000/api/ai/lead-score` với mẫu `LEAD-1001`, lần 1 đặt `\"has_test_drive\": 1, \"has_quotation\": 1` -> nhận `\"probability\": 0.4`.\n2. Giữ nguyên mọi trường khác của `LEAD-1001`, đổi thành `\"has_test_drive\": 0, \"has_quotation\": 0` rồi bấm **Send**.\n\n### Kết quả thực tế lúc phát hiện\n- Cả 2 lần gọi API đều trả về đúng **`\"probability\": 0.4`** (không thay đổi bất kỳ chữ số thập phân nào).\n\n### Kết quả mong đợi\n- Khi khách hàng đã lái thử (`has_test_drive`) và nhận báo giá (`has_quotation`), mô hình phải đưa 2 đặc trưng này vào tính toán làm thay đổi xác suất chốt đơn.\n\n### Nguyên nhân\n- Tập dữ liệu huấn luyện ban đầu chưa có 2 cột này nên `ColumnTransformer` trong `.joblib` chỉ học 13 cột và đánh rơi (`remainder=\"drop\"`) `has_test_drive`, `has_quotation`."
+  },
+  {
+    "code": "BUG_AI_03",
+    "title": "[BUG_AI_03] [ai-service] Chưa kiểm tra ràng buộc logic khi nhập ngân sách tối thiểu lớn hơn tối đa (budget_min > budget_max)",
+    "labels": ["bug", "ai-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV09 đã thêm `@model_validator(mode=\"after\")` vào class `LeadScoreRequest` (`app/api/schemas.py`) tại commit `0ff2217`. Đã kiểm thử hồi quy PASS trên Postman `MekongAuto_AI_LeadScoring` (Request `1.5` trả về `422`).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `ai-service` (Cổng `8000`)\n- **Vị trí trong code:** `ai-service/app/api/schemas.py` (`LeadScoreRequest`)\n- **Mức độ ưu tiên:** Thấp - Trung bình (Minor)\n- **Mã Test liên quan:** `TC_AI_01`\n\n### Các bước tái hiện\n1. Gửi `POST http://localhost:8000/api/ai/lead-score` với `\"budget_min\": 900000000` và `\"budget_max\": 500000000`.\n\n### Kết quả thực tế lúc phát hiện\n- Hệ thống vẫn chấp nhận tính toán và trả về **`200 OK`** (`\"probability\": 0.41`).\n\n### Kết quả mong đợi\n- Chặn dữ liệu đầu vào bất hợp lý bằng mã **`422 Unprocessable Entity`** khi `budget_min > budget_max`."
+  },
+  {
+    "code": "BUG_WS_01",
+    "title": "[BUG_WS_01] [workshop-service] Khách hàng (ROLE_USER / ROLE_CUSTOMER) bị chặn 403 Forbidden khi bấm duyệt hoặc từ chối Báo giá sửa chữa",
+    "labels": ["bug", "security", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã tách riêng quyền `PATCH /api/v1/services/quotations/*/approve` và `/reject` cho `CUSTOMER` trong `SecurityConfig.java` (dòng 72, commit `3ece40b`). Đã kiểm thử hồi quy PASS trên Postman (`MekongAuto_E2E_VIN_Lifecycle` — bước `E2E_06.6` tài khoản khách hàng duyệt báo giá trả về `200 OK`, ghi nhận `customerApprovedAt`).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`Service Quotations` & `SecurityConfig.java`)\n- **Mức độ nghiêm trọng:** Cao (High / Blocker cho Customer Portal)\n- **Mã Test liên quan:** `TC_E2E_06`, `TC_RBAC_01`\n- **Ngày phát hiện:** 05/11/2026\n\n### Các bước tái hiện\n1. Tạo báo giá mới ở trạng thái `DRAFT` cho Job Card `44444444-4444-4444-4444-444444444444`.\n2. Trên Postman, gọi `PATCH http://localhost:8084/api/v1/services/quotations/{quotationId}/approve` bằng Basic Auth tài khoản Khách hàng (`user / password`).\n\n### Kết quả thực tế lúc phát hiện\n- Hệ thống từ chối truy cập và trả về **`403 Forbidden`**.\n\n### Kết quả mong đợi\n- Cho phép tài khoản Khách hàng phê duyệt hoặc từ chối báo giá sửa chữa của xe mình (`200 OK`, cập nhật `APPROVED` / `REJECTED` và `customerApprovedAt`).\n\n### Nguyên nhân trong code\n- `SecurityConfig.java` ban đầu cấu hình gộp `.requestMatchers(\"/api/v1/services/quotations/**\").hasRole(\"SERVICE_ADVISOR\")` nên chặn quyền của khách hàng."
+  },
+  {
+    "code": "BUG_WS_02",
+    "title": "[BUG_WS_02] [workshop-service] Thiếu vai trò Quản đốc xưởng (ROLE_FOREMAN_QC) và cho phép Kỹ thuật viên (TECHNICIAN) tự chấm QC Passed",
+    "labels": ["bug", "security", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã bổ sung tài khoản `foreman` (`ROLE_FOREMAN_QC`) và gỡ quyền `TECHNICIAN` khỏi `POST .../qc-inspections` trong `SecurityConfig.java`. Kiểm thử hồi quy trên bộ `MekongAuto_RBAC_11Roles` xác nhận `TECHNICIAN` tự gọi tạo phiếu QC bị chặn `403 Forbidden` (`TC_RBAC_05` PASS) và `FOREMAN_QC` nghiệm thu thành công `201 Created` (`TC_RBAC_04` PASS).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`QC Inspections` & `SecurityConfig.java`)\n- **Mức độ nghiêm trọng:** Cao (High — Vi phạm nguyên tắc phân tách nhiệm vụ RBAC)\n- **Mã Test liên quan:** `TC_RBAC_04`, `TC_RBAC_05`\n- **Ngày phát hiện:** 05/11/2026\n\n### Các bước tái hiện\n1. Gọi `POST http://localhost:8084/api/v1/services/job-cards/44444444-4444-4444-4444-444444444444/qc-inspections` bằng tài khoản Kỹ thuật viên (`technician / password`) với body `\"result\": \"PASSED\"`.\n\n### Kết quả thực tế lúc phát hiện\n- Hệ thống vẫn cho phép Kỹ thuật viên tự tạo biên bản nghiệm thu `PASSED` và trả về **`201 Created`**, đồng thời trong `SecurityConfig.java` chưa khai báo vai trò `FOREMAN_QC`.\n\n### Kết quả mong đợi\n- Chặn `TECHNICIAN` tự chấm QC công việc của chính mình (`403 Forbidden`), bổ sung vai trò `FOREMAN_QC` để thực hiện nghiệm thu độc lập."
+  },
+  {
+    "code": "BUG_WS_03",
+    "title": "[BUG_WS_03] [workshop-service] Cho phép chuyển trạng thái Job Card sang QC_PASSED và PAYMENT_PENDING khi chưa có biên bản QC đạt",
+    "labels": ["bug", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã cập nhật `JobCardService.updateStatus()` (dòng 198–205) kiểm tra bắt buộc phải có bản ghi `qc_inspections` đạt `PASSED` đối với cả 3 trạng thái `QC_PASSED`, `PAYMENT_PENDING` và `COMPLETED`. Đã kiểm thử hồi quy PASS (`TC_RBAC_03` & `E2E_07.6`).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`JobCardService.java`)\n- **Mức độ nghiêm trọng:** Trung bình - Cao (Medium-High — Lỗi logic luồng trạng thái)\n- **Mã Test liên quan:** `TC_RBAC_03`, `TC_E2E_07`\n- **Ngày phát hiện:** 05/11/2026\n\n### Các bước tái hiện\n1. Lấy một Job Card mới chưa tạo bất kỳ phiếu `qc_inspections` nào, chuyển tuần tự đến `QC_PENDING`.\n2. Gọi tiếp `PATCH .../status?status=QC_PASSED` rồi `?status=PAYMENT_PENDING`.\n\n### Kết quả thực tế lúc phát hiện\n- Cả hai lệnh đều trả về **`200 OK`** cho phép xe sang `QC_PASSED` và `PAYMENT_PENDING` dù chưa hề nghiệm thu kỹ thuật (chỉ chặn ở bước cuối `COMPLETED`).\n\n### Kết quả mong đợi\n- Phải chặn ngay bằng **`409 Conflict`** tại thời điểm chuyển từ `QC_PENDING` sang `QC_PASSED` nếu chưa có phiếu QC đạt."
+  },
+  {
+    "code": "BUG_WS_04",
+    "title": "[BUG_WS_04] [workshop-service] Đặt lịch hẹn (POST /appointments) thiếu trường bắt buộc trả về 409 Conflict thay vì 400 Bad Request",
+    "labels": ["bug", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã bổ sung kiểm tra đầy đủ `customerId`, `appointmentDate`, `serviceType`, `vin` ngay trong `AppointmentService.createAppointment()` (dòng 51–64) để ném `400 Bad Request` kèm thông báo cụ thể trước khi chạm CSDL.",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`AppointmentService.java` & `GlobalExceptionHandler.java`)\n- **Mức độ nghiêm trọng:** Trung bình (Medium — Chuẩn hóa mã HTTP & Validation)\n- **Mã Test liên quan:** `TC_E2E_05`\n- **Ngày phát hiện:** 05/11/2026\n\n### Các bước tái hiện\n1. Gửi `POST http://localhost:8084/api/v1/services/appointments` nhưng bỏ trống trường `customerId` hoặc `appointmentDate`.\n\n### Kết quả thực tế lúc phát hiện\n- Dữ liệu đi thẳng xuống PostgreSQL gây lỗi `NOT NULL` và trả về **`409 Conflict`** (`\"Database constraint violation\"`) không rõ trường nào bị thiếu.\n\n### Kết quả mong đợi\n- Kiểm tra dữ liệu đầu vào tại tầng Service/DTO và trả về **`400 Bad Request`** chỉ rõ trường bị thiếu."
+  },
+  {
+    "code": "BUG_WS_05",
+    "title": "[BUG_WS_05] [workshop-service] API cập nhật trạng thái Warranty Claim trả về 400 Bad Request thay vì 404 Not Found khi ID không tồn tại",
+    "labels": ["bug", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã đổi sang `ResponseStatusException(HttpStatus.NOT_FOUND, \"Warranty claim not found\")` tại `WarrantyClaimService.java` (dòng 104), đồng bộ chuẩn RESTful với toàn bộ phân hệ.",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`WarrantyClaimService.java`)\n- **Mức độ nghiêm trọng:** Thấp - Trung bình (Low-Medium)\n- **Mã Test liên quan:** `TC_SIM_02F`\n- **Ngày phát hiện:** 05/11/2026\n\n### Các bước tái hiện\n1. Gọi `PATCH http://localhost:8084/api/v1/services/warranty-claims/99999/status?status=APPROVED` với ID không tồn tại.\n\n### Kết quả thực tế lúc phát hiện\n- Hàm `updateStatus` ném `IllegalArgumentException` khiến API trả về **`400 Bad Request`** (`\"Warranty claim not found\"`).\n\n### Kết quả mong đợi\n- Trả về đúng mã **`404 Not Found`** đồng nhất với `JobCardService` và `AppointmentService`."
+  },
+  {
+    "code": "BUG_WS_06",
+    "title": "[BUG_WS_06] [workshop-service] Khi công việc (Job Task) hoàn thành làm đổi tiền công, báo giá tính lại grandTotal nhưng quên tính lại thuế VAT 10%",
+    "labels": ["bug", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã cập nhật hàm `recalculateLaborAndQuotation()` trong `JobTaskService.java` (dòng 158–164) tính lại `taxAmount = (laborCost + totalPartsCost) * 0.10` rồi mới cộng vào `grandTotal`. Đã kiểm chứng đối soát số liệu khớp 100% ở `TC_FIN_02` (`2.695.000 VNĐ`).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`JobTaskService.java`)\n- **Mức độ nghiêm trọng:** Cao (High — Sai lệch số liệu đối soát tài chính `TC_FIN_02`)\n- **Mã Test liên quan:** `TC_FIN_02`, `TC_E2E_06`, `TC_E2E_08`\n- **Ngày phát hiện:** 05/11/2026\n\n### Mô tả lỗi\n- Khi một `JobTask` chuyển sang `FINISHED`, hàm `recalculateLaborAndQuotation()` tính lại `totalLaborCost` và `grandTotal` bằng cách cộng thẳng `quotation.getTaxAmount()` cũ mà không nhân lại thuế GTGT 10% cho phần tiền công vừa thay đổi, dẫn đến lệch công thức `(totalLaborCost + totalPartsCost) * 1.10`.\n\n### Kết quả mong đợi\n- Tính lại `taxAmount` theo thuế suất trước khi cập nhật `grandTotal`."
+  },
+  {
+    "code": "BUG_WS_07",
+    "title": "[BUG_WS_07] [workshop-service] Tạo phiếu QC (POST .../qc-inspections) với jobCardId không tồn tại chưa kiểm tra trả về 404 Not Found",
+    "labels": ["bug", "workshop-service", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã bổ sung kiểm tra `if (inspection.getJobCardId() == null || !jobCardRepository.existsById(inspection.getJobCardId()))` ném `404 Not Found (\"Job card not found\")` ngay đầu hàm `QcInspectionService.create()` (dòng 28–30).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`QcInspectionService.java`)\n- **Mức độ nghiêm trọng:** Thấp (Low — Toàn vẹn dữ liệu)\n- **Ngày phát hiện:** 05/11/2026\n\n### Mô tả lỗi\n- Khi gọi `POST /api/v1/services/job-cards/{jobCardId}/qc-inspections` với một UUID ngẫu nhiên không có trong bảng `job_cards`, hệ thống chưa kiểm tra sự tồn tại của Job Card trước khi lưu.\n\n### Kết quả mong đợi\n- Kiểm tra `jobCardRepository.existsById(jobCardId)` ở đầu hàm và trả về **`404 Not Found`** nếu không tìm thấy lệnh sửa chữa."
+  },
+  {
+    "code": "BUG_DOCKER_01",
+    "title": "[BUG_DOCKER_01] [workshop-service] Lỗi khởi động container Docker (No default constructor found) khi class có 2 constructor nhưng thiếu @Autowired",
+    "labels": ["bug", "workshop-service", "devops", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** SV04 đã khắc phục ở `JobCardController` (**PR #31** - `af25dee`) và bổ sung `@Autowired` cho `VehicleService` (**PR #34** - `20b0045`). Container `mekong-workshop-service` khởi chạy ổn định trên cổng `8084`, `smoke-test.ps1` đạt `9/9 PASS`.",
+    "body": "### Thông tin chung\n- **Phân hệ:** `backend/workshop-service` (`JobCardController.java` & `VehicleService.java`)\n- **Mức độ nghiêm trọng:** Nghiêm trọng (Critical — Chặn khởi động container trên môi trường Docker Staging)\n- **Ngày phát hiện:** 21/11 – 24/11/2026\n\n### Hiện tượng khi đóng gói chạy Docker Compose\n- Khi chạy `docker compose -f devops/docker/docker-compose.yml up --build -d`, các bài unit test vẫn vượt qua nhưng container `mekong-workshop-service` báo lỗi khởi tạo Spring Bean:\n  `BeanInstantiationException: Failed to instantiate [...]: No default constructor found`\n\n### Nguyên nhân\n- Khi bổ sung thêm constructor phụ phục vụ Unit Test (cho class đã có sẵn 1 constructor chính), Spring Boot không tự đoán được constructor nào dùng để tiêm phụ thuộc nếu thiếu annotation `@Autowired`."
+  },
+  {
+    "code": "BUG_DEVOPS_01",
+    "title": "[BUG_DEVOPS_01] [mockoon-oem] Cổng giả lập hãng ban đầu mới có 4 VIN triệu hồi và chứa mã xe 15 ký tự sai chuẩn ISO 17 ký tự",
+    "labels": ["bug", "devops", "qa-verified"],
+    "state": "closed",
+    "closeComment": "✅ **QA Nghiệm thu Đã sửa (SV10):** Đã cập nhật đủ 50 mã VIN triệu hồi chuẩn 17 ký tự (`RL4BZ3CDX00000001` -> `0050`), chuẩn hóa incoming VIN sang 17 ký tự trong **PR #30** (`0137336`), đồng thời bổ sung bước kiểm tra tự động trong GitHub Actions `docker-ci.yml` và bộ Postman `MekongAuto_Sim02_Recall_Backorder_Claim` (`2A.1` PASS).",
+    "body": "### Thông tin chung\n- **Phân hệ:** `devops/mockoon/oem-factory-mock.json`\n- **Mức độ nghiêm trọng:** Cao (Major — Dữ liệu đầu vào bắt buộc cho `SEED_07` & `TC_SIM_02A`)\n\n### Chi tiết lỗi phát hiện khi rà soát hạ tầng\n1. Route `GET /api/v1/oem/recalls` ban đầu mới chỉ có 4 mã VIN, chưa đủ 50 mã VIN triệu hồi theo yêu cầu đề cương Đề tài 16.\n2. Route `GET /api/v1/oem/incoming-vehicles` chứa mã `MK2026VN9990101` dài 15 ký tự, bị lệch với ràng buộc kiểm tra đúng 17 ký tự số khung VIN của các phân hệ Backend."
+  }
+]
