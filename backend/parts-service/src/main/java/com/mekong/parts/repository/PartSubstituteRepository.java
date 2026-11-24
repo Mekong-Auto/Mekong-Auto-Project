@@ -41,4 +41,11 @@ public interface PartSubstituteRepository extends JpaRepository<PartSubstitute, 
      * Xóa quan hệ thay thế giữa 2 phụ tùng.
      */
     void deleteByIdPartIdAndIdSubstitutePartId(UUID partId, UUID substitutePartId);
+
+    /**
+     * Thêm mới bản ghi thay thế trực tiếp vào CSDL để đảm bảo ràng buộc khóa chính và chống JPA merge ghi đè khi cạnh tranh.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "INSERT INTO public.part_substitutes (part_id, substitute_part_id, notes) VALUES (:partId, :substitutePartId, :notes)", nativeQuery = true)
+    int insertSubstitute(@Param("partId") UUID partId, @Param("substitutePartId") UUID substitutePartId, @Param("notes") String notes);
 }

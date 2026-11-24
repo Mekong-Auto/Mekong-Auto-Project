@@ -22,7 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -90,33 +89,29 @@ public class PartSubstituteServiceImpl implements PartSubstituteService {
                     ));
                 }
 
-                // Chiều A -> B
-                if (!abExists) {
-                    PartSubstitute subAB = PartSubstitute.builder()
-                            .id(new PartSubstituteId(partId, substitutePartId))
-                            .part(partA)
-                            .substitutePart(partB)
-                            .notes(notes)
-                            .build();
-                    substituteRepository.saveAndFlush(subAB);
-                } else if (notes != null) {
-                    // Nếu A -> B đã có sẵn nhưng truyền notes mới, cập nhật notes
-                    PartSubstitute subAB = substituteRepository.findById(new PartSubstituteId(partId, substitutePartId)).orElse(null);
-                    if (subAB != null) {
-                        subAB.setNotes(notes);
-                        substituteRepository.saveAndFlush(subAB);
-                    }
-                }
+                // Canonical ordering: Luôn thao tác theo thứ tự UUID nhỏ trước lớn sau để chống PostgreSQL deadlock
+                boolean isALessThanB = partId.compareTo(substitutePartId) < 0;
 
-                // Chiều B -> A
-                if (!baExists) {
-                    PartSubstitute subBA = PartSubstitute.builder()
-                            .id(new PartSubstituteId(substitutePartId, partId))
-                            .part(partB)
-                            .substitutePart(partA)
-                            .notes(notes)
-                            .build();
-                    substituteRepository.saveAndFlush(subBA);
+                Runnable insertAB = () -> {
+                    if (!abExists) {
+                        substituteRepository.insertSubstitute(partId, substitutePartId, notes);
+                    }
+                    // Nếu A -> B đã tồn tại, tuyệt đối không ghi đè notes của bản ghi hiện có
+                };
+
+                Runnable insertBA = () -> {
+                    if (!baExists) {
+                        substituteRepository.insertSubstitute(substitutePartId, partId, notes);
+                    }
+                    // Nếu B -> A đã tồn tại, tuyệt đối không ghi đè notes của bản ghi hiện có
+                };
+
+                if (isALessThanB) {
+                    insertAB.run();
+                    insertBA.run();
+                } else {
+                    insertBA.run();
+                    insertAB.run();
                 }
 
                 log.info("Thiết lập thành công quan hệ thay thế hai chiều giữa {} và {}",
@@ -132,13 +127,7 @@ public class PartSubstituteServiceImpl implements PartSubstituteService {
                     ));
                 }
 
-                PartSubstitute subAB = PartSubstitute.builder()
-                        .id(new PartSubstituteId(partId, substitutePartId))
-                        .part(partA)
-                        .substitutePart(partB)
-                        .notes(notes)
-                        .build();
-                substituteRepository.saveAndFlush(subAB);
+                substituteRepository.insertSubstitute(partId, substitutePartId, notes);
 
                 log.info("Thiết lập thành công quan hệ thay thế một chiều từ {} sang {}",
                         partA.getPartNumber(), partB.getPartNumber());
@@ -319,17 +308,13 @@ public class PartSubstituteServiceImpl implements PartSubstituteService {
     }
 
     /**
-     * Tra cứu an toàn commercial_status nếu nhánh đã tích hợp Catalog Fix (PR #50).
-     * Tuyệt đối không can thiệp class Part.java, không thêm @Transient status hay hardcode default.
+     * Tra cứu trạng thái thương mại của phụ tùng (ACTIVE / DISCONTINUED).
+     * Sử dụng getter có kiểu dữ liệu rõ ràng Part.getStatus(), loại bỏ hoàn toàn Reflection.
      */
     private String resolveCommercialStatus(Part part) {
-        if (part == null) return null;
-        try {
-            Method m = part.getClass().getMethod("getCommercialStatus");
-            Object val = m.invoke(part);
-            return val != null ? val.toString() : null;
-        } catch (Exception ignored) {
+        if (part == null || part.getStatus() == null) {
             return null;
         }
+        return part.getStatus().name();
     }
 }

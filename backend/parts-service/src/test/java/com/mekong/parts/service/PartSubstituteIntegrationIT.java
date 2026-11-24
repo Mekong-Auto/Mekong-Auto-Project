@@ -206,6 +206,14 @@ public class PartSubstituteIntegrationIT {
         // Bây giờ cả 2 chiều đều phải có
         assertThat(substituteRepository.existsByIdPartIdAndIdSubstitutePartId(pA.getPartId(), pB.getPartId())).isTrue();
         assertThat(substituteRepository.existsByIdPartIdAndIdSubstitutePartId(pB.getPartId(), pA.getPartId())).isTrue();
+
+        // Không ghi đè notes của chiều A -> B đã tồn tại
+        PartSubstitute subAB = substituteRepository.findById(new PartSubstituteId(pA.getPartId(), pB.getPartId())).orElseThrow();
+        assertThat(subAB.getNotes()).isEqualTo("Ghi chú cũ");
+
+        // Chiều mới B -> A nhận notes từ request
+        PartSubstitute subBA = substituteRepository.findById(new PartSubstituteId(pB.getPartId(), pA.getPartId())).orElseThrow();
+        assertThat(subBA.getNotes()).isEqualTo("Nâng cấp lên 2 chiều");
     }
 
     @Test
@@ -488,5 +496,92 @@ public class PartSubstituteIntegrationIT {
         PartInventory invB = partInventoryRepository.findByPartId(pB.getPartId()).orElseThrow();
         assertThat(invB.getQuantityOnHand()).isEqualTo(30);
         assertThat(invB.getQuantityReserved()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("19. Concurrent Cross-Pairs: Hai luồng đồng thời tạo (A, B) và (B, A) hai chiều không bị Deadlock")
+    void testCreateSubstitute_ConcurrentBidirectional_CrossPairs_DeadlockFree() throws InterruptedException {
+        Part pA = createPart("SUB-DEAD-A");
+        Part pB = createPart("SUB-DEAD-B");
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger conflictCount = new AtomicInteger(0);
+
+        // Luồng 1: Tạo A -> B (bidirectional = true)
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                substituteService.createSubstitute(pA.getPartId(), PartSubstituteCreateRequestDTO.builder()
+                        .substitutePartId(pB.getPartId())
+                        .notes("Thread 1 (A->B)")
+                        .bidirectional(true)
+                        .build());
+                successCount.incrementAndGet();
+            } catch (PartSubstituteConflictException | DataIntegrityViolationException ex) {
+                conflictCount.incrementAndGet();
+            } catch (Exception ex) {
+                if (ex.getCause() instanceof PartSubstituteConflictException ||
+                        ex.getCause() instanceof DataIntegrityViolationException) {
+                    conflictCount.incrementAndGet();
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Tạo B -> A (bidirectional = true) - chiều chéo đối diện
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                substituteService.createSubstitute(pB.getPartId(), PartSubstituteCreateRequestDTO.builder()
+                        .substitutePartId(pA.getPartId())
+                        .notes("Thread 2 (B->A)")
+                        .bidirectional(true)
+                        .build());
+                successCount.incrementAndGet();
+            } catch (PartSubstituteConflictException | DataIntegrityViolationException ex) {
+                conflictCount.incrementAndGet();
+            } catch (Exception ex) {
+                if (ex.getCause() instanceof PartSubstituteConflictException ||
+                        ex.getCause() instanceof DataIntegrityViolationException) {
+                    conflictCount.incrementAndGet();
+                }
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        boolean completed = doneLatch.await(5, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        // Cả 2 luồng đều hoàn thành mà không bị deadlock (timeout)
+        assertThat(completed).isTrue();
+        // Cả 2 chiều (A, B) và (B, A) đều đã được lưu an toàn vào DB
+        assertThat(substituteRepository.existsByIdPartIdAndIdSubstitutePartId(pA.getPartId(), pB.getPartId())).isTrue();
+        assertThat(substituteRepository.existsByIdPartIdAndIdSubstitutePartId(pB.getPartId(), pA.getPartId())).isTrue();
+    }
+
+    @Test
+    @DisplayName("20. Tra cứu commercialStatus của phụ tùng thay thế: Trả về trạng thái chuẩn xác")
+    void testResolveCommercialStatus_Integration() {
+        Part pA = createPart("SUB-COM-A");
+        Part pB = createPart("SUB-COM-B");
+        createInventory(pB.getPartId(), 10, 2);
+
+        substituteService.createSubstitute(pA.getPartId(), PartSubstituteCreateRequestDTO.builder()
+                .substitutePartId(pB.getPartId())
+                .build());
+
+        List<PartSubstituteItemResponseDTO> list = substituteService.getSubstitutesByPartId(pA.getPartId(), false);
+
+        assertThat(list).hasSize(1);
+        PartSubstituteItemResponseDTO item = list.get(0);
+        // Trả về commercialStatus qua getter getStatus()
+        assertThat(item.getCommercialStatus()).isNotNull();
+        assertThat(item.getCommercialStatus()).isEqualTo("ACTIVE");
     }
 }

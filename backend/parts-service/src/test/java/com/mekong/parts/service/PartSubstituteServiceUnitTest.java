@@ -110,11 +110,11 @@ class PartSubstituteServiceUnitTest {
         assertThat(response.getNotes()).isEqualTo("Chuẩn Akebono OEM");
         assertThat(response.isBidirectional()).isFalse();
 
-        verify(substituteRepository, times(1)).save(any(PartSubstitute.class));
+        verify(substituteRepository, times(1)).insertSubstitute(partA.getPartId(), partB.getPartId(), "Chuẩn Akebono OEM");
     }
 
     @Test
-    @DisplayName("Tạo quan hệ thay thế 2 chiều thành công (lưu 2 bản ghi A->B và B->A)")
+    @DisplayName("Tạo quan hệ thay thế 2 chiều thành công (lưu 2 bản ghi A->B và B->A theo canonical order)")
     void testCreateSubstitute_Bidirectional_Success() {
         when(partRepository.findById(partA.getPartId())).thenReturn(Optional.of(partA));
         when(partRepository.findById(partB.getPartId())).thenReturn(Optional.of(partB));
@@ -132,29 +132,22 @@ class PartSubstituteServiceUnitTest {
         assertThat(response).isNotNull();
         assertThat(response.isBidirectional()).isTrue();
 
-        // Kiểm tra lưu 2 bản ghi
-        verify(substituteRepository, times(2)).save(any(PartSubstitute.class));
+        // Kiểm tra lưu 2 bản ghi theo canonical ordering
+        verify(substituteRepository, times(1)).insertSubstitute(partA.getPartId(), partB.getPartId(), "Thay thế tương đương 2 chiều");
+        verify(substituteRepository, times(1)).insertSubstitute(partB.getPartId(), partA.getPartId(), "Thay thế tương đương 2 chiều");
     }
 
     @Test
-    @DisplayName("Tạo 2 chiều khi 1 chiều A->B đã có sẵn -> Lưu bổ sung chiều B->A")
+    @DisplayName("Tạo 2 chiều khi 1 chiều A->B đã có sẵn -> Lưu bổ sung chiều B->A và không ghi đè notes của A->B")
     void testCreateSubstitute_Bidirectional_OneDirectionAlreadyExists() {
         when(partRepository.findById(partA.getPartId())).thenReturn(Optional.of(partA));
         when(partRepository.findById(partB.getPartId())).thenReturn(Optional.of(partB));
         when(substituteRepository.existsByIdPartIdAndIdSubstitutePartId(partA.getPartId(), partB.getPartId())).thenReturn(true);
         when(substituteRepository.existsByIdPartIdAndIdSubstitutePartId(partB.getPartId(), partA.getPartId())).thenReturn(false);
 
-        PartSubstitute existingAB = PartSubstitute.builder()
-                .id(new PartSubstituteId(partA.getPartId(), partB.getPartId()))
-                .part(partA)
-                .substitutePart(partB)
-                .notes("Ghi chú cũ")
-                .build();
-        when(substituteRepository.findById(new PartSubstituteId(partA.getPartId(), partB.getPartId()))).thenReturn(Optional.of(existingAB));
-
         PartSubstituteCreateRequestDTO request = PartSubstituteCreateRequestDTO.builder()
                 .substitutePartId(partB.getPartId())
-                .notes("Ghi chú cập nhật mới")
+                .notes("Ghi chú chiều mới B->A")
                 .bidirectional(true)
                 .build();
 
@@ -163,8 +156,9 @@ class PartSubstituteServiceUnitTest {
         assertThat(response).isNotNull();
         assertThat(response.isBidirectional()).isTrue();
 
-        // 1 lần cập nhật A->B với notes mới, 1 lần lưu B->A
-        verify(substituteRepository, times(2)).save(any(PartSubstitute.class));
+        // Chỉ lưu duy nhất chiều còn thiếu B->A, không ghi đè A->B
+        verify(substituteRepository, times(1)).insertSubstitute(partB.getPartId(), partA.getPartId(), "Ghi chú chiều mới B->A");
+        verify(substituteRepository, never()).insertSubstitute(partA.getPartId(), partB.getPartId(), "Ghi chú chiều mới B->A");
     }
 
     @Test
@@ -179,7 +173,7 @@ class PartSubstituteServiceUnitTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("không thể tự thay thế chính nó");
 
-        verify(substituteRepository, never()).save(any());
+        verify(substituteRepository, never()).insertSubstitute(any(), any(), any());
     }
 
     @Test
@@ -322,8 +316,8 @@ class PartSubstituteServiceUnitTest {
     }
 
     @Test
-    @DisplayName("Kiểm thử commercial status an toàn qua reflection: Trả về null khi chưa có Catalog Fix, không gây exception")
-    void testResolveCommercialStatus_WithoutCatalogFix_ReturnsNullSafely() {
+    @DisplayName("Kiểm thử commercial status: Trả về ACTIVE hoặc DISCONTINUED chính xác qua Part.getStatus()")
+    void testResolveCommercialStatus_ReturnsCorrectStatus() {
         when(partRepository.existsById(partA.getPartId())).thenReturn(true);
 
         PartSubstitute sub = PartSubstitute.builder()
@@ -336,10 +330,16 @@ class PartSubstituteServiceUnitTest {
         when(substituteRepository.findByPartIdWithSubstitutePart(partA.getPartId())).thenReturn(List.of(sub));
         when(partInventoryRepository.findByPartIdIn(List.of(partB.getPartId()))).thenReturn(List.of(invB));
 
-        List<PartSubstituteItemResponseDTO> list = substituteService.getSubstitutesByPartId(partA.getPartId(), false);
+        // 1. Phụ tùng B đang ACTIVE
+        partB.setStatus(com.mekong.parts.dto.PartCommercialStatus.ACTIVE);
+        List<PartSubstituteItemResponseDTO> list1 = substituteService.getSubstitutesByPartId(partA.getPartId(), false);
+        assertThat(list1).hasSize(1);
+        assertThat(list1.get(0).getCommercialStatus()).isEqualTo("ACTIVE");
 
-        assertThat(list).hasSize(1);
-        // Do nhánh hiện tại tách biệt khỏi PR #50 (chưa merge migration 014), commercialStatus an toàn là null
-        assertThat(list.get(0).getCommercialStatus()).isNull();
+        // 2. Phụ tùng B chuyển sang DISCONTINUED
+        partB.setStatus(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED);
+        List<PartSubstituteItemResponseDTO> list2 = substituteService.getSubstitutesByPartId(partA.getPartId(), false);
+        assertThat(list2).hasSize(1);
+        assertThat(list2.get(0).getCommercialStatus()).isEqualTo("DISCONTINUED");
     }
 }
