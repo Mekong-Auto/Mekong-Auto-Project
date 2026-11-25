@@ -12,6 +12,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface VehicleHandoverRepository extends JpaRepository<VehicleHandover, UUID>,
         JpaSpecificationExecutor<VehicleHandover> {
+    Optional<VehicleHandover> findByContractId(UUID contractId);
+
     @Query("select h.contractId from VehicleHandover h where h.id = :id")
     Optional<UUID> findContractId(@Param("id") UUID id);
 

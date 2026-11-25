@@ -8,6 +8,8 @@ import com.mekong.sales.controller.VinReservationController;
 import com.mekong.sales.controller.BankLoanDossierController;
 import com.mekong.sales.controller.VehicleHandoverController;
 import com.mekong.sales.controller.FinanceConfirmationController;
+import com.mekong.sales.controller.SalesAnalyticsController;
+import com.mekong.sales.controller.CustomerProgressController;
 import com.mekong.sales.exception.FeatureRealigningException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -30,6 +32,8 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
             BankLoanDossierController.class, "P12",
             VehicleHandoverController.class, "P13",
             FinanceConfirmationController.class, "P14",
+            SalesAnalyticsController.class, "P15",
+            CustomerProgressController.class, "P15",
             ContractController.class, "P8\u2032");
 
     private final SalesFeatureProperties properties;
@@ -52,7 +56,9 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
                             || (method.getBeanType() == RegistrationExpenseController.class && properties.registrationExpensesEnabled())
                             || (method.getBeanType() == BankLoanDossierController.class && properties.bankLoanDossiersEnabled())
                             || (method.getBeanType() == VehicleHandoverController.class && properties.vehicleHandoversEnabled())
-                            || (method.getBeanType() == FinanceConfirmationController.class && properties.financeConfirmationsEnabled());
+                            || (method.getBeanType() == FinanceConfirmationController.class && properties.financeConfirmationsEnabled())
+                            || (method.getBeanType() == SalesAnalyticsController.class && properties.analyticsEnabled())
+                            || (method.getBeanType() == CustomerProgressController.class && properties.customerProgressEnabled());
                     if (phase != null && !available) throw new FeatureRealigningException(phase);
                 }
                 return true;
