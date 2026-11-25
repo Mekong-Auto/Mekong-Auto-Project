@@ -164,4 +164,62 @@ class PartInventoryControllerUnitTest {
                 .andExpect(jsonPath("$.success", is(false)))
                 .andExpect(jsonPath("$.message", containsString("status")));
     }
+
+    @Test
+    @DisplayName("GET /api/v1/parts/inventory/reorder-suggestions trả HTTP 200 và danh sách đề xuất mặc định")
+    void testGetReorderSuggestionsDefault() throws Exception {
+        com.mekong.parts.dto.PartReorderSuggestionDTO dto = com.mekong.parts.dto.PartReorderSuggestionDTO.builder()
+                .partId(UUID.randomUUID())
+                .partNumber("PT-REORDER-001")
+                .partName("Bơm nước động cơ")
+                .unit("Cái")
+                .commercialStatus(com.mekong.parts.dto.PartCommercialStatus.ACTIVE)
+                .warehouseLocation("KHO-A-01")
+                .quantityOnHand(10)
+                .quantityReserved(5)
+                .quantityAvailable(5)
+                .minSafetyStock(20)
+                .incomingQuantity(5)
+                .suggestedOrderQuantity(10)
+                .reason("Tồn khả dụng dưới định mức an toàn, hàng OEM đang về chỉ bù được một phần")
+                .build();
+
+        PageImpl<com.mekong.parts.dto.PartReorderSuggestionDTO> page =
+                new PageImpl<>(List.of(dto), PageRequest.of(0, 20), 1);
+
+        when(partInventoryService.getReorderSuggestions(eq(null), eq(null), eq(false), any()))
+                .thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/parts/inventory/reorder-suggestions")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.content", hasSize(1)))
+                .andExpect(jsonPath("$.data.content[0].partNumber", is("PT-REORDER-001")))
+                .andExpect(jsonPath("$.data.content[0].suggestedOrderQuantity", is(10)))
+                .andExpect(jsonPath("$.data.content[0].incomingQuantity", is(5)))
+                .andExpect(jsonPath("$.data.content[0].reason", containsString("bù được một phần")));
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/parts/inventory/reorder-suggestions với tham số onlySuggested, location và keyword")
+    void testGetReorderSuggestionsWithFilters() throws Exception {
+        PageImpl<com.mekong.parts.dto.PartReorderSuggestionDTO> page =
+                new PageImpl<>(List.of(), PageRequest.of(0, 10), 0);
+
+        when(partInventoryService.getReorderSuggestions(eq("KHO-B"), eq("Bơm"), eq(true), any()))
+                .thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/parts/inventory/reorder-suggestions")
+                        .param("location", "KHO-B")
+                        .param("keyword", "Bơm")
+                        .param("onlySuggested", "true")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "suggestedOrderQuantity,desc")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.totalElements", is(0)));
+    }
 }
