@@ -1,0 +1,3 @@
+package com.mekong.sales.dto.response;
+import com.mekong.sales.entity.RegistrationExpenseStatus; import java.math.BigDecimal; import java.time.OffsetDateTime; import java.util.UUID;
+public record RegistrationExpenseResponse(UUID id,UUID contractId,String caseCode,BigDecimal taxFeeEstimated,BigDecimal plateFeeEstimated,BigDecimal inspectionFeeEstimated,BigDecimal serviceFee,BigDecimal estimatedTotal,BigDecimal totalCollected,BigDecimal totalActualSpent,BigDecimal refundOrSupplementAmount,String licensePlateIssued,UUID assignedStaffId,RegistrationExpenseStatus status,String notes,OffsetDateTime createdAt,OffsetDateTime updatedAt){}

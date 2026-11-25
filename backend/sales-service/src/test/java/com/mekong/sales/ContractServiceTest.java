@@ -1,0 +1,230 @@
+package com.mekong.sales;
+
+import com.mekong.sales.dto.request.*;
+import com.mekong.sales.entity.*;
+import com.mekong.sales.exception.ContractException;
+import com.mekong.sales.mapper.ContractMapper;
+import com.mekong.sales.repository.*;
+import com.mekong.sales.security.*;
+import com.mekong.sales.service.*;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ContractServiceTest {
+    private final ContractRepository contracts = mock(ContractRepository.class);
+    private final ContractItemRepository items = mock(ContractItemRepository.class);
+    private final QuotationRepository quotes = mock(QuotationRepository.class);
+    private final LeadRepository leads = mock(LeadRepository.class);
+    private final CustomerRepository customers = mock(CustomerRepository.class);
+    private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
+    private final ContractNumberGenerator numbers = mock(ContractNumberGenerator.class);
+    private final EntityManager em = mock(EntityManager.class);
+    private final RecordingTransactions tx = new RecordingTransactions();
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final VinReservationRepository reservations = mock(VinReservationRepository.class);
+    private final BankLoanDossierRepository bankLoanDossiers = mock(BankLoanDossierRepository.class);
+    private final OffsetDateTime now = OffsetDateTime.parse("2026-11-23T00:00:01.123456Z");
+    private final ContractService service = new ContractService(contracts, items, quotes, leads, reservations, customers, actors,
+            new ContractMapper(), new ContractPricingPolicy(), numbers, em, jdbc, tx, bankLoanDossiers);
+    private final UUID a = UUID.randomUUID(), b = UUID.randomUUID(), q = UUID.randomUUID(), l = UUID.randomUUID();
+    private final UUID customerId = UUID.randomUUID(), contractId = UUID.randomUUID();
+    private final SalesQuotation quotation = new SalesQuotation();
+    private final UUID reservationId = UUID.randomUUID();
+    private VinReservation reservation;
+    private final CreateContractRequest request = new CreateContractRequest();
+
+    @BeforeEach void setup() {
+        when(actors.current()).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return new CurrentActor(a, Set.of("CAR_SALES_STAFF"));
+        });
+        request.setReservationId(reservationId.toString());
+        reservation = new VinReservation("MR0BA8CD4N0024201", l, q, a, VinHoldType.STOCK_HOLD, now.plusDays(1));
+        org.springframework.test.util.ReflectionTestUtils.setField(reservation, "id", reservationId);
+        when(reservations.findByIdAndSalesStaffId(reservationId, a)).thenReturn(Optional.of(reservation));
+        when(reservations.lockByIdAndOwner(reservationId, a)).thenReturn(Optional.of(reservation));
+        when(jdbc.queryForObject(eq("SELECT clock_timestamp()"), org.mockito.ArgumentMatchers.<RowMapper<OffsetDateTime>>any()))
+                .thenReturn(now);
+        quotation.setLeadId(l);
+        quotation.setSalesStaffId(a);
+        quotation.setApprovalStatus(QuotationApprovalStatus.APPROVED);
+        quotation.setBasePrice(new BigDecimal("100.00"));
+        quotation.setDiscountAmount(new BigDecimal("5.01"));
+        quotation.setRegistrationFeeEstimated(new BigDecimal("2.00"));
+        quotation.setInsuranceEstimated(new BigDecimal("1.01"));
+        quotation.setTotalAmount(new BigDecimal("98.00"));
+        var lead = new Lead();
+        lead.setStatus(LeadStatus.NEW);
+        lead.setCustomerId(customerId);
+        lead.setAssignedSalesStaffId(b);
+        when(quotes.lockById(q)).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return Optional.of(quotation);
+        });
+        when(leads.findById(l)).thenReturn(Optional.of(lead));
+        when(numbers.next(2026, 0)).thenReturn(new ContractNumberGenerator.Number(2026, 201, "HDMB-2026-0201"));
+        when(numbers.next(2026, 201)).thenReturn(new ContractNumberGenerator.Number(2026, 202, "HDMB-2026-0202"));
+        when(numbers.next(eq(2026), intThat(i -> i >= 202))).thenAnswer(invocation -> {
+            int suffix = invocation.<Integer>getArgument(1) + 1;
+            return new ContractNumberGenerator.Number(2026, suffix, "HDMB-2026-0" + suffix);
+        });
+        when(contracts.saveAndFlush(any(SalesContract.class))).thenAnswer(invocation -> {
+            SalesContract contract = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
+            return contract;
+        });
+    }
+
+    @Test void numberRetryStartsOutsideTransactionAndLocksAndChecksQuotationAgain() {
+        var successfulInsert = new SalesContract("HDMB-2026-0202", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("96.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(successfulInsert, "id", contractId);
+        doThrow(unique("sales_contracts_contract_number_key")).doReturn(successfulInsert)
+                .when(contracts).saveAndFlush(any(SalesContract.class));
+        assertThat(service.create(request).id()).isEqualTo(contractId);
+        assertThat(tx.begins).isEqualTo(2);
+        assertThat(tx.rollbacks).isEqualTo(1);
+        assertThat(tx.commits).isEqualTo(1);
+        var order = inOrder(quotes, reservations, leads, contracts, numbers, em);
+        for (int previous : new int[]{0, 201}) {
+            order.verify(reservations).findByIdAndSalesStaffId(reservationId, a);
+            order.verify(quotes).lockById(q);
+            order.verify(reservations).lockByIdAndOwner(reservationId, a);
+            order.verify(contracts).existsByReservationId(reservationId);
+            order.verify(leads).findById(l);
+            order.verify(numbers).next(2026, previous);
+            order.verify(contracts).saveAndFlush(any(SalesContract.class));
+        }
+        order.verify(em).refresh(successfulInsert);
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+    }
+
+    @Test void numberRetryChecksChangedApprovalBeforeSecondInsert() {
+        doAnswer(invocation -> {
+            quotation.setApprovalStatus(QuotationApprovalStatus.PENDING);
+            throw unique("sales_contracts_contract_number_key");
+        }).when(contracts).saveAndFlush(any(SalesContract.class));
+        assertCode("QUOTATION_NOT_APPROVED", 422);
+        verify(quotes, times(2)).lockById(q);
+        verify(contracts).saveAndFlush(any(SalesContract.class));
+        assertThat(tx.rollbacks).isEqualTo(2);
+    }
+
+    @Test void fiveCollisionsReturn503AndVinReturns409WithoutRetry() {
+        doThrow(unique("sales_contracts_contract_number_key")).when(contracts).saveAndFlush(any(SalesContract.class));
+        assertCode("CONTRACT_NUMBER_GENERATION_FAILED", 503);
+        verify(quotes, times(5)).lockById(q);
+        assertThat(tx.rollbacks).isEqualTo(5);
+        clearInvocations(quotes, contracts, numbers);
+        doThrow(unique("sales_contracts_vin_key")).when(contracts).saveAndFlush(any(SalesContract.class));
+        assertCode("CONTRACT_VIN_ALREADY_USED", 409);
+        verify(quotes).lockById(q);
+        verify(numbers).next(2026, 0);
+    }
+
+    @Test void reassignedLeadKeepsReservationOwnerAndInsuranceAndAccessoriesStayInTotal() {
+        quotation.setAccessoriesAmount(new BigDecimal("0.24"));
+        quotation.setTotalAmount(new BigDecimal("98.24"));
+        var created = service.create(request);
+        assertThat(created.salesStaffId()).isEqualTo(a);
+        assertThat(created.customerId()).isEqualTo(customerId);
+        assertThat(created.vin()).isEqualTo(reservation.getVin());
+        assertThat(created.reservationId()).isEqualTo(reservationId);
+        assertThat(created.totalPrice()).isEqualTo(new BigDecimal("96.24"));
+        assertThat(created.items()).isEmpty();
+        assertThat(reservation.getStatus()).isEqualTo(VinReservationStatus.PENDING_DEPOSIT);
+        verify(leads).findById(l);
+        verify(leads, never()).findByLeadIdAndAssignedSalesStaffId(any(), any());
+        verify(items).findByContractIdOrderByIdAsc(contractId);
+    }
+
+    @Test void inconsistentTotalsRollbackBeforeNumberGeneration() {
+        quotation.setInsuranceEstimated(BigDecimal.ZERO);
+        quotation.setTotalAmount(new BigDecimal("96.98"));
+        assertCode("CONTRACT_AMOUNT_INCONSISTENT", 500);
+        verify(contracts, never()).saveAndFlush(any());
+        verifyNoInteractions(numbers);
+        assertThat(tx.rollbacks).isEqualTo(1);
+    }
+
+    @Test void lockedReservationWithContractTakesPrecedenceOverTerminalLead() {
+        org.springframework.test.util.ReflectionTestUtils.setField(reservation, "status", VinReservationStatus.LOCKED);
+        leads.findById(l).orElseThrow().setStatus(LeadStatus.WON);
+        clearInvocations(leads);
+        when(contracts.existsByReservationId(reservationId)).thenReturn(true);
+        assertCode("CONTRACT_ALREADY_EXISTS_FOR_RESERVATION", 409);
+        verifyNoInteractions(numbers, leads);
+        verify(contracts, never()).saveAndFlush(any());
+    }
+
+    @Test void lockedReservationCanCreateAndNonDraftCannotPatch() {
+        org.springframework.test.util.ReflectionTestUtils.setField(reservation, "status", VinReservationStatus.LOCKED);
+        assertThat(service.create(request).contractStatus()).isEqualTo(ContractStatus.DRAFT);
+        var signed = new SalesContract("HDMB-2026-0201", reservation, customerId, ContractPaymentMethod.CASH,
+                new BigDecimal("96.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(signed, "contractStatus", ContractStatus.FULLY_PAID);
+        doReturn(new CurrentActor(a, Set.of("CAR_SALES_STAFF"))).when(actors).current();
+        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(signed));
+        assertThatThrownBy(() -> service.patch(contractId, new PatchContractRequest()))
+                .isInstanceOfSatisfying(ContractException.class, error -> assertThat(error.getCode()).isEqualTo("CONTRACT_NOT_EDITABLE"));
+        verify(contracts, never()).flush();
+    }
+
+    @Test void missingReservationReturns404BeforeStartingTheWriteTransaction() {
+        when(reservations.findByIdAndSalesStaffId(reservationId, a)).thenReturn(Optional.empty());
+        assertCode("RESERVATION_NOT_FOUND", 404);
+        assertThat(tx.begins).isZero();
+        verifyNoInteractions(quotes, contracts, numbers);
+    }
+
+    @Test void serviceRefusesAnAmbientTransaction() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertThatThrownBy(() -> service.create(request)).isInstanceOf(IllegalStateException.class);
+            assertThat(tx.begins).isZero();
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
+    }
+
+    private void assertCode(String code, int status) {
+        assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(ContractException.class,
+                error -> {
+                    assertThat(error.getCode()).isEqualTo(code);
+                    assertThat(error.getStatus()).isEqualTo(status);
+                });
+    }
+
+    private static DataIntegrityViolationException unique(String constraint) {
+        return new DataIntegrityViolationException("fixture", new org.hibernate.exception.ConstraintViolationException(
+                "fixture", new SQLException("fixture", "23505"), constraint));
+    }
+
+    private static class RecordingTransactions extends AbstractPlatformTransactionManager {
+        int begins, commits, rollbacks;
+        @Override protected Object doGetTransaction() { return new Object(); }
+        @Override protected void doBegin(Object transaction, TransactionDefinition definition) {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            begins++;
+        }
+        @Override protected void doCommit(DefaultTransactionStatus status) { commits++; }
+        @Override protected void doRollback(DefaultTransactionStatus status) { rollbacks++; }
+    }
+}
