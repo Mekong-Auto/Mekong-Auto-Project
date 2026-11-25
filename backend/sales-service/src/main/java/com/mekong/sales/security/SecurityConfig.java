@@ -48,6 +48,14 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/health").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/analytics/staff-conversion",
+                                "/api/v1/sales/analytics/lead-classification")
+                        .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/me/contracts",
+                                "/api/v1/sales/me/contracts/*/progress")
+                        .hasRole("CUSTOMER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations/*/confirm-deposit",
                                 "/api/v1/sales/contracts/*/confirm-payment")

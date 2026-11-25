@@ -23,6 +23,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "sales.features.bank-loan-dossiers-enabled=false",
         "sales.features.vehicle-handovers-enabled=false",
         "sales.features.finance-confirmations-enabled=false",
+        "sales.features.analytics-enabled=false",
+        "sales.features.customer-progress-enabled=false",
         "sales.features.quotations-enabled=false",
         "sales.features.test-drives-enabled=false",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
@@ -45,6 +47,9 @@ class SalesFeatureGateIntegrationTest {
     @MockitoBean TestDriveService testDrives;
     @MockitoBean ContractService contracts;
     @MockitoBean FinanceConfirmationService financeConfirmations;
+    @MockitoBean SalesAnalyticsService analytics;
+    @MockitoBean CustomerProgressService customerProgress;
+    @MockitoBean SalesAnalyticsRepository salesAnalyticsRepository;
     @MockitoBean ContractRepository contractRepository;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
@@ -75,7 +80,9 @@ class SalesFeatureGateIntegrationTest {
                 {"P13", "GET", "vehicle-handovers"}, {"P13", "GET", "vehicle-handovers/" + ID},
                 {"P13", "POST", "contracts/" + ID + "/vehicle-handover"},
                 {"P13", "PATCH", "vehicle-handovers/" + ID},
-                {"P13", "POST", "vehicle-handovers/" + ID + "/complete"}}) {
+                {"P13", "POST", "vehicle-handovers/" + ID + "/complete"},
+                {"P15", "GET", "analytics/staff-conversion"},
+                {"P15", "GET", "analytics/lead-classification"}}) {
             String path = "/api/v1/sales/" + route[2];
             mvc.perform(request(HttpMethod.valueOf(route[1]), path)
                     .header("X-Dev-User-Id", ACTOR).header("X-Dev-Role", "SALES_MANAGER"))
@@ -86,7 +93,26 @@ class SalesFeatureGateIntegrationTest {
                     .andExpect(jsonPath("$.message").isString()).andExpect(jsonPath("$.timestamp").isString())
                     .andExpect(jsonPath("$.path").value(path));
         }
-        verifyNoInteractions(quotations, testDrives, contracts, reservations);
+        verifyNoInteractions(quotations, testDrives, contracts, reservations, analytics, customerProgress);
+    }
+
+    @Test
+    void customerProgressDisabledReturns503ForCustomerAnd403ForManagerBeforeFlag() throws Exception {
+        for (String path : new String[] {"/api/v1/sales/me/contracts", "/api/v1/sales/me/contracts/" + ID + "/progress"}) {
+            mvc.perform(request(HttpMethod.GET, path)).andExpect(status().isUnauthorized());
+            mvc.perform(request(HttpMethod.GET, path).header("X-Dev-User-Id", ACTOR)
+                    .header("X-Dev-Role", "SALES_MANAGER")).andExpect(status().isForbidden());
+            mvc.perform(request(HttpMethod.GET, path)
+                    .header("X-Dev-User-Id", "11111111-1111-4111-8111-111111111201")
+                    .header("X-Dev-Role", "CUSTOMER"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.length()").value(6))
+                    .andExpect(jsonPath("$.status").value(503))
+                    .andExpect(jsonPath("$.code").value("FEATURE_REALIGNING_IN_PROGRESS"))
+                    .andExpect(jsonPath("$.details.reenablePhase").value("P15"))
+                    .andExpect(jsonPath("$.path").value(path));
+        }
+        verifyNoInteractions(customerProgress);
     }
 
     @Test
