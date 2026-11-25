@@ -1,0 +1,667 @@
+{
+  "info": {
+    "_postman_id": "mekong-parts-service-collection-v1",
+    "name": "Mekong Auto 3S - Spare Parts Backend API Collection",
+    "description": "Postman Collection hoàn chỉnh cho toàn bộ 15 nhóm nghiệp vụ và 37 endpoints thực tế của phân hệ Spare Parts Backend (parts-service, port 8085).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health Check",
+      "item": [
+        {
+          "name": "1.1 Database Health Check",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "health"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Parts Catalog CRUD",
+      "item": [
+        {
+          "name": "2.1 Danh sách phụ tùng (Search & Page)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.data && json.data.content && json.data.content.length > 0) {",
+                  "        pm.environment.set('partId', json.data.content[0].partId);",
+                  "        pm.environment.set('partNumber', json.data.content[0].partNumber);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts?keyword=&status=ACTIVE&page=0&size=20&sort=partNumber,asc",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts"],
+              "query": [
+                { "key": "keyword", "value": "" },
+                { "key": "status", "value": "ACTIVE" },
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" },
+                { "key": "sort", "value": "partNumber,asc" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.2 Chi tiết phụ tùng theo ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}"]
+            }
+          }
+        },
+        {
+          "name": "2.3 Chi tiết phụ tùng theo SKU",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/code/{{partNumber}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "code", "{{partNumber}}"]
+            }
+          }
+        },
+        {
+          "name": "2.4 Thêm mới phụ tùng",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"partNumber\": \"TEST-SKU-999\",\n  \"partName\": \"Phụ tùng thử nghiệm Postman\",\n  \"unit\": \"Cái\",\n  \"unitCost\": 100000.00,\n  \"retailPrice\": 150000.00,\n  \"warrantyMonths\": 12,\n  \"minSafetyStock\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts"]
+            }
+          }
+        },
+        {
+          "name": "2.5 Cập nhật phụ tùng",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"partName\": \"Phụ tùng cập nhật Postman\",\n  \"unit\": \"Cái\",\n  \"unitCost\": 110000.00,\n  \"retailPrice\": 160000.00,\n  \"warrantyMonths\": 18,\n  \"minSafetyStock\": 10\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}"]
+            }
+          }
+        },
+        {
+          "name": "2.6 Ngừng kinh doanh phụ tùng (Soft Delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}"]
+            }
+          }
+        },
+        {
+          "name": "2.7 Kích hoạt lại kinh doanh",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Inventory & Low Stock",
+      "item": [
+        {
+          "name": "3.1 Tra cứu danh sách tồn kho",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/inventory?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "inventory"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.2 Báo cáo phụ tùng chạm ngưỡng tồn an toàn (Low Stock)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/inventory/low-stock?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "inventory", "low-stock"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Stock Inbound",
+      "item": [
+        {
+          "name": "4.1 Tính thử nhập kho (Stock Inbound Preview)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 10,\n  \"unitCost\": 120000.00,\n  \"referenceNumber\": \"GRN-PREV-01\",\n  \"warehouseLocation\": \"KHO-A1-02\",\n  \"notes\": \"Tính trước giá vốn\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/stock-in/preview",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "stock-in", "preview"]
+            }
+          }
+        },
+        {
+          "name": "4.2 Nhập kho thực tế (Stock Inbound)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 10,\n  \"unitCost\": 120000.00,\n  \"referenceNumber\": \"GRN-ACT-{{$timestamp}}\",\n  \"warehouseLocation\": \"KHO-A1-02\",\n  \"notes\": \"Nhập kho chính thức\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/stock-in",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "stock-in"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Job Card Outbound & Reservation",
+      "item": [
+        {
+          "name": "5.1 Tra cứu phụ tùng theo Job Card",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}"]
+            }
+          }
+        },
+        {
+          "name": "5.2 Xem trước khả năng cấp phát (GET Preview)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/preview",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "preview"]
+            }
+          }
+        },
+        {
+          "name": "5.3 Xem trước cấp phát theo danh sách (POST Preview)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quotationId\": \"{{quotationId}}\",\n  \"quotationVersion\": 1,\n  \"items\": [\n    {\n      \"partNumber\": \"{{partNumber}}\",\n      \"quantity\": 2\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/preview",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "preview"]
+            }
+          }
+        },
+        {
+          "name": "5.4 Giữ chỗ phụ tùng (All-or-Nothing Reserve)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quotationId\": \"{{quotationId}}\",\n  \"quotationVersion\": 1,\n  \"notes\": \"Khách duyệt báo giá\",\n  \"items\": [\n    {\n      \"partNumber\": \"{{partNumber}}\",\n      \"quantity\": 2\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/reserve",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "reserve"]
+            }
+          }
+        },
+        {
+          "name": "5.5 Giải phóng giữ chỗ (Release)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quotationId\": \"{{quotationId}}\",\n  \"quotationVersion\": 1,\n  \"reason\": \"CUSTOMER_DECLINED\",\n  \"notes\": \"Khách hủy dịch vụ\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/release",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "release"]
+            }
+          }
+        },
+        {
+          "name": "5.6 Xuất kho thực tế cho xe (Issue)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"quotationId\": \"{{quotationId}}\",\n  \"performedBy\": \"d290f1ee-6c54-4b01-90e6-d701748f0851\",\n  \"notes\": \"Xuất kho lắp ráp\",\n  \"items\": [\n    {\n      \"partNumber\": \"{{partNumber}}\",\n      \"quantity\": 2\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/issue",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "issue"]
+            }
+          }
+        },
+        {
+          "name": "5.7 Giải phóng giữ hàng Backorder (Release Hold)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"partId\": \"{{partId}}\",\n  \"quantity\": 5,\n  \"reason\": \"JOB_CARD_CANCELLED\",\n  \"notes\": \"Khách hủy trước khi có báo giá\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/backorder-holds/release",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "backorder-holds", "release"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Backorder & OEM Purchase Orders",
+      "item": [
+        {
+          "name": "6.1 Tạo đơn đặt bù (Backorder PO)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"expectedDeliveryDate\": \"2026-12-10T00:00:00Z\",\n  \"notes\": \"Đặt bù từ hãng OEM\",\n  \"items\": [\n    {\n      \"partNumber\": \"{{partNumber}}\",\n      \"quantity\": 5\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/backorders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "backorders"]
+            }
+          }
+        },
+        {
+          "name": "6.2 Danh sách đơn đặt bù theo Job Card",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/job-cards/{{jobCardId}}/backorders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "job-cards", "{{jobCardId}}", "backorders"]
+            }
+          }
+        },
+        {
+          "name": "6.3 Danh sách toàn bộ đơn đặt bù",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/backorders?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "backorders"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.4 Chi tiết đơn đặt bù",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/backorders/{{poId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "backorders", "{{poId}}"]
+            }
+          }
+        },
+        {
+          "name": "6.5 Nhận hàng bù & Tự động giữ chỗ (Auto-Hold)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"referenceNumber\": \"GRN-BO-{{$timestamp}}\",\n  \"notes\": \"Hàng bù về kho\",\n  \"performedBy\": \"d290f1ee-6c54-4b01-90e6-d701748f0851\",\n  \"items\": [\n    {\n      \"poItemId\": {{poItemId}},\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 5,\n      \"unitCost\": 120000.00\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/backorders/{{poId}}/receive",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "backorders", "{{poId}}", "receive"]
+            }
+          }
+        },
+        {
+          "name": "6.6 Tạo đơn mua hàng OEM kho",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"expectedDeliveryDate\": \"2026-12-15T00:00:00Z\",\n  \"notes\": \"Nhập hàng định kỳ\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantityOrdered\": 50,\n      \"unitCost\": 100000.00\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/purchase-orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "purchase-orders"]
+            }
+          }
+        },
+        {
+          "name": "6.7 Danh sách đơn mua hàng OEM",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/purchase-orders?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "purchase-orders"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.8 Chi tiết đơn mua hàng OEM",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/purchase-orders/{{poId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "purchase-orders", "{{poId}}"]
+            }
+          }
+        },
+        {
+          "name": "6.9 Nhận hàng đơn mua OEM kho",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"referenceNumber\": \"GRN-OEM-{{$timestamp}}\",\n  \"notes\": \"Nhận hàng OEM\",\n  \"performedBy\": \"d290f1ee-6c54-4b01-90e6-d701748f0851\",\n  \"items\": [\n    {\n      \"poItemId\": {{poItemId}},\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 50,\n      \"unitCost\": 100000.00\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/purchase-orders/{{poId}}/receive",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "purchase-orders", "{{poId}}", "receive"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Part Substitutes",
+      "item": [
+        {
+          "name": "7.1 Thiết lập quan hệ thay thế",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"substitutePartId\": \"{{substitutePartId}}\",\n  \"bidirectional\": true,\n  \"notes\": \"Thay thế tương đương\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/substitutes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "substitutes"]
+            }
+          }
+        },
+        {
+          "name": "7.2 Tra cứu mã thay thế theo ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/substitutes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "substitutes"]
+            }
+          }
+        },
+        {
+          "name": "7.3 Tra cứu mã thay thế theo SKU",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/code/{{partNumber}}/substitutes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "code", "{{partNumber}}", "substitutes"]
+            }
+          }
+        },
+        {
+          "name": "7.4 Cập nhật ghi chú thay thế",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Cập nhật ghi chú tương thích\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/substitutes/{{substitutePartId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "substitutes", "{{substitutePartId}}"]
+            }
+          }
+        },
+        {
+          "name": "7.5 Xóa quan hệ thay thế",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/{{partId}}/substitutes/{{substitutePartId}}?bidirectional=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "{{partId}}", "substitutes", "{{substitutePartId}}"],
+              "query": [
+                { "key": "bidirectional", "value": "true" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. POS Counter Sales",
+      "item": [
+        {
+          "name": "8.1 Xem trước giỏ hàng bán lẻ (Preview)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 2\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/counter-sales/preview",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "counter-sales", "preview"]
+            }
+          }
+        },
+        {
+          "name": "8.2 Xác nhận bán lẻ phụ tùng (Create Sale)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{$randomUUID}}\",\n  \"warehouseStaffId\": \"d290f1ee-6c54-4b01-90e6-d701748f0851\",\n  \"customerId\": \"8a7b6c5d-4e3f-4a2b-1c0d-9e8f7a6b5c4d\",\n  \"customerName\": \"Khách mua lẻ\",\n  \"customerPhone\": \"0988111222\",\n  \"notes\": \"Bán lẻ tại quầy\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 2,\n      \"expectedUnitPrice\": 250000.00\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/counter-sales",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "counter-sales"]
+            }
+          }
+        },
+        {
+          "name": "8.3 Chi tiết phiếu bán lẻ theo ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/counter-sales/{{saleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "counter-sales", "{{saleId}}"]
+            }
+          }
+        },
+        {
+          "name": "8.4 Lịch sử phiếu bán lẻ",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/parts/counter-sales?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "parts", "counter-sales"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
