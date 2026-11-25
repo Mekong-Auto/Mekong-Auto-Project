@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Factory,
@@ -38,7 +38,15 @@ function generateUUID(): string {
   });
 }
 
-export function PurchaseOrdersTab() {
+export interface PurchaseOrdersTabProps {
+  initialPreFill?: {
+    partNumber: string;
+    quantity: number;
+  } | null;
+  onClearPreFill?: () => void;
+}
+
+export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOrdersTabProps = {}) {
   const queryClient = useQueryClient();
 
   // Query Params
@@ -66,6 +74,17 @@ export function PurchaseOrdersTab() {
   const [createItems, setCreateItems] = useState<Array<{ partNumber: string; quantity: number }>>([
     { partNumber: '', quantity: 10 },
   ]);
+
+  // Handle pre-fill from Reorder Suggestions
+  useEffect(() => {
+    if (initialPreFill && initialPreFill.partNumber) {
+      setCreateItems([{ partNumber: initialPreFill.partNumber, quantity: initialPreFill.quantity }]);
+      setIsCreateModalOpen(true);
+      if (onClearPreFill) {
+        onClearPreFill();
+      }
+    }
+  }, [initialPreFill, onClearPreFill]);
 
   // Receive Form State
   const [receiveReference, setReceiveReference] = useState('');

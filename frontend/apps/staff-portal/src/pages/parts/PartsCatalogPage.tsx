@@ -48,6 +48,7 @@ import {
   BackordersTab,
   PartSubstitutesTab,
   CounterSalesTab,
+  ReorderSuggestionsTab,
 } from '../../features/parts';
 
 export type PartsTabType =
@@ -98,6 +99,8 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
   const [lowStockLocation, setLowStockLocation] = useState('');
   const [lowStockPage, setLowStockPage] = useState(0);
   const [lowStockSort, setLowStockSort] = useState('quantityAvailable,asc');
+  const [lowStockSubView, setLowStockSubView] = useState<'alerts' | 'suggestions'>('alerts');
+  const [poPreFillItem, setPoPreFillItem] = useState<{ partNumber: string; quantity: number } | null>(null);
 
   // Toast thông báo tác vụ
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -1036,27 +1039,64 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
       )}
 
       {/* ========================================================= */}
-      {/* TAB 3: CẢNH BÁO SẮP HẾT HÀNG (LOW-STOCK ALERTS)           */}
+      {/* TAB 3: CẢNH BÁO SẮP HẾT HÀNG & ĐỀ XUẤT ĐẶT HÀNG (REORDER) */}
       {/* ========================================================= */}
       {activeTab === 'low-stock' && (
-        <div className="mt-4">
-          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 size-5 text-amber-700 shrink-0" />
-              <div>
-                <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wide">
-                  Hệ thống cảnh báo định mức tồn kho tối thiểu (Tự động kích hoạt)
-                </h3>
-                <p className="mt-1 text-xs text-amber-800 leading-relaxed">
-                  Bao gồm tất cả phụ tùng có số lượng tồn khả dụng chạm ngưỡng hoặc thấp hơn mức định mức an toàn (
-                  <code>quantityAvailable &le; minSafetyStock</code>). Đề xuất Thủ kho hoặc Bộ phận Mua hàng lập lệnh
-                  nhập hàng hoặc xuất phiếu Purchase Order (PO).
-                </p>
-              </div>
-            </div>
+        <div className="mt-4 space-y-4">
+          {/* Sub-view Toggle */}
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setLowStockSubView('alerts')}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+                lowStockSubView === 'alerts'
+                  ? 'bg-amber-500 text-white shadow-xs'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <AlertTriangle size={15} />
+              Cảnh báo định mức an toàn
+            </button>
+            <button
+              type="button"
+              onClick={() => setLowStockSubView('suggestions')}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+                lowStockSubView === 'suggestions'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Factory size={15} />
+              Đề xuất đặt hàng thông minh (Reorder Suggestions)
+            </button>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
+          {lowStockSubView === 'suggestions' ? (
+            <ReorderSuggestionsTab
+              onNavigateToCreatePO={(item) => {
+                setPoPreFillItem(item);
+                setActiveTab('purchase-orders');
+              }}
+            />
+          ) : (
+            <>
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 size-5 text-amber-700 shrink-0" />
+                  <div>
+                    <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wide">
+                      Hệ thống cảnh báo định mức tồn kho tối thiểu (Tự động kích hoạt)
+                    </h3>
+                    <p className="mt-1 text-xs text-amber-800 leading-relaxed">
+                      Bao gồm tất cả phụ tùng có số lượng tồn khả dụng chạm ngưỡng hoặc thấp hơn mức định mức an toàn (
+                      <code>quantityAvailable &le; minSafetyStock</code>). Đề xuất Thủ kho hoặc Bộ phận Mua hàng lập lệnh
+                      nhập hàng hoặc xuất phiếu Purchase Order (PO).
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <Search className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" size={16} />
               <input
@@ -1216,8 +1256,10 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
               </div>
             )}
           </div>
-        </div>
+        </>
       )}
+    </div>
+  )}
 
       {/* ========================================================= */}
       {/* TAB 4: XUẤT KHO THEO LỆNH SỬA CHỮA (JOB CARD OUTBOUND)    */}
@@ -1233,7 +1275,10 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
       {/* ========================================================= */}
       {activeTab === 'purchase-orders' && (
         <div className="mt-4">
-          <PurchaseOrdersTab />
+          <PurchaseOrdersTab
+            initialPreFill={poPreFillItem}
+            onClearPreFill={() => setPoPreFillItem(null)}
+          />
         </div>
       )}
 

@@ -5,6 +5,8 @@ import type {
   PartQueryParams,
   PartInventoryDTO,
   InventoryQueryParams,
+  PartReorderSuggestionDTO,
+  ReorderSuggestionsQueryParams,
   CreatePartDTO,
   UpdatePartDTO,
   StockInboundRequestDTO,
@@ -263,6 +265,38 @@ export async function fetchLowStock(
   return request<PartsPageResponse<PartInventoryDTO>>(`/inventory/low-stock?${query.toString()}`, {
     method: 'GET',
   });
+}
+
+/**
+ * 9b. Lấy danh sách đề xuất đặt hàng bổ sung tồn kho phụ tùng (Reorder Suggestions - PR #59)
+ * GET /api/v1/parts/inventory/reorder-suggestions
+ */
+export async function fetchReorderSuggestions(
+  params: ReorderSuggestionsQueryParams = {},
+): Promise<PartsPageResponse<PartReorderSuggestionDTO>> {
+  const {
+    keyword = '',
+    location = '',
+    onlySuggested = false,
+    page = 0,
+    size = 20,
+    sort = 'suggestedOrderQuantity,desc',
+  } = params;
+
+  const query = new URLSearchParams();
+  if (keyword.trim()) query.set('keyword', keyword.trim());
+  if (location.trim()) query.set('location', location.trim());
+  if (onlySuggested !== undefined) query.set('onlySuggested', String(onlySuggested));
+  query.set('page', String(page));
+  query.set('size', String(size));
+  if (sort) query.set('sort', sort);
+
+  return request<PartsPageResponse<PartReorderSuggestionDTO>>(
+    `/inventory/reorder-suggestions?${query.toString()}`,
+    {
+      method: 'GET',
+    },
+  );
 }
 
 // ============================================================================

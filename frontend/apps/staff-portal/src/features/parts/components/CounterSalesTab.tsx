@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useId } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import {
   ShoppingCart,
   Search,
@@ -17,6 +18,7 @@ import {
   Eye,
   RotateCcw,
   ShieldCheck,
+  Lock,
 } from 'lucide-react';
 import type {
   PartSummaryDTO,
@@ -51,6 +53,67 @@ function generateUUID(): string {
 
 const STORAGE_PENDING_TX_KEY = 'mekong_pos_pending_transaction';
 
+function safeSetStorage(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function safeGetStorage(key: string): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const val = window.localStorage.getItem(key);
+      if (val) return val;
+    }
+  } catch {
+    // Ignore
+  }
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage.getItem(key);
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+function safeRemoveStorage(key: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore
+  }
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function useSafeAuth() {
+  try {
+    return useAuth();
+  } catch {
+    return { user: null, isAuthenticated: false };
+  }
+}
+
 interface CartItem {
   partId: string;
   partNumber: string;
@@ -70,7 +133,7 @@ interface PendingTransaction {
   requestId: string;
   payload: CreateCounterSaleRequestDTO;
   timestamp: number;
-  status: 'PENDING' | 'FAILED';
+  status: 'PENDING' | 'UNVERIFIED' | 'FAILED';
   errorMessage?: string;
 }
 
@@ -79,6 +142,7 @@ const DEFAULT_WAREHOUSE_STAFF_ID = '00000000-0000-0000-0000-000000000001';
 export function CounterSalesTab() {
   const queryClient = useQueryClient();
   const searchInputId = useId();
+  const { user } = useSafeAuth();
 
   // Navigation: POS Checkout vs History
   const [activeSubView, setActiveSubView] = useState<'pos' | 'history'>('pos');
@@ -92,7 +156,9 @@ export function CounterSalesTab() {
   // Customer & Staff details
   const [isWalkInCustomer, setIsWalkInCustomer] = useState(true);
   const [customerId, setCustomerId] = useState('');
-  const [warehouseStaffId, setWarehouseStaffId] = useState(DEFAULT_WAREHOUSE_STAFF_ID);
+  const [warehouseStaffId, setWarehouseStaffId] = useState(
+    () => user?.id || DEFAULT_WAREHOUSE_STAFF_ID,
+  );
 
   // Preview & Stale status
   const [previewData, setPreviewData] = useState<CounterSalePreviewResponseDTO | null>(null);
@@ -101,6 +167,7 @@ export function CounterSalesTab() {
 
   // Active Pending / Idempotent Transaction
   const [pendingTx, setPendingTx] = useState<PendingTransaction | null>(null);
+  const [isReconciling, setIsReconciling] = useState(false);
 
   // Modals & Feedback
   const [completedSale, setCompletedSale] = useState<CounterSaleResponseDTO | null>(null);
@@ -123,23 +190,24 @@ export function CounterSalesTab() {
 
   // ============================================================================
   // RECOVER PENDING TRANSACTION FROM STORAGE ON MOUNT
+  // (Checks localStorage first for tab/browser persistence, with fallback to sessionStorage)
   // ============================================================================
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem(STORAGE_PENDING_TX_KEY);
+      const saved = safeGetStorage(STORAGE_PENDING_TX_KEY);
       if (saved) {
         const parsed: PendingTransaction = JSON.parse(saved);
         if (parsed && parsed.requestId && parsed.payload) {
           setPendingTx(parsed);
           setFeedback({
             type: 'warning',
-            title: 'Phát hiện giao dịch POS dở dang',
-            message: `Giao dịch (Request ID: ${parsed.requestId.slice(0, 8)}...) chưa được xác nhận hoàn tất. Bạn có thể bấm Thử lại (Idempotent Retry) an toàn hoặc Hủy bỏ.`,
+            title: 'Phát hiện giao dịch POS chưa xác định kết quả',
+            message: `Giao dịch (Request ID: ${parsed.requestId.slice(0, 8)}...) chưa được xác nhận hoàn tất trên máy chủ. Bạn có thể bấm "Thử lại (Idempotent Retry)" hoặc "Đối soát lịch sử". Giỏ hàng tạm thời bị khóa để tránh trùng lặp.`,
           });
         }
       }
     } catch {
-      // Ignore sessionStorage parsing errors
+      // Ignore storage parsing errors
     }
   }, []);
 
@@ -163,6 +231,14 @@ export function CounterSalesTab() {
   // CART ACTIONS
   // ============================================================================
   const handleAddToCart = (part: PartSummaryDTO) => {
+    if (pendingTx) {
+      setFeedback({
+        type: 'warning',
+        title: 'Giỏ hàng đang bị khóa',
+        message: 'Đang có giao dịch chưa xác định kết quả. Vui lòng đối soát hoặc thử lại trước khi tạo đơn mới.',
+      });
+      return;
+    }
     setIsStalePreview(true);
     setCart((prev) => {
       const existing = prev.find((it) => it.partId === part.partId);
@@ -190,6 +266,7 @@ export function CounterSalesTab() {
   };
 
   const handleUpdateQuantity = (partId: string, delta: number) => {
+    if (pendingTx) return;
     setIsStalePreview(true);
     setCart((prev) =>
       prev
@@ -205,6 +282,7 @@ export function CounterSalesTab() {
   };
 
   const handleSetQuantity = (partId: string, val: number) => {
+    if (pendingTx) return;
     setIsStalePreview(true);
     const safeVal = Math.max(1, Math.floor(val || 1));
     setCart((prev) =>
@@ -213,11 +291,13 @@ export function CounterSalesTab() {
   };
 
   const handleRemoveFromCart = (partId: string) => {
+    if (pendingTx) return;
     setIsStalePreview(true);
     setCart((prev) => prev.filter((it) => it.partId !== partId));
   };
 
   const handleClearCart = () => {
+    if (pendingTx) return;
     if (cart.length > 0 && confirm('Bạn có chắc chắn muốn xóa toàn bộ giỏ hàng?')) {
       setCart([]);
       setPreviewData(null);
@@ -290,8 +370,8 @@ export function CounterSalesTab() {
   const checkoutMutation = useMutation({
     mutationFn: (dto: CreateCounterSaleRequestDTO) => createCounterSale(dto),
     onSuccess: (data) => {
-      // 1. Clear pending storage
-      sessionStorage.removeItem(STORAGE_PENDING_TX_KEY);
+      // 1. Clear pending storage safely
+      safeRemoveStorage(STORAGE_PENDING_TX_KEY);
       setPendingTx(null);
 
       // 2. Open Receipt Modal & Reset Cart
@@ -310,7 +390,7 @@ export function CounterSalesTab() {
       setFeedback({
         type: 'success',
         title: 'Bán lẻ & Xuất kho thành công',
-        message: `Đã tạo phiếu bán lẻ ${data.saleNumber}. Tồn kho đã được trừ tương ứng.`,
+        message: `Đã lập phiếu bán phụ tùng ${data.saleNumber}. Tồn kho đã được trừ tương ứng.`,
       });
     },
     onError: (err: unknown, variables) => {
@@ -321,33 +401,55 @@ export function CounterSalesTab() {
         errorMsg.toLowerCase().includes('already used');
 
       if (isConflict) {
-        // HTTP 409: Request ID conflict or price mismatch
-        sessionStorage.removeItem(STORAGE_PENDING_TX_KEY);
-        setPendingTx(null);
+        // Phân loại chi tiết lỗi HTTP 409 Conflict
+        const conflictTitle = 'Xung đột giao dịch (HTTP 409 Conflict)';
+        let conflictDetail = errorMsg;
+
+        if (
+          errorMsg.toLowerCase().includes('payload') ||
+          errorMsg.toLowerCase().includes('already used') ||
+          errorMsg.toLowerCase().includes('mismatch') ||
+          errorMsg.includes('IDEMPOTENCY_PAYLOAD_MISMATCH')
+        ) {
+          conflictDetail =
+            'Trùng lặp Request ID nhưng khác nội dung giao dịch (Payload Mismatch). Phiên giao dịch được giữ nguyên để đối soát; vui lòng bấm [Đối soát lịch sử] để kiểm tra.';
+        } else if (errorMsg.toLowerCase().includes('price') || errorMsg.toLowerCase().includes('giá')) {
+          conflictDetail =
+            'Xung đột giá niêm yết: Giá bán niêm yết của linh kiện đã thay đổi trên hệ thống so với thời điểm xem trước. Vui lòng bấm [Xem trước & Kiểm tra tồn] để cập nhật đơn giá mới nhất.';
+          setIsStalePreview(true);
+        } else if (
+          errorMsg.toLowerCase().includes('stock') ||
+          errorMsg.toLowerCase().includes('shortage') ||
+          errorMsg.toLowerCase().includes('khả dụng') ||
+          errorMsg.toLowerCase().includes('insufficient')
+        ) {
+          conflictDetail =
+            'Xung đột tồn kho khả dụng: Tồn kho khả dụng không đủ để hoàn thành giao dịch xuất kho. Vui lòng điều chỉnh lại số lượng.';
+          setIsStalePreview(true);
+        }
+
         setFeedback({
           type: 'error',
-          title: 'Xung đột giao dịch (HTTP 409 Conflict)',
-          message:
-            'Mã giao dịch đã tồn tại với nội dung khác hoặc giá niêm yết phụ tùng đã thay đổi trên máy chủ. Vui lòng bấm Preview lại để làm mới giá và giỏ hàng.',
+          title: conflictTitle,
+          message: conflictDetail,
         });
-        setIsStalePreview(true);
       } else {
-        // Network timeout / 5xx / In-flight interruption: Preserve requestId for idempotent retry!
-        const failedTx: PendingTransaction = {
+        // Network timeout / 5xx / In-flight interruption: Giao dịch chưa rõ kết quả (FAILED / UNVERIFIED)
+        const unverifiedTx: PendingTransaction = {
           requestId: variables.requestId || generateUUID(),
           payload: variables,
           timestamp: Date.now(),
           status: 'FAILED',
           errorMessage: errorMsg,
         };
-        sessionStorage.setItem(STORAGE_PENDING_TX_KEY, JSON.stringify(failedTx));
-        setPendingTx(failedTx);
+        safeSetStorage(STORAGE_PENDING_TX_KEY, JSON.stringify(unverifiedTx));
+        setPendingTx(unverifiedTx);
 
         setFeedback({
           type: 'warning',
           title: 'Giao dịch bị gián đoạn / Chưa rõ kết quả',
           message:
-            'Kết nối tới máy chủ bị lỗi hoặc quá thời gian chờ (Timeout). Vui lòng nhấn "Thử lại (Idempotent Retry)" với cùng Request ID để kiểm tra kết quả an toàn mà không sợ trừ kho 2 lần.',
+            'Kết nối tới máy chủ bị lỗi hoặc quá thời gian chờ (Timeout) - Giao dịch chưa thể xác minh. Phiên giao dịch được bảo vệ và giữ nguyên Request ID. Vui lòng bấm [Thử lại (Idempotent Retry)] hoặc [Đối soát lịch sử] để kiểm tra an toàn mà không bị trừ kho 2 lần.',
         });
       }
     },
@@ -355,6 +457,16 @@ export function CounterSalesTab() {
 
   const handleConfirmCheckout = (isRetry = false) => {
     if (cart.length === 0) return;
+
+    // Chặn tạo giao dịch mới khi đang có giao dịch dở dang chưa xác định kết quả
+    if (!isRetry && pendingTx && (pendingTx.status === 'PENDING' || pendingTx.status === 'UNVERIFIED')) {
+      setFeedback({
+        type: 'error',
+        title: 'Chưa thể tạo giao dịch mới',
+        message: 'Đang có giao dịch chưa xác định kết quả trên máy chủ. Bạn phải bấm [Thử lại] hoặc [Đối soát lịch sử] trước khi tạo đơn mới.',
+      });
+      return;
+    }
 
     if (!isRetry && (isStalePreview || !previewData)) {
       setFeedback({
@@ -390,31 +502,77 @@ export function CounterSalesTab() {
           })),
         };
 
-    // Save as pending in sessionStorage before network call
+    // Save as pending in storage before network call
     const inFlightTx: PendingTransaction = {
       requestId,
       payload,
       timestamp: Date.now(),
       status: 'PENDING',
     };
-    sessionStorage.setItem(STORAGE_PENDING_TX_KEY, JSON.stringify(inFlightTx));
+    safeSetStorage(STORAGE_PENDING_TX_KEY, JSON.stringify(inFlightTx));
     setPendingTx(inFlightTx);
 
     checkoutMutation.mutate(payload);
   };
 
-  const handleDiscardPendingTx = () => {
+  // Đối soát trong Lịch sử bán lẻ để tìm xem giao dịch dở dang đã được ghi nhận trên máy chủ chưa
+  const handleReconcilePendingTx = async () => {
+    if (!pendingTx) return;
+    setIsReconciling(true);
+    try {
+      const res = await fetchCounterSales({ search: pendingTx.requestId });
+      const matched = res.content.find(
+        (s) =>
+          s.saleId === pendingTx.requestId ||
+          s.saleNumber === pendingTx.requestId ||
+          (s as unknown as { requestId?: string }).requestId === pendingTx.requestId,
+      );
+
+      if (matched) {
+        const fullDetail = await fetchCounterSaleById(matched.saleId);
+        safeRemoveStorage(STORAGE_PENDING_TX_KEY);
+        setPendingTx(null);
+        setCompletedSale(fullDetail);
+        setIsReceiptModalOpen(true);
+        setCart([]);
+        setPreviewData(null);
+        setIsStalePreview(false);
+        setFeedback({
+          type: 'success',
+          title: 'Đối soát thành công: Giao dịch đã được ghi nhận trước đó',
+          message: `Đã tìm thấy phiếu bán ${fullDetail.saleNumber} tương ứng trên máy chủ. Đã mở phiếu bán và giải phóng phiên an toàn.`,
+        });
+      } else {
+        setFeedback({
+          type: 'info',
+          title: 'Kết quả đối soát: Chưa ghi nhận phiếu bán trên máy chủ',
+          message: `Máy chủ chưa lưu phiếu bán nào cho Request ID (${pendingTx.requestId.slice(0, 8)}...). Bạn có thể an tâm bấm [Thử lại (Idempotent Retry)] để tiếp tục giao dịch.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        title: 'Lỗi kiểm tra đối soát',
+        message: err instanceof Error ? err.message : 'Không thể kết nối máy chủ để kiểm tra đối soát.',
+      });
+    } finally {
+      setIsReconciling(false);
+    }
+  };
+
+  // Chỉ cho phép hủy phiên sau khi người dùng đã xác nhận đối soát rằng máy chủ chưa ghi nhận giao dịch
+  const handleDiscardVerifiedNotRecorded = () => {
     if (
       confirm(
-        'Bạn có chắc chắn muốn hủy bỏ phiên giao dịch dở dang này? Nếu máy chủ đã xử lý thành công trước đó, phiếu bán sẽ tồn tại trong Lịch sử bán lẻ.',
+        'Bạn có chắc chắn đã kiểm tra đối soát và xác nhận giao dịch này CHƯA được máy chủ ghi nhận xuất kho? Thao tác này sẽ giải phóng phiên dở dang.',
       )
     ) {
-      sessionStorage.removeItem(STORAGE_PENDING_TX_KEY);
+      safeRemoveStorage(STORAGE_PENDING_TX_KEY);
       setPendingTx(null);
       setFeedback({
         type: 'info',
-        title: 'Đã hủy phiên dở dang',
-        message: 'Bạn có thể tạo một giao dịch bán lẻ mới hoàn toàn.',
+        title: 'Đã giải phóng phiên sau đối soát',
+        message: 'Bạn có thể tiếp tục thao tác bán lẻ bình thường.',
       });
     }
   };
@@ -543,7 +701,8 @@ export function CounterSalesTab() {
             <div className="flex items-start gap-3">
               <ShieldCheck className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-xs font-bold text-amber-900">
+                <h4 className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                  <Lock size={12} className="text-amber-800" />
                   Giao dịch Idempotency đang chờ đối soát ({pendingTx.status})
                 </h4>
                 <p className="mt-0.5 text-xs text-amber-800">
@@ -552,16 +711,19 @@ export function CounterSalesTab() {
                 </p>
                 {pendingTx.errorMessage && (
                   <p className="mt-1 text-[11px] text-red-700 font-medium">
-                    Chi tiết lỗi lần trước: {pendingTx.errorMessage}
+                    Chi tiết lỗi: {pendingTx.errorMessage}
                   </p>
                 )}
+                <p className="mt-1 text-[11px] text-amber-700 italic">
+                  * Hướng dẫn đối soát: Bấm [Đối soát lịch sử] để kiểm tra máy chủ đã lưu phiếu bán chưa, hoặc bấm [Thử lại] để tiếp tục. Giỏ hàng tạm khóa để chống trừ kho 2 lần.
+                </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 self-end sm:self-center">
+            <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
               <button
                 type="button"
                 onClick={() => handleConfirmCheckout(true)}
-                disabled={checkoutMutation.isPending}
+                disabled={checkoutMutation.isPending || isReconciling}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 transition-colors disabled:opacity-50"
               >
                 <RotateCcw size={13} className={checkoutMutation.isPending ? 'animate-spin' : ''} />
@@ -569,11 +731,21 @@ export function CounterSalesTab() {
               </button>
               <button
                 type="button"
-                onClick={handleDiscardPendingTx}
-                disabled={checkoutMutation.isPending}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                onClick={handleReconcilePendingTx}
+                disabled={checkoutMutation.isPending || isReconciling}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 transition-colors disabled:opacity-50"
               >
-                <Trash2 size={13} />
+                <RefreshCw size={13} className={isReconciling ? 'animate-spin' : ''} />
+                Đối soát lịch sử
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardVerifiedNotRecorded}
+                disabled={checkoutMutation.isPending || isReconciling}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
+                title="Chỉ sử dụng khi đã đối soát và xác nhận máy chủ chưa từng ghi nhận phiếu bán này"
+              >
+                <Trash2 size={12} />
                 Hủy phiên
               </button>
             </div>
@@ -648,7 +820,8 @@ export function CounterSalesTab() {
                             <button
                               type="button"
                               onClick={() => handleAddToCart(p)}
-                              disabled={isOutOfStock}
+                              disabled={isOutOfStock || !!pendingTx}
+                              title={pendingTx ? 'Giỏ hàng đang khóa do có giao dịch dở dang' : undefined}
                               className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40 transition-colors"
                             >
                               <Plus size={12} />
@@ -680,7 +853,8 @@ export function CounterSalesTab() {
                   <button
                     type="button"
                     onClick={handleClearCart}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600 transition-colors"
+                    disabled={!!pendingTx}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600 transition-colors disabled:opacity-40"
                   >
                     <Trash2 size={12} />
                     Xóa tất cả
@@ -752,7 +926,8 @@ export function CounterSalesTab() {
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateQuantity(item.partId, -1)}
-                                  className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                                  disabled={!!pendingTx}
+                                  className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors disabled:opacity-40"
                                 >
                                   <Minus size={11} />
                                 </button>
@@ -760,13 +935,15 @@ export function CounterSalesTab() {
                                   type="number"
                                   min="1"
                                   value={item.quantity}
+                                  disabled={!!pendingTx}
                                   onChange={(e) => handleSetQuantity(item.partId, parseInt(e.target.value, 10))}
-                                  className="h-6 w-12 rounded border border-slate-200 text-center font-bold text-slate-900 text-xs focus:border-red-500 focus:outline-hidden"
+                                  className="h-6 w-12 rounded border border-slate-200 text-center font-bold text-slate-900 text-xs focus:border-red-500 focus:outline-hidden disabled:opacity-50"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateQuantity(item.partId, 1)}
-                                  className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                                  disabled={!!pendingTx}
+                                  className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors disabled:opacity-40"
                                 >
                                   <Plus size={11} />
                                 </button>
@@ -785,7 +962,8 @@ export function CounterSalesTab() {
                               <button
                                 type="button"
                                 onClick={() => handleRemoveFromCart(item.partId)}
-                                className="text-slate-400 hover:text-red-600 transition-colors"
+                                disabled={!!pendingTx}
+                                className="text-slate-400 hover:text-red-600 transition-colors disabled:opacity-30"
                                 title="Xóa khỏi giỏ"
                               >
                                 <Trash2 size={13} />
@@ -849,6 +1027,11 @@ export function CounterSalesTab() {
                   onChange={(e) => setWarehouseStaffId(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900 font-mono focus:border-red-500 focus:outline-hidden"
                 />
+                {!user?.id && (
+                  <span className="text-[10px] text-slate-400 italic block mt-0.5">
+                    * Chưa đăng nhập Identity tập trung — đang dùng Staff ID mặc định
+                  </span>
+                )}
               </div>
             </div>
 
@@ -868,7 +1051,7 @@ export function CounterSalesTab() {
                   <span className="font-bold text-slate-800">{cart.length} SKU</span>
                 </div>
                 <div className="flex justify-between text-slate-900 font-bold text-sm pt-1 border-t border-slate-100">
-                  <span>Tổng tiền thanh toán:</span>
+                  <span>Tổng tiền xuất bán:</span>
                   <span className="text-red-600 text-base font-extrabold">
                     {formatVND(previewData ? previewData.totalAmount : cartSubtotal)}
                   </span>
@@ -902,7 +1085,7 @@ export function CounterSalesTab() {
                 <button
                   type="button"
                   onClick={handleExecutePreview}
-                  disabled={cart.length === 0 || previewMutation.isPending}
+                  disabled={cart.length === 0 || previewMutation.isPending || !!pendingTx}
                   className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition-colors shadow-2xs"
                 >
                   <RefreshCw size={13} className={previewMutation.isPending ? 'animate-spin' : ''} />
@@ -918,13 +1101,14 @@ export function CounterSalesTab() {
                     checkoutMutation.isPending ||
                     isStalePreview ||
                     !previewData ||
-                    !previewData.allAvailable
+                    !previewData.allAvailable ||
+                    !!pendingTx
                   }
                   className="w-full flex items-center justify-center gap-2 rounded-lg bg-red-600 py-2.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40 transition-colors shadow-xs"
                 >
                   <ShoppingCart size={14} className={checkoutMutation.isPending ? 'animate-bounce' : ''} />
                   {checkoutMutation.isPending
-                    ? 'Đang xử lý xuất kho & tạo hóa đơn...'
+                    ? 'Đang xử lý xuất kho & lập phiếu bán...'
                     : 'Xác nhận bán lẻ & Xuất kho'}
                 </button>
 
@@ -1156,7 +1340,7 @@ export function CounterSalesTab() {
 
             {/* Total */}
             <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-sm">
-              <span className="font-bold text-slate-800">Tổng thanh toán:</span>
+              <span className="font-bold text-slate-800">Tổng tiền xuất bán:</span>
               <span className="text-lg font-black text-red-600">{formatVND(completedSale.totalAmount)}</span>
             </div>
 
@@ -1168,7 +1352,7 @@ export function CounterSalesTab() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
               >
                 <Printer size={13} />
-                In hóa đơn
+                In phiếu bán phụ tùng
               </button>
               <button
                 type="button"

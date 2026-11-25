@@ -87,6 +87,31 @@ export interface InventoryQueryParams {
   sort?: string;
 }
 
+export interface PartReorderSuggestionDTO {
+  partId: string;
+  partNumber: string;
+  partName: string;
+  unit: string;
+  commercialStatus: PartCommercialStatus;
+  quantityOnHand: number;
+  quantityReserved: number;
+  quantityAvailable: number;
+  minSafetyStock: number;
+  incomingQuantity: number;
+  suggestedOrderQuantity: number;
+  warehouseLocation?: string;
+  reason: string;
+}
+
+export interface ReorderSuggestionsQueryParams {
+  location?: string;
+  keyword?: string;
+  onlySuggested?: boolean;
+  page?: number;
+  size?: number;
+  sort?: string;
+}
+
 export interface PartsPageResponse<T = PartSummaryDTO> {
   content: T[];
   page: number;
