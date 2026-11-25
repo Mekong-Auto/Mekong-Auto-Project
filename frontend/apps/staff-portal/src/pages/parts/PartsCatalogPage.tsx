@@ -10,27 +10,16 @@ import {
   RefreshCw,
   Eye,
   Boxes,
-  Layers,
-  ArrowUpDown,
-  Filter,
   PlusCircle,
   Info,
-  ShieldCheck,
-  Check,
-  TrendingDown,
   Plus,
   Pencil,
   Ban,
   RotateCcw,
   X,
-  DollarSign,
-  Barcode,
   Save,
-  Tag,
-  Warehouse,
 } from 'lucide-react';
 import type {
-  PartDetailDTO,
   PartInventoryDTO,
   PartSummaryDTO,
   StockStatus,
@@ -1016,7 +1005,9 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
                     <td colSpan={9} className="py-12 text-center text-red-600">
                       <AlertTriangle className="mx-auto size-8 text-red-600" />
                       <p className="mt-2 text-sm font-bold">
-                        Lỗi kết nối API Cảnh báo tồn (GET /api/v1/parts/inventory/low-stock)
+                        {lowStockError instanceof Error
+                          ? lowStockError.message
+                          : 'Lỗi kết nối API Cảnh báo tồn (GET /api/v1/parts/inventory/low-stock)'}
                       </p>
                       <button
                         type="button"
