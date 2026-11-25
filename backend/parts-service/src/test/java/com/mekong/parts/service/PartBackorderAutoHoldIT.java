@@ -1634,7 +1634,160 @@ public class PartBackorderAutoHoldIT {
     }
 
     @Test
-    @DisplayName("22. Migration Re-run Idempotency: Chạy lại DDL migration không gây lỗi")
+    @DisplayName("22. Nhiều Job Card cùng chờ một phụ tùng: Phân lập tuyệt đối Hold giữa các Job Card, không nhận chéo")
+    void testAutoHold_MultipleJobCards_SamePart_IsolatedHolds() {
+        Part part = createTestPart("AH-MULTI-JC");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardA = UUID.randomUUID();
+        UUID jobCardB = UUID.randomUUID();
+
+        // PO A cho JobCard A: đặt 4 cái
+        PartPurchaseOrder poA = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-JCA-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem poItemA = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(poA)
+                .partId(part.getPartId())
+                .quantityOrdered(4)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardA)
+                .build());
+        poA.addItem(poItemA);
+
+        // PO B cho JobCard B: đặt 6 cái
+        PartPurchaseOrder poB = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-JCB-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+        PartPOItem poItemB = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(poB)
+                .partId(part.getPartId())
+                .quantityOrdered(6)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardB)
+                .build());
+        poB.addItem(poItemB);
+
+        // Nhận hàng PO A (4 cái) -> Chỉ giữ cho JobCard A
+        backorderService.receiveBackorder(poA.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItemA.getPoItemId()).partId(part.getPartId()).quantity(4)
+                                .unitCost(new BigDecimal("300000.00")).build())).build());
+
+        List<com.mekong.parts.entity.PartBackorderHold> holdsA =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardA);
+        assertThat(holdsA).hasSize(1);
+        assertThat(holdsA.get(0).getQuantityHeld()).isEqualTo(4);
+
+        List<com.mekong.parts.entity.PartBackorderHold> holdsBBefore =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardB);
+        assertThat(holdsBBefore).isEmpty(); // Job Card B chưa nhận hàng thì chưa có hold!
+
+        // Nhận hàng PO B (6 cái) -> Tạo hold riêng cho JobCard B
+        backorderService.receiveBackorder(poB.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItemB.getPoItemId()).partId(part.getPartId()).quantity(6)
+                                .unitCost(new BigDecimal("300000.00")).build())).build());
+
+        List<com.mekong.parts.entity.PartBackorderHold> holdsBAfter =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardB);
+        assertThat(holdsBAfter).hasSize(1);
+        assertThat(holdsBAfter.get(0).getQuantityHeld()).isEqualTo(6);
+
+        // Job Card A duyệt báo giá và Adopt 4 cái của mình
+        jobCardOutboundService.reserveJobCardParts(
+                jobCardA,
+                PartReservationRequestDTO.builder()
+                        .quotationId(UUID.randomUUID())
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part.getPartNumber(), 4)))
+                        .build());
+
+        // Hold của Job Card A chuyển ADOPTED
+        com.mekong.parts.entity.PartBackorderHold updatedHoldA =
+                partBackorderHoldRepository.findById(holdsA.get(0).getHoldId()).orElseThrow();
+        assertThat(updatedHoldA.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.ADOPTED);
+
+        // Hold của Job Card B VẪN NGUYÊN là HELD, không bị ảnh hưởng!
+        com.mekong.parts.entity.PartBackorderHold updatedHoldB =
+                partBackorderHoldRepository.findById(holdsBAfter.get(0).getHoldId()).orElseThrow();
+        assertThat(updatedHoldB.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.HELD);
+        assertThat(updatedHoldB.getRemainingHoldQuantity()).isEqualTo(6);
+
+        PartInventory inv = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(inv.getQuantityOnHand()).isEqualTo(10);
+        assertThat(inv.getQuantityReserved()).isEqualTo(10); // 4 reserved của A + 6 hold của B
+        assertThat(inv.getQuantityAvailable()).isZero();
+    }
+
+    @Test
+    @DisplayName("23. Full Release toàn bộ hàng Hold khi Job Card bị hủy hoàn toàn trước khi có báo giá")
+    void testAutoHold_FullRelease_DirectAndViaApi() {
+        Part part = createTestPart("AH-FULL-REL");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-FREL-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(8)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        // Nhận 8 cái -> Auto-Hold 8 cái
+        backorderService.receiveBackorder(po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem.getPoItemId()).partId(part.getPartId()).quantity(8)
+                                .unitCost(new BigDecimal("400000.00")).build())).build());
+
+        PartInventory invBefore = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(invBefore.getQuantityOnHand()).isEqualTo(8);
+        assertThat(invBefore.getQuantityReserved()).isEqualTo(8);
+        assertThat(invBefore.getQuantityAvailable()).isZero();
+
+        // Release toàn bộ 8 cái qua API với lý do JOB_CARD_CANCELLED
+        com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO releaseResp =
+                jobCardOutboundService.releaseBackorderHold(
+                        jobCardId,
+                        com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO.builder()
+                                .requestId(UUID.randomUUID())
+                                .partId(part.getPartId())
+                                .quantity(8)
+                                .reason("JOB_CARD_CANCELLED")
+                                .build());
+
+        assertThat(releaseResp.getStatus()).isEqualTo("RELEASED");
+        assertThat(releaseResp.getTotalQuantityReleased()).isEqualTo(8);
+
+        PartInventory invAfter = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(invAfter.getQuantityOnHand()).isEqualTo(8);
+        assertThat(invAfter.getQuantityReserved()).isZero();
+        assertThat(invAfter.getQuantityAvailable()).isEqualTo(8); // Toàn bộ 8 cái trở lại tồn khả dụng chung!
+
+        com.mekong.parts.entity.PartBackorderHold hold =
+                partBackorderHoldRepository.findByJobCardIdOrderByCreatedAtDesc(jobCardId).get(0);
+        assertThat(hold.getStatus()).isEqualTo(com.mekong.parts.dto.PartBackorderHoldStatus.RELEASED);
+        assertThat(hold.getRemainingHoldQuantity()).isZero();
+        assertThat(hold.getQuantityReleased()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("24. Migration Re-run Idempotency: Chạy lại DDL migration không gây lỗi")
     void testAutoHold_MigrationReRun_Idempotent() {
         // Kiểm tra rằng các bảng và constraints đã tồn tại có thể chạy lại an toàn
         assertThat(partBackorderHoldRepository.count()).isGreaterThanOrEqualTo(0);
