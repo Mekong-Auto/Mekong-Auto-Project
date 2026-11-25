@@ -205,14 +205,16 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
       expect(screen.getByText('Chưa chọn Lệnh sửa chữa để xuất kho')).toBeDefined();
     });
 
-    it('loads job card data when sample button is clicked', async () => {
+    it('loads job card data when searching valid Job Card ID', async () => {
       vi.spyOn(partsApi, 'fetchJobCardParts').mockResolvedValue(mockJobCardParts);
       vi.spyOn(partsApi, 'previewJobCardOutbound').mockResolvedValue(mockPreviewData);
 
       renderWithClient(<JobCardOutboundTab />);
 
-      const sampleBtn = screen.getByRole('button', { name: /JC-2026-001/i });
-      fireEvent.click(sampleBtn);
+      const searchInput = screen.getByPlaceholderText(/Nhập Job Card ID/i);
+      fireEvent.change(searchInput, { target: { value: '11111111-1111-1111-1111-111111111111' } });
+      const searchBtn = screen.getByRole('button', { name: /Tra cứu/i });
+      fireEvent.click(searchBtn);
 
       await waitFor(() => {
         expect(partsApi.fetchJobCardParts).toHaveBeenCalledWith('11111111-1111-1111-1111-111111111111');
@@ -240,8 +242,10 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
 
       renderWithClient(<JobCardOutboundTab />);
 
-      const sampleBtn = screen.getByRole('button', { name: /JC-2026-001/i });
-      fireEvent.click(sampleBtn);
+      const searchInput = screen.getByPlaceholderText(/Nhập Job Card ID/i);
+      fireEvent.change(searchInput, { target: { value: '11111111-1111-1111-1111-111111111111' } });
+      const searchBtn = screen.getByRole('button', { name: /Tra cứu/i });
+      fireEvent.click(searchBtn);
 
       await waitFor(() => {
         expect(screen.getByRole('button', { name: /Giữ hàng \(Reserve\)/i })).toBeDefined();
@@ -280,8 +284,10 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
 
       renderWithClient(<JobCardOutboundTab />);
 
-      const sampleBtn = screen.getByRole('button', { name: /JC-2026-001/i });
-      fireEvent.click(sampleBtn);
+      const searchInput = screen.getByPlaceholderText(/Nhập Job Card ID/i);
+      fireEvent.change(searchInput, { target: { value: '11111111-1111-1111-1111-111111111111' } });
+      const searchBtn = screen.getByRole('button', { name: /Tra cứu/i });
+      fireEvent.click(searchBtn);
 
       await waitFor(() => {
         expect(screen.getByRole('button', { name: /Xuất kho thực tế \(Issue\)/i })).toBeDefined();

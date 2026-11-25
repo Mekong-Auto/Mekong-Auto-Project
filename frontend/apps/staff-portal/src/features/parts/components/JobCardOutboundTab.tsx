@@ -48,13 +48,6 @@ function generateUUID(): string {
   });
 }
 
-// Sample Job Cards cho Demo / Kiểm thử nhanh
-const SAMPLE_JOB_CARDS = [
-  { id: '11111111-1111-1111-1111-111111111111', label: 'JC-2026-001 (Đủ hàng cấp phát)' },
-  { id: '22222222-2222-2222-2222-222222222222', label: 'JC-2026-002 (Thiếu tồn kho)' },
-  { id: '33333333-3333-3333-3333-333333333333', label: 'JC-2026-003 (Đã hoàn tất xuất)' },
-];
-
 export function JobCardOutboundTab() {
   const queryClient = useQueryClient();
 
@@ -137,14 +130,6 @@ export function JobCardOutboundTab() {
       return;
     }
     setActiveJobCardId(trimmed);
-    setFeedback(null);
-    setShortageErrors([]);
-  };
-
-  // Chọn mẫu Job Card
-  const handleSelectSample = (sampleId: string) => {
-    setSearchInput(sampleId);
-    setActiveJobCardId(sampleId);
     setFeedback(null);
     setShortageErrors([]);
   };
@@ -280,6 +265,8 @@ export function JobCardOutboundTab() {
         title: 'Xuất kho vật lý thành công',
         message: `Đã xuất kho ${res.totalItems} dòng phụ tùng (Tổng ${res.totalQuantityIssued} đơn vị). Mã giao dịch: ${res.issueId}.`,
       });
+      // Tạo requestId mới cho lần xuất tiếp theo
+      setIssueRequestId(generateUUID());
       queryClient.invalidateQueries({ queryKey: ['parts', 'job-card-parts', activeJobCardId] });
       queryClient.invalidateQueries({ queryKey: ['parts', 'job-card-preview', activeJobCardId] });
       queryClient.invalidateQueries({ queryKey: ['parts', 'inventory'] });
@@ -311,7 +298,9 @@ export function JobCardOutboundTab() {
       });
     }
     setIssueItemQuantities(initialQtys);
-    setIssueRequestId(generateUUID());
+    if (!issueRequestId) {
+      setIssueRequestId(generateUUID());
+    }
     setIsIssueModalOpen(true);
   };
 
@@ -517,23 +506,13 @@ export function JobCardOutboundTab() {
           </form>
         </div>
 
-        {/* Quick Sample Selector */}
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-          <span className="text-[11px] font-semibold text-slate-500">Mẫu kiểm thử nhanh:</span>
-          {SAMPLE_JOB_CARDS.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              onClick={() => handleSelectSample(sample.id)}
-              className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                activeJobCardId === sample.id
-                  ? 'border-red-600 bg-red-50 text-red-700'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {sample.label}
-            </button>
-          ))}
+        {/* Phân định trách nhiệm nghiệp vụ Workshop vs Kho Parts */}
+        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-slate-700">Phân định trách nhiệm:</span>
+            <span>Xưởng dịch vụ (Workshop) phụ trách báo giá & khách duyệt. Kho phụ tùng (Parts) thực hiện giữ chỗ vật lý và xuất kho thực tế.</span>
+          </div>
+          <span className="font-mono text-[10px] text-slate-400">Pessimistic Locking & Idempotent Issue</span>
         </div>
       </div>
 

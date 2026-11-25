@@ -2,3 +2,5 @@
 export * from './services/parts-api';
 export * from './components/StockInboundModal';
 export * from './components/JobCardOutboundTab';
+export * from './components/PurchaseOrdersTab';
+export * from './components/BackordersTab';

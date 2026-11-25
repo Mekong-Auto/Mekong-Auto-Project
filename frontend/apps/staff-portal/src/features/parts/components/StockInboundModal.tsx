@@ -73,11 +73,10 @@ export function StockInboundModal({
     if (initialPart) {
       setSelectedPart(initialPart);
       setWarehouseLocation((initialPart as PartDetailDTO).warehouseLocation || 'KHO-A-01-K1');
-      if ((initialPart as PartDetailDTO).unitCost !== undefined) {
-        setUnitCost((initialPart as PartDetailDTO).unitCost || 0);
+      if ((initialPart as PartDetailDTO).unitCost !== undefined && (initialPart as PartDetailDTO).unitCost! > 0) {
+        setUnitCost((initialPart as PartDetailDTO).unitCost!);
       } else {
-        // Gợi ý giá vốn ~ 75% giá bán niêm yết
-        setUnitCost(Math.round((initialPart.retailPrice || 0) * 0.75));
+        setUnitCost(0);
       }
     } else {
       setSelectedPart(null);
@@ -120,11 +119,11 @@ export function StockInboundModal({
       if (detail.unitCost !== undefined && detail.unitCost > 0) {
         setUnitCost(detail.unitCost);
       } else {
-        setUnitCost(Math.round(part.retailPrice * 0.75));
+        setUnitCost(0);
       }
     } catch {
       setWarehouseLocation('KHO-A-01-K1');
-      setUnitCost(Math.round(part.retailPrice * 0.75));
+      setUnitCost(0);
     }
   };
 

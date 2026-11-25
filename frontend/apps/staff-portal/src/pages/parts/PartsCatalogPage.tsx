@@ -18,6 +18,8 @@ import {
   Save,
   Truck,
   ArrowDownToLine,
+  Factory,
+  Layers,
 } from 'lucide-react';
 import type {
   PartInventoryDTO,
@@ -37,9 +39,20 @@ import {
   discontinuePart,
   activatePart,
 } from '../../features/parts/services/parts-api';
-import { StockInboundModal, JobCardOutboundTab } from '../../features/parts';
+import {
+  StockInboundModal,
+  JobCardOutboundTab,
+  PurchaseOrdersTab,
+  BackordersTab,
+} from '../../features/parts';
 
-export type PartsTabType = 'catalog' | 'inventory' | 'low-stock' | 'outbound';
+export type PartsTabType =
+  | 'catalog'
+  | 'inventory'
+  | 'low-stock'
+  | 'outbound'
+  | 'purchase-orders'
+  | 'backorders';
 
 interface PartsCatalogPageProps {
   initialTab?: PartsTabType;
@@ -572,7 +585,33 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
           }`}
         >
           <Truck size={16} className={activeTab === 'outbound' ? 'text-red-600' : ''} />
-          <span>Xuất kho Lệnh SC (Job Card Outbound)</span>
+          <span>Xuất kho Lệnh SC (Outbound)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('purchase-orders')}
+          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-bold transition-all ${
+            activeTab === 'purchase-orders'
+              ? 'border-red-600 text-red-600'
+              : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+          }`}
+        >
+          <Factory size={16} className={activeTab === 'purchase-orders' ? 'text-red-600' : ''} />
+          <span>Đặt hàng OEM (PO)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('backorders')}
+          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-bold transition-all ${
+            activeTab === 'backorders'
+              ? 'border-red-600 text-red-600'
+              : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+          }`}
+        >
+          <Layers size={16} className={activeTab === 'backorders' ? 'text-red-600' : ''} />
+          <span>Hàng chờ Backorder & Auto-Hold</span>
         </button>
       </div>
 
@@ -1154,6 +1193,24 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
       {activeTab === 'outbound' && (
         <div className="mt-4">
           <JobCardOutboundTab />
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* TAB 5: ĐẶT HÀNG NHÀ MÁY OEM (PURCHASE ORDERS)              */}
+      {/* ========================================================= */}
+      {activeTab === 'purchase-orders' && (
+        <div className="mt-4">
+          <PurchaseOrdersTab />
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* TAB 6: HÀNG CHỜ BACKORDER & AUTO-HOLD                     */}
+      {/* ========================================================= */}
+      {activeTab === 'backorders' && (
+        <div className="mt-4">
+          <BackordersTab />
         </div>
       )}
 
