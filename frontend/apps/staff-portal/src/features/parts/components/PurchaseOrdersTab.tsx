@@ -271,7 +271,10 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
     switch (status) {
       case 'DRAFT':
         return (
-          <span className="rounded bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200">
+          <span
+            title="Đơn hàng chưa có xác nhận từ Hãng. Vui lòng đối soát với Hãng trước khi tạo đơn mới để tránh đặt trùng linh kiện."
+            className="rounded bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200 cursor-help"
+          >
             Dự thảo (Draft)
           </span>
         );
@@ -568,6 +571,17 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
             </div>
 
             <div className="p-6 space-y-4 overflow-y-auto flex-1">
+              {/* Lưu ý tích hợp Hãng OEM (BE-04 BLOCKED CONTRACT LIMITATION) */}
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
+                <AlertTriangle className="size-4 shrink-0 text-amber-600 mt-0.5" />
+                <div>
+                  <p className="font-bold">Lưu ý tích hợp Hãng OEM:</p>
+                  <p className="mt-0.5 leading-relaxed">
+                    Đơn hàng chưa có xác nhận từ Hãng. Vui lòng đối soát với Hãng trước khi tạo đơn mới để tránh đặt trùng linh kiện. Hãng không hỗ trợ tra cứu tham chiếu tự động; vui lòng không tạo đơn trùng lặp khi gặp sự cố mạng.
+                  </p>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700">Người lập đơn</label>
@@ -742,6 +756,18 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
                   <p className="mt-1 font-bold text-slate-800">{selectedPO.createdBy || 'N/A'}</p>
                 </div>
               </div>
+
+              {selectedPO.orderStatus === 'DRAFT' && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-600 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Lưu ý đơn hàng OEM trạng thái Dự thảo (Draft):</p>
+                    <p className="mt-0.5 leading-relaxed">
+                      Đơn hàng chưa có xác nhận từ Hãng. Vui lòng đối soát với Hãng trước khi tạo đơn mới để tránh đặt trùng linh kiện.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               <div className="rounded-xl border border-slate-200 overflow-hidden">
                 <table className="w-full text-left text-xs">

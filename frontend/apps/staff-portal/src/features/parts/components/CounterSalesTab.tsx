@@ -58,15 +58,16 @@ function safeSetStorage(key: string, value: string): void {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(key, value);
     }
-  } catch {
-    // Ignore storage errors
+  } catch (err) {
+    // Xử lý QuotaExceededError hoặc hạn chế trong chế độ ẩn danh (Incognito)
+    console.warn('Lưu vào localStorage thất bại (hạn chế bộ nhớ/ẩn danh):', err);
   }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       window.sessionStorage.setItem(key, value);
     }
-  } catch {
-    // Ignore storage errors
+  } catch (err) {
+    console.warn('Lưu vào sessionStorage thất bại:', err);
   }
 }
 
@@ -189,8 +190,7 @@ export function CounterSalesTab() {
   const [selectedSaleDetailId, setSelectedSaleDetailId] = useState<string | null>(null);
 
   // ============================================================================
-  // RECOVER PENDING TRANSACTION FROM STORAGE ON MOUNT
-  // (Checks localStorage first for tab/browser persistence, with fallback to sessionStorage)
+  // RECOVER PENDING TRANSACTION FROM STORAGE ON MOUNT & CROSS-TAB SYNC
   // ============================================================================
   useEffect(() => {
     try {
@@ -202,12 +202,45 @@ export function CounterSalesTab() {
           setFeedback({
             type: 'warning',
             title: 'Phát hiện giao dịch POS chưa xác định kết quả',
-            message: `Giao dịch (Request ID: ${parsed.requestId.slice(0, 8)}...) chưa được xác nhận hoàn tất trên máy chủ. Bạn có thể bấm "Thử lại (Idempotent Retry)" hoặc "Đối soát lịch sử". Giỏ hàng tạm thời bị khóa để tránh trùng lặp.`,
+            message: `Giao dịch (Request ID: ${parsed.requestId.slice(0, 8)}...) chưa được xác nhận hoàn tất trên máy chủ. Bạn có thể bấm "Thử lại (Idempotent Retry)" hoặc "Kiểm tra đối soát". Giỏ hàng tạm thời bị khóa để tránh trùng lặp.`,
           });
         }
       }
     } catch {
       // Ignore storage parsing errors
+    }
+
+    // Lắng nghe thay đổi storage từ tab trình duyệt khác để đồng bộ phiên POS đa tab
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === STORAGE_PENDING_TX_KEY) {
+        if (e.newValue) {
+          try {
+            const parsed: PendingTransaction = JSON.parse(e.newValue);
+            setPendingTx(parsed);
+            setFeedback({
+              type: 'warning',
+              title: 'Phát hiện giao dịch POS tại tab khác',
+              message: `Giao dịch (Request ID: ${parsed.requestId.slice(0, 8)}...) đang xử lý hoặc chưa rõ kết quả tại một tab trình duyệt khác. Giỏ hàng tại tab này đã bị khóa để tránh gửi trùng lặp hoặc xung đột tồn kho.`,
+            });
+          } catch {
+            // Ignore parse errors
+          }
+        } else {
+          setPendingTx(null);
+          setFeedback({
+            type: 'info',
+            title: 'Phiên giao dịch tại tab khác đã kết thúc',
+            message: 'Giao dịch ở tab khác đã hoàn tất hoặc được giải phóng. Giỏ hàng đã mở khóa.',
+          });
+        }
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleStorageChange);
+      return () => {
+        window.removeEventListener('storage', handleStorageChange);
+      };
     }
   }, []);
 
@@ -520,7 +553,9 @@ export function CounterSalesTab() {
     if (!pendingTx) return;
     setIsReconciling(true);
     try {
-      const res = await fetchCounterSales({ search: pendingTx.requestId });
+      // Lưu ý Backend: PartCounterSaleController.java chỉ hỗ trợ tìm kiếm theo số phiếu (saleNumber),
+      // không hỗ trợ lọc trực tiếp theo requestId. Ta lấy danh sách các giao dịch gần nhất để đối soát.
+      const res = await fetchCounterSales({ page: 0, size: 20, sortBy: 'createdAt', sortDirection: 'DESC' });
       const matched = res.content.find(
         (s) =>
           s.saleId === pendingTx.requestId ||
@@ -545,8 +580,8 @@ export function CounterSalesTab() {
       } else {
         setFeedback({
           type: 'info',
-          title: 'Kết quả đối soát: Chưa ghi nhận phiếu bán trên máy chủ',
-          message: `Máy chủ chưa lưu phiếu bán nào cho Request ID (${pendingTx.requestId.slice(0, 8)}...). Bạn có thể an tâm bấm [Thử lại (Idempotent Retry)] để tiếp tục giao dịch.`,
+          title: 'Kết quả đối soát: Chưa xác định phiếu bán qua danh sách',
+          message: `Backend hiện không hỗ trợ tìm kiếm trực tiếp theo Request ID (chỉ lọc theo số phiếu saleNumber). Việc không tìm thấy mã trong danh sách gần đây KHÔNG PHẢI là bằng chứng máy chủ chưa ghi nhận đơn. Để đảm bảo an toàn tuyệt đối và tránh trừ kho 2 lần, vui lòng bấm [Thử lại (Idempotent Retry)] — máy chủ bảo toàn Request ID và Database ngăn chặn hoàn toàn việc trừ kho trùng lặp.`,
         });
       }
     } catch (err) {
@@ -557,23 +592,6 @@ export function CounterSalesTab() {
       });
     } finally {
       setIsReconciling(false);
-    }
-  };
-
-  // Chỉ cho phép hủy phiên sau khi người dùng đã xác nhận đối soát rằng máy chủ chưa ghi nhận giao dịch
-  const handleDiscardVerifiedNotRecorded = () => {
-    if (
-      confirm(
-        'Bạn có chắc chắn đã kiểm tra đối soát và xác nhận giao dịch này CHƯA được máy chủ ghi nhận xuất kho? Thao tác này sẽ giải phóng phiên dở dang.',
-      )
-    ) {
-      safeRemoveStorage(STORAGE_PENDING_TX_KEY);
-      setPendingTx(null);
-      setFeedback({
-        type: 'info',
-        title: 'Đã giải phóng phiên sau đối soát',
-        message: 'Bạn có thể tiếp tục thao tác bán lẻ bình thường.',
-      });
     }
   };
 
@@ -715,7 +733,7 @@ export function CounterSalesTab() {
                   </p>
                 )}
                 <p className="mt-1 text-[11px] text-amber-700 italic">
-                  * Hướng dẫn đối soát: Bấm [Đối soát lịch sử] để kiểm tra máy chủ đã lưu phiếu bán chưa, hoặc bấm [Thử lại] để tiếp tục. Giỏ hàng tạm khóa để chống trừ kho 2 lần.
+                  * Cơ chế an toàn Idempotency: Không cho phép hủy phiên khi giao dịch chưa rõ kết quả để ngăn ngừa xuất kho trùng lặp. Vui lòng bấm [Thử lại (Idempotent Retry)] — Backend dùng Request ID duy nhất đảm bảo không trừ kho 2 lần.
                 </p>
               </div>
             </div>
@@ -737,16 +755,6 @@ export function CounterSalesTab() {
               >
                 <RefreshCw size={13} className={isReconciling ? 'animate-spin' : ''} />
                 Đối soát lịch sử
-              </button>
-              <button
-                type="button"
-                onClick={handleDiscardVerifiedNotRecorded}
-                disabled={checkoutMutation.isPending || isReconciling}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
-                title="Chỉ sử dụng khi đã đối soát và xác nhận máy chủ chưa từng ghi nhận phiếu bán này"
-              >
-                <Trash2 size={12} />
-                Hủy phiên
               </button>
             </div>
           </div>
