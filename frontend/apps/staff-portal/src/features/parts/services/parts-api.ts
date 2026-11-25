@@ -633,12 +633,29 @@ export async function fetchCounterSaleById(saleId: string): Promise<CounterSaleR
 export async function fetchCounterSales(
   params: CounterSaleQueryParams = {},
 ): Promise<PartsPageResponse<CounterSaleSummaryResponseDTO>> {
-  const { page = 0, size = 20, sort = 'createdAt,desc' } = params;
+  const {
+    page = 0,
+    size = 20,
+    sort,
+    sortBy = 'createdAt',
+    sortDirection = 'DESC',
+    search,
+    warehouseStaffId,
+    customerId,
+  } = params;
 
   const query = new URLSearchParams();
   query.set('page', String(page));
   query.set('size', String(size));
-  if (sort) query.set('sort', sort);
+  if (sort) {
+    query.set('sort', sort);
+  } else {
+    query.set('sortBy', sortBy);
+    query.set('sortDirection', sortDirection);
+  }
+  if (search) query.set('search', search);
+  if (warehouseStaffId) query.set('warehouseStaffId', warehouseStaffId);
+  if (customerId) query.set('customerId', customerId);
 
   return request<PartsPageResponse<CounterSaleSummaryResponseDTO>>(
     `/counter-sales?${query.toString()}`,

@@ -323,6 +323,12 @@ export function PartSubstitutesTab() {
             <Ban size={11} /> Hết hàng
           </span>
         );
+      case 'NO_INVENTORY_RECORD':
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+            <Info size={11} /> Chưa có bản ghi kho
+          </span>
+        );
       default:
         return (
           <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">

@@ -629,6 +629,7 @@ export interface CounterSaleItemResponseDTO {
 export interface CounterSaleResponseDTO {
   saleId: string;
   saleNumber: string;
+  requestId?: string;
   customerId?: string;
   warehouseStaffId: string;
   totalAmount: number;
@@ -647,9 +648,16 @@ export interface CounterSaleSummaryResponseDTO {
 }
 
 export interface CounterSaleQueryParams {
+  warehouseStaffId?: string;
+  customerId?: string;
+  startDate?: string;
+  endDate?: string;
+  search?: string;
   page?: number;
   size?: number;
   sort?: string;
+  sortBy?: string;
+  sortDirection?: string;
 }
 
 // ==========================================

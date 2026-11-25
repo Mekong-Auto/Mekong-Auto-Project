@@ -21,6 +21,7 @@ import {
   Factory,
   Layers,
   ArrowLeftRight,
+  ShoppingCart,
 } from 'lucide-react';
 import type {
   PartInventoryDTO,
@@ -46,6 +47,7 @@ import {
   PurchaseOrdersTab,
   BackordersTab,
   PartSubstitutesTab,
+  CounterSalesTab,
 } from '../../features/parts';
 
 export type PartsTabType =
@@ -55,7 +57,8 @@ export type PartsTabType =
   | 'outbound'
   | 'purchase-orders'
   | 'backorders'
-  | 'substitutes';
+  | 'substitutes'
+  | 'counter-sales';
 
 interface PartsCatalogPageProps {
   initialTab?: PartsTabType;
@@ -628,6 +631,19 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
         >
           <ArrowLeftRight size={16} className={activeTab === 'substitutes' ? 'text-red-600' : ''} />
           <span>Mã thay thế (Substitutes)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('counter-sales')}
+          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-bold transition-all ${
+            activeTab === 'counter-sales'
+              ? 'border-red-600 text-red-600'
+              : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+          }`}
+        >
+          <ShoppingCart size={16} className={activeTab === 'counter-sales' ? 'text-red-600' : ''} />
+          <span>Bán lẻ tại quầy (POS)</span>
         </button>
       </div>
 
@@ -1236,6 +1252,15 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
       {activeTab === 'substitutes' && (
         <div className="mt-4">
           <PartSubstitutesTab />
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* TAB 8: BÁN LẺ PHỤ TÙNG TẠI QUẦY (POS COUNTER SALES)      */}
+      {/* ========================================================= */}
+      {activeTab === 'counter-sales' && (
+        <div className="mt-4">
+          <CounterSalesTab />
         </div>
       )}
 

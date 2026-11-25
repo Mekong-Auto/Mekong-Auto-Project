@@ -639,9 +639,9 @@ export function BackordersTab() {
                   <th className="px-4 py-3">Dự kiến giao</th>
                   <th className="px-4 py-3 text-center">Tổng SKU</th>
                   <th className="px-4 py-3 text-center">Đã đặt</th>
-                  <th className="px-4 py-3 text-center">Đã nhận</th>
+                  <th className="px-4 py-3 text-center">Đã nhận kho</th>
                   <th className="px-4 py-3 text-center">Còn chờ (Pending)</th>
-                  <th className="px-4 py-3 text-center">Auto-Hold thực tế</th>
+                  <th className="px-4 py-3 text-center">Cơ chế Auto-Hold</th>
                   <th className="px-4 py-3">Trạng thái đơn</th>
                   <th className="px-4 py-3 text-right">Thao tác</th>
                 </tr>
@@ -650,7 +650,6 @@ export function BackordersTab() {
                 {backordersList.map((bo) => {
                   const pendingTotal = bo.items?.reduce((s, it) => s + (it.quantityPending || 0), 0) || 0;
                   const isReceived = bo.orderStatus === 'RECEIVED';
-                  const heldQuantity = bo.totalQuantityReceived || 0;
 
                   return (
                     <tr key={bo.poId} className="hover:bg-slate-50/70 transition-colors">
@@ -690,12 +689,12 @@ export function BackordersTab() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {heldQuantity > 0 ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
-                            <ShieldCheck size={11} /> {heldQuantity} giữ (HELD)
+                        {bo.targetJobCardId ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700" title="Đơn được cấu hình tự động giữ hàng (Auto-Hold) cho Job Card khi nhận kho">
+                            <ShieldCheck size={11} /> Gắn Job Card (Auto-Hold)
                           </span>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">0 giữ (Chờ hàng)</span>
+                          <span className="text-[11px] text-slate-400 italic">Không gắn Auto-Hold</span>
                         )}
                       </td>
                       <td className="px-4 py-3">{renderBackorderStatusBadge(bo.orderStatus)}</td>
