@@ -3,6 +3,7 @@ package com.mekong.parts.dto.countersale;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,7 @@ public class CreateCounterSaleRequestDTO {
     /**
      * Mã định danh yêu cầu phía client để bảo đảm tính Idempotency (Chống tạo phiếu trùng lặp).
      */
+    @Size(max = 128, message = "requestId không được vượt quá 128 ký tự")
     private String requestId;
 
     /**

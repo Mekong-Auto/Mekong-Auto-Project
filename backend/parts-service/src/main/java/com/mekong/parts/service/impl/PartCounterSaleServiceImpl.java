@@ -180,18 +180,37 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
 
         // Xử lý Idempotency
         String effectiveSaleNumber;
-        if (request.getRequestId() != null && !request.getRequestId().isBlank()) {
-            String cleanRequestId = request.getRequestId().trim();
+        String cleanRequestId = null;
+        String computedPayloadHash = null;
+
+        if (request.getRequestId() != null) {
+            String raw = request.getRequestId().trim();
+            if (!raw.isEmpty()) {
+                cleanRequestId = raw;
+            }
+        }
+
+        if (cleanRequestId != null) {
+            computedPayloadHash = computePayloadHash(cleanRequestId, request);
             acquireAdvisoryLock("POS-" + cleanRequestId);
 
-            effectiveSaleNumber = generateDeterministicSaleNumber(cleanRequestId);
+            // 1. Kiểm tra theo request_id (đã chuẩn hóa qua migration 016)
+            Optional<PartCounterSale> existingSaleOpt = partCounterSaleRepository.findByRequestId(cleanRequestId);
+            if (existingSaleOpt.isEmpty()) {
+                // Fallback cho dữ liệu cũ (nếu có saleNumber sinh theo cleanRequestId)
+                String legacySaleNumber = generateDeterministicSaleNumber(cleanRequestId);
+                existingSaleOpt = partCounterSaleRepository.findBySaleNumber(legacySaleNumber);
+            }
 
-            Optional<PartCounterSale> existingSaleOpt = partCounterSaleRepository.findBySaleNumber(effectiveSaleNumber);
             if (existingSaleOpt.isPresent()) {
                 PartCounterSale existingSale = existingSaleOpt.get();
                 // Đối chiếu tính nhất quán của payload để phân biệt giữa replay an toàn và trùng lặp xung đột
-                if (isPayloadIdentical(existingSale, request)) {
-                    log.info("Idempotent replay detected cho saleNumber: {}", effectiveSaleNumber);
+                boolean isMatch = (existingSale.getPayloadHash() != null)
+                        ? existingSale.getPayloadHash().equals(computedPayloadHash)
+                        : isPayloadIdentical(existingSale, request);
+
+                if (isMatch) {
+                    log.info("Idempotent replay detected cho requestId: {}, saleNumber: {}", cleanRequestId, existingSale.getSaleNumber());
                     return mapToResponse(existingSale, null);
                 } else {
                     log.warn("Idempotency conflict: cùng requestId '{}' nhưng payload khác nhau", cleanRequestId);
@@ -200,6 +219,8 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
                             cleanRequestId));
                 }
             }
+
+            effectiveSaleNumber = generateDeterministicSaleNumber(cleanRequestId);
         } else {
             effectiveSaleNumber = generateUniqueSaleNumber();
         }
@@ -264,6 +285,8 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
         // Bước 3: Tạo bản ghi PartCounterSale
         PartCounterSale sale = PartCounterSale.builder()
                 .saleNumber(effectiveSaleNumber)
+                .requestId(cleanRequestId)
+                .payloadHash(computedPayloadHash)
                 .customerId(request.getCustomerId())
                 .warehouseStaffId(request.getWarehouseStaffId())
                 .totalAmount(totalSaleAmount.setScale(2, RoundingMode.HALF_UP))
@@ -323,13 +346,13 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
 
             return mapToResponse(savedSale, lockedParts);
         } catch (DataIntegrityViolationException dive) {
-            // Xử lý race condition khi 2 request cùng requestId chạy song song
-            if (request.getRequestId() != null) {
-                Optional<PartCounterSale> concurrentSale = partCounterSaleRepository.findBySaleNumber(effectiveSaleNumber);
-                if (concurrentSale.isPresent()) {
-                    log.info("Race condition resolved: trả về phiếu đã tạo bởi luồng đồng thời cho saleNumber: {}", effectiveSaleNumber);
-                    return mapToResponse(concurrentSale.get(), null);
-                }
+            log.warn("Data integrity violation khi lưu phiếu bán lẻ (requestId: {}, saleNumber: {}): {}",
+                    cleanRequestId, effectiveSaleNumber, dive.getMessage());
+            // Xử lý race condition khi có vi phạm unique constraint
+            if (cleanRequestId != null) {
+                throw new PartCounterSaleConflictException(String.format(
+                        "Mã requestId '%s' đã được sử dụng hoặc đang được xử lý trong một giao dịch khác. Vui lòng thử lại với cùng nội dung để nhận kết quả.",
+                        cleanRequestId));
             }
             throw dive;
         }
@@ -441,6 +464,32 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
         return true;
     }
 
+    private String computePayloadHash(String requestId, CreateCounterSaleRequestDTO request) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("requestId=").append(requestId != null ? requestId.trim() : "").append(";");
+        sb.append("warehouseStaffId=").append(request.getWarehouseStaffId()).append(";");
+        sb.append("customerId=").append(request.getCustomerId() != null ? request.getCustomerId() : "").append(";");
+        List<CounterSaleItemRequestDTO> sorted = new ArrayList<>(request.getItems());
+        sorted.sort(Comparator.comparing(CounterSaleItemRequestDTO::getPartId));
+        for (CounterSaleItemRequestDTO it : sorted) {
+            sb.append("item=").append(it.getPartId())
+              .append(":qty=").append(it.getQuantity())
+              .append(":price=").append(it.getExpectedUnitPrice() != null ? it.getExpectedUnitPrice().setScale(2, RoundingMode.HALF_UP).toPlainString() : "")
+              .append(";");
+        }
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Không tìm thấy thuật toán băm SHA-256", e);
+        }
+    }
+
     private String generateUniqueSaleNumber() {
         return generateDeterministicSaleNumber(UUID.randomUUID().toString());
     }
@@ -448,7 +497,7 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
     /**
      * Sinh mã số phiếu bán lẻ tất định từ requestId đảm bảo độ dài <= 32 ký tự (prefix 'POS-' + 25 ký tự Base36).
      */
-    private String generateDeterministicSaleNumber(String requestId) {
+    public String generateDeterministicSaleNumber(String requestId) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] hash = md.digest(requestId.getBytes(StandardCharsets.UTF_8));
@@ -494,6 +543,7 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
         return CounterSaleResponseDTO.builder()
                 .saleId(sale.getSaleId())
                 .saleNumber(sale.getSaleNumber())
+                .requestId(sale.getRequestId())
                 .customerId(sale.getCustomerId())
                 .warehouseStaffId(sale.getWarehouseStaffId())
                 .totalAmount(sale.getTotalAmount())

@@ -13,6 +13,7 @@ public class CounterSaleResponseDTO {
 
     private UUID saleId;
     private String saleNumber;
+    private String requestId;
     private UUID customerId;
     private UUID warehouseStaffId;
     private BigDecimal totalAmount;
@@ -22,16 +23,23 @@ public class CounterSaleResponseDTO {
     public CounterSaleResponseDTO() {
     }
 
-    public CounterSaleResponseDTO(UUID saleId, String saleNumber, UUID customerId, UUID warehouseStaffId,
+    public CounterSaleResponseDTO(UUID saleId, String saleNumber, String requestId, UUID customerId, UUID warehouseStaffId,
                                   BigDecimal totalAmount, LocalDateTime createdAt,
                                   List<CounterSaleItemResponseDTO> items) {
         this.saleId = saleId;
         this.saleNumber = saleNumber;
+        this.requestId = requestId;
         this.customerId = customerId;
         this.warehouseStaffId = warehouseStaffId;
         this.totalAmount = totalAmount;
         this.createdAt = createdAt;
         this.items = items != null ? items : new ArrayList<>();
+    }
+
+    public CounterSaleResponseDTO(UUID saleId, String saleNumber, UUID customerId, UUID warehouseStaffId,
+                                  BigDecimal totalAmount, LocalDateTime createdAt,
+                                  List<CounterSaleItemResponseDTO> items) {
+        this(saleId, saleNumber, null, customerId, warehouseStaffId, totalAmount, createdAt, items);
     }
 
     public static Builder builder() {
@@ -52,6 +60,14 @@ public class CounterSaleResponseDTO {
 
     public void setSaleNumber(String saleNumber) {
         this.saleNumber = saleNumber;
+    }
+
+    public String getRequestId() {
+        return requestId;
+    }
+
+    public void setRequestId(String requestId) {
+        this.requestId = requestId;
     }
 
     public UUID getCustomerId() {
@@ -97,6 +113,7 @@ public class CounterSaleResponseDTO {
     public static class Builder {
         private UUID saleId;
         private String saleNumber;
+        private String requestId;
         private UUID customerId;
         private UUID warehouseStaffId;
         private BigDecimal totalAmount;
@@ -110,6 +127,11 @@ public class CounterSaleResponseDTO {
 
         public Builder saleNumber(String saleNumber) {
             this.saleNumber = saleNumber;
+            return this;
+        }
+
+        public Builder requestId(String requestId) {
+            this.requestId = requestId;
             return this;
         }
 
@@ -139,7 +161,7 @@ public class CounterSaleResponseDTO {
         }
 
         public CounterSaleResponseDTO build() {
-            return new CounterSaleResponseDTO(saleId, saleNumber, customerId, warehouseStaffId, totalAmount, createdAt, items);
+            return new CounterSaleResponseDTO(saleId, saleNumber, requestId, customerId, warehouseStaffId, totalAmount, createdAt, items);
         }
     }
 }
