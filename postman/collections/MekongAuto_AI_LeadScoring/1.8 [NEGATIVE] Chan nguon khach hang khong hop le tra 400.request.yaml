@@ -1,0 +1,37 @@
+$kind: http-request
+name: 1.8 [NEGATIVE] Chặn nguồn khách (source) không hợp lệ trả về HTTP 400
+description: Gửi source='UnknownChannel' phải bị chặn với HTTP 400 Bad Request.
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-BAD-SRC",
+      "source": "UnknownChannel",
+      "interested_model_id": "Model-A",
+      "budget_min": 500000000,
+      "budget_max": 800000000,
+      "lead_status": "Qualified",
+      "ai_score": 68,
+      "ai_classification": "Medium",
+      "budget_ratio": 0.62,
+      "days_since_last_contact": 6,
+      "lead_age_days": 12,
+      "days_to_next_follow_up": 4,
+      "has_test_drive": 0,
+      "has_quotation": 0,
+      "is_recent_contact": 0,
+      "is_follow_up_soon": 1
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_AI_01.8 - Nguồn khách không hợp lệ bị chặn (HTTP 400)', function () {
+        pm.response.to.have.status(400);
+    });
+  language: text/javascript
+order: 8000

@@ -1,0 +1,40 @@
+$kind: http-request
+name: 1.3 Chấm điểm Lead tiềm năng THẤP (COLD)
+description: Gửi hồ sơ khách hàng ít tương tác, lâu chưa liên hệ, chưa lái thử để kiểm tra phân loại mức thấp.
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-COLD-01",
+      "source": "Website",
+      "interested_model_id": "Model-B",
+      "budget_min": 300000000,
+      "budget_max": 450000000,
+      "lead_status": "New",
+      "ai_score": 15,
+      "ai_classification": "Cold",
+      "budget_ratio": 0.3,
+      "days_since_last_contact": 45,
+      "lead_age_days": 60,
+      "days_to_next_follow_up": 30,
+      "has_test_drive": 0,
+      "has_quotation": 0,
+      "is_recent_contact": 0,
+      "is_follow_up_soon": 0
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_AI_01.3 - Lead ít tương tác trả về probability hợp lệ (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var json = pm.response.json();
+        pm.expect(json.probability).to.be.within(0, 1);
+        pm.expect(json.level).to.eql('COLD');
+    });
+  language: text/javascript
+order: 3000

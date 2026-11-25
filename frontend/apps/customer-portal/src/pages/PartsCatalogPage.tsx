@@ -12,18 +12,14 @@ import {
   ArrowRight,
   RefreshCw,
   X,
-  SlidersHorizontal,
-  Clock,
   Car,
-  BadgeCheck,
   CalendarCheck,
   Layers,
-  ChevronRight,
   ChevronDown,
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import type { PartSummaryDTO, PartDetailDTO } from '@mekong/types';
+import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartDetailById, getPartImageUrl } from '../services/parts';
 import { cn } from '../lib/cn';
 import { formatVND } from '../lib/format';

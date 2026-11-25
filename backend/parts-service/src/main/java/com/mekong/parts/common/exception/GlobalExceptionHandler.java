@@ -56,6 +56,22 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
+    @ExceptionHandler(PartPurchaseOrderConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePartPurchaseOrderConflict(PartPurchaseOrderConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    @ExceptionHandler(PartCounterSaleConflictException.class)
+    public ResponseEntity<ApiResponse<Object>> handlePartCounterSaleConflict(PartCounterSaleConflictException ex) {
+        if (ex.getConflictData() != null) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(ex.getMessage(), ex.getConflictData()));
+        }
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalState(IllegalStateException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)

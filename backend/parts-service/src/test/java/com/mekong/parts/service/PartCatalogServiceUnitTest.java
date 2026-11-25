@@ -164,6 +164,55 @@ class PartCatalogServiceUnitTest {
     }
 
     @Test
+    @DisplayName("Lọc theo status khi keyword rỗng gọi findAllByStatus ở tầng DB")
+    void getPartsCatalog_withStatusOnly_callsFindAllByStatus() {
+        when(partRepository.findAllByStatus(eq(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.emptyList()));
+
+        partCatalogService.getPartsCatalog(null, com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED, PageRequest.of(0, 10));
+
+        verify(partRepository, times(1)).findAllByStatus(eq(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED), any(Pageable.class));
+        verify(partRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("Tìm kiếm kết hợp keyword và status gọi searchByKeywordAndStatus ở tầng DB")
+    void getPartsCatalog_withKeywordAndStatus_callsSearchByKeywordAndStatus() {
+        when(partRepository.searchByKeywordAndStatus(eq("Denso"), eq(com.mekong.parts.dto.PartCommercialStatus.ACTIVE), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.emptyList()));
+
+        partCatalogService.getPartsCatalog("Denso", com.mekong.parts.dto.PartCommercialStatus.ACTIVE, PageRequest.of(0, 10));
+
+        verify(partRepository, times(1)).searchByKeywordAndStatus(eq("Denso"), eq(com.mekong.parts.dto.PartCommercialStatus.ACTIVE), any(Pageable.class));
+        verify(partRepository, never()).searchByKeyword(anyString(), any(Pageable.class));
+        verify(partRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("Part Entity Constructor và Builder đảm bảo status mặc định luôn là ACTIVE và không null")
+    void partEntity_defaultStatus_isActive() {
+        Part defaultPart = new Part();
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, defaultPart.getStatus());
+
+        Part constructedPart = new Part(UUID.randomUUID(), "PT-TEST-01", "Tên", "Cái",
+                new BigDecimal("100.00"), new BigDecimal("150.00"), (short) 12, 5);
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, constructedPart.getStatus());
+
+        Part builtPart = Part.builder()
+                .partNumber("PT-TEST-02")
+                .partName("Tên")
+                .unit("Cái")
+                .unitCost(new BigDecimal("100.00"))
+                .retailPrice(new BigDecimal("150.00"))
+                .status(null)
+                .build();
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, builtPart.getStatus());
+
+        builtPart.setStatus(null);
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, builtPart.getStatus());
+    }
+
+    @Test
     @DisplayName("Lấy chi tiết phụ tùng theo ID thành công")
     void getPartDetailById_success() {
         UUID partId = UUID.randomUUID();

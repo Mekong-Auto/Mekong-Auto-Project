@@ -3,6 +3,7 @@ package com.mekong.parts.controller;
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.PageResponse;
 import com.mekong.parts.dto.PartInventoryDTO;
+import com.mekong.parts.dto.PartReorderSuggestionDTO;
 import com.mekong.parts.dto.StockStatus;
 import com.mekong.parts.service.PartInventoryService;
 import com.mekong.parts.service.impl.PartInventoryServiceImpl;
@@ -80,7 +81,7 @@ public class PartInventoryController {
             @RequestParam(value = "size", defaultValue = "20") int size,
             @RequestParam(value = "sort", defaultValue = "quantityAvailable,asc") String[] sort
     ) {
-        Sort validatedSort = parseAndValidateSort(sort, "quantityAvailable");
+        Sort validatedSort = parseAndValidateSort(sort, "quantityAvailable", Sort.Direction.ASC);
         Pageable pageable = PageRequest.of(page, size, validatedSort);
 
         Page<PartInventoryDTO> resultPage = partInventoryService.getLowStockAlerts(location, keyword, pageable);
@@ -89,9 +90,43 @@ public class PartInventoryController {
         return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách cảnh báo tồn kho thành công", response));
     }
 
+    /**
+     * GET /api/v1/parts/inventory/reorder-suggestions
+     * Lấy danh sách đề xuất đặt hàng dựa trên tồn kho tối thiểu và hàng OEM đang về.
+     * Tính toán thuần đọc (Read-only), không tạo đơn đặt hàng hay tác động tồn kho.
+     *
+     * @param location      Vị trí kệ kho (tùy chọn)
+     * @param keyword       Từ khóa tìm kiếm theo mã SKU hoặc tên phụ tùng (tùy chọn)
+     * @param onlySuggested Chỉ lấy phụ tùng có số lượng đề xuất đặt > 0 (mặc định false)
+     * @param page          Số trang (bắt đầu từ 0, mặc định 0)
+     * @param size          Số phần tử mỗi trang (mặc định 20, tối đa 100)
+     * @param sort          Tiêu chí sắp xếp (mặc định suggestedOrderQuantity,desc)
+     */
+    @GetMapping("/reorder-suggestions")
+    public ResponseEntity<ApiResponse<PageResponse<PartReorderSuggestionDTO>>> getReorderSuggestions(
+            @RequestParam(value = "location", required = false) String location,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "onlySuggested", defaultValue = "false") Boolean onlySuggested,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestParam(value = "sort", defaultValue = "suggestedOrderQuantity,desc") String[] sort
+    ) {
+        Sort validatedSort = parseAndValidateSort(sort, "suggestedOrderQuantity", Sort.Direction.DESC);
+        Pageable pageable = PageRequest.of(page, size, validatedSort);
+
+        Page<PartReorderSuggestionDTO> resultPage = partInventoryService.getReorderSuggestions(location, keyword, onlySuggested, pageable);
+        PageResponse<PartReorderSuggestionDTO> response = PageResponse.from(resultPage);
+
+        return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách đề xuất đặt hàng thành công", response));
+    }
+
     private Sort parseAndValidateSort(String[] sortParams, String defaultProperty) {
+        return parseAndValidateSort(sortParams, defaultProperty, Sort.Direction.ASC);
+    }
+
+    private Sort parseAndValidateSort(String[] sortParams, String defaultProperty, Sort.Direction defaultDirection) {
         if (sortParams == null || sortParams.length == 0) {
-            return Sort.by(Sort.Direction.ASC, defaultProperty);
+            return Sort.by(defaultDirection, defaultProperty);
         }
 
         // Trường hợp Spring MVC tách chuỗi "prop,dir" thành 2 phần tử ["prop", "asc"]
@@ -120,7 +155,7 @@ public class PartInventoryController {
         }
 
         if (orders.isEmpty()) {
-            return Sort.by(Sort.Direction.ASC, defaultProperty);
+            return Sort.by(defaultDirection, defaultProperty);
         }
 
         return Sort.by(orders);

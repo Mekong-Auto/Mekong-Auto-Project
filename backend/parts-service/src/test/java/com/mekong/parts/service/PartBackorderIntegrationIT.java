@@ -452,8 +452,8 @@ class PartBackorderIntegrationIT {
         assertThat(itemResp.getRemainingQuantity()).isEqualTo(0);
         assertThat(itemResp.getTotalQuantityReceived()).isEqualTo(5);
         assertThat(itemResp.getNewQuantityOnHand()).isEqualTo(initialOnHand + 5);
-        // quantity_reserved KHÔNG được thay đổi
-        assertThat(itemResp.getQuantityAvailable()).isEqualTo((initialOnHand + 5) - initialReserved);
+        // Auto-Hold: 5 phụ tùng được tự động giữ chỗ cho targetJobCardId, quantity_reserved tăng 5, quantity_available không bị người khác lấy
+        assertThat(itemResp.getQuantityAvailable()).isEqualTo((initialOnHand + 5) - (initialReserved + 5));
 
         // 4. Kiểm tra trong database PostgreSQL
         PartPurchaseOrder dbPo = purchaseOrderRepository.findById(po.getPoId()).orElseThrow();
@@ -461,7 +461,7 @@ class PartBackorderIntegrationIT {
 
         PartInventory dbInv = partInventoryRepository.findByPartId(testPart.getPartId()).orElseThrow();
         assertThat(dbInv.getQuantityOnHand()).isEqualTo(initialOnHand + 5);
-        assertThat(dbInv.getQuantityReserved()).isEqualTo(initialReserved);
+        assertThat(dbInv.getQuantityReserved()).isEqualTo(initialReserved + 5);
 
         // Kiểm tra audit trail trong bảng part_stock_transactions
         List<PartStockTransaction> txs = partStockTransactionRepository.findByReferenceNumber("RCV-" + requestId);
@@ -857,12 +857,13 @@ class PartBackorderIntegrationIT {
         assertThat(rcv1Resp.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.IN_TRANSIT);
         assertThat(rcv1Resp.getTotalQuantityReceivedThisTime()).isEqualTo(3);
 
-        // Kiểm tra tồn kho sau đợt 1: onHand = 3 + 3 = 6
+        // Kiểm tra tồn kho sau đợt 1: onHand = 3 + 3 = 6, Auto-Hold giữ 3 cái cho jobCard -> reserved = 3, available = 3
         PartInventory invAfterRcv1 = partInventoryRepository.findByPartId(e2ePart.getPartId()).orElseThrow();
         assertThat(invAfterRcv1.getQuantityOnHand()).isEqualTo(6);
-        assertThat(invAfterRcv1.getQuantityAvailable()).isEqualTo(6);
+        assertThat(invAfterRcv1.getQuantityReserved()).isEqualTo(3);
+        assertThat(invAfterRcv1.getQuantityAvailable()).isEqualTo(3);
 
-        // Workshop thử gọi Reserve lại: vẫn thiếu (cần 10, mới có 6) -> 409
+        // Workshop thử gọi Reserve lại: cần 10, đã giữ 3, delta = 7; available trong kho chỉ còn 3 < 7 -> All-or-Nothing 409
         org.junit.jupiter.api.Assertions.assertThrows(
                 PartReservationConflictException.class,
                 () -> jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq)
@@ -884,10 +885,11 @@ class PartBackorderIntegrationIT {
         assertThat(rcv2Resp.getOrderStatus()).isEqualTo(PartPurchaseOrderStatus.RECEIVED);
         assertThat(rcv2Resp.getTotalQuantityReceivedThisTime()).isEqualTo(4);
 
-        // Kiểm tra tồn kho sau đợt 2: onHand = 6 + 4 = 10, available = 10
+        // Kiểm tra tồn kho sau đợt 2: onHand = 6 + 4 = 10, Auto-Hold giữ thêm 4 cái (tổng 7 cái) -> reserved = 7, available = 3
         PartInventory invAfterRcv2 = partInventoryRepository.findByPartId(e2ePart.getPartId()).orElseThrow();
         assertThat(invAfterRcv2.getQuantityOnHand()).isEqualTo(10);
-        assertThat(invAfterRcv2.getQuantityAvailable()).isEqualTo(10);
+        assertThat(invAfterRcv2.getQuantityReserved()).isEqualTo(7);
+        assertThat(invAfterRcv2.getQuantityAvailable()).isEqualTo(3);
 
         // 6. Workshop gọi lại Reserve lần nữa -> THÀNH CÔNG!
         PartReservationResponseDTO reserveSuccess = jobCardOutboundService.reserveJobCardParts(jobCardId, reserveReq);

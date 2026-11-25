@@ -1,0 +1,20 @@
+$kind: http-request
+name: E2E_07.1 [TC_E2E_07] Quản đốc phân công việc vào Khoang 20 & gán Kỹ thuật viên rảnh (8084)
+description: Quản đốc điều phối công việc vào khoang sửa chữa số 20 (khoang trống, tránh trùng dữ liệu demo) cho kỹ thuật viên phụ trách.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/tasks/{{e2e_task_id}}/assignment?technicianId=dddddddd-dddd-dddd-dddd-dddddddd0020&bayId=20'
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: '{{auth_foreman}}'
+queryParams:
+  technicianId: dddddddd-dddd-dddd-dddd-dddddddd0020
+  bayId: '20'
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_07.1 - Quản đốc phân công Khoang 20 thành công (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().bayId).to.eql(20);
+    });
+  language: text/javascript
+order: 9000

@@ -1,0 +1,42 @@
+$kind: http-request
+name: 1.2 Chấm điểm Lead tiềm năng CAO (HOT / WARM)
+description: Gửi hồ sơ khách hàng ngân sách lớn, đã lái thử và nhận báo giá để kiểm tra trả về probability hợp lệ.
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-HOT-01",
+      "source": "Showroom",
+      "interested_model_id": "Model-A",
+      "budget_min": 800000000,
+      "budget_max": 1200000000,
+      "lead_status": "Negotiating",
+      "ai_score": 92,
+      "ai_classification": "Hot",
+      "budget_ratio": 0.95,
+      "days_since_last_contact": 1,
+      "lead_age_days": 5,
+      "days_to_next_follow_up": 1,
+      "has_test_drive": 1,
+      "has_quotation": 1,
+      "is_recent_contact": 1,
+      "is_follow_up_soon": 1
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_AI_01.2 - Chấm điểm Lead thành công (HTTP 200, đủ trường kết quả)', function () {
+        pm.response.to.have.status(200);
+        var json = pm.response.json();
+        pm.expect(json.lead_id).to.eql('LEAD-QA-HOT-01');
+        pm.expect(json.probability).to.be.within(0, 1);
+        pm.expect(json.level).to.be.oneOf(['HOT', 'WARM', 'COLD']);
+        pm.expect(json.segment).to.be.oneOf(['Hot', 'Warm', 'Cold']);
+    });
+  language: text/javascript
+order: 2000

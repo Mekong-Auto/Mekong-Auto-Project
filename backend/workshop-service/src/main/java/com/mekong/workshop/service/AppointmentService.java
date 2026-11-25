@@ -78,11 +78,15 @@ public class AppointmentService {
                     .withSecond(0)
                     .withNano(0);
             LocalDateTime slotEnd = slotStart.plusMinutes(30);
+            long capacity = serviceBayRepository.countByActiveTrue();
+            if (capacity <= 0) {
+                throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "WORKSHOP_NOT_READY",
+                        "Xưởng hiện chưa có khoang dịch vụ hoạt động. Vui lòng liên hệ quản trị viên.");
+            }
             long activeAppointments = appointmentRepository
                     .countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndStatusNot(
                             slotStart, slotEnd, "CANCELLED");
-            long capacity = serviceBayRepository.countByActiveTrue();
-            if (capacity == 0 || activeAppointments >= capacity) {
+            if (activeAppointments >= capacity) {
                 throw new BusinessException(HttpStatus.CONFLICT, "SLOT_FULL",
                         "Khung giờ bạn chọn đã đầy. Vui lòng chọn khung giờ khác.");
             }

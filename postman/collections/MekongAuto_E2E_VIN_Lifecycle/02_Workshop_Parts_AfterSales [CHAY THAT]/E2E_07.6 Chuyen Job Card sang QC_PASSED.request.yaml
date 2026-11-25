@@ -1,0 +1,19 @@
+$kind: http-request
+name: E2E_07.6 [TC_E2E_07] Chuyển trạng thái Job Card sang QC_PASSED
+description: Mở khóa cổng quyết toán sau khi đã có phiếu QC PASSED.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/{{e2e_job_card_id}}/status?status=QC_PASSED'
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: '{{auth_foreman}}'
+queryParams:
+  status: QC_PASSED
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_E2E_07.6 - Job Card chuyển sang QC_PASSED (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.eql('QC_PASSED');
+    });
+  language: text/javascript
+order: 14000

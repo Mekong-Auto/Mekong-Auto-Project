@@ -1,0 +1,18 @@
+$kind: collection
+description: "Luồng vòng đời 1 số khung VIN đầu cuối (TC_E2E_01..08 & TC_FIN_02): Phần 01 chờ Sales/Vehicle/Finance; Phần 02 chạy thật tự động liên hoàn trên Workshop (8084) + Parts (8085)."
+variables:
+  sales_base_url: http://localhost:8082
+  vehicle_base_url: http://localhost:8083
+  workshop_base_url: http://localhost:8084
+  parts_base_url: http://localhost:8085
+  finance_base_url: http://localhost:8086
+  auth_advisor: Basic YWR2aXNvcjpwYXNzd29yZA==
+  auth_customer: Basic Y3VzdG9tZXI6cGFzc3dvcmQ=
+  auth_foreman: Basic Zm9yZW1hbjpwYXNzd29yZA==
+  auth_technician: Basic dGVjaG5pY2lhbjpwYXNzd29yZA==
+  e2e_vin: RL4BZ3CDX00000002
+  e2e_appt_date: ""
+  e2e_appointment_id: ""
+  e2e_job_card_id: ""
+  e2e_task_id: ""
+  e2e_quotation_id: ""

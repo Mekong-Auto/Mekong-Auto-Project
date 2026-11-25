@@ -4,6 +4,7 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -29,8 +30,9 @@ class JobTaskServiceTest {
     private final JobTaskRepository jobTaskRepository = mock(JobTaskRepository.class);
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final ServiceBayRepository serviceBayRepository = mock(ServiceBayRepository.class);
+    private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
     private final JobTaskService jobTaskService =
-            new JobTaskService(jobTaskRepository, quotationRepository, serviceBayRepository);
+            new JobTaskService(jobTaskRepository, quotationRepository, serviceBayRepository, personnelRepository);
 
     private UUID taskId;
     private UUID jobCardId;

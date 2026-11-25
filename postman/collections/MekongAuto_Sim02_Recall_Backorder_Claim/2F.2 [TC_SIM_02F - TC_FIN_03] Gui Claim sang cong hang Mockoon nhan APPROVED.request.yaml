@@ -1,0 +1,28 @@
+$kind: http-request
+name: 2F.2 [TC_SIM_02F & TC_FIN_03] Gửi Claim sang cổng hãng Mockoon OEM (3001) nhận APPROVED
+description: Xác nhận cổng hãng giả lập duyệt hồ sơ bảo hành/triệu hồi và trả về số tiền approvedAmount = 4.500.000 VNĐ.
+url: '{{oem_base_url}}/api/v1/oem/warranty-claims'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "vin": "{{sim_vin}}",
+      "jobCardId": "{{sim_job_card_id}}",
+      "campaignId": "RC-2026-TAKATA-01",
+      "requestedAmount": 4500000
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02F.2 & TC_FIN_03 - Cổng hãng OEM phê duyệt Claim 4.500.000 VNĐ (HTTP 201)', function () {
+        pm.response.to.have.status(201);
+        var json = pm.response.json();
+        pm.expect(json.status).to.eql('APPROVED');
+        pm.expect(json.approvedAmount).to.eql(4500000);
+    });
+  language: text/javascript
+order: 9000

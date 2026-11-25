@@ -1,0 +1,39 @@
+$kind: http-request
+name: 1.6 [HỒI QUY BUG_AI_02 - Bước 1] Chấm điểm Lead với has_test_drive=0, has_quotation=0
+description: Lưu xác suất gốc vào biến ai_prob_baseline để so sánh với bước 1.7.
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-FLAGS-0",
+      "source": "Website",
+      "interested_model_id": "Model-A",
+      "budget_min": 500000000,
+      "budget_max": 800000000,
+      "lead_status": "Qualified",
+      "ai_score": 68,
+      "ai_classification": "Medium",
+      "budget_ratio": 0.62,
+      "days_since_last_contact": 6,
+      "lead_age_days": 12,
+      "days_to_next_follow_up": 4,
+      "has_test_drive": 0,
+      "has_quotation": 0,
+      "is_recent_contact": 0,
+      "is_follow_up_soon": 1
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('BUG_AI_02 Bước 1 - Lưu xác suất gốc (HTTP 200)', function () {
+        pm.response.to.have.status(200);
+        var prob = pm.response.json().probability;
+        pm.collectionVariables.set('ai_prob_baseline', String(prob));
+    });
+  language: text/javascript
+order: 6000

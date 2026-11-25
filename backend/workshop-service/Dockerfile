@@ -21,9 +21,9 @@ COPY common-library/src ./common-library/src
 RUN mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl workshop-service dependency:go-offline
 
-# 2. Copy mã nguồn workshop-service và đóng gói file JAR
+# 2. Copy mã nguồn workshop-service và đóng gói file JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY workshop-service/src ./workshop-service/src
-RUN mvn -B -pl workshop-service -am package -DskipTests
+RUN mvn -B -pl workshop-service package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Giai đoạn chạy thực tế (Runtime Image gọn nhẹ, chạy bằng user không phải root)

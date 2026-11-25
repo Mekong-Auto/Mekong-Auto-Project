@@ -118,4 +118,17 @@ public class JobCardOutboundController {
         PartOutboundIssueResponseDTO issueResult = jobCardOutboundService.issueJobCardParts(jobCardId, request);
         return ResponseEntity.ok(ApiResponse.ok("Xuất kho phụ tùng cho Lệnh sửa chữa thành công", issueResult));
     }
+
+    /**
+     * POST /api/v1/parts/job-cards/{jobCardId}/backorder-holds/release
+     * Giải phóng một phần hoặc toàn bộ số lượng giữ hàng Backorder Hold của một Lệnh sửa chữa.
+     * Áp dụng khi Lệnh sửa chữa bị hủy sớm, giảm nhu cầu phụ tùng hoặc Workshop yêu cầu trả hàng bù về kho khả dụng.
+     */
+    @PostMapping("/{jobCardId}/backorder-holds/release")
+    public ResponseEntity<ApiResponse<com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO>> releaseBackorderHold(
+            @PathVariable("jobCardId") UUID jobCardId,
+            @Valid @RequestBody com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO request) {
+        com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO result = jobCardOutboundService.releaseBackorderHold(jobCardId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Giải phóng giữ hàng Backorder thành công", result));
+    }
 }

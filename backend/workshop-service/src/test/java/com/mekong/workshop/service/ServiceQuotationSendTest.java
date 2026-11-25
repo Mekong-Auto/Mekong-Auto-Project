@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsReservationItemDTO;
@@ -24,7 +25,7 @@ class ServiceQuotationSendTest {
     private final PartsClient partsClient = mock(PartsClient.class);
     private final ServiceQuotationService service = new ServiceQuotationService(
             quotationRepository, mock(JobTaskRepository.class), mock(JobCardRepository.class),
-            new ObjectMapper(), partsClient);
+            new ObjectMapper(), partsClient, mock(JobCardStatusHistoryRepository.class));
 
     @Test
     void sendsDraftQuotationToCustomer() {
@@ -106,7 +107,7 @@ class ServiceQuotationSendTest {
                 com.mekong.workshop.repository.JobCardRepository.class);
         when(jobCards.existsById(jobCardId)).thenReturn(true);
         ServiceQuotationService revisionService = new ServiceQuotationService(
-                quotationRepository, mock(JobTaskRepository.class), jobCards, new ObjectMapper(), partsClient);
+                quotationRepository, mock(JobTaskRepository.class), jobCards, new ObjectMapper(), partsClient, mock(JobCardStatusHistoryRepository.class));
 
         ServiceQuotation revision = revisionService.generate(
                 jobCardId, java.math.BigDecimal.valueOf(40), java.math.BigDecimal.valueOf(0.1));

@@ -1,0 +1,35 @@
+$kind: http-request
+name: 2C.1 [TC_SIM_02C] Thủ kho tạo đơn Backorder đặt hãng gắn đúng Job Card (8085)
+description: Tạo đơn đặt hàng bù (Backorder) trên parts-service liên kết trực tiếp với sim_job_card_id và lưu sim_po_id.
+url: '{{parts_base_url}}/api/v1/parts/job-cards/{{sim_job_card_id}}/backorders'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "requestId": "{{$guid}}",
+      "createdBy": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+      "items": [
+        {
+          "partNumber": "PT-000022",
+          "quantity": 2
+        }
+      ],
+      "notes": "Dat hang hang bo sung phu tung cho lenh trieu hoi TC_SIM_02C"
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02C.1 - Tạo đơn Backorder gắn đúng Job Card thành công (HTTP 201)', function () {
+        pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+        var json = pm.response.json();
+        pm.expect(json.success).to.be.true;
+        pm.expect(json.data.targetJobCardId).to.eql(pm.collectionVariables.get('sim_job_card_id'));
+        pm.expect(json.data.poId).to.be.a('string').and.not.empty;
+        pm.collectionVariables.set('sim_po_id', json.data.poId);
+    });
+  language: text/javascript
+order: 6000
