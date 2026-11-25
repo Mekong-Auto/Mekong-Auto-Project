@@ -10,14 +10,14 @@ import {
   RefreshCw,
   Eye,
   Boxes,
-  PlusCircle,
-  Info,
   Plus,
   Pencil,
   Ban,
   RotateCcw,
   X,
   Save,
+  Truck,
+  ArrowDownToLine,
 } from 'lucide-react';
 import type {
   PartInventoryDTO,
@@ -37,8 +37,9 @@ import {
   discontinuePart,
   activatePart,
 } from '../../features/parts/services/parts-api';
+import { StockInboundModal, JobCardOutboundTab } from '../../features/parts';
 
-export type PartsTabType = 'catalog' | 'inventory' | 'low-stock';
+export type PartsTabType = 'catalog' | 'inventory' | 'low-stock' | 'outbound';
 
 interface PartsCatalogPageProps {
   initialTab?: PartsTabType;
@@ -120,8 +121,9 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
     action: 'discontinue' | 'activate';
   } | null>(null);
 
-  // Modal xem thông báo nhập kho sắp tới
-  const [inboundPartTarget, setInboundPartTarget] = useState<PartInventoryDTO | null>(null);
+  // Modal Nhập kho phụ tùng (Stock Inbound)
+  const [isInboundModalOpen, setIsInboundModalOpen] = useState(false);
+  const [inboundPartTarget, setInboundPartTarget] = useState<PartSummaryDTO | PartInventoryDTO | null>(null);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -476,6 +478,17 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
           <button
             type="button"
             onClick={() => {
+              setInboundPartTarget(null);
+              setIsInboundModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 shadow-xs hover:bg-emerald-100 transition-colors"
+          >
+            <ArrowDownToLine size={15} />
+            Nhập kho phụ tùng
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setCreateError(null);
               setIsCreateModalOpen(true);
             }}
@@ -495,7 +508,7 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
         </div>
       </div>
 
-      {/* 2. THANH ĐIỀU HƯỚNG TAB 3 MÀN HÌNH */}
+      {/* 2. THANH ĐIỀU HƯỚNG TAB 4 MÀN HÌNH */}
       <div className="mt-6 flex border-b border-slate-200">
         <button
           type="button"
@@ -547,6 +560,19 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
           <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
             {lowStockData?.totalElements ?? 188}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('outbound')}
+          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-bold transition-all ${
+            activeTab === 'outbound'
+              ? 'border-red-600 text-red-600'
+              : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+          }`}
+        >
+          <Truck size={16} className={activeTab === 'outbound' ? 'text-red-600' : ''} />
+          <span>Xuất kho Lệnh SC (Job Card Outbound)</span>
         </button>
       </div>
 
@@ -658,6 +684,17 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
                       <td className="py-3 px-4 text-center">{renderCommercialStatusBadge(p.status)}</td>
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInboundPartTarget(p);
+                              setIsInboundModalOpen(true);
+                            }}
+                            title="Lập phiếu nhập kho"
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                          >
+                            <ArrowDownToLine size={12} /> Nhập kho
+                          </button>
                           <button
                             type="button"
                             onClick={() => setSelectedPartId(p.partId)}
@@ -863,13 +900,26 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
                       <td className="py-3 px-3 text-center text-slate-500">{item.minSafetyStock}</td>
                       <td className="py-3 px-3 text-center">{renderBadge(item.stockStatus)}</td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPartId(item.partId)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
-                        >
-                          <Eye size={13} /> Xem
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInboundPartTarget(item);
+                              setIsInboundModalOpen(true);
+                            }}
+                            title="Lập phiếu nhập kho"
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                          >
+                            <ArrowDownToLine size={12} /> Nhập kho
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPartId(item.partId)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                          >
+                            <Eye size={13} /> Xem
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -1045,10 +1095,13 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
                         <td className="py-3 px-4 text-right">
                           <button
                             type="button"
-                            onClick={() => setInboundPartTarget(item)}
+                            onClick={() => {
+                              setInboundPartTarget(item);
+                              setIsInboundModalOpen(true);
+                            }}
                             className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:bg-red-700 transition-colors"
                           >
-                            <PlusCircle size={13} /> Lập phiếu nhập
+                            <ArrowDownToLine size={13} /> Nhập kho ngay
                           </button>
                         </td>
                       </tr>
@@ -1092,6 +1145,15 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* TAB 4: XUẤT KHO THEO LỆNH SỬA CHỮA (JOB CARD OUTBOUND)    */}
+      {/* ========================================================= */}
+      {activeTab === 'outbound' && (
+        <div className="mt-4">
+          <JobCardOutboundTab />
         </div>
       )}
 
@@ -1684,51 +1746,25 @@ export function PartsCatalogPage({ initialTab = 'catalog' }: PartsCatalogPagePro
       )}
 
       {/* ========================================================= */}
-      {/* MODAL: XEM TRƯỚC HÀNH ĐỘNG NHẬP KHO (SẴN SÀNG CHO GIAI ĐOẠN 2) */}
+      {/* MODAL: NHẬP KHO PHỤ TÙNG (STOCK INBOUND & WAC)            */}
       {/* ========================================================= */}
-      {inboundPartTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-center gap-2 text-red-600 font-bold">
-              <PlusCircle size={18} />
-              <span>Đề xuất Lập phiếu Nhập kho</span>
-            </div>
-            <h3 className="mt-2 text-sm font-bold text-slate-900">{inboundPartTarget.partName}</h3>
-            <p className="font-mono text-xs text-slate-500">{inboundPartTarget.partNumber}</p>
-
-            <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 leading-relaxed">
-              <div className="font-bold flex items-center gap-1 text-amber-900">
-                <Info size={14} /> Trạng thái hiện tại:
-              </div>
-              <p className="mt-1">
-                Tồn khả dụng hiện tại: <strong>{inboundPartTarget.quantityAvailable} {inboundPartTarget.unit}</strong> (Định mức an toàn: {inboundPartTarget.minSafetyStock} {inboundPartTarget.unit}).
-              </p>
-              <p className="mt-1">
-                Số lượng đề xuất nhập thêm tối thiểu:{' '}
-                <strong className="text-red-700">
-                  +{Math.max(0, inboundPartTarget.minSafetyStock - inboundPartTarget.quantityAvailable)}{' '}
-                  {inboundPartTarget.unit}
-                </strong>
-                .
-              </p>
-            </div>
-
-            <p className="mt-4 text-xs text-slate-500">
-              Chức năng Form và API nhập kho (<code>POST /api/v1/parts/:id/stock-in</code>) đang được Backend Việt hoàn thiện trong PR #10. Sẵn sàng tích hợp ở bước tiếp theo!
-            </p>
-
-            <div className="mt-5 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setInboundPartTarget(null)}
-                className="flex-1 rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
-              >
-                Đã hiểu
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <StockInboundModal
+        isOpen={isInboundModalOpen}
+        onClose={() => {
+          setIsInboundModalOpen(false);
+          setInboundPartTarget(null);
+        }}
+        initialPart={inboundPartTarget}
+        onSuccess={(res) => {
+          showToast(
+            'success',
+            `Nhập kho thành công ${res.addedQuantity} đơn vị. Tồn khả dụng mới: ${res.quantityAvailable}, Giá vốn WAC mới: ${res.newUnitCost?.toLocaleString('vi-VN')} đ`,
+          );
+          queryClient.invalidateQueries({ queryKey: ['parts', 'catalog'] });
+          queryClient.invalidateQueries({ queryKey: ['parts', 'inventory'] });
+          queryClient.invalidateQueries({ queryKey: ['parts', 'low-stock'] });
+        }}
+      />
     </div>
   );
 }

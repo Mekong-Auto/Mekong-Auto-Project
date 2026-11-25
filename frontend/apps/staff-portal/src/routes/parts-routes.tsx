@@ -19,4 +19,8 @@ export const partsRoutes: RouteObject[] = [
     path: '/staff/parts/low-stock',
     element: <PartsCatalogPage initialTab="low-stock" />,
   },
+  {
+    path: '/staff/parts/outbound',
+    element: <PartsCatalogPage initialTab="outbound" />,
+  },
 ];
