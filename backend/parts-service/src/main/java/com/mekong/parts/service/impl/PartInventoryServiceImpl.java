@@ -1,6 +1,8 @@
 package com.mekong.parts.service.impl;
 
+import com.mekong.parts.dto.PartCommercialStatus;
 import com.mekong.parts.dto.PartInventoryDTO;
+import com.mekong.parts.dto.PartReorderSuggestionDTO;
 import com.mekong.parts.dto.StockStatus;
 import com.mekong.parts.service.PartInventoryService;
 import jakarta.persistence.EntityManager;
@@ -34,7 +36,7 @@ public class PartInventoryServiceImpl implements PartInventoryService {
     public static final Set<String> ALLOWED_SORT_PROPERTIES = Set.of(
             "partNumber", "partName", "warehouseLocation",
             "quantityOnHand", "quantityReserved", "quantityAvailable",
-            "retailPrice", "minSafetyStock"
+            "retailPrice", "minSafetyStock", "incomingQuantity", "suggestedOrderQuantity"
     );
 
     @PersistenceContext
@@ -68,7 +70,7 @@ public class PartInventoryServiceImpl implements PartInventoryService {
             }
         }
 
-        return executeQuery(baseSelect + filterClause, baseCount + filterClause, params, pageable, DEFAULT_SORT_PROPERTY);
+        return executeQuery(baseSelect + filterClause, baseCount + filterClause, params, pageable, DEFAULT_SORT_PROPERTY, Sort.Direction.ASC);
     }
 
     @Override
@@ -89,7 +91,62 @@ public class PartInventoryServiceImpl implements PartInventoryService {
         // Điều kiện cảnh báo thiếu hụt: tồn khả dụng <= định mức an toàn
         filterClause.append("AND pi.quantity_available <= p.min_safety_stock ");
 
-        return executeQuery(baseSelect + filterClause, baseCount + filterClause, params, pageable, "quantityAvailable");
+        return executeQuery(baseSelect + filterClause, baseCount + filterClause, params, pageable, "quantityAvailable", Sort.Direction.ASC);
+    }
+
+    @Override
+    public Page<PartReorderSuggestionDTO> getReorderSuggestions(String location, String keyword, Boolean onlySuggested, Pageable pageable) {
+        validatePagination(pageable);
+
+        String baseSelect = "SELECT p.part_id, p.part_number, p.part_name, p.unit, p.status, " +
+                "COALESCE(pi.quantity_on_hand, 0) AS quantity_on_hand, " +
+                "COALESCE(pi.quantity_reserved, 0) AS quantity_reserved, " +
+                "COALESCE(pi.quantity_available, 0) AS quantity_available, " +
+                "COALESCE(p.min_safety_stock, 0) AS min_safety_stock, " +
+                "COALESCE(inc.incoming_qty, 0) AS incoming_quantity, " +
+                "pi.warehouse_location, " +
+                "CASE WHEN p.status = 'DISCONTINUED' THEN 0 " +
+                "     ELSE GREATEST(0, GREATEST(0, COALESCE(p.min_safety_stock, 0) - COALESCE(pi.quantity_available, 0)) - COALESCE(inc.incoming_qty, 0)) " +
+                "END AS suggested_order_quantity, " +
+                "CASE WHEN pi.part_id IS NOT NULL THEN 1 ELSE 0 END AS has_inventory " +
+                "FROM parts p " +
+                "LEFT JOIN part_inventory pi ON p.part_id = pi.part_id " +
+                "LEFT JOIN (" +
+                "    SELECT poi.part_id, " +
+                "           SUM(GREATEST(0, poi.quantity_ordered - poi.quantity_received)) AS incoming_qty " +
+                "    FROM parts_po_items poi " +
+                "    JOIN parts_purchase_orders po ON poi.po_id = po.po_id " +
+                "    WHERE poi.target_job_card_id IS NULL " +
+                "      AND po.order_status IN ('ORDERED_FACTORY', 'IN_TRANSIT') " +
+                "    GROUP BY poi.part_id" +
+                ") inc ON p.part_id = inc.part_id " +
+                "WHERE 1=1 ";
+
+        String baseCount = "SELECT count(*) " +
+                "FROM parts p " +
+                "LEFT JOIN part_inventory pi ON p.part_id = pi.part_id " +
+                "LEFT JOIN (" +
+                "    SELECT poi.part_id, " +
+                "           SUM(GREATEST(0, poi.quantity_ordered - poi.quantity_received)) AS incoming_qty " +
+                "    FROM parts_po_items poi " +
+                "    JOIN parts_purchase_orders po ON poi.po_id = po.po_id " +
+                "    WHERE poi.target_job_card_id IS NULL " +
+                "      AND po.order_status IN ('ORDERED_FACTORY', 'IN_TRANSIT') " +
+                "    GROUP BY poi.part_id" +
+                ") inc ON p.part_id = inc.part_id " +
+                "WHERE 1=1 ";
+
+        StringBuilder filterClause = new StringBuilder();
+        Map<String, Object> params = new HashMap<>();
+
+        buildCommonFilters(filterClause, params, keyword, location);
+
+        if (Boolean.TRUE.equals(onlySuggested)) {
+            filterClause.append("AND p.status <> 'DISCONTINUED' ");
+            filterClause.append("AND GREATEST(0, GREATEST(0, COALESCE(p.min_safety_stock, 0) - COALESCE(pi.quantity_available, 0)) - COALESCE(inc.incoming_qty, 0)) > 0 ");
+        }
+
+        return executeReorderQuery(baseSelect + filterClause, baseCount + filterClause, params, pageable, "suggestedOrderQuantity", Sort.Direction.DESC);
     }
 
     private void buildCommonFilters(StringBuilder filterClause, Map<String, Object> params, String keyword, String location) {
@@ -106,8 +163,7 @@ public class PartInventoryServiceImpl implements PartInventoryService {
 
     @SuppressWarnings("unchecked")
     private Page<PartInventoryDTO> executeQuery(String sqlQuery, String countQuery, Map<String, Object> params,
-                                                Pageable pageable, String defaultSortProperty) {
-        // Đếm tổng số lượng bản ghi thỏa điều kiện
+                                                Pageable pageable, String defaultSortProperty, Sort.Direction defaultDirection) {
         Query countQ = entityManager.createNativeQuery(countQuery);
         params.forEach(countQ::setParameter);
         long total = ((Number) countQ.getSingleResult()).longValue();
@@ -116,8 +172,7 @@ public class PartInventoryServiceImpl implements PartInventoryService {
             return new PageImpl<>(Collections.emptyList(), pageable, 0);
         }
 
-        // Tạo câu ORDER BY an toàn từ Pageable
-        String orderByClause = buildOrderByClause(pageable.getSort(), defaultSortProperty);
+        String orderByClause = buildOrderByClause(pageable.getSort(), defaultSortProperty, defaultDirection);
         Query dataQ = entityManager.createNativeQuery(sqlQuery + orderByClause);
         params.forEach(dataQ::setParameter);
 
@@ -130,7 +185,31 @@ public class PartInventoryServiceImpl implements PartInventoryService {
         return new PageImpl<>(dtoList, pageable, total);
     }
 
-    private String buildOrderByClause(Sort sort, String defaultSortProperty) {
+    @SuppressWarnings("unchecked")
+    private Page<PartReorderSuggestionDTO> executeReorderQuery(String sqlQuery, String countQuery, Map<String, Object> params,
+                                                              Pageable pageable, String defaultSortProperty, Sort.Direction defaultDirection) {
+        Query countQ = entityManager.createNativeQuery(countQuery);
+        params.forEach(countQ::setParameter);
+        long total = ((Number) countQ.getSingleResult()).longValue();
+
+        if (total == 0) {
+            return new PageImpl<>(Collections.emptyList(), pageable, 0);
+        }
+
+        String orderByClause = buildOrderByClause(pageable.getSort(), defaultSortProperty, defaultDirection);
+        Query dataQ = entityManager.createNativeQuery(sqlQuery + orderByClause);
+        params.forEach(dataQ::setParameter);
+
+        dataQ.setFirstResult((int) pageable.getOffset());
+        dataQ.setMaxResults(pageable.getPageSize());
+
+        List<Object[]> rows = dataQ.getResultList();
+        List<PartReorderSuggestionDTO> dtoList = rows.stream().map(this::mapRowToReorderSuggestionDTO).toList();
+
+        return new PageImpl<>(dtoList, pageable, total);
+    }
+
+    private String buildOrderByClause(Sort sort, String defaultSortProperty, Sort.Direction defaultDirection) {
         StringBuilder order = new StringBuilder(" ORDER BY ");
         boolean hasSort = false;
         boolean hasPartNumber = false;
@@ -153,7 +232,8 @@ public class PartInventoryServiceImpl implements PartInventoryService {
         }
 
         if (!hasSort) {
-            order.append(mapSortPropertyToColumn(defaultSortProperty)).append(" ASC");
+            String dirStr = defaultDirection == Sort.Direction.DESC ? "DESC" : "ASC";
+            order.append(mapSortPropertyToColumn(defaultSortProperty)).append(" ").append(dirStr);
             if (!"partNumber".equalsIgnoreCase(defaultSortProperty)) {
                 order.append(", p.part_number ASC");
             }
@@ -179,11 +259,13 @@ public class PartInventoryServiceImpl implements PartInventoryService {
             case "partNumber" -> "p.part_number";
             case "partName" -> "p.part_name";
             case "warehouseLocation" -> "pi.warehouse_location";
-            case "quantityOnHand" -> "pi.quantity_on_hand";
-            case "quantityReserved" -> "pi.quantity_reserved";
-            case "quantityAvailable" -> "pi.quantity_available";
+            case "quantityOnHand" -> "COALESCE(pi.quantity_on_hand, 0)";
+            case "quantityReserved" -> "COALESCE(pi.quantity_reserved, 0)";
+            case "quantityAvailable" -> "COALESCE(pi.quantity_available, 0)";
             case "retailPrice" -> "p.retail_price";
-            case "minSafetyStock" -> "p.min_safety_stock";
+            case "minSafetyStock" -> "COALESCE(p.min_safety_stock, 0)";
+            case "incomingQuantity" -> "incoming_quantity";
+            case "suggestedOrderQuantity" -> "suggested_order_quantity";
             default -> throw new IllegalArgumentException("Trường sắp xếp không hợp lệ: " + property);
         };
     }
@@ -222,6 +304,79 @@ public class PartInventoryServiceImpl implements PartInventoryService {
                 .minSafetyStock(minSafetyStock)
                 .stockStatus(status)
                 .build();
+    }
+
+    private PartReorderSuggestionDTO mapRowToReorderSuggestionDTO(Object[] row) {
+        UUID partId = row[0] instanceof UUID u ? u : UUID.fromString(row[0].toString());
+        String partNumber = (String) row[1];
+        String partName = (String) row[2];
+        String unit = (String) row[3];
+        PartCommercialStatus commercialStatus = row[4] != null ? PartCommercialStatus.valueOf((String) row[4]) : PartCommercialStatus.ACTIVE;
+        Integer quantityOnHand = row[5] != null ? ((Number) row[5]).intValue() : 0;
+        Integer quantityReserved = row[6] != null ? ((Number) row[6]).intValue() : 0;
+        Integer quantityAvailable = row[7] != null ? ((Number) row[7]).intValue() : 0;
+        Integer minSafetyStock = row[8] != null ? ((Number) row[8]).intValue() : 0;
+        Integer incomingQuantity = row[9] != null ? ((Number) row[9]).intValue() : 0;
+        String warehouseLocation = (String) row[10];
+        Integer suggestedOrderQuantity = row[11] != null ? ((Number) row[11]).intValue() : 0;
+        boolean hasInventory = row[12] != null && ((Number) row[12]).intValue() == 1;
+
+        String reason = determineReorderReason(commercialStatus, hasInventory, quantityAvailable, minSafetyStock, incomingQuantity, suggestedOrderQuantity);
+
+        return PartReorderSuggestionDTO.builder()
+                .partId(partId)
+                .partNumber(partNumber)
+                .partName(partName)
+                .unit(unit)
+                .commercialStatus(commercialStatus)
+                .quantityOnHand(quantityOnHand)
+                .quantityReserved(quantityReserved)
+                .quantityAvailable(quantityAvailable)
+                .minSafetyStock(minSafetyStock)
+                .incomingQuantity(incomingQuantity)
+                .suggestedOrderQuantity(suggestedOrderQuantity)
+                .warehouseLocation(warehouseLocation)
+                .reason(reason)
+                .build();
+    }
+
+    private String determineReorderReason(PartCommercialStatus status, boolean hasInventory,
+                                         int quantityAvailable, int minSafetyStock,
+                                         int incomingQuantity, int suggestedOrderQuantity) {
+        if (status == PartCommercialStatus.DISCONTINUED) {
+            return "Phụ tùng đã ngừng kinh doanh (DISCONTINUED), không đề xuất đặt hàng";
+        }
+
+        if (!hasInventory) {
+            int deficit = minSafetyStock;
+            if (deficit <= 0) {
+                return "Chưa có bản ghi tồn kho, định mức an toàn bằng 0, không cần đặt hàng";
+            }
+            if (incomingQuantity >= deficit) {
+                return "Chưa có bản ghi tồn kho, nhưng hàng OEM đang về đủ bù định mức an toàn";
+            }
+            if (incomingQuantity > 0) {
+                return "Chưa có bản ghi tồn kho, hàng OEM đang về chỉ bù được một phần";
+            }
+            return "Chưa có bản ghi tồn kho trong hệ thống, đề xuất đặt theo định mức an toàn";
+        }
+
+        if (quantityAvailable == minSafetyStock) {
+            return "Tồn khả dụng vừa chạm ngưỡng an toàn, không cần đặt thêm";
+        }
+
+        if (quantityAvailable > minSafetyStock) {
+            return "Tồn khả dụng cao hơn định mức an toàn, kho đủ hàng";
+        }
+
+        int deficit = Math.max(0, minSafetyStock - quantityAvailable);
+        if (incomingQuantity >= deficit) {
+            return "Tồn khả dụng dưới định mức an toàn nhưng đã có đơn hàng OEM đang về đủ bù đắp";
+        }
+        if (incomingQuantity > 0) {
+            return "Tồn khả dụng dưới định mức an toàn, hàng OEM đang về chỉ bù được một phần";
+        }
+        return "Tồn khả dụng dưới định mức an toàn, chưa có đơn hàng OEM đang về";
     }
 
     private void validatePagination(Pageable pageable) {
