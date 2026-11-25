@@ -54,15 +54,22 @@
 
 ### Kế tiếp và backlog sau P16
 
+- **Mốc chuỗi nhánh:** Code Sales đã nghiệm thu tới `7e62079` (P16). Nhánh tài liệu `docs/sales-post-p16-progress-correction` chứa cả code P16 và 4 tài liệu cập nhật sau P16; phase tiếp theo tạo từ **HEAD mới nhất của chuỗi này** để giữ cả code lẫn `AGENTS.md`/tiến độ.
 - **Đề xuất bước tiếp theo (chờ giao phạm vi trước khi code):**
   - **Lựa chọn chính (P17 Bước A):** Đối chiếu và lập kế hoạch nối **FE `Customer – Lead – Activity`** (tạo `salesHttp`, bọc `RoleGuard`, nối `CustomerDetailPage` + `LeadPipelinePage` + `LeadActivity` vào API `sales-service` đã sẵn sàng). Cần giao rõ phạm vi `frontend/` và package dùng chung (`@mekong/api-client`, `@mekong/auth`) trước khi code.
   - **Lựa chọn backend-only (nếu chưa mở phạm vi FE):** Đặc tả ghi snapshot `sales_contract_items` khi tạo hợp đồng và luồng ghi nhận `signed_at` (không tự chạy cả hai lựa chọn cùng lúc).
-- **Backlog ưu tiên sau P16 (tách độc lập, không gộp mega-phase):**
-  1. **P1:** Hủy hợp đồng `DRAFT` + partial unique index `sales_contracts.vin` (duyệt SQL riêng); cơ chế liên kết `customers.user_id` cho tài khoản `CUSTOMER` mới; phối hợp hoàn cọc khi Manager hủy `LOCKED` reservation; dọn migration legacy `001..003` + `Dockerfile` `sales-service`.
+- **Backlog ưu tiên sau P16 (phân biệt Hiện trạng / Khoảng trống / Đề xuất / Quyết định còn mở):**
+  1. **P1:**
+     - *Hủy hợp đồng & hoàn tiền:* Hiện trạng chưa có API hủy hợp đồng và DB có `UNIQUE(vin)` toàn bảng; partial unique index (`WHERE contract_status <> 'CANCELLED'`) là **phương án đề xuất** cần đánh giá và duyệt SQL riêng; quy trình hoàn cọc khi hủy `LOCKED` còn mở.
+     - *Liên kết Customer Identity:* Hiện trạng `Customer.userId` `insertable=false/updatable=false`; **chưa chốt** cơ chế xác minh, actor, endpoint hay mã lỗi (không coi `409` hay xác minh SĐT/email là đủ chống chiếm hồ sơ).
+     - *Tái lập môi trường:* Dọn migration legacy `001..003` + `Dockerfile` `sales-service` (hiện trạng chưa có).
   2. **P1–P2 (FE):** Nối FE vào API hiện có theo từng đợt nhỏ (CRM → Deal flow → Contract/Handover/Customer Progress → Finance-linked/Analytics).
-  3. **P2:** Ghi `sales_contract_items` snapshot + ký `signed_at`; sinh `leadCode` (**TD-06**), chuyển `LeadStatus.WON` & tích hợp `ai-service` (`POST /api/ai/lead-score`); mở rộng `VehicleClient` cho Incoming Vehicles (`PRE_ORDER_INCOMING`); tích hợp `identity-service` (JWT RS256), `vehicle-service` (HTTP), `finance-service` (**TD-04**, **TD-05**).
+  3. **P2:**
+     - *Hợp đồng `items` & `signed_at`:* Hiện trạng chưa ghi `items` và chưa có API gán `signed_at`; mọi công thức tách dòng, endpoint và policy idempotency là **đề xuất** cho tới khi đặc tả ở phase tương ứng.
+     - *AI / `leadCode` / `WON`:* `leadCode` chưa tự sinh (**TD-06**); tự chuyển `LeadStatus.WON` **chưa chốt** mốc chuyển, phải xét trường hợp nhiều contract, hủy và lock graph (không tự giả định thêm khóa lead cuối là không có chu trình); tích hợp `ai-service` (`POST /api/ai/lead-score`) **chưa chốt** trigger/timeout/fallback (phân biệt lead mới với chấm lại lead đã có điểm, không mặc định ghi đè điểm cũ bằng `0/COLD` khi upstream lỗi).
+     - *Incoming Vehicles:* `/incoming` và `eta` là **contract đề xuất**, chưa phải cam kết của `vehicle-service`; mở rộng `VehicleClient` phụ thuộc SV03.
+     - *Tích hợp liên service:* `identity-service` (JWT RS256), `vehicle-service` (HTTP), `finance-service` (**TD-04**, **TD-05**).
   4. **P3:** Mở rộng `promotions` và `VIN 360`.
-  - *(Ghi chú: FE `DepositPage`, `SalesWorkflowPage` vẫn dùng mock; rà soát tải lớn/concurrent snapshot P15 trên dữ liệu lớn thực hiện khi có dữ liệu/hạ tầng tải).*
 
 ## Sales P13 — bàn giao xe
 
