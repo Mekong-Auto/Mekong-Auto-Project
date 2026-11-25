@@ -1,0 +1,180 @@
+package com.mekong.sales.service;
+
+import com.mekong.sales.dto.request.*;
+import com.mekong.sales.dto.response.*;
+import com.mekong.sales.entity.*;
+import com.mekong.sales.exception.*;
+import com.mekong.sales.mapper.LeadMapper;
+import com.mekong.sales.repository.*;
+import com.mekong.sales.security.CurrentActor;
+import com.mekong.sales.security.CurrentActorProvider;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.Clock;
+import java.time.ZoneOffset;
+import jakarta.persistence.EntityManager;
+import java.math.RoundingMode;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@Transactional(readOnly = true)
+public class LeadService {
+    private final LeadRepository leads;
+    private final CustomerRepository customers;
+    private final CurrentActorProvider actors;
+    private final LeadMapper mapper;
+    private final Clock clock;
+    private final EntityManager entityManager;
+    private final LeadAssignmentRepository assignments;
+    public LeadService(LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, LeadMapper mapper, Clock clock,
+            EntityManager entityManager, LeadAssignmentRepository assignments) {
+        this.leads = leads; this.customers = customers; this.actors = actors; this.mapper = mapper;
+        this.clock = clock;
+        this.entityManager = entityManager;
+        this.assignments = assignments;
+    }
+    @Transactional
+    public LeadResponse create(CreateLeadRequest request) {
+        CurrentActor actor = actors.current();
+        UUID owner;
+        if (actor.roles().contains("SALES_MANAGER")) {
+            if (request.getAssignedSalesStaffId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            owner = request.getAssignedSalesStaffId();
+        } else {
+            if (request.isAssignedProvided()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            owner = actor.userId();
+        }
+        Customer customer = customers.findById(request.getCustomerId()).orElseThrow(CustomerNotFoundException::new);
+        Lead lead = new Lead();
+        lead.setCustomerId(customer.getCustomerId()); lead.setAssignedSalesStaffId(owner);
+        lead.setInterestedModelId(request.getInterestedModelId()); lead.setSource(request.getSource());
+        lead.setStatus(LeadStatus.NEW); lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
+        lead.setCreatedBy(actor.userId());
+        if (request.getPriority() != null) lead.setPriority(request.getPriority());
+        BigDecimal minimum = normalizeBudget(request.getBudgetMin());
+        BigDecimal maximum = normalizeBudget(request.getBudgetMax());
+        validateBudgetRange(minimum, maximum);
+        lead.setBudgetMin(minimum);
+        lead.setBudgetMax(maximum);
+        return mapper.response(save(lead), customer);
+    }
+    public LeadResponse get(UUID id) { return response(find(id, false)); }
+
+    public ApiResponse<List<LeadResponse>> list(LeadListRequest request) {
+        CurrentActor actor = actors.current();
+        UUID forcedOwner = restricted(actor) ? actor.userId() : null;
+        if (forcedOwner != null && request.isAssignedProvided()) throw new AccessDeniedException("Owner filter is not allowed");
+        OffsetDateTime cutoff = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
+        var page = leads.findAll(LeadSpecifications.filter(request, forcedOwner, cutoff), request.pageable());
+        // One batch query for all Customer summaries, including nullable legacy customer_id. No per-row lookups.
+        Set<UUID> ids = page.getContent().stream().map(Lead::getCustomerId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID, Customer> summaries = ids.isEmpty() ? Map.of() : customers.findAllById(ids).stream()
+                .collect(Collectors.toMap(Customer::getCustomerId, Function.identity()));
+        var data = page.getContent().stream().map(l -> mapper.response(l,
+                l.getCustomerId() == null ? null : summaries.get(l.getCustomerId()))).toList();
+        return new ApiResponse<>(data, null, new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
+    }
+    @Transactional
+    public LeadResponse patch(UUID id, PatchLeadRequest request) {
+        Lead lead = find(id, true);
+        BigDecimal minimum = request.hasField("budgetMin") ? normalizeBudget(request.getBudgetMin()) : lead.getBudgetMin();
+        BigDecimal maximum = request.hasField("budgetMax") ? normalizeBudget(request.getBudgetMax()) : lead.getBudgetMax();
+        boolean changed = false;
+        if (request.hasField("budgetMin") || request.hasField("budgetMax")) validateBudgetRange(minimum, maximum);
+        if (!sameAmount(lead.getBudgetMin(), minimum)) {
+            lead.setBudgetMin(minimum);
+            changed = true;
+        }
+        if (!sameAmount(lead.getBudgetMax(), maximum)) {
+            lead.setBudgetMax(maximum);
+            changed = true;
+        }
+        if (request.hasField("priority") && lead.getPriority() != request.getPriority()) {
+            lead.setPriority(request.getPriority());
+            changed = true;
+        }
+        if (request.hasField("interestedModelId") && !Objects.equals(lead.getInterestedModelId(), request.getInterestedModelId())) {
+            lead.setInterestedModelId(request.getInterestedModelId()); changed = true;
+        }
+        if (request.hasField("source") && lead.getSource() != request.getSource()) { lead.setSource(request.getSource()); changed = true; }
+        if (request.hasField("lastContactDate") && !sameInstant(lead.getLastContactDate(), request.getLastContactDate())) {
+            lead.setLastContactDate(request.getLastContactDate()); changed = true;
+        }
+        if (request.hasField("nextFollowUpDate") && !sameInstant(lead.getNextFollowUpDate(), request.getNextFollowUpDate())) {
+            lead.setNextFollowUpDate(request.getNextFollowUpDate()); changed = true;
+        }
+        return response(changed ? save(lead) : lead);
+    }
+    @Transactional
+    public LeadResponse status(UUID id, LeadStatusRequest request) {
+        Lead lead = find(id, true);
+        LeadStatusPolicy.check(lead.getStatus(), request.getStatus());
+        if (request.isLostReasonProvided() && request.getStatus() != LeadStatus.LOST) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        lead.setStatus(request.getStatus());
+        if (request.getStatus() == LeadStatus.LOST) lead.setLostReason(request.getLostReason());
+        return response(save(lead));
+    }
+    @Transactional
+    public LeadResponse assignment(UUID id, LeadAssignmentRequest request) {
+        Lead lead = leads.lockById(id).orElseThrow(LeadNotFoundException::new);
+        if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
+            throw new LeadAssignmentNotAllowedException(lead.getStatus());
+        }
+        UUID previous = lead.getAssignedSalesStaffId();
+        UUID next = request.getAssignedSalesStaffId();
+        if (Objects.equals(previous, next)) return response(lead);
+        lead.setAssignedSalesStaffId(next);
+        assignments.save(new LeadAssignment(id, previous, next, actors.current().userId(), request.getReason()));
+        return response(save(lead));
+    }
+    private Lead find(UUID id, boolean lock) {
+        CurrentActor actor = actors.current();
+        var result = restricted(actor)
+                ? (lock ? leads.lockByIdAndOwner(id, actor.userId()) : leads.findByLeadIdAndAssignedSalesStaffId(id, actor.userId()))
+                : (lock ? leads.lockById(id) : leads.findById(id));
+        return result.orElseThrow(LeadNotFoundException::new);
+    }
+    private LeadResponse response(Lead lead) {
+        return mapper.response(lead, lead.getCustomerId() == null ? null : customers.findById(lead.getCustomerId()).orElse(null));
+    }
+    private static boolean restricted(CurrentActor actor) {
+        return !actor.roles().contains("SALES_MANAGER") && !actor.roles().contains("GENERAL_MANAGER");
+    }
+    private Lead save(Lead lead) {
+        Lead saved = leads.saveAndFlush(lead);
+        entityManager.refresh(saved);
+        return saved;
+    }
+
+    private static BigDecimal normalizeBudget(BigDecimal amount) {
+        if (amount == null) return null;
+        BigDecimal normalized = amount.stripTrailingZeros();
+        if (normalized.signum() < 0 || normalized.scale() > 2
+                || amount.compareTo(new BigDecimal("9999999999999.99")) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return normalized.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private static void validateBudgetRange(BigDecimal minimum, BigDecimal maximum) {
+        if (minimum != null && maximum != null && minimum.compareTo(maximum) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static boolean sameAmount(BigDecimal left, BigDecimal right) {
+        return left == null ? right == null : right != null && left.compareTo(right) == 0;
+    }
+    private static boolean sameInstant(OffsetDateTime a, OffsetDateTime b) {
+        return a == null ? b == null : b != null && a.toInstant().equals(b.toInstant());
+    }
+}
