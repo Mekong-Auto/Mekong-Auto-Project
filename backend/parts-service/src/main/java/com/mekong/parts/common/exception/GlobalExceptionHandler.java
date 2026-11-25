@@ -56,6 +56,12 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ex.getMessage()));
     }
 
+    @ExceptionHandler(PartPurchaseOrderConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePartPurchaseOrderConflict(PartPurchaseOrderConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
     @ExceptionHandler(PartCounterSaleConflictException.class)
     public ResponseEntity<ApiResponse<Object>> handlePartCounterSaleConflict(PartCounterSaleConflictException ex) {
         if (ex.getConflictData() != null) {

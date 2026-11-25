@@ -32,13 +32,14 @@
 
 ### 1.4. Nâng cấp 5 luồng CI/CD tự động trên GitHub Actions
 - **[.github/workflows/frontend-ci.yml](../.github/workflows/frontend-ci.yml):** Thay "CI giả" bằng kiểm tra thật cho cả **Web Frontend** (`npm ci` có cache, `type-check`, `vitest`, `build` cả 3 portal, cảnh báo `lint`) và **Mobile App** (`npm ci`, chạy 2 file test tự động `.cjs`, cảnh báo `lint`).
-- **[.github/workflows/docker-ci.yml](../.github/workflows/docker-ci.yml):** Tạo mới workflow tự động kiểm tra `docker compose config`, kiểm tra chuẩn 17 ký tự VIN của Mockoon và build thử 3 Docker image (`ai-service`, `parts-service`, `workshop-service`) với Buildx cache.
-- **[backend-ci.yml](../.github/workflows/backend-ci.yml), [ai-ci.yml](../.github/workflows/ai-ci.yml), [parts-ci.yml](../.github/workflows/parts-ci.yml):** Giữ nguyên bộ test của nhóm, bổ sung `concurrency` (tự hủy lần chạy cũ khi push liên tiếp) và `workflow_dispatch` (nút chạy tay trên GitHub Actions).
+- **[.github/workflows/docker-ci.yml](../.github/workflows/docker-ci.yml):** Tạo mới workflow tự động kiểm tra `docker compose config`, kiểm tra chuẩn 17 ký tự VIN của Mockoon và build thử 3 Docker image (`ai-service`, `parts-service`, `workshop-service`) với Buildx cache (`ignore-error=true` để PR từ nhánh riêng không bị lỗi quyền ghi cache của Organization).
+- **[backend-ci.yml](../.github/workflows/backend-ci.yml), [ai-ci.yml](../.github/workflows/ai-ci.yml), [parts-ci.yml](../.github/workflows/parts-ci.yml):** Giữ nguyên bộ test của nhóm, bổ sung `concurrency` (tự hủy lần chạy cũ khi push liên tiếp), quét động mọi file migration mới và `workflow_dispatch` (nút chạy tay trên GitHub Actions).
 
-### 1.5. Bộ Script Vận hành & Bộ Mẫu hỗ trợ đồng đội
+### 1.5. Bộ Script Vận hành, Kịch bản Tải k6 & Bộ Mẫu hỗ trợ đồng đội
 - **[devops/scripts/start-infra.ps1](scripts/start-infra.ps1):** Bật nhanh chỉ phần hạ tầng nền (6 CSDL, Redis, MinIO, Adminer, Mockoon) cho các bạn Dev code trên máy cá nhân.
 - **[devops/scripts/smoke-test.ps1](scripts/smoke-test.ps1):** Tự động kiểm tra sức khỏe 9 điểm trên toàn hệ thống và in bảng PASS/FAIL kèm thời gian phản hồi.
 - **[devops/scripts/backup-db.ps1](scripts/backup-db.ps1) & [devops/scripts/restore-db.ps1](scripts/restore-db.ps1):** Sao lưu và khôi phục 1 hoặc cả 6 CSDL PostgreSQL 17, dùng `pg_dump -f` + `docker cp` + `psql -f` để bảo toàn 100% tiếng Việt UTF-8 trên Windows, có tự dọn bản cũ và bước xác nhận `YES` chống ghi đè nhầm.
+- **[devops/k6/tc_conc_01_hold_vin.js](k6/tc_conc_01_hold_vin.js):** Kịch bản tải đồng thời 20 luồng ảo (`20 VUs`) giữ cùng 1 mã VIN kiểm chứng chống Race Condition (`EVD_02`: `1 lệnh 2xx` + `19 lệnh 409 Conflict`).
 - **[devops/templates/](templates/):** Bộ file mẫu `java-service.Dockerfile.template` và `application-service.yml.template` giúp 5 dịch vụ Backend sắp hoàn thiện ghép vào Docker chỉ trong 30 giây.
 
 ---
@@ -78,10 +79,13 @@ docker compose -f devops/docker/docker-compose.yml up --build -d
 powershell -ExecutionPolicy Bypass -File .\devops\scripts\start-infra.ps1
 ```
 
-### Bước 3: Kiểm tra trạng thái container & chạy Smoke Test
+### Bước 3: Kiểm tra trạng thái container, chạy Smoke Test & Kiểm thử tải k6 (`EVD_02`)
 ```powershell
 docker compose -f devops/docker/docker-compose.yml ps -a
 powershell -ExecutionPolicy Bypass -File .\devops\scripts\smoke-test.ps1
+
+# Khi vehicle-service (8083) đã bật API giữ xe, chạy 1 lệnh k6 kiểm chứng chống trùng VIN:
+docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_01_hold_vin.js
 ```
 
 ### Bước 4: Xem nhật ký (Logs) khi cần kiểm tra lỗi
@@ -161,3 +165,4 @@ Khi các bạn phụ trách `api-gateway`, `identity-service`, `sales-service`, 
 - **Docker Compose & Container sống thực tế (cập nhật 24/11/2026 — sau PR #34):** **9/9 container hoạt động ổn định và rất nhẹ** (`postgres` 53MB, `database-init` Exited 0 tự nạp đủ 17/17 migration trên 6 CSDL, `redis` 7MB, `minio` 91MB, `mockoon-oem` 61MB, `adminer` 18MB, `ai-service` 148MB, `parts-service` 235MB, `workshop-service` đều `healthy`; `smoke-test.ps1` đạt **9/9 PASS**).
 - **Backup & Restore thực tế:** Sao lưu thành công 6/6 CSDL (`mekong_parts` 1.222 KB, tổng 6 file đầy đủ) và khôi phục thành công `mekong_parts` (`RESTORE_EXIT=0`, đủ `6.000` mã phụ tùng nguyên vẹn tiếng Việt UTF-8).
 - **GitHub Actions YAML:** Hợp lệ 5/5 workflow (`ai-ci`, `backend-ci`, `frontend-ci`, `parts-ci`, `docker-ci`).
+- **Postman Collection Runner:** Chạy đạt **35/35 PASS** trên các dịch vụ sống (`AI` 8/8 + `Sim02` 9/9 + `E2E` 18/18).

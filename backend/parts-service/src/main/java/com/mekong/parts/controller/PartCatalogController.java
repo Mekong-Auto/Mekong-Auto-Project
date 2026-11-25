@@ -149,16 +149,20 @@ public class PartCatalogController {
     /**
      * PATCH /api/v1/parts/{id}/status
      * Cập nhật trạng thái kinh doanh / Kích hoạt lại (T05).
+     * Hỗ trợ linh hoạt cả JSON Body {"status": "ACTIVE"} (chuẩn Frontend Staff Portal)
+     * lẫn Query Parameter ?status=ACTIVE (chuẩn RESTful linh hoạt).
      *
-     * @param id   UUID của phụ tùng
-     * @param body Payload chứa status ("ACTIVE" hoặc "DISCONTINUED")
+     * @param id          UUID của phụ tùng
+     * @param body        Payload tùy chọn chứa status ("ACTIVE" hoặc "DISCONTINUED")
+     * @param statusParam Query param tùy chọn chứa status
      */
     @PatchMapping("/{id}/status")
     public ResponseEntity<ApiResponse<PartDetailDTO>> updatePartStatus(
             @PathVariable("id") UUID id,
-            @RequestBody Map<String, String> body
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestParam(value = "status", required = false) String statusParam
     ) {
-        String statusStr = body != null ? body.get("status") : null;
+        String statusStr = (body != null && body.containsKey("status")) ? body.get("status") : statusParam;
         PartCommercialStatus status = PartCommercialStatus.ACTIVE;
         if (statusStr != null && statusStr.equalsIgnoreCase("DISCONTINUED")) {
             status = PartCommercialStatus.DISCONTINUED;
