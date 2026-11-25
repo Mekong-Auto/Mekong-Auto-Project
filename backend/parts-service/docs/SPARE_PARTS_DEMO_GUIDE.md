@@ -194,11 +194,12 @@ WHERE part_id = '{{partIdA}}' OR substitute_part_id = '{{partIdA}}';
    - *Biến động kho:* `onHand = 5` (8 - 3), `reserved = 5` (vẫn nguyên vẹn cho Job Card), `available = 0`.
 3. **Thử nghiệm Idempotency & Replay / Conflict [PENDING MERGE — PR #56]:**
    - **Bước 3.1 (Tạo ban đầu):** Gọi `POST /api/v1/parts/counter-sales` với `requestId: "pos-req-demo-001"`, số lượng: 3 cái.
-     * *Kết quả:* HTTP 201 Created. Trả về `CounterSaleResponseDTO` chứa `requestId: "pos-req-demo-001"`, mã phiếu `POS-XXXXXXXX`.
+     * *Kết quả:* HTTP **201 Created**. Trả về `CounterSaleResponseDTO` chứa `requestId: "pos-req-demo-001"`, mã phiếu `POS-XXXXXXXX`.
    - **Bước 3.2 (Replay an toàn):** Giả lập mạng bị lag / timeout, gửi lại y hệt request trên (cùng `requestId: "pos-req-demo-001"` và cùng payload).
-     * *Kết quả mong đợi:* HTTP 200/201. Hệ thống trả về đúng phiếu bán cũ mà **không trừ kho thêm một lần nào nữa** (OnHand vẫn là 5, Available vẫn là 0).
+     * *Kết quả mong đợi:* HTTP **201 Created** (do endpoint cấu hình `HttpStatus.CREATED`). Hệ thống trả về đúng phiếu bán cũ mà **không trừ kho thêm một lần nào nữa** (OnHand vẫn là 5, Available vẫn là 0).
    - **Bước 3.3 (Phát hiện Xung đột Payload):** Gửi lại với cùng `requestId: "pos-req-demo-001"` nhưng đổi số lượng sang 2 cái hoặc đổi món khác.
      * *Kết quả mong đợi:* **BỊ CHẶN VỚI LỖI HTTP 409 CONFLICT** (`Mã requestId 'pos-req-demo-001' đã được sử dụng cho một giao dịch khác`). Toàn vẹn dữ liệu được bảo vệ 100%!
+   - *Lưu ý về dữ liệu lịch sử:* Cơ chế Replay chỉ áp dụng cho các giao dịch mới sau Migration 016 có lưu `request_id` và `payload_hash`. Các giao dịch trước Migration 016 không hỗ trợ replay qua `requestId`.
 
 ### 3. Câu lệnh SQL kiểm tra trên Adminer / PostgreSQL
 ```sql

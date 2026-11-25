@@ -48,13 +48,16 @@ Khi gửi các yêu cầu nhạy cảm làm thay đổi dữ liệu hoặc tồn
 - **Chuẩn sinh mã Client:** Frontend phải sinh một chuỗi `UUID v4` gán vào trường `requestId` (hoặc `referenceNumber` đối với nhập kho).
 - **Ràng buộc kích thước:** `requestId` có độ dài tối đa **128 ký tự** (`@Size(max = 128)`).
 - **Đối soát Response DTO:** Kết quả trả về của `POST /api/v1/parts/counter-sales` (`CounterSaleResponseDTO`) luôn chứa trường `requestId` để Frontend đối soát với request ban đầu.
-- **Cơ chế Replay (Phát lại an toàn):** Nếu người dùng bấm "Xác nhận bán hàng" nhiều lần hoặc kết nối mạng bị gián đoạn, khi gửi lại cùng `requestId` và cùng toàn bộ payload (danh sách món, số lượng, đơn giá, khách hàng), Backend sẽ trả lại thông tin hóa đơn đã tạo trước đó với HTTP 200/201 mà **không trừ kho lần hai** và **không thẩm định lại giá niêm yết**.
+- **Cơ chế Replay (Phát lại an toàn):** Nếu người dùng bấm "Xác nhận bán hàng" nhiều lần hoặc kết nối mạng bị gián đoạn, khi gửi lại cùng `requestId` và cùng toàn bộ payload (danh sách món, số lượng, đơn giá, khách hàng), Backend sẽ trả lại thông tin hóa đơn đã tạo trước đó với mã **`HTTP 201 Created`** mà **không trừ kho lần hai** và **không thẩm định lại giá niêm yết**.
 - **Cơ chế Conflict 409 (Chống nhầm lẫn payload):** Nếu Frontend gửi cùng một `requestId` nhưng lại thay đổi payload (thay đổi món phụ tùng, số lượng hoặc thông tin khách), Backend sẽ lập tức từ chối với HTTP `409 Conflict` để cảnh báo xung đột khóa.
 - **Trường hợp không truyền `requestId`:** Hệ thống vẫn xử lý tạo phiếu bán bình thường nhưng **không bảo đảm chống trùng lặp mạng**. Mã số phiếu bán sẽ được sinh ngẫu nhiên.
 - **Quy tắc Vàng khi gặp Network Timeout / Lỗi kết nối:**
   1. Frontend **BẮT BUỘC GIỮ NGUYÊN `requestId` BAN ĐẦU VÀ CÙNG PAYLOAD** khi thử lại (retry).
   2. Tuyệt đối **KHÔNG ĐƯỢC TỰ Ý SINH `requestId` MỚI** khi chưa rõ kết quả lần gọi trước, nhằm tránh tạo thành 2 phiếu bán độc lập và làm sai lệch tồn kho vật lý.
-- **Khả năng tương thích dữ liệu lịch sử:** Các hóa đơn bán lẻ tạo trước thời điểm nâng cấp Migration 016 có `request_id = NULL`; hệ thống vẫn hoạt động tương thích ngược 100%, không phát sinh lỗi và không chèn dữ liệu giả lập.
+- **Giới hạn tương thích với dữ liệu POS lịch sử:**
+  * Các hóa đơn bán lẻ tạo trước thời điểm nâng cấp Migration 016 có `request_id = NULL` và `payload_hash = NULL`.
+  * **Giới hạn kỹ thuật:** Không thể bảo vệ chống trùng lặp hay replay qua `requestId` cho các hóa đơn lịch sử này. Frontend chỉ có thể tra cứu xem chi tiết hoặc hiển thị trong danh sách lịch sử.
+  * Toàn bộ cơ chế chống trùng lặp Idempotency chỉ áp dụng cho các giao dịch mới tạo kể từ Migration 016.
 - **Thứ tự Deploy an toàn:** Backend phụ tùng yêu cầu thực hiện migration `016_parts_counter_sales_idempotency.sql` trên PostgreSQL trước khi triển khai bản dựng mã nguồn PR #56.
 
 ### 2.3 Cơ chế Bảo vệ Giá trên Màn hình POS Counter Sales

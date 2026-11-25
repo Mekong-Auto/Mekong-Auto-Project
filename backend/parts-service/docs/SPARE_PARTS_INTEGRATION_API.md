@@ -96,9 +96,14 @@
 
 ---
 
-## 3. DANH SÁCH CONTRACT API CHO PHÂN HỆ FINANCE (TÀI CHÍNH / KẾ TOÁN)
+## 3. HỢP ĐỒNG TÍCH HỢP ĐỀ XUẤT CHO PHÂN HỆ FINANCE (TÀI CHÍNH / KẾ TOÁN)
 
-### 3.1 Đối soát Doanh thu Bán lẻ Phụ tùng tại Quầy (POS Sales Audit)
+> [!IMPORTANT]
+> **Phân biệt hiện trạng tích hợp:**
+> - Phân hệ `parts-service` hiện tại **CHƯA ĐƯỢC TÍCH HỢP TRỰC TIẾP THỜI GIAN THỰC (DIRECT RUNTIME INTEGRATION)** với phân hệ Finance qua API Gateway / Webhook hay Message Broker (Kafka/RabbitMQ).
+> - Mục này mô tả **HỢP ĐỒNG TÍCH HỢP ĐỀ XUẤT & ĐIỂM TRUY VẤN KIỂM TOÁN (PROPOSED INTEGRATION CONTRACT & AUDIT ENDPOINTS)** mà `parts-service` đã triển khai sẵn. Phân hệ Finance có thể sử dụng cơ chế Pull Model (gọi REST API định kỳ) để đối soát doanh thu bán lẻ và giá vốn hàng bán, hoặc đăng ký nhận sự kiện khi phân hệ Finance hoàn thiện.
+
+### 3.1 Đối soát Doanh thu Bán lẻ Phụ tùng tại Quầy (POS Sales Audit - Proposed Contract)
 - **Endpoint:** `GET /api/v1/parts/counter-sales`
 - **Query Params:** `page`, `size`, `sort=createdAt,desc`.
 - **Dữ liệu đối soát:** Mã hóa đơn bán lẻ (`saleNumber` dạng `POS-XXXXXXXXXXXXXXXXX`), ID nhân viên bán hàng (`warehouseStaffId`), khách hàng (`customerId`), tổng tiền thanh toán (`totalAmount`), thời điểm lập (`createdAt`).
@@ -107,7 +112,7 @@
   * Hóa đơn chi tiết trả về trường `requestId` (chuỗi UUID client, độ dài tối đa 128 ký tự).
   * Phân hệ Finance / Kế toán có thể đối soát chéo 2 chiều giữa mã phiếu kho (`saleNumber`) và mã giao dịch thanh toán quầy (`requestId`), đảm bảo không có rủi ro ghi nhận doanh thu hai lần hoặc đối soát sai lệch khi có hiện tượng retry mạng.
 
-### 3.2 Đối soát Biến động Kho và Chi phí Xuất kho (COGS - Giá vốn hàng bán)
+### 3.2 Đối soát Biến động Kho và Chi phí Xuất kho (COGS - Giá vốn hàng bán - Proposed Contract)
 - Phân hệ phụ tùng ghi nhận toàn bộ biến động kho vào bảng `part_stock_transactions` với đầy đủ:
   - `transaction_type`: `INBOUND_MANUAL`, `INBOUND_PO`, `OUTBOUND_WORKSHOP`, `OUTBOUND_POS`.
   - `quantity_changed`: Số lượng âm đối với xuất kho, số lượng dương đối với nhập kho.

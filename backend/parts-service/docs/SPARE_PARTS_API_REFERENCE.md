@@ -526,11 +526,11 @@ Khi có lỗi nghiệp vụ hoặc dữ liệu không hợp lệ:
   - `quantityReserved` giữ nguyên.
   - Ghi 1 bản ghi `part_counter_sales` (mã phiếu dạng `POS-XXXXXXXXXXXXXXXXX`, lưu kèm `request_id` và `payload_hash`).
   - Ghi `part_stock_transactions` loại `OUTBOUND_POS`.
-- **Response 201 Created / 200 OK:** `CounterSaleResponseDTO` (bao gồm trường `requestId`).
+- **Response 201 Created:** `CounterSaleResponseDTO` (bao gồm trường `requestId`). Do Controller được định nghĩa `HttpStatus.CREATED`, cả lần tạo mới đầu tiên và các lần Idempotent Replay hợp lệ tiếp theo đều trả về đúng mã trạng thái `201 Created`.
   ```json
   {
     "success": true,
-    "message": "Tạo phiếu bán lẻ phụ tùng thành công",
+    "message": "Tạo phiếu bán lẻ và xuất kho thành công",
     "data": {
       "saleId": "f438ed5f-1403-4ef8-a6fa-2c44557a158b",
       "saleNumber": "POS-20261125-8FA3",
@@ -555,15 +555,17 @@ Khi có lỗi nghiệp vụ hoặc dữ liệu không hợp lệ:
   ```
 - **Cơ chế Idempotency Hardening [PENDING MERGE — PR #56]:**
   - **Quy tắc độ dài `requestId`:** Tối đa 128 ký tự (`@Size(max = 128)`).
-  - **Replay Behavior (Phát lại giao dịch):** Khi client gửi lại yêu cầu có cùng `requestId` và cùng nội dung payload (tính bằng SHA-256 canonical hash gồm danh sách món phụ tùng, số lượng, đơn giá kỳ vọng, mã khách hàng, mã nhân viên), hệ thống nhận diện đây là replay hợp lệ. Backend trả về thông tin hóa đơn đã tạo trước đó với HTTP 200/201 mà **không trừ tồn kho thêm lần nữa** và **không thẩm định lại giá niêm yết**.
+  - **Replay Behavior (Phát lại giao dịch):** Khi client gửi lại yêu cầu có cùng `requestId` và cùng nội dung payload (tính bằng SHA-256 canonical hash gồm danh sách món phụ tùng, số lượng, đơn giá kỳ vọng, mã khách hàng, mã nhân viên), hệ thống nhận diện đây là replay hợp lệ. Backend trả về thông tin hóa đơn đã tạo trước đó với HTTP `201 Created` mà **không trừ tồn kho thêm lần nữa** và **không thẩm định lại giá niêm yết**.
   - **Conflict Behavior (Xung đột mã yêu cầu):** Khi client gửi cùng một `requestId` nhưng thay đổi payload (ví dụ sửa số lượng hoặc đổi sang món phụ tùng khác), hệ thống lập tức từ chối và trả về HTTP `409 Conflict` với thông báo: `Mã requestId '...' đã được sử dụng cho một giao dịch khác`.
   - **Trường hợp không truyền `requestId`:** Hệ thống vẫn chấp nhận xử lý tạo hóa đơn bình thường nhưng **không bảo đảm khả năng chống lặp**. Mã số phiếu bán sẽ được sinh ngẫu nhiên. Frontend được khuyến nghị luôn sinh chuỗi UUID v4 truyền vào `requestId`.
   - **Quy tắc Retry khi gặp sự cố mạng (Network Timeout):**
     - Khi client gọi API nhưng bị timeout, mất kết nối hoặc nhận phản hồi 5xx, Frontend **PHẢI GIỮ NGUYÊN `requestId` BAN ĐẦU VÀ CÙNG PAYLOAD** khi thực hiện retry.
     - Tuyệt đối không sinh `requestId` mới khi chưa nắm rõ trạng thái của giao dịch trước đó.
-  - **Tương thích với dữ liệu POS lịch sử:**
+  - **Giới hạn tương thích với dữ liệu POS lịch sử:**
     - Các hóa đơn POS tạo trước thời điểm áp dụng Migration 016 có `request_id = NULL` và `payload_hash = NULL`.
-    - Hệ thống duy trì tính tương thích ngược 100%: không tự ý điền giá trị giả lập vào DB cũ, các giao dịch mới không có `requestId` vẫn hoạt động độc lập bình thường.
+    - **Giới hạn kỹ thuật:** Hệ thống **KHÔNG THỂ** bảo vệ chống trùng lặp hoặc replay qua `requestId` cho các hóa đơn lịch sử này vì không lưu vết `request_id` hay `payload_hash` trong cơ sở dữ liệu.
+    - Các giao dịch lịch sử này vẫn được hỗ trợ tra cứu bình thường qua `GET /counter-sales/{saleId}` và `GET /counter-sales`, hệ thống không tự ý ghi đè dữ liệu giả lập.
+    - Toàn bộ cơ chế bảo vệ Idempotency (Advisory Lock, Partial Unique Index, SHA-256 Canonical Hash, Replay) chỉ có hiệu lực đầy đủ đối với các giao dịch được tạo mới kể từ sau khi áp dụng Migration 016.
   - **Chi tiết Migration 016 & Quy trình Deploy an toàn:**
     - Migration: `Data Mekong-Auto/postgresql/migrations/016_parts_counter_sales_idempotency.sql`.
     - DDL:
