@@ -459,9 +459,11 @@ class PartCounterSalePostgresIT {
     @Test
     @DisplayName("13. Kịch bản E2E đơn nhất: Khảo sát đối chiếu dữ liệu xuyên suốt từ Tồn kho -> Preview -> Bán hàng -> SQL Thực tế -> Idempotency Replay")
     void testE2EVerificationScenario() {
+        String e2eSuffix = UUID.randomUUID().toString().substring(0, 8);
+        String e2ePartNumber = "OIL-5W30-" + e2eSuffix;
         // 1. Chuẩn bị phụ tùng và tồn kho ban đầu
         Part demoPart = partRepository.save(Part.builder()
-                .partNumber("OIL-5W30-SN")
+                .partNumber(e2ePartNumber)
                 .partName("Dầu nhớt động cơ Mekong 5W-30")
                 .unit("Can 4L")
                 .unitCost(new BigDecimal("180000.00"))

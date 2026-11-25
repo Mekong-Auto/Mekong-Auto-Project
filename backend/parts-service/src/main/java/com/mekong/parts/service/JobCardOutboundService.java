@@ -70,4 +70,19 @@ public interface JobCardOutboundService {
     com.mekong.parts.dto.outbound.PartOutboundIssueResponseDTO issueJobCardParts(
             UUID jobCardId,
             com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO request);
+
+    /**
+     * Giải phóng một phần hoặc toàn bộ số lượng giữ hàng Backorder Hold của một Lệnh sửa chữa.
+     * Sử dụng khi:
+     * 1. Khách hàng hủy Job Card trước khi duyệt báo giá.
+     * 2. Kỹ thuật viên/Khách hàng giảm số lượng phụ tùng cần sửa.
+     * 3. Workshop yêu cầu giải phóng hàng bù về kho khả dụng chung cho xe khác.
+     *
+     * @param jobCardId Định danh UUID của Lệnh sửa chữa
+     * @param request Dữ liệu yêu cầu giải phóng (requestId, holdId/partId tùy chọn, quantity, reason)
+     * @return Kết quả giải phóng chi tiết
+     */
+    com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO releaseBackorderHold(
+            UUID jobCardId,
+            com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO request);
 }
