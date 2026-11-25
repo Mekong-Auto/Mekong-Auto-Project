@@ -56,6 +56,12 @@ public class SecurityConfig {
                                 "/api/v1/sales/me/contracts",
                                 "/api/v1/sales/me/contracts/*/progress")
                         .hasRole("CUSTOMER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/registration-expenses",
+                                "/api/v1/sales/registration-expenses/*",
+                                "/api/v1/sales/bank-loan-dossiers",
+                                "/api/v1/sales/bank-loan-dossiers/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations/*/confirm-deposit",
                                 "/api/v1/sales/contracts/*/confirm-payment")

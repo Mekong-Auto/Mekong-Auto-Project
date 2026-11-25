@@ -150,8 +150,12 @@ public class GlobalExceptionHandler {
             int status = error.getStatusCode().value();
             return response(status, code(status), message(status), Map.of(), request);
         }
-        log.error("Unhandled sales-service exception class={} message={}",
-                exception.getClass().getName(), sanitize(exception.getMessage()), exception);
+        StackTraceElement[] stack = exception.getStackTrace();
+        String topFrame = stack.length > 0
+                ? stack[0].getClassName() + "." + stack[0].getMethodName() + ":" + stack[0].getLineNumber()
+                : "unknown";
+        log.error("Unhandled sales-service exception class={} location={} message={}",
+                exception.getClass().getName(), topFrame, sanitize(exception.getMessage()));
         return response(500, "INTERNAL_ERROR", "An unexpected error occurred", Map.of(), request);
     }
 
