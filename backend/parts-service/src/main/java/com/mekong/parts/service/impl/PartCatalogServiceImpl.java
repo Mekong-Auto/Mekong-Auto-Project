@@ -56,10 +56,20 @@ public class PartCatalogServiceImpl implements PartCatalogService {
         Pageable effectivePageable = ensureDeterministicSort(pageable);
 
         Page<Part> partPage;
-        if (keyword != null && !keyword.trim().isEmpty()) {
-            partPage = partRepository.searchByKeyword(keyword.trim(), effectivePageable);
+        boolean hasKeyword = keyword != null && !keyword.trim().isEmpty();
+        if (hasKeyword) {
+            String trimmedKeyword = keyword.trim();
+            if (status != null) {
+                partPage = partRepository.searchByKeywordAndStatus(trimmedKeyword, status, effectivePageable);
+            } else {
+                partPage = partRepository.searchByKeyword(trimmedKeyword, effectivePageable);
+            }
         } else {
-            partPage = partRepository.findAll(effectivePageable);
+            if (status != null) {
+                partPage = partRepository.findAllByStatus(status, effectivePageable);
+            } else {
+                partPage = partRepository.findAll(effectivePageable);
+            }
         }
 
         if (partPage.isEmpty()) {
@@ -76,7 +86,6 @@ public class PartCatalogServiceImpl implements PartCatalogService {
                 .collect(Collectors.toMap(PartInventory::getPartId, inv -> inv, (inv1, inv2) -> inv1));
 
         List<PartSummaryDTO> dtoList = partPage.getContent().stream()
-                .filter(part -> status == null || part.getStatus() == status)
                 .map(part -> toSummaryDTO(part, inventoryMap.get(part.getPartId())))
                 .toList();
 
@@ -144,8 +153,8 @@ public class PartCatalogServiceImpl implements PartCatalogService {
                 .retailPrice(retailPrice)
                 .warrantyMonths(request.getWarrantyMonths())
                 .minSafetyStock(request.getMinSafetyStock())
+                .status(PartCommercialStatus.ACTIVE)
                 .build();
-        newPart.setStatus(PartCommercialStatus.ACTIVE);
 
         Part savedPart = partRepository.save(newPart);
 
