@@ -33,15 +33,30 @@ function renderWithClient(ui: React.ReactElement) {
   return render(<QueryClientProvider client={testQueryClient}>{ui}</QueryClientProvider>);
 }
 
+function clearAllStorage() {
+  try {
+    sessionStorage.clear();
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.clear();
+    }
+  } catch {
+    // ignore
+  }
+}
+
 describe('FE-06 Phase 5: POS Counter Sales Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    sessionStorage.clear();
+    clearAllStorage();
   });
 
   afterEach(() => {
     cleanup();
-    sessionStorage.clear();
+    clearAllStorage();
   });
 
   const mockPart1: PartSummaryDTO = {
@@ -225,6 +240,7 @@ describe('FE-06 Phase 5: POS Counter Sales Component', () => {
       expect(screen.getByText('FL-001')).toBeDefined();
     });
     fireEvent.click(screen.getByRole('button', { name: /Thêm/i }));
+    await waitFor(() => expect(screen.getByText(/Giỏ hàng xuất bán \(1 món\)/i)).toBeDefined());
 
     const previewBtn = screen.getByRole('button', { name: /Xem trước & Kiểm tra tồn \(Preview\)/i });
     fireEvent.click(previewBtn);
@@ -273,6 +289,7 @@ describe('FE-06 Phase 5: POS Counter Sales Component', () => {
       expect(screen.getByText('BP-002')).toBeDefined();
     });
     fireEvent.click(screen.getByRole('button', { name: /Thêm/i }));
+    await waitFor(() => expect(screen.getByText(/Giỏ hàng xuất bán \(1 món\)/i)).toBeDefined());
 
     // Preview
     fireEvent.click(screen.getByRole('button', { name: /Xem trước & Kiểm tra tồn \(Preview\)/i }));
@@ -307,6 +324,7 @@ describe('FE-06 Phase 5: POS Counter Sales Component', () => {
     });
     await waitFor(() => expect(screen.getByText('FL-001')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Thêm/i }));
+    await waitFor(() => expect(screen.getByText(/Giỏ hàng xuất bán \(1 món\)/i)).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Xem trước & Kiểm tra tồn \(Preview\)/i }));
 
     await waitFor(() => expect(screen.getByText(/Tồn kho đáp ứng đầy đủ/i)).toBeDefined());
@@ -351,6 +369,7 @@ describe('FE-06 Phase 5: POS Counter Sales Component', () => {
     });
     await waitFor(() => expect(screen.getByText('FL-001')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Thêm/i }));
+    await waitFor(() => expect(screen.getByText(/Giỏ hàng xuất bán \(1 món\)/i)).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Xem trước & Kiểm tra tồn \(Preview\)/i }));
 
     await waitFor(() => expect(screen.getByText(/Tồn kho đáp ứng đầy đủ/i)).toBeDefined());
@@ -396,6 +415,7 @@ describe('FE-06 Phase 5: POS Counter Sales Component', () => {
     });
     await waitFor(() => expect(screen.getByText('FL-001')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Thêm/i }));
+    await waitFor(() => expect(screen.getByText(/Giỏ hàng xuất bán \(1 món\)/i)).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /Xem trước & Kiểm tra tồn \(Preview\)/i }));
 
     await waitFor(() => expect(screen.getByText(/Tồn kho đáp ứng đầy đủ/i)).toBeDefined());
