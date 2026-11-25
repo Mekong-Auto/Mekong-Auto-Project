@@ -1,8 +1,6 @@
 package com.mekong.workshop.dto;
 
-import java.time.LocalDateTime;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,10 +17,10 @@ public record JobCardResponse(
         String initialSymptoms,
         String serviceType,
         String status,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime startTime,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime endTime,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime createdAt,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime promisedAt,
+        OffsetDateTime startTime,
+        OffsetDateTime endTime,
+        OffsetDateTime createdAt,
+        OffsetDateTime promisedAt,
         String bayNumber,
         String advisorName,
         List<String> technicianNames,

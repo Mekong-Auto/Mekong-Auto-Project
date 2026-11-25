@@ -1,6 +1,8 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.RecallCheckResponse;
+import com.mekong.workshop.repository.RecallCampaignRepository;
+import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,7 +30,7 @@ class RecallServiceTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://oem.test");
         mockServer = MockRestServiceServer.bindTo(builder).build();
-        recallService = new RecallService(builder.build());
+        recallService = new RecallService(builder.build(), mock(RecallCampaignRepository.class), mock(RecallCampaignVinRepository.class));
     }
 
     @AfterEach

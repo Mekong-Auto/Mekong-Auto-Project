@@ -1,9 +1,11 @@
 package com.mekong.workshop.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.mekong.workshop.util.VietnamOffsetDateTimeDeserializer;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,7 +16,8 @@ public record PartsBackorderResponse(
         @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
         LocalDate expectedDeliveryDate,
         UUID createdBy,
-        LocalDateTime createdAt,
+        @JsonDeserialize(using = VietnamOffsetDateTimeDeserializer.class)
+        OffsetDateTime createdAt,
         UUID targetJobCardId,
         Integer totalItems,
         Integer totalQuantityOrdered,

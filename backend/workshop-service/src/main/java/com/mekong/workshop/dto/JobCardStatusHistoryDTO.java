@@ -1,11 +1,9 @@
 package com.mekong.workshop.dto;
 
-import java.time.LocalDateTime;
-import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
+import java.time.OffsetDateTime;
 
 public record JobCardStatusHistoryDTO(
         String status,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime changedAt,
+        OffsetDateTime changedAt,
         String changedBy) {
 }
