@@ -19,7 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class VehicleService {
@@ -32,14 +31,6 @@ public class VehicleService {
     private final JobTaskRepository jobTaskRepository;
     private final MaintenancePackageRepository maintenancePackageRepository;
 
-    public VehicleService(CustomerVehicleRepository customerVehicleRepository,
-                          JobCardRepository jobCardRepository,
-                          ServiceQuotationRepository quotationRepository,
-                          JobTaskRepository jobTaskRepository) {
-        this(customerVehicleRepository, jobCardRepository, quotationRepository, jobTaskRepository, null);
-    }
-
-    @Autowired
     public VehicleService(CustomerVehicleRepository customerVehicleRepository,
                           JobCardRepository jobCardRepository,
                           ServiceQuotationRepository quotationRepository,
@@ -185,15 +176,13 @@ public class VehicleService {
         if (currentMileage == null) {
             return null;
         }
-        if (maintenancePackageRepository != null) {
-            Integer milestone = maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc().stream()
-                    .map(com.mekong.workshop.entity.MaintenancePackage::getMileageMilestone)
-                    .filter(value -> value != null && value > currentMileage)
-                    .findFirst()
-                    .orElse(null);
-            if (milestone != null) {
-                return milestone;
-            }
+        Integer milestone = maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc().stream()
+                .map(com.mekong.workshop.entity.MaintenancePackage::getMileageMilestone)
+                .filter(value -> value != null && value > currentMileage)
+                .findFirst()
+                .orElse(null);
+        if (milestone != null) {
+            return milestone;
         }
         return ((currentMileage / 5000) + 1) * 5000;
     }

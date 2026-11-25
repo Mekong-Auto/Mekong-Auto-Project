@@ -173,4 +173,23 @@ class AppointmentServiceTest {
         assertEquals("SLOT_FULL", exception.getCode());
         verify(appointmentRepository, never()).save(any());
     }
+
+    @Test
+    void customerBookingReturnsWorkshopNotReadyWhenNoActiveBays() {
+        Appointment appointment = new Appointment();
+        appointment.setVin(vin);
+        appointment.setAppointmentDate(LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1).withMinute(30).withSecond(0).withNano(0));
+        appointment.setServiceType("GENERAL_REPAIR");
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin(vin);
+        vehicle.setCustomerId(customerId);
+        when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
+        when(serviceBayRepository.countByActiveTrue()).thenReturn(0L);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(appointment, customerId));
+
+        assertEquals("WORKSHOP_NOT_READY", exception.getCode());
+        verify(appointmentRepository, never()).save(any());
+    }
 }

@@ -12,7 +12,6 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,7 +37,6 @@ public class ServiceQuotationService {
     private final PartsClient partsClient;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
 
-    @Autowired
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
                                    JobCardRepository jobCardRepository,
@@ -53,13 +51,6 @@ public class ServiceQuotationService {
         this.statusHistoryRepository = statusHistoryRepository;
     }
 
-    public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
-                                   JobTaskRepository jobTaskRepository,
-                                   JobCardRepository jobCardRepository,
-                                   ObjectMapper objectMapper,
-                                   PartsClient partsClient) {
-        this(quotationRepository, jobTaskRepository, jobCardRepository, objectMapper, partsClient, null);
-    }
 
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
@@ -265,11 +256,9 @@ public class ServiceQuotationService {
                 ? "Rejected by customer" : reason.trim());
         quotation.setCustomerRejectedAt(LocalDateTime.now(VIETNAM_ZONE));
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
-        if (statusHistoryRepository != null) {
-            statusHistoryRepository.save(new JobCardStatusHistory(null, quotation.getJobCardId(),
-                    "QUOTATION_REJECTED", LocalDateTime.now(VIETNAM_ZONE),
-                    customerId == null ? "system" : customerId.toString()));
-        }
+        statusHistoryRepository.save(new JobCardStatusHistory(null, quotation.getJobCardId(),
+                "QUOTATION_REJECTED", LocalDateTime.now(VIETNAM_ZONE),
+                customerId == null ? "system" : customerId.toString()));
         markAsCurrent(quotation);
         return quotationRepository.save(quotation);
     }

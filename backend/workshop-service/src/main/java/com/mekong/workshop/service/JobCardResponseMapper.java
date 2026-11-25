@@ -3,17 +3,21 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardStatusHistoryDTO;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
-import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
-import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,13 +25,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.time.ZoneId;
-import java.time.LocalDateTime;
 
 @Service
 public class JobCardResponseMapper {
 
     private static final List<String> ACTIVE_TASK_STATUSES = List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+    private static final ZoneOffset VIETNAM_OFFSET = ZoneOffset.ofHours(7);
 
     private final JobTaskRepository jobTaskRepository;
     private final ServiceBayRepository serviceBayRepository;
@@ -36,7 +39,6 @@ public class JobCardResponseMapper {
     private final ServiceQuotationRepository quotationRepository;
     private final JobCardIntakePhotoRepository intakePhotoRepository;
 
-    @Autowired
     public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
                                  ServiceBayRepository serviceBayRepository,
                                  WorkshopPersonnelRepository personnelRepository,
@@ -49,14 +51,6 @@ public class JobCardResponseMapper {
         this.statusHistoryRepository = statusHistoryRepository;
         this.quotationRepository = quotationRepository;
         this.intakePhotoRepository = intakePhotoRepository;
-    }
-
-    public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
-                                 ServiceBayRepository serviceBayRepository,
-                                 WorkshopPersonnelRepository personnelRepository,
-                                 JobCardStatusHistoryRepository statusHistoryRepository) {
-        this(jobTaskRepository, serviceBayRepository, personnelRepository, statusHistoryRepository,
-                null, null);
     }
 
     public JobCardResponse toResponse(JobCard jobCard) {
@@ -101,7 +95,9 @@ public class JobCardResponseMapper {
         List<JobCardStatusHistoryDTO> statusHistory =
                 statusHistoryRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCard.getId()).stream()
                         .map(history -> new JobCardStatusHistoryDTO(
-                                history.getStatus(), history.getChangedAt(), history.getChangedBy()))
+                                history.getStatus(),
+                                toVietnamOffset(history.getChangedAt()),
+                                history.getChangedBy()))
                         .toList();
 
         return new JobCardResponse(
@@ -117,10 +113,10 @@ public class JobCardResponseMapper {
                 jobCard.getInitialSymptoms(),
                 jobCard.getServiceType(),
                 jobCard.getStatus(),
-                jobCard.getStartTime(),
-                jobCard.getEndTime(),
-                jobCard.getCreatedAt(),
-                jobCard.getPromisedAt(),
+                toVietnamOffset(jobCard.getStartTime()),
+                toVietnamOffset(jobCard.getEndTime()),
+                toVietnamOffset(jobCard.getCreatedAt()),
+                toVietnamOffset(jobCard.getPromisedAt()),
                 bayNumber,
                 advisorName,
                 technicianNames,
@@ -128,17 +124,20 @@ public class JobCardResponseMapper {
                 jobCard.getCancelledReason(),
                 personnelById.containsKey(jobCard.getServiceAdvisorId())
                         ? personnelById.get(jobCard.getServiceAdvisorId()).getPhone() : null,
-                quotationRepository == null ? null : quotationRepository.findByJobCardId(jobCard.getId()).stream()
-                        .filter(com.mekong.workshop.entity.ServiceQuotation::isCurrent)
-                        .map(com.mekong.workshop.entity.ServiceQuotation::getId)
+                quotationRepository.findByJobCardId(jobCard.getId()).stream()
+                        .filter(ServiceQuotation::isCurrent)
+                        .map(ServiceQuotation::getId)
                         .findFirst().orElse(null),
-                intakePhotoRepository == null ? List.of() : intakePhotoRepository
-                        .findByJobCardIdOrderByCreatedAtAsc(jobCard.getId()).stream()
-                        .map(com.mekong.workshop.entity.JobCardIntakePhoto::getPhotoUrl)
+                intakePhotoRepository.findByJobCardIdOrderByCreatedAtAsc(jobCard.getId()).stream()
+                        .map(JobCardIntakePhoto::getPhotoUrl)
                         .toList());
     }
 
     public List<JobCardResponse> toResponses(List<JobCard> jobCards) {
         return jobCards.stream().map(this::toResponse).toList();
+    }
+
+    private static OffsetDateTime toVietnamOffset(LocalDateTime dateTime) {
+        return dateTime == null ? null : dateTime.atOffset(VIETNAM_OFFSET);
     }
 }

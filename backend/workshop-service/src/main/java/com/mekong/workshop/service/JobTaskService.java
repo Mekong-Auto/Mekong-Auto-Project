@@ -8,7 +8,6 @@ import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -29,7 +28,6 @@ public class JobTaskService {
     private final ServiceBayRepository serviceBayRepository;
     private final WorkshopPersonnelRepository personnelRepository;
 
-    @Autowired
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           ServiceQuotationRepository quotationRepository,
     ServiceBayRepository serviceBayRepository,
@@ -40,11 +38,6 @@ public class JobTaskService {
         this.personnelRepository = personnelRepository;
     }
 
-    public JobTaskService(JobTaskRepository jobTaskRepository,
-                          ServiceQuotationRepository quotationRepository,
-                          ServiceBayRepository serviceBayRepository) {
-        this(jobTaskRepository, quotationRepository, serviceBayRepository, null);
-    }
 
     public JobTask create(UUID jobCardId, JobTask task) {
         task.setJobCardId(jobCardId);
@@ -66,7 +59,7 @@ public class JobTaskService {
 
     private List<JobTask> enrich(List<JobTask> tasks) {
         return tasks.stream().peek(task -> {
-            if (personnelRepository != null && task.getTechnicianId() != null) {
+            if (task.getTechnicianId() != null) {
                 personnelRepository.findById(task.getTechnicianId())
                         .ifPresent(person -> task.setTechnicianName(person.getFullName()));
             }
