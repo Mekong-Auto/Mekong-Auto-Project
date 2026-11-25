@@ -240,14 +240,21 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
 
             // Kiểm tra và xác định đơn giá niêm yết
             BigDecimal unitPrice = part.getRetailPrice();
-            if (item.getUnitPrice() != null && item.getUnitPrice().compareTo(unitPrice) != 0) {
-                throw new IllegalArgumentException(String.format(
-                        "Đơn giá của phụ tùng '%s' (%.2f) không khớp với giá niêm yết bán lẻ (%.2f). Backend không hỗ trợ ghi đè giá bán.",
-                        part.getPartNumber(), item.getUnitPrice(), unitPrice));
+            if (item.getExpectedUnitPrice() != null && item.getExpectedUnitPrice().compareTo(unitPrice) != 0) {
+                throw new PartCounterSaleConflictException(String.format(
+                        "Đơn giá niêm yết của phụ tùng '%s' đã thay đổi kể từ khi xem trước (Kỳ vọng: %.2f, Hiện hành: %.2f). Vui lòng xem trước lại để cập nhật giá mới nhất.",
+                        part.getPartNumber(), item.getExpectedUnitPrice(), unitPrice));
             }
 
             BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(item.getQuantity())).setScale(2, RoundingMode.HALF_UP);
             totalSaleAmount = totalSaleAmount.add(lineTotal);
+
+            BigDecimal maxAllowedAmount = new BigDecimal("999999999999.99");
+            if (totalSaleAmount.compareTo(maxAllowedAmount) > 0) {
+                throw new IllegalArgumentException(String.format(
+                        "Tổng giá trị phiếu bán lẻ vượt quá giới hạn tối đa cho phép (%.2f > %.2f)",
+                        totalSaleAmount, maxAllowedAmount));
+            }
 
             lockedParts.put(partId, part);
             lockedInventories.put(partId, inventory);
@@ -299,7 +306,7 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
                     .balanceUnitCost(part.getUnitCost())
                     .warehouseLocation(inventory.getWarehouseLocation())
                     .performedBy(request.getWarehouseStaffId())
-                    .notes(request.getNotes() != null && !request.getNotes().isBlank() ? request.getNotes() : "Bán lẻ phụ tùng tại quầy")
+                    .notes("Bán lẻ phụ tùng tại quầy (" + effectiveSaleNumber + ")")
                     .createdAt(LocalDateTime.now())
                     .build();
             stockTransactions.add(tx);
@@ -419,12 +426,15 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
             return false;
         }
 
-        Map<UUID, Integer> existingMap = existingItems.stream()
-                .collect(Collectors.toMap(PartCounterSaleItem::getPartId, PartCounterSaleItem::getQuantity));
+        Map<UUID, PartCounterSaleItem> existingMap = existingItems.stream()
+                .collect(Collectors.toMap(PartCounterSaleItem::getPartId, item -> item));
 
         for (CounterSaleItemRequestDTO item : reqItems) {
-            Integer existingQty = existingMap.get(item.getPartId());
-            if (existingQty == null || !existingQty.equals(item.getQuantity())) {
+            PartCounterSaleItem existingItem = existingMap.get(item.getPartId());
+            if (existingItem == null || !Objects.equals(existingItem.getQuantity(), item.getQuantity())) {
+                return false;
+            }
+            if (item.getExpectedUnitPrice() != null && item.getExpectedUnitPrice().compareTo(existingItem.getUnitPrice()) != 0) {
                 return false;
             }
         }
@@ -488,7 +498,6 @@ public class PartCounterSaleServiceImpl implements PartCounterSaleService {
                 .warehouseStaffId(sale.getWarehouseStaffId())
                 .totalAmount(sale.getTotalAmount())
                 .createdAt(sale.getCreatedAt())
-                .notes(null)
                 .items(itemDTOs)
                 .build();
     }

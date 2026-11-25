@@ -17,14 +17,13 @@ public class CounterSaleResponseDTO {
     private UUID warehouseStaffId;
     private BigDecimal totalAmount;
     private LocalDateTime createdAt;
-    private String notes;
     private List<CounterSaleItemResponseDTO> items = new ArrayList<>();
 
     public CounterSaleResponseDTO() {
     }
 
     public CounterSaleResponseDTO(UUID saleId, String saleNumber, UUID customerId, UUID warehouseStaffId,
-                                  BigDecimal totalAmount, LocalDateTime createdAt, String notes,
+                                  BigDecimal totalAmount, LocalDateTime createdAt,
                                   List<CounterSaleItemResponseDTO> items) {
         this.saleId = saleId;
         this.saleNumber = saleNumber;
@@ -32,7 +31,6 @@ public class CounterSaleResponseDTO {
         this.warehouseStaffId = warehouseStaffId;
         this.totalAmount = totalAmount;
         this.createdAt = createdAt;
-        this.notes = notes;
         this.items = items != null ? items : new ArrayList<>();
     }
 
@@ -88,14 +86,6 @@ public class CounterSaleResponseDTO {
         this.createdAt = createdAt;
     }
 
-    public String getNotes() {
-        return notes;
-    }
-
-    public void setNotes(String notes) {
-        this.notes = notes;
-    }
-
     public List<CounterSaleItemResponseDTO> getItems() {
         return items;
     }
@@ -111,7 +101,6 @@ public class CounterSaleResponseDTO {
         private UUID warehouseStaffId;
         private BigDecimal totalAmount;
         private LocalDateTime createdAt;
-        private String notes;
         private List<CounterSaleItemResponseDTO> items = new ArrayList<>();
 
         public Builder saleId(UUID saleId) {
@@ -144,18 +133,13 @@ public class CounterSaleResponseDTO {
             return this;
         }
 
-        public Builder notes(String notes) {
-            this.notes = notes;
-            return this;
-        }
-
         public Builder items(List<CounterSaleItemResponseDTO> items) {
             this.items = items;
             return this;
         }
 
         public CounterSaleResponseDTO build() {
-            return new CounterSaleResponseDTO(saleId, saleNumber, customerId, warehouseStaffId, totalAmount, createdAt, notes, items);
+            return new CounterSaleResponseDTO(saleId, saleNumber, customerId, warehouseStaffId, totalAmount, createdAt, items);
         }
     }
 }

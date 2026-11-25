@@ -2,14 +2,27 @@ package com.mekong.parts.service;
 
 import com.mekong.parts.PartsServiceApplication;
 import com.mekong.parts.common.exception.PartCounterSaleConflictException;
+import com.mekong.parts.common.exception.PartReservationConflictException;
+import com.mekong.parts.dto.outbound.PartOutboundIssueItemRequestDTO;
+import com.mekong.parts.dto.outbound.PartOutboundIssueRequestDTO;
+import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.PartReservationItemRequestDTO;
+import com.mekong.parts.dto.PartReservationReleaseRequestDTO;
+import com.mekong.parts.dto.PartReservationRequestDTO;
 import com.mekong.parts.dto.StockInboundRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveItemRequestDTO;
+import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
 import com.mekong.parts.dto.countersale.CounterSaleItemRequestDTO;
 import com.mekong.parts.dto.countersale.CounterSaleResponseDTO;
 import com.mekong.parts.dto.countersale.CreateCounterSaleRequestDTO;
 import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
+import com.mekong.parts.entity.PartPOItem;
+import com.mekong.parts.entity.PartPurchaseOrder;
 import com.mekong.parts.entity.PartStockTransaction;
 import com.mekong.parts.repository.PartInventoryRepository;
+import com.mekong.parts.repository.PartPOItemRepository;
+import com.mekong.parts.repository.PartPurchaseOrderRepository;
 import com.mekong.parts.repository.PartRepository;
 import com.mekong.parts.repository.PartStockTransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +40,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,6 +56,12 @@ class PartCounterSaleConcurrencyIT {
     private StockInboundService stockInboundService;
 
     @Autowired
+    private JobCardOutboundService jobCardOutboundService;
+
+    @Autowired
+    private PartBackorderService backorderService;
+
+    @Autowired
     private PartRepository partRepository;
 
     @Autowired
@@ -49,6 +69,12 @@ class PartCounterSaleConcurrencyIT {
 
     @Autowired
     private PartStockTransactionRepository partStockTransactionRepository;
+
+    @Autowired
+    private PartPurchaseOrderRepository purchaseOrderRepository;
+
+    @Autowired
+    private PartPOItemRepository poItemRepository;
 
     private Part part1;
     private Part part2;
@@ -323,5 +349,313 @@ class PartCounterSaleConcurrencyIT {
         // Ban đầu 10, bán 4 (-4), nhập 10 (+10) => Kết quả phải chính xác 16
         PartInventory finalInv = partInventoryRepository.findByPartId(part1.getPartId()).orElseThrow();
         assertEquals(16, finalInv.getQuantityOnHand());
+    }
+
+    @Test
+    @DisplayName("5. POS cạnh tranh với Workshop Reserve: Tổng nhu cầu vượt tồn khả dụng -> đúng 1 bên thành công, không âm tồn")
+    void testConcurrentSales_CompetingWithWorkshopReserve() throws InterruptedException {
+        // Tồn on_hand = 10, reserved = 0 => available = 10.
+        partInventoryRepository.save(PartInventory.builder()
+                .partId(part1.getPartId())
+                .warehouseLocation("MAIN_WAREHOUSE")
+                .quantityOnHand(10)
+                .quantityReserved(0)
+                .build());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+
+        AtomicBoolean posSuccess = new AtomicBoolean(false);
+        AtomicBoolean reserveSuccess = new AtomicBoolean(false);
+
+        // Luồng 1: POS mua 6 cái
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                CreateCounterSaleRequestDTO saleReq = CreateCounterSaleRequestDTO.builder()
+                        .warehouseStaffId(staffId)
+                        .items(List.of(new CounterSaleItemRequestDTO(part1.getPartId(), 6)))
+                        .build();
+                counterSaleService.createSale(saleReq);
+                posSuccess.set(true);
+            } catch (PartCounterSaleConflictException ignored) {
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Workshop giữ chỗ 6 cái cho Job Card
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                PartReservationRequestDTO resReq = PartReservationRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .items(List.of(new PartReservationItemRequestDTO(part1.getPartNumber(), 6)))
+                        .build();
+                jobCardOutboundService.reserveJobCardParts(jobCardId, resReq);
+                reserveSuccess.set(true);
+            } catch (PartReservationConflictException ignored) {
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        // Đúng 1 bên thành công vì tổng nhu cầu 12 > 10 khả dụng
+        assertTrue(posSuccess.get() ^ reserveSuccess.get(), "Chỉ đúng 1 trong 2 thao tác được phép thành công");
+
+        PartInventory inv = partInventoryRepository.findByPartId(part1.getPartId()).orElseThrow();
+        if (posSuccess.get()) {
+            assertEquals(4, inv.getQuantityOnHand());
+            assertEquals(0, inv.getQuantityReserved());
+        } else {
+            assertEquals(10, inv.getQuantityOnHand());
+            assertEquals(6, inv.getQuantityReserved());
+        }
+        assertTrue(inv.getQuantityOnHand() >= inv.getQuantityReserved());
+        assertTrue(inv.getQuantityAvailable() >= 0);
+    }
+
+    @Test
+    @DisplayName("6. POS cạnh tranh với Workshop Release: Giải phóng giữ chỗ và bán tại quầy không gây sai lệch tồn kho")
+    void testConcurrentSales_CompetingWithWorkshopRelease() throws InterruptedException {
+        // Tồn on_hand = 10, ban đầu reserved = 0.
+        partInventoryRepository.save(PartInventory.builder()
+                .partId(part1.getPartId())
+                .warehouseLocation("MAIN_WAREHOUSE")
+                .quantityOnHand(10)
+                .quantityReserved(0)
+                .build());
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        // Tạo trước reservation 6 cái => on_hand = 10, reserved = 6, available = 4
+        jobCardOutboundService.reserveJobCardParts(jobCardId, PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(part1.getPartNumber(), 6)))
+                .build());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+
+        // Luồng 1: POS mua 3 cái
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                CreateCounterSaleRequestDTO saleReq = CreateCounterSaleRequestDTO.builder()
+                        .warehouseStaffId(staffId)
+                        .items(List.of(new CounterSaleItemRequestDTO(part1.getPartId(), 3)))
+                        .build();
+                counterSaleService.createSale(saleReq);
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Workshop giải phóng 6 cái đã giữ chỗ
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                PartReservationReleaseRequestDTO releaseReq = PartReservationReleaseRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .reason("Khách hủy báo giá")
+                        .build();
+                jobCardOutboundService.releaseJobCardParts(jobCardId, releaseReq);
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        PartInventory inv = partInventoryRepository.findByPartId(part1.getPartId()).orElseThrow();
+        // Bán 3 (-3 on_hand) => on_hand = 7. Release 6 (-6 reserved) => reserved = 0. available = 7.
+        assertEquals(7, inv.getQuantityOnHand());
+        assertEquals(0, inv.getQuantityReserved());
+        assertEquals(7, inv.getQuantityAvailable());
+    }
+
+    @Test
+    @DisplayName("7. POS cạnh tranh với Workshop Issue: Xuất kho xưởng và bán lẻ quầy đồng thời không xung đột")
+    void testConcurrentSales_CompetingWithWorkshopIssue() throws InterruptedException {
+        // Tồn on_hand = 15, ban đầu reserved = 0.
+        partInventoryRepository.save(PartInventory.builder()
+                .partId(part1.getPartId())
+                .warehouseLocation("MAIN_WAREHOUSE")
+                .quantityOnHand(15)
+                .quantityReserved(0)
+                .build());
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        // Giữ chỗ 6 cái => on_hand = 15, reserved = 6, available = 9
+        jobCardOutboundService.reserveJobCardParts(jobCardId, PartReservationRequestDTO.builder()
+                .quotationId(quotationId)
+                .quotationVersion(1)
+                .items(List.of(new PartReservationItemRequestDTO(part1.getPartNumber(), 6)))
+                .build());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+
+        // Luồng 1: POS mua 4 cái
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                CreateCounterSaleRequestDTO saleReq = CreateCounterSaleRequestDTO.builder()
+                        .warehouseStaffId(staffId)
+                        .items(List.of(new CounterSaleItemRequestDTO(part1.getPartId(), 4)))
+                        .build();
+                counterSaleService.createSale(saleReq);
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Workshop xuất kho 4 cái theo phiếu giữ chỗ
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                PartOutboundIssueRequestDTO issueReq = PartOutboundIssueRequestDTO.builder()
+                        .quotationId(quotationId)
+                        .quotationVersion(1)
+                        .requestId(UUID.randomUUID())
+                        .performedBy(staffId)
+                        .items(List.of(PartOutboundIssueItemRequestDTO.builder()
+                                .partNumber(part1.getPartNumber())
+                                .quantity(4)
+                                .build()))
+                        .build();
+                jobCardOutboundService.issueJobCardParts(jobCardId, issueReq);
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        // Ban đầu on_hand=15, POS bán 4 (-4), Workshop xuất 4 (-4) => on_hand = 7.
+        // Reserved ban đầu 6, Workshop xuất 4 (-4) => reserved = 2.
+        // Available = 7 - 2 = 5.
+        PartInventory inv = partInventoryRepository.findByPartId(part1.getPartId()).orElseThrow();
+        assertEquals(7, inv.getQuantityOnHand());
+        assertEquals(2, inv.getQuantityReserved());
+        assertEquals(5, inv.getQuantityAvailable());
+    }
+
+    @Test
+    @DisplayName("8. POS cạnh tranh với Backorder Receive: Nhận hàng bù từ NCC và bán tại quầy đồng thời")
+    void testConcurrentSales_CompetingWithBackorderReceive() throws InterruptedException {
+        // Tồn on_hand = 0, reserved = 0 => available = 0.
+        partInventoryRepository.save(PartInventory.builder()
+                .partId(part1.getPartId())
+                .warehouseLocation("MAIN_WAREHOUSE")
+                .quantityOnHand(0)
+                .quantityReserved(0)
+                .build());
+
+        // Chuẩn bị đơn PO Backorder ở trạng thái ORDERED_FACTORY
+        PartPurchaseOrder po = purchaseOrderRepository.save(PartPurchaseOrder.builder()
+                .poNumber("BO-CONC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(staffId)
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.save(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part1.getPartId())
+                .quantityOrdered(10)
+                .quantityReceived(0)
+                .targetJobCardId(UUID.randomUUID())
+                .build());
+        po.addItem(poItem);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+
+        AtomicBoolean posSuccess = new AtomicBoolean(false);
+
+        // Luồng 1: POS muốn mua 3 cái
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                CreateCounterSaleRequestDTO saleReq = CreateCounterSaleRequestDTO.builder()
+                        .warehouseStaffId(staffId)
+                        .items(List.of(new CounterSaleItemRequestDTO(part1.getPartId(), 3)))
+                        .build();
+                counterSaleService.createSale(saleReq);
+                posSuccess.set(true);
+            } catch (PartCounterSaleConflictException ignored) {
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        // Luồng 2: Nhận 10 cái từ Backorder về kho
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                PartBackorderReceiveRequestDTO rcvReq = PartBackorderReceiveRequestDTO.builder()
+                        .requestId(UUID.randomUUID())
+                        .performedBy(staffId)
+                        .referenceNumber("GRN-CONC-" + UUID.randomUUID().toString().substring(0, 6))
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem.getPoItemId())
+                                .partId(part1.getPartId())
+                                .quantity(10)
+                                .unitCost(new BigDecimal("180000.00"))
+                                .build()))
+                        .build();
+                backorderService.receiveBackorder(po.getPoId(), rcvReq);
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        PartInventory inv = partInventoryRepository.findByPartId(part1.getPartId()).orElseThrow();
+        if (posSuccess.get()) {
+            // Nhập 10, bán 3 => on_hand = 7
+            assertEquals(7, inv.getQuantityOnHand());
+        } else {
+            // POS chạy trước khi nhập xong nên bị từ chối; sau đó nhập 10 => on_hand = 10
+            assertEquals(10, inv.getQuantityOnHand());
+        }
+        assertTrue(inv.getQuantityOnHand() >= 0);
     }
 }

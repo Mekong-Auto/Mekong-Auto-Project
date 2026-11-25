@@ -1,5 +1,6 @@
 package com.mekong.parts.dto.countersale;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
@@ -20,11 +21,13 @@ public class CounterSaleItemRequestDTO {
     private Integer quantity;
 
     /**
-     * Đơn giá bán lẻ đề xuất từ client (Tùy chọn).
-     * Backend là nguồn xác định giá bán chính thức (từ parts.retail_price).
-     * Nếu client truyền vào, backend sẽ kiểm tra khớp với giá niêm yết và từ chối nếu có sự sai lệch.
+     * Đơn giá bán lẻ kỳ vọng từ client (lấy từ kết quả Preview).
+     * Hỗ trợ alias unitPrice để tương thích.
+     * Backend luôn là nguồn xác định giá bán chính thức (từ parts.retail_price).
+     * Nếu client truyền vào, backend kiểm tra khớp với giá niêm yết hiện hành và từ chối nếu có sự thay đổi giá sau Preview.
      */
-    private BigDecimal unitPrice;
+    @JsonAlias({"unitPrice"})
+    private BigDecimal expectedUnitPrice;
 
     public CounterSaleItemRequestDTO() {
     }
@@ -33,10 +36,10 @@ public class CounterSaleItemRequestDTO {
         this(partId, quantity, null);
     }
 
-    public CounterSaleItemRequestDTO(UUID partId, Integer quantity, BigDecimal unitPrice) {
+    public CounterSaleItemRequestDTO(UUID partId, Integer quantity, BigDecimal expectedUnitPrice) {
         this.partId = partId;
         this.quantity = quantity;
-        this.unitPrice = unitPrice;
+        this.expectedUnitPrice = expectedUnitPrice;
     }
 
     public static Builder builder() {
@@ -59,12 +62,20 @@ public class CounterSaleItemRequestDTO {
         this.quantity = quantity;
     }
 
+    public BigDecimal getExpectedUnitPrice() {
+        return expectedUnitPrice;
+    }
+
+    public void setExpectedUnitPrice(BigDecimal expectedUnitPrice) {
+        this.expectedUnitPrice = expectedUnitPrice;
+    }
+
     public BigDecimal getUnitPrice() {
-        return unitPrice;
+        return expectedUnitPrice;
     }
 
     public void setUnitPrice(BigDecimal unitPrice) {
-        this.unitPrice = unitPrice;
+        this.expectedUnitPrice = unitPrice;
     }
 
     @Override
@@ -72,7 +83,9 @@ public class CounterSaleItemRequestDTO {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         CounterSaleItemRequestDTO that = (CounterSaleItemRequestDTO) o;
-        return Objects.equals(partId, that.partId) && Objects.equals(quantity, that.quantity);
+        return Objects.equals(partId, that.partId) &&
+               Objects.equals(quantity, that.quantity) &&
+               (expectedUnitPrice == null || that.expectedUnitPrice == null || expectedUnitPrice.compareTo(that.expectedUnitPrice) == 0);
     }
 
     @Override
@@ -83,7 +96,7 @@ public class CounterSaleItemRequestDTO {
     public static class Builder {
         private UUID partId;
         private Integer quantity;
-        private BigDecimal unitPrice;
+        private BigDecimal expectedUnitPrice;
 
         public Builder partId(UUID partId) {
             this.partId = partId;
@@ -95,13 +108,18 @@ public class CounterSaleItemRequestDTO {
             return this;
         }
 
+        public Builder expectedUnitPrice(BigDecimal expectedUnitPrice) {
+            this.expectedUnitPrice = expectedUnitPrice;
+            return this;
+        }
+
         public Builder unitPrice(BigDecimal unitPrice) {
-            this.unitPrice = unitPrice;
+            this.expectedUnitPrice = unitPrice;
             return this;
         }
 
         public CounterSaleItemRequestDTO build() {
-            return new CounterSaleItemRequestDTO(partId, quantity, unitPrice);
+            return new CounterSaleItemRequestDTO(partId, quantity, expectedUnitPrice);
         }
     }
 }

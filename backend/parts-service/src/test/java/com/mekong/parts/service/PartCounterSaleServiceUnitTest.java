@@ -285,7 +285,7 @@ class PartCounterSaleServiceUnitTest {
     }
 
     @Test
-    @DisplayName("11. Client không thể ghi đè đơn giá: Từ chối nếu đơn giá truyền vào sai lệch giá niêm yết")
+    @DisplayName("11. Client không thể ghi đè đơn giá: Từ chối nếu đơn giá truyền vào sai lệch giá niêm yết (409 Conflict)")
     void testCreateSale_PriceMismatch_ThrowsException() {
         when(partRepository.findByIdForUpdate(partId1)).thenReturn(Optional.of(part1));
         when(partInventoryRepository.findByPartIdForUpdate(partId1)).thenReturn(Optional.of(inventory1));
@@ -295,9 +295,35 @@ class PartCounterSaleServiceUnitTest {
                 .items(List.of(new CounterSaleItemRequestDTO(partId1, 1, new BigDecimal("100000.00")))) // Niêm yết: 220000
                 .build();
 
+        PartCounterSaleConflictException ex = assertThrows(PartCounterSaleConflictException.class,
+                () -> counterSaleService.createSale(request));
+        assertTrue(ex.getMessage().contains("thay đổi kể từ khi xem trước"));
+    }
+
+    @Test
+    @DisplayName("11b. Tổng tiền vượt quá giới hạn tối đa DECIMAL(14,2) ném IllegalArgumentException")
+    void testCreateSale_TotalAmountOverflow_ThrowsException() {
+        Part expensivePart = Part.builder()
+                .partId(partId1)
+                .partNumber("PART-EXP-01")
+                .partName("Động cơ V8 Siêu xe")
+                .unit("Cái")
+                .unitCost(new BigDecimal("900000000000.00"))
+                .retailPrice(new BigDecimal("999999999999.00"))
+                .status(PartCommercialStatus.ACTIVE)
+                .build();
+
+        when(partRepository.findByIdForUpdate(partId1)).thenReturn(Optional.of(expensivePart));
+        when(partInventoryRepository.findByPartIdForUpdate(partId1)).thenReturn(Optional.of(inventory1));
+
+        CreateCounterSaleRequestDTO request = CreateCounterSaleRequestDTO.builder()
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partId1, 2))) // 2 * 999 tỷ > 999,999,999,999.99
+                .build();
+
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> counterSaleService.createSale(request));
-        assertTrue(ex.getMessage().contains("không khớp với giá niêm yết"));
+        assertTrue(ex.getMessage().contains("vượt quá giới hạn tối đa"));
     }
 
     @Test
