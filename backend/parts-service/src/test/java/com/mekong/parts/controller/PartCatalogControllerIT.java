@@ -138,4 +138,95 @@ class PartCatalogControllerIT {
                 .andExpect(jsonPath("$.success", is(false)))
                 .andExpect(jsonPath("$.message", containsString("Trường sắp xếp không hợp lệ")));
     }
+
+    @Test
+    @Transactional
+    @DisplayName("DELETE /api/v1/parts/{id} thực hiện Soft Delete và bảo lưu trạng thái DISCONTINUED trong PostgreSQL")
+    void testDiscontinuePart_softDelete_persistsInPostgres() throws Exception {
+        String uniqueCode = "IT-DISC-" + UUID.randomUUID().toString().substring(0, 6);
+        Part testPart = partRepository.saveAndFlush(Part.builder()
+                .partNumber(uniqueCode)
+                .partName("Phụ tùng thử nghiệm ngừng kinh doanh")
+                .unit("Cái")
+                .unitCost(new BigDecimal("150000.00"))
+                .retailPrice(new BigDecimal("220000.00"))
+                .status(com.mekong.parts.dto.PartCommercialStatus.ACTIVE)
+                .build());
+
+        // 1. Gọi DELETE /api/v1/parts/{id}
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/parts/{id}", testPart.getPartId())
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.status", is("DISCONTINUED")));
+
+        // 2. Tra cứu lại trực tiếp qua GET /api/v1/parts/{id} để xác nhận đã lưu vào DB
+        mockMvc.perform(get("/api/v1/parts/{id}", testPart.getPartId())
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("DISCONTINUED")));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("PATCH /api/v1/parts/{id}/status kích hoạt lại thành ACTIVE và cập nhật CSDL")
+    void testReactivatePart_statusActive() throws Exception {
+        String uniqueCode = "IT-REACT-" + UUID.randomUUID().toString().substring(0, 6);
+        Part testPart = partRepository.saveAndFlush(Part.builder()
+                .partNumber(uniqueCode)
+                .partName("Phụ tùng thử nghiệm kích hoạt lại")
+                .unit("Cái")
+                .unitCost(new BigDecimal("150000.00"))
+                .retailPrice(new BigDecimal("220000.00"))
+                .status(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED)
+                .build());
+
+        // 1. Gọi PATCH /api/v1/parts/{id}/status với body {"status": "ACTIVE"}
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/parts/{id}/status", testPart.getPartId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"ACTIVE\"}")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.status", is("ACTIVE")));
+
+        // 2. Tra cứu lại trực tiếp qua GET /api/v1/parts/{id}
+        mockMvc.perform(get("/api/v1/parts/{id}", testPart.getPartId())
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("ACTIVE")));
+
+        // 3. Kiểm tra gọi PATCH bằng query param ?status=DISCONTINUED cũng được hỗ trợ linh hoạt
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/parts/{id}/status", testPart.getPartId())
+                        .param("status", "DISCONTINUED")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.status", is("DISCONTINUED")));
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("GET /api/v1/parts?status=DISCONTINUED trả về danh sách phụ tùng ngừng kinh doanh chuẩn xác")
+    void testGetParts_filterByStatusDiscontinued() throws Exception {
+        String uniqueCode = "IT-FDISC-" + UUID.randomUUID().toString().substring(0, 6);
+        partRepository.saveAndFlush(Part.builder()
+                .partNumber(uniqueCode)
+                .partName("Lọc nhớt ngừng bán " + uniqueCode)
+                .unit("Cái")
+                .unitCost(new BigDecimal("100000.00"))
+                .retailPrice(new BigDecimal("140000.00"))
+                .status(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED)
+                .build());
+
+        mockMvc.perform(get("/api/v1/parts")
+                        .param("status", "DISCONTINUED")
+                        .param("keyword", uniqueCode)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.totalElements", is(1)))
+                .andExpect(jsonPath("$.data.content[0].partNumber", is(uniqueCode)))
+                .andExpect(jsonPath("$.data.content[0].status", is("DISCONTINUED")));
+    }
 }
