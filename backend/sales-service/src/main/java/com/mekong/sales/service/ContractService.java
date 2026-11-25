@@ -131,6 +131,9 @@ public class ContractService {
         requireUnexpiredQuotation(quotation, now);
         SalesContract contract = contracts.saveAndFlush(new SalesContract(number.value(), reservation,
                 lead.getCustomerId(), request.getPaymentMethodExpected(), total));
+        List<SalesContractItem> snapshot = ContractItemSnapshotPolicy.createSnapshot(
+                contract.getId(), quotation, contract.getTotalPrice());
+        items.saveAllAndFlush(snapshot);
         entityManager.refresh(contract);
         return detail(contract);
     }
