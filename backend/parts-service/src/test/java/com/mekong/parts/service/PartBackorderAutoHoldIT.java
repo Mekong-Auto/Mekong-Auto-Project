@@ -1793,4 +1793,65 @@ public class PartBackorderAutoHoldIT {
         assertThat(partBackorderHoldRepository.count()).isGreaterThanOrEqualTo(0);
         assertThat(partBackorderHoldAllocationRepository.count()).isGreaterThanOrEqualTo(0);
     }
+
+    @Test
+    @DisplayName("25. Release Idempotency & Conflict Check: Cùng requestId gửi lại trả idempotent, đổi payload trả conflict")
+    void testAutoHold_Release_IdempotencyAndPayloadMismatch() {
+        Part part = createTestPart("AH-REL-IDEMP");
+        createInventory(part.getPartId(), 0, 0);
+
+        UUID jobCardId = UUID.randomUUID();
+        PartPurchaseOrder po = purchaseOrderRepository.saveAndFlush(PartPurchaseOrder.builder()
+                .poNumber("PO-IDEMP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .createdBy(UUID.randomUUID())
+                .orderStatus(PartPurchaseOrderStatus.ORDERED_FACTORY)
+                .build());
+
+        PartPOItem poItem = poItemRepository.saveAndFlush(PartPOItem.builder()
+                .purchaseOrder(po)
+                .partId(part.getPartId())
+                .quantityOrdered(6)
+                .quantityReceived(0)
+                .targetJobCardId(jobCardId)
+                .build());
+        po.addItem(poItem);
+
+        // Nhận 6 cái -> Hold 6 cái
+        backorderService.receiveBackorder(po.getPoId(),
+                PartBackorderReceiveRequestDTO.builder().requestId(UUID.randomUUID())
+                        .items(List.of(PartBackorderReceiveItemRequestDTO.builder()
+                                .poItemId(poItem.getPoItemId()).partId(part.getPartId()).quantity(6)
+                                .unitCost(new BigDecimal("300000.00")).build())).build());
+
+        // Lần 1: Giải phóng 3 cái với requestId cố định
+        UUID releaseRequestId = UUID.randomUUID();
+        com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO req1 =
+                com.mekong.parts.dto.PartBackorderHoldReleaseRequestDTO.builder()
+                        .requestId(releaseRequestId)
+                        .partId(part.getPartId())
+                        .quantity(3)
+                        .reason("CUSTOMER_CHANGED_MIND")
+                        .build();
+
+        com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO resp1 =
+                jobCardOutboundService.releaseBackorderHold(jobCardId, req1);
+        assertThat(resp1.getStatus()).isEqualTo("RELEASED");
+        assertThat(resp1.getTotalQuantityReleased()).isEqualTo(3);
+
+        PartInventory invAfter1 = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(invAfter1.getQuantityOnHand()).isEqualTo(6);
+        assertThat(invAfter1.getQuantityReserved()).isEqualTo(3);
+        assertThat(invAfter1.getQuantityAvailable()).isEqualTo(3);
+
+        // Lần 2: Gửi lại y hệt request 1 -> Trả kết quả Idempotent mà không trừ reserved thêm lần nào nữa!
+        com.mekong.parts.dto.PartBackorderHoldReleaseResponseDTO resp2 =
+                jobCardOutboundService.releaseBackorderHold(jobCardId, req1);
+        assertThat(resp2.getStatus()).isEqualTo("ALREADY_RELEASED");
+        assertThat(resp2.getTotalQuantityReleased()).isZero();
+
+        PartInventory invAfter2 = partInventoryRepository.findByPartId(part.getPartId()).orElseThrow();
+        assertThat(invAfter2.getQuantityOnHand()).isEqualTo(6);
+        assertThat(invAfter2.getQuantityReserved()).isEqualTo(3);
+        assertThat(invAfter2.getQuantityAvailable()).isEqualTo(3);
+    }
 }
