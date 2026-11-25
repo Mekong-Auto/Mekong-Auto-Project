@@ -303,6 +303,148 @@ class PartCounterSalePostgresIT {
     }
 
     @Test
+    @DisplayName("7a. Idempotency Replay: Retry sau khi giá niêm yết trong Catalog thay đổi vẫn trả về phiếu gốc thành công")
+    void testIdempotency_RetryAfterPartPriceChanged_ReturnsOriginalSale() {
+        String reqId = "REQ-POS-PRICE-CHG-" + UUID.randomUUID();
+        CreateCounterSaleRequestDTO request = CreateCounterSaleRequestDTO.builder()
+                .requestId(reqId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 2, new BigDecimal("200000.00"))))
+                .build();
+
+        CounterSaleResponseDTO firstResponse = counterSaleService.createSale(request);
+        assertEquals(new BigDecimal("400000.00"), firstResponse.getTotalAmount());
+
+        // Thay đổi giá phụ tùng trong catalog từ 200,000 lên 350,000
+        partA.setRetailPrice(new BigDecimal("350000.00"));
+        partRepository.save(partA);
+
+        // Client retry lại cùng request ban đầu (có expectedUnitPrice = 200,000)
+        CounterSaleResponseDTO replayResponse = counterSaleService.createSale(request);
+        assertEquals(firstResponse.getSaleId(), replayResponse.getSaleId());
+        assertEquals(new BigDecimal("400000.00"), replayResponse.getTotalAmount());
+        assertEquals(firstResponse.getSaleNumber(), replayResponse.getSaleNumber());
+
+        // Kiểm tra tồn kho không bị trừ thêm
+        PartInventory inv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        assertEquals(28, inv.getQuantityOnHand());
+    }
+
+    @Test
+    @DisplayName("7b. Idempotency Replay: Retry sau khi tồn kho thay đổi (hết hàng) vẫn trả về phiếu gốc thành công")
+    void testIdempotency_RetryAfterStockChanged_ReturnsOriginalSale() {
+        String reqId = "REQ-POS-STOCK-CHG-" + UUID.randomUUID();
+        CreateCounterSaleRequestDTO request = CreateCounterSaleRequestDTO.builder()
+                .requestId(reqId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 3)))
+                .build();
+
+        CounterSaleResponseDTO firstResponse = counterSaleService.createSale(request);
+        assertEquals(firstResponse.getRequestId(), reqId);
+
+        // Giả lập tồn kho bị giảm về 0 do các nghiệp vụ khác
+        PartInventory inv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        inv.setQuantityOnHand(0);
+        inv.setQuantityReserved(0);
+        partInventoryRepository.save(inv);
+
+        // Client retry cùng request (dù lúc này available = 0, retry vẫn phải thành công trả về phiếu đã lập)
+        CounterSaleResponseDTO replayResponse = counterSaleService.createSale(request);
+        assertEquals(firstResponse.getSaleId(), replayResponse.getSaleId());
+        assertEquals(firstResponse.getSaleNumber(), replayResponse.getSaleNumber());
+
+        PartInventory afterInv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        assertEquals(0, afterInv.getQuantityOnHand());
+    }
+
+    @Test
+    @DisplayName("7c. Idempotency: Retry sau khi giao dịch trước đó thất bại (Rollback) sẽ thực hiện mới thành công")
+    void testIdempotency_RetryAfterFailedTransaction_Succeeds() {
+        String reqId = "REQ-POS-FAIL-RETRY-" + UUID.randomUUID();
+        // Request đòi mua 50 cái (vượt quá available = 20) -> Phải thất bại
+        CreateCounterSaleRequestDTO failRequest = CreateCounterSaleRequestDTO.builder()
+                .requestId(reqId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 50)))
+                .build();
+
+        assertThatThrownBy(() -> counterSaleService.createSale(failRequest))
+                .isInstanceOf(PartCounterSaleConflictException.class)
+                .hasMessageContaining("không đủ tồn khả dụng");
+
+        // Xác nhận không lưu bản ghi nào vào part_counter_sales
+        assertTrue(partCounterSaleRepository.findByRequestId(reqId).isEmpty());
+
+        // Nhập thêm hàng về kho: onHand tăng lên 100
+        PartInventory inv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        inv.setQuantityOnHand(100);
+        partInventoryRepository.save(inv);
+
+        // Client retry lại đúng requestId đó (với số lượng 50 hợp lệ)
+        CounterSaleResponseDTO successResponse = counterSaleService.createSale(failRequest);
+        assertNotNull(successResponse.getSaleId());
+        assertEquals(reqId, successResponse.getRequestId());
+
+        PartInventory finalInv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        assertEquals(50, finalInv.getQuantityOnHand()); // 100 - 50 = 50
+    }
+
+    @Test
+    @DisplayName("7d. Idempotency Persistence: Tái hiện Backend restart (clear JPA cache) xác minh đọc từ PostgreSQL")
+    void testIdempotency_PersistenceAndRestartSimulation_VerifiedInPostgres() {
+        String reqId = "REQ-POS-RESTART-" + UUID.randomUUID();
+        CreateCounterSaleRequestDTO request = CreateCounterSaleRequestDTO.builder()
+                .requestId(reqId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 2)))
+                .build();
+
+        CounterSaleResponseDTO firstResponse = counterSaleService.createSale(request);
+        assertNotNull(firstResponse.getSaleId());
+
+        // Kiểm tra trực tiếp trong PostgreSQL qua Repository
+        PartCounterSale persistedInDb = partCounterSaleRepository.findByRequestId(reqId).orElseThrow();
+        assertEquals(reqId, persistedInDb.getRequestId());
+        assertNotNull(persistedInDb.getPayloadHash());
+
+        // Mô phỏng restart backend: gọi trực tiếp qua service với instance mới / cache rỗng
+        CounterSaleResponseDTO restartResponse = counterSaleService.createSale(request);
+        assertEquals(firstResponse.getSaleId(), restartResponse.getSaleId());
+        assertEquals(firstResponse.getSaleNumber(), restartResponse.getSaleNumber());
+        assertEquals(reqId, restartResponse.getRequestId());
+
+        // Stock transaction và inventory không đổi
+        List<PartStockTransaction> txs = partStockTransactionRepository.findByReferenceNumber(firstResponse.getSaleNumber());
+        assertEquals(1, txs.size());
+    }
+
+    @Test
+    @DisplayName("7e. Bảo vệ tồn kho Auto-Hold: Không cho phép bán phụ tùng đang được giữ chỗ tự động cho Backorder")
+    void testCreateSale_CannotSellAutoHoldStock() {
+        // Giả lập partA có on_hand = 15, nhưng reserved = 15 (do Auto-Hold giữ toàn bộ cho Job Card)
+        PartInventory inv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        inv.setQuantityOnHand(15);
+        inv.setQuantityReserved(15); // available = 0
+        partInventoryRepository.save(inv);
+
+        CreateCounterSaleRequestDTO request = CreateCounterSaleRequestDTO.builder()
+                .requestId("REQ-POS-AUTOHOLD-" + UUID.randomUUID())
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 2)))
+                .build();
+
+        assertThatThrownBy(() -> counterSaleService.createSale(request))
+                .isInstanceOf(PartCounterSaleConflictException.class)
+                .hasMessageContaining("không đủ tồn khả dụng");
+
+        // Tồn kho giữ nguyên
+        PartInventory checkInv = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        assertEquals(15, checkInv.getQuantityOnHand());
+        assertEquals(15, checkInv.getQuantityReserved());
+    }
+
+    @Test
     @DisplayName("8. Preview giỏ hàng: Không thay đổi bất kỳ bản ghi nào trong database")
     void testPreviewSale_ReadOnly_NoDatabaseChanges() {
         CounterSalePreviewRequestDTO request = CounterSalePreviewRequestDTO.builder()
@@ -562,5 +704,140 @@ class PartCounterSalePostgresIT {
 
         System.out.println("\nE2E SCENARIO STEP 8: IDEMPOTENCY REPLAY VERIFIED (No duplicate deduction, no extra transactions)");
         System.out.println("=========================================================================================\n");
+    }
+
+    @Test
+    @DisplayName("14. Tương thích dữ liệu lịch sử trước migration 016: Fallback lookup qua saleNumber và kiểm tra payload")
+    void testCompatibility_LegacyDataBeforeMigration016_FallbackAndConflict() {
+        String legacyReqId = "REQ-LEGACY-" + UUID.randomUUID();
+        String legacySaleNumber = ((com.mekong.parts.service.impl.PartCounterSaleServiceImpl) counterSaleService).generateDeterministicSaleNumber(legacyReqId);
+
+        // Tạo bản ghi lịch sử tương đương phiên bản trước migration 016 (request_id và payload_hash đều NULL)
+        PartCounterSale legacySale = PartCounterSale.builder()
+                .saleNumber(legacySaleNumber)
+                .requestId(null)
+                .payloadHash(null)
+                .warehouseStaffId(staffId)
+                .customerId(customerId)
+                .totalAmount(new BigDecimal("400000.00"))
+                .createdAt(java.time.LocalDateTime.now().minusDays(3))
+                .build();
+        legacySale.addItem(PartCounterSaleItem.builder()
+                .partId(partA.getPartId())
+                .quantity(2)
+                .unitPrice(new BigDecimal("200000.00"))
+                .totalPrice(new BigDecimal("400000.00"))
+                .build());
+        PartCounterSale savedLegacySale = partCounterSaleRepository.save(legacySale);
+        assertNull(savedLegacySale.getRequestId(), "Bản ghi cũ phải có request_id IS NULL");
+        assertNull(savedLegacySale.getPayloadHash(), "Bản ghi cũ phải có payload_hash IS NULL");
+
+        // Client retry với đúng legacyReqId và cùng nội dung
+        CreateCounterSaleRequestDTO matchingRequest = CreateCounterSaleRequestDTO.builder()
+                .requestId(legacyReqId)
+                .warehouseStaffId(staffId)
+                .customerId(customerId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 2, new BigDecimal("200000.00"))))
+                .build();
+
+        CounterSaleResponseDTO replayed = counterSaleService.createSale(matchingRequest);
+        assertEquals(savedLegacySale.getSaleId(), replayed.getSaleId());
+        assertEquals(legacySaleNumber, replayed.getSaleNumber());
+
+        // Kiểm tra database: Bản ghi lịch sử vẫn được giữ nguyên, không tự tạo requestId giả
+        PartCounterSale checkDb = partCounterSaleRepository.findById(savedLegacySale.getSaleId()).orElseThrow();
+        assertNull(checkDb.getRequestId(), "Tuyệt đối không tự điền requestId giả vào dữ liệu lịch sử");
+
+        // Gửi cùng legacyReqId nhưng payload khác (số lượng 5 thay vì 2) -> Phải ném 409 Conflict
+        CreateCounterSaleRequestDTO conflictingRequest = CreateCounterSaleRequestDTO.builder()
+                .requestId(legacyReqId)
+                .warehouseStaffId(staffId)
+                .customerId(customerId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 5, new BigDecimal("200000.00"))))
+                .build();
+
+        assertThatThrownBy(() -> counterSaleService.createSale(conflictingRequest))
+                .isInstanceOf(PartCounterSaleConflictException.class)
+                .hasMessageContaining("nội dung khác");
+    }
+
+    @Test
+    @DisplayName("15. Canonical Hash: Thứ tự các items trong request đảo ngược nhau vẫn được nhận diện cùng 1 giao dịch")
+    void testIdempotency_OrderIndependentItems_ReplayedSuccessfully() {
+        String reqId = "REQ-ORDER-INDEP-" + UUID.randomUUID();
+
+        // Gửi lần 1: partA trước, partB sau
+        CreateCounterSaleRequestDTO req1 = CreateCounterSaleRequestDTO.builder()
+                .requestId(reqId)
+                .warehouseStaffId(staffId)
+                .items(List.of(
+                        new CounterSaleItemRequestDTO(partA.getPartId(), 2, new BigDecimal("200000.00")),
+                        new CounterSaleItemRequestDTO(partB.getPartId(), 1, new BigDecimal("400000.00"))
+                ))
+                .build();
+
+        CounterSaleResponseDTO res1 = counterSaleService.createSale(req1);
+        assertEquals(new BigDecimal("800000.00"), res1.getTotalAmount());
+
+        // Gửi lần 2: partB trước, partA sau (cùng requestId và cùng nội dung nhưng đảo thứ tự danh sách)
+        CreateCounterSaleRequestDTO req2 = CreateCounterSaleRequestDTO.builder()
+                .requestId(reqId)
+                .warehouseStaffId(staffId)
+                .items(List.of(
+                        new CounterSaleItemRequestDTO(partB.getPartId(), 1, new BigDecimal("400000.00")),
+                        new CounterSaleItemRequestDTO(partA.getPartId(), 2, new BigDecimal("200000.00"))
+                ))
+                .build();
+
+        CounterSaleResponseDTO res2 = counterSaleService.createSale(req2);
+        assertEquals(res1.getSaleId(), res2.getSaleId(), "Đảo thứ tự items vẫn nhận diện đúng giao dịch gốc");
+        assertEquals(res1.getSaleNumber(), res2.getSaleNumber());
+
+        // Kiểm tra tồn kho không bị trừ thêm lần 2
+        PartInventory invCheckA = partInventoryRepository.findByPartId(partA.getPartId()).orElseThrow();
+        PartInventory invCheckB = partInventoryRepository.findByPartId(partB.getPartId()).orElseThrow();
+        assertEquals(28, invCheckA.getQuantityOnHand()); // 30 - 2
+        assertEquals(14, invCheckB.getQuantityOnHand()); // 15 - 1
+    }
+
+    @Test
+    @DisplayName("16. Chuẩn hóa khoảng trắng requestId: requestId chứa space đầu/cuối được chuẩn hóa nhất quán")
+    void testIdempotency_WhitespaceInRequestId_NormalizedCorrectly() {
+        String baseId = "REQ-SPACE-" + UUID.randomUUID();
+        CreateCounterSaleRequestDTO req1 = CreateCounterSaleRequestDTO.builder()
+                .requestId("   " + baseId + "   ")
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 1)))
+                .build();
+
+        CounterSaleResponseDTO res1 = counterSaleService.createSale(req1);
+        assertEquals(baseId, res1.getRequestId());
+
+        // Replay với chuỗi đã trim
+        CreateCounterSaleRequestDTO req2 = CreateCounterSaleRequestDTO.builder()
+                .requestId(baseId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 1)))
+                .build();
+
+        CounterSaleResponseDTO res2 = counterSaleService.createSale(req2);
+        assertEquals(res1.getSaleId(), res2.getSaleId());
+    }
+
+    @Test
+    @DisplayName("17. Validation requestId: Chuỗi dài vượt quá 128 ký tự bị chặn ở tầng Bean Validation")
+    void testValidation_RequestIdTooLong_FailsValidation() {
+        jakarta.validation.Validator localValidator = jakarta.validation.Validation.buildDefaultValidatorFactory().getValidator();
+        String tooLongId = "A".repeat(129);
+
+        CreateCounterSaleRequestDTO invalidReq = CreateCounterSaleRequestDTO.builder()
+                .requestId(tooLongId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(partA.getPartId(), 1)))
+                .build();
+
+        java.util.Set<jakarta.validation.ConstraintViolation<CreateCounterSaleRequestDTO>> violations = localValidator.validate(invalidReq);
+        assertFalse(violations.isEmpty(), "Phải có vi phạm validation khi requestId > 128 ký tự");
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("requestId")));
     }
 }

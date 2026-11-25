@@ -33,6 +33,12 @@ public class PartCounterSale {
     @Column(name = "sale_number", nullable = false, unique = true, length = 32)
     private String saleNumber;
 
+    @Column(name = "request_id", length = 128)
+    private String requestId;
+
+    @Column(name = "payload_hash", length = 64)
+    private String payloadHash;
+
     @Column(name = "customer_id")
     private UUID customerId;
 
@@ -51,14 +57,22 @@ public class PartCounterSale {
     public PartCounterSale() {
     }
 
-    public PartCounterSale(UUID saleId, String saleNumber, UUID customerId, UUID warehouseStaffId,
+    public PartCounterSale(UUID saleId, String saleNumber, String requestId, String payloadHash,
+                           UUID customerId, UUID warehouseStaffId,
                            BigDecimal totalAmount, LocalDateTime createdAt) {
         this.saleId = saleId;
         this.saleNumber = saleNumber;
+        this.requestId = requestId;
+        this.payloadHash = payloadHash;
         this.customerId = customerId;
         this.warehouseStaffId = warehouseStaffId;
         this.totalAmount = totalAmount;
         this.createdAt = createdAt != null ? createdAt : LocalDateTime.now();
+    }
+
+    public PartCounterSale(UUID saleId, String saleNumber, UUID customerId, UUID warehouseStaffId,
+                           BigDecimal totalAmount, LocalDateTime createdAt) {
+        this(saleId, saleNumber, null, null, customerId, warehouseStaffId, totalAmount, createdAt);
     }
 
     public static Builder builder() {
@@ -89,6 +103,22 @@ public class PartCounterSale {
 
     public void setSaleNumber(String saleNumber) {
         this.saleNumber = saleNumber;
+    }
+
+    public String getRequestId() {
+        return requestId;
+    }
+
+    public void setRequestId(String requestId) {
+        this.requestId = requestId;
+    }
+
+    public String getPayloadHash() {
+        return payloadHash;
+    }
+
+    public void setPayloadHash(String payloadHash) {
+        this.payloadHash = payloadHash;
     }
 
     public UUID getCustomerId() {
@@ -152,6 +182,8 @@ public class PartCounterSale {
     public static class Builder {
         private UUID saleId;
         private String saleNumber;
+        private String requestId;
+        private String payloadHash;
         private UUID customerId;
         private UUID warehouseStaffId;
         private BigDecimal totalAmount;
@@ -165,6 +197,16 @@ public class PartCounterSale {
 
         public Builder saleNumber(String saleNumber) {
             this.saleNumber = saleNumber;
+            return this;
+        }
+
+        public Builder requestId(String requestId) {
+            this.requestId = requestId;
+            return this;
+        }
+
+        public Builder payloadHash(String payloadHash) {
+            this.payloadHash = payloadHash;
             return this;
         }
 
@@ -194,7 +236,7 @@ public class PartCounterSale {
         }
 
         public PartCounterSale build() {
-            PartCounterSale sale = new PartCounterSale(saleId, saleNumber, customerId, warehouseStaffId, totalAmount, createdAt);
+            PartCounterSale sale = new PartCounterSale(saleId, saleNumber, requestId, payloadHash, customerId, warehouseStaffId, totalAmount, createdAt);
             if (items != null) {
                 sale.setItems(items);
             }

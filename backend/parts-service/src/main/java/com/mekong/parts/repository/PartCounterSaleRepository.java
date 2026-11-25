@@ -23,4 +23,14 @@ public interface PartCounterSaleRepository extends JpaRepository<PartCounterSale
      * Kiểm tra sự tồn tại của mã phiếu bán.
      */
     boolean existsBySaleNumber(String saleNumber);
+
+    /**
+     * Tìm phiếu bán theo mã định danh yêu cầu idempotency (request_id).
+     */
+    Optional<PartCounterSale> findByRequestId(String requestId);
+
+    /**
+     * Kiểm tra sự tồn tại của request_id.
+     */
+    boolean existsByRequestId(String requestId);
 }
