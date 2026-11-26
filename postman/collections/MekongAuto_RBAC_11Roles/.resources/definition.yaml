@@ -1,5 +1,5 @@
 $kind: collection
-description: Bộ kiểm thử Phân quyền & Bảo mật 11 Vai trò (TC_RBAC_01 -> TC_RBAC_10) - Phiên bản URL tĩnh & Header chuẩn chống lỗi mất biến trên Git Workspace.
+description: Bộ kiểm thử Phân quyền & Bảo mật 11 Vai trò (TC_RBAC_01 -> TC_RBAC_10) - Phiên bản URL tĩnh & tự gắn JWT chống lỗi mất biến trên Git Workspace.
 variables:
   - key: basic_auth_1a38
     secret: true
@@ -30,4 +30,55 @@ variables:
     disabled: false
   - key: basic_auth_0dvc
     secret: true
+    disabled: false
+  - key: rbac_customer_phone
+    value: ""
+    disabled: false
+  - key: rbac_customer_id
+    value: ""
+    disabled: false
+  - key: rbac_lead_id
+    value: ""
+    disabled: false
+  - key: rbac_discount_quotation_id
+    value: ""
+    disabled: false
+  - key: rbac_pdi_handover_id
+    value: ""
+    disabled: false
+  - key: rbac_cashier_phone
+    value: ""
+    disabled: false
+  - key: rbac_cashier_customer_id
+    value: ""
+    disabled: false
+  - key: rbac_cashier_lead_id
+    value: ""
+    disabled: false
+  - key: rbac_cashier_quotation_id
+    value: ""
+    disabled: false
+  - key: rbac_cashier_vin
+    value: ""
+    disabled: false
+  - key: rbac_reservation_id
+    value: ""
+    disabled: false
+  - key: rbac_deposit_id
+    value: ""
+    disabled: false
+  - key: rbac_contract_id
+    value: ""
+    disabled: false
+  - key: rbac_mgr_phone
+    value: ""
+    disabled: false
+  - key: rbac_mgr_customer_id
+    value: ""
+    disabled: false
+  - key: rbac_mgr_lead_id
+    value: ""
+    disabled: false
+  - key: rbac_mgr_quotation_id
+    value: ""
     disabled: false

@@ -1,0 +1,29 @@
+$kind: http-request
+name: "8.7 [CHO PHÉP] Kế toán thu ngân xác nhận thu tiền cọc -> Khóa cứng VIN (LOCKED) (8082)"
+description: "FINANCE_CASHIER xác nhận cọc chuyển trạng thái giữ VIN sang LOCKED."
+url: "http://localhost:8082/api/v1/sales/vin-reservations/{{rbac_reservation_id}}/confirm-deposit"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "depositId": "{{rbac_deposit_id}}"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkZJTkFOQ0VfQ0FTSElFUiJdfQ', 'WxNBtQX3XrLzOTVM8EL1twwhxxPBYipmR5TzrH1_l0d_EDdg0d32mvAHMDVnABBnR42Jnxu-shnQIrZ7LIHIlF5CWvPAlo9y1HdBwEtwt-3wOqDaAhbMunq441uIdTHKHtT6xJ8dN9QgvuVBAgb7SNnyhIayZkwUCH3tDxVMPnTA3142rX9SHFWuDlvu3JEgilIcSHXBHAXXIgBocjenOurn_RB6oAPWKXSZ8Mvx8qTosoim5u1Glwm7Ghn1rh0nKTYQwnEl7VAluskN0JD3V4n5-NU6sBye7PluAZlLQNI14eY3Yuu1ilL6z7oq7r7W_RcNovEonmXLhlbxKxOXLw'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_08.7 - Kế toán xác nhận cọc chuyển VIN sang LOCKED (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().data.status).to.eql('LOCKED');
+      });
+    language: text/javascript
+order: 7000

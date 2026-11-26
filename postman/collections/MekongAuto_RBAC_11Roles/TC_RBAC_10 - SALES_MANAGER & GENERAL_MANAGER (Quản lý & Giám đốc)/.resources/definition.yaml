@@ -1,0 +1,3 @@
+$kind: collection
+description: "Chạy thật 100% trên sales-service (8082): Sales Manager phê duyệt báo giá vượt hạn mức chiết khấu; General Manager xem Analytics ở chế độ Read-only và bị chặn 403 khi ghi dữ liệu."
+order: 10000

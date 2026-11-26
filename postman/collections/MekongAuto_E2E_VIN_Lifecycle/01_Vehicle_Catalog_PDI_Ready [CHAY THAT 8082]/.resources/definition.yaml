@@ -1,0 +1,3 @@
+$kind: folder
+description: "Bước mở đầu vòng đời VIN (TC_E2E_01): Xác thực kết nối sang kho xe mekong_vehicle đã nạp sẵn lô xe IN_WAREHOUSE + PDI PASSED sẵn sàng giao dịch (trong khi chờ API nhập kho lẻ trên vehicle-service:8083)."
+order: 1000

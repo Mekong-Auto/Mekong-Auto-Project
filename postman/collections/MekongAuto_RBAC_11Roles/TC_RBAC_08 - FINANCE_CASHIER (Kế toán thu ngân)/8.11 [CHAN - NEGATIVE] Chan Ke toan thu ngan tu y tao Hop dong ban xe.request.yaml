@@ -1,0 +1,29 @@
+$kind: http-request
+name: "8.11 [CHẶN - NEGATIVE] Chặn Kế toán thu ngân tự ý tạo Hợp đồng bán xe của Sales (403 Forbidden)"
+description: "FINANCE_CASHIER bị từ chối 403 Forbidden khi gọi POST /api/v1/sales/contracts."
+url: "http://localhost:8082/api/v1/sales/contracts"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "reservationId": "11111111-1111-4111-8111-111111111199",
+      "paymentMethodExpected": "CASH"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkZJTkFOQ0VfQ0FTSElFUiJdfQ', 'WxNBtQX3XrLzOTVM8EL1twwhxxPBYipmR5TzrH1_l0d_EDdg0d32mvAHMDVnABBnR42Jnxu-shnQIrZ7LIHIlF5CWvPAlo9y1HdBwEtwt-3wOqDaAhbMunq441uIdTHKHtT6xJ8dN9QgvuVBAgb7SNnyhIayZkwUCH3tDxVMPnTA3142rX9SHFWuDlvu3JEgilIcSHXBHAXXIgBocjenOurn_RB6oAPWKXSZ8Mvx8qTosoim5u1Glwm7Ghn1rh0nKTYQwnEl7VAluskN0JD3V4n5-NU6sBye7PluAZlLQNI14eY3Yuu1ilL6z7oq7r7W_RcNovEonmXLhlbxKxOXLw'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_08.11 - Chặn Kế toán tạo Hợp đồng bán xe thành công (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 10000

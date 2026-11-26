@@ -1,0 +1,36 @@
+$kind: http-request
+name: "E2E_02.2 [TC_E2E_02] Sales tạo Lead mua xe Corolla Cross ưu tiên HIGH (8082)"
+description: "Tạo cơ hội bán hàng (Lead) gắn với khách hàng vừa tạo cho dòng xe Corolla Cross (interestedModelId=1)."
+url: "http://localhost:8082/api/v1/sales/leads"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "customerId": "{{e2e_sales_customer_id}}",
+      "interestedModelId": 1,
+      "source": "SHOWROOM",
+      "budgetMin": 820000000,
+      "budgetMax": 980000000,
+      "priority": "HIGH"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwNCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkNBUl9TQUxFU19TVEFGRiJdfQ', 'Hz3q7MHPLWO6cDCw89HID0DvAUKlFpdqvTFocGi9PWaeyIzL5Nn8UHa9QKuxb_Eum-0HwO96l6O9lGWxMNezwyHJ4X37gQTwowCSmhf3ZNEAAdwTFgWPeL_ZFWXAdRPLwgiY9OsfcJNAccQgCLX5a3U7hmN2pvJPlUr7mutcQC8hscV3RM5g2-nx0KhlL3Yr5z3XaHgn1JdleC_LILEH9KBzvsuz0HLMsWTLWozAsNTh7pI_McUJyp3jSYcwCus23WIv2ZNlw-gEno29oFbWpeM2V6ChsfC8VE0wplpqQ-UnDyQxqG8UEPEp84Kg71B2egcdJtinKL6uZVaRKsAsRQ'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_02.2 - Tạo Lead mua xe thành công (HTTP 201)', function () {
+          pm.response.to.have.status(201);
+          var data = pm.response.json().data;
+          pm.expect(data.priority).to.eql('HIGH');
+          pm.collectionVariables.set('e2e_sales_lead_id', data.id);
+      });
+    language: text/javascript
+order: 2200

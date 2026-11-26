@@ -1,0 +1,3 @@
+$kind: folder
+description: "Luồng bán xe chạy thật liên hoàn 11 bước trên sales-service (8082): Tạo Khách & Lead -> Lái thử -> Báo giá 865tr giảm 10tr -> Manager duyệt -> Tự chọn VIN trống (IN_WAREHOUSE, PDI PASSED) & Giữ xe -> Kế toán xác nhận cọc (LOCKED) -> Hợp đồng 855tr tách riêng thu hộ 100tr (TC_FIN_01) -> Thu đủ 100% -> Bàn giao xe COMPLETED (TC_E2E_02..04)."
+order: 2000

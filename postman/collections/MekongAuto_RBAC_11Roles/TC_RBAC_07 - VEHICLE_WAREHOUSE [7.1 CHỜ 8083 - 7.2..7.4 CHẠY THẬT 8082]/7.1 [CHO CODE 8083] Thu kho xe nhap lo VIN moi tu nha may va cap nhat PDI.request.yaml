@@ -1,0 +1,22 @@
+$kind: http-request
+name: "7.1 [CHỜ CODE 8083] Thủ kho xe nhập lô VIN mới từ nhà máy và cập nhật PDI"
+description: "[KHUNG CHỜ CODE VEHICLE-SERVICE 8083] Thủ kho xe ghi nhận kết quả kiểm tra kỹ thuật tiền bàn giao (PDI)."
+url: "http://localhost:8083/api/v1/vehicles/pdi-inspections"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "vin": "MR0BA8CD4N0239739",
+      "pdiType": "PRE_DELIVERY_PDI",
+      "overallResult": "FAILED",
+      "checklistData": {
+        "exterior": "PASSED",
+        "battery": "FAILED"
+      },
+      "notes": "Ắc quy yếu, chưa đủ điều kiện giao xe"
+    }
+order: 1000
