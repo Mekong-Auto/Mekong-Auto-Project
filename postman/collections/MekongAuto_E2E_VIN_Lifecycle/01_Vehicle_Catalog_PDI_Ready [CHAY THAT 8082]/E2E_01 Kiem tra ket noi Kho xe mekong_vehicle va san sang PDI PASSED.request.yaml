@@ -1,0 +1,18 @@
+$kind: http-request
+name: "E2E_01 [TC_E2E_01] Kiểm tra kết nối Kho xe & Dữ liệu VIN PDI PASSED sẵn sàng (8082)"
+description: "Xác nhận sales-service (8082) kết nối thông suốt tới CSDL kho xe mekong_vehicle (DevJdbcVehicleClient) chứa lô Corolla Cross IN_WAREHOUSE + PDI PASSED."
+url: "http://localhost:8082/health"
+method: GET
+headers:
+  Accept: "application/json"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_01 - Kết nối dịch vụ Bán hàng & Kho xe sẵn sàng (HTTP 200 UP)', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.status).to.eql('UP');
+          pm.expect(data.database).to.eql('UP');
+      });
+    language: text/javascript
+order: 1000

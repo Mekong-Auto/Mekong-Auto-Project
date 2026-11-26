@@ -1,0 +1,15 @@
+$kind: http-request
+name: "9.1 [CHỜ CODE 8081] System Admin xem Audit Log và cấu hình tài khoản RBAC"
+description: "[KHUNG CHỜ CODE IDENTITY-SERVICE 8081] Quản trị viên hệ thống xem nhật ký thao tác hệ thống."
+url: "http://localhost:8081/api/v1/identity/audit-logs"
+method: GET
+headers:
+  Accept: "application/json"
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwMSIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIlNZU1RFTV9BRE1JTiJdfQ', 'QRxxWg6AOVSYEUNvUQaR6F8vtA3BNGtBcbwIWsUhhR7-QUxBA-s9W8UcIajkpanu3eGDhOGac6blPqhLSyuqED3bUiR9N01GKDsa1jUfeiRGkrqDMt3j9eyDQAhvCBSy3ofnqyYXssoskrFB9roviktAq6nf7dj1KVJI2xirwA8QipP6R1v50O4F5q4TWHQyyK58tAYRI_6pqUi1UXlkN90hHSVH72b1t2Cy0_XsuOksql7mjGjlW4MHPpqCT51xgNTBODrQDkuoJ3jDw-TWLFe0s-CyN_hruRk3VPtrlrflh9Fv60khDLVZDtW7x_XTZzvKbBmGtZCn3tNILprIGw'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+order: 1000

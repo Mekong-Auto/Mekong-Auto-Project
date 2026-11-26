@@ -2,7 +2,7 @@
 # MEKONG AUTO 3S - DOCKER COMPOSE (STAGING / LOCAL DEVELOPMENT)
 # Khởi chạy nhanh toàn bộ hạ tầng & các dịch vụ đã hoàn thiện:
 #   docker compose -f devops/docker/docker-compose.yml up --build -d
-# Lưu ý: 5 dịch vụ khung rỗng đang gắn profiles: ["pending"] để lệnh mặc định
+# Lưu ý: 4 dịch vụ khung rỗng đang gắn profiles: ["pending"] để lệnh mặc định
 # không bị lỗi thiếu Dockerfile. Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ
 # dòng profiles của dịch vụ đó.
 # =============================================================================
@@ -203,6 +203,49 @@ services:
   # 4. CÁC DỊCH VỤ BACKEND ĐÃ HOÀN THIỆN (Java 21 LTS + Spring Boot)
   # Giới hạn RAM 512MB + JVM 75% để chạy đồng thời đủ 7 dịch vụ không bị tràn RAM
   # ===========================================================================
+  sales-service:
+    build:
+      context: ../../backend
+      dockerfile: sales-service/Dockerfile
+    container_name: mekong-sales-service
+    restart: on-failure:5
+    mem_limit: 512m
+    ports:
+      - "8082:8082"
+    environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
+      - SPRING_PROFILES_ACTIVE=dev
+      - SERVER_ADDRESS=0.0.0.0
+      - SALES_DB_URL=jdbc:postgresql://postgres:5432/mekong_sales
+      - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
+      - SALES_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - SALES_CORS_ALLOWED_ORIGINS=${SALES_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
+      - SALES_SECURITY_DEV_AUTH_ENABLED=false
+      # Mặc định trỏ JWKS Staging trên mockoon-oem để test JWT thật ngay; đổi sang http://identity-service:8081 khi Identity hoàn thiện
+      - SALES_JWT_ISSUER=${SALES_JWT_ISSUER:-http://mockoon-oem:3001}
+      - SALES_JWT_JWK_SET_URI=${SALES_JWT_JWK_SET_URI:-http://mockoon-oem:3001/api/v1/oem/jwks.json}
+      - SALES_JWT_AUDIENCE=${SALES_JWT_AUDIENCE:-mekong-sales}
+      - SALES_JWT_ROLES_CLAIM=${SALES_JWT_ROLES_CLAIM:-roles}
+      - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
+      mockoon-oem:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8082/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
+    networks:
+      - mekong-net
+
   parts-service:
     build:
       context: ../../backend
@@ -322,33 +365,6 @@ services:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
-    networks:
-      - mekong-net
-
-  sales-service:
-    profiles: ["pending"]
-    build:
-      context: ../../backend
-      dockerfile: sales-service/Dockerfile
-    container_name: mekong-sales-service
-    restart: on-failure:5
-    mem_limit: 512m
-    ports:
-      - "8082:8082"
-    environment:
-      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
-      - TZ=Asia/Ho_Chi_Minh
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_sales
-      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
-      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
-      - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      database-init:
-        condition: service_completed_successfully
-      ai-service:
-        condition: service_healthy
     networks:
       - mekong-net
 

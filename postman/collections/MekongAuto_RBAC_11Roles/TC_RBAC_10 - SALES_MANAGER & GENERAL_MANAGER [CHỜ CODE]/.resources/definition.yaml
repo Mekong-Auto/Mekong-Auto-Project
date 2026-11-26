@@ -1,3 +1,0 @@
-$kind: collection
-description: Phân quyền xem Dashboard điều hành (Read-only cho GM) và xử lý ngoại lệ kinh doanh cho Sales Manager.
-order: 10000
