@@ -5,7 +5,7 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 
-# 1. Copy toàn bộ file cấu hình pom.xml và common-library trước để tận dụng Docker Layer Cache
+# 1. Copy toàn bộ pom.xml và common-library trước để tận dụng Docker Layer Cache
 COPY pom.xml ./pom.xml
 COPY common-library/pom.xml ./common-library/pom.xml
 COPY api-gateway/pom.xml ./api-gateway/pom.xml
@@ -17,23 +17,20 @@ COPY parts-service/pom.xml ./parts-service/pom.xml
 COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
-# Cài đặt common-library và tải sẵn thư viện phụ thuộc của sales-service vào cache
 RUN mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl sales-service dependency:go-offline
 
-# 2. Copy mã nguồn sales-service và đóng gói file JAR (dùng luôn common-library đã cài sẵn trong cache)
+# 2. Copy mã nguồn của dịch vụ và đóng gói JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY sales-service/src ./sales-service/src
 RUN mvn -B -pl sales-service package -DskipTests
 
 # -----------------------------------------------------------------------------
-# Giai đoạn chạy thực tế (Runtime Image gọn nhẹ, chạy bằng user không phải root)
+# Runtime Image gọn nhẹ, chạy bằng tài khoản thường (non-root)
 # -----------------------------------------------------------------------------
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-# Cài curl phục vụ HEALTHCHECK, tzdata cho múi giờ Việt Nam và tạo user thường (non-root)
-RUN apk add --no-cache curl tzdata \
-    && addgroup -S appgroup \
+RUN addgroup -S appgroup \
     && adduser -S appuser -G appgroup
 
 ENV TZ=Asia/Ho_Chi_Minh
@@ -41,9 +38,11 @@ ENV TZ=Asia/Ho_Chi_Minh
 COPY --from=build --chown=appuser:appgroup /build/sales-service/target/sales-service-*.jar app.jar
 USER appuser
 
+# Port nội bộ cố định 8082; đổi port host bằng mapping (vd. -p 18082:8082).
 EXPOSE 8082
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=35s --retries=5 \
-  CMD curl -f http://localhost:8082/health || exit 1
+# Chỉ HTTP 200 đúng chuẩn mới đạt (không khớp 2000/302/4xx/5xx); timeout 3s (< timeout 5s bên ngoài).
+HEALTHCHECK --interval=15s --timeout=5s --start-period=35s --retries=5 \
+  CMD timeout 3 sh -c 'status=$(printf "GET /health HTTP/1.1\r\nHost: 127.0.0.1:8082\r\nConnection: close\r\n\r\n" | nc -w 3 127.0.0.1 8082 | head -n 1 | tr -d "\r"); case "$status" in "HTTP/1.1 200"|"HTTP/1.1 200 "*|"HTTP/1.0 200"|"HTTP/1.0 200 "*) exit 0 ;; *) exit 1 ;; esac'
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

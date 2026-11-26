@@ -238,8 +238,8 @@ services:
       ai-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8082/health || exit 1"]
-      interval: 10s
+      test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8082\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8082 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
+      interval: 15s
       timeout: 5s
       start_period: 35s
       retries: 5

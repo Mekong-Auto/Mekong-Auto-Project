@@ -2,6 +2,8 @@ package com.mekong.sales.entity;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -36,6 +38,50 @@ public class SalesContractItem {
 
     protected SalesContractItem() { }
 
+    private SalesContractItem(
+            UUID contractId,
+            ContractItemType itemType,
+            String itemName,
+            int quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountAmount,
+            BigDecimal lineTotal) {
+        this.contractId = Objects.requireNonNull(contractId, "contractId");
+        this.itemType = Objects.requireNonNull(itemType, "itemType");
+        String normalizedName = Objects.requireNonNull(itemName, "itemName").strip();
+        if (normalizedName.isEmpty() || normalizedName.length() > 200) {
+            throw new IllegalArgumentException("itemName must be 1..200 characters");
+        }
+        if (quantity < 1) {
+            throw new IllegalArgumentException("quantity must be >= 1");
+        }
+        this.itemName = normalizedName;
+        this.quantity = quantity;
+        this.unitPrice = requireScale2NonNegative(unitPrice, "unitPrice");
+        this.discountAmount = requireScale2NonNegative(discountAmount, "discountAmount");
+        this.lineTotal = requireScale2NonNegative(lineTotal, "lineTotal");
+        this.promotionId = null;
+    }
+
+    public static SalesContractItem snapshot(
+            UUID contractId,
+            ContractItemType itemType,
+            String itemName,
+            int quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountAmount,
+            BigDecimal lineTotal) {
+        return new SalesContractItem(contractId, itemType, itemName, quantity, unitPrice, discountAmount, lineTotal);
+    }
+
+    private static BigDecimal requireScale2NonNegative(BigDecimal value, String field) {
+        BigDecimal scaled = Objects.requireNonNull(value, field).setScale(2, RoundingMode.UNNECESSARY);
+        if (scaled.signum() < 0) {
+            throw new IllegalArgumentException(field + " must be >= 0");
+        }
+        return scaled;
+    }
+
     public UUID getId() { return id; }
     public UUID getContractId() { return contractId; }
     public ContractItemType getItemType() { return itemType; }
@@ -45,5 +91,4 @@ public class SalesContractItem {
     public UUID getPromotionId() { return promotionId; }
     public BigDecimal getDiscountAmount() { return discountAmount; }
     public BigDecimal getLineTotal() { return lineTotal; }
-
 }
