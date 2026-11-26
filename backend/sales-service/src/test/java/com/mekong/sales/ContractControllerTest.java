@@ -1,7 +1,15 @@
 package com.mekong.sales;
 
+import com.mekong.sales.dto.response.ContractItemResponse;
+import com.mekong.sales.dto.response.ContractResponse;
+import com.mekong.sales.entity.ContractItemType;
+import com.mekong.sales.entity.ContractPaymentMethod;
+import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.service.ContractService;
 import com.mekong.sales.security.CurrentActor;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +18,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -51,6 +61,38 @@ class ContractControllerTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(patch(BASE + "/" + ID).headers(headers("SALES_MANAGER")).contentType("application/json")
                 .content("{\"paymentMethodExpected\":null}")).andExpect(status().isBadRequest());
+    }
+
+    @Test void createAndGetReturnSnapshotItems() throws Exception {
+        UUID contractId = UUID.fromString(ID);
+        UUID itemId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+        var snapshotItems = List.of(
+                new ContractItemResponse(itemId, ContractItemType.VEHICLE, "Xe theo báo giá BG-2026-0001",
+                        1, new BigDecimal("1000.00"), new BigDecimal("50.00"), new BigDecimal("950.00"), null),
+                new ContractItemResponse(UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+                        ContractItemType.ACCESSORY, "Tổng phụ kiện theo báo giá",
+                        1, new BigDecimal("25.00"), new BigDecimal("0.00"), new BigDecimal("25.00"), null));
+        var response = new ContractResponse(contractId, "HDMB-2026-0001", UUID.randomUUID(), contractId,
+                UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
+                new BigDecimal("975.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
+                ContractPaymentMethod.CASH, null, false, snapshotItems, null, null);
+        when(service.create(any())).thenReturn(response);
+        when(service.get(contractId)).thenReturn(response);
+
+        mvc.perform(post(BASE).headers(headers("CAR_SALES_STAFF")).contentType("application/json")
+                        .content("{\"reservationId\":\"" + ID + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].itemType").value("VEHICLE"))
+                .andExpect(jsonPath("$.data.items[0].itemName").value("Xe theo báo giá BG-2026-0001"))
+                .andExpect(jsonPath("$.data.items[0].lineTotal").value(950.00))
+                .andExpect(jsonPath("$.data.items[1].itemType").value("ACCESSORY"));
+
+        mvc.perform(get(BASE + "/" + ID).headers(headers("CAR_SALES_STAFF")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(itemId.toString()))
+                .andExpect(jsonPath("$.data.items[1].lineTotal").value(25.00));
     }
 
     private static org.springframework.http.HttpHeaders headers(String role) {

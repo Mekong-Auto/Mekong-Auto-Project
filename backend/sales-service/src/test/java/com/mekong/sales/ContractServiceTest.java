@@ -13,9 +13,11 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -63,6 +65,8 @@ class ContractServiceTest {
                 .thenReturn(now);
         quotation.setLeadId(l);
         quotation.setSalesStaffId(a);
+        quotation.setVariantId(1);
+        quotation.setQuotationCode("BG-2026-0001");
         quotation.setApprovalStatus(QuotationApprovalStatus.APPROVED);
         quotation.setBasePrice(new BigDecimal("100.00"));
         quotation.setDiscountAmount(new BigDecimal("5.01"));
@@ -89,6 +93,7 @@ class ContractServiceTest {
             org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
             return contract;
         });
+        when(items.saveAllAndFlush(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test void numberRetryStartsOutsideTransactionAndLocksAndChecksQuotationAgain() {
@@ -201,6 +206,140 @@ class ContractServiceTest {
         } finally {
             TransactionSynchronizationManager.setActualTransactionActive(false);
         }
+    }
+
+    @Test void createPersistsSnapshotItemsInSameTransactionAndReturnsThemInResponse() {
+        quotation.setQuotationCode("BG-2026-0001");
+        quotation.setAccessoriesAmount(new BigDecimal("0.24"));
+        quotation.setTotalAmount(new BigDecimal("98.24"));
+        AtomicReference<List<SalesContractItem>> persisted = new AtomicReference<>(List.of());
+        when(items.saveAllAndFlush(anyList())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            List<SalesContractItem> snapshot = invocation.getArgument(0);
+            for (SalesContractItem item : snapshot) {
+                org.springframework.test.util.ReflectionTestUtils.setField(item, "id", UUID.randomUUID());
+            }
+            persisted.set(snapshot);
+            return snapshot;
+        });
+        when(items.findByContractIdOrderByIdAsc(contractId)).thenAnswer(invocation -> persisted.get());
+
+        var created = service.create(request);
+
+        assertThat(tx.begins).isEqualTo(1);
+        assertThat(tx.commits).isEqualTo(1);
+        assertThat(tx.rollbacks).isZero();
+        verify(items, times(1)).saveAllAndFlush(anyList());
+        verify(items, times(1)).findByContractIdOrderByIdAsc(contractId);
+        assertThat(persisted.get()).hasSize(3)
+                .allSatisfy(item -> {
+                    assertThat(item.getContractId()).isEqualTo(contractId);
+                    assertThat(item.getPromotionId()).isNull();
+                });
+        assertThat(created.items()).hasSize(3);
+        var byType = created.items().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        com.mekong.sales.dto.response.ContractItemResponse::itemType,
+                        java.util.function.Function.identity()));
+        assertThat(byType.keySet()).containsExactlyInAnyOrder(
+                ContractItemType.VEHICLE, ContractItemType.ACCESSORY, ContractItemType.INSURANCE);
+        var vehicleItem = byType.get(ContractItemType.VEHICLE);
+        assertThat(vehicleItem.itemName()).isEqualTo("Xe theo báo giá BG-2026-0001");
+        assertThat(vehicleItem.unitPrice()).isEqualByComparingTo("100.00");
+        assertThat(vehicleItem.discountAmount()).isEqualByComparingTo("5.01");
+        assertThat(vehicleItem.lineTotal()).isEqualByComparingTo("94.99");
+        assertThat(vehicleItem.promotionId()).isNull();
+        assertThat(byType.get(ContractItemType.ACCESSORY).lineTotal()).isEqualByComparingTo("0.24");
+        assertThat(byType.get(ContractItemType.INSURANCE).lineTotal()).isEqualByComparingTo("1.01");
+    }
+
+    @Test void numberRetryDoesNotSaveSnapshotItemsOnFailedAttempt() {
+        var successfulInsert = new SalesContract("HDMB-2026-0202", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("96.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(successfulInsert, "id", contractId);
+        doThrow(unique("sales_contracts_contract_number_key")).doReturn(successfulInsert)
+                .when(contracts).saveAndFlush(any(SalesContract.class));
+
+        assertThat(service.create(request).id()).isEqualTo(contractId);
+
+        assertThat(tx.begins).isEqualTo(2);
+        assertThat(tx.rollbacks).isEqualTo(1);
+        assertThat(tx.commits).isEqualTo(1);
+        verify(contracts, times(2)).saveAndFlush(any(SalesContract.class));
+        verify(items, times(1)).saveAllAndFlush(anyList());
+        var order = inOrder(contracts, items, em);
+        order.verify(contracts).saveAndFlush(any(SalesContract.class));
+        order.verify(contracts).saveAndFlush(any(SalesContract.class));
+        order.verify(items).saveAllAndFlush(anyList());
+        order.verify(em).refresh(successfulInsert);
+    }
+
+    @Test void snapshotSaveFailureRollsBackTransactionAttempt() {
+        when(items.saveAllAndFlush(anyList())).thenThrow(new RuntimeException("snapshot write failed"));
+
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("snapshot write failed");
+
+        assertThat(tx.begins).isEqualTo(1);
+        assertThat(tx.rollbacks).isEqualTo(1);
+        assertThat(tx.commits).isZero();
+        verifyNoInteractions(em);
+        verify(items, never()).findByContractIdOrderByIdAsc(any());
+    }
+
+    @Test void nonContractNumberItemConstraintDoesNotRetryAndRollsBack() {
+        when(items.saveAllAndFlush(anyList())).thenThrow(unique("fk_sales_contract_items_contract"));
+
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(tx.begins).isEqualTo(1);
+        assertThat(tx.rollbacks).isEqualTo(1);
+        assertThat(tx.commits).isZero();
+        verifyNoInteractions(em);
+        verify(items, never()).findByContractIdOrderByIdAsc(any());
+    }
+
+    @Test void snapshotPolicyFailureRollsBackContractAfterSaveAndFlush() {
+        quotation.setBasePrice(new BigDecimal("0.00"));
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        quotation.setAccessoriesAmount(new BigDecimal("10.00"));
+        quotation.setInsuranceEstimated(new BigDecimal("0.00"));
+        quotation.setRegistrationFeeEstimated(new BigDecimal("0.00"));
+        quotation.setTotalAmount(new BigDecimal("10.00"));
+
+        assertCode("CONTRACT_AMOUNT_INCONSISTENT", 500);
+
+        assertThat(tx.begins).isEqualTo(1);
+        assertThat(tx.rollbacks).isEqualTo(1);
+        assertThat(tx.commits).isZero();
+        verify(contracts, times(1)).saveAndFlush(any(SalesContract.class));
+        verifyNoInteractions(items, em);
+    }
+
+    @Test void oldContractWithoutItemsReadsNormallyAndListKeepsItemsNull() {
+        var existing = new SalesContract("HDMB-2026-0100", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("96.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(existing, "id", contractId);
+        when(contracts.findByIdAndSalesStaffId(contractId, a)).thenReturn(Optional.of(existing));
+        when(items.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
+
+        var detail = service.get(contractId);
+        assertThat(detail.id()).isEqualTo(contractId);
+        assertThat(detail.items()).isEmpty();
+        verify(items, times(1)).findByContractIdOrderByIdAsc(contractId);
+
+        clearInvocations(items);
+        var listRequest = new ContractListRequest();
+        when(contracts.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(existing), listRequest.pageable(), 1L));
+
+        var list = service.list(listRequest);
+        assertThat(list.data()).hasSize(1);
+        assertThat(list.data().get(0).items()).isNull();
+        verifyNoInteractions(items);
     }
 
     private void assertCode(String code, int status) {
