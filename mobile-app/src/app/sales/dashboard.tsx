@@ -27,8 +27,8 @@ import {
   SalesQuotation,
   TestDriveAppointment,
 } from '../../types/database';
-import { salesService } from '../../services/salesService';
-import { USE_MOCK_API } from '../../services/axiosClient';
+import { salesService, type SalesQuotationRecord, type SalesTestDriveRecord } from '../../services/salesService';
+import { ApiRequestError, USE_MOCK_API } from '../../services/axiosClient';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -100,7 +100,13 @@ const getColorSwatchHex = (colorName: string): string => {
 };
 
 type SalesTab = 'LEADS' | 'INVENTORY' | 'QUOTE';
+type SalesHistoryTab = Exclude<SalesTab, 'INVENTORY'>;
 type LeadFilterType = 'ALL' | AIClassification;
+type VinHoldSelection = {
+  car: VehicleInventoryItem;
+  lead: Lead;
+  quotations: SalesQuotationRecord[];
+};
 
 const MAX_STAFF_DISCOUNT = 20000000;
 const PLATE_FEE = 20000000;
@@ -121,7 +127,9 @@ const formatMoney = (amount: number) => `${amount.toLocaleString('vi-VN')} đ`;
 function driveReceipt(
   drive: Pick<TestDriveAppointment, 'appointment_id' | 'appointment_date' | 'status' | 'vehicle_inventory_id'>,
   customerName: string,
-  vehicleName: string
+  vehicleName: string,
+  licenseLabel = 'Đã đính kèm khi đặt lịch demo',
+  feedback?: string | null
 ): LuxuryReceiptData {
   return {
     code: drive.appointment_id,
@@ -132,7 +140,8 @@ function driveReceipt(
       { label: 'Xe lái thử (VIN)', value: drive.vehicle_inventory_id },
       { label: 'Dòng xe', value: vehicleName },
       { label: 'Thời gian hẹn (giờ Việt Nam)', value: formatSalesAppointment(drive.appointment_date), highlight: true },
-      { label: 'Giấy phép lái xe', value: 'Đã đính kèm khi đặt lịch demo' },
+      { label: 'Giấy phép lái xe', value: licenseLabel },
+      ...(feedback ? [{ label: 'Phản hồi sau lái thử', value: feedback }] : []),
     ],
   };
 }
@@ -151,7 +160,8 @@ function quoteReceipt(quote: SalesQuotation, customerName: string, vehicleName: 
       { label: 'Giá niêm yết', value: formatMoney(quote.base_price) },
       { label: 'Chiết khấu áp dụng', value: `- ${formatMoney(quote.discount_amount)}` },
       { label: USE_MOCK_API ? 'Thuế + Biển + Bảo hiểm' : 'Phí đăng ký + Bảo hiểm', value: formatMoney(fees) },
-      { label: 'Tổng giá lăn bánh', value: formatMoney(quote.total_amount), highlight: true },
+      ...(quote.accessories_amount ? [{ label: 'Phụ kiện', value: formatMoney(quote.accessories_amount) }] : []),
+      { label: USE_MOCK_API ? 'Tổng giá lăn bánh' : 'Tổng tiền báo giá', value: formatMoney(quote.total_amount), highlight: true },
     ],
   };
 }
@@ -166,16 +176,27 @@ export default function SalesDashboardScreen() {
     testDrives: [], quotations: [],
   });
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [liveQuotations, setLiveQuotations] = useState<SalesQuotationRecord[]>([]);
+  const [liveTestDrives, setLiveTestDrives] = useState<SalesTestDriveRecord[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const historyRequest = useRef(0);
   const [loading, setLoading] = useState(true);
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [inventory, setInventory] = useState<VehicleInventoryItem[]>([]);
+  const [inventoryError, setInventoryError] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
 
   const [leadFilter, setLeadFilter] = useState<LeadFilterType>('ALL');
 
   const [vinSearchInput, setVinSearchInput] = useState('');
   const [debouncedVinQuery, setDebouncedVinQuery] = useState('');
+  const [vinHoldSelection, setVinHoldSelection] = useState<VinHoldSelection | null>(null);
+  const [workingVin, setWorkingVin] = useState(false);
+  const [heldUntil, setHeldUntil] = useState<Record<string, string>>({});
+  const [unavailableVins, setUnavailableVins] = useState(() => new Set<string>());
+  const vinRequestBusy = useRef(false);
+  const vinSelectionRequest = useRef(0);
 
   const [appointmentDate, setAppointmentDate] = useState(defaultSalesAppointment);
   const [appointmentPickerOpen, setAppointmentPickerOpen] = useState(false);
@@ -187,9 +208,11 @@ export default function SalesDashboardScreen() {
 
   const [selectedVariantCar, setSelectedVariantCar] =
     useState<VehicleInventoryItem | null>(null);
-  const [discountInput, setDiscountInput] = useState('15000000');
-  const [insuranceInput, setInsuranceInput] = useState('12000000');
+  const [discountInput, setDiscountInput] = useState(USE_MOCK_API ? '15000000' : '');
+  const [insuranceInput, setInsuranceInput] = useState(USE_MOCK_API ? '12000000' : '');
+  const [registrationInput, setRegistrationInput] = useState('');
   const [submittingQuote, setSubmittingQuote] = useState(false);
+  const quoteRequestInProgress = useRef(false);
   const licenseUri = licensePhoto?.leadId === selectedLead?.lead_id ? licensePhoto?.uri ?? null : null;
   const testDriveCar = inventory.find((car) => car.status === 'TEST_DRIVE');
 
@@ -199,23 +222,46 @@ export default function SalesDashboardScreen() {
     });
   };
 
+  const cancelVinSelection = useCallback(() => {
+    vinSelectionRequest.current++;
+  }, []);
+
   const handleSwitchTab = (nextTab: SalesTab) => {
+    cancelVinSelection();
+    setVinHoldSelection(null);
     setActiveTab(nextTab);
     setShowHistory(false);
     scrollToTop();
   };
 
-  const loadHistory = () => {
+  const loadHistory = async (tab: SalesHistoryTab) => {
+    const request = ++historyRequest.current;
+    setHistoryError(null);
+    if (!USE_MOCK_API) setLoadingHistory(true);
     try {
-      setHistory(salesService.getDemoSalesHistory());
-      setHistoryError(null);
+      if (USE_MOCK_API) {
+        setHistory(salesService.getDemoSalesHistory());
+      } else if (tab === 'LEADS') {
+        const drives = await salesService.getRecentTestDrives();
+        if (request === historyRequest.current) setLiveTestDrives(drives);
+      } else {
+        const quotations = await salesService.getRecentQuotations();
+        if (request === historyRequest.current) setLiveQuotations(quotations);
+      }
     } catch {
-      setHistoryError('Chưa đọc được lịch sử demo trên thiết bị.');
+      if (request !== historyRequest.current) return;
+      if (tab === 'LEADS') setLiveTestDrives([]);
+      else setLiveQuotations([]);
+      setHistoryError(USE_MOCK_API
+        ? 'Chưa đọc được lịch sử demo trên thiết bị.'
+        : `Không tải được ${tab === 'LEADS' ? 'lịch lái thử' : 'báo giá'} từ Sales. Kiểm tra kết nối và phiên đăng nhập.`);
+    } finally {
+      if (request === historyRequest.current) setLoadingHistory(false);
     }
   };
 
-  const openHistory = (tab: 'LEADS' | 'QUOTE') => {
-    loadHistory();
+  const openHistory = (tab: SalesHistoryTab) => {
+    void loadHistory(tab);
     setActiveTab(tab);
     setShowHistory(true);
     scrollToTop();
@@ -251,23 +297,38 @@ export default function SalesDashboardScreen() {
   }, [vinSearchInput]);
 
   const loadSalesData = useCallback(
-    (signal?: AbortSignal) => Promise.all([
-      salesService.getAssignedLeads(),
-      salesService.getVehicleInventory(),
-    ]).then(([leadsData, invData]) => {
-      if (signal?.aborted) return;
-      setLeads(leadsData);
-      setInventory(invData);
-      setSelectedLead((prev) => prev ?? (leadsData[0] || null));
-      setSelectedVariantCar((prev) => prev ?? (invData[0] || null));
-    }, () => {
-      if (signal?.aborted) return;
-      showModal({
-        type: 'error',
-        title: 'Lỗi tải dữ liệu',
-        message: 'Không thể tải dữ liệu phân hệ Tư vấn bán hàng lúc này.',
+    (signal?: AbortSignal) => {
+      const vinRequestAtRefresh = vinSelectionRequest.current;
+      return Promise.allSettled([
+        salesService.getAssignedLeads(),
+        salesService.getVehicleInventory(),
+      ]).then(([leadsData, invData]) => {
+        if (signal?.aborted) return;
+        const availableCars = invData.status === 'fulfilled' ? invData.value : [];
+        const now = Date.now();
+        setInventoryError(invData.status === 'rejected');
+        setInventory(availableCars);
+        if (invData.status === 'fulfilled' && !vinRequestBusy.current && vinRequestAtRefresh === vinSelectionRequest.current) {
+          setUnavailableVins(new Set());
+        }
+        setHeldUntil((current) => Object.fromEntries(
+          Object.entries(current).filter(([, expiry]) => Date.parse(expiry) > now)
+        ));
+        setSelectedVariantCar((prev) => availableCars.find((car) => car.vin === prev?.vin) ?? availableCars[0] ?? null);
+        if (leadsData.status === 'fulfilled') {
+          setLeads(leadsData.value);
+          setSelectedLead((prev) => leadsData.value.find((lead) => lead.lead_id === prev?.lead_id) ?? leadsData.value[0] ?? null);
+        } else {
+          setLeads([]);
+          setSelectedLead(null);
+          showModal({
+            type: 'error',
+            title: 'Không tải được khách hàng tiềm năng',
+            message: 'Kiểm tra kết nối và phiên đăng nhập Sales rồi thử lại.',
+          });
+        }
       });
-    }),
+    },
     [showModal]
   );
 
@@ -276,11 +337,14 @@ export default function SalesDashboardScreen() {
     void loadSalesData(controller.signal).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
-    return () => controller.abort();
-  }, [loadSalesData]);
+    return () => {
+      controller.abort();
+      cancelVinSelection();
+    };
+  }, [cancelVinSelection, loadSalesData]);
 
   const { refreshing, onRefresh } = useRefresh(async () => {
-    if (showHistory) loadHistory();
+    if (showHistory && activeTab !== 'INVENTORY') await loadHistory(activeTab);
     else await loadSalesData();
   });
 
@@ -418,6 +482,132 @@ export default function SalesDashboardScreen() {
     }
   };
 
+  const chooseQuotationForVin = async (car: VehicleInventoryItem, lead: Lead) => {
+    if (vinRequestBusy.current) return;
+    vinRequestBusy.current = true;
+    const request = ++vinSelectionRequest.current;
+    setVinHoldSelection(null);
+    setWorkingVin(true);
+    try {
+      const quotations = await salesService.getApprovedQuotations(lead.lead_id, car.variant_id);
+      if (request !== vinSelectionRequest.current) return;
+      if (!quotations.length) {
+        showModal({
+          type: 'error',
+          title: 'Chưa có báo giá đủ điều kiện',
+          message: 'Khách hàng cần báo giá đã duyệt và còn hiệu lực cho đúng phiên bản xe này.',
+        });
+        return;
+      }
+      setVinHoldSelection({ car, lead, quotations });
+      scrollToTop();
+    } catch (error) {
+      if (request === vinSelectionRequest.current) {
+        showModal({
+          type: 'error',
+          title: 'Không tải được báo giá đã duyệt',
+          message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+        });
+      }
+    } finally {
+      vinRequestBusy.current = false;
+      setWorkingVin(false);
+    }
+  };
+
+  const showUnavailableVin = async (selection: VinHoldSelection, request: number, rejectedVins: ReadonlySet<string>) => {
+    const { car, lead } = selection;
+    const title = 'VIN không còn khả dụng';
+    const message = `Xe ${car.vin} hiện đã được giữ hoặc đã vào hợp đồng.`;
+    const activeHolds = Object.keys(heldUntil).filter((vin) => Date.parse(heldUntil[vin]) > Date.now());
+    try {
+      const alternative = await salesService.findIncomingVinAlternative(car.vin, car.variant_id, [...rejectedVins, ...activeHolds]);
+      if (request !== vinSelectionRequest.current) return;
+      if (!alternative) {
+        showModal({ type: 'error', title, message: `${message} Chưa tìm thấy xe cùng phiên bản đang về.` });
+        return;
+      }
+      showModal({
+        type: 'confirm',
+        title,
+        message: `${message} Kho đang ghi nhận xe ${alternative.vin} cùng phiên bản đang về. Bạn có thể chọn báo giá để giữ xe này.`,
+        actions: [
+          { label: 'Đóng', variant: 'secondary' },
+          {
+            label: 'Chọn báo giá',
+            onPress: () => {
+              if (request === vinSelectionRequest.current) void chooseQuotationForVin(alternative, lead);
+            },
+          },
+        ],
+      });
+    } catch (error) {
+      if (request !== vinSelectionRequest.current || (error instanceof ApiRequestError && error.status === 401)) return;
+      showModal({ type: 'error', title, message: `${message} Chưa tải được kho để tìm xe thay thế.` });
+    }
+  };
+
+  const confirmVinHold = async (selection: VinHoldSelection, quote: SalesQuotationRecord) => {
+    if (vinRequestBusy.current || selectedLead?.lead_id !== selection.lead.lead_id) return;
+    vinRequestBusy.current = true;
+    const request = ++vinSelectionRequest.current;
+    setWorkingVin(true);
+    const { car, lead } = selection;
+    try {
+      const reservation = await salesService.reserveVinWithQuotation(
+        car.vin, quote, car.status === 'INCOMING' ? 'PRE_ORDER_INCOMING' : 'STOCK_HOLD',
+      );
+      setHeldUntil((current) => ({ ...current, [reservation.vin]: reservation.expires_at }));
+      if (request !== vinSelectionRequest.current) return;
+      setVinHoldSelection(null);
+      showModal({
+        type: 'success',
+        title: 'Đã tạo phiếu giữ VIN',
+        receipt: {
+          code: reservation.reservation_id,
+          badgeText: 'CHỜ XÁC NHẬN CỌC',
+          primaryLabel: 'Khách hàng đứng tên giữ xe',
+          primaryValue: lead.customer_name,
+          rows: [
+            { label: 'Số khung (VIN)', value: reservation.vin, highlight: true },
+            { label: 'Báo giá đã duyệt', value: quote.quotation_code ?? quote.quotation_id },
+            { label: 'Loại giữ xe', value: reservation.hold_type === 'PRE_ORDER_INCOMING' ? 'Xe đang về' : 'Xe có sẵn' },
+            { label: 'Giữ đến (giờ Việt Nam)', value: formatSalesAppointment(reservation.expires_at) },
+          ],
+        },
+      });
+    } catch (error) {
+      if (request !== vinSelectionRequest.current) return;
+      if (error instanceof ApiRequestError) {
+        if (error.status === 401) return;
+        if (error.status === 409 && (error.code === 'VIN_ALREADY_RESERVED' || error.code === 'VIN_ALREADY_CONTRACTED')) {
+          const rejectedVins = new Set(unavailableVins).add(car.vin);
+          setUnavailableVins(rejectedVins);
+          setVinHoldSelection(null);
+          await showUnavailableVin(selection, request, rejectedVins);
+          return;
+        }
+        if (error.status === 409 && error.code === 'QUOTATION_ALREADY_HAS_ACTIVE_RESERVATION') {
+          setVinHoldSelection(null);
+          showModal({
+            type: 'error',
+            title: 'Báo giá đã có phiếu giữ xe',
+            message: 'Kiểm tra phiếu giữ đang hiệu lực của báo giá này trên Sales.',
+          });
+          return;
+        }
+      }
+      showModal({
+        type: 'error',
+        title: 'Chưa xác nhận được phiếu giữ VIN',
+        message: error instanceof Error ? error.message : 'Kiểm tra kết quả trên Sales trước khi thử lại.',
+      });
+    } finally {
+      vinRequestBusy.current = false;
+      setWorkingVin(false);
+    }
+  };
+
   const handleHoldVin = async (car: VehicleInventoryItem, simulateConflict = false) => {
     if (!selectedLead) {
       showModal({
@@ -427,8 +617,12 @@ export default function SalesDashboardScreen() {
       });
       return;
     }
+    if (!USE_MOCK_API) {
+      await chooseQuotationForVin(car, selectedLead);
+      return;
+    }
     try {
-      const result = await salesService.reserveVin(
+      const result = await salesService.reserveDemoVin(
         car.vin,
         selectedLead.lead_id,
         simulateConflict
@@ -510,18 +704,47 @@ export default function SalesDashboardScreen() {
 
   const basePrice = selectedVariantCar?.listed_price ?? 0;
   const discountAmount = Number(discountInput.trim());
-  const registrationFee = Math.round(basePrice * 0.1);
+  const registrationFee = USE_MOCK_API ? Math.round(basePrice * 0.1) : Number(registrationInput.trim());
   const insuranceFee = Number(insuranceInput.trim());
-  const validMoney = (value: string) => /^\d*$/.test(value.trim()) && Number.isSafeInteger(Number(value));
-  const validQuote = validMoney(discountInput) &&
-    (!USE_MOCK_API || (basePrice > 0 && validMoney(insuranceInput))) &&
-    (basePrice <= 0 || discountAmount <= basePrice);
+  const validMoney = (value: string) => /^\d{0,13}$/.test(value.trim());
+  const validQuote = Number.isSafeInteger(basePrice) && basePrice > 0 && basePrice < 10 ** 13 &&
+    validMoney(discountInput) && discountAmount <= basePrice && validMoney(insuranceInput) &&
+    (USE_MOCK_API || validMoney(registrationInput));
   const totalRollingPrice =
-    basePrice - discountAmount + registrationFee + insuranceFee + PLATE_FEE;
+    basePrice - discountAmount + registrationFee + insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0);
   const requiresManagerApproval = USE_MOCK_API && validQuote && discountAmount > MAX_STAFF_DISCOUNT;
 
+  const handleSubmitQuotation = async (id: string, customerName: string, vehicleName: string) => {
+    if (quoteRequestInProgress.current) return;
+    quoteRequestInProgress.current = true;
+    setSubmittingQuote(true);
+    try {
+      const quote = await salesService.submitQuotation(id);
+      setLiveQuotations((current) => current.map((record) => record.quotation_id === id ? quote : record));
+      showModal({
+        type: 'success',
+        title: quote.approval_status === 'APPROVED' ? 'Báo giá đã duyệt' : 'Báo giá đang chờ duyệt',
+        receipt: quoteReceipt(quote, customerName, vehicleName),
+        actions: [
+          { label: 'Đóng', variant: 'secondary' },
+          { label: 'Xem báo giá đã tạo', onPress: () => openHistory('QUOTE') },
+        ],
+      });
+    } catch {
+      showModal({
+        type: 'error',
+        title: 'Chưa xác nhận được kết quả gửi duyệt',
+        message: 'Mở lại báo giá để kiểm tra trạng thái. Nếu phiếu vẫn là bản nháp, bạn có thể gửi lại từ chi tiết phiếu.',
+        actions: [{ label: 'Kiểm tra báo giá', onPress: () => openHistory('QUOTE') }],
+      });
+    } finally {
+      quoteRequestInProgress.current = false;
+      setSubmittingQuote(false);
+    }
+  };
+
   const handleCreateQuote = async () => {
-    if (!selectedLead || !selectedVariantCar || submittingQuote) return;
+    if (!selectedLead || !selectedVariantCar || quoteRequestInProgress.current) return;
     if (!validQuote) {
       showModal({
         type: 'error',
@@ -530,9 +753,10 @@ export default function SalesDashboardScreen() {
       });
       return;
     }
+    quoteRequestInProgress.current = true;
     setSubmittingQuote(true);
     try {
-      const approvalStatus = requiresManagerApproval ? 'PENDING' : 'APPROVED';
+      const approvalStatus = !USE_MOCK_API ? 'DRAFT' : requiresManagerApproval ? 'PENDING' : 'APPROVED';
       const created = await salesService.submitQuickQuote({
         lead_id: selectedLead.lead_id,
         variant_id: selectedVariantCar.variant_id,
@@ -546,14 +770,19 @@ export default function SalesDashboardScreen() {
         approval_status: approvalStatus,
       });
 
+      const customerName = selectedLead.customer_name;
+      const vehicleName = [selectedVariantCar.model_name, selectedVariantCar.variant_name].filter(Boolean).join(' ');
+      const quoteId = created.quotation_id;
       showModal({
         type: 'success',
-        title: USE_MOCK_API ? 'Đã tạo báo giá demo' : 'Đã tạo báo giá',
-        receipt: quoteReceipt(created, selectedLead.customer_name, [selectedVariantCar.model_name, selectedVariantCar.variant_name].filter(Boolean).join(' ')),
-        actions: USE_MOCK_API ? [
+        title: USE_MOCK_API ? 'Đã tạo báo giá demo' : 'Đã lưu bản nháp báo giá',
+        receipt: quoteReceipt(created, customerName, vehicleName),
+        actions: [
           { label: 'Đóng', variant: 'secondary' },
-          { label: 'Xem báo giá đã tạo', onPress: () => openHistory('QUOTE') },
-        ] : undefined,
+          !USE_MOCK_API && quoteId && created.approval_status === 'DRAFT'
+            ? { label: 'Gửi duyệt báo giá', onPress: () => void handleSubmitQuotation(quoteId, customerName, vehicleName) }
+            : { label: 'Xem báo giá đã tạo', onPress: () => openHistory('QUOTE') },
+        ],
       });
     } catch (error) {
       showModal({
@@ -562,6 +791,7 @@ export default function SalesDashboardScreen() {
         message: error instanceof Error ? error.message : 'Không thể khởi tạo phiếu báo giá lúc này.',
       });
     } finally {
+      quoteRequestInProgress.current = false;
       setSubmittingQuote(false);
     }
   };
@@ -676,7 +906,7 @@ export default function SalesDashboardScreen() {
               onRefresh={onRefresh}
               colors={[COLORS.brand600, COLORS.ink]}
               tintColor={COLORS.brand600}
-              title={showHistory ? 'Đang mở lịch sử demo...' : 'Đang đồng bộ danh sách Lead AI & Kho VIN...'}
+              title={showHistory ? 'Đang tải danh sách phiếu…' : 'Đang đồng bộ danh sách Lead và Kho VIN…'}
               titleColor={COLORS.muted}
             />
           }
@@ -689,7 +919,7 @@ export default function SalesDashboardScreen() {
             status={USE_MOCK_API ? 'Chế độ demo' : undefined}
             icon="storefront-outline"
           />
-          {USE_MOCK_API && activeTab !== 'INVENTORY' && (
+          {activeTab !== 'INVENTORY' && (
             <View style={styles.historyNav}>
               <TouchableOpacity
                 style={[styles.historyNavButton, !showHistory && styles.historyNavActive]}
@@ -715,37 +945,66 @@ export default function SalesDashboardScreen() {
           )}
           {showHistory && activeTab === 'LEADS' && (
             <SalesHistoryPanel
-              title="Lịch lái thử đã đặt"
-              detailTitle="Chi tiết lịch lái thử demo"
-              emptyMessage="Chưa có lịch lái thử demo. Chuyển sang Đặt lịch lái thử để tạo lịch."
-              items={history.testDrives.map((drive) => {
-                const uri = sessionLicensePhotos[drive.appointment_id];
-                return {
-                  receipt: driveReceipt(drive, drive.customer_name, drive.vehicle_name),
-                  summary: formatSalesAppointment(drive.appointment_date),
-                  licensePhoto: uri ? { uri, title: `Giấy phép lái xe • ${drive.customer_name}` } : null,
-                };
-              })}
+              title={USE_MOCK_API ? 'Lịch lái thử đã đặt' : 'Lịch lái thử gần đây'}
+              detailTitle={USE_MOCK_API ? 'Chi tiết lịch lái thử demo' : 'Chi tiết lịch lái thử'}
+              emptyMessage={USE_MOCK_API ? 'Chưa có lịch lái thử demo.' : 'Sales chưa có lịch lái thử của tài khoản này.'}
+              items={USE_MOCK_API
+                ? history.testDrives.map((drive) => {
+                  const uri = sessionLicensePhotos[drive.appointment_id];
+                  return {
+                    receipt: driveReceipt(drive, drive.customer_name, drive.vehicle_name),
+                    summary: formatSalesAppointment(drive.appointment_date),
+                    licensePhoto: uri ? { uri, title: `Giấy phép lái xe • ${drive.customer_name}` } : null,
+                  };
+                })
+                : liveTestDrives.map((drive) => {
+                  const car = inventory.find((vehicle) => vehicle.vin === drive.vehicle_inventory_id);
+                  const vehicleName = [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || '—';
+                  const licenseLabel = drive.has_license_image ? 'Đã đính kèm trên Sales' : 'Chưa đính kèm';
+                  return {
+                    receipt: driveReceipt(drive, drive.customer_name, vehicleName, licenseLabel, drive.feedback_notes),
+                    summary: formatSalesAppointment(drive.appointment_date),
+                  };
+                })}
               error={historyError}
-              onRetry={loadHistory}
+              loading={loadingHistory}
+              onRetry={() => void loadHistory('LEADS')}
               onNavigate={scrollToTop}
               onViewLicense={setLicenseViewer}
             />
           )}
           {showHistory && activeTab === 'QUOTE' && (
             <SalesHistoryPanel
-              title="Báo giá đã tạo"
-              detailTitle="Chi tiết báo giá demo"
-              emptyMessage="Chưa có báo giá demo. Chuyển sang Lập báo giá để tạo phiếu."
-              items={history.quotations.map((quote) => ({
-                receipt: {
-                  ...quoteReceipt(quote, quote.customer_name, quote.vehicle_name),
-                  timestamp: formatSalesAppointment(quote.created_at),
-                },
-                summary: formatMoney(quote.total_amount),
-              }))}
+              title={USE_MOCK_API ? 'Báo giá đã tạo' : 'Báo giá gần đây'}
+              detailTitle={USE_MOCK_API ? 'Chi tiết báo giá demo' : 'Chi tiết báo giá'}
+              emptyMessage="Chưa có báo giá. Chuyển sang Lập báo giá để tạo phiếu."
+              items={USE_MOCK_API
+                ? history.quotations.map((quote) => ({
+                  receipt: {
+                    ...quoteReceipt(quote, quote.customer_name, quote.vehicle_name),
+                    timestamp: formatSalesAppointment(quote.created_at),
+                  },
+                  summary: formatMoney(quote.total_amount),
+                }))
+                : liveQuotations.map((quote) => {
+                  const customerName = leads.find((lead) => lead.lead_id === quote.lead_id)?.customer_name ?? 'Khách hàng';
+                  const car = inventory.find((vehicle) => vehicle.variant_id === quote.variant_id);
+                  const vehicleName = [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || `Phiên bản #${quote.variant_id}`;
+                  return {
+                    receipt: {
+                      ...quoteReceipt(quote, customerName, vehicleName),
+                      timestamp: formatSalesAppointment(quote.created_at),
+                    },
+                    summary: formatMoney(quote.total_amount),
+                    onSubmit: quote.approval_status === 'DRAFT'
+                      ? () => void handleSubmitQuotation(quote.quotation_id, customerName, vehicleName)
+                      : undefined,
+                  };
+                })}
               error={historyError}
-              onRetry={loadHistory}
+              loading={loadingHistory}
+              submitting={submittingQuote}
+              onRetry={() => void loadHistory('QUOTE')}
               onNavigate={scrollToTop}
             />
           )}
@@ -811,7 +1070,11 @@ export default function SalesDashboardScreen() {
                           isSelected && styles.leadItemSelected,
                         ]}
                         onPress={() => {
-                          if (selectedLead?.lead_id !== lead.lead_id) setLicensePhoto(null);
+                          if (selectedLead?.lead_id !== lead.lead_id) {
+                            cancelVinSelection();
+                            setVinHoldSelection(null);
+                            setLicensePhoto(null);
+                          }
                           setSelectedLead(lead);
                         }}
                       >
@@ -991,6 +1254,38 @@ export default function SalesDashboardScreen() {
                 </Text>
               </Text>
 
+              {workingVin && <ActivityIndicator color={COLORS.brand600} accessibilityLabel="Đang xử lý yêu cầu giữ VIN" />}
+              {vinHoldSelection && vinHoldSelection.lead.lead_id === selectedLead?.lead_id && (
+                <View style={styles.vinCard}>
+                  <Text style={styles.fieldLabel}>Chọn báo giá để giữ VIN</Text>
+                  <Text style={styles.subHint}>{vinHoldSelection.car.vin} · {vinHoldSelection.lead.customer_name}</Text>
+                  {vinHoldSelection.quotations.map((quote) => (
+                    <TouchableOpacity
+                      key={quote.quotation_id}
+                      style={styles.variantSelectBtn}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: workingVin }}
+                      disabled={workingVin}
+                      onPress={() => void confirmVinHold(vinHoldSelection, quote)}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.variantSelectText}>Giữ VIN với {quote.quotation_code ?? quote.quotation_id}</Text>
+                        <Text style={styles.variantSelectSub}>{formatMoney(quote.total_amount)}</Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={16} color={COLORS.brand600} />
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity
+                    style={styles.resetFilterBtn}
+                    accessibilityRole="button"
+                    disabled={workingVin}
+                    onPress={() => setVinHoldSelection(null)}
+                  >
+                    <Text style={styles.resetFilterBtnText}>Hủy chọn báo giá</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               <View style={styles.searchBarWrap}>
                 <Ionicons name="search-outline" size={18} color={COLORS.muted} />
                 <TextInput
@@ -1018,7 +1313,9 @@ export default function SalesDashboardScreen() {
                 )}
               </View>
 
-              {filteredInventory.length === 0 ? (
+              {inventoryError ? (
+                <Text style={styles.subHint}>Không tải được kho xe. Kéo xuống để thử lại.</Text>
+              ) : filteredInventory.length === 0 ? (
                 <View style={styles.emptyStateBox}>
                   <Ionicons
                     name="car-sport-outline"
@@ -1040,8 +1337,11 @@ export default function SalesDashboardScreen() {
                 </View>
               ) : (
                 filteredInventory.map((car) => {
-                  const isHeld = car.status === 'HOLD';
+                  const isHeld = car.status === 'HOLD' || Boolean(heldUntil[car.vin]);
+                  const isUnavailable = unavailableVins.has(car.vin);
                   const isIncoming = car.status === 'INCOMING';
+                  const canHold = !isHeld && !isUnavailable && (USE_MOCK_API ? car.status !== 'TEST_DRIVE' :
+                    ['INCOMING', 'IN_WAREHOUSE', 'DISPLAY'].includes(car.status));
                   const swatchColor = getColorSwatchHex(car.color);
 
                   return (
@@ -1051,7 +1351,7 @@ export default function SalesDashboardScreen() {
                         <View
                           style={[
                             styles.statusPill,
-                            isHeld
+                            isHeld || isUnavailable
                               ? { backgroundColor: COLORS.errorSoft }
                               : isIncoming
                               ? { backgroundColor: COLORS.warningSoft }
@@ -1061,14 +1361,14 @@ export default function SalesDashboardScreen() {
                           <Text
                             style={[
                               styles.statusPillText,
-                              isHeld
+                              isHeld || isUnavailable
                                 ? { color: COLORS.error }
                                 : isIncoming
                                 ? { color: COLORS.warning }
                                 : { color: COLORS.success },
                             ]}
                           >
-                            {formatInventoryStatusVi(car.status)}
+                            {isUnavailable ? 'KHÔNG CÒN KHẢ DỤNG' : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status)}
                           </Text>
                         </View>
                       </View>
@@ -1113,10 +1413,13 @@ export default function SalesDashboardScreen() {
                         </Text>
                       </View>
 
-                      {!isHeld && car.status !== 'TEST_DRIVE' && (
+                      {canHold && (
                         <View style={styles.holdBtnRow}>
                           <TouchableOpacity
                             style={styles.holdBtn}
+                            accessibilityRole="button"
+                            accessibilityState={{ disabled: workingVin }}
+                            disabled={workingVin}
                             onPress={() => handleHoldVin(car, false)}
                           >
                             <Ionicons
@@ -1129,7 +1432,7 @@ export default function SalesDashboardScreen() {
                             </Text>
                           </TouchableOpacity>
 
-                          {car.vin === 'VN1PICKUP2026RED1' && (
+                          {USE_MOCK_API && car.vin === 'VN1PICKUP2026RED1' && (
                             <TouchableOpacity
                               style={styles.conflictBtn}
                               onPress={() => handleHoldVin(car, true)}
@@ -1151,16 +1454,21 @@ export default function SalesDashboardScreen() {
           {activeTab === 'QUOTE' && !showHistory && (
             <View style={[styles.card, SHADOWS.card]}>
               <Text style={styles.eyebrow}>SALES QUOTATION</Text>
-              <Text style={styles.sectionTitle}>Tính Báo giá nhanh lăn bánh</Text>
+              <Text style={styles.sectionTitle}>{USE_MOCK_API ? 'Tính Báo giá nhanh lăn bánh' : 'Lập báo giá nhanh'}</Text>
               <Text style={styles.subHint}>
                 Khách hàng:{' '}
                 <Text style={{ fontFamily: FONTS.extraBold, color: COLORS.text }}>
-                  {selectedLead?.customer_name}
+                  {selectedLead?.customer_name ?? 'Chưa chọn khách hàng từ danh sách Lead'}
                 </Text>{' '}
                 {selectedLead?.ai_classification ? `• Nhóm ${selectedLead.ai_classification}` : ''}
               </Text>
 
               <Text style={styles.fieldLabel}>Chọn phiên bản xe báo giá</Text>
+              {uniqueQuoteVariants.length === 0 && (
+                <Text style={styles.subHint}>
+                  {inventoryError ? 'Không tải được phiên bản từ kho xe. Kéo xuống để thử lại.' : 'Chưa có phiên bản xe để lập báo giá.'}
+                </Text>
+              )}
               {uniqueQuoteVariants.map((car) => {
                 const isSelected =
                   selectedVariantCar?.variant_id === car.variant_id;
@@ -1230,21 +1538,28 @@ export default function SalesDashboardScreen() {
                 </View>
               )}
 
-              {USE_MOCK_API ? (
+              {!USE_MOCK_API && (
                 <>
-                  <Text style={styles.fieldLabel}>Bảo hiểm vật chất dự tính (VNĐ)</Text>
+                  <Text style={styles.fieldLabel}>Phí đăng ký dự tính (VNĐ)</Text>
                   <TextInput
                     style={styles.inputBox}
                     keyboardType="numeric"
-                    value={insuranceInput}
-                    onChangeText={setInsuranceInput}
+                    value={registrationInput}
+                    onChangeText={setRegistrationInput}
+                    placeholder="0"
+                    accessibilityLabel="Phí đăng ký dự tính"
                   />
                 </>
-              ) : (
-                <Text style={styles.subHint}>
-                  Sales tính phí, bảo hiểm, tổng tiền và trạng thái duyệt khi lưu báo giá.
-                </Text>
               )}
+              <Text style={styles.fieldLabel}>Bảo hiểm vật chất dự tính (VNĐ)</Text>
+              <TextInput
+                style={styles.inputBox}
+                keyboardType="numeric"
+                value={insuranceInput}
+                onChangeText={setInsuranceInput}
+                placeholder="0"
+                accessibilityLabel="Bảo hiểm vật chất dự tính"
+              />
 
               {USE_MOCK_API && validQuote && <View style={styles.quoteSummary}>
                 <View style={styles.summaryRow}>
@@ -1282,16 +1597,18 @@ export default function SalesDashboardScreen() {
               </View>}
 
               <TouchableOpacity
-                style={styles.primaryBtn}
+                style={[styles.primaryBtn, (!selectedLead || !selectedVariantCar) && { opacity: 0.55 }]}
                 onPress={handleCreateQuote}
-                disabled={submittingQuote}
+                disabled={submittingQuote || !selectedLead || !selectedVariantCar}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: submittingQuote || !selectedLead || !selectedVariantCar }}
               >
                 {submittingQuote ? (
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
                   <>
                     <Text style={styles.primaryBtnText}>
-                      {USE_MOCK_API ? 'Tạo báo giá demo' : 'Tạo báo giá'}
+                      {USE_MOCK_API ? 'Tạo báo giá demo' : 'Lưu bản nháp'}
                     </Text>
                     <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
                   </>

@@ -20,7 +20,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
-import type { CustomerVehicle } from '../../types/database';
+import type { CustomerVehicle, JobTaskStatus } from '../../types/database';
 import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
 import {
   isWorkshopId,
@@ -56,6 +56,13 @@ const FUEL_LEVELS = [
   { label: 'Đầy bình', percent: 100, value: 'FULL' },
 ];
 const MILESTONES = [5000, 10000, 20000, 40000];
+const TASK_STATUS: Record<JobTaskStatus, string> = {
+  PENDING: 'Chờ xử lý',
+  DISPATCHED: 'Đã điều phối',
+  IN_PROGRESS: 'Đang thực hiện',
+  PAUSED: 'Tạm dừng',
+  FINISHED: 'Hoàn thành',
+};
 const webVinScanner: BarcodeSettings = { barcodeTypes: ['qr'] };
 
 const BODY_ZONES = [
@@ -352,9 +359,17 @@ export default function ServiceAdvisorIntakeScreen() {
     if (openingCardId) return;
     setOpeningCardId(id);
     try {
-      const card = await workshopIntakeService.getJobCard(id);
+      const [card, tasks] = await Promise.all([
+        workshopIntakeService.getJobCard(id),
+        workshopIntakeService.getJobCardTasks(id).catch(() => null),
+      ]);
       const images = card.intakePhotos ?? [];
       const fuelLabel = FUEL_LEVELS.find((level) => level.value === card.fuelLevel)?.label;
+      const taskRows = tasks?.map((task) => {
+        const technician = task.technicianName?.trim() || (task.technicianId ? 'Đã giao KTV' : 'Chưa giao KTV');
+        const bay = task.bayNumber?.trim() || (task.bayId != null ? `Khoang #${task.bayId}` : 'Chưa có khoang');
+        return { label: task.taskName, value: `${TASK_STATUS[task.status]} · ${technician} · ${bay}` };
+      }) ?? [];
       showModal({
         type: 'success',
         title: 'Phiếu tiếp nhận đã lưu',
@@ -368,6 +383,8 @@ export default function ServiceAdvisorIntakeScreen() {
             { label: 'Nhiên liệu', value: fuelLabel ?? card.fuelLevel ?? '—' },
             { label: 'Ghi chú tiếp nhận', value: card.initialSymptoms || '—' },
             { label: 'Ảnh trên Workshop', value: String(images.length) },
+            { label: 'Hạng mục công việc', value: tasks === null ? 'Không tải được. Mở lại phiếu để thử lại.' : tasks.length ? String(tasks.length) : 'Chưa có hạng mục' },
+            ...taskRows,
           ],
         },
         actions: images.length ? [

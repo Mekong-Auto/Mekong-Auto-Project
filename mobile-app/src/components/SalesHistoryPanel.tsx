@@ -1,12 +1,17 @@
 import { useState } from 'react';
-import { Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import type { LuxuryReceiptData } from './LuxuryModal';
 
 type LicensePhoto = { uri: string; title: string };
-type HistoryItem = { receipt: LuxuryReceiptData; summary: string; licensePhoto?: LicensePhoto | null };
+type HistoryItem = {
+  receipt: LuxuryReceiptData;
+  summary: string;
+  licensePhoto?: LicensePhoto | null;
+  onSubmit?: () => void;
+};
 
 type Props = {
   title: string;
@@ -14,6 +19,8 @@ type Props = {
   emptyMessage: string;
   items: HistoryItem[];
   error: string | null;
+  loading?: boolean;
+  submitting?: boolean;
   onRetry: () => void;
   onNavigate: () => void;
   onViewLicense?: (photo: LicensePhoto) => void;
@@ -22,7 +29,9 @@ type Props = {
 const searchableText = (value: string) => value.toLowerCase().normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
-export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, error, onRetry, onNavigate, onViewLicense }: Props) {
+export function SalesHistoryPanel({
+  title, detailTitle, emptyMessage, items, error, loading, submitting, onRetry, onNavigate, onViewLicense,
+}: Props) {
   const [query, setQuery] = useState('');
   const [openCode, setOpenCode] = useState<string | null>(null);
   const item = items.find(({ receipt }) => receipt.code === openCode);
@@ -70,6 +79,18 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
           <Text style={styles.caption}>Ảnh chỉ xem được trong phiên đặt lịch.</Text>
         )}
         {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
+        {item.onSubmit && (
+          <TouchableOpacity
+            style={styles.inlineButton}
+            onPress={item.onSubmit}
+            disabled={loading || submitting || Boolean(error)}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
+          >
+            {submitting && <ActivityIndicator size="small" color={COLORS.brand600} />}
+            <Text style={styles.link}>Gửi duyệt báo giá</Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   }
@@ -81,7 +102,9 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
   return (
     <View style={styles.panel}>
       <Text style={styles.title} accessibilityRole="header">{title}</Text>
-      {error ? (
+      {loading ? (
+        <ActivityIndicator size="small" color={COLORS.brand600} accessibilityLabel="Đang tải lịch sử" />
+      ) : error ? (
         <>
           <Text style={styles.caption} accessibilityLiveRegion="polite">{error}</Text>
           <TouchableOpacity style={styles.inlineButton} onPress={onRetry} accessibilityRole="button">

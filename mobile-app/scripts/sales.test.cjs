@@ -4,6 +4,26 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
+const axios = require('axios');
+
+function loadAxiosClient(adapter) {
+  const filename = join(__dirname, '../src/services/axiosClient.ts');
+  const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  });
+  const exports = {};
+  runInNewContext(outputText, {
+    exports,
+    process: { env: {} },
+    require: (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'web' } };
+      if (name === 'expo-secure-store') return {};
+      assert.equal(name, 'axios');
+      return { create: (config) => axios.create({ ...config, adapter }) };
+    },
+  }, { filename });
+  return exports.axiosClient;
+}
 
 function loadSales({
   mock = false,
@@ -84,17 +104,19 @@ test('maps test-drive requests and schedules using the time and ID returned by S
   const sales = loadSales({ post: async (url, body) => {
     assert.equal(url, '/sales/test-drives');
     assert.deepEqual({ ...body }, {
-      leadId, customerId, vehicleInventoryId: vin, appointmentDate: '2096-02-29T02:30:00.000Z',
+      leadId, vin, appointmentDate: '2096-02-29T02:30:00.000Z',
       licenseImageUrl: appointmentDraft.license_image_url,
     });
     return { data: { data: {
-      ...body, appointmentId: 'td-server', salesStaffId: staffId,
-      appointmentDate: '2096-02-29T02:45:00Z', status: 'SCHEDULED',
+      ...body, id: 'td-server', customerId, salesStaffId: staffId,
+      appointmentDate: '2096-02-29T09:45:00+07:00', status: 'SCHEDULED',
     } } };
   } });
   const appointment = await sales.createTestDrive(appointmentDraft);
   assert.equal(appointment.appointment_id, 'td-server');
-  assert.equal(appointment.appointment_date, '2096-02-29T02:45:00Z');
+  assert.equal(appointment.appointment_date, '2096-02-29T09:45:00+07:00');
+  assert.equal(appointment.customer_id, customerId);
+  assert.equal(appointment.vehicle_inventory_id, vin);
   assert.equal(appointment.status, 'SCHEDULED');
   await assert.rejects(sales.createTestDrive({
     ...appointmentDraft, license_image_url: 'file:///license.jpg',
@@ -182,32 +204,180 @@ test('reads the paged lead envelope and keeps unscored leads unclassified', asyn
     assert.equal(url, '/sales/leads');
     assert.equal(params.sort, 'aiScore,desc');
     return { data: { data: [
-      { leadId, customerName: 'Khách demo', leadStatus: 'NEW', source: 'WEB_PORTAL' },
-      { leadId: customerId, aiScore: 85, aiClassification: 'HOT', leadStatus: 'CONTACTED' },
-    ], meta: { totalElements: 2 } } };
+      { id: leadId, customer: null, score: null, temperature: null, status: 'NEW', source: 'WEB_PORTAL' },
+      {
+        id: 'lead-scored', customerId, customer: { id: customerId, fullName: 'Khách A', phone: '0900000000' },
+        score: 85, temperature: 'HOT', status: 'CONTACTED', source: 'REFERRAL',
+      },
+    ], meta: { page: 1, pageSize: 20, total: 2, totalPages: 1 } } };
   } });
   const [scored, unscored] = await sales.getAssignedLeads();
   assert.equal(scored.ai_score, 85);
+  assert.equal(scored.lead_id, 'lead-scored');
+  assert.equal(scored.lead_status, 'CONTACTED');
+  assert.equal(scored.ai_classification, 'HOT');
+  assert.equal(scored.customer_id, customerId);
+  assert.equal(scored.customer_name, 'Khách A');
+  assert.equal(scored.customer_phone, '0900000000');
+  assert.equal(scored.source, 'REFERRAL');
   assert.equal(unscored.lead_id, leadId);
   assert.equal(unscored.ai_score, null);
   assert.equal(unscored.ai_classification, null);
 });
 
-test('maps quotation inputs and uses the totals and approval returned by Sales', async () => {
-  const sales = loadSales({ post: async (url, body) => {
-    assert.equal(url, '/sales/quotations');
-    assert.deepEqual({ ...body }, { leadId, variantId: 12, discountAmount: 25000000 });
-    return { data: { data: {
-      ...body, quotationId: 'qt-server', quotationCode: 'QT-SERVER-01', salesStaffId: staffId,
-      basePrice: 800000000, registrationFeeEstimated: 60000000, insuranceEstimated: 10000000,
-      totalAmount: 845000000, requiresManagerApproval: false, approvalStatus: 'APPROVED',
-    } } };
-  } });
+test('creates a draft, reopens it from Sales and retries approval without recreating the draft', async () => {
+  const draft = {
+    id: 'qt-server', quotationCode: 'QT-SERVER-01', leadId, variantId: 12, salesStaffId: staffId,
+    basePrice: 800000000, discountAmount: 25000000, registrationFeeEstimated: 80000000,
+    insuranceEstimated: 12000000, accessoriesAmount: 0, totalAmount: 867000000,
+    requiresManagerApproval: true, approvalStatus: 'DRAFT', createdAt: '2026-11-26T08:00:00+07:00',
+  };
+  let pending = draft;
+  let submitted = 0;
+  const calls = [];
+  const sales = loadSales({
+    get: async (url, { params }) => {
+      assert.equal(url, '/sales/quotations');
+      assert.equal(params.sort, 'createdAt,desc');
+      return { data: { data: [pending], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } } };
+    },
+    post: async (url, body) => {
+      calls.push(url);
+      if (url === '/sales/quotations') {
+        assert.deepEqual({ ...body }, {
+          leadId, variantId: 12, basePrice: 800000000, discountAmount: 25000000,
+          registrationFeeEstimated: 80000000, insuranceEstimated: 12000000,
+        });
+      } else {
+        assert.equal(url, '/sales/quotations/qt-server/submit');
+        assert.equal(body, undefined);
+        if (++submitted === 1) throw new Error('Mất kết nối');
+        pending = { ...draft, approvalStatus: 'PENDING' };
+      }
+      return { data: { data: pending } };
+    },
+  });
   const created = await sales.submitQuickQuote(quoteDraft);
+  assert.equal(created.quotation_id, 'qt-server');
   assert.equal(created.quotation_code, 'QT-SERVER-01');
-  assert.equal(created.total_amount, 845000000);
-  assert.equal(created.requires_manager_approval, false);
-  assert.equal(created.approval_status, 'APPROVED');
+  assert.equal(created.total_amount, 867000000);
+  assert.equal(created.requires_manager_approval, true);
+  assert.equal(created.approval_status, 'DRAFT');
+  assert.deepEqual(calls, ['/sales/quotations']);
+  assert.equal((await sales.getRecentQuotations())[0].created_at, draft.createdAt);
+  await assert.rejects(sales.submitQuotation(created.quotation_id), /Mất kết nối/i);
+  assert.equal((await sales.getRecentQuotations())[0].approval_status, 'DRAFT');
+  assert.equal((await sales.submitQuotation(created.quotation_id)).approval_status, 'PENDING');
+  assert.equal((await sales.getRecentQuotations())[0].approval_status, 'PENDING');
   await assert.rejects(sales.submitQuickQuote({ ...quoteDraft, discount_amount: -1 }), /chiết khấu/i);
   await assert.rejects(sales.submitQuickQuote({ ...quoteDraft, discount_amount: 800000001 }), /chiết khấu/i);
+  await assert.rejects(sales.submitQuickQuote({ ...quoteDraft, base_price: 0 }), /giá niêm yết/i);
+  assert.equal(calls.filter((url) => url === '/sales/quotations').length, 1);
+});
+
+test('loads Sales test-drive history without returning private license URLs to the screen', async () => {
+  const appointmentDate = '2026-11-26T10:30:00+07:00';
+  const sales = loadSales({ get: async (url, { params }) => {
+    assert.equal(url, '/sales/test-drives');
+    assert.deepEqual({ ...params }, { page: 1, pageSize: 20, sort: 'appointmentDate,desc' });
+    return { data: { data: [{
+      id: 'td-server', leadId, customerId, salesStaffId: staffId, vin, appointmentDate,
+      customer: { id: customerId, fullName: 'Khách đặt lịch' },
+      status: 'COMPLETED', licenseImageUrl: appointmentDraft.license_image_url, feedbackNotes: 'Đã lái thử',
+    }] } };
+  } });
+  const [record] = await sales.getRecentTestDrives();
+  assert.equal(record.appointment_id, 'td-server');
+  assert.equal(record.customer_name, 'Khách đặt lịch');
+  assert.equal(record.vehicle_inventory_id, vin);
+  assert.equal(record.appointment_date, appointmentDate);
+  assert.equal(record.status, 'COMPLETED');
+  assert.equal(record.feedback_notes, 'Đã lái thử');
+  assert.equal(record.has_license_image, true);
+  assert.equal(record.license_image_url, undefined);
+});
+
+test('reserves a VIN against an approved quotation and uses the reservation returned by Sales', async () => {
+  const quotationId = '44444444-4444-4444-4444-444444444444';
+  const quote = {
+    id: quotationId, quotationCode: 'BG-TEST-01', leadId, variantId: 12, salesStaffId: staffId,
+    basePrice: 800000000, discountAmount: 0, registrationFeeEstimated: 0, insuranceEstimated: 0,
+    totalAmount: 800000000, requiresManagerApproval: false, approvalStatus: 'APPROVED',
+    createdAt: '2026-11-26T08:00:00+07:00',
+  };
+  const validUntil = '2096-03-01T08:00:00+07:00';
+  const expiresAt = '2096-03-01T09:00:00+07:00';
+  let writes = 0;
+  const sales = loadSales({
+    get: async (url, { params }) => {
+      assert.equal(url, '/sales/quotations');
+      assert.equal(params.leadId, leadId);
+      assert.equal(params.variantId, 12);
+      assert.equal(params.approvalStatus, 'APPROVED');
+      return { data: { data: [
+        { ...quote, validUntil }, { ...quote, variantId: 13 }, { ...quote, approvalStatus: 'PENDING' },
+        { ...quote, validUntil: '2020-01-01T00:00:00Z' },
+      ] } };
+    },
+    post: async (url, body) => {
+      writes++;
+      assert.equal(url, '/sales/vin-reservations');
+      assert.deepEqual({ ...body }, { vin, leadId, quotationId, holdType: 'STOCK_HOLD' });
+      return { data: { data: { ...body, id: 'reservation-1', salesStaffId: staffId, status: 'PENDING_DEPOSIT', expiresAt } } };
+    },
+  });
+  const options = await sales.getApprovedQuotations(leadId, 12);
+  assert.equal(options.length, 1);
+  assert.equal(options[0].quotation_code, 'BG-TEST-01');
+  await assert.rejects(sales.reserveVinWithQuotation(vin, { ...options[0], approval_status: 'DRAFT' }, 'STOCK_HOLD'), /đã duyệt/i);
+  assert.equal(writes, 0);
+  const reserved = await sales.reserveVinWithQuotation(vin.toLowerCase(), options[0], 'STOCK_HOLD');
+  assert.equal(reserved.reservation_id, 'reservation-1');
+  assert.equal(reserved.status, 'PENDING_DEPOSIT');
+  assert.equal(reserved.expires_at, expiresAt);
+});
+
+test('keeps the demo VIN conflict and alternative independent of the Sales API', async () => {
+  const sales = loadSales({ mock: true });
+  const [candidate] = await sales.getVehicleInventory();
+  const result = await sales.reserveDemoVin(candidate.vin, leadId, true);
+  assert.equal(result.conflictSuggestion.status, 'INCOMING');
+  assert.equal(result.conflictSuggestion.variant_id, candidate.variant_id);
+  const replacement = await sales.reserveDemoVin(result.conflictSuggestion.vin, leadId);
+  assert.equal(replacement.reservation.hold_type, 'PRE_ORDER_INCOMING');
+  await assert.rejects(loadSales().reserveDemoVin(candidate.vin, leadId), /báo giá đã duyệt/i);
+});
+
+test('preserves the Sales HTTP status and business code for a VIN conflict', async () => {
+  const client = loadAxiosClient(async (config) => {
+    throw new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', config, undefined, {
+      status: 409, data: { code: 'VIN_ALREADY_RESERVED', message: 'VIN reservation request could not be completed' },
+    });
+  });
+  await assert.rejects(client.post('/sales/vin-reservations', {}), {
+    status: 409, code: 'VIN_ALREADY_RESERVED', message: 'VIN reservation request could not be completed',
+  });
+});
+
+test('looks up an incoming VIN from fresh inventory for the same variant', async () => {
+  const alternateVin = 'RL4BZ3CDX00000005';
+  let requests = 0;
+  const sales = loadSales({
+    get: async (url) => {
+      requests++;
+      assert.equal(url, '/vehicles/inventory');
+      return { data: [
+        { vin, variant_id: 12, status: 'INCOMING' },
+        { vin: 'RL4BZ3CDX00000002', variant_id: 13, status: 'INCOMING' },
+        { vin: 'RL4BZ3CDX00000003', variant_id: 12, status: 'HOLD' },
+        { vin: 'RKL-DEMO', variant_id: 12, status: 'INCOMING' },
+        { vin: 'RL4BZ3CDX00000004', variant_id: 12, status: 'INCOMING' },
+        { vin: alternateVin, variant_id: 12, status: 'INCOMING' },
+      ] };
+    },
+  });
+  const exclude = ['RL4BZ3CDX00000004'];
+  assert.equal((await sales.findIncomingVinAlternative(vin, 12, exclude))?.vin, alternateVin);
+  assert.equal(await sales.findIncomingVinAlternative(vin, 12, [...exclude, alternateVin]), undefined);
+  assert.equal(requests, 2);
 });
