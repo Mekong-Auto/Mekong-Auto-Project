@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mekong.sales.dto.request.CustomerContractListRequest;
 import com.mekong.sales.dto.request.HandoverDetails;
+import com.mekong.sales.dto.response.CustomerContractProgressDto;
 import com.mekong.sales.entity.BankLoanDossier;
 import com.mekong.sales.entity.BankLoanDossierStatus;
 import com.mekong.sales.entity.ContractItemType;
@@ -29,9 +30,11 @@ import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import com.mekong.sales.service.CustomerProgressService;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -275,6 +278,16 @@ class CustomerProgressServiceTest {
         var progress = service.getContractProgress(contractId);
 
         assertThat(progress.items()).hasSize(1);
+        var progressItem = progress.items().get(0);
+        assertThat(progressItem.itemType()).isEqualTo(ContractItemType.VEHICLE);
+        assertThat(progressItem.itemName()).isEqualTo("Toyota Camry 2.5Q");
+        assertThat(progressItem.quantity()).isEqualTo(1);
+        assertThat(progressItem.unitPrice()).isEqualByComparingTo("1000.00");
+        assertThat(progressItem.discountAmount()).isEqualByComparingTo("0.00");
+        assertThat(progressItem.lineTotal()).isEqualByComparingTo("1000.00");
+        assertThat(Arrays.stream(CustomerContractProgressDto.ItemDto.class.getRecordComponents())
+                .map(RecordComponent::getName))
+                .doesNotContain("promotionId");
         assertThat(progress.reservation()).isNotNull();
         assertThat(progress.reservation().depositConfirmed()).isTrue();
         assertThat(progress.reservation().expiresAt()).isEqualTo(TIME_UTC.plusHours(48));

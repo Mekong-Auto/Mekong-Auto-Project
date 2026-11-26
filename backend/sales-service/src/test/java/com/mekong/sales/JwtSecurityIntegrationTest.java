@@ -113,6 +113,23 @@ class JwtSecurityIntegrationTest {
     }
 
     @Test
+    void healthAllowsAnonymousWithoutAuthorizationOriginOrDevHeadersInJwtMode() throws Exception {
+        org.mockito.Mockito.when(jdbc.queryForObject("SELECT 1", Integer.class)).thenReturn(1);
+        mvc.perform(get("/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.service").value("sales-service"))
+                .andExpect(jsonPath("$.data.status").value("UP"))
+                .andExpect(jsonPath("$.data.database").value("UP"));
+
+        org.mockito.Mockito.when(jdbc.queryForObject("SELECT 1", Integer.class))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"));
+        mvc.perform(get("/health"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.code").value("DATABASE_UNAVAILABLE"));
+    }
+
+    @Test
     void rejectsInvalidTokensWithoutFallingBackToDevHeaders() throws Exception {
         List<String> tokens = List.of(
                 sign(claims().issuer("https://wrong.example"), KEY),
