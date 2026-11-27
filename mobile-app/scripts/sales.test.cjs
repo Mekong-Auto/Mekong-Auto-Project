@@ -80,6 +80,50 @@ const quoteDraft = {
   requires_manager_approval: true, approval_status: 'PENDING',
 };
 
+test('reads customer pages and detail using Sales endpoints and keeps identity fields out of screen data', async () => {
+  const fixture = {
+    id: customerId, fullName: 'Nguyễn Văn Mẫu', phone: '0900000001',
+    email: 'customer@example.test', identityNumber: 'fixture-id-number', address: 'fixture-address',
+  };
+  const controller = new AbortController();
+  const sales = loadSales({ get: async (url, options) => {
+    assert.equal(options.signal, controller.signal);
+    if (url === '/sales/customers') {
+      assert.deepEqual({ ...options.params }, { q: 'Nguyễn', page: 2, pageSize: 20, sort: 'fullName,asc' });
+      return { data: { data: [fixture], meta: { page: 2, pageSize: 20, total: 21, totalPages: 2 } } };
+    }
+    assert.equal(url, '/sales/customers/' + customerId);
+    return { data: { data: fixture } };
+  } });
+  const page = await sales.listCustomers(' Nguyễn ', 2, 'fullName,asc', controller.signal);
+  const expected = { id: customerId, fullName: fixture.fullName, phone: fixture.phone, email: fixture.email };
+  assert.deepEqual({ ...page.customers[0] }, expected);
+  assert.equal(page.total, 21);
+  assert.equal(page.totalPages, 2);
+  assert.deepEqual({ ...await sales.getCustomer(customerId, controller.signal) }, expected);
+});
+
+test('searches demo customers by name or phone without calling the backend', async () => {
+  const sales = loadSales({ mock: true });
+  const page = await sales.listCustomers('le hoang', 1, 'fullName,asc');
+  assert.equal(page.customers.length, 1);
+  assert.equal(page.customers[0].fullName, 'Lê Hoàng Nam');
+  assert.equal((await sales.listCustomers(page.customers[0].phone, 1, 'fullName,asc')).total, 1);
+  assert.equal((await sales.listCustomers('không có hồ sơ này', 1, 'fullName,asc')).totalPages, 0);
+  assert.equal((await sales.getCustomer(page.customers[0].id)).fullName, 'Lê Hoàng Nam');
+});
+
+test('keeps failed customer lookups separate from empty results and rejects a mismatched customer', async () => {
+  const forbidden = new Error('403');
+  const blocked = loadSales({ get: async () => { throw forbidden; } });
+  await assert.rejects(blocked.listCustomers('', 1, 'createdAt,desc'), (error) => error === forbidden);
+  const invalid = loadSales({ get: async (url) => ({
+    data: { data: url.endsWith('/customers') ? [] : { id: leadId, fullName: 'Sai hồ sơ', phone: '0900000000' } },
+  }) });
+  await assert.rejects(invalid.listCustomers('', 1, 'createdAt,desc'), /không hợp lệ/i);
+  await assert.rejects(invalid.getCustomer(customerId), /không hợp lệ/i);
+});
+
 test('the appointment calendar places leap day in the correct Monday-first grid', () => {
   const { salesCalendarDays, formatSalesCalendarDay } = require('../src/utils/salesAppointment.ts');
   const days = salesCalendarDays(2028, 1);

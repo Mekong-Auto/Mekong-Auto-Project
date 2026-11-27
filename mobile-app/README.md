@@ -129,6 +129,8 @@ Hãy giữ chế độ demo đến khi có phiên đăng nhập Sales và API kh
 
 Chạy `node --test scripts/sales.test.cjs` để kiểm tra hợp đồng, lịch hẹn và báo giá mô phỏng.
 
+Trong **Bán hàng → Khách hàng**, tìm theo tên, điện thoại hoặc email, rồi chạm vào kết quả để xem thông tin liên hệ. Demo dùng lại khách mẫu của Sales. Khi chạy với API, màn hình dùng `GET /api/v1/sales/customers` (phân trang từ 1) và `GET /api/v1/sales/customers/{customerId}` qua phiên Sales hiện có. Màn hình chỉ đọc và cần JWT Sales hợp lệ để nghiệm thu với dữ liệu dev.
+
 ### Điều kiện nghiệm thu trên môi trường dev chung
 
 | Phụ trách | Cần bàn giao |

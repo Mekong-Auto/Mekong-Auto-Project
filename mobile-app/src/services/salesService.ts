@@ -16,6 +16,39 @@ import { readDemoSalesRecords, saveDemoSalesRecord } from './salesDemoHistory';
 
 type SalesResponse<T> = { data: T };
 
+export type SalesCustomer = {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+};
+
+export type SalesCustomerSort = 'createdAt,desc' | 'fullName,asc';
+
+type SalesCustomerPage = {
+  customers: SalesCustomer[];
+  total: number;
+  totalPages: number;
+};
+
+const CUSTOMER_PAGE_SIZE = 20;
+
+function mapCustomer(customer?: SalesCustomer): SalesCustomer {
+  if (
+    typeof customer?.id !== 'string' || !customer.id ||
+    typeof customer.fullName !== 'string' || !customer.fullName.trim() ||
+    typeof customer.phone !== 'string'
+  ) {
+    throw new Error('Sales trả về hồ sơ khách hàng không hợp lệ.');
+  }
+  return {
+    id: customer.id,
+    fullName: customer.fullName,
+    phone: customer.phone,
+    email: typeof customer.email === 'string' ? customer.email : null,
+  };
+}
+
 type LeadResponse = {
   id: string;
   customerId?: string | null;
@@ -239,7 +272,62 @@ const demoCustomerName = (leadId: string) =>
 const demoVehicleName = (car?: VehicleInventoryItem) =>
   [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || 'Xe demo';
 
+const demoCustomers = MOCK_LEADS.flatMap(({ customer_id, customer_name, customer_phone }): SalesCustomer[] =>
+  customer_id ? [{ id: customer_id, fullName: customer_name, phone: customer_phone, email: null }] : []
+);
+
+const normalizeCustomerSearch = (value: string) =>
+  value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+
 export const salesService = {
+  async listCustomers(
+    query: string,
+    page: number,
+    sort: SalesCustomerSort,
+    signal?: AbortSignal,
+  ): Promise<SalesCustomerPage> {
+    const q = query.trim();
+    if (USE_MOCK_API) {
+      const search = normalizeCustomerSearch(q);
+      const matches = demoCustomers.filter(({ fullName, phone, email }) =>
+        [fullName, phone, email ?? ''].some((value) => normalizeCustomerSearch(value).includes(search))
+      );
+      if (sort === 'fullName,asc') {
+        matches.sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
+      }
+      const start = (page - 1) * CUSTOMER_PAGE_SIZE;
+      return {
+        customers: matches.slice(start, start + CUSTOMER_PAGE_SIZE),
+        total: matches.length,
+        totalPages: Math.ceil(matches.length / CUSTOMER_PAGE_SIZE),
+      };
+    }
+
+    const { data } = await axiosClient.get<SalesResponse<SalesCustomer[]> & {
+      meta?: { page: number; pageSize: number; total: number; totalPages: number };
+    }>(resolveServiceUrl('sales', '/sales/customers'), {
+      params: { page, pageSize: CUSTOMER_PAGE_SIZE, sort, ...(q ? { q } : {}) },
+      signal,
+    });
+    const meta = data?.meta;
+    if (!Array.isArray(data?.data) || !meta || meta.page !== page ||
+      meta.pageSize !== CUSTOMER_PAGE_SIZE || !Number.isSafeInteger(meta.total) ||
+      meta.total < 0 || meta.totalPages !== Math.ceil(meta.total / meta.pageSize)) {
+      throw new Error('Sales trả về danh sách khách hàng không hợp lệ.');
+    }
+    return { customers: data.data.map(mapCustomer), total: meta.total, totalPages: meta.totalPages };
+  },
+
+  async getCustomer(id: string, signal?: AbortSignal): Promise<SalesCustomer> {
+    if (USE_MOCK_API) return mapCustomer(demoCustomers.find((customer) => customer.id === id));
+
+    const url = resolveServiceUrl('sales', `/sales/customers/${encodeURIComponent(id)}`);
+    const { data } = await axiosClient.get<SalesResponse<SalesCustomer>>(url, { signal });
+    const customer = mapCustomer(data?.data);
+    if (customer.id !== id) throw new Error('Sales trả về hồ sơ khách hàng không hợp lệ.');
+    return customer;
+  },
+
   getDemoSalesHistory() {
     if (!USE_MOCK_API) return { testDrives: [], quotations: [] };
     return {

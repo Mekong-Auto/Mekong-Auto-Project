@@ -1,0 +1,263 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+} from 'react-native';
+import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
+import { salesService, type SalesCustomerSort } from '../services/salesService';
+import { COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
+import { StaffOverview } from './StaffShell';
+
+type Query = { text: string; page: number; sort: SalesCustomerSort };
+type LoadState<T> =
+  | { status: 'loading' }
+  | { status: 'ready'; data: T }
+  | { status: 'error'; message: string; retryable: boolean };
+
+function useCustomerRequest<T>(load: (signal: AbortSignal) => Promise<T>) {
+  const [result, setResult] = useState<LoadState<T>>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) setResult({ status: 'ready', data });
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        const status = error instanceof ApiRequestError ? error.status : 0;
+        const message = status === 401 ? 'Phiên Sales đã hết hạn. Hãy đăng nhập lại.'
+          : status === 403 ? 'Tài khoản chưa có quyền xem hồ sơ khách hàng.'
+          : status === 404 ? 'Hồ sơ không còn khả dụng. Hãy quay về danh sách để kiểm tra.'
+          : 'Chưa tải được thông tin khách hàng. Kiểm tra kết nối rồi thử lại.';
+        setResult({ status: 'error', message, retryable: ![401, 403, 404].includes(status) });
+      },
+    );
+    return () => controller.abort();
+  }, [attempt, load]);
+
+  return {
+    result,
+    retry: () => {
+      setResult({ status: 'loading' });
+      setAttempt((current) => current + 1);
+    },
+  };
+}
+
+function DirectoryStatus({
+  state, onRetry,
+}: {
+  state: Exclude<LoadState<unknown>, { status: 'ready' }>;
+  onRetry: () => void;
+}) {
+  if (state.status === 'loading') {
+    return <ActivityIndicator style={styles.loading} color={COLORS.brand700} accessibilityLabel="Đang tải khách hàng" />;
+  }
+  return (
+    <View style={styles.panel} accessibilityLiveRegion="polite">
+      <Text style={styles.support}>{state.message}</Text>
+      {state.retryable && (
+        <Pressable accessibilityRole="button" style={styles.textButton} onPress={onRetry}>
+          <Text style={styles.link}>Thử lại</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function CustomerResults({
+  query, onPage, onOpen, onClear,
+}: {
+  query: Query;
+  onPage: (page: number) => void;
+  onOpen: (id: string) => void;
+  onClear: () => void;
+}) {
+  const { text, page, sort } = query;
+  const load = useCallback((signal: AbortSignal) => salesService.listCustomers(text, page, sort, signal), [text, page, sort]);
+  const { result, retry } = useCustomerRequest(load);
+  if (result.status !== 'ready') return <DirectoryStatus state={result} onRetry={retry} />;
+
+  const { customers, total, totalPages } = result.data;
+  return (
+    <View style={styles.panel}>
+      <Text style={styles.sectionTitle} accessibilityRole="header" accessibilityLiveRegion="polite">
+        {total ? `${total.toLocaleString('vi-VN')} khách hàng` : 'Chưa tìm thấy khách hàng'}
+      </Text>
+      {customers.length === 0 && (
+        <Text style={styles.support}>{text
+          ? 'Thử nhập một phần tên hoặc kiểm tra lại số điện thoại, email.'
+          : total ? 'Trang này đã trống. Chọn trang trước để xem kết quả.'
+          : 'Danh sách khách hàng đang trống.'}</Text>
+      )}
+      {customers.length === 0 && text !== '' && (
+        <Pressable accessibilityRole="button" style={styles.textButton} onPress={onClear}>
+          <Text style={styles.link}>Xem tất cả khách hàng</Text>
+        </Pressable>
+      )}
+      {customers.map((customer) => (
+        <Pressable
+          key={customer.id}
+          accessibilityRole="button"
+          accessibilityLabel={`Xem hồ sơ ${customer.fullName}`}
+          style={({ pressed }) => [styles.customerRow, pressed && styles.pressed]}
+          onPress={() => onOpen(customer.id)}
+        >
+          <View style={styles.rowCopy}>
+            <Text style={styles.customerName}>{customer.fullName}</Text>
+            <Text style={styles.support}>{customer.phone || customer.email || 'Chưa có liên hệ'}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
+        </Pressable>
+      ))}
+      {(totalPages > 1 || page > 1) && (
+        <View style={styles.paging}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Trang trước"
+            accessibilityState={{ disabled: page <= 1 }} disabled={page <= 1}
+            style={styles.textButton} onPress={() => onPage(page - 1)}>
+            <Text style={page <= 1 ? styles.support : styles.link}>Trang trước</Text>
+          </Pressable>
+          <Text style={styles.support}>Trang {page}/{Math.max(totalPages, page)}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Trang sau"
+            accessibilityState={{ disabled: page >= totalPages }} disabled={page >= totalPages}
+            style={styles.textButton} onPress={() => onPage(page + 1)}>
+            <Text style={page >= totalPages ? styles.support : styles.link}>Trang sau</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
+  const load = useCallback((signal: AbortSignal) => salesService.getCustomer(id, signal), [id]);
+  const { result, retry } = useCustomerRequest(load);
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Về danh sách khách hàng" style={styles.textButton} onPress={onBack}>
+        <Ionicons name="chevron-back" size={18} color={COLORS.brand700} />
+        <Text style={styles.link}>Về danh sách</Text>
+      </Pressable>
+      {result.status === 'ready' ? (
+        <View style={styles.panel}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">{result.data.fullName}</Text>
+          <View style={styles.detailRow}>
+            <Text style={styles.support}>Điện thoại</Text>
+            <Text selectable style={styles.contactValue}>{result.data.phone || 'Chưa có'}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={styles.support}>Email</Text>
+            <Text selectable style={styles.contactValue}>{result.data.email || 'Chưa có'}</Text>
+          </View>
+        </View>
+      ) : <DirectoryStatus state={result} onRetry={retry} />}
+    </>
+  );
+}
+
+export function SalesCustomerDirectory() {
+  const [input, setInput] = useState('');
+  const [query, setQuery] = useState<Query>({ text: '', page: 1, sort: 'createdAt,desc' });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  function search(text: string) {
+    Keyboard.dismiss();
+    setQuery((current) => ({ ...current, text: text.trim(), page: 1 }));
+  }
+
+  function clear() {
+    setInput('');
+    search('');
+  }
+
+  function changePage(page: number) {
+    setQuery((current) => ({ ...current, page }));
+    scroll.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  function openCustomer(id: string | null) {
+    Keyboard.dismiss();
+    setSelectedId(id);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }
+
+  return (
+    <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <StaffOverview title={selectedId ? 'Hồ sơ khách hàng' : 'Khách hàng'} context="Tư vấn bán hàng"
+        status={USE_MOCK_API ? 'Chế độ demo' : undefined} />
+      {selectedId ? (
+        <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
+      ) : (
+        <>
+          <View style={styles.searchBar}>
+            <TextInput style={styles.input} accessibilityLabel="Tìm theo tên, số điện thoại hoặc email"
+              placeholder="Tên, điện thoại hoặc email" placeholderTextColor={COLORS.placeholder}
+              autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={120}
+              value={input} onChangeText={setInput} returnKeyType="search" onSubmitEditing={() => search(input)} />
+            {input !== '' && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Xóa từ khóa" style={styles.iconButton} onPress={clear}>
+                <Ionicons name="close" size={18} color={COLORS.muted} />
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" accessibilityLabel="Tìm khách hàng"
+              style={[styles.iconButton, styles.submit]} onPress={() => search(input)}>
+              <Ionicons name="search-outline" size={21} color={COLORS.white} />
+            </Pressable>
+          </View>
+          <View style={styles.sortRow} accessibilityLabel="Sắp xếp khách hàng">
+            {([
+              ['createdAt,desc', 'Mới nhất'],
+              ['fullName,asc', 'Tên A–Z'],
+            ] as const).map(([sort, label]) => (
+              <Pressable key={sort} accessibilityRole="button" accessibilityState={{ selected: sort === query.sort }}
+                style={[styles.textButton, styles.sort, sort === query.sort && styles.selected]}
+                onPress={() => setQuery((current) => ({ ...current, sort, page: 1 }))}>
+                <Text style={sort === query.sort ? styles.link : styles.support}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <CustomerResults key={JSON.stringify(query)} query={query} onOpen={openCustomer} onClear={clear} onPage={changePage} />
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
+  searchBar: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white,
+    borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.md,
+  },
+  input: { ...TYPOGRAPHY.body, minHeight: 50, flex: 1, minWidth: 0, paddingHorizontal: SPACING.md, color: COLORS.text },
+  iconButton: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center' },
+  submit: { margin: 3, backgroundColor: COLORS.brand700, borderRadius: RADIUS.sm },
+  sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginVertical: SPACING.md },
+  sort: { borderColor: COLORS.line, borderWidth: 1, backgroundColor: COLORS.white, borderRadius: RADIUS.sm },
+  selected: { borderColor: COLORS.brand200, backgroundColor: COLORS.brand50 },
+  panel: {
+    padding: SPACING.lg, backgroundColor: COLORS.white, borderWidth: 1,
+    borderColor: COLORS.line, borderRadius: RADIUS.card, gap: SPACING.xs,
+  },
+  sectionTitle: { ...TYPOGRAPHY.h2, color: COLORS.navy, marginBottom: SPACING.sm },
+  support: { ...TYPOGRAPHY.body, color: COLORS.muted },
+  customerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, minHeight: 68,
+    paddingVertical: SPACING.sm, borderTopColor: COLORS.line, borderTopWidth: 1,
+  },
+  rowCopy: { flex: 1, minWidth: 0, gap: 2 },
+  customerName: { ...TYPOGRAPHY.h3, color: COLORS.navy },
+  pressed: { backgroundColor: COLORS.brand50 },
+  textButton: {
+    minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center',
+    gap: SPACING.xs, paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,
+  },
+  link: { ...TYPOGRAPHY.bodyBold, color: COLORS.brand700 },
+  paging: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.xs },
+  detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
+  contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
+  loading: { paddingVertical: SPACING.xxl },
+});

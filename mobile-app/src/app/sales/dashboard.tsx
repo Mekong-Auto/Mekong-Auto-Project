@@ -34,6 +34,7 @@ import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryM
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
 import { SalesAppointmentPicker } from '../../components/SalesAppointmentPicker';
@@ -52,6 +53,7 @@ const normalizeViText = (input?: string): string => {
 
 const SALES_TABS = [
   { id: 'LEADS', label: 'Lead & Lái thử', icon: 'people-outline' },
+  { id: 'CUSTOMERS', label: 'Khách hàng', icon: 'person-outline' },
   { id: 'INVENTORY', label: 'Kho VIN', icon: 'car-outline' },
   { id: 'QUOTE', label: 'Báo giá nhanh', icon: 'document-text-outline' },
 ] as const;
@@ -99,8 +101,8 @@ const getColorSwatchHex = (colorName: string): string => {
   return '#64748b';
 };
 
-type SalesTab = 'LEADS' | 'INVENTORY' | 'QUOTE';
-type SalesHistoryTab = Exclude<SalesTab, 'INVENTORY'>;
+type SalesTab = (typeof SALES_TABS)[number]['id'];
+type SalesHistoryTab = 'LEADS' | 'QUOTE';
 type LeadFilterType = 'ALL' | AIClassification;
 type VinHoldSelection = {
   car: VehicleInventoryItem;
@@ -344,7 +346,7 @@ export default function SalesDashboardScreen() {
   }, [cancelVinSelection, loadSalesData]);
 
   const { refreshing, onRefresh } = useRefresh(async () => {
-    if (showHistory && activeTab !== 'INVENTORY') await loadHistory(activeTab);
+    if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) await loadHistory(activeTab);
     else await loadSalesData();
   });
 
@@ -863,7 +865,9 @@ export default function SalesDashboardScreen() {
     <SafeAreaView style={styles.safeArea}>
       <StaffHeader onLogout={handleConfirmLogout} />
 
-      {loading ? (
+      {activeTab === 'CUSTOMERS' ? (
+        <SalesCustomerDirectory />
+      ) : loading ? (
         <ActivityIndicator
           size="large"
           color={COLORS.brand600}
