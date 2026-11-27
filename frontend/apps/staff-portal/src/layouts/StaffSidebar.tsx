@@ -5,12 +5,14 @@ import { useAuth } from '@mekong/auth';
 import { staff } from '../data/mock';
 import { sessionFor } from '../app/demo-session';
 import { NAV } from '../app/nav';
+import { useSidebarMode } from '../app/sidebar-theme';
 import { cn } from '@mekong/ui';
 import { Avatar } from '@mekong/ui';
 
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const { user, signIn } = useAuth();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [sidebarMode] = useSidebarMode();
 
   const member = staff.find((item) => item.role === user?.roles[0]) ?? staff[0];
   const permissions = user?.permissions ?? [];
@@ -23,7 +25,11 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   return (
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-[var(--sidebar-edge)] bg-sidebar">
       <div className="flex items-center justify-between px-4 pt-4 pb-3">
-        <img src="/images/brand/logo-lockup-light.webp" alt="Mekong Auto" className="h-7 w-auto" />
+        <img
+          src={sidebarMode === 'light' ? '/images/brand/logo-lockup.webp' : '/images/brand/logo-lockup-light.webp'}
+          alt="Mekong Auto"
+          className="h-7 w-auto"
+        />
         <button
           type="button"
           onClick={onClose}

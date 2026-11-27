@@ -12,6 +12,15 @@
       rel="stylesheet"
     />
     <title>Mekong Auto — Staff Portal</title>
+    <script>
+      try {
+        if (localStorage.getItem('staff-sidebar-mode') === 'light') {
+          document.documentElement.dataset.sidebarTheme = 'light';
+        }
+      } catch (error) {
+        // localStorage bị chặn: giữ mặc định Navy
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

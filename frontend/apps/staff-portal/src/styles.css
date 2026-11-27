@@ -49,6 +49,7 @@
     --sidebar-edge: rgba(147, 183, 253, 0.12);
     --sidebar-fg: #eaf0fb;
     --sidebar-fg-muted: #93a6c6;
+    --sidebar-fg-nav: #c6d4ea;
     --sidebar-fg-subtle: #7d91b5;
     --sidebar-fg-faint: #8296b8;
     --sidebar-hover-bg: rgba(147, 183, 253, 0.1);
@@ -64,6 +65,31 @@
     --panel-fg-subtle: #7d91b5;
     --panel-hover-bg: rgba(147, 183, 253, 0.1);
     --panel-selected-bg: rgba(147, 183, 253, 0.16);
+  }
+
+  /* Biến thể "Sáng": giữ nguyên giao diện sidebar trắng ban đầu */
+  html[data-sidebar-theme='light'] {
+    --color-sidebar: #fff;
+    --color-sidebar-2: #fff;
+    --sidebar-edge: #e5e7eb;
+    --sidebar-fg: #0a0c10;
+    --sidebar-fg-muted: #626a76;
+    --sidebar-fg-nav: #3a414d;
+    --sidebar-fg-subtle: rgba(98, 106, 118, 0.7);
+    --sidebar-fg-faint: #626a76;
+    --sidebar-hover-bg: #f5f6f8;
+    --sidebar-card-bg: rgba(245, 246, 248, 0.6);
+    --sidebar-card-border: #e5e7eb;
+    --sidebar-card-border-hover: rgba(10, 12, 16, 0.2);
+    --sidebar-active-bg: #0a0c10;
+    --sidebar-active-fg: #ffffff;
+    --sidebar-link-accent: #2455eb;
+    --panel-border: #e5e7eb;
+    --panel-fg: #0a0c10;
+    --panel-fg-muted: #626a76;
+    --panel-fg-subtle: rgba(98, 106, 118, 0.7);
+    --panel-hover-bg: #f5f6f8;
+    --panel-selected-bg: #f5f6f8;
   }
 
   body {
@@ -153,7 +179,7 @@
   }
 
   .sidebar-link {
-    color: var(--sidebar-fg-muted);
+    color: var(--sidebar-fg-nav);
   }
 
   .sidebar-link:hover,
@@ -166,7 +192,7 @@
   }
 
   .sidebar-link svg {
-    opacity: 0.75;
+    opacity: 0.9;
   }
 
   .sidebar-link:hover svg,
@@ -205,6 +231,19 @@
   .sidebar-reset:hover {
     color: var(--sidebar-link-accent);
   }
+}
+
+/* Giao diện Navy: nút/khối nền đen đổi theo navy để đồng bộ toàn portal */
+html[data-sidebar-theme='navy'] .bg-ink {
+  background-color: var(--color-sidebar);
+}
+
+html[data-sidebar-theme='navy'] .hover\:bg-ink-2:hover {
+  background-color: var(--color-sidebar-2);
+}
+
+html[data-sidebar-theme='navy'] .active\:bg-ink-3:active {
+  background-color: #17365f;
 }
 
 @keyframes fade-in {

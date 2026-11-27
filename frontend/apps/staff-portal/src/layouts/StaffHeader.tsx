@@ -1,7 +1,11 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell, ChevronRight, Menu, Search } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { ALL_NAV_ITEMS, NAV } from '../app/nav';
+import { useSidebarMode } from '../app/sidebar-theme';
+import { staff } from '../data/mock';
+import { cn } from '@mekong/ui';
 import { Kbd, Avatar } from '@mekong/ui';
 
 function useCrumbs() {
@@ -23,6 +27,27 @@ export function StaffHeader({
 }) {
   const { user } = useAuth();
   const crumbs = useCrumbs();
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const [sidebarMode, setSidebarMode] = useSidebarMode();
+
+  const member = staff.find((item) => item.role === user?.roles[0]) ?? staff[0];
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (accountRef.current && !accountRef.current.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [accountOpen]);
 
   return (
     <header className="sticky top-0 z-20 flex h-[60px] items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur md:px-6">
@@ -75,9 +100,52 @@ export function StaffHeader({
           <span className="absolute top-2 right-2.5 size-1.5 rounded-full bg-red-500" />
         </button>
 
-        <div className="hidden min-w-0 items-center gap-2 pl-1 sm:flex">
-          <Avatar name={user?.displayName ?? 'Nhân viên'} size="sm" />
+        <div ref={accountRef} className="relative hidden sm:block">
+          <button
+            type="button"
+            onClick={() => setAccountOpen((open) => !open)}
+            aria-haspopup="true"
+            aria-expanded={accountOpen}
+            aria-label="Tài khoản"
+            className="grid place-items-center rounded-full transition-shadow hover:ring-2 hover:ring-line"
+          >
+            <Avatar name={user?.displayName ?? 'Nhân viên'} />
+          </button>
 
+          {accountOpen ? (
+            <div className="fade-in absolute top-full right-0 z-30 mt-2 w-60 rounded-xl border border-line bg-white p-1.5 shadow-2xl">
+              <div className="px-2 py-2">
+                <p className="truncate text-[12px] font-extrabold text-ink">{user?.displayName}</p>
+                <p className="truncate text-[10px] font-bold tracking-wide text-muted uppercase">{member.roleLabel}</p>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2 border-t border-line px-2 pt-2 pb-1">
+                <span className="text-[9px] font-extrabold tracking-[0.14em] text-muted uppercase">Màu nền</span>
+                <div role="group" aria-label="Chọn màu nền" className="inline-flex rounded-lg bg-mist p-0.5">
+                  {(
+                    [
+                      { value: 'light', label: 'Sáng' },
+                      { value: 'navy', label: 'Navy' },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={sidebarMode === option.value}
+                      onClick={() => setSidebarMode(option.value)}
+                      className={cn(
+                        'rounded-md px-2 py-1 text-[9.5px] font-bold transition-colors',
+                        sidebarMode === option.value
+                          ? 'bg-ink text-white shadow-sm'
+                          : 'text-muted hover:text-ink',
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </header>
