@@ -47,6 +47,7 @@
   /* Bảng tông Navy: chữ kế thừa sắc xanh của nền thay vì trắng tuyệt đối */
   :root {
     --sidebar-edge: rgba(147, 183, 253, 0.12);
+    --header-border: #cfd4dc;
     --sidebar-fg: #eaf0fb;
     --sidebar-fg-muted: #93a6c6;
     --sidebar-fg-nav: #c6d4ea;
@@ -74,7 +75,7 @@
     --sidebar-edge: #e5e7eb;
     --sidebar-fg: #0a0c10;
     --sidebar-fg-muted: #626a76;
-    --sidebar-fg-nav: #3a414d;
+    --sidebar-fg-nav: #343b47;
     --sidebar-fg-subtle: rgba(98, 106, 118, 0.7);
     --sidebar-fg-faint: #626a76;
     --sidebar-hover-bg: #f5f6f8;
@@ -156,6 +157,10 @@
 
   .sidebar-fg-muted {
     color: var(--sidebar-fg-muted);
+  }
+
+  .sidebar-fg-nav {
+    color: var(--sidebar-fg-nav);
   }
 
   .sidebar-fg-subtle {

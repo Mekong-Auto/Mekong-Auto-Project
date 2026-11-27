@@ -30,8 +30,16 @@ export function StaffHeader({
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const [sidebarMode, setSidebarMode] = useSidebarMode();
+  const [scrolled, setScrolled] = useState(false);
 
   const member = staff.find((item) => item.role === user?.roles[0]) ?? staff[0];
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -50,7 +58,12 @@ export function StaffHeader({
   }, [accountOpen]);
 
   return (
-    <header className="sticky top-0 z-20 flex h-[60px] items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur md:px-6">
+    <header
+      className={cn(
+        'sticky top-0 z-20 flex h-[60px] items-center gap-3 border-b border-[var(--header-border)] bg-white px-4 transition-shadow md:px-6',
+        scrolled && 'shadow-[0_12px_28px_-16px_rgba(8,16,30,0.35)]',
+      )}
+    >
       <button
         type="button"
         onClick={onOpenMenu}
@@ -66,7 +79,13 @@ export function StaffHeader({
         {crumbs.map((crumb, index) => (
           <span key={crumb} className="flex items-center gap-1.5">
             {index > 0 ? <ChevronRight size={12} className="text-muted/60" /> : null}
-            <span className={index === crumbs.length - 1 ? 'font-extrabold text-ink' : 'text-muted'}>{crumb}</span>
+            <span
+              className={
+                index === crumbs.length - 1 ? 'font-extrabold text-ink' : 'text-[#343b47]'
+              }
+            >
+              {crumb}
+            </span>
           </span>
         ))}
       </nav>
