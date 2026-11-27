@@ -11,5 +11,7 @@ sales:
     bank-loan-dossiers-enabled: true
     vehicle-handovers-enabled: true
     finance-confirmations-enabled: true
+    analytics-enabled: true
+    customer-progress-enabled: true
   vehicle:
     dev-jdbc-enabled: true

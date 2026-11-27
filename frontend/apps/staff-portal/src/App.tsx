@@ -1,13 +1,10 @@
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AppProviders } from './app/providers';
-import { staffRoutes } from './routes/staff-routes';
-
-const router = createBrowserRouter(staffRoutes);
+import { StaffRoutes } from './routes/staff-routes';
 
 export function App() {
   return (
     <AppProviders>
-      <RouterProvider router={router} />
+      <StaffRoutes />
     </AppProviders>
   );
 }

@@ -1,0 +1,31 @@
+$kind: http-request
+name: "E2E_04.3 [TC_E2E_04 - TC_FIN_01] Kế toán xác nhận thu đủ 100% Hợp đồng 855tr -> FULLY_PAID (8082)"
+description: "FINANCE_CASHIER xác nhận khách đã thanh toán đủ 855.000.000đ doanh thu hợp đồng bán xe."
+url: "http://localhost:8082/api/v1/sales/contracts/{{e2e_sales_contract_id}}/confirm-payment"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "confirmedPaidAmount": 855000000
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkZJTkFOQ0VfQ0FTSElFUiJdfQ', 'WxNBtQX3XrLzOTVM8EL1twwhxxPBYipmR5TzrH1_l0d_EDdg0d32mvAHMDVnABBnR42Jnxu-shnQIrZ7LIHIlF5CWvPAlo9y1HdBwEtwt-3wOqDaAhbMunq441uIdTHKHtT6xJ8dN9QgvuVBAgb7SNnyhIayZkwUCH3tDxVMPnTA3142rX9SHFWuDlvu3JEgilIcSHXBHAXXIgBocjenOurn_RB6oAPWKXSZ8Mvx8qTosoim5u1Glwm7Ghn1rh0nKTYQwnEl7VAluskN0JD3V4n5-NU6sBye7PluAZlLQNI14eY3Yuu1ilL6z7oq7r7W_RcNovEonmXLhlbxKxOXLw'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_04.3 - Hợp đồng chuyển sang FULLY_PAID với paidAmount = 855.000.000 VNĐ (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.contractStatus).to.eql('FULLY_PAID');
+          pm.expect(Number(data.paidAmount)).to.eql(855000000);
+      });
+    language: text/javascript
+order: 4300

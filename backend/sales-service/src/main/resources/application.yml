@@ -44,6 +44,8 @@ sales:
     bank-loan-dossiers-enabled: false
     vehicle-handovers-enabled: false
     finance-confirmations-enabled: false
+    analytics-enabled: false
+    customer-progress-enabled: false
   vin-reservation:
     hold-minutes: 2880
     max-extension-minutes: 4320

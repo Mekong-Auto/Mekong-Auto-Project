@@ -3,18 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#dc2626" />
-    <meta
-      name="description"
-      content="Mekong Auto Staff Portal — Phân hệ quản lý Phụ tùng, Kho linh kiện, POS bán lẻ và Cấp phát xưởng dịch vụ."
-    />
+    <meta name="theme-color" content="#0a0c10" />
+    <meta name="description" content="Mekong Auto — Cổng tác nghiệp nội bộ cho nhân viên đại lý 3S." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <title>Mekong Auto — Staff Portal | Phụ tùng & Kho</title>
+    <title>Mekong Auto — Staff Portal</title>
+    <script>
+      try {
+        if (localStorage.getItem('staff-sidebar-mode') === 'light') {
+          document.documentElement.dataset.sidebarTheme = 'light';
+        }
+      } catch (error) {
+        // localStorage bị chặn: giữ mặc định Navy
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

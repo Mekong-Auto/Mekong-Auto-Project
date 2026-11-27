@@ -1,0 +1,28 @@
+$kind: http-request
+name: "10.6 [CHO PHÉP] General Manager xem Analytics Tỷ lệ chuyển đổi Sales (200 OK)"
+description: "GENERAL_MANAGER xem báo cáo phân tích hiệu suất kinh doanh ở chế độ chỉ đọc."
+url: "http://localhost:8082/api/v1/sales/analytics/staff-conversion?from=2026-01-01T00:00:00Z&to=2026-12-31T23:59:59Z&page=1&pageSize=20&sort=conversionRate,desc"
+method: GET
+headers:
+  Accept: "application/json"
+queryParams:
+  from: "2026-01-01T00:00:00Z"
+  to: "2026-12-31T23:59:59Z"
+  page: "1"
+  pageSize: "20"
+  sort: "conversionRate,desc"
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwMiIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkdFTkVSQUxfTUFOQUdFUiJdfQ', 'ceNwRE4M3PeE2gHspi34CqCfsWwuT2YVdpvKsdsH66lEakF_UcKjq5g0njGSSsKz2ST67I45F0OEmPeWDaFcnDyYvkmAxXnvF9cBEZ-8_Xoga-qfGWGxxSsfEs9r-4erKyRn8d61k_KbXtWKpM-qwucThc_lZ5WiGCZcw5fA85gsSWslR3if2TiW4jtGS0WkHTbyEWkElYdNlvQeODFgGdCAKxUK8CEsJhTN5tItDw45K1xQ9JTqaLZs7x2eVu2Gmj36ZT0jdXwZvjyg5YTX_7vF1C4H5ByylXDrNGMgZ8_HmiLM3VvDCMtCc_CRkpcvhOADpUjgdEDd1OjN1wFsaQ'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_10.6 - General Manager xem Analytics điều hành thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().data).to.be.an('array');
+      });
+    language: text/javascript
+order: 6000

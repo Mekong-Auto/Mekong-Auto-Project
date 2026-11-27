@@ -1,0 +1,29 @@
+$kind: http-request
+name: "7.2 [CHẠY THẬT 8082] Kế toán xác nhận thu đủ 100% cho Hợp đồng xe MR0BA8CD4N0239739 (PDI=PENDING)"
+description: "Xác nhận thanh toán đủ cho hợp đồng b0000002-0000-4000-8000-000000000002 (xe MR0BA8CD4N0239739 đang có pdi_status=PENDING trong kho xe)."
+url: "http://localhost:8082/api/v1/sales/contracts/b0000002-0000-4000-8000-000000000002/confirm-payment"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "confirmedPaidAmount": 1003985000
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkZJTkFOQ0VfQ0FTSElFUiJdfQ', 'WxNBtQX3XrLzOTVM8EL1twwhxxPBYipmR5TzrH1_l0d_EDdg0d32mvAHMDVnABBnR42Jnxu-shnQIrZ7LIHIlF5CWvPAlo9y1HdBwEtwt-3wOqDaAhbMunq441uIdTHKHtT6xJ8dN9QgvuVBAgb7SNnyhIayZkwUCH3tDxVMPnTA3142rX9SHFWuDlvu3JEgilIcSHXBHAXXIgBocjenOurn_RB6oAPWKXSZ8Mvx8qTosoim5u1Glwm7Ghn1rh0nKTYQwnEl7VAluskN0JD3V4n5-NU6sBye7PluAZlLQNI14eY3Yuu1ilL6z7oq7r7W_RcNovEonmXLhlbxKxOXLw'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_07.2 - Hợp đồng xe MR0BA8CD4N0239739 đã thanh toán đủ FULLY_PAID (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().data.contractStatus).to.eql('FULLY_PAID');
+      });
+    language: text/javascript
+order: 2000

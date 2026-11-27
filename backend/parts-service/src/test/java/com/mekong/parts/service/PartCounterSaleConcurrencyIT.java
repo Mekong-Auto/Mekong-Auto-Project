@@ -16,10 +16,12 @@ import com.mekong.parts.dto.countersale.CounterSaleItemRequestDTO;
 import com.mekong.parts.dto.countersale.CounterSaleResponseDTO;
 import com.mekong.parts.dto.countersale.CreateCounterSaleRequestDTO;
 import com.mekong.parts.entity.Part;
+import com.mekong.parts.entity.PartCounterSale;
 import com.mekong.parts.entity.PartInventory;
 import com.mekong.parts.entity.PartPOItem;
 import com.mekong.parts.entity.PartPurchaseOrder;
 import com.mekong.parts.entity.PartStockTransaction;
+import com.mekong.parts.repository.PartCounterSaleRepository;
 import com.mekong.parts.repository.PartInventoryRepository;
 import com.mekong.parts.repository.PartPOItemRepository;
 import com.mekong.parts.repository.PartPurchaseOrderRepository;
@@ -75,6 +77,9 @@ class PartCounterSaleConcurrencyIT {
 
     @Autowired
     private PartPOItemRepository poItemRepository;
+
+    @Autowired
+    private PartCounterSaleRepository partCounterSaleRepository;
 
     private Part part1;
     private Part part2;
@@ -657,5 +662,82 @@ class PartCounterSaleConcurrencyIT {
             assertEquals(10, inv.getQuantityOnHand());
         }
         assertTrue(inv.getQuantityOnHand() >= 0);
+    }
+
+    @Test
+    @DisplayName("9. Cạnh tranh cùng requestId nhưng khác payload đồng thời: 1 bên thành công, 1 bên nhận 409 Conflict")
+    void testConcurrentSales_SameRequestId_DifferentPayload_OneSucceedsOneConflict() throws InterruptedException {
+        partInventoryRepository.save(PartInventory.builder()
+                .partId(part1.getPartId())
+                .warehouseLocation("MAIN_WAREHOUSE")
+                .quantityOnHand(20)
+                .quantityReserved(0)
+                .build());
+
+        String sharedRequestId = "REQ-CONC-CONFLICT-" + UUID.randomUUID();
+
+        // Payload 1: mua part1 qty=2
+        CreateCounterSaleRequestDTO req1 = CreateCounterSaleRequestDTO.builder()
+                .requestId(sharedRequestId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(part1.getPartId(), 2)))
+                .build();
+
+        // Payload 2: mua part1 qty=4
+        CreateCounterSaleRequestDTO req2 = CreateCounterSaleRequestDTO.builder()
+                .requestId(sharedRequestId)
+                .warehouseStaffId(staffId)
+                .items(List.of(new CounterSaleItemRequestDTO(part1.getPartId(), 4)))
+                .build();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger conflictCount = new AtomicInteger(0);
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                counterSaleService.createSale(req1);
+                successCount.incrementAndGet();
+            } catch (PartCounterSaleConflictException e) {
+                conflictCount.incrementAndGet();
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                counterSaleService.createSale(req2);
+                successCount.incrementAndGet();
+            } catch (PartCounterSaleConflictException e) {
+                conflictCount.incrementAndGet();
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        assertTrue(doneLatch.await(10, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        assertEquals(1, successCount.get(), "Đúng 1 giao dịch thành công");
+        assertEquals(1, conflictCount.get(), "Giao dịch xung đột cùng requestId nhận HTTP 409 Conflict");
+
+        // Database chỉ có đúng 1 bản ghi với sharedRequestId
+        PartCounterSale persisted = partCounterSaleRepository.findByRequestId(sharedRequestId).orElseThrow();
+        assertNotNull(persisted.getSaleId());
+
+        // Tồn kho bị trừ tương ứng với payload thành công (hoặc -2 hoặc -4, không bị trừ cả hai = -6)
+        PartInventory inv = partInventoryRepository.findByPartId(part1.getPartId()).orElseThrow();
+        assertTrue(inv.getQuantityOnHand() == 18 || inv.getQuantityOnHand() == 16);
     }
 }

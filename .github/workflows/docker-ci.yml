@@ -11,6 +11,8 @@ on:
       - 'backend/pom.xml'
       - 'backend/**/pom.xml'
       - 'backend/parts-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile.dockerignore'
       - 'backend/workshop-service/Dockerfile'
       - '.github/workflows/docker-ci.yml'
   pull_request:
@@ -23,6 +25,8 @@ on:
       - 'backend/pom.xml'
       - 'backend/**/pom.xml'
       - 'backend/parts-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile.dockerignore'
       - 'backend/workshop-service/Dockerfile'
       - '.github/workflows/docker-ci.yml'
   workflow_dispatch:
@@ -74,6 +78,9 @@ jobs:
           - service: parts-service
             context: ./backend
             dockerfile: ./backend/parts-service/Dockerfile
+          - service: sales-service
+            context: ./backend
+            dockerfile: ./backend/sales-service/Dockerfile
           - service: workshop-service
             context: ./backend
             dockerfile: ./backend/workshop-service/Dockerfile

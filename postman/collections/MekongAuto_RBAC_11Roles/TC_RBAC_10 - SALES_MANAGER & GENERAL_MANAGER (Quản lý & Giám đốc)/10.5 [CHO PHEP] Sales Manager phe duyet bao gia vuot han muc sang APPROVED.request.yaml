@@ -1,0 +1,29 @@
+$kind: http-request
+name: "10.5 [CHO PHÉP] Sales Manager phê duyệt báo giá vượt hạn mức -> APPROVED (8082)"
+description: "SALES_MANAGER phê duyệt thành công báo giá chiết khấu 20tr sang trạng thái APPROVED."
+url: "http://localhost:8082/api/v1/sales/quotations/{{rbac_mgr_quotation_id}}/approve"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {}
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwMyIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIlNBTEVTX01BTkFHRVIiXX0', 'UACZl-s5-Jw3IuolGiM3Dto_0Nwv-4XrTsFTqi9Eh8gTA2QacoU01esVQI8-iy6oN0SyPaBSdLtUjrKHT7SBTdXPs-GuUiLRLMyluZBb1DcYfJCxf3uhdM7TL2y3pk67kndV6R76E6vLyqkw0HB6n_9roSa8Q2fiFylpsC69hA_dv9mhyA3Si2aKLT4XTStXNpIs71JNPdsHPRBDQlfwcuqmhJBOKiwh5NX6FFG9KafHPJ1o9oeeEvXP4AuMi_vSa6v2Buo6-dkjUz6RGM_vGkRquDsvylv5gpzcIOu4NOUrLt8qghBwjiSaS2hJ83k5JfbMYli5cTrZmuwf53ImcQ'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_10.5 - Sales Manager phê duyệt báo giá sang APPROVED (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.approvalStatus).to.eql('APPROVED');
+          pm.expect(data.approvedByManagerId).to.eql('11111111-1111-4111-8111-111111111103');
+      });
+    language: text/javascript
+order: 5000

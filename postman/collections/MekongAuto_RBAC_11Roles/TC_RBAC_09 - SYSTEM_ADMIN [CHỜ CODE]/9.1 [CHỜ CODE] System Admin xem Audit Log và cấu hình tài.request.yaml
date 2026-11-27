@@ -1,9 +1,0 @@
-$kind: http-request
-name: 9.1 [CHỜ CODE] System Admin xem Audit Log và cấu hình tài khoản RBAC
-description: "[KHUNG CHỜ CODE IDENTITY-SERVICE] Quản trị viên hệ thống xem nhật ký thao tác hệ thống."
-url: http://localhost:8081/api/v1/identity/audit-logs
-method: GET
-headers:
-  Accept: application/json
-  Authorization: "{{basic_auth_120s}}"
-order: 1000

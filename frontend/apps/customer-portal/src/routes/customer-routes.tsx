@@ -21,6 +21,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 export const customerRoutes: RouteObject[] = [
   { path: '/', element: <Navigate to="/customer" replace /> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/parts', element: <Navigate to="/customer/parts" replace /> },
 
   {
     element: <PublicLayout />,

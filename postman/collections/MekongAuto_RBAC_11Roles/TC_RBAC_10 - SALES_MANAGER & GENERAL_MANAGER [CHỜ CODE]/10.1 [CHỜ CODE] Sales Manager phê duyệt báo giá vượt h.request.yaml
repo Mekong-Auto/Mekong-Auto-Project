@@ -1,9 +1,0 @@
-$kind: http-request
-name: 10.1 [CHỜ CODE] Sales Manager phê duyệt báo giá vượt hạn mức chiết khấu
-description: "[KHUNG CHỜ CODE SALES-SERVICE] Trưởng phòng kinh doanh duyệt ngoại lệ chiết khấu."
-url: http://localhost:8082/api/v1/sales/quotations/11111111-2222-3333-4444-555555555555/approve-discount
-method: PATCH
-headers:
-  Accept: application/json
-  Authorization: "{{basic_auth_0z3s}}"
-order: 1000

@@ -5,6 +5,8 @@ import com.mekong.sales.entity.SalesContract;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -15,6 +17,11 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     boolean existsByVinAndContractStatusNot(String vin, ContractStatus status);
 
     Optional<SalesContract> findByIdAndSalesStaffId(UUID id, UUID staff);
+    Optional<SalesContract> findByIdAndCustomerId(UUID id, UUID customerId);
+    Page<SalesContract> findByCustomerId(UUID customerId, Pageable pageable);
+    Page<SalesContract> findByCustomerIdAndContractStatus(UUID customerId, ContractStatus contractStatus, Pageable pageable);
+    long countByCustomerId(UUID customerId);
+    long countByCustomerIdAndContractStatus(UUID customerId, ContractStatus contractStatus);
     boolean existsByReservationId(UUID reservationId);
     boolean existsByReservationIdAndContractStatusNot(UUID reservationId, ContractStatus status);
     boolean existsByVin(String vin);

@@ -1,0 +1,28 @@
+$kind: http-request
+name: "9.2 [CHẶN - NEGATIVE] Chặn System Admin sửa Hợp đồng bán xe trên Sales Service (403 Forbidden)"
+description: "Chạy thật trên sales-service (8082): SYSTEM_ADMIN bị từ chối 403 Forbidden khi cố tình PATCH sửa hợp đồng kinh doanh."
+url: "http://localhost:8082/api/v1/sales/contracts/b0000000-0000-4000-8000-000000000153"
+method: PATCH
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "paymentMethodExpected": "CASH"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwMSIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIlNZU1RFTV9BRE1JTiJdfQ', 'QRxxWg6AOVSYEUNvUQaR6F8vtA3BNGtBcbwIWsUhhR7-QUxBA-s9W8UcIajkpanu3eGDhOGac6blPqhLSyuqED3bUiR9N01GKDsa1jUfeiRGkrqDMt3j9eyDQAhvCBSy3ofnqyYXssoskrFB9roviktAq6nf7dj1KVJI2xirwA8QipP6R1v50O4F5q4TWHQyyK58tAYRI_6pqUi1UXlkN90hHSVH72b1t2Cy0_XsuOksql7mjGjlW4MHPpqCT51xgNTBODrQDkuoJ3jDw-TWLFe0s-CyN_hruRk3VPtrlrflh9Fv60khDLVZDtW7x_XTZzvKbBmGtZCn3tNILprIGw'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_09.2 - Chặn System Admin sửa Hợp đồng kinh doanh (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 2000
