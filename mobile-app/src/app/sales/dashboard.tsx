@@ -29,11 +29,12 @@ import {
 } from '../../types/database';
 import { salesService, type SalesQuotationRecord, type SalesTestDriveRecord } from '../../services/salesService';
 import { ApiRequestError, USE_MOCK_API } from '../../services/axiosClient';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { AutomotiveBackdrop, FloatingDock, VehicleStage } from '../../components/AutomotiveSurface';
 import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
@@ -863,6 +864,7 @@ export default function SalesDashboardScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <AutomotiveBackdrop />
       <StaffHeader onLogout={handleConfirmLogout} />
 
       {activeTab === 'CUSTOMERS' ? (
@@ -896,6 +898,30 @@ export default function SalesDashboardScreen() {
             context="Tư vấn bán hàng"
             status={USE_MOCK_API ? 'Chế độ demo' : undefined}
           />
+          {activeTab === 'LEADS' && !showHistory && testDriveCar && (
+            <View style={styles.featuredVehicle}>
+              <View style={styles.featuredCopy}>
+                <Text style={styles.featuredLabel}>Xe lái thử</Text>
+                <Text style={styles.featuredTitle} accessibilityRole="header">{testDriveCar.model_name}</Text>
+                <Text style={styles.featuredTrim}>{testDriveCar.variant_name}</Text>
+              </View>
+              <VehicleThumbnail
+                imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
+                modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
+                color={testDriveCar.color}
+                style={styles.featuredImage}
+              />
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Xem kho VIN"
+                style={styles.featuredAction}
+                onPress={() => handleSwitchTab('INVENTORY')}
+              >
+                <Text style={styles.featuredActionText}>Xem kho VIN</Text>
+                <Ionicons name="arrow-forward" color={AUTOMOTIVE.midnight} size={18} />
+              </TouchableOpacity>
+            </View>
+          )}
           {activeTab !== 'INVENTORY' && (
             <View style={styles.historyNav} accessibilityRole="tablist">
               <TouchableOpacity
@@ -1196,7 +1222,7 @@ export default function SalesDashboardScreen() {
           )}
 
           {activeTab === 'INVENTORY' && (
-            <View style={[styles.card, SHADOWS.card]}>
+            <View style={styles.inventorySection}>
               <Text style={styles.sectionTitle}>Tồn kho theo số khung (VIN)</Text>
               <Text style={styles.subHint}>
                 Khách hàng đang chọn:{' '}
@@ -1246,14 +1272,18 @@ export default function SalesDashboardScreen() {
                 <Ionicons name="search-outline" size={18} color={COLORS.muted} />
                 <TextInput
                   style={styles.searchInput}
-                  placeholder="Tìm theo màu xe (đỏ, trắng), dòng xe hoặc đuôi VIN..."
+                  placeholder="Tìm VIN, dòng xe, màu xe"
                   placeholderTextColor={COLORS.placeholder}
                   value={vinSearchInput}
                   onChangeText={setVinSearchInput}
                   autoCapitalize="none"
+                  accessibilityLabel="Tìm theo màu, dòng xe hoặc VIN"
+                  returnKeyType="search"
                 />
                 {vinSearchInput.length > 0 && (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Xóa tìm kiếm kho VIN"
                     onPress={() => {
                       setVinSearchInput('');
                       setDebouncedVinQuery('');
@@ -1302,8 +1332,13 @@ export default function SalesDashboardScreen() {
 
                   return (
                     <View key={car.vin} style={styles.vinCard}>
-                      <View style={styles.leadTopRow}>
-                        <Text style={styles.vinCode}>{car.vin}</Text>
+                      <VehicleStage style={styles.vinStage}>
+                        <VehicleThumbnail
+                          imageUrl={car.image_url ?? car.imageUrl}
+                          modelName={`${car.model_name} ${car.variant_name}`}
+                          color={car.color}
+                          style={styles.vinCarThumb}
+                        />
                         <View
                           style={[
                             styles.statusPill,
@@ -1321,45 +1356,28 @@ export default function SalesDashboardScreen() {
                                 ? { color: COLORS.error }
                                 : isIncoming
                                 ? { color: COLORS.warning }
-                                : { color: COLORS.success },
+                                : { color: COLORS.successStrong },
                             ]}
                           >
                             {isUnavailable ? 'KHÔNG CÒN KHẢ DỤNG' : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status)}
                           </Text>
                         </View>
-                      </View>
+                      </VehicleStage>
 
-                      <View style={styles.vinCarShowcaseRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.carTitle}>
-                            {car.model_name} • {car.variant_name}
-                          </Text>
-                          <View style={styles.carSpecRow}>
-                            <View style={styles.carSpecChip}>
-                              <View
-                                style={[
-                                  styles.colorSwatchDot,
-                                  { backgroundColor: swatchColor },
-                                ]}
-                              />
-                              <Text style={styles.carSpecText}>{car.color}</Text>
-                            </View>
-                            <View style={styles.carSpecChip}>
-                              <Ionicons
-                                name="location-outline"
-                                size={13}
-                                color={COLORS.muted}
-                              />
-                              <Text style={styles.carSpecText}>{car.location}</Text>
-                            </View>
+                      <View style={styles.vinDetails}>
+                        <Text style={styles.carTitle}>{car.model_name}</Text>
+                        <Text style={styles.carVariant}>{car.variant_name}</Text>
+                        <Text selectable style={styles.vinCode}>VIN · {car.vin}</Text>
+                        <View style={styles.carSpecRow}>
+                          <View style={styles.carSpecChip}>
+                            <View style={[styles.colorSwatchDot, { backgroundColor: swatchColor }]} />
+                            <Text style={styles.carSpecText}>{car.color}</Text>
+                          </View>
+                          <View style={styles.carSpecChip}>
+                            <Ionicons name="location-outline" size={13} color={COLORS.muted} />
+                            <Text style={styles.carSpecText}>{car.location}</Text>
                           </View>
                         </View>
-                        <VehicleThumbnail
-                          imageUrl={car.image_url ?? car.imageUrl}
-                          modelName={`${car.model_name} ${car.variant_name}`}
-                          color={car.color}
-                          style={styles.vinCarThumb}
-                        />
                       </View>
 
                       <View style={styles.carPriceRow}>
@@ -1431,6 +1449,8 @@ export default function SalesDashboardScreen() {
                 return (
                   <TouchableOpacity
                     key={car.vin}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
                     style={[
                       styles.variantSelectBtn,
                       isSelected && styles.variantSelectBtnActive,
@@ -1447,7 +1467,7 @@ export default function SalesDashboardScreen() {
                       <Text
                         style={[
                           styles.variantSelectText,
-                          isSelected && { color: COLORS.white },
+                          isSelected && { color: AUTOMOTIVE.midnight },
                         ]}
                       >
                         {car.model_name} • {car.variant_name}
@@ -1455,7 +1475,7 @@ export default function SalesDashboardScreen() {
                       <Text
                         style={[
                           styles.variantSelectSub,
-                          isSelected && { color: 'rgba(255,255,255,0.75)' },
+                          isSelected && { color: AUTOMOTIVE.steel },
                         ]}
                       >
                         Giá niêm yết: {(car.listed_price ?? 0).toLocaleString('vi-VN')} đ
@@ -1464,7 +1484,7 @@ export default function SalesDashboardScreen() {
                     <Ionicons
                       name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                       size={18}
-                      color={isSelected ? COLORS.white : COLORS.muted}
+                      color={isSelected ? AUTOMOTIVE.blue : COLORS.muted}
                     />
                   </TouchableOpacity>
                 );
@@ -1574,26 +1594,28 @@ export default function SalesDashboardScreen() {
         </ScrollView>
       )}
 
-      <View style={styles.navSurface}>
+      <FloatingDock>
         <View style={styles.tabBar} accessibilityRole="tablist">
           {SALES_TABS.map(({ id, label, icon }) => {
             const selected = activeTab === id;
             return (
               <TouchableOpacity
                 key={id}
-                style={[styles.tabItem, selected && styles.tabItemActive]}
+                style={styles.tabItem}
                 onPress={() => handleSwitchTab(id)}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 accessibilityLabel={label}
               >
-                <Ionicons name={icon} size={17} color={selected ? COLORS.brand700 : COLORS.muted} />
+                <View style={[styles.tabIcon, selected && styles.tabIconActive]}>
+                  <Ionicons name={icon} size={19} color={selected ? AUTOMOTIVE.blue : AUTOMOTIVE.steel} />
+                </View>
                 <Text style={[styles.tabText, selected && styles.tabTextActive]}>{label}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
-      </View>
+      </FloatingDock>
 
       {appointmentPickerOpen && (
         <SalesAppointmentPicker
@@ -1616,13 +1638,31 @@ export default function SalesDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.bg },
+  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+  featuredVehicle: {
+    borderRadius: AUTOMOTIVE.panelRadius,
+    overflow: 'hidden',
+    marginBottom: SPACING.lg,
+    backgroundColor: AUTOMOTIVE.midnight,
+    backgroundImage: AUTOMOTIVE.darkStageGradient,
+  },
+  featuredCopy: { gap: 3, paddingHorizontal: SPACING.xl, paddingTop: SPACING.lg },
+  featuredLabel: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.brand200 },
+  featuredTitle: { fontFamily: FONTS.extraBold, fontSize: 25, lineHeight: 32, color: COLORS.white },
+  featuredTrim: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18, color: COLORS.navyMuted },
+  featuredImage: { aspectRatio: 2.65, maxHeight: 210, marginHorizontal: SPACING.lg, marginTop: SPACING.sm },
+  featuredAction: {
+    flexDirection: 'row', alignSelf: 'stretch', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md,
+    minHeight: 48, marginHorizontal: SPACING.lg, marginBottom: SPACING.lg, paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md,
+  },
+  featuredActionText: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 14, color: AUTOMOTIVE.midnight },
   historyNav: {
     flexDirection: 'row',
     borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
+    borderColor: AUTOMOTIVE.border,
+    borderRadius: RADIUS.lg,
+    backgroundColor: AUTOMOTIVE.glass,
     padding: SPACING.xs,
     marginBottom: SPACING.md,
   },
@@ -1634,24 +1674,23 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     paddingHorizontal: SPACING.sm,
   },
-  historyNavActive: { backgroundColor: COLORS.brand50 },
+  historyNavActive: { backgroundColor: AUTOMOTIVE.active },
   historyNavText: { color: COLORS.muted, fontFamily: FONTS.semibold, fontSize: 13, textAlign: 'center' },
   historyNavTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
-  navSurface: { marginTop: 'auto', borderTopWidth: 1, borderTopColor: COLORS.line, backgroundColor: COLORS.white },
-  tabBar: { ...STAFF_CONTENT, flexDirection: 'row', paddingHorizontal: SPACING.md },
-  tabItem: { flex: 1, minHeight: 56, gap: 3, paddingVertical: 7, paddingHorizontal: 4, alignItems: 'center',
-    justifyContent: 'center', borderTopWidth: 2, borderTopColor: 'transparent' },
-  tabItemActive: { borderTopColor: COLORS.brand700 },
-  tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
-  tabTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
+  tabBar: { flexDirection: 'row', paddingHorizontal: SPACING.xs, paddingVertical: SPACING.xs },
+  tabItem: { flex: 1, minHeight: 58, gap: 3, paddingVertical: SPACING.xs, paddingHorizontal: 2, alignItems: 'center' },
+  tabIcon: { minWidth: 42, minHeight: 29, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
+  tabIconActive: { backgroundColor: AUTOMOTIVE.active },
+  tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 11, lineHeight: 15, color: AUTOMOTIVE.steel },
+  tabTextActive: { color: AUTOMOTIVE.blue, fontFamily: FONTS.bold },
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   sectionTitle: {
     fontFamily: FONTS.extraBold,
@@ -1702,17 +1741,18 @@ const styles = StyleSheet.create({
   searchBarWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.mist,
+    backgroundColor: AUTOMOTIVE.glass,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: RADIUS.pill,
+    borderColor: AUTOMOTIVE.border,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 14,
-    height: 48,
+    minHeight: 52,
     marginBottom: 14,
     gap: 8,
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontFamily: FONTS.semibold,
     fontSize: 13,
     color: COLORS.text,
@@ -1889,45 +1929,49 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
+  inventorySection: { paddingBottom: SPACING.sm },
   vinCard: {
-    padding: 14,
-    borderRadius: RADIUS.lg,
+    padding: SPACING.md,
+    borderRadius: AUTOMOTIVE.panelRadius,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    marginBottom: 12,
-    backgroundColor: COLORS.mist,
+    borderColor: AUTOMOTIVE.border,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.white,
+    ...SHADOWS.card,
   },
+  vinStage: { position: 'relative', paddingTop: 25, paddingHorizontal: SPACING.sm, paddingBottom: SPACING.xs },
   vinCode: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 14,
-    color: COLORS.text,
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    lineHeight: 18,
+    color: AUTOMOTIVE.steel,
+    marginTop: SPACING.xs,
   },
   statusPill: {
+    alignSelf: 'flex-start',
+    position: 'absolute',
+    top: SPACING.sm,
+    left: SPACING.sm,
+    maxWidth: '92%',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
   statusPillText: { fontFamily: FONTS.extraBold, fontSize: 10, },
 
-  vinCarShowcaseRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
-  },
+  vinDetails: { marginTop: SPACING.md },
   vinCarThumb: {
-    width: 104,
-    height: 62,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    aspectRatio: 2.35,
+    minHeight: 106,
+    maxHeight: 220,
   },
   carTitle: {
     fontFamily: FONTS.extraBold,
-    fontSize: 15,
-    color: COLORS.brand600,
+    fontSize: 22,
+    lineHeight: 29,
+    color: AUTOMOTIVE.midnight,
   },
+  carVariant: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: AUTOMOTIVE.steel },
   carSpecRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1935,15 +1979,16 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   carSpecChip: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.white,
+    backgroundColor: AUTOMOTIVE.canvas,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   colorSwatchDot: {
     width: 10,
@@ -1953,12 +1998,15 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(0,0,0,0.18)',
   },
   carSpecText: {
+    flexShrink: 1,
     fontFamily: FONTS.semibold,
     fontSize: 11,
     color: COLORS.text,
   },
   carPriceRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.xs,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 10,
@@ -1973,13 +2021,14 @@ const styles = StyleSheet.create({
   },
   carPrice: {
     fontFamily: FONTS.extraBold,
-    fontSize: 14,
-    color: COLORS.text,
+    fontSize: 19,
+    lineHeight: 25,
+    color: AUTOMOTIVE.midnight,
   },
-  holdBtnRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  holdBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginTop: SPACING.md },
   holdBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     backgroundColor: COLORS.brand700,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
@@ -1994,15 +2043,17 @@ const styles = StyleSheet.create({
   },
   conflictBtn: {
     flex: 1,
-    height: 42,
+    minHeight: 48,
+    paddingHorizontal: SPACING.sm,
     backgroundColor: COLORS.errorSoft,
     borderWidth: 1,
     borderColor: COLORS.errorBright,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
   conflictBtnText: {
+    textAlign: 'center',
     fontFamily: FONTS.extraBold,
     color: COLORS.error,
     fontSize: 12,
@@ -2015,13 +2066,13 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
     marginBottom: 8,
-    backgroundColor: COLORS.mist,
+    backgroundColor: AUTOMOTIVE.canvas,
   },
   variantSelectBtnActive: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+    backgroundColor: AUTOMOTIVE.active,
+    borderColor: COLORS.brand200,
   },
   quoteCarThumb: {
     width: 72,

@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
-import { COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
 import { StaffOverview } from './StaffShell';
 
 type Query = { text: string; page: number; sort: SalesCustomerSort };
@@ -229,20 +229,20 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   searchBar: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white,
-    borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.md,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: AUTOMOTIVE.glass,
+    borderWidth: 1, borderColor: AUTOMOTIVE.border, borderRadius: RADIUS.lg,
   },
   input: { ...TYPOGRAPHY.body, minHeight: 50, flex: 1, minWidth: 0, paddingHorizontal: SPACING.md, color: COLORS.text },
   iconButton: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center' },
   submit: { margin: 3, backgroundColor: COLORS.brand700, borderRadius: RADIUS.sm },
   sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginVertical: SPACING.md },
-  sort: { borderColor: COLORS.line, borderWidth: 1, backgroundColor: COLORS.white, borderRadius: RADIUS.sm },
-  selected: { borderColor: COLORS.brand200, backgroundColor: COLORS.brand50 },
+  sort: { borderColor: AUTOMOTIVE.border, borderWidth: 1, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md },
+  selected: { borderColor: COLORS.brand200, backgroundColor: AUTOMOTIVE.active },
   panel: {
     padding: SPACING.lg, backgroundColor: COLORS.white, borderWidth: 1,
-    borderColor: COLORS.line, borderRadius: RADIUS.card, gap: SPACING.xs,
+    borderColor: AUTOMOTIVE.border, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
   },
-  sectionTitle: { ...TYPOGRAPHY.h2, color: COLORS.navy, marginBottom: SPACING.sm },
+  sectionTitle: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight, marginBottom: SPACING.sm },
   support: { ...TYPOGRAPHY.body, color: COLORS.muted },
   customerRow: {
     flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, minHeight: 68,
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
   },
   rowCopy: { flex: 1, minWidth: 0, gap: 2 },
   customerName: { ...TYPOGRAPHY.h3, color: COLORS.navy },
-  pressed: { backgroundColor: COLORS.brand50 },
+  pressed: { backgroundColor: AUTOMOTIVE.active },
   textButton: {
     minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center',
     gap: SPACING.xs, paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,

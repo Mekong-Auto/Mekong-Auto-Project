@@ -83,6 +83,22 @@ export const STAFF_CONTENT: ViewStyle = {
   alignSelf: 'center',
 };
 
+export const AUTOMOTIVE = {
+  midnight: '#0b1930',
+  steel: '#41566f',
+  canvas: '#edf2f8',
+  border: '#d7e2ef',
+  glass: 'rgba(250, 253, 255, 0.92)',
+  glassHighlight: '#ffffff',
+  active: '#e5efff',
+  blue: '#174abe',
+  stage: '#e4edf8',
+  panelRadius: 22,
+  surfaceGradient: 'linear-gradient(165deg, #e1eefa 0%, #f5f8fb 43%, #edf2f8 100%)',
+  stageGradient: 'linear-gradient(150deg, #f9fcff 0%, #d8e6f6 100%)',
+  darkStageGradient: 'linear-gradient(147deg, #17365e 0%, #0b1930 100%)',
+} as const;
+
 export const SPACING = {
   xs: 4,
   sm: 8,

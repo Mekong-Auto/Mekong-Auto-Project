@@ -34,11 +34,12 @@ import {
   WorkshopHttpError,
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { AutomotiveBackdrop, VehicleStage } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
@@ -558,6 +559,7 @@ export default function ServiceAdvisorIntakeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <AutomotiveBackdrop />
       <StaffHeader onLogout={handleConfirmLogout} disabled={submitting || pickingPhoto || creatingVehicle} />
 
       <ScrollView
@@ -734,8 +736,8 @@ export default function ServiceAdvisorIntakeScreen() {
 
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <View style={styles.digitalTwinShowcase}>
-              <View style={{ flex: 1 }}>
+            <VehicleStage style={styles.digitalTwinShowcase}>
+              <View style={styles.vehicleIdentity}>
                 <Text style={styles.eyebrow}>Hồ sơ xe</Text>
                 <Text style={styles.vehicleModelTitle}>{vehicle.model}</Text>
                 <View style={styles.plateBadgeWrap}>
@@ -756,7 +758,7 @@ export default function ServiceAdvisorIntakeScreen() {
                   </Text>
                 </View>
               </View>
-            </View>
+            </VehicleStage>
 
             <View style={styles.infoGrid}>
               <View style={styles.infoItem}>
@@ -1116,19 +1118,19 @@ export default function ServiceAdvisorIntakeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.bg },
+  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
 
   stepperBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.sm,
+    backgroundColor: AUTOMOTIVE.glass,
+    borderRadius: RADIUS.lg,
     paddingHorizontal: SPACING.md,
     paddingVertical: 10,
     marginBottom: SPACING.md,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   stepItem: {
     flexShrink: 1,
@@ -1178,19 +1180,19 @@ const styles = StyleSheet.create({
 
   heroCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -1370,23 +1372,23 @@ const styles = StyleSheet.create({
   },
 
   digitalTwinShowcase: {
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
+    gap: SPACING.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.lg,
-    padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: COLORS.line,
   },
+  vehicleIdentity: { flex: 1 },
   vehicleModelTitle: {
     fontFamily: FONTS.extraBold,
-    fontSize: 15,
-    color: COLORS.text,
+    fontSize: 23,
+    lineHeight: 30,
+    color: AUTOMOTIVE.midnight,
     marginTop: 2,
   },
   plateBadgeWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
     marginTop: 8,
@@ -1413,37 +1415,35 @@ const styles = StyleSheet.create({
   },
   carThumbContainer: {
     alignItems: 'center',
-    marginLeft: 8,
+    width: '42%',
+    maxWidth: 210,
   },
   digitalTwinCarImg: {
-    width: 124,
-    height: 76,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    width: '100%',
+    aspectRatio: 1.8,
+    minHeight: 38,
   },
   bodyTypeTag: {
     marginTop: 4,
-    backgroundColor: COLORS.ink,
+    backgroundColor: AUTOMOTIVE.glass,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: SPACING.xs,
     borderRadius: RADIUS.pill,
   },
   bodyTypeTagText: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 9,
-    color: COLORS.white,
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: AUTOMOTIVE.midnight,
   },
 
   infoGrid: { flexDirection: 'row', gap: 10 },
   infoItem: {
     flex: 1,
-    backgroundColor: COLORS.mist,
+    backgroundColor: AUTOMOTIVE.canvas,
     padding: 12,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   infoLabel: {
     fontFamily: FONTS.medium,
@@ -1668,6 +1668,7 @@ const styles = StyleSheet.create({
   },
   savedCardButton: {
     flex: 0,
+    minHeight: 46,
     marginTop: SPACING.sm,
     paddingHorizontal: SPACING.md,
     justifyContent: 'space-between',

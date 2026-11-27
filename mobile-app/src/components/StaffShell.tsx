@@ -2,16 +2,17 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, FONTS, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 
 const logo = require('../../assets/images/brand/logo-lockup.webp');
 
-export function MekongBrand({ width = 146 }: { width?: number }) {
+export function MekongBrand({ width = 146, tintColor }: { width?: number; tintColor?: string }) {
   return (
     <Image
       source={logo}
       style={{ width, aspectRatio: 900 / 224, maxWidth: '100%' }}
       contentFit="contain"
+      tintColor={tintColor}
       accessibilityLabel="Mekong Auto 3S"
       accessible
     />
@@ -72,9 +73,9 @@ export function StaffOverview({
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: COLORS.white,
+    backgroundColor: AUTOMOTIVE.glass,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
+    borderBottomColor: AUTOMOTIVE.border,
   },
   headerInner: {
     ...STAFF_CONTENT,
@@ -94,7 +95,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.pill,
   },
   dimmed: { opacity: 0.62 },
   logoutText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.navy },
@@ -105,12 +106,12 @@ const styles = StyleSheet.create({
   },
   contextRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
-  title: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 29, lineHeight: 38, letterSpacing: -0.7, color: COLORS.navy },
+  title: { flexShrink: 1, fontFamily: FONTS.extraBold, fontSize: 30, lineHeight: 39, letterSpacing: -0.85, color: AUTOMOTIVE.midnight },
   context: {
     fontFamily: FONTS.semibold,
     fontSize: 13,
     lineHeight: 20,
-    color: COLORS.muted,
+    color: AUTOMOTIVE.steel,
   },
   statusText: {
     fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 18, color: COLORS.brand700,

@@ -31,8 +31,9 @@ import {
   ServiceProgressEvent,
   USE_MOCK_SOCKET,
 } from '../../services/socketService';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { AutomotiveBackdrop } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -422,6 +423,7 @@ function TechnicianWorkScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <AutomotiveBackdrop />
       <StaffHeader onLogout={handleConfirmLogout} disabled={updatingId !== null} />
 
       {/* TOAST THÔNG BÁO KHI CÓ LỆNH MỚI ĐẨY VỀ QUA WEBSOCKET */}
@@ -768,7 +770,7 @@ function TechnicianWorkScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.bg },
+  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
   toastBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -799,22 +801,24 @@ const styles = StyleSheet.create({
   textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   actionLabel: { fontFamily: FONTS.bold, color: COLORS.brand700, fontSize: 13 },
   filterRow: {
-    flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: COLORS.line, marginBottom: SPACING.lg,
+    flexDirection: 'row', backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.lg,
+    borderWidth: 1, borderColor: AUTOMOTIVE.border, padding: SPACING.xs, gap: SPACING.xs,
+    marginBottom: SPACING.lg,
   },
-  filterTab: { flex: 1, minHeight: 48, paddingVertical: 8, paddingHorizontal: 2, alignItems: 'center',
-    justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  filterTabActive: { borderBottomColor: COLORS.brand600 },
+  filterTab: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 2, alignItems: 'center',
+    justifyContent: 'center', borderRadius: RADIUS.md },
+  filterTabActive: { backgroundColor: AUTOMOTIVE.active },
   filterCount: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.navy, textAlign: 'center' },
   filterTabText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted, textAlign: 'center' },
   filterTabTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
 
   taskCard: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   taskCardHighlighted: {
     borderColor: COLORS.brand600,
@@ -830,7 +834,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.ink,
+    backgroundColor: AUTOMOTIVE.midnight,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
@@ -848,7 +852,7 @@ const styles = StyleSheet.create({
   },
 
   vehicleRow: { gap: 4, paddingBottom: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  taskHeading: { fontFamily: FONTS.bold, fontSize: 20, lineHeight: 28, color: COLORS.navy },
+  taskHeading: { fontFamily: FONTS.extraBold, fontSize: 22, lineHeight: 29, color: AUTOMOTIVE.midnight },
   plateText: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.text, marginTop: 4 },
   vinSubText: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19, color: COLORS.muted },
 

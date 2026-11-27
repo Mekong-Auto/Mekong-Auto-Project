@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import type { LuxuryReceiptData } from './LuxuryModal';
 
 type LicensePhoto = { uri: string; title: string };
@@ -153,22 +153,22 @@ export function SalesHistoryPanel({
 const styles = StyleSheet.create({
   panel: {
     backgroundColor: COLORS.white,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
     borderWidth: 1,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     gap: SPACING.md,
     ...SHADOWS.card,
   },
-  title: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.text },
+  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   inlineButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: SPACING.xs },
   link: { color: COLORS.brand600, fontFamily: FONTS.semibold, },
   search: {
-    backgroundColor: COLORS.mist, color: COLORS.text, minHeight: 46,
-    paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.line,
+    backgroundColor: AUTOMOTIVE.canvas, color: COLORS.text, minHeight: 48,
+    paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
   },
   listItem: {
-    borderColor: COLORS.line, borderWidth: 1, borderRadius: RADIUS.lg,
+    borderColor: AUTOMOTIVE.border, borderWidth: 1, borderRadius: RADIUS.lg,
     flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, padding: SPACING.md,
   },
   itemContent: { flex: 1, gap: SPACING.xs },
