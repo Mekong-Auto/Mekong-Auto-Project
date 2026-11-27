@@ -38,7 +38,7 @@ export function StaffLayout() {
       {mobileOpen ? (
         <div className="fixed inset-0 z-[75] lg:hidden">
           <div className="fade-in absolute inset-0 bg-ink/40" onClick={() => setMobileOpen(false)} />
-          <div className="slide-in absolute inset-y-0 left-0 w-[248px] bg-white">
+          <div className="slide-in absolute inset-y-0 left-0 w-[248px] bg-sidebar">
             <StaffSidebar onClose={() => setMobileOpen(false)} />
           </div>
         </div>

@@ -21,14 +21,14 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   })).filter((group) => group.items.length > 0);
 
   return (
-    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-line bg-white">
+    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-[var(--sidebar-edge)] bg-sidebar">
       <div className="flex items-center justify-between px-4 pt-4 pb-3">
-        <img src="/images/brand/logo-lockup.webp" alt="Mekong Auto" className="h-7 w-auto" />
+        <img src="/images/brand/logo-lockup-light.webp" alt="Mekong Auto" className="h-7 w-auto" />
         <button
           type="button"
           onClick={onClose}
           aria-label="Đóng menu"
-          className="grid size-8 place-items-center rounded-full text-muted hover:bg-mist lg:hidden"
+          className="sidebar-hover sidebar-fg-muted grid size-8 place-items-center rounded-full lg:hidden"
         >
           <X size={16} />
         </button>
@@ -39,21 +39,24 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
         <button
           type="button"
           onClick={() => setSwitcherOpen((open) => !open)}
-          className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-mist/60 p-2.5 text-left transition-colors hover:border-ink/20"
+          className="sidebar-chip flex w-full items-center gap-2.5 rounded-xl p-2.5 text-left transition-colors"
         >
           <Avatar name={user?.displayName ?? 'Nhân viên'} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12px] font-extrabold text-ink">{user?.displayName}</span>
-            <span className="block truncate text-[10px] font-bold tracking-wide text-muted uppercase">
+            <span className="sidebar-fg block truncate text-[12px] font-extrabold">{user?.displayName}</span>
+            <span className="sidebar-fg-muted block truncate text-[10px] font-bold tracking-wide uppercase">
               {member.roleLabel}
             </span>
           </span>
-          <ChevronDown size={14} className={cn('shrink-0 text-muted transition-transform', switcherOpen && 'rotate-180')} />
+          <ChevronDown
+            size={14}
+            className={cn('sidebar-fg-muted shrink-0 transition-transform', switcherOpen && 'rotate-180')}
+          />
         </button>
 
         {switcherOpen ? (
-          <div className="fade-in absolute inset-x-3 top-full z-30 mt-1 rounded-xl border border-line bg-white p-1.5 shadow-xl">
-            <p className="px-2 py-1 text-[9.5px] font-extrabold tracking-[0.14em] text-muted uppercase">
+          <div className="fade-in absolute inset-x-3 top-full z-30 mt-1 rounded-xl border border-[var(--panel-border)] bg-sidebar-2 p-1.5 shadow-2xl">
+            <p className="panel-fg-subtle px-2 py-1 text-[9.5px] font-extrabold tracking-[0.14em] uppercase">
               Chế độ demo · đổi vai trò
             </p>
             <div className="max-h-64 overflow-y-auto">
@@ -66,14 +69,14 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
                     setSwitcherOpen(false);
                   }}
                   className={cn(
-                    'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-mist',
-                    item.role === member.role && 'bg-mist',
+                    'panel-item flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors',
+                    item.role === member.role && 'panel-item-selected',
                   )}
                 >
                   <Avatar name={item.name} size="sm" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11.5px] font-bold text-ink">{item.name}</span>
-                    <span className="block truncate text-[10px] text-muted">{item.roleLabel}</span>
+                    <span className="panel-fg block truncate text-[11.5px] font-bold">{item.name}</span>
+                    <span className="panel-fg-muted block truncate text-[10px]">{item.roleLabel}</span>
                   </span>
                 </button>
               ))}
@@ -85,7 +88,7 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
       <nav className="thin-scrollbar mt-4 flex-1 overflow-y-auto px-3 pb-4">
         {groups.map((group) => (
           <div key={group.id} className="mb-4">
-            <p className="px-2 pb-1 text-[9.5px] font-extrabold tracking-[0.16em] text-muted/70 uppercase">
+            <p className="sidebar-fg-subtle px-2 pb-1 text-[9.5px] font-extrabold tracking-[0.16em] uppercase">
               {group.label}
             </p>
             {group.items.map((item) => (
@@ -96,14 +99,14 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
                 onClick={onClose}
                 className={({ isActive }) =>
                   cn(
-                    'mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-bold transition-colors',
-                    isActive ? 'bg-ink text-white' : 'text-ink-3 hover:bg-mist',
+                    'sidebar-link mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-bold transition-colors',
+                    isActive && 'shadow-sm',
                   )
                 }
               >
-                {({ isActive }) => (
+                {() => (
                   <>
-                    <item.icon size={15} className={isActive ? 'text-white' : 'text-muted'} />
+                    <item.icon size={15} />
                     <span className="truncate">{item.label}</span>
                   </>
                 )}
@@ -113,14 +116,14 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
         ))}
       </nav>
 
-      <div className="border-t border-line px-4 py-3 text-[10.5px] text-muted">
+      <div className="sidebar-fg-faint border-t border-[var(--sidebar-card-border)] px-4 py-3 text-[10.5px]">
         <p className="flex items-center gap-1.5">
           <MapPin size={12} /> Mekong Auto · Biên Hòa
         </p>
         <p className="mt-1">Ca làm 08:00 – 17:00</p>
         <button
           type="button"
-          className="mt-2 inline-flex items-center gap-1 font-bold text-ink hover:text-brand-600"
+          className="sidebar-reset mt-2 inline-flex items-center gap-1 font-bold"
           onClick={() => signIn(sessionFor(staff.find((item) => item.role === 'FOREMAN_QC') ?? staff[0]))}
         >
           <LogOut size={11} /> Đặt lại phiên demo
