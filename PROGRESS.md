@@ -1,5 +1,22 @@
 # Mekong Auto 3S
 
+## Điều phối hiện tại — 27/11/2026
+
+- Theo yêu cầu người dùng, tạm đưa upload ảnh GPLX mobile vào backlog; chưa triển khai upload, thêm dependency storage hoặc cấu hình HTTPS. Kết quả khảo sát đã xác định thiếu API upload/private storage/HTTPS và mobile lệch contract tạo lịch (`vin`/`id` so với `vehicleInventoryId`/`appointmentId`, request thừa `customerId`). Khi mở lại phải chốt storage, quyền đọc ảnh, retry và vòng đời ảnh; không coi blocker đã được giải quyết.
+- P19-B đã nghiệm thu phạm vi Customers chỉ đọc: danh sách/chi tiết, tìm kiếm, sort và paging 1-based từ API thật. Người dùng đã xác nhận quyền tác động FE Sales. Baseline do Agent 1 báo: build/type-check đạt, 74 test đạt; lint Customer Portal có lỗi sẵn. Bản cuối đạt 13 file / 93 test, Staff type-check/lint/build đạt trên Node portable `22.14.0`. Bàn giao trên nhánh `feature/sales-p19-customers-api`; chưa merge vào nhánh khác.
+- Quyết định kỹ thuật P19 đã áp dụng: giữ shared permissions và Workshop/Parts; client riêng trong Staff Sales lấy auth qua callback/context; dev-auth chỉ khi DEV + `VITE_SALES_DEV_AUTH_ENABLED=true`, chọn một actor/role rõ ràng, không gửi đồng thời Bearer và dev headers. Chỉ shell `SalesLayout` dọn cache actor cũ; test dùng shell/guard thật và MSW. Không mở thêm 13 màn hình còn lại hoặc thao tác ghi Customers.
+- Môi trường FE đã chuẩn bị bằng `npm ci` và Node portable `22.14.0`, không đổi Node toàn máy/package/lockfile. Node mặc định `20.18.0` vẫn không đáp ứng engines của `jsdom 29.1.1`; dùng portable cho các lệnh P19.
+- Browser smoke đã đạt 12/12 bước: 4 role đọc tải dữ liệu thật, anonymous/sai role bị guard chặn, logout/sai role không còn dòng dữ liệu cũ. 9/9 request GET trả 200, không request ghi, không trộn auth, không CORS_REJECTED. Request GET same-origin quan sát không có Origin; không suy rộng kết quả này sang POST/PATCH hoặc JWT upstream. Vite dev server đã dừng sau smoke.
+- Hiện trạng Git: nhánh `feature/sales-p19-customers-api`, HEAD nền `1de096c`. Agent 1/2 triển khai, Agent 3 kết luận READY FOR ACCEPTANCE; Technical Lead đã đối chiếu hash năm file trọng tâm, log cuối và evidence trước khi chốt. Chỉ stage chọn lọc khi đóng gói; giữ nguyên các thay đổi ngoài P19 có sẵn.
+- P18: Docker/test/tài liệu và smoke runtime container dev đã nghiệm thu; phần cập nhật nghiệm thu runtime trong `backend/sales-service/DOCKER.md` còn ở working tree. JWT upstream/Compose end-to-end, migration legacy `002_sales.sql` và xác minh xoay credential vẫn chưa hoàn thành. Không ghi đè thay đổi bàn giao hiện có.
+
+### Bằng chứng nghiệm thu P19-B
+
+- Log bản cuối: `%TEMP%\mekong-sales-baselines\p19-fe-agent2-verify.log` — targeted 13/13 test, full frontend 93/93 test, Staff type-check/lint/build đạt.
+- Browser smoke: `%TEMP%\mekong-sales-smoke-p19\smoke-evidence.json` và script `smoke.mjs`; chỉ method/path đã che ID/status/auth type/role, không lưu hồ sơ hoặc token thật.
+- Hash bản cuối đã đối chiếu: `customers.ts` = `8F86651FB823A07F34CFB2F296C366735E385210494ACA72ABF81A5CBDBE44DF`; `CustomerDetailPage.tsx` = `E4B874CD791A52D21301CAB8FCEDC5DFA714D7447D90997E45F5B848119116AD`; `CustomerDetailPage.test.tsx` = `7D63FDD22658DE471B583A6704CA2BC0CD7E35D1FDA987D89A1A2F1C7EAD99F6`.
+- Giới hạn: nghiệm thu local dev-header qua Vite proxy, chưa nghiệm thu JWT Identity thật hoặc production deployment; không có quyền ghi Customers trong đợt này. Upload GPLX tiếp tục backlog. Không tự bắt đầu phase tiếp theo.
+
 ## Current status after P17 and develop sync
 
 - Current branch: `feature/sales-p17-contract-item-snapshots`.

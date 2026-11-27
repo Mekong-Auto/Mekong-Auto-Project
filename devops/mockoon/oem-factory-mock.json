@@ -90,6 +90,27 @@
           "body": "{\n  \"orderId\": \"PO-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"status\": \"CONFIRMED\",\n  \"expectedDelivery\": \"2026-12-01\",\n  \"message\": \"Đã ghi nhận đơn đặt hàng phụ tùng chính hãng\"\n}"
         }
       ]
+    },
+    {
+      "uuid": "route-staging-jwks",
+      "documentation": "Staging OAuth2 JWKS Public Key Set (phuc vu kiem thu JWT cho sales-service khi chua co identity-service)",
+      "method": "get",
+      "endpoint": "jwks.json",
+      "responses": [
+        {
+          "uuid": "resp-staging-jwks-200",
+          "rules": [],
+          "statusCode": 200,
+          "label": "RSA-2048 Public JWK Set",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"keys\": [\n    {\n      \"kty\": \"RSA\",\n      \"use\": \"sig\",\n      \"alg\": \"RS256\",\n      \"kid\": \"mekong-staging-rs256-2026\",\n      \"n\": \"pYknmIwuAoxAZubDNDhziFuGQPTesrE1OmFiQM9CdaCorlAMFqkcJjS993rkoFXXUBT5Xu9_AksVoHsLDuJC5KaUshWx-Q55hgDdSLmGLLOwOV70igdmUFiVGSRGbgpo86j_qsT6nAehfb9ISVtstsbdHs4suVEs2TgxZE3-8V5NtSvTW4pNlcjHGeVnl93YBbD-1ABYXH10v49YG4m4cbauU9aaPWquMGAm5f1uyVAz8-g2RK0K_AFfzHmd6n2s8tuScdLUo2J6h_nS9z8cOse7518XrFEQWGcstCCOp_YIRdEPuI-0LxiHpihUuP4gSCi6ddZuTTYXDa59V1ZZzQ\",\n      \"e\": \"AQAB\"\n    }\n  ]\n}"
+        }
+      ]
     }
   ]
 }

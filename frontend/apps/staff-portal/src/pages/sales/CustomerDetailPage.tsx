@@ -1,146 +1,185 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
-  CalendarDays,
-  CarFront,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
-  Edit3,
   Info,
   Mail,
   MessageCircle,
   MoreHorizontal,
-  Plus,
   Phone,
+  RefreshCw,
   Search,
-  Save,
+  ShieldCheck,
   UsersRound,
   X,
 } from 'lucide-react';
+import { useSalesAuth } from '../../features/sales/auth';
+import { SalesApiError } from '../../features/sales/api/sales-client';
 import {
-  addDemoCustomerInteraction,
-  createDemoCustomerId,
-  normalizeDemoPhone,
-  saveDemoCustomer,
-  useSalesDemoCrmStore,
-} from '../../features/sales/mocks/sales-demo-store';
-import type { CustomerCrmDemoRecord } from '../../features/sales/types';
+  useCustomerDetailQuery,
+  useCustomersQuery,
+  type CustomerSort,
+  type PreferredContactMethod,
+  type SalesCustomer,
+} from '../../features/sales/services/customers';
 import './customer-detail.css';
 
-function getInitials(name: string) {
-  return name.split(' ').slice(-2).map((part) => part[0]).join('').toLocaleUpperCase('vi');
+const CONTACT_METHOD_LABEL: Record<PreferredContactMethod, string> = {
+  PHONE: 'Điện thoại',
+  EMAIL: 'Email',
+  SMS: 'Tin nhắn SMS',
+  OTHER: 'Khác',
+};
+
+function getInitials(name: string): string {
+  return name
+    .split(' ')
+    .filter(Boolean)
+    .slice(-2)
+    .map((part) => part[0])
+    .join('')
+    .toLocaleUpperCase('vi');
 }
 
-function getVehicleImage(vehicle: string) {
-  if (vehicle.includes('Corolla Cross')) {
-    return '/images/Toyota_Corolla_Cross/General_Illustrations_2023/exterior/1793700058171_281827867772496932_2633334277917370694_0a25214f0cbf28cb08591026d1ba307b.jpg';
+function formatDateTimeVi(iso?: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(date);
+}
+
+function describeSalesError(error: unknown): { title: string; message: string } {
+  if (error instanceof SalesApiError) {
+    if (error.status === 401) {
+      return {
+        title: 'Chưa xác thực phiên làm việc',
+        message: 'Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn (401). Vui lòng đăng nhập lại hoặc chọn actor dev hợp lệ.',
+      };
+    }
+    if (error.status === 403) {
+      return {
+        title: 'Không có quyền truy cập',
+        message: 'Vai trò hiện tại không được phép xem danh sách khách hàng Sales (403).',
+      };
+    }
+    if (error.status === 404) {
+      return {
+        title: 'Không tìm thấy hồ sơ khách hàng',
+        message: 'Hồ sơ khách hàng không tồn tại hoặc đã bị gỡ khỏi phạm vi truy cập (404).',
+      };
+    }
+    if (error.status === 503) {
+      return {
+        title: 'Dịch vụ tạm thời gián đoạn',
+        message: `sales-service phản hồi 503 (${error.code}). Vui lòng thử lại sau.`,
+      };
+    }
+    return {
+      title: 'Không tải được dữ liệu khách hàng',
+      message: `${error.message} (${error.code})`,
+    };
   }
-  if (vehicle.includes('Hilux')) {
-    return '/images/Toyota_Hilux/28_4x4_AT_Adventure_2024/exterior/20221010124839-1.jpeg';
-  }
-  if (vehicle.includes('Camry')) return '/images/Toyota_Camry/Camry_25HV_2024/exterior/camry-2.jpg';
-  return undefined;
+  return {
+    title: 'Không tải được dữ liệu khách hàng',
+    message: error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định.',
+  };
 }
 
 export function CustomerDetailPage() {
-  const { customers, leads } = useSalesDemoCrmStore();
-  const [search, setSearch] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('ALL');
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editingCustomer, setEditingCustomer] = useState<CustomerCrmDemoRecord | null>(null);
-  const [activityNote, setActivityNote] = useState('');
-  const [notice, setNotice] = useState('');
+  const { snapshot, canViewCustomers } = useSalesAuth();
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [sort, setSort] = useState<CustomerSort>('createdAt,desc');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [searchParams, setSearchParams] = useSearchParams();
-  const customerIdFromUrl = searchParams.get('customerId');
+  const selectedCustomerId = searchParams.get('customerId');
 
   useEffect(() => {
-    if (customerIdFromUrl) setSelectedCustomerId(customerIdFromUrl);
-  }, [customerIdFromUrl]);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
-  const normalizedSearch = search.trim().toLocaleLowerCase('vi');
-  const sources = [...new Set([
-    ...customers.map((customer) => customer.acquisitionSource),
-    ...leads.map((lead) => lead.source),
-  ])];
-  const vehicles = [...new Set([
-    ...customers.map((customer) => customer.interestedVehicle),
-    ...leads.map((lead) => lead.interestedVehicle),
-  ].filter((vehicle) => vehicle && vehicle !== 'Chưa chọn xe'))];
-  const salespeople = [...new Set([
-    ...customers.map((customer) => customer.assignedSalesperson),
-    ...leads.map((lead) => lead.assignedTo),
-  ])];
-  const filteredCustomers = customers.filter((customer) => {
-    const matchesSearch = [customer.id, customer.fullName, customer.phone, customer.email ?? '']
-      .some((value) => value.toLocaleLowerCase('vi').includes(normalizedSearch));
-    return matchesSearch
-      && (sourceFilter === 'ALL' || customer.acquisitionSource === sourceFilter);
-  });
-  const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId) ?? null;
-  const metrics = [
-    { label: 'Tổng hồ sơ', value: customers.length, hint: 'Tất cả khách hàng', icon: UsersRound, tone: 'blue' },
-    { label: 'Có email', value: customers.filter((customer) => Boolean(customer.email)).length, hint: 'Đã cung cấp', icon: Mail, tone: 'purple' },
-    { label: 'Có xe quan tâm', value: customers.filter((customer) => Boolean(customer.interestedVehicle && customer.interestedVehicle !== 'Chưa chọn xe')).length, hint: 'Đã ghi nhận', icon: CarFront, tone: 'green' },
-    { label: 'Có tương tác', value: customers.filter((customer) => customer.interactions.length > 0).length, hint: 'Đã phát sinh', icon: MessageCircle, tone: 'orange' },
-  ];
+  const previousActorKeyRef = useRef(snapshot.actorKey);
+  useEffect(() => {
+    if (previousActorKeyRef.current === snapshot.actorKey) return;
+    previousActorKeyRef.current = snapshot.actorKey;
+    setPage(1);
+    setSearchParams((prev) => {
+      if (!prev.has('customerId')) return prev;
+      const next = new URLSearchParams(prev);
+      next.delete('customerId');
+      return next;
+    }, { replace: true });
+  }, [snapshot.actorKey, setSearchParams]);
+
+  const listQuery = useCustomersQuery(
+    { page, pageSize, q: debouncedSearch, sort },
+    snapshot,
+    canViewCustomers,
+  );
+
+  const detailQuery = useCustomerDetailQuery(
+    selectedCustomerId,
+    snapshot,
+    canViewCustomers,
+  );
+
+  const customers = listQuery.data?.data ?? [];
+  const meta = listQuery.data?.meta;
+  const totalCustomers = meta?.total;
+  const totalPages = meta?.totalPages ?? 0;
 
   const selectCustomer = (customerId: string) => {
-    setSelectedCustomerId(customerId);
     setSearchParams({ customerId }, { replace: true });
   };
 
-  const handleCustomerSaved = (customerId: string) => {
-    setSelectedCustomerId(customerId);
-    setSearchParams({ customerId }, { replace: true });
-    setIsCreateOpen(false);
-    setEditingCustomer(null);
-    setNotice('Đã lưu hồ sơ khách hàng.');
-    window.setTimeout(() => setNotice(''), 2600);
-  };
-
-  const openExistingCustomer = (customerId: string) => {
-    setSelectedCustomerId(customerId);
-    setSearchParams({ customerId }, { replace: true });
-    setIsCreateOpen(false);
-    setEditingCustomer(null);
-  };
-
-  const addInteraction = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!selectedCustomer || !activityNote.trim()) return;
-    addDemoCustomerInteraction(selectedCustomer.id, `Ghi chú: ${activityNote.trim()}`);
-    setActivityNote('');
+  const closeDetail = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('customerId');
+      return next;
+    }, { replace: true });
   };
 
   return (
-    <>
-    <main className={`customer-page${selectedCustomer ? ' customer-page--detail-open' : ''}`}>
+    <main className={`customer-page${selectedCustomerId ? ' customer-page--detail-open' : ''}`}>
       <header className="customer-page__heading">
         <div className="customer-page__heading-copy">
-          <span className="customer-page__heading-icon"><UsersRound aria-hidden="true" size={23} /></span>
+          <span className="customer-page__heading-icon">
+            <UsersRound aria-hidden="true" size={23} />
+          </span>
           <div>
             <p className="customer-page__eyebrow">SALES &amp; CRM</p>
             <h1>Khách hàng</h1>
-            <small className="sales-data-source">Dữ liệu mẫu</small>
-            <p className="customer-page__subtitle">Hồ sơ liên hệ và nhu cầu xe của khách hàng.</p>
+            <small className="sales-data-source">Dữ liệu thật (sales-service)</small>
+            <p className="customer-page__subtitle">
+              Danh sách và hồ sơ liên hệ khách hàng từ API Sales.
+            </p>
           </div>
-        </div>
-        <div className="customer-page__heading-actions">
-          <button className="customer-add-button" onClick={() => setIsCreateOpen(true)} type="button"><Plus size={16} />Thêm khách hàng</button>
         </div>
       </header>
 
       <section aria-label="Tổng quan khách hàng" className="customer-metrics">
-        {metrics.map(({ label, value, hint, icon: Icon, tone }) => (
-          <article className={`customer-metric customer-metric--${tone}`} key={label}>
-            <span className="customer-metric__icon"><Icon aria-hidden="true" size={20} /></span>
-            <span className="customer-metric__content">
-              <span>{label}</span>
-              <strong>{value}</strong>
-              <small>{hint}</small>
-            </span>
-          </article>
-        ))}
+        <article className="customer-metric customer-metric--blue">
+          <span className="customer-metric__icon">
+            <UsersRound aria-hidden="true" size={20} />
+          </span>
+          <span className="customer-metric__content">
+            <span>Tổng hồ sơ</span>
+            <strong>{typeof totalCustomers === 'number' ? totalCustomers : '—'}</strong>
+            <small>{debouncedSearch ? 'Theo từ khóa tìm kiếm' : 'Toàn bộ trên hệ thống'}</small>
+          </span>
+        </article>
       </section>
 
       <div className="customer-workspace">
@@ -148,7 +187,11 @@ export function CustomerDetailPage() {
           <div className="customer-list-panel__heading">
             <div>
               <h2>Danh sách khách hàng</h2>
-              <span>{filteredCustomers.length} / {customers.length} hồ sơ</span>
+              <span>
+                {meta
+                  ? `${customers.length} / ${meta.total} hồ sơ (trang ${meta.page}/${Math.max(1, meta.totalPages)})`
+                  : 'Đang đồng bộ...'}
+              </span>
             </div>
           </div>
 
@@ -157,250 +200,324 @@ export function CustomerDetailPage() {
               <Search aria-hidden="true" size={17} />
               <input
                 aria-label="Tìm khách hàng"
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm kiếm khách hàng..."
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Tìm theo tên, SĐT, email hoặc CCCD..."
                 type="search"
-                value={search}
+                value={searchInput}
               />
             </label>
             <label className="customer-select-filter">
-              <select aria-label="Lọc khách hàng theo nguồn" onChange={(event) => setSourceFilter(event.target.value)} value={sourceFilter}>
-                <option value="ALL">Tất cả nguồn</option>
-                {sources.map((source) => <option key={source} value={source}>{source}</option>)}
+              <select
+                aria-label="Sắp xếp khách hàng"
+                onChange={(event) => {
+                  setSort(event.target.value as CustomerSort);
+                  setPage(1);
+                }}
+                value={sort}
+              >
+                <option value="createdAt,desc">Mới nhất</option>
+                <option value="createdAt,asc">Cũ nhất</option>
+                <option value="fullName,asc">Tên A → Z</option>
+                <option value="fullName,desc">Tên Z → A</option>
+              </select>
+            </label>
+            <label className="customer-select-filter">
+              <select
+                aria-label="Số dòng mỗi trang"
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setPage(1);
+                }}
+                value={pageSize}
+              >
+                <option value={10}>10 / trang</option>
+                <option value={20}>20 / trang</option>
+                <option value={50}>50 / trang</option>
               </select>
             </label>
           </div>
 
-          <div className="customer-table__head"><span /><span>Khách hàng</span><span>Liên hệ</span><span>Xe quan tâm</span><span>Nguồn</span><span>Tương tác</span><span /></div>
+          <div className="customer-table__head">
+            <span />
+            <span>Khách hàng</span>
+            <span>Liên hệ</span>
+            <span>CCCD / MST</span>
+            <span>Ưu tiên</span>
+            <span>Ngày tạo</span>
+            <span />
+          </div>
+
           <div aria-live="polite" className="customer-list customer-table">
-            {filteredCustomers.length > 0 ? filteredCustomers.map((customer) => (
-              <button
-                aria-pressed={selectedCustomerId === customer.id}
-                className={`customer-row${selectedCustomerId === customer.id ? ' customer-row--selected' : ''}`}
-                key={customer.id}
-                onClick={() => selectCustomer(customer.id)}
-                type="button"
-              >
-                <span aria-hidden="true" className={`customer-avatar customer-avatar--${customer.avatarTone}`}>{getInitials(customer.fullName)}</span>
-                <span className="customer-row__main">
-                  <strong>{customer.fullName}</strong>
-                  <small>{customer.id}</small>
-                </span>
-                <span className="customer-table__phone">{customer.phone}<small>{customer.email ?? 'Chưa có email'}</small></span>
-                <span className="customer-table__vehicle">{customer.interestedVehicle || 'Chưa ghi nhận'}</span>
-                <span className="customer-table__source"><span>{customer.acquisitionSource === 'Facebook' ? 'f' : customer.acquisitionSource === 'Website' ? '◎' : '▣'}</span>{customer.acquisitionSource}</span>
-                <span className="customer-table__interactions">{customer.interactions.length}</span>
-                <MoreHorizontal aria-hidden="true" className="customer-row__chevron" size={17} />
-              </button>
-            )) : (
+            {listQuery.isPending ? (
+              <div className="customer-list-empty" role="status">
+                <RefreshCw aria-hidden="true" className="animate-spin" size={22} />
+                <strong>Đang tải danh sách khách hàng...</strong>
+                <span>Đang kết nối tới sales-service.</span>
+              </div>
+            ) : listQuery.isError ? (
+              (() => {
+                const err = describeSalesError(listQuery.error);
+                return (
+                  <div className="customer-list-empty" role="alert">
+                    <AlertTriangle aria-hidden="true" size={22} />
+                    <strong>{err.title}</strong>
+                    <span>{err.message}</span>
+                    <button
+                      className="customer-filter-button"
+                      onClick={() => void listQuery.refetch()}
+                      type="button"
+                    >
+                      <RefreshCw aria-hidden="true" size={14} />
+                      Thử lại
+                    </button>
+                  </div>
+                );
+              })()
+            ) : customers.length > 0 ? (
+              customers.map((customer) => (
+                <button
+                  aria-pressed={selectedCustomerId === customer.id}
+                  className={`customer-row${selectedCustomerId === customer.id ? ' customer-row--selected' : ''}`}
+                  key={customer.id}
+                  onClick={() => selectCustomer(customer.id)}
+                  type="button"
+                >
+                  <span aria-hidden="true" className="customer-avatar">
+                    {getInitials(customer.fullName)}
+                  </span>
+                  <span className="customer-row__main">
+                    <strong>{customer.fullName}</strong>
+                    <small>{customer.id}</small>
+                  </span>
+                  <span className="customer-table__phone">
+                    {customer.phone}
+                    <small>{customer.email ?? 'Chưa có email'}</small>
+                  </span>
+                  <span className="customer-table__vehicle">
+                    {customer.identityNumber ?? 'Chưa cập nhật'}
+                  </span>
+                  <span className="customer-table__source">
+                    {CONTACT_METHOD_LABEL[customer.preferredContactMethod]}
+                  </span>
+                  <span className="customer-table__interactions">
+                    {formatDateTimeVi(customer.createdAt)}
+                  </span>
+                  <MoreHorizontal aria-hidden="true" className="customer-row__chevron" size={17} />
+                </button>
+              ))
+            ) : (
               <div className="customer-list-empty">
                 <Search aria-hidden="true" size={22} />
-                <strong>Không tìm thấy khách hàng</strong>
-                <span>Thử đổi từ khóa hoặc nguồn tiếp nhận.</span>
+                <strong>
+                  {debouncedSearch ? 'Không tìm thấy khách hàng phù hợp' : 'Chưa có hồ sơ khách hàng'}
+                </strong>
+                <span>
+                  {debouncedSearch
+                    ? 'Thử đổi từ khóa tìm kiếm khác.'
+                    : 'Hệ thống hiện chưa ghi nhận hồ sơ khách hàng nào.'}
+                </span>
               </div>
             )}
           </div>
-          <footer className="customer-pagination"><span>{filteredCustomers.length} hồ sơ hiển thị</span></footer>
+
+          <footer className="customer-pagination">
+            <span>
+              <button
+                aria-label="Trang trước"
+                disabled={page <= 1 || listQuery.isFetching}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                type="button"
+              >
+                <ChevronLeft aria-hidden="true" size={15} />
+              </button>
+              <span>
+                Trang {page} / {Math.max(1, totalPages)}
+              </span>
+              <button
+                aria-label="Trang sau"
+                disabled={totalPages === 0 || page >= totalPages || listQuery.isFetching}
+                onClick={() => setPage((p) => p + 1)}
+                type="button"
+              >
+                <ChevronRight aria-hidden="true" size={15} />
+              </button>
+            </span>
+          </footer>
         </section>
 
-        {selectedCustomer && (
-          <CustomerProfile
-            customer={selectedCustomer}
-            note={activityNote}
-            onAddInteraction={addInteraction}
-            onEdit={() => setEditingCustomer(selectedCustomer)}
-            onNoteChange={setActivityNote}
+        {selectedCustomerId && (
+          <CustomerProfilePanel
+            customer={detailQuery.data ?? null}
+            error={detailQuery.isError ? detailQuery.error : null}
+            isPending={detailQuery.isPending}
+            onClose={closeDetail}
+            onRetry={() => void detailQuery.refetch()}
           />
         )}
       </div>
     </main>
-      {notice && <div className="customer-toast" role="status">{notice}</div>}
-      {(isCreateOpen || editingCustomer) && <CustomerFormModal
-        customer={editingCustomer}
-        onClose={() => { setIsCreateOpen(false); setEditingCustomer(null); }}
-        onOpenExisting={openExistingCustomer}
-        onSaved={handleCustomerSaved}
-        sources={sources}
-        vehicles={vehicles}
-        salespeople={salespeople}
-      />}
-    </>
   );
 }
 
-interface CustomerFormModalProps {
-  customer: CustomerCrmDemoRecord | null;
+interface CustomerProfilePanelProps {
+  customer: SalesCustomer | null;
+  error: unknown;
+  isPending: boolean;
   onClose: () => void;
-  onOpenExisting: (customerId: string) => void;
-  onSaved: (customerId: string) => void;
-  sources: string[];
-  vehicles: string[];
-  salespeople: string[];
+  onRetry: () => void;
 }
 
-function CustomerFormModal({
+function CustomerProfilePanel({
   customer,
+  error,
+  isPending,
   onClose,
-  onOpenExisting,
-  onSaved,
-  sources,
-  vehicles,
-  salespeople,
-}: CustomerFormModalProps) {
-  const [fullName, setFullName] = useState(customer?.fullName ?? '');
-  const [phone, setPhone] = useState(customer?.phone ?? '');
-  const [email, setEmail] = useState(customer?.email ?? '');
-  const [address, setAddress] = useState(customer?.address ?? '');
-  const [source, setSource] = useState(customer?.acquisitionSource ?? sources[0] ?? '');
-  const [vehicle, setVehicle] = useState(customer?.interestedVehicle ?? '');
-  const [salesperson, setSalesperson] = useState(customer?.assignedSalesperson ?? '');
-  const [validationError, setValidationError] = useState('');
-  const [duplicateCustomer, setDuplicateCustomer] = useState<CustomerCrmDemoRecord | null>(null);
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const normalizedPhone = normalizeDemoPhone(phone);
-    if (!fullName.trim()) {
-      setValidationError('Vui lòng nhập họ tên khách hàng.');
-      return;
-    }
-    if (!/^[0-9+().\s-]+$/.test(phone.trim()) || normalizedPhone.length < 8) {
-      setValidationError('Số điện thoại cần có ít nhất 8 chữ số và chỉ gồm ký tự định dạng hợp lệ.');
-      return;
-    }
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setValidationError('Email không hợp lệ.');
-      return;
-    }
-    if (!source) {
-      setValidationError('Vui lòng chọn nguồn khách hàng.');
-      return;
-    }
-
-    const result = saveDemoCustomer({
-      id: customer?.id ?? createDemoCustomerId(),
-      fullName: fullName.trim(),
-      phone: phone.trim(),
-      email: email.trim() || undefined,
-      address: address.trim() || undefined,
-      avatarTone: customer?.avatarTone ?? 'blue',
-      acquisitionSource: source,
-      interestedVehicle: vehicle || 'Chưa chọn xe',
-      assignedSalesperson: salesperson || 'Chưa phân công',
-      sourceLeadIds: customer?.sourceLeadIds,
-      lastContactLabel: customer?.lastContactLabel ?? 'Chưa liên hệ',
-      lastContactAt: customer?.lastContactAt ?? '',
-      interactions: customer?.interactions ?? [],
-    });
-
-    if (result.status === 'duplicate') {
-      setDuplicateCustomer(result.customer);
-      setValidationError('Số điện thoại đã có trong một hồ sơ khách hàng.');
-      return;
-    }
-    onSaved(result.customer.id);
-  };
-
-  return <div className="customer-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <form aria-labelledby="customer-form-title" aria-modal="true" className="customer-create-modal" noValidate onSubmit={submit} role="dialog">
-      <header>
-        <div>
-          <p>SALES &amp; CRM</p>
-          <h2 id="customer-form-title">{customer ? 'Chỉnh sửa hồ sơ khách hàng' : 'Thêm khách hàng'}</h2>
+  onRetry,
+}: CustomerProfilePanelProps) {
+  if (isPending) {
+    return (
+      <aside aria-label="Chi tiết khách hàng" className="customer-profile" role="status">
+        <header className="customer-profile__heading">
+          <h2>
+            <UsersRound aria-hidden="true" size={18} />
+            Thông tin khách hàng
+          </h2>
+          <button aria-label="Đóng chi tiết" className="customer-profile__edit" onClick={onClose} type="button">
+            <X size={14} />
+            Đóng
+          </button>
+        </header>
+        <div className="customer-list-empty">
+          <RefreshCw aria-hidden="true" className="animate-spin" size={20} />
+          <strong>Đang tải hồ sơ khách hàng...</strong>
         </div>
-        <button aria-label="Đóng" onClick={onClose} type="button"><X size={18} /></button>
-      </header>
-      <div className="customer-create-body">
-        <section className="customer-form-section">
-          <h3><span>01</span>Thông tin khách hàng</h3>
-          <div className="customer-form-grid">
-            <Field label="Mã khách hàng"><input readOnly value={customer?.id ?? 'Tự động tạo khi lưu'} /></Field>
-            <Field label="Họ và tên" required><input autoFocus onChange={(event) => setFullName(event.target.value)} placeholder="Nhập họ và tên" value={fullName} /></Field>
-            <Field label="Số điện thoại" required><input autoComplete="tel" inputMode="tel" onChange={(event) => setPhone(event.target.value)} placeholder="Ví dụ: 0901 234 567" value={phone} /></Field>
-            <Field label="Email"><input autoComplete="email" onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" type="email" value={email} /></Field>
-            <Field label="Địa chỉ" wide><input autoComplete="street-address" onChange={(event) => setAddress(event.target.value)} placeholder="Địa chỉ (không bắt buộc)" value={address} /></Field>
-          </div>
-        </section>
-        <section className="customer-form-section">
-          <h3><span>02</span>Thông tin Sales</h3>
-          <div className="customer-form-grid">
-            <Field label="Nguồn khách hàng" required><select onChange={(event) => setSource(event.target.value)} value={source}><option value="">Chọn nguồn</option>{sources.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
-            <Field label="Xe quan tâm"><select onChange={(event) => setVehicle(event.target.value)} value={vehicle}><option value="">Chưa chọn xe</option>{vehicle && !vehicles.includes(vehicle) && <option value={vehicle}>{vehicle}</option>}{vehicles.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
-            <Field label="Nhân viên phụ trách"><select onChange={(event) => setSalesperson(event.target.value)} value={salesperson}><option value="">Chưa phân công</option>{salesperson && !salespeople.includes(salesperson) && <option value={salesperson}>{salesperson}</option>}{salespeople.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
-          </div>
-        </section>
-        {validationError && <p className="customer-form-error" role="alert">{validationError}</p>}
-        {duplicateCustomer && <button className="customer-form-duplicate" onClick={() => onOpenExisting(duplicateCustomer.id)} type="button">Mở hồ sơ {duplicateCustomer.id}</button>}
-      </div>
-      <footer><button onClick={onClose} type="button">Hủy</button><button className="customer-create-submit" type="submit"><Save size={15} />Lưu hồ sơ</button></footer>
-    </form>
-  </div>;
-}
+      </aside>
+    );
+  }
 
-function Field({ label, required, wide, children }: { label: string; required?: boolean; wide?: boolean; children: ReactNode }) {
-  return <label className={`customer-form-field${wide ? ' is-wide' : ''}`}><span>{label}{required && <b>*</b>}</span>{children}</label>;
-}
-
-interface CustomerProfileProps {
-  customer: CustomerCrmDemoRecord;
-  note: string;
-  onAddInteraction: (event: FormEvent<HTMLFormElement>) => void;
-  onEdit: () => void;
-  onNoteChange: (value: string) => void;
-}
-
-function CustomerProfile({ customer, note, onAddInteraction, onEdit, onNoteChange }: CustomerProfileProps) {
-  const vehicleImage = getVehicleImage(customer.interestedVehicle);
+  if (error || !customer) {
+    const err = describeSalesError(error);
+    return (
+      <aside aria-label="Chi tiết khách hàng" className="customer-profile" role="alert">
+        <header className="customer-profile__heading">
+          <h2>
+            <UsersRound aria-hidden="true" size={18} />
+            Thông tin khách hàng
+          </h2>
+          <button aria-label="Đóng chi tiết" className="customer-profile__edit" onClick={onClose} type="button">
+            <X size={14} />
+            Đóng
+          </button>
+        </header>
+        <div className="customer-list-empty">
+          <AlertTriangle aria-hidden="true" size={20} />
+          <strong>{err.title}</strong>
+          <span>{err.message}</span>
+          <button className="customer-filter-button" onClick={onRetry} type="button">
+            <RefreshCw aria-hidden="true" size={14} />
+            Thử lại
+          </button>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside aria-label={`Hồ sơ khách hàng ${customer.fullName}`} className="customer-profile">
       <header className="customer-profile__heading">
-        <h2><UsersRound aria-hidden="true" size={18} />Thông tin khách hàng</h2>
-        <button className="customer-profile__edit" onClick={onEdit} type="button"><Edit3 size={14} />Chỉnh sửa</button>
+        <h2>
+          <UsersRound aria-hidden="true" size={18} />
+          Thông tin khách hàng
+        </h2>
+        <button aria-label="Đóng chi tiết" className="customer-profile__edit" onClick={onClose} type="button">
+          <X size={14} />
+          Đóng
+        </button>
       </header>
 
       <div className="customer-profile__identity">
-        <span aria-hidden="true" className={`customer-avatar customer-avatar--large customer-avatar--${customer.avatarTone}`}>{getInitials(customer.fullName)}</span>
+        <span aria-hidden="true" className="customer-avatar customer-avatar--large">
+          {getInitials(customer.fullName)}
+        </span>
         <div className="customer-profile__contact">
           <h3>{customer.fullName}</h3>
           <p>{customer.id}</p>
-          <a href={`tel:${customer.phone}`}><Phone aria-hidden="true" size={14} />{customer.phone}</a>
-          {customer.email && <a href={`mailto:${customer.email}`}><Mail aria-hidden="true" size={14} />{customer.email}</a>}
-          <span className="customer-profile__interest"><CarFront aria-hidden="true" size={15} />Quan tâm: <strong>{customer.interestedVehicle || 'Chưa ghi nhận'}</strong></span>
+          <a href={`tel:${customer.phone}`}>
+            <Phone aria-hidden="true" size={14} />
+            {customer.phone}
+          </a>
+          {customer.email && (
+            <a href={`mailto:${customer.email}`}>
+              <Mail aria-hidden="true" size={14} />
+              {customer.email}
+            </a>
+          )}
         </div>
-        {vehicleImage && <div className="customer-profile__vehicle"><img src={vehicleImage} alt={`Ảnh ${customer.interestedVehicle}`} /></div>}
       </div>
 
       <dl className="customer-profile__meta">
-        <div><dt><Info aria-hidden="true" size={14} />Nguồn</dt><dd>{customer.acquisitionSource}</dd></div>
-        {customer.sourceLeadIds?.map((leadId) => <div key={leadId}><dt><UsersRound aria-hidden="true" size={14} />Lead nguồn</dt><dd>{leadId}</dd></div>)}
-        <div><dt><Clock3 aria-hidden="true" size={14} />Lần cuối tương tác</dt><dd>{customer.lastContactLabel || 'Chưa liên hệ'}</dd></div>
-        <div><dt><UsersRound aria-hidden="true" size={14} />Nhân viên phụ trách</dt><dd>{customer.assignedSalesperson}</dd></div>
-        {customer.address && <div><dt><Info aria-hidden="true" size={14} />Địa chỉ</dt><dd>{customer.address}</dd></div>}
+        <div>
+          <dt>
+            <Info aria-hidden="true" size={14} />
+            CCCD / Mã số thuế
+          </dt>
+          <dd>{customer.identityNumber ?? 'Chưa cập nhật'}</dd>
+        </div>
+        <div>
+          <dt>
+            <Phone aria-hidden="true" size={14} />
+            Liên hệ ưu tiên
+          </dt>
+          <dd>{CONTACT_METHOD_LABEL[customer.preferredContactMethod]}</dd>
+        </div>
+        <div>
+          <dt>
+            <ShieldCheck aria-hidden="true" size={14} />
+            Nhận tin tiếp thị
+          </dt>
+          <dd>{customer.consentMarketing ? 'Đồng ý' : 'Không'}</dd>
+        </div>
+        <div>
+          <dt>
+            <UsersRound aria-hidden="true" size={14} />
+            Tài khoản Portal
+          </dt>
+          <dd>{customer.userId ? `Đã liên kết (${customer.userId})` : 'Chưa liên kết'}</dd>
+        </div>
+        {customer.address && (
+          <div>
+            <dt>
+              <Info aria-hidden="true" size={14} />
+              Địa chỉ
+            </dt>
+            <dd>{customer.address}</dd>
+          </div>
+        )}
+        <div>
+          <dt>
+            <Clock3 aria-hidden="true" size={14} />
+            Ngày tạo
+          </dt>
+          <dd>{formatDateTimeVi(customer.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>
+            <Clock3 aria-hidden="true" size={14} />
+            Cập nhật lần cuối
+          </dt>
+          <dd>{formatDateTimeVi(customer.updatedAt)}</dd>
+        </div>
       </dl>
 
-      <section className="customer-history">
-        <h3><CarFront aria-hidden="true" size={16} />Xe quan tâm</h3>
-        <div className="customer-profile__vehicle-summary"><CarFront aria-hidden="true" size={20} /><div><strong>{customer.interestedVehicle || 'Chưa ghi nhận'}</strong><span>Xe quan tâm</span></div></div>
-        <h3 className="customer-history-heading"><Clock3 aria-hidden="true" size={16} />Lịch sử tương tác</h3>
-        {customer.interactions.length ? <ol>
-          {customer.interactions.map((interaction, index) => (
-            <li className={index === 0 ? 'customer-history__item--current' : ''} key={interaction.id}>
-              <time>{interaction.at}</time>
-              <span>{interaction.description}</span>
-            </li>
-          ))}
-        </ol> : <p className="customer-history__empty">Chưa có tương tác.</p>}
-        <form className="customer-history__note" onSubmit={onAddInteraction}>
-          <input aria-label="Ghi chú tương tác khách hàng" onChange={(event) => onNoteChange(event.target.value)} placeholder="Thêm ghi chú tương tác..." value={note} />
-          <button aria-label="Lưu ghi chú" disabled={!note.trim()} type="submit"><Plus size={15} /></button>
-        </form>
-      </section>
-
       <div className="customer-profile__actions">
-        <a href={`tel:${customer.phone}`}><Phone aria-hidden="true" size={15} />Gọi điện</a>
-        <Link to={`/staff/sales/test-drives?customerId=${encodeURIComponent(customer.id)}`}><CalendarDays size={15} />Đặt lịch</Link>
-        <a href={`sms:${customer.phone}`}><MessageCircle size={15} />Gửi SMS</a>
+        <a href={`tel:${customer.phone}`}>
+          <Phone aria-hidden="true" size={15} />
+          Gọi điện
+        </a>
+        <a href={`sms:${customer.phone}`}>
+          <MessageCircle aria-hidden="true" size={15} />
+          Gửi SMS
+        </a>
       </div>
     </aside>
   );

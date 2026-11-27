@@ -1,0 +1,36 @@
+$kind: http-request
+name: "7.3 [CHẠY THẬT 8082] Sales lập biên bản bàn giao nháp (DRAFT) cho xe PDI=PENDING"
+description: "Lập biên bản nháp (Idempotent: trả 201 lần đầu và 200 các lần chạy lặp tiếp theo)."
+url: "http://localhost:8082/api/v1/sales/contracts/b0000002-0000-4000-8000-000000000002/vehicle-handover"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+body:
+  type: json
+  content: |-
+    {
+      "handoverDate": "2026-12-15T09:00:00Z",
+      "odometerReading": 12,
+      "checklistResult": {
+        "exterior": "OK"
+      },
+      "customerSignatureUrl": "https://mekongauto.vn/signatures/pdi-pending.png"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwNCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkNBUl9TQUxFU19TVEFGRiJdfQ', 'Hz3q7MHPLWO6cDCw89HID0DvAUKlFpdqvTFocGi9PWaeyIzL5Nn8UHa9QKuxb_Eum-0HwO96l6O9lGWxMNezwyHJ4X37gQTwowCSmhf3ZNEAAdwTFgWPeL_ZFWXAdRPLwgiY9OsfcJNAccQgCLX5a3U7hmN2pvJPlUr7mutcQC8hscV3RM5g2-nx0KhlL3Yr5z3XaHgn1JdleC_LILEH9KBzvsuz0HLMsWTLWozAsNTh7pI_McUJyp3jSYcwCus23WIv2ZNlw-gEno29oFbWpeM2V6ChsfC8VE0wplpqQ-UnDyQxqG8UEPEp84Kg71B2egcdJtinKL6uZVaRKsAsRQ'].join('.');
+      pm.request.headers.remove('Authorization');
+      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_07.3 - Lấy biên bản bàn giao nháp DRAFT thành công (HTTP 200/201)', function () {
+          pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+          var data = pm.response.json().data;
+          pm.expect(data.status).to.eql('DRAFT');
+          pm.collectionVariables.set('rbac_pdi_handover_id', data.id);
+      });
+    language: text/javascript
+order: 3000

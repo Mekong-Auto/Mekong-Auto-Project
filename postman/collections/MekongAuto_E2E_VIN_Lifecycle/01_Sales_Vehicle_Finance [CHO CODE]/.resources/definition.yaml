@@ -1,3 +1,0 @@
-$kind: folder
-description: Khung chờ cho nửa đầu vòng đời VIN (TC_E2E_01 -> 04) khi vehicle-service (8083), sales-service (8082), finance-service (8086) hoàn thiện.
-order: 1000

@@ -1,0 +1,3 @@
+$kind: folder
+description: "Luồng hậu mãi chạy thật liên hoàn 18 bước (TC_E2E_05 -> 08 & TC_FIN_02) trên Workshop Service (8084) và Parts Service (8085)."
+order: 3000

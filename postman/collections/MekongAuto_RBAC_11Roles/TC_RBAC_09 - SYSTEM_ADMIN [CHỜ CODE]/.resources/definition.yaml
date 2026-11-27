@@ -1,3 +1,0 @@
-$kind: collection
-description: Kiểm tra nguyên tắc Quản trị viên hệ thống chỉ quản lý kỹ thuật/RBAC/Audit Log, tuyệt đối không can thiệp dữ liệu kinh doanh & dòng tiền.
-order: 9000

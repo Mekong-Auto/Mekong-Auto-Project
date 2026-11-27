@@ -108,10 +108,13 @@ Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/rec
 # 6. AI Service (FastAPI)
 Test-HttpEndpoint -Name "AI Service" -Url "http://localhost:8000/" -ExpectedCodes @(200) -ContainText "UP"
 
-# 7. Parts Service (Spring Boot)
+# 7. Sales Service (Spring Boot)
+Test-HttpEndpoint -Name "Sales Service" -Url "http://localhost:8082/health" -ExpectedCodes @(200) -ContainText "UP"
+
+# 8. Parts Service (Spring Boot)
 Test-HttpEndpoint -Name "Parts Service" -Url "http://localhost:8085/api/v1/parts/health" -ExpectedCodes @(200) -ContainText "UP"
 
-# 8. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
+# 9. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
 Test-HttpEndpoint -Name "Workshop Service" -Url "http://localhost:8084/" -ExpectedCodes @(200, 401)
 Test-HttpEndpoint -Name "Workshop Recall API" -Url "http://localhost:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" -ExpectedCodes @(200) -ContainText "recallFound"
 
