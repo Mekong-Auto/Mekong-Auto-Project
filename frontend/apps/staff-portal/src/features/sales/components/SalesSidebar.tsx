@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '@mekong/auth';
-import type { Permission, Role } from '@mekong/auth';
+import type { Permission } from '@mekong/auth';
+import {
+  CUSTOMERS_READ_ROLES,
+  normalizeRoles,
+} from '../auth/sales-auth-contract';
 import {
   BadgeCheck,
   CarFront,
@@ -23,14 +27,20 @@ interface SalesNavigationItem {
   path: string;
   icon: typeof LayoutDashboard;
   permission?: Permission;
+  allowedRoles?: readonly string[];
 }
 
-const salesRoles: Role[] = ['CAR_SALES_STAFF', 'SALES_MANAGER'];
+const salesRoles: readonly string[] = ['CAR_SALES_STAFF', 'SALES_MANAGER'];
 
 const primaryNavigation: SalesNavigationItem[] = [
   { label: 'Dashboard', path: '/staff/sales/dashboard', icon: LayoutDashboard },
   { label: 'Leads', path: '/staff/sales/leads', icon: Users, permission: 'LEAD_VIEW' },
-  { label: 'Khách hàng', path: '/staff/sales/customers', icon: Users },
+  {
+    label: 'Khách hàng',
+    path: '/staff/sales/customers',
+    icon: Users,
+    allowedRoles: CUSTOMERS_READ_ROLES,
+  },
   { label: 'Lái thử', path: '/staff/sales/test-drives', icon: CarFront },
   { label: 'Báo giá', path: '/staff/sales/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
   { label: 'Hợp đồng', path: '/staff/sales/contracts', icon: FileCheck2 },
@@ -91,11 +101,17 @@ function ShowroomIllustration() {
 export function SalesSidebar() {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const { user } = useAuth();
+  const normalizedUserRoles = normalizeRoles(user?.roles);
   const visibleNavigation = user
-    ? primaryNavigation.filter((item) => (
-      user.roles.some((role) => salesRoles.includes(role as Role))
-      && (!item.permission || user.permissions.includes(item.permission))
-    ))
+    ? primaryNavigation.filter((item) => {
+      if (item.allowedRoles) {
+        return normalizedUserRoles.some((role) => item.allowedRoles!.includes(role));
+      }
+      return (
+        normalizedUserRoles.some((role) => salesRoles.includes(role))
+        && (!item.permission || user.permissions.includes(item.permission))
+      );
+    })
     : primaryNavigation;
 
   const closeMenu = () => setIsMobileOpen(false);
