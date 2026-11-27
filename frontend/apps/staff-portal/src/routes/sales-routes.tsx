@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { SalesLayout } from '../features/sales/components/SalesLayout';
 import { SectionPlaceholder } from '../features/sales/components/SectionPlaceholder';
+import { SalesCustomersGuard } from '../features/sales/auth';
 import { SalesDashboardPage } from '../pages/sales/SalesDashboardPage';
 import { LeadPipelinePage } from '../pages/sales/LeadPipelinePage';
 import { CustomerDetailPage } from '../pages/sales/CustomerDetailPage';
@@ -38,7 +39,14 @@ export const salesRoutes: RouteObject[] = [
       { index: true, element: <Navigate replace to="/staff/sales/dashboard" /> },
       { path: 'dashboard', element: <SalesDashboardPage /> },
       { path: 'leads', element: <LeadPipelinePage /> },
-      { path: 'customers', element: <CustomerDetailPage /> },
+      {
+        path: 'customers',
+        element: (
+          <SalesCustomersGuard>
+            <CustomerDetailPage />
+          </SalesCustomersGuard>
+        ),
+      },
       {
         path: 'test-drives',
         element: (
