@@ -4,20 +4,55 @@ export type Permission =
   | 'LEAD_UPDATE'
   | 'QUOTE_CREATE'
   | 'QUOTE_APPROVE'
+  | 'VIN_VIEW'
+  | 'VIN_HOLD'
   | 'JOB_CARD_VIEW'
   | 'JOB_CARD_UPDATE'
+  | 'JOB_CARD_ASSIGN'
+  | 'QC_APPROVE'
   | 'PARTS_VIEW'
   | 'PARTS_ISSUE'
   | 'BACKORDER_CREATE'
+  | 'PDI_UPDATE'
   | 'PAYMENT_CONFIRM'
+  | 'PAYMENT_SETTLE'
+  | 'REPORT_VIEW'
   | 'USER_MANAGE';
 
+/** Quyền chỉ đọc — dùng cho quản lý khi cần xem mọi phân hệ vận hành. */
+const VIEW_ALL: Permission[] = ['LEAD_VIEW', 'VIN_VIEW', 'JOB_CARD_VIEW', 'PARTS_VIEW', 'REPORT_VIEW'];
+
 export const permissionsByRole: Record<string, Permission[]> = {
-  CAR_SALES_STAFF: ['LEAD_VIEW', 'LEAD_CREATE', 'LEAD_UPDATE', 'QUOTE_CREATE'],
-  SERVICE_ADVISOR: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE', 'QUOTE_CREATE'],
-  FOREMAN_QC: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE'],
+  CUSTOMER: [],
+  CAR_SALES_STAFF: ['LEAD_VIEW', 'LEAD_CREATE', 'LEAD_UPDATE', 'QUOTE_CREATE', 'VIN_VIEW', 'VIN_HOLD'],
+  SALES_MANAGER: [
+    'LEAD_VIEW',
+    'LEAD_CREATE',
+    'LEAD_UPDATE',
+    'QUOTE_CREATE',
+    'QUOTE_APPROVE',
+    'VIN_VIEW',
+    'VIN_HOLD',
+    'REPORT_VIEW',
+  ],
+  SERVICE_ADVISOR: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE', 'QUOTE_CREATE', 'VIN_VIEW'],
+  FOREMAN_QC: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE', 'JOB_CARD_ASSIGN', 'QC_APPROVE', 'REPORT_VIEW'],
   TECHNICIAN: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE'],
-  WAREHOUSE_STAFF: ['PARTS_VIEW', 'PARTS_ISSUE', 'BACKORDER_CREATE'],
-  FINANCE_CASHIER: ['PAYMENT_CONFIRM'],
-  SYSTEM_ADMIN: ['USER_MANAGE'],
+  WAREHOUSE_STAFF: ['PARTS_VIEW', 'PARTS_ISSUE', 'BACKORDER_CREATE', 'VIN_VIEW'],
+  VEHICLE_WAREHOUSE: ['VIN_VIEW', 'PDI_UPDATE'],
+  FINANCE_CASHIER: ['PAYMENT_CONFIRM', 'PAYMENT_SETTLE', 'JOB_CARD_VIEW'],
+  SYSTEM_ADMIN: ['USER_MANAGE', 'REPORT_VIEW'],
+  GENERAL_MANAGER: [...VIEW_ALL, 'QUOTE_APPROVE'],
 };
+
+export function permissionsForRoles(roles: string[]): Permission[] {
+  const granted = new Set<Permission>();
+  for (const role of roles) {
+    for (const permission of permissionsByRole[role] ?? []) granted.add(permission);
+  }
+  return [...granted];
+}
+
+export function hasPermission(roles: string[], permission: Permission): boolean {
+  return permissionsForRoles(roles).includes(permission);
+}

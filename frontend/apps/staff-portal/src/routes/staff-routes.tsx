@@ -1,19 +1,45 @@
-import { Navigate, Outlet, type RouteObject } from 'react-router-dom';
+import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
+import { StaffLayout } from '../layouts/StaffLayout';
+import { DashboardPage } from '../pages/DashboardPage';
+import { NotFoundPage } from '../pages/NotFoundPage';
+import { ReportsPage } from '../pages/ReportsPage';
+import { RequirePermission } from '../app/guards';
+import { financeRoutes } from './finance-routes';
 import { partsRoutes } from './parts-routes';
 import { salesRoutes } from './sales-routes';
 import { serviceRoutes } from './service-routes';
+import { vehicleRoutes } from './vehicle-routes';
 
-// Route chung của staff portal.
-export const staffRoutes: RouteObject[] = [
+/**
+ * Router master của Staff Portal.
+ * Các route nghiệp vụ nằm trong file *-routes.tsx của từng phân hệ để 3 FE
+ * không sửa chung một file. Chỉ lắp ghép tại đây.
+ */
+const routes: RouteObject[] = [
   {
-    path: '/',
-    element: <Outlet />,
+    path: '/staff',
+    element: <StaffLayout />,
     children: [
-      { index: true, element: <Navigate replace to="/staff/sales/dashboard" /> },
+      { index: true, element: <DashboardPage /> },
       ...salesRoutes,
+      ...financeRoutes,
       ...serviceRoutes,
+      ...vehicleRoutes,
       ...partsRoutes,
-      { path: '*', element: <Navigate replace to="/staff/sales/dashboard" /> },
+      {
+        path: 'reports',
+        element: (
+          <RequirePermission permission="REPORT_VIEW">
+            <ReportsPage />
+          </RequirePermission>
+        ),
+      },
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
+  { path: '*', element: <Navigate to="/staff" replace /> },
 ];
+
+export function StaffRoutes() {
+  return useRoutes(routes);
+}
