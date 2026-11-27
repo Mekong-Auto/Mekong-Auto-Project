@@ -829,7 +829,7 @@ export default function SalesDashboardScreen() {
       return (
         <View style={[styles.aiBadge, { backgroundColor: COLORS.errorSoft }]}>
           <Text style={[styles.aiBadgeText, { color: COLORS.error }]}>
-            🔥 HOT • {score}đ
+            Nóng · {score} điểm
           </Text>
         </View>
       );
@@ -837,56 +837,31 @@ export default function SalesDashboardScreen() {
     if (cls === 'WARM') {
       return (
         <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
-          <Text style={[styles.aiBadgeText, { color: COLORS.warningBright }]}>
-            ⚡ WARM • {score}đ
+          <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>
+            Ấm · {score} điểm
           </Text>
         </View>
       );
     }
     return (
       <View style={[styles.aiBadge, { backgroundColor: COLORS.infoBg }]}>
-        <Text style={[styles.aiBadgeText, { color: COLORS.info }]}>
-          ❄️ COLD • {score}đ
+        <Text style={[styles.aiBadgeText, { color: COLORS.navy }]}>
+          Lạnh · {score} điểm
         </Text>
       </View>
     );
   };
 
-  const getScoreBarColor = (cls: AIClassification | null) => {
-    if (cls === 'HOT') return COLORS.errorBright;
-    if (cls === 'WARM') return COLORS.warningBright;
-    return COLORS.info;
-  };
-
   const leadChips: { key: LeadFilterType; label: string }[] = [
     { key: 'ALL', label: `Tất cả (${leads.length})` },
-    { key: 'HOT', label: `🔥 HOT (${countHot})` },
-    { key: 'WARM', label: `⚡ WARM (${countWarm})` },
-    { key: 'COLD', label: `❄️ COLD (${countCold})` },
+    { key: 'HOT', label: `Nóng (${countHot})` },
+    { key: 'WARM', label: `Ấm (${countWarm})` },
+    { key: 'COLD', label: `Lạnh (${countCold})` },
   ];
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StaffHeader onLogout={handleConfirmLogout} />
-
-      <View style={styles.tabBar} accessibilityRole="tablist">
-        {SALES_TABS.map(({ id, label, icon }) => {
-          const selected = activeTab === id;
-          return (
-            <TouchableOpacity
-              key={id}
-              style={[styles.tabItem, selected && styles.tabItemActive]}
-              onPress={() => handleSwitchTab(id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              accessibilityLabel={label}
-            >
-              <Ionicons name={icon} size={17} color={selected ? COLORS.white : COLORS.brand700} />
-              <Text style={[styles.tabText, selected && styles.tabTextActive]}>{label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
 
       {loading ? (
         <ActivityIndicator
@@ -896,6 +871,7 @@ export default function SalesDashboardScreen() {
         />
       ) : (
         <ScrollView
+          style={{ flex: 1 }}
           ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -912,15 +888,12 @@ export default function SalesDashboardScreen() {
           }
         >
           <StaffOverview
-            title="Tư vấn bán hàng"
-            context={activeTab === 'LEADS'
-              ? 'Khách hàng tiềm năng và lịch lái thử'
-              : activeTab === 'INVENTORY' ? 'Tra cứu và giữ xe' : 'Lập và xem báo giá'}
+            title={activeTab === 'LEADS' ? 'Khách hàng & lái thử' : activeTab === 'INVENTORY' ? 'Kho xe theo VIN' : 'Báo giá'}
+            context="Tư vấn bán hàng"
             status={USE_MOCK_API ? 'Chế độ demo' : undefined}
-            icon="storefront-outline"
           />
           {activeTab !== 'INVENTORY' && (
-            <View style={styles.historyNav}>
+            <View style={styles.historyNav} accessibilityRole="tablist">
               <TouchableOpacity
                 style={[styles.historyNavButton, !showHistory && styles.historyNavActive]}
                 onPress={() => handleSwitchTab(activeTab)}
@@ -1012,7 +985,6 @@ export default function SalesDashboardScreen() {
           {activeTab === 'LEADS' && !showHistory && (
             <>
               <View style={[styles.card, SHADOWS.card]}>
-                <Text style={styles.eyebrow}>AI LEAD SCORING</Text>
                 <Text style={styles.sectionTitle}>Khách hàng tiềm năng</Text>
 
                 <View style={styles.chipFilterRow}>
@@ -1025,6 +997,7 @@ export default function SalesDashboardScreen() {
                           styles.filterChip,
                           isActive && styles.filterChipActive,
                         ]}
+                        accessibilityRole="button" accessibilityState={{ selected: isActive }}
                         onPress={() => handleToggleLeadChip(chip.key)}
                       >
                         <Text
@@ -1032,7 +1005,6 @@ export default function SalesDashboardScreen() {
                             styles.filterChipText,
                             isActive && styles.filterChipTextActive,
                           ]}
-                          numberOfLines={1}
                         >
                           {chip.label}
                         </Text>
@@ -1049,93 +1021,75 @@ export default function SalesDashboardScreen() {
                       color={COLORS.placeholder}
                     />
                     <Text style={styles.emptyStateTitle}>
-                      Không có khách hàng trong nhóm {leadFilter}
+                      {leadFilter === 'ALL' ? 'Chưa có khách hàng tiềm năng' : 'Chưa có khách hàng trong nhóm này'}
                     </Text>
-                    <TouchableOpacity
+                    {leadFilter !== 'ALL' && <TouchableOpacity
                       style={styles.resetFilterBtn}
-                      onPress={() => setLeadFilter('ALL')}
+                      accessibilityRole="button" onPress={() => setLeadFilter('ALL')}
                     >
-                      <Text style={styles.resetFilterBtnText}>Xem tất cả Lead</Text>
-                    </TouchableOpacity>
+                      <Text style={styles.resetFilterBtnText}>Xem tất cả khách hàng</Text>
+                    </TouchableOpacity>}
                   </View>
                 ) : (
                   filteredLeads.map((lead) => {
                     const isSelected = selectedLead?.lead_id === lead.lead_id;
                     return (
-                      <TouchableOpacity
-                        key={lead.lead_id}
-                        activeOpacity={0.85}
-                        style={[
-                          styles.leadItem,
-                          isSelected && styles.leadItemSelected,
-                        ]}
-                        onPress={() => {
-                          if (selectedLead?.lead_id !== lead.lead_id) {
-                            cancelVinSelection();
-                            setVinHoldSelection(null);
-                            setLicensePhoto(null);
-                          }
-                          setSelectedLead(lead);
-                        }}
-                      >
-                        <View style={styles.leadTopRow}>
-                          <View style={styles.leadNameRow}>
-                            {isSelected && (
-                              <Ionicons
-                                name="checkmark-circle"
-                                size={16}
-                                color={COLORS.brand600}
-                              />
-                            )}
-                            <Text style={styles.leadName}>{lead.customer_name}</Text>
-                          </View>
-                          {renderAIBadge(lead.ai_classification, lead.ai_score)}
-                        </View>
-
-                        <View style={styles.aiScoreTrack}>
-                          <View
-                            style={[
-                              styles.aiScoreFill,
-                              {
-                                width: `${Math.min(Math.max(lead.ai_score ?? 0, 0), 100)}%`,
-                                backgroundColor: getScoreBarColor(lead.ai_classification),
-                              },
-                            ]}
-                          />
-                        </View>
-
-                        <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
-
-                        <View style={styles.leadMetaRow}>
-                          <View style={styles.leadQuickContactWrap}>
-                            <TouchableOpacity
-                              style={styles.callChipBtn}
-                              onPress={() => handleCallLead(lead.customer_phone)}
-                            >
-                              <Ionicons name="call" size={12} color={COLORS.white} />
-                              <Text style={styles.callChipBtnText}>
-                                {lead.customer_phone}
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={styles.smsChipBtn}
-                              onPress={() => handleSmsLead(lead.customer_phone)}
-                            >
-                              <Ionicons
-                                name="chatbubble-ellipses-outline"
-                                size={13}
-                                color={COLORS.text}
-                              />
-                            </TouchableOpacity>
+                      <View key={lead.lead_id} style={[styles.leadItem, isSelected && styles.leadItemSelected]}>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Chọn ${lead.customer_name}, ${lead.interested_model_name ?? 'chưa chọn mẫu xe'}`}
+                          accessibilityState={{ selected: isSelected }}
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            if (selectedLead?.lead_id !== lead.lead_id) {
+                              cancelVinSelection();
+                              setVinHoldSelection(null);
+                              setLicensePhoto(null);
+                            }
+                            setSelectedLead(lead);
+                          }}
+                        >
+                          <View style={styles.leadTopRow}>
+                            <View style={styles.leadNameRow}>
+                              {isSelected && (
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={16}
+                                  color={COLORS.brand600}
+                                />
+                              )}
+                              <Text style={styles.leadName}>{lead.customer_name}</Text>
+                            </View>
+                            {renderAIBadge(lead.ai_classification, lead.ai_score)}
                           </View>
 
-                          <View style={styles.leadStatusPill}>
-                            <Text style={styles.leadStatusTag}>
-                              {formatLeadStatusVi(lead.lead_status)}
+                          <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
+                          <Text style={styles.leadStatusTag}>{formatLeadStatusVi(lead.lead_status)}</Text>
+                        </TouchableOpacity>
+                        <View style={styles.leadQuickContactWrap}>
+                          <TouchableOpacity
+                            style={styles.callChipBtn}
+                            accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
+                            onPress={() => handleCallLead(lead.customer_phone)}
+                          >
+                            <Ionicons name="call-outline" size={16} color={COLORS.brand700} />
+                            <Text style={styles.callChipBtnText}>
+                              {lead.customer_phone}
                             </Text>
-                          </View>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.smsChipBtn}
+                            accessibilityRole="button" accessibilityLabel={`Nhắn tin cho ${lead.customer_name}`}
+                            onPress={() => handleSmsLead(lead.customer_phone)}
+                          >
+                            <Ionicons
+                              name="chatbubble-ellipses-outline"
+                              size={17}
+                              color={COLORS.brand700}
+                            />
+                          </TouchableOpacity>
                         </View>
-                      </TouchableOpacity>
+                      </View>
                     );
                   })
                 )}
@@ -1143,7 +1097,6 @@ export default function SalesDashboardScreen() {
 
               {selectedLead && (
                 <View style={[styles.card, SHADOWS.card]}>
-                  <Text style={styles.eyebrow}>ĐẶT LỊCH LÁI THỬ</Text>
                   <Text style={styles.sectionTitle}>
                     Đăng ký lái thử: {selectedLead.customer_name}
                   </Text>
@@ -1240,7 +1193,6 @@ export default function SalesDashboardScreen() {
 
           {activeTab === 'INVENTORY' && (
             <View style={[styles.card, SHADOWS.card]}>
-              <Text style={styles.eyebrow}>KHO XE • VIN INVENTORY</Text>
               <Text style={styles.sectionTitle}>Tồn kho theo số khung (VIN)</Text>
               <Text style={styles.subHint}>
                 Khách hàng đang chọn:{' '}
@@ -1453,8 +1405,7 @@ export default function SalesDashboardScreen() {
 
           {activeTab === 'QUOTE' && !showHistory && (
             <View style={[styles.card, SHADOWS.card]}>
-              <Text style={styles.eyebrow}>SALES QUOTATION</Text>
-              <Text style={styles.sectionTitle}>{USE_MOCK_API ? 'Tính Báo giá nhanh lăn bánh' : 'Lập báo giá nhanh'}</Text>
+              <Text style={styles.sectionTitle}>{USE_MOCK_API ? 'Ước tính giá lăn bánh' : 'Lập báo giá nhanh'}</Text>
               <Text style={styles.subHint}>
                 Khách hàng:{' '}
                 <Text style={{ fontFamily: FONTS.extraBold, color: COLORS.text }}>
@@ -1619,6 +1570,27 @@ export default function SalesDashboardScreen() {
         </ScrollView>
       )}
 
+      <View style={styles.navSurface}>
+        <View style={styles.tabBar} accessibilityRole="tablist">
+          {SALES_TABS.map(({ id, label, icon }) => {
+            const selected = activeTab === id;
+            return (
+              <TouchableOpacity
+                key={id}
+                style={[styles.tabItem, selected && styles.tabItemActive]}
+                onPress={() => handleSwitchTab(id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={label}
+              >
+                <Ionicons name={icon} size={17} color={selected ? COLORS.brand700 : COLORS.muted} />
+                <Text style={[styles.tabText, selected && styles.tabTextActive]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
       {appointmentPickerOpen && (
         <SalesAppointmentPicker
           value={appointmentDate}
@@ -1645,7 +1617,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.md,
     backgroundColor: COLORS.white,
     padding: SPACING.xs,
     marginBottom: SPACING.md,
@@ -1655,42 +1627,20 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: SPACING.sm,
   },
   historyNavActive: { backgroundColor: COLORS.brand50 },
   historyNavText: { color: COLORS.muted, fontFamily: FONTS.semibold, fontSize: 13, textAlign: 'center' },
   historyNavTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
-  tabBar: {
-    ...STAFF_CONTENT,
-    flexDirection: 'row',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
-    gap: SPACING.xs,
-  },
-  tabItem: {
-    flex: 1,
-    minHeight: 52,
-    paddingVertical: 6,
-    paddingHorizontal: SPACING.xs,
-    gap: 3,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  tabItemActive: { backgroundColor: COLORS.brand700, borderColor: COLORS.brand700 },
-  tabText: {
-    textAlign: 'center',
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    color: COLORS.muted,
-  },
-  tabTextActive: { color: COLORS.white },
-
-  scrollContent: { ...STAFF_CONTENT, paddingHorizontal: SPACING.lg, paddingTop: SPACING.xs, paddingBottom: 40 },
+  navSurface: { marginTop: 'auto', borderTopWidth: 1, borderTopColor: COLORS.line, backgroundColor: COLORS.white },
+  tabBar: { ...STAFF_CONTENT, flexDirection: 'row', paddingHorizontal: SPACING.md },
+  tabItem: { flex: 1, minHeight: 56, gap: 3, paddingVertical: 7, paddingHorizontal: 4, alignItems: 'center',
+    justifyContent: 'center', borderTopWidth: 2, borderTopColor: 'transparent' },
+  tabItemActive: { borderTopColor: COLORS.brand700 },
+  tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
+  tabTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
+  scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.card,
@@ -1698,13 +1648,6 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.line,
-  },
-  eyebrow: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 10,
-    letterSpacing: 1.4,
-    color: COLORS.muted,
-    marginBottom: 4,
   },
   sectionTitle: {
     fontFamily: FONTS.extraBold,
@@ -1728,6 +1671,7 @@ const styles = StyleSheet.create({
   },
   filterChip: {
     flex: 1,
+    minHeight: 44,
     paddingVertical: 8,
     paddingHorizontal: 4,
     borderRadius: RADIUS.pill,
@@ -1742,6 +1686,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
   },
   filterChipText: {
+    textAlign: 'center',
     fontFamily: FONTS.bold,
     fontSize: 11,
     color: COLORS.muted,
@@ -1799,108 +1744,22 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  leadItem: {
-    padding: 14,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    marginBottom: 10,
-    backgroundColor: COLORS.mist,
-  },
-  leadItemSelected: {
-    borderColor: COLORS.brand600,
-    borderWidth: 1.5,
-    backgroundColor: COLORS.brand50,
-  },
-  leadTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  leadNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  leadName: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 15,
-    color: COLORS.text,
-  },
-  aiBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-  },
-  aiBadgeText: { fontFamily: FONTS.extraBold, fontSize: 11, },
-
-  aiScoreTrack: {
-    height: 5,
-    backgroundColor: COLORS.line,
-    borderRadius: RADIUS.pill,
-    overflow: 'hidden',
-    marginTop: 8,
-    marginBottom: 6,
-  },
-  aiScoreFill: {
-    height: '100%',
-    borderRadius: RADIUS.pill,
-  },
-
-  leadCar: {
-    fontFamily: FONTS.bold,
-    fontSize: 13,
-    color: COLORS.brand600,
-    marginTop: 2,
-  },
-  leadMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-  },
-  leadQuickContactWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  callChipBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-  },
-  callChipBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    color: COLORS.white,
-  },
-  smsChipBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  leadStatusPill: {
-    backgroundColor: COLORS.white,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  leadStatusTag: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    color: COLORS.text,
-  },
+  leadItem: { paddingHorizontal: SPACING.md, paddingTop: SPACING.md, borderRadius: RADIUS.sm,
+    borderWidth: 1, borderColor: COLORS.line, marginTop: SPACING.sm, backgroundColor: COLORS.white },
+  leadItemSelected: { borderColor: COLORS.brand600, backgroundColor: COLORS.brand50 },
+  leadTopRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+    justifyContent: 'space-between', gap: 6 },
+  leadNameRow: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  leadName: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
+  aiBadge: { maxWidth: '100%', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 5 },
+  aiBadgeText: { fontFamily: FONTS.semibold, fontSize: 11, color: COLORS.muted },
+  leadCar: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text, marginTop: 6 },
+  leadStatusTag: { fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18, color: COLORS.muted, marginTop: 2 },
+  leadQuickContactWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+    justifyContent: 'space-between', borderTopColor: COLORS.line, borderTopWidth: 1, marginTop: SPACING.sm },
+  callChipBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 },
+  callChipBtnText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.brand700 },
+  smsChipBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 
   fieldLabel: {
     fontFamily: FONTS.bold,

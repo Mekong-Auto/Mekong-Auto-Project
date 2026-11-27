@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import type { ComponentProps } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONTS, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 
@@ -28,7 +28,7 @@ export function StaffHeader({
   return (
     <View style={styles.header}>
       <View style={styles.headerInner}>
-        <View style={styles.brandWrap}><MekongBrand /></View>
+        <View style={styles.brandWrap}><MekongBrand width={132} /></View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Đăng xuất"
@@ -49,27 +49,22 @@ export function StaffOverview({
   title,
   context,
   status,
-  icon,
+  action,
 }: {
   title: string;
   context: string;
   status?: string;
-  icon: ComponentProps<typeof Ionicons>['name'];
+  action?: ReactNode;
 }) {
   return (
     <View style={styles.overview}>
-      <View style={styles.overviewCopy}>
-        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+      <View style={styles.contextRow}>
         <Text style={styles.context}>{context}</Text>
-        {status && (
-          <View style={styles.status}>
-            <View style={styles.statusDot} />
-            <Text style={styles.statusText}>{status}</Text>
-          </View>
-        )}
+        {status && <Text style={styles.statusText}>{status}</Text>}
       </View>
-      <View style={styles.roleIcon} accessible={false} importantForAccessibility="no">
-        <Ionicons name={icon} color={COLORS.brand200} size={24} />
+      <View style={styles.titleRow}>
+        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+        {action}
       </View>
     </View>
   );
@@ -88,7 +83,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
     paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.xs,
   },
   brandWrap: { flexShrink: 1 },
   logout: {
@@ -96,55 +91,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: SPACING.xs,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: RADIUS.sm,
   },
   dimmed: { opacity: 0.62 },
   logoutText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.navy },
   overview: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: SPACING.md,
-    borderRadius: RADIUS.xl,
-    backgroundColor: COLORS.navy,
-    padding: SPACING.lg,
-    marginBottom: SPACING.md,
+    paddingTop: SPACING.xs,
+    marginBottom: SPACING.lg,
+    gap: SPACING.xs,
   },
-  overviewCopy: { flex: 1, minWidth: 0 },
-  title: { fontFamily: FONTS.extraBold, fontSize: 23, lineHeight: 30, color: COLORS.white },
+  contextRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
+  title: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 29, lineHeight: 38, letterSpacing: -0.7, color: COLORS.navy },
   context: {
-    fontFamily: FONTS.medium,
+    fontFamily: FONTS.semibold,
     fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.navyMuted,
-    marginTop: SPACING.xs,
+    lineHeight: 20,
+    color: COLORS.muted,
   },
-  status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    marginTop: SPACING.md,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderWidth: 1,
-    borderColor: COLORS.navyLine,
-    borderRadius: RADIUS.pill,
-  },
-  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.brand300 },
-  statusText: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 11, color: COLORS.navyMuted },
-  roleIcon: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.navyLine,
-    borderRadius: RADIUS.md,
+  statusText: {
+    fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 18, color: COLORS.brand700,
+    borderLeftWidth: 2, borderLeftColor: COLORS.brand200, paddingLeft: SPACING.sm,
   },
 });

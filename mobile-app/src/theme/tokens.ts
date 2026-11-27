@@ -9,7 +9,7 @@ import { Platform, ViewStyle } from 'react-native';
  *   mist   #f5f6f8  (nền)               line      #e5e7eb  (viền)
  *   muted  #626a76  (text phụ)          success   #059669 · warning #d97706 · error #dc2626
  *
- * Bo góc theo portal: thẻ = 24 (rounded-3xl), modal = 32 (rounded-4xl), nút/chip = pill (999).
+ * Surfaces are compact for staff workflows on phones.
  * Manrope dùng một font family riêng cho mỗi độ đậm để hiển thị đồng nhất trên iOS và Android.
  */
 
@@ -41,7 +41,7 @@ export const COLORS = {
   white: '#ffffff',
   blue: '#2455eb',
   bg: '#f5f6f8',
-  placeholder: '#9aa1ab',
+  placeholder: '#687386',
   pillSurface: '#eceef2',
 
   surface: '#ffffff',
@@ -99,8 +99,8 @@ export const RADIUS = {
   md: 14,
   lg: 16,
   xl: 20,
-  card: 24,
-  modal: 32,
+  card: 16,
+  modal: 20,
   pill: 999,
   round: 999,
 } as const;
@@ -163,10 +163,10 @@ export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
     ios: {
       shadowColor: '#0a0c10',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.06,
-      shadowRadius: 12,
+      shadowOpacity: 0.05,
+      shadowRadius: 6,
     },
-    android: { elevation: 2 },
+    android: { elevation: 1 },
     default: {},
   }) as ViewStyle,
   modal: Platform.select({

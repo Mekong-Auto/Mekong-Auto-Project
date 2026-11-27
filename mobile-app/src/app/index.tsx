@@ -115,6 +115,11 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
 
+  const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+  const cleanUsername = username.trim().toLowerCase();
+  const knownUser = ['advisor', 'tech', technicianUsername, 'sales'].includes(cleanUsername);
+  const loginHint = !knownUser ? 'Chọn vai trò hoặc nhập tài khoản của bạn.'
+    : workshopRole(cleanUsername) ? 'Dùng mật khẩu Workshop của tài khoản này.' : 'Tài khoản demo dùng mật khẩu 123.';
   const openLogin = useCallback(() => setStep('login'), []);
 
   const handleLogin = async () => {
@@ -192,9 +197,9 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" />
         <ScrollView contentContainerStyle={styles.onboarding}>
-          <MekongBrand width={168} />
+          <View style={styles.welcomeBrand}><MekongBrand width={155} /></View>
           <View style={styles.welcomePanel}>
-            <Image source={HERO_IMAGE} style={styles.carImage} contentFit="cover" contentPosition="center" />
+            <Image source={HERO_IMAGE} style={styles.carImage} contentFit="cover" contentPosition="center" accessible={false} />
             <View style={styles.heroCopy}>
               <Text accessibilityRole="header" style={styles.heroTitle}>
                 Vận hành đại lý 3S
@@ -204,10 +209,11 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
               </Text>
             </View>
           </View>
-          <SwipeToStart label="Vuốt để bắt đầu" onComplete={openLogin} />
           <TouchableOpacity style={styles.onboardingLogin} onPress={openLogin} accessibilityRole="button">
-            <Text style={styles.onboardingLoginText}>Đến màn hình đăng nhập</Text>
+            <Text style={styles.signInText}>Đăng nhập nhân viên</Text>
+            <Ionicons name="arrow-forward" size={18} color={COLORS.white} />
           </TouchableOpacity>
+          <SwipeToStart label="Hoặc vuốt để bắt đầu" onComplete={openLogin} />
         </ScrollView>
       </SafeAreaView>
     );
@@ -226,7 +232,7 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <TouchableOpacity style={styles.skipBtn} onPress={() => setStep('onboarding')}>
+          <TouchableOpacity accessibilityRole="button" style={styles.skipBtn} onPress={() => setStep('onboarding')}>
             <Ionicons name="chevron-back" size={16} color={COLORS.muted} />
             <Text style={styles.skipText}>Quay lại</Text>
           </TouchableOpacity>
@@ -234,18 +240,57 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
           <View style={styles.loginCard}>
             <MekongBrand width={168} />
 
-            <Text style={styles.welcome}>Đăng nhập nhân viên</Text>
-            <Text style={styles.subtitle}>
-              Sử dụng tài khoản nội bộ của Mekong Auto 3S.
-            </Text>
+            <Text accessibilityRole="header" style={styles.welcome}>Đăng nhập nhân viên</Text>
+            <Text style={styles.subtitle}>Chọn vai trò</Text>
+            <View style={styles.quickRoleRow}>
+              {[
+                { user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline' as const },
+                { user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
+                { user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline' as const },
+              ].map((item) => {
+                const isSelected = username === item.user;
+                return (
+                  <TouchableOpacity
+                    key={item.user}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    style={[
+                      styles.quickRoleChip,
+                      isSelected && styles.quickRoleChipActive,
+                    ]}
+                    onPress={() => {
+                      setUsername(item.user);
+                      setPassword(workshopRole(item.user) ? '' : '123');
+                    }}
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={19}
+                      color={isSelected ? COLORS.brand700 : COLORS.muted}
+                    />
+                    <Text
+                      style={[
+                        styles.quickRoleChipText,
+                        isSelected && styles.quickRoleChipTextActive,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             <Text style={styles.label}>Mã nhân viên / Tài khoản</Text>
-            <View style={styles.inputBox}>
+            <View style={[styles.inputBox, focusedField === 'username' && styles.inputFocused]}>
               <TextInput
                 style={styles.input}
                 accessibilityLabel="Tài khoản"
                 autoComplete="username"
-                placeholder={`Nhập advisor, ${technicianUsername} hoặc sales`}
+                placeholder="Nhập tên tài khoản"
+                autoCorrect={false}
+                onFocus={() => setFocusedField('username')}
+                onBlur={() => setFocusedField(null)}
                 placeholderTextColor={COLORS.placeholder}
                 value={username}
                 onChangeText={setUsername}
@@ -254,12 +299,13 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
             </View>
 
             <Text style={[styles.label, { marginTop: 18 }]}>Mật khẩu</Text>
-            <View style={styles.inputBox}>
+            <View style={[styles.inputBox, focusedField === 'password' && styles.inputFocused]}>
               <TextInput
                 style={styles.input}
-                placeholder={workshopRole(username.trim().toLowerCase())
-                  ? 'Mật khẩu Workshop'
-                  : 'Mật khẩu (demo: 123)'}
+                placeholder="Nhập mật khẩu"
+                onFocus={() => setFocusedField('password')}
+                onBlur={() => setFocusedField(null)}
+                returnKeyType="go"
                 placeholderTextColor={COLORS.placeholder}
                 accessibilityLabel="Mật khẩu"
                 autoComplete="current-password"
@@ -283,7 +329,9 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
               </TouchableOpacity>
             </View>
 
+            <Text style={styles.loginHint} accessibilityLiveRegion="polite">{loginHint}</Text>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.forgotBtn}
               onPress={() =>
                 showModal({
@@ -312,51 +360,6 @@ function LuxuryAuthScreen({ initialStep }: { initialStep: Step }) {
               <Text style={styles.signInText}>{signingIn ? 'Đang xác thực…' : 'Đăng nhập'}</Text>
               <Ionicons name="arrow-forward" size={17} color={COLORS.white} />
             </TouchableOpacity>
-
-            <View style={styles.orRow}>
-              <View style={styles.orLine} />
-              <Text style={styles.orText}>Chọn nhanh vai trò</Text>
-              <View style={styles.orLine} />
-            </View>
-
-            <View style={styles.quickRoleRow}>
-              {[
-                { user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline' as const },
-                { user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
-                { user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline' as const },
-              ].map((item) => {
-                const isSelected = username === item.user;
-                return (
-                  <TouchableOpacity
-                    key={item.user}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                    style={[
-                      styles.quickRoleChip,
-                      isSelected && styles.quickRoleChipActive,
-                    ]}
-                    onPress={() => {
-                      setUsername(item.user);
-                      setPassword(workshopRole(item.user) ? '' : '123');
-                    }}
-                  >
-                    <Ionicons
-                      name={item.icon}
-                      size={13}
-                      color={isSelected ? COLORS.white : COLORS.brand600}
-                    />
-                    <Text
-                      style={[
-                        styles.quickRoleChipText,
-                        isSelected && styles.quickRoleChipTextActive,
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
 
             <View style={styles.signUpRow}>
               <Text style={styles.signUpHint}>Chưa được cấp quyền nhân sự? </Text>
@@ -420,9 +423,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     maxWidth: 560,
     justifyContent: 'center',
-    padding: SPACING.lg,
-    gap: SPACING.lg,
+    padding: SPACING.xl,
+    gap: SPACING.md,
   },
+  welcomeBrand: { marginBottom: SPACING.md },
   welcomePanel: {
     backgroundColor: COLORS.navy,
     borderRadius: RADIUS.card,
@@ -430,9 +434,9 @@ const styles = StyleSheet.create({
   },
   carImage: {
     width: '100%',
-    aspectRatio: 2.1,
+    aspectRatio: 1.55,
   },
-  heroCopy: { padding: SPACING.xl },
+  heroCopy: { padding: SPACING.xl, paddingBottom: SPACING.xxl },
   heroTitle: {
     fontSize: 29,
     lineHeight: 37,
@@ -446,10 +450,10 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     color: COLORS.navyMuted,
   },
-  onboardingLogin: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  onboardingLoginText: { fontFamily: FONTS.bold, fontSize: 14, color: COLORS.brand700 },
+  onboardingLogin: { minHeight: 52, backgroundColor: COLORS.brand700, borderRadius: RADIUS.md,
+    flexDirection: 'row', gap: SPACING.sm, alignItems: 'center', justifyContent: 'center' },
   swipeTrack: {
-    height: THUMB_SIZE + TRACK_PADDING * 2 + 20,
+    minHeight: THUMB_SIZE + TRACK_PADDING * 2,
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.round,
     justifyContent: 'center',
@@ -467,7 +471,7 @@ const styles = StyleSheet.create({
   swipeThumb: {
     position: 'absolute',
     left: TRACK_PADDING,
-    top: TRACK_PADDING + 10,
+    top: TRACK_PADDING,
     width: THUMB_SIZE,
     height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
@@ -479,7 +483,7 @@ const styles = StyleSheet.create({
   swipeCheck: {
     position: 'absolute',
     right: TRACK_PADDING,
-    top: TRACK_PADDING + 10,
+    top: TRACK_PADDING,
     width: THUMB_SIZE,
     height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
@@ -528,8 +532,8 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     marginTop: 6,
-    marginBottom: 22,
-    fontFamily: FONTS.regular,
+    marginBottom: SPACING.sm,
+    fontFamily: FONTS.semibold,
     fontSize: 13,
     lineHeight: 19,
     color: COLORS.muted,
@@ -543,13 +547,15 @@ const styles = StyleSheet.create({
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.line,
     paddingHorizontal: SPACING.lg,
     minHeight: 52,
   },
+  inputFocused: { borderColor: COLORS.brand600, backgroundColor: COLORS.white },
+  loginHint: { fontFamily: FONTS.medium, color: COLORS.muted, fontSize: 12, lineHeight: 18, marginTop: 6 },
   input: {
     flex: 1,
     fontFamily: FONTS.regular,
@@ -559,8 +565,8 @@ const styles = StyleSheet.create({
   },
   forgotBtn: {
     alignSelf: 'flex-end',
-    marginTop: 10,
-    marginBottom: SPACING.lg,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   forgotText: {
     fontFamily: FONTS.semibold,
@@ -582,22 +588,6 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 14,
   },
-  orRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: SPACING.lg,
-  },
-  orLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: COLORS.line,
-  },
-  orText: {
-    marginHorizontal: 10,
-    fontFamily: FONTS.regular,
-    fontSize: 11,
-    color: COLORS.muted,
-  },
   quickRoleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -613,12 +603,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.mist,
     paddingHorizontal: 8,
     paddingVertical: 10,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
   quickRoleChipActive: {
-    backgroundColor: COLORS.brand600,
+    backgroundColor: COLORS.brand50,
     borderColor: COLORS.brand600,
   },
   quickRoleChipText: {
@@ -628,7 +618,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   quickRoleChipTextActive: {
-    color: COLORS.white,
+    color: COLORS.brand700,
   },
   signUpRow: {
     flexDirection: 'row',

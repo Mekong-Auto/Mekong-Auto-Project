@@ -52,7 +52,7 @@ export function SalesHistoryPanel({
         </TouchableOpacity>
         <Text style={styles.title} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
-          <Text style={styles.code}>{detail.code}</Text>
+          <Text selectable style={styles.code}>{detail.code}</Text>
           {detail.badgeText && <Text style={styles.badge}>{detail.badgeText}</Text>}
         </View>
         <View style={styles.detailRow}>
@@ -135,11 +135,11 @@ export function SalesHistoryPanel({
             >
               <View style={styles.itemContent}>
                 <View style={styles.recordHeader}>
-                  <Text style={styles.code}>{receipt.code}</Text>
+                  <Text style={styles.customer}>{receipt.primaryValue}</Text>
                   {receipt.badgeText && <Text style={styles.badge}>{receipt.badgeText}</Text>}
                 </View>
-                <Text style={styles.customer}>{receipt.primaryValue}</Text>
                 <Text style={styles.caption}>{summary}</Text>
+                <Text style={styles.listCode}>{receipt.code}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
             </TouchableOpacity>
@@ -173,16 +173,17 @@ const styles = StyleSheet.create({
   },
   itemContent: { flex: 1, gap: SPACING.xs },
   recordHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: SPACING.sm, rowGap: SPACING.xs },
-  code: { color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
+  code: { flexShrink: 1, color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
+  listCode: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18 },
   badge: {
     color: COLORS.brand700, backgroundColor: COLORS.brand50,
     paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
     fontSize: 10, fontFamily: FONTS.bold,
   },
-  customer: { color: COLORS.text, fontFamily: FONTS.semibold, fontSize: 15 },
-  caption: { color: COLORS.muted, fontSize: 13 },
+  customer: { flexShrink: 1, color: COLORS.navy, fontFamily: FONTS.bold, fontSize: 16 },
+  caption: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19 },
   detailRow: { paddingTop: SPACING.md, gap: SPACING.xs, borderTopColor: COLORS.line, borderTopWidth: 1 },
-  detailLabel: { color: COLORS.muted, fontSize: 13 },
+  detailLabel: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13 },
   detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
   highlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
 });

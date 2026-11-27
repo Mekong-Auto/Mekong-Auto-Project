@@ -62,6 +62,17 @@ function loadService(respond, settings) {
   return loadServiceModule('workshopIntakeService', respond, settings).workshopIntakeService;
 }
 
+test('describes assignment separately from opening a Job Card or failing to load its work', () => {
+  const { describeAssignment } = loadWorkshopModule('../utils/workshopDisplay', {});
+  const assigned = { technicianId: advisorId };
+  const waiting = { technicianId: null };
+  assert.match(describeAssignment(null), /Chưa tải được/);
+  assert.match(describeAssignment([]), /Chưa có hạng mục/);
+  assert.match(describeAssignment([waiting]), /Chờ Quản đốc phân công/);
+  assert.match(describeAssignment([waiting, assigned]), /1\/2/);
+  assert.match(describeAssignment([assigned, assigned]), /2\/2/);
+});
+
 test('reads the saved Job Card tasks with their assignment and checks the card boundary', async () => {
   const task = {
     id: '99999999-9999-9999-9999-999999999999', jobCardId: cardId,

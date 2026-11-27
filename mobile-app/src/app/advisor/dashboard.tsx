@@ -43,18 +43,14 @@ import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
+import { cardStatusLabel, describeAssignment, FUEL_LEVELS, fuelLabel } from '../../utils/workshopDisplay';
+
 type ExtendedVehicle = CustomerVehicle & {
   color?: string;
   image_url?: string | null;
   imageUrl?: string | null;
 };
 
-const FUEL_LEVELS = [
-  { label: '1/4', percent: 25, value: 'QUARTER' },
-  { label: '1/2', percent: 50, value: 'HALF' },
-  { label: '3/4', percent: 75, value: 'THREE_QUARTER' },
-  { label: 'Đầy bình', percent: 100, value: 'FULL' },
-];
 const MILESTONES = [5000, 10000, 20000, 40000];
 const TASK_STATUS: Record<JobTaskStatus, string> = {
   PENDING: 'Chờ xử lý',
@@ -364,7 +360,6 @@ export default function ServiceAdvisorIntakeScreen() {
         workshopIntakeService.getJobCardTasks(id).catch(() => null),
       ]);
       const images = card.intakePhotos ?? [];
-      const fuelLabel = FUEL_LEVELS.find((level) => level.value === card.fuelLevel)?.label;
       const taskRows = tasks?.map((task) => {
         const technician = task.technicianName?.trim() || (task.technicianId ? 'Đã giao KTV' : 'Chưa giao KTV');
         const bay = task.bayNumber?.trim() || (task.bayId != null ? `Khoang #${task.bayId}` : 'Chưa có khoang');
@@ -373,17 +368,20 @@ export default function ServiceAdvisorIntakeScreen() {
       showModal({
         type: 'success',
         title: 'Phiếu tiếp nhận đã lưu',
+        message: describeAssignment(tasks),
         receipt: {
           code: card.jobCardNumber,
-          badgeText: card.status,
+          badgeText: cardStatusLabel(card.status),
+          timestamp: card.createdAt && Number.isFinite(Date.parse(card.createdAt))
+            ? new Date(card.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+            : undefined,
           primaryLabel: 'Số khung (VIN)',
           primaryValue: card.vin,
           rows: [
             { label: 'ODO lúc tiếp nhận', value: card.intakeOdometer == null ? '—' : `${card.intakeOdometer.toLocaleString('vi-VN')} km` },
-            { label: 'Nhiên liệu', value: fuelLabel ?? card.fuelLevel ?? '—' },
+            { label: 'Nhiên liệu', value: fuelLabel(card.fuelLevel) },
             { label: 'Ghi chú tiếp nhận', value: card.initialSymptoms || '—' },
             { label: 'Ảnh trên Workshop', value: String(images.length) },
-            { label: 'Hạng mục công việc', value: tasks === null ? 'Không tải được. Mở lại phiếu để thử lại.' : tasks.length ? String(tasks.length) : 'Chưa có hạng mục' },
             ...taskRows,
           ],
         },
@@ -483,10 +481,10 @@ export default function ServiceAdvisorIntakeScreen() {
         type: 'success',
         title: 'Tiếp nhận thành công',
         message:
-          'Lệnh sửa chữa (Job Card) đã được khởi tạo và điều phối xuống khoang kỹ thuật.',
+          'Phiếu được tạo trong chế độ demo.',
         receipt: {
           code: response.job_card_number,
-          badgeText: 'INTAKE • BAY-03',
+          badgeText: 'Phiếu demo',
           primaryLabel: 'Biển số & Chủ sở hữu',
           primaryValue: `${vehicle.license_plate} • ${vehicle.customer_name}`,
           rows: [
@@ -555,6 +553,9 @@ export default function ServiceAdvisorIntakeScreen() {
     return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
   }
 
+  const hasProfile = !!vehicle && vehicle.vin === vinInput.trim().toUpperCase();
+  const activeStep = !hasProfile ? 1 : intakeComplete || intakeOdometer.trim() ? 3 : 2;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StaffHeader onLogout={handleConfirmLogout} disabled={submitting || pickingPhoto || creatingVehicle} />
@@ -578,56 +579,32 @@ export default function ServiceAdvisorIntakeScreen() {
           title="Tiếp nhận xe"
           context="Cố vấn dịch vụ"
           status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Chế độ demo'}
-          icon="scan-outline"
         />
         <View style={styles.stepperBar}>
-          {[
-            { step: 1, label: 'Quét VIN', done: true },
-            { step: 2, label: 'Hồ sơ xe', done: !!vehicle },
-            { step: 3, label: 'Lập phiếu', done: intakeComplete || (!USE_WORKSHOP_INTAKE_API && !!vehicle && photos.length > 0) },
-          ].map((item, idx) => (
-            <React.Fragment key={item.step}>
-              <View style={styles.stepItem}>
-                <View
-                  style={[
-                    styles.stepCircle,
-                    item.done && styles.stepCircleActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.stepNumber,
-                      item.done && styles.stepNumberActive,
-                    ]}
-                  >
-                    {item.step}
-                  </Text>
+          {['Tra VIN', 'Hồ sơ xe', 'Lập phiếu'].map((label, index) => {
+            const step = index + 1;
+            const done = hasProfile && (step < activeStep || intakeComplete);
+            const active = step === activeStep;
+            return (
+              <React.Fragment key={label}>
+                {index > 0 && <View style={[styles.stepConnector, step <= activeStep && styles.stepConnectorActive]} />}
+                <View style={styles.stepItem} accessible accessibilityLabel={`Bước ${step}, ${label}${done ? ', đã xong' : active ? ', hiện tại' : ''}`}>
+                  <View style={[styles.stepCircle, (active || done) && styles.stepCircleActive]}>
+                    {done
+                      ? <Ionicons name="checkmark" size={13} color={COLORS.white} />
+                      : <Text style={[styles.stepNumber, active && styles.stepNumberActive]}>{step}</Text>}
+                  </View>
+                  <Text style={[styles.stepLabel, active && styles.stepLabelActive]}>{label}</Text>
                 </View>
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    item.done && styles.stepLabelActive,
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </View>
-              {idx < 2 && (
-                <View
-                  style={[
-                    styles.stepConnector,
-                    !!vehicle && styles.stepConnectorActive,
-                  ]}
-                />
-              )}
-            </React.Fragment>
-          ))}
+              </React.Fragment>
+            );
+          })}
         </View>
 
         <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardHeading}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Định danh phương tiện (VIN)</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Tra cứu xe theo VIN</Text>
             </View>
             <View style={styles.vinCountBadge}>
               <Text style={styles.vinCountText}>{vinInput.length}/17</Text>
@@ -636,10 +613,9 @@ export default function ServiceAdvisorIntakeScreen() {
 
           <View style={styles.vinRow}>
             <View style={styles.vinInputWrap}>
-              <Ionicons name="barcode-outline" size={18} color={COLORS.brand600} />
               <TextInput
                 style={styles.vinInput}
-                placeholder="Nhập hoặc quét mã VIN..."
+                placeholder="Nhập 17 ký tự VIN"
                 placeholderTextColor={COLORS.placeholder}
                 value={vinInput}
                 onChangeText={(value) => {
@@ -660,8 +636,8 @@ export default function ServiceAdvisorIntakeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Quét số VIN"
             >
-              <Ionicons name="scan-outline" size={16} color={COLORS.white} />
-              <Text style={styles.scanBtnText}>Quét VIN</Text>
+              <Ionicons name="scan-outline" size={16} color={COLORS.brand700} />
+              <Text style={styles.scanBtnText}>Quét</Text>
             </TouchableOpacity>
           </View>
 
@@ -760,7 +736,7 @@ export default function ServiceAdvisorIntakeScreen() {
           <View style={[styles.card, SHADOWS.card]}>
             <View style={styles.digitalTwinShowcase}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.eyebrow}>BƯỚC 2 · VEHICLE DIGITAL TWIN</Text>
+                <Text style={styles.eyebrow}>Hồ sơ xe</Text>
                 <Text style={styles.vehicleModelTitle}>{vehicle.model}</Text>
                 <View style={styles.plateBadgeWrap}>
                   <Text style={styles.plateBadgeText}>{vehicle.license_plate}</Text>
@@ -802,6 +778,7 @@ export default function ServiceAdvisorIntakeScreen() {
               </View>
               <TouchableOpacity
                 style={styles.quickActionCircle}
+                accessibilityRole="button" accessibilityLabel="Gọi khách hàng"
                 onPress={() => handleCallCustomer(vehicle.customer_phone)}
               >
                 <Ionicons name="call" size={16} color={COLORS.white} />
@@ -809,6 +786,7 @@ export default function ServiceAdvisorIntakeScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.quickActionOutline}
+                accessibilityRole="button" accessibilityLabel="Nhắn tin cho khách hàng"
                 onPress={() => handleSmsCustomer(vehicle.customer_phone)}
               >
                 <Ionicons name="chatbubble-ellipses-outline" size={16} color={COLORS.text} />
@@ -852,12 +830,11 @@ export default function ServiceAdvisorIntakeScreen() {
 
         {vehicle && !intakeComplete && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.eyebrow}>BƯỚC 3 · LẬP LỆNH SỬA CHỮA</Text>
-            <Text style={styles.sectionTitle}>Checklist Tiếp nhận & Lập Job Card</Text>
+            <Text style={styles.sectionTitle}>Lập phiếu tiếp nhận</Text>
 
             {USE_WORKSHOP_INTAKE_API && (
               <>
-                <Text style={styles.fieldLabel}>UUID khách hàng *</Text>
+                <Text style={styles.fieldLabel}>Mã khách hàng (UUID) *</Text>
                 <TextInput
                   accessibilityLabel="UUID khách hàng"
                   style={styles.inputBox}
@@ -877,6 +854,7 @@ export default function ServiceAdvisorIntakeScreen() {
               <Ionicons name="speedometer-outline" size={18} color={COLORS.brand600} />
               <TextInput
                 style={styles.odoInput}
+                accessibilityLabel="Số ODO lúc tiếp nhận, kilômét"
                 keyboardType="numeric"
                 value={intakeOdometer}
                 onChangeText={setIntakeOdometer}
@@ -892,6 +870,7 @@ export default function ServiceAdvisorIntakeScreen() {
               {MILESTONES.map((km) => (
                 <TouchableOpacity
                   key={km}
+                  accessibilityRole="button" accessibilityState={{ selected: selectedMilestone === km, disabled: formLocked }}
                   style={[
                     styles.optionPill,
                     selectedMilestone === km && styles.optionPillActive,
@@ -916,7 +895,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 Mức nhiên liệu hiện tại *
               </Text>
               <Text style={styles.fuelPercentBadge}>
-                ⛽ {fuelLevel} ({currentFuelPercent}%)
+                {currentFuelPercent}%
               </Text>
             </View>
 
@@ -941,6 +920,7 @@ export default function ServiceAdvisorIntakeScreen() {
               {FUEL_LEVELS.map((item) => (
                 <TouchableOpacity
                   key={item.label}
+                  accessibilityRole="button" accessibilityState={{ selected: fuelLevel === item.label, disabled: formLocked }}
                   style={[
                     styles.optionPill,
                     fuelLevel === item.label && styles.optionPillActive,
@@ -975,6 +955,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 return (
                   <TouchableOpacity
                     key={z.id}
+                    accessibilityRole="checkbox" accessibilityState={{ checked: isZoneSelected, disabled: formLocked }}
                     style={[
                       styles.zoneChip,
                       isZoneSelected && styles.zoneChipActive,
@@ -1142,8 +1123,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: SPACING.sm,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 10,
     marginBottom: SPACING.md,
     borderWidth: 1,
@@ -1247,9 +1228,10 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
 
-  vinRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  vinRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   vinInputWrap: {
-    flexBasis: 240,
+    flexBasis: 170,
+    minWidth: 0,
     flexGrow: 1,
     flexShrink: 1,
     flexDirection: 'row',
@@ -1259,8 +1241,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
   },
   vinInput: {
     flex: 1,
@@ -1271,19 +1253,19 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   scanBtn: {
-    flexGrow: 1,
+    minWidth: 64,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     minHeight: 48,
-    backgroundColor: COLORS.navy,
+    backgroundColor: COLORS.brand50,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
   },
   scanBtnText: {
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.brand700,
     fontSize: 13,
   },
 
@@ -1464,10 +1446,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   infoLabel: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 10,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 18,
     color: COLORS.muted,
     marginBottom: 4,
   },
@@ -1586,8 +1567,10 @@ const styles = StyleSheet.create({
   optionRow: { flexDirection: 'row', gap: 8 },
   optionPill: {
     flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 10,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.line,
     alignItems: 'center',
