@@ -1,0 +1,72 @@
+import type { Tone } from '@mekong/ui';
+
+/** Nhãn + tông màu cho toàn bộ trạng thái nghiệp vụ dùng trong Staff Portal. */
+export const STATUS: Record<string, { label: string; tone: Tone }> = {
+  // Lead
+  NEW: { label: 'Mới', tone: 'neutral' },
+  CONTACTED: { label: 'Đang chăm sóc', tone: 'brand' },
+  TEST_DRIVE: { label: 'Đã lái thử', tone: 'warn' },
+  NEGOTIATING: { label: 'Thương lượng', tone: 'warn' },
+  WON: { label: 'Đã chốt', tone: 'success' },
+  LOST: { label: 'Mất khách', tone: 'danger' },
+
+  // Nhiệt độ lead
+  HOT: { label: 'Hot', tone: 'danger' },
+  WARM: { label: 'Warm', tone: 'warn' },
+  COLD: { label: 'Cold', tone: 'neutral' },
+
+  // Job card
+  INTAKE: { label: 'Tiếp nhận', tone: 'neutral' },
+  QUOTED: { label: 'Đã báo giá', tone: 'brand' },
+  CUSTOMER_APPROVED: { label: 'Khách đã duyệt', tone: 'brand' },
+  IN_PROGRESS: { label: 'Đang thi công', tone: 'warn' },
+  QC_PENDING: { label: 'Chờ QC', tone: 'warn' },
+  QC_PASSED: { label: 'QC đạt', tone: 'success' },
+  PAYMENT_PENDING: { label: 'Chờ thanh toán', tone: 'danger' },
+  COMPLETED: { label: 'Hoàn tất', tone: 'success' },
+  CLOSED: { label: 'Đã đóng', tone: 'neutral' },
+
+  // Task
+  PENDING: { label: 'Chờ điều phối', tone: 'neutral' },
+  DISPATCHED: { label: 'Đã phân công', tone: 'brand' },
+  PAUSED: { label: 'Tạm dừng', tone: 'warn' },
+  FINISHED: { label: 'Hoàn thành', tone: 'success' },
+
+  // VIN hold
+  HOLD_PENDING_DEPOSIT: { label: 'Chờ cọc', tone: 'warn' },
+  DEPOSIT_CONFIRMED: { label: 'Đã cọc', tone: 'brand' },
+  CONTRACT_SIGNED: { label: 'Đã ký HĐ', tone: 'brand' },
+  FULL_PAYMENT: { label: 'Đủ 100%', tone: 'success' },
+  DELIVERED: { label: 'Đã giao', tone: 'success' },
+  CANCELLED: { label: 'Đã huỷ', tone: 'danger' },
+
+  // Quote
+  DRAFT: { label: 'Nháp', tone: 'neutral' },
+  SENT: { label: 'Đã gửi', tone: 'brand' },
+  APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  EXPIRED: { label: 'Hết hạn', tone: 'danger' },
+
+  // Requisition
+  ALLOCATED: { label: 'Đã giữ hàng', tone: 'brand' },
+  ISSUED: { label: 'Đã xuất kho', tone: 'success' },
+  BACKORDERED: { label: 'Chờ hàng', tone: 'warn' },
+
+  // Backorder
+  ORDERED: { label: 'Đã đặt hãng', tone: 'brand' },
+  IN_TRANSIT: { label: 'Đang về', tone: 'warn' },
+  RECEIVED: { label: 'Đã nhập kho', tone: 'success' },
+
+  // Vehicle
+  IN_STOCK: { label: 'Trong kho', tone: 'success' },
+  HOLD: { label: 'Đang giữ', tone: 'warn' },
+  SOLD: { label: 'Đã bán', tone: 'neutral' },
+  PDI: { label: 'Chờ PDI', tone: 'brand' },
+  INCOMING: { label: 'Xe đang về', tone: 'neutral' },
+
+  // Payment
+  CONFIRMED: { label: 'Đã xác nhận', tone: 'success' },
+};
+
+export function statusOf(value: string): { label: string; tone: Tone } {
+  return STATUS[value] ?? { label: value, tone: 'neutral' };
+}
