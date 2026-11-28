@@ -4,7 +4,11 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ReportsPage } from '../pages/ReportsPage';
 import { RequirePermission } from '../app/guards';
-
+import { financeRoutes } from './finance-routes';
+import { partsRoutes } from './parts-routes';
+import { salesRoutes } from './sales-routes';
+import { serviceRoutes } from './service-routes';
+import { vehicleRoutes } from './vehicle-routes';
 
 /**
  * Router master của Staff Portal.
@@ -17,7 +21,11 @@ const routes: RouteObject[] = [
     element: <StaffLayout />,
     children: [
       { index: true, element: <DashboardPage /> },
-
+      ...salesRoutes,
+      ...financeRoutes,
+      ...serviceRoutes,
+      ...vehicleRoutes,
+      ...partsRoutes,
       {
         path: 'reports',
         element: (
