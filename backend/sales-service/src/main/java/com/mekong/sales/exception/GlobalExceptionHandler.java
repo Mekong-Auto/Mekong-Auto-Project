@@ -76,6 +76,12 @@ public class GlobalExceptionHandler {
         return response(404, "LEAD_NOT_FOUND", "Lead not found", Map.of(), request);
     }
 
+    @ExceptionHandler(LeadCodeGenerationException.class)
+    public ResponseEntity<ApiErrorResponse> leadCodeGeneration(LeadCodeGenerationException exception,
+            HttpServletRequest request) {
+        return response(503, "LEAD_CODE_GENERATION_FAILED", exception.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(LeadActivityException.class)
     public ResponseEntity<ApiErrorResponse> leadActivity(LeadActivityException exception, HttpServletRequest request) {
         return response(422, exception.getCode(), exception.getMessage(), Map.of(), request);

@@ -24,7 +24,12 @@ class LeadServiceTest {
     private final java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-11-21T10:00:00.123456Z"), java.time.ZoneOffset.UTC);
     private final jakarta.persistence.EntityManager entityManager = mock(jakarta.persistence.EntityManager.class);
     private final LeadAssignmentRepository assignments = mock(LeadAssignmentRepository.class);
-    private final LeadService service = new LeadService(leads, customers, actors, new LeadMapper(), clock, entityManager, assignments);
+    private final jakarta.persistence.Query lockQuery = mock(jakarta.persistence.Query.class);
+    private final LeadCodeGenerator codes = new LeadCodeGenerator(leads, entityManager);
+    private final org.springframework.transaction.PlatformTransactionManager transactions =
+            mock(org.springframework.transaction.PlatformTransactionManager.class);
+    private final LeadService service = new LeadService(leads, customers, actors, new LeadMapper(), clock,
+            entityManager, assignments, codes, transactions);
     private final UUID owner = UUID.randomUUID(), id = UUID.randomUUID(), customerId = UUID.randomUUID();
     private final OffsetDateTime old = OffsetDateTime.parse("2026-01-01T00:00:00Z");
     private Lead lead;
@@ -32,7 +37,15 @@ class LeadServiceTest {
         when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
         lead = new Lead(); lead.setAssignedSalesStaffId(owner); lead.setCustomerId(customerId);
         lead.setSource(LeadSource.WEB_PORTAL); lead.setInterestedModelId(1); lead.setStatus(LeadStatus.NEW);
-        lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD); org.springframework.test.util.ReflectionTestUtils.setField(lead, "updatedAt", old);
+        lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
+        lead.setLeadCode("LEAD-2026-0001");
+        org.springframework.test.util.ReflectionTestUtils.setField(lead, "updatedAt", old);
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:key)")).thenReturn(lockQuery);
+        when(lockQuery.setParameter(eq("key"), anyLong())).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+        when(leads.maxLeadCodeSuffix("^LEAD-2026-[0-9]{4}$")).thenReturn(1000);
+        when(transactions.getTransaction(any())).thenAnswer(
+                invocation -> new org.springframework.transaction.support.SimpleTransactionStatus());
         when(leads.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(lead));
         when(leads.findByLeadIdAndAssignedSalesStaffId(id, owner)).thenReturn(Optional.of(lead));
         var customer = new Customer();
@@ -184,7 +197,8 @@ class LeadServiceTest {
     void listCapturesOneUntruncatedCutoffFromClock() {
         var countingClock = mock(java.time.Clock.class);
         when(countingClock.instant()).thenReturn(clock.instant()); when(countingClock.getZone()).thenReturn(java.time.ZoneOffset.UTC);
-        var timed = new LeadService(leads, customers, actors, new LeadMapper(), countingClock, entityManager, assignments);
+        var timed = new LeadService(leads, customers, actors, new LeadMapper(), countingClock, entityManager,
+                assignments, codes, transactions);
         when(leads.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Lead>>any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
         var request = new LeadListRequest(); request.setOverdue("true"); timed.list(request);
@@ -198,5 +212,75 @@ class LeadServiceTest {
         when(root.<OffsetDateTime>get("nextFollowUpDate")).thenReturn(due); when(root.get("status")).thenReturn(state);
         spec.getValue().toPredicate(root, null, builder);
         verify(builder).lessThan(due, OffsetDateTime.parse("2026-11-21T10:00:00.123456Z"));
+    }
+
+    @Test void createGeneratesUtcYearLeadCodeRetries23505AndPatchPreservesCode() {
+        var response = service.create(request());
+        assertThat(response.leadCode()).isEqualTo("LEAD-2026-1001");
+
+        // UTC year boundary: 2027-01-01T06:59:59+07:00 is still 2026-12-31T23:59:59Z
+        var boundaryClock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-31T23:59:59Z"),
+                java.time.ZoneOffset.ofHours(7));
+        var boundaryService = new LeadService(leads, customers, actors, new LeadMapper(), boundaryClock,
+                entityManager, assignments, codes, transactions);
+        assertThat(boundaryService.create(request()).leadCode()).isEqualTo("LEAD-2026-1001");
+
+        // Retry on 23505 leads_lead_code_key, creating a fresh Lead entity per attempt
+        var uniqueConflict = new org.hibernate.exception.ConstraintViolationException(
+                "duplicate", new java.sql.SQLException("duplicate", "23505"), "leads_lead_code_key");
+        var seenEntities = new ArrayList<Lead>();
+        when(leads.saveAndFlush(any())).thenAnswer(invocation -> {
+            Lead entity = invocation.getArgument(0);
+            seenEntities.add(entity);
+            if (seenEntities.size() == 1) {
+                throw new org.springframework.dao.DataIntegrityViolationException("dup", uniqueConflict);
+            }
+            return entity;
+        });
+        var retried = service.create(request());
+        assertThat(retried.leadCode()).isEqualTo("LEAD-2026-1002");
+        assertThat(seenEntities).hasSize(2);
+        assertThat(seenEntities.get(0)).isNotSameAs(seenEntities.get(1));
+        verify(transactions, times(1)).rollback(any());
+
+        // Exhausting 5 retries throws 503 LeadCodeGenerationException
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("dup", uniqueConflict))
+                .when(leads).saveAndFlush(any());
+        assertThatThrownBy(() -> service.create(request())).isInstanceOf(LeadCodeGenerationException.class);
+
+        // Non-lead_code constraint does not retry
+        clearInvocations(leads, transactions);
+        var otherConflict = new org.hibernate.exception.ConstraintViolationException(
+                "other", new java.sql.SQLException("other", "23505"), "leads_other_key");
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("other", otherConflict))
+                .when(leads).saveAndFlush(any());
+        assertThatThrownBy(() -> service.create(request()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        verify(leads, times(1)).saveAndFlush(any());
+        verify(transactions, times(1)).rollback(any());
+
+        // PATCH and no-op preserve leadCode
+        doAnswer(i -> i.getArgument(0)).when(leads).saveAndFlush(any());
+        assertThat(service.patch(id, new PatchLeadRequest()).leadCode()).isEqualTo("LEAD-2026-0001");
+        var patch = new PatchLeadRequest();
+        patch.setSource(LeadSource.EVENT);
+        assertThat(service.patch(id, patch).leadCode()).isEqualTo("LEAD-2026-0001");
+    }
+
+    @Test void createUsesRequiresNewReadCommittedWriteTxAndPropagationNever() throws NoSuchMethodException {
+        var txAnnotation = LeadService.class.getMethod("create", CreateLeadRequest.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertThat(txAnnotation).isNotNull();
+        assertThat(txAnnotation.propagation()).isEqualTo(org.springframework.transaction.annotation.Propagation.NEVER);
+
+        service.create(request());
+        var defCaptor = org.mockito.ArgumentCaptor.forClass(org.springframework.transaction.TransactionDefinition.class);
+        verify(transactions, atLeastOnce()).getTransaction(defCaptor.capture());
+        var def = defCaptor.getValue();
+        assertThat(def.getPropagationBehavior())
+                .isEqualTo(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThat(def.getIsolationLevel())
+                .isEqualTo(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThat(def.isReadOnly()).isFalse();
     }
 }

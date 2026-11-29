@@ -31,14 +31,18 @@ class LeadDtoTest {
                 .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
     }
     @Test void readonlyAndUnknownFieldsAreRejected() {
-        for (String field : new String[]{"id", "leadId", "status", "score", "temperature", "aiScore", "aiClassification", "createdAt", "updatedAt", "fullName"}) {
+        for (String field : new String[]{"id", "leadId", "leadCode", "status", "score", "temperature", "aiScore", "aiClassification", "createdAt", "updatedAt", "fullName"}) {
             assertThatThrownBy(() -> json.readValue("{\""+field+"\":null}", CreateLeadRequest.class))
                     .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
         }
-        for (String field : new String[]{"customerId", "assignedSalesStaffId", "status", "aiScore", "createdAt"}) {
+        assertThatThrownBy(() -> json.readValue("{\"leadCode\":\"LEAD-2026-9999\"}", CreateLeadRequest.class))
+                .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
+        for (String field : new String[]{"customerId", "assignedSalesStaffId", "leadCode", "status", "aiScore", "createdAt"}) {
             assertThatThrownBy(() -> json.readValue("{\""+field+"\":null}", PatchLeadRequest.class))
                     .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
         }
+        assertThatThrownBy(() -> json.readValue("{\"leadCode\":\"LEAD-2026-9999\"}", PatchLeadRequest.class))
+                .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
         assertThatThrownBy(() -> json.readValue("{\"customerId\":\"1-1-1-1-1\"}", CreateLeadRequest.class))
                 .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
     }
@@ -54,11 +58,13 @@ class LeadDtoTest {
         }
     }
     @Test void mapperUsesScoreTemperatureAndPreservesUtcInstant() throws Exception {
-        var lead = new Lead(); lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
+        var lead = new Lead(); lead.setLeadCode("LEAD-2026-1001");
+        lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
         var date = OffsetDateTime.parse("2026-11-21T09:00:00.123+07:00");
         org.springframework.test.util.ReflectionTestUtils.setField(lead, "createdAt", date);
         org.springframework.test.util.ReflectionTestUtils.setField(lead, "updatedAt", date);
         var response = json.readTree(json.writeValueAsString(new LeadMapper().response(lead, null)));
+        assertThat(response.get("leadCode").asText()).isEqualTo("LEAD-2026-1001");
         assertThat(response.get("customer").isNull()).isTrue(); assertThat(response.get("score").decimalValue()).isEqualByComparingTo("0");
         assertThat(response.get("temperature").asText()).isEqualTo("COLD");
         var parsed = OffsetDateTime.parse(response.get("createdAt").asText());

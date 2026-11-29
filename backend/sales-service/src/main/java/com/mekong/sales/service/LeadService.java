@@ -15,12 +15,19 @@ import java.time.ZoneOffset;
 import jakarta.persistence.EntityManager;
 import java.math.RoundingMode;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -33,15 +40,28 @@ public class LeadService {
     private final Clock clock;
     private final EntityManager entityManager;
     private final LeadAssignmentRepository assignments;
-    public LeadService(LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, LeadMapper mapper, Clock clock,
-            EntityManager entityManager, LeadAssignmentRepository assignments) {
+    private final LeadCodeGenerator codes;
+    private final TransactionTemplate createAttempt;
+
+    public LeadService(LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, LeadMapper mapper,
+            Clock clock, EntityManager entityManager, LeadAssignmentRepository assignments, LeadCodeGenerator codes,
+            PlatformTransactionManager transactions) {
         this.leads = leads; this.customers = customers; this.actors = actors; this.mapper = mapper;
         this.clock = clock;
         this.entityManager = entityManager;
         this.assignments = assignments;
+        this.codes = codes;
+        this.createAttempt = new TransactionTemplate(transactions);
+        this.createAttempt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.createAttempt.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.createAttempt.setReadOnly(false);
     }
-    @Transactional
+
+    @Transactional(propagation = Propagation.NEVER)
     public LeadResponse create(CreateLeadRequest request) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Lead creation retry requires a non-transactional caller");
+        }
         CurrentActor actor = actors.current();
         UUID owner;
         if (actor.roles().contains("SALES_MANAGER")) {
@@ -51,16 +71,40 @@ public class LeadService {
             if (request.isAssignedProvided()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
             owner = actor.userId();
         }
+        BigDecimal minimum = normalizeBudget(request.getBudgetMin());
+        BigDecimal maximum = normalizeBudget(request.getBudgetMax());
+        validateBudgetRange(minimum, maximum);
+        int utcYear = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC).getYear();
+
+        LeadCodeGenerator.Code previous = null;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            var attemptedCode = new AtomicReference<>(previous);
+            try {
+                return createAttempt.execute(status -> insert(request, actor, owner, minimum, maximum, utcYear, attemptedCode));
+            } catch (RuntimeException exception) {
+                if (!"leads_lead_code_key".equals(uniqueConstraint(exception))) {
+                    throw exception;
+                }
+                previous = attemptedCode.get();
+            }
+        }
+        throw new LeadCodeGenerationException();
+    }
+
+    private LeadResponse insert(CreateLeadRequest request, CurrentActor actor, UUID owner, BigDecimal minimum,
+            BigDecimal maximum, int utcYear, AtomicReference<LeadCodeGenerator.Code> attemptedCode) {
         Customer customer = customers.findById(request.getCustomerId()).orElseThrow(CustomerNotFoundException::new);
+        int previousSuffix = attemptedCode.get() == null ? 0 : attemptedCode.get().suffix();
+        LeadCodeGenerator.Code code = codes.next(utcYear, previousSuffix);
+        attemptedCode.set(code);
+
         Lead lead = new Lead();
+        lead.setLeadCode(code.value());
         lead.setCustomerId(customer.getCustomerId()); lead.setAssignedSalesStaffId(owner);
         lead.setInterestedModelId(request.getInterestedModelId()); lead.setSource(request.getSource());
         lead.setStatus(LeadStatus.NEW); lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
         lead.setCreatedBy(actor.userId());
         if (request.getPriority() != null) lead.setPriority(request.getPriority());
-        BigDecimal minimum = normalizeBudget(request.getBudgetMin());
-        BigDecimal maximum = normalizeBudget(request.getBudgetMax());
-        validateBudgetRange(minimum, maximum);
         lead.setBudgetMin(minimum);
         lead.setBudgetMax(maximum);
         return mapper.response(save(lead), customer);
@@ -176,5 +220,14 @@ public class LeadService {
     }
     private static boolean sameInstant(OffsetDateTime a, OffsetDateTime b) {
         return a == null ? b == null : b != null && a.toInstant().equals(b.toInstant());
+    }
+
+    private static String uniqueConstraint(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && "23505".equals(violation.getSQLState())) {
+                return violation.getConstraintName();
+            }
+        }
+        return null;
     }
 }
