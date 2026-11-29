@@ -96,8 +96,24 @@ $redisOk = ($LASTEXITCODE -eq 0 -and ($redisOut -match "PONG"))
 $sw.Stop()
 Add-Result -Service "Redis 7" -Endpoint "localhost:6379" -Passed $redisOk -Detail "$redisOut" -DurationMs $sw.ElapsedMilliseconds
 
-# 3. MinIO Storage
+# 3. MinIO Storage + Sales Private Bucket check (must block anonymous GET with 403)
 Test-HttpEndpoint -Name "MinIO Storage" -Url "http://localhost:9000/minio/health/live" -ExpectedCodes @(200)
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$minioInitCode = docker inspect mekong-minio-init --format "{{.State.ExitCode}}" 2>$null
+$anonBlocked = $false
+$anonStatus = 0
+try {
+    $r = Invoke-WebRequest -Uri "http://localhost:9000/mekong-sales-private/sales/license-images/probe" -Method Get -TimeoutSec 5 -UseBasicParsing
+    $anonStatus = [int]$r.StatusCode
+}
+catch {
+    if ($_.Exception.Response) {
+        $anonStatus = [int]$_.Exception.Response.StatusCode
+        $anonBlocked = ($anonStatus -eq 403)
+    }
+}
+$sw.Stop()
+Add-Result -Service "MinIO Sales Private" -Endpoint "localhost:9000/mekong-sales-private" -Passed (($minioInitCode -eq "0") -and $anonBlocked) -Detail "minio-init=$minioInitCode, anonGET=HTTP $anonStatus (expect 403)" -DurationMs $sw.ElapsedMilliseconds
 
 # 4. Adminer Web UI
 Test-HttpEndpoint -Name "Adminer Web" -Url "http://localhost:8087/" -ExpectedCodes @(200)
