@@ -10,6 +10,7 @@ import com.mekong.sales.controller.VehicleHandoverController;
 import com.mekong.sales.controller.FinanceConfirmationController;
 import com.mekong.sales.controller.SalesAnalyticsController;
 import com.mekong.sales.controller.CustomerProgressController;
+import com.mekong.sales.controller.TestDriveLicenseImageController;
 import com.mekong.sales.exception.FeatureRealigningException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,17 +25,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(SalesFeatureProperties.class)
 public class SalesFeatureWebConfig implements WebMvcConfigurer {
-    private static final Map<Class<?>, String> REALIGNING = Map.of(
-            TestDriveController.class, "8.5b",
-            QuotationController.class, "8.5c",
-            VinReservationController.class, "P9a",
-            RegistrationExpenseController.class, "P11",
-            BankLoanDossierController.class, "P12",
-            VehicleHandoverController.class, "P13",
-            FinanceConfirmationController.class, "P14",
-            SalesAnalyticsController.class, "P15",
-            CustomerProgressController.class, "P15",
-            ContractController.class, "P8\u2032");
+    private static final Map<Class<?>, String> REALIGNING = Map.ofEntries(
+            Map.entry(TestDriveController.class, "8.5b"),
+            Map.entry(QuotationController.class, "8.5c"),
+            Map.entry(VinReservationController.class, "P9a"),
+            Map.entry(RegistrationExpenseController.class, "P11"),
+            Map.entry(BankLoanDossierController.class, "P12"),
+            Map.entry(VehicleHandoverController.class, "P13"),
+            Map.entry(FinanceConfirmationController.class, "P14"),
+            Map.entry(SalesAnalyticsController.class, "P15"),
+            Map.entry(CustomerProgressController.class, "P15"),
+            Map.entry(TestDriveLicenseImageController.class, "P21"),
+            Map.entry(ContractController.class, "P8\u2032"));
 
     private final SalesFeatureProperties properties;
 
@@ -58,7 +60,9 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
                             || (method.getBeanType() == VehicleHandoverController.class && properties.vehicleHandoversEnabled())
                             || (method.getBeanType() == FinanceConfirmationController.class && properties.financeConfirmationsEnabled())
                             || (method.getBeanType() == SalesAnalyticsController.class && properties.analyticsEnabled())
-                            || (method.getBeanType() == CustomerProgressController.class && properties.customerProgressEnabled());
+                            || (method.getBeanType() == CustomerProgressController.class && properties.customerProgressEnabled())
+                            || (method.getBeanType() == TestDriveLicenseImageController.class
+                                    && properties.testDrivesEnabled() && properties.licenseImageStorageEnabled());
                     if (phase != null && !available) throw new FeatureRealigningException(phase);
                 }
                 return true;

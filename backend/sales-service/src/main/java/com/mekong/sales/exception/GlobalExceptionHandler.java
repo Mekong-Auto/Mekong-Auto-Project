@@ -16,6 +16,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.server.ResponseStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -133,6 +134,12 @@ public class GlobalExceptionHandler {
             return testDrive(TestDriveException.lockTimeout(), request);
         }
         return response(503, "DATABASE_UNAVAILABLE", "Database is unavailable", Map.of(), request);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiErrorResponse> maxUploadSize(MaxUploadSizeExceededException exception,
+            HttpServletRequest request) {
+        return response(413, "PAYLOAD_TOO_LARGE", "Uploaded file exceeds maximum allowed size", Map.of(), request);
     }
 
     @ExceptionHandler(ResponseStatusException.class)

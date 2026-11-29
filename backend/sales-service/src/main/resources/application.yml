@@ -11,6 +11,10 @@ spring:
       write-dates-as-timestamps: false
   mvc:
     log-request-details: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${SALES_DB_URL}
     username: ${SALES_DB_USERNAME}
@@ -46,6 +50,19 @@ sales:
     finance-confirmations-enabled: false
     analytics-enabled: false
     customer-progress-enabled: false
+    license-image-storage-enabled: ${SALES_LICENSE_IMAGE_STORAGE_ENABLED:false}
+  license-storage:
+    endpoint: ${SALES_LICENSE_STORAGE_ENDPOINT:}
+    bucket: ${SALES_LICENSE_STORAGE_BUCKET:mekong-sales-private}
+    access-key: ${SALES_LICENSE_STORAGE_ACCESS_KEY:}
+    secret-key: ${SALES_LICENSE_STORAGE_SECRET_KEY:}
+    public-origin: ${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:}
+    max-file-bytes: ${SALES_LICENSE_STORAGE_MAX_FILE_BYTES:5242880}
+    max-pixel-width: ${SALES_LICENSE_STORAGE_MAX_PIXEL_WIDTH:8000}
+    max-pixel-height: ${SALES_LICENSE_STORAGE_MAX_PIXEL_HEIGHT:8000}
+    max-total-pixels: ${SALES_LICENSE_STORAGE_MAX_TOTAL_PIXELS:25000000}
+    connect-timeout-ms: ${SALES_LICENSE_STORAGE_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${SALES_LICENSE_STORAGE_READ_TIMEOUT_MS:5000}
   vin-reservation:
     hold-minutes: 2880
     max-extension-minutes: 4320
