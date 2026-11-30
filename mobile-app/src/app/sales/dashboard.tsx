@@ -1125,7 +1125,7 @@ export default function SalesDashboardScreen() {
                       <View key={lead.lead_id} style={[styles.leadItem, isSelected && styles.leadItemSelected]}>
                         <TouchableOpacity
                           accessibilityRole="button"
-                          accessibilityLabel={`Chọn ${lead.customer_name}, ${lead.interested_model_name ?? 'chưa chọn mẫu xe'}`}
+                          accessibilityLabel={`Chọn ${lead.customer_name}${lead.lead_code ? `, mã Lead ${lead.lead_code}` : ''}, ${lead.interested_model_name ?? 'chưa chọn mẫu xe'}`}
                           accessibilityState={{ selected: isSelected }}
                           activeOpacity={0.8}
                           onPress={() => {
@@ -1152,6 +1152,9 @@ export default function SalesDashboardScreen() {
                             {renderAIBadge(lead.ai_classification, lead.ai_score)}
                           </View>
 
+                          {lead.lead_code && (
+                            <Text style={styles.leadCode}>{lead.lead_code}</Text>
+                          )}
                           <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
                           <Text style={styles.leadStatusTag}>{formatLeadStatusVi(lead.lead_status)}</Text>
                         </TouchableOpacity>
@@ -1189,6 +1192,9 @@ export default function SalesDashboardScreen() {
                   <Text style={styles.sectionTitle}>
                     Đăng ký lái thử: {selectedLead.customer_name}
                   </Text>
+                  {selectedLead.lead_code && (
+                    <Text style={styles.leadCode}>Mã Lead {selectedLead.lead_code}</Text>
+                  )}
 
                   <Text style={styles.fieldLabel}>Thời gian hẹn lái thử *</Text>
                   <View style={styles.iconInputWrap}>
@@ -1860,6 +1866,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between', gap: 6 },
   leadNameRow: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6 },
   leadName: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
+  leadCode: { fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 18, color: COLORS.muted, marginTop: 3 },
   aiBadge: { maxWidth: '100%', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 5 },
   aiBadgeText: { fontFamily: FONTS.semibold, fontSize: 11, color: COLORS.muted },
   leadCar: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text, marginTop: 6 },

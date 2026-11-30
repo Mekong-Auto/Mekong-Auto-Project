@@ -109,6 +109,7 @@ export type AIClassification = 'HOT' | 'WARM' | 'COLD';
 
 export interface Lead {
   lead_id: string;
+  lead_code?: string;
   customer_id?: string | null;
   customer_name: string; // Hiển thị trên danh sách Lead
   customer_phone: string;

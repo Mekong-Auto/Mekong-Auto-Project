@@ -52,6 +52,7 @@ function mapCustomer(customer?: SalesCustomer): SalesCustomer {
 
 type LeadResponse = {
   id: string;
+  leadCode?: string | null;
   customerId?: string | null;
   customer?: { id: string; fullName: string | null; phone: string | null } | null;
   assignedSalesStaffId?: string | null;
@@ -440,6 +441,7 @@ export const salesService = {
     return data.data
       .map((item): Lead => ({
         lead_id: item.id,
+        lead_code: typeof item.leadCode === 'string' ? item.leadCode.trim() || undefined : undefined,
         customer_id: item.customerId ?? item.customer?.id,
         customer_name: item.customer?.fullName?.trim() || 'Khách hàng tiềm năng',
         customer_phone: item.customer?.phone ?? '',

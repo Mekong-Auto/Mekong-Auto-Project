@@ -337,14 +337,15 @@ test('native history only opens records whose writes finished', async () => {
   ]);
 });
 
-test('reads the paged lead envelope and keeps unscored leads unclassified', async () => {
+test('reads lead codes alongside UUIDs and keeps unscored leads unclassified', async () => {
   const sales = loadSales({ get: async (url, { params }) => {
     assert.equal(url, '/sales/leads');
     assert.equal(params.sort, 'aiScore,desc');
     return { data: { data: [
-      { id: leadId, customer: null, score: null, temperature: null, status: 'NEW', source: 'WEB_PORTAL' },
+      { id: leadId, leadCode: null, customer: null, score: null, temperature: null, status: 'NEW', source: 'WEB_PORTAL' },
       {
-        id: 'lead-scored', customerId, customer: { id: customerId, fullName: 'Khách A', phone: '0900000000' },
+        id: 'lead-scored', leadCode: 'LEAD-2026-0101', customerId,
+        customer: { id: customerId, fullName: 'Khách A', phone: '0900000000' },
         score: 85, temperature: 'HOT', status: 'CONTACTED', source: 'REFERRAL',
       },
     ], meta: { page: 1, pageSize: 20, total: 2, totalPages: 1 } } };
@@ -352,6 +353,7 @@ test('reads the paged lead envelope and keeps unscored leads unclassified', asyn
   const [scored, unscored] = await sales.getAssignedLeads();
   assert.equal(scored.ai_score, 85);
   assert.equal(scored.lead_id, 'lead-scored');
+  assert.equal(scored.lead_code, 'LEAD-2026-0101');
   assert.equal(scored.lead_status, 'CONTACTED');
   assert.equal(scored.ai_classification, 'HOT');
   assert.equal(scored.customer_id, customerId);
@@ -359,6 +361,7 @@ test('reads the paged lead envelope and keeps unscored leads unclassified', asyn
   assert.equal(scored.customer_phone, '0900000000');
   assert.equal(scored.source, 'REFERRAL');
   assert.equal(unscored.lead_id, leadId);
+  assert.equal(unscored.lead_code, undefined);
   assert.equal(unscored.ai_score, null);
   assert.equal(unscored.ai_classification, null);
 });
