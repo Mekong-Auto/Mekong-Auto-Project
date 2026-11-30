@@ -5,11 +5,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import type { LuxuryReceiptData } from './LuxuryModal';
 
-type LicensePhoto = { uri: string; title: string };
 type HistoryItem = {
   receipt: LuxuryReceiptData;
   summary: string;
-  licensePhoto?: LicensePhoto | null;
+  onOpenLicense?: () => void;
+  openingLicense?: boolean;
+  licenseNotice?: string;
   onSubmit?: () => void;
 };
 
@@ -23,14 +24,13 @@ type Props = {
   submitting?: boolean;
   onRetry: () => void;
   onNavigate: () => void;
-  onViewLicense?: (photo: LicensePhoto) => void;
 };
 
 const searchableText = (value: string) => value.toLowerCase().normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
 export function SalesHistoryPanel({
-  title, detailTitle, emptyMessage, items, error, loading, submitting, onRetry, onNavigate, onViewLicense,
+  title, detailTitle, emptyMessage, items, error, loading, submitting, onRetry, onNavigate,
 }: Props) {
   const [query, setQuery] = useState('');
   const [openCode, setOpenCode] = useState<string | null>(null);
@@ -43,7 +43,7 @@ export function SalesHistoryPanel({
   }
 
   if (item) {
-    const { receipt: detail, licensePhoto } = item;
+    const { receipt: detail, onOpenLicense, openingLicense, licenseNotice } = item;
     return (
       <View style={styles.panel}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
@@ -65,19 +65,21 @@ export function SalesHistoryPanel({
             <Text style={[styles.detailValue, row.highlight && styles.highlight]}>{row.value}</Text>
           </View>
         ))}
-        {licensePhoto && onViewLicense && (
+        {onOpenLicense && (
           <TouchableOpacity
             style={styles.inlineButton}
-            onPress={() => onViewLicense(licensePhoto)}
+            onPress={onOpenLicense}
+            disabled={openingLicense}
             accessibilityRole="button"
+            accessibilityState={{ busy: openingLicense, disabled: openingLicense }}
           >
-            <Ionicons name="image-outline" size={18} color={COLORS.brand600} />
-            <Text style={styles.link}>Xem ảnh bằng lái</Text>
+            {openingLicense
+              ? <ActivityIndicator size="small" color={COLORS.brand600} />
+              : <Ionicons name="image-outline" size={18} color={COLORS.brand600} />}
+            <Text style={styles.link}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
           </TouchableOpacity>
         )}
-        {licensePhoto === null && (
-          <Text style={styles.caption}>Ảnh chỉ xem được trong phiên đặt lịch.</Text>
-        )}
+        {licenseNotice && <Text style={styles.caption}>{licenseNotice}</Text>}
         {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
         {item.onSubmit && (
           <TouchableOpacity

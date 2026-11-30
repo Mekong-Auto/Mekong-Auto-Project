@@ -121,11 +121,11 @@ Lịch sử demo lưu cục bộ trên thiết bị hoặc trình duyệt. Trong
 
 Mobile đọc Lead và thông tin khách hàng lồng nhau theo hợp đồng Sales trên `develop`. Trong chế độ kết nối Sales, app lưu báo giá thành bản nháp, đọc 20 báo giá gần nhất từ máy chủ và gửi duyệt qua một thao tác riêng. Sales trả về tổng tiền và trạng thái sau khi gửi. Phí đăng ký và bảo hiểm trên phiếu thật là số tiền dự tính do nhân viên nhập.
 
-- **Lịch đã đặt** đọc 20 lịch lái thử gần nhất trên Sales, gồm trạng thái và phản hồi đã lưu. App hiển thị tình trạng đính kèm bằng lái.
+- **Lịch đã đặt** đọc 20 lịch lái thử gần nhất trên Sales, gồm trạng thái và phản hồi đã lưu. Với ảnh được gửi qua API Sales, vào chi tiết lịch và chọn **Xem ảnh bằng lái**. App tải ảnh bằng phiên Sales hiện tại và chỉ giữ ảnh trong bộ nhớ khi xem.
 - **Kho VIN** yêu cầu chọn báo giá đã duyệt, còn hạn của đúng khách và phiên bản trước khi tạo phiếu giữ xe. Kiểm tra hạn giữ VIN và trạng thái chờ cọc trên phiếu Sales trả về.
 - Khi Sales báo `VIN_ALREADY_RESERVED` hoặc `VIN_ALREADY_CONTRACTED` (HTTP 409), mobile đánh dấu VIN đó không khả dụng, đọc lại kho để tìm xe `INCOMING` cùng phiên bản rồi cho người dùng chọn báo giá để gửi yêu cầu giữ xe khác. Kéo xuống để đồng bộ lại trạng thái kho. Nếu báo giá đã có phiếu giữ còn hiệu lực, mobile hướng dẫn kiểm tra phiếu đó trên Sales.
 
-Hãy giữ chế độ demo đến khi có phiên đăng nhập Sales và API kho xe dev cung cấp phiên bản, giá niêm yết và VIN. Đặt lịch thật còn cần API tải ảnh bằng lái trả URL HTTPS từ kho riêng. App giữ nút đặt lịch thật ở trạng thái chờ kho ảnh.
+Để nghiệm thu đặt lịch thật, cần phiên Sales hợp lệ, kho xe có VIN `TEST_DRIVE` và `EXPO_PUBLIC_SALES_SERVICE_URL` trỏ tới API HTTPS. Chọn hoặc chụp ảnh JPEG/PNG tối đa 5 MiB. Mobile gửi multipart `file` cho Lead đã chọn, sau đó dùng tham chiếu ảnh Sales trả về để đặt lịch. Nếu gửi ảnh thành công nhưng đặt lịch lỗi, chọn lại thời gian hoặc thử lại với cùng ảnh trong phiên hiện tại. App chỉ gửi ảnh mới khi nhân viên chọn ảnh khác.
 
 Chạy `node --test scripts/sales.test.cjs` để kiểm tra hợp đồng, lịch hẹn và báo giá mô phỏng.
 
@@ -138,5 +138,5 @@ Trong **Bán hàng → Khách hàng**, tìm theo tên, điện thoại hoặc em
 | Sales / DevOps | URL Sales dev truy cập được từ Android và iPhone, `GET /health` trả HTTP 200 và PostgreSQL `UP`, dữ liệu dev có Lead thuộc tài khoản kiểm thử, báo giá `APPROVED` còn hạn và lịch lái thử. |
 | Identity / Gateway | URL HTTPS, hợp đồng đăng nhập và làm mới phiên, tài khoản `CAR_SALES_STAFF` thử nghiệm, JWT có issuer, audience và claim quyền mà Sales chấp nhận. |
 | Vehicle | API kho VIN với mã phiên bản, giá và trạng thái. Seed VIN có thể giữ, VIN `INCOMING` cùng phiên bản và VIN `TEST_DRIVE` để nghiệm thu các luồng tương ứng. |
-| Sales / lưu trữ | API nhận ảnh bằng lái có xác thực, trả tham chiếu HTTPS Sales chấp nhận cho `licenseImageUrl`, kèm quy tắc quyền truy cập và thời hạn tham chiếu. |
+| Sales / lưu trữ | P21 đã có hợp đồng POST multipart và GET ảnh riêng tư. Để nghiệm thu cần bật `SALES_LICENSE_IMAGE_STORAGE_ENABLED`, cấp bucket MinIO riêng và cung cấp URL HTTPS Sales cùng phiên có quyền trên Lead kiểm thử. |
 | Workshop | Một Job Card dev có hạng mục được phân công cho KTV thử nghiệm, sự kiện thật trên `/topic/service-progress` và quy trình chuyển cả phiếu qua QC nếu nằm trong phạm vi nghiệm thu. |

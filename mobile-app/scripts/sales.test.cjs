@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
 
-function loadAxiosClient(adapter) {
+function loadAxiosModule(adapter) {
   const filename = join(__dirname, '../src/services/axiosClient.ts');
   const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -22,7 +22,7 @@ function loadAxiosClient(adapter) {
       return { create: (config) => axios.create({ ...config, adapter }) };
     },
   }, { filename });
-  return exports.axiosClient;
+  return exports;
 }
 
 function loadSales({
@@ -32,8 +32,11 @@ function loadSales({
   storage = new Map(),
   platform = 'web',
   fileSystem = {},
+  baseUrl = '',
+  formData = FormData,
+  client,
 } = {}) {
-  const axiosClient = { get, post };
+  const axiosClient = client ?? { get, post };
   function load(relativePath) {
     const filename = join(__dirname, '../src', relativePath);
     const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -43,6 +46,11 @@ function loadSales({
     runInNewContext(outputText, {
       exports,
       URL,
+      ArrayBuffer,
+      Uint8Array,
+      btoa,
+      Blob,
+      FormData: formData,
       localStorage: {
         get length() { return storage.size; },
         key: (index) => [...storage.keys()][index] ?? null,
@@ -56,7 +64,7 @@ function loadSales({
         if (name === 'react-native') return { Platform: { OS: platform } };
         if (name === 'expo-file-system') return fileSystem;
         assert.equal(name, './axiosClient');
-        return { axiosClient, USE_MOCK_API: mock, resolveServiceUrl: (_, path) => path };
+        return { axiosClient, USE_MOCK_API: mock, resolveServiceUrl: (_, path) => baseUrl + path };
       },
     }, { filename });
     return exports;
@@ -73,6 +81,11 @@ const appointmentDraft = {
   vehicle_inventory_id: vin, appointment_date: '29/02/2096 - 09:30',
   license_image_url: 'https://sales.example.test/private/license.jpg',
 };
+const licenseId = '55555555-5555-5555-5555-555555555555';
+const salesBaseUrl = 'https://sales.example.test/api/v1';
+const licenseRoute = '/sales/test-drives/license-images';
+const licenseUrl = salesBaseUrl + licenseRoute + '/' + leadId + '/' + licenseId;
+const uploadedLicense = { imageId: licenseId, licenseImageUrl: licenseUrl, contentType: 'image/png', sizeBytes: 8 };
 const quoteDraft = {
   lead_id: leadId, variant_id: 12, sales_staff_id: staffId,
   base_price: 800000000, discount_amount: 25000000, registration_fee_estimated: 80000000,
@@ -177,6 +190,87 @@ test('booking in demo does not mark a lead as having completed the test drive', 
   await assert.rejects(sales.createTestDrive({
     ...appointmentDraft, appointment_date: '29/02/2096 - 10:00', license_image_url: 'file:///demo.jpg',
   }), /đã có lịch/i);
+});
+
+test('uploads a binary file for the selected lead, and reuses its reference if booking must be retried', async () => {
+  let uploads = 0;
+  let bookings = 0;
+  const image = { uri: 'blob:preview', file: new Blob(['test png'], { type: 'image/png' }) };
+  const sales = loadSales({ baseUrl: salesBaseUrl, post: async (url, body, options) => {
+    if (url.endsWith(licenseRoute)) {
+      uploads++;
+      assert.deepEqual({ ...options.params }, { leadId });
+      assert.deepEqual([...body.keys()], ['file']);
+      assert.equal(body.get('file').type, 'image/png');
+      assert.equal(await body.get('file').text(), 'test png');
+      return { data: { data: uploadedLicense } };
+    }
+    assert.equal(url, salesBaseUrl + '/sales/test-drives');
+    assert.deepEqual({ ...body }, {
+      leadId, vin, appointmentDate: '2096-02-29T02:30:00.000Z', licenseImageUrl: licenseUrl,
+    });
+    if (++bookings === 1) throw new Error('Sales chưa xác nhận lịch');
+    return { data: { data: { ...body, id: 'confirmed', customerId, salesStaffId: staffId, status: 'SCHEDULED' } } };
+  } });
+  const { license_image_url: ignored, ...draft } = appointmentDraft;
+  let savedUrl;
+  const remember = (url) => { savedUrl = url; };
+  await assert.rejects(sales.createTestDriveWithLicense({ ...draft, appointment_date: 'sai' }, image, undefined, remember), /ngày/i);
+  assert.equal(uploads, 0);
+  await assert.rejects(sales.createTestDriveWithLicense(draft, image, undefined, remember), /chưa xác nhận lịch/);
+  assert.equal(savedUrl, licenseUrl);
+  assert.equal((await sales.createTestDriveWithLicense(draft, image, savedUrl, remember)).appointment_id, 'confirmed');
+  assert.equal(uploads, 1);
+  assert.equal(bookings, 2);
+});
+
+test('validates selected file, HTTPS transport and booking ownership at the upload boundary', async () => {
+  const sales = loadSales({ baseUrl: salesBaseUrl });
+  await assert.rejects(sales.uploadTestDriveLicense(leadId, {
+    uri: 'file:///license.heic', mimeType: 'image/heic',
+  }), /JPEG hoặc PNG/);
+  await assert.rejects(sales.uploadTestDriveLicense(leadId, {
+    uri: 'file:///license.jpeg', fileSize: 5 * 1024 ** 2 + 1,
+  }), /5 MiB/);
+  const insecure = loadSales({ baseUrl: 'http://sales.example.test/api/v1' });
+  await assert.rejects(insecure.uploadTestDriveLicense(leadId, {
+    uri: 'file:///license.jpeg',
+  }), /HTTPS/);
+  const invalid = loadSales({ baseUrl: salesBaseUrl, post: async () => ({ data: { data: {
+    ...uploadedLicense, licenseImageUrl: licenseUrl.replace(leadId, customerId),
+  } } }) });
+  await assert.rejects(invalid.uploadTestDriveLicense(leadId, {
+    uri: 'blob:preview', file: new Blob(['x'], { type: 'image/png' }),
+  }), /ảnh.*không hợp lệ/i);
+});
+
+test('sends the device URI as a native multipart file and reads private images through the configured Sales API', async () => {
+  const parts = [];
+  class NativeForm {
+    append(...args) { parts.push(args); }
+  }
+  const sales = loadSales({
+    baseUrl: salesBaseUrl, platform: 'android', formData: NativeForm,
+    post: async (url, _, options) => {
+      assert.equal(url, salesBaseUrl + licenseRoute);
+      assert.equal(options.headers['Content-Type'], 'multipart/form-data');
+      return { data: { data: uploadedLicense } };
+    },
+    get: async (url, options) => {
+      assert.equal(url, licenseUrl);
+      assert.equal(options.responseType, 'arraybuffer');
+      return { data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer,
+        headers: { 'content-type': 'image/png' } };
+    },
+  });
+  assert.equal(await sales.uploadTestDriveLicense(leadId, {
+    uri: 'file:///verified.png', mimeType: 'image/png',
+  }), licenseUrl);
+  assert.deepEqual(parts.map(([key, file]) => [key, { ...file }]), [['file', {
+    name: 'license.png', uri: 'file:///verified.png', type: 'image/png',
+  }]]);
+  assert.equal(await sales.getTestDriveLicense(leadId, licenseId), 'data:image/png;base64,iVBORw0KGgo=');
+  await assert.rejects(sales.getTestDriveLicense(leadId, 'https://another.example.test/license.png'), /không hợp lệ/i);
 });
 
 test('reopens both demo receipts after reload without retaining the license photo', async () => {
@@ -328,9 +422,15 @@ test('loads Sales test-drive history without returning private license URLs to t
       id: 'td-server', leadId, customerId, salesStaffId: staffId, vin, appointmentDate,
       customer: { id: customerId, fullName: 'Khách đặt lịch' },
       status: 'COMPLETED', licenseImageUrl: appointmentDraft.license_image_url, feedbackNotes: 'Đã lái thử',
+    }, {
+      id: 'td-managed', leadId, customerId, salesStaffId: staffId, vin, appointmentDate,
+      status: 'SCHEDULED', licenseImageUrl: licenseUrl,
+    }, {
+      id: 'td-other-lead-image', leadId, customerId, salesStaffId: staffId, vin, appointmentDate,
+      status: 'SCHEDULED', licenseImageUrl: licenseUrl.replace(leadId, customerId),
     }] } };
   } });
-  const [record] = await sales.getRecentTestDrives();
+  const [record, managed, wrongLead] = await sales.getRecentTestDrives();
   assert.equal(record.appointment_id, 'td-server');
   assert.equal(record.customer_name, 'Khách đặt lịch');
   assert.equal(record.vehicle_inventory_id, vin);
@@ -339,6 +439,9 @@ test('loads Sales test-drive history without returning private license URLs to t
   assert.equal(record.feedback_notes, 'Đã lái thử');
   assert.equal(record.has_license_image, true);
   assert.equal(record.license_image_url, undefined);
+  assert.equal(managed.license_image_id, licenseId);
+  assert.equal(managed.license_image_url, undefined);
+  assert.equal(wrongLead.license_image_id, undefined);
 });
 
 test('reserves a VIN against an approved quotation and uses the reservation returned by Sales', async () => {
@@ -393,7 +496,7 @@ test('keeps the demo VIN conflict and alternative independent of the Sales API',
 });
 
 test('preserves the Sales HTTP status and business code for a VIN conflict', async () => {
-  const client = loadAxiosClient(async (config) => {
+  const { axiosClient: client } = loadAxiosModule(async (config) => {
     throw new axios.AxiosError('Conflict', 'ERR_BAD_REQUEST', config, undefined, {
       status: 409, data: { code: 'VIN_ALREADY_RESERVED', message: 'VIN reservation request could not be completed' },
     });
@@ -401,6 +504,21 @@ test('preserves the Sales HTTP status and business code for a VIN conflict', asy
   await assert.rejects(client.post('/sales/vin-reservations', {}), {
     status: 409, code: 'VIN_ALREADY_RESERVED', message: 'VIN reservation request could not be completed',
   });
+});
+
+test('uses the Sales JWT for private image calls and preserves a denied read', async () => {
+  const { axiosClient: client, tokenStorage } = loadAxiosModule(async (config) => {
+    assert.equal(config.headers.Authorization, 'Bearer test-sales-token');
+    if (config.method === 'post') {
+      return { data: { data: uploadedLicense }, status: 201, headers: {}, config };
+    }
+    assert.equal(config.url, licenseUrl);
+    throw new axios.AxiosError('Forbidden', 'ERR_BAD_REQUEST', config, undefined, { status: 403 });
+  });
+  await tokenStorage.setToken('test-sales-token');
+  const sales = loadSales({ baseUrl: salesBaseUrl, client });
+  await sales.uploadTestDriveLicense(leadId, { uri: 'blob:preview', file: new Blob(['test'], { type: 'image/png' }) });
+  await assert.rejects(sales.getTestDriveLicense(leadId, licenseId), { status: 403 });
 });
 
 test('looks up an incoming VIN from fresh inventory for the same variant', async () => {

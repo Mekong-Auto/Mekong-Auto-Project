@@ -171,6 +171,7 @@ axiosClient.interceptors.request.use(
 axiosClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<{ message?: string; error?: string; code?: string }>) => {
+    if (error.code === 'ERR_CANCELED') return Promise.reject(error);
     // Trường hợp 1: Không nhận được phản hồi từ Server (Mất mạng, sai IP LAN, hoặc Timeout)
     if (!error.response) {
       const friendlyNetMsg =

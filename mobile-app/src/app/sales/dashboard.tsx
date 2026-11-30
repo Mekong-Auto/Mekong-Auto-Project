@@ -28,7 +28,7 @@ import {
   TestDriveAppointment,
 } from '../../types/database';
 import { salesService, type SalesQuotationRecord, type SalesTestDriveRecord } from '../../services/salesService';
-import { ApiRequestError, USE_MOCK_API } from '../../services/axiosClient';
+import { ApiRequestError, tokenStorage, USE_MOCK_API } from '../../services/axiosClient';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -203,11 +203,20 @@ export default function SalesDashboardScreen() {
 
   const [appointmentDate, setAppointmentDate] = useState(defaultSalesAppointment);
   const [appointmentPickerOpen, setAppointmentPickerOpen] = useState(false);
-  const [licensePhoto, setLicensePhoto] = useState<{ uri: string; leadId: string } | null>(null);
+  const [licensePhoto, setLicensePhoto] = useState<{
+    asset: ImagePicker.ImagePickerAsset; leadId: string; uploadedUrl?: string;
+  } | null>(null);
   const [submittingTD, setSubmittingTD] = useState(false);
+  const testDriveRequestInProgress = useRef(false);
 
   const [sessionLicensePhotos, setSessionLicensePhotos] = useState<Record<string, string>>({});
   const [licenseViewer, setLicenseViewer] = useState<{ uri: string; title: string } | null>(null);
+  const [openingLicense, setOpeningLicense] = useState<string | null>(null);
+  const licenseRead = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    licenseRead.current?.abort();
+    licenseRead.current = null;
+  }, []);
 
   const [selectedVariantCar, setSelectedVariantCar] =
     useState<VehicleInventoryItem | null>(null);
@@ -216,7 +225,8 @@ export default function SalesDashboardScreen() {
   const [registrationInput, setRegistrationInput] = useState('');
   const [submittingQuote, setSubmittingQuote] = useState(false);
   const quoteRequestInProgress = useRef(false);
-  const licenseUri = licensePhoto?.leadId === selectedLead?.lead_id ? licensePhoto?.uri ?? null : null;
+  const licenseDraft = licensePhoto?.leadId === selectedLead?.lead_id ? licensePhoto : null;
+  const licenseUri = licenseDraft?.asset.uri;
   const testDriveCar = inventory.find((car) => car.status === 'TEST_DRIVE');
 
   const scrollToTop = () => {
@@ -229,7 +239,14 @@ export default function SalesDashboardScreen() {
     vinSelectionRequest.current++;
   }, []);
 
+  const cancelLicenseRead = () => {
+    licenseRead.current?.abort();
+    licenseRead.current = null;
+    setOpeningLicense(null);
+  };
+
   const handleSwitchTab = (nextTab: SalesTab) => {
+    cancelLicenseRead();
     cancelVinSelection();
     setVinHoldSelection(null);
     setActiveTab(nextTab);
@@ -396,18 +413,19 @@ export default function SalesDashboardScreen() {
   };
 
   const handlePickLicensePhoto = async () => {
-    if (!selectedLead) return;
+    if (!selectedLead || testDriveRequestInProgress.current) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       quality: 0.7,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     });
     if (!result.canceled && result.assets[0]?.uri) {
-      setLicensePhoto({ uri: result.assets[0].uri, leadId: selectedLead.lead_id });
+      setLicensePhoto({ asset: result.assets[0], leadId: selectedLead.lead_id });
     }
   };
 
   const handleTakeLicensePhoto = async () => {
-    if (!selectedLead) return;
+    if (!selectedLead || testDriveRequestInProgress.current) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
       showModal({
@@ -419,12 +437,12 @@ export default function SalesDashboardScreen() {
     }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
     if (!result.canceled && result.assets[0]?.uri) {
-      setLicensePhoto({ uri: result.assets[0].uri, leadId: selectedLead.lead_id });
+      setLicensePhoto({ asset: result.assets[0], leadId: selectedLead.lead_id });
     }
   };
 
   const handleScheduleTestDrive = async () => {
-    if (submittingTD || !USE_MOCK_API) return;
+    if (testDriveRequestInProgress.current) return;
     if (!selectedLead) {
       showModal({
         type: 'error',
@@ -433,7 +451,7 @@ export default function SalesDashboardScreen() {
       });
       return;
     }
-    if (!licenseUri) {
+    if (!licenseDraft?.asset.uri) {
       showModal({
         type: 'error',
         title: 'Thiếu ảnh Giấy phép lái xe',
@@ -451,37 +469,71 @@ export default function SalesDashboardScreen() {
       return;
     }
 
+    testDriveRequestInProgress.current = true;
     setSubmittingTD(true);
     try {
-      const created = await salesService.createTestDrive({
+      const created = await salesService.createTestDriveWithLicense({
         lead_id: selectedLead.lead_id,
         customer_id: selectedLead.customer_id ?? '',
         vehicle_inventory_id: testDriveCar.vin,
         sales_staff_id: selectedLead.assigned_sales_staff_id,
         appointment_date: appointmentDate,
-        license_image_url: licenseUri,
         feedback_notes: `Khách ${selectedLead.customer_name} đăng ký lái thử ngoài showroom`,
+      }, licenseDraft.asset, licenseDraft.uploadedUrl, (uploadedUrl) => {
+        setLicensePhoto((current) => current?.asset === licenseDraft.asset
+          ? { ...current, uploadedUrl } : current);
       });
-      setSessionLicensePhotos((photos) => ({ ...photos, [created.appointment_id]: licenseUri }));
-      setLicensePhoto(null);
+      if (USE_MOCK_API) {
+        setSessionLicensePhotos((photos) => ({ ...photos, [created.appointment_id]: licenseDraft.asset.uri }));
+      }
+      setLicensePhoto((current) => current?.asset === licenseDraft.asset ? null : current);
 
       showModal({
         type: 'success',
-        title: 'Đã đặt lịch lái thử demo',
-        receipt: driveReceipt(created, selectedLead.customer_name, [testDriveCar.model_name, testDriveCar.variant_name].filter(Boolean).join(' ')),
+        title: USE_MOCK_API ? 'Đã đặt lịch lái thử demo' : 'Đã đặt lịch lái thử',
+        receipt: driveReceipt(created, selectedLead.customer_name,
+          [testDriveCar.model_name, testDriveCar.variant_name].filter(Boolean).join(' '),
+          USE_MOCK_API ? undefined : 'Đã đính kèm trên Sales'),
         actions: [
           { label: 'Đóng', variant: 'secondary' },
           { label: 'Xem lịch đã đặt', onPress: () => openHistory('LEADS') },
         ],
       });
     } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) return;
       showModal({
         type: 'error',
         title: 'Lỗi đặt lịch lái thử',
         message: error instanceof Error ? error.message : 'Không thể tạo lịch hẹn lái thử lúc này.',
       });
     } finally {
+      testDriveRequestInProgress.current = false;
       setSubmittingTD(false);
+    }
+  };
+
+  const openStoredLicense = async (drive: SalesTestDriveRecord) => {
+    if (!drive.license_image_id || licenseRead.current) return;
+    const request = new AbortController();
+    licenseRead.current = request;
+    setOpeningLicense(drive.appointment_id);
+    try {
+      const uri = await salesService.getTestDriveLicense(drive.lead_id, drive.license_image_id, request.signal);
+      if (!request.signal.aborted) setLicenseViewer({ uri, title: 'Giấy phép lái xe' });
+    } catch (error) {
+      if (request.signal.aborted || (error instanceof ApiRequestError && error.status === 401)) return;
+      showModal({
+        type: 'error',
+        title: 'Không mở được ảnh bằng lái',
+        message: error instanceof ApiRequestError && error.status === 403
+          ? 'Tài khoản của bạn không có quyền xem ảnh bằng lái này.'
+          : error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      if (licenseRead.current === request) {
+        licenseRead.current = null;
+        setOpeningLicense(null);
+      }
     }
   };
 
@@ -809,10 +861,12 @@ export default function SalesDashboardScreen() {
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => {
+          onPress: async () => {
+            cancelLicenseRead();
             setLicensePhoto(null);
             setLicenseViewer(null);
             setSessionLicensePhotos({});
+            if (!USE_MOCK_API) await tokenStorage.clearAuth();
             router.replace('/?step=login' as Href);
           },
         },
@@ -865,7 +919,7 @@ export default function SalesDashboardScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <AutomotiveBackdrop />
-      <StaffHeader onLogout={handleConfirmLogout} />
+      <StaffHeader onLogout={handleConfirmLogout} disabled={submittingTD} />
 
       {activeTab === 'CUSTOMERS' ? (
         <SalesCustomerDirectory />
@@ -957,7 +1011,8 @@ export default function SalesDashboardScreen() {
                   return {
                     receipt: driveReceipt(drive, drive.customer_name, drive.vehicle_name),
                     summary: formatSalesAppointment(drive.appointment_date),
-                    licensePhoto: uri ? { uri, title: `Giấy phép lái xe • ${drive.customer_name}` } : null,
+                    onOpenLicense: uri ? () => setLicenseViewer({ uri, title: `Giấy phép lái xe • ${drive.customer_name}` }) : undefined,
+                    licenseNotice: uri ? undefined : 'Ảnh chỉ xem được trong phiên đặt lịch.',
                   };
                 })
                 : liveTestDrives.map((drive) => {
@@ -967,13 +1022,16 @@ export default function SalesDashboardScreen() {
                   return {
                     receipt: driveReceipt(drive, drive.customer_name, vehicleName, licenseLabel, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
+                    onOpenLicense: drive.license_image_id ? () => void openStoredLicense(drive) : undefined,
+                    openingLicense: openingLicense === drive.appointment_id,
+                    licenseNotice: drive.has_license_image && !drive.license_image_id
+                      ? 'Ảnh của lịch cũ chưa hỗ trợ mở trong app.' : undefined,
                   };
                 })}
               error={historyError}
               loading={loadingHistory}
               onRetry={() => void loadHistory('LEADS')}
-              onNavigate={scrollToTop}
-              onViewLicense={setLicenseViewer}
+              onNavigate={() => { cancelLicenseRead(); scrollToTop(); }}
             />
           )}
           {showHistory && activeTab === 'QUOTE' && (
@@ -1072,6 +1130,7 @@ export default function SalesDashboardScreen() {
                           activeOpacity={0.8}
                           onPress={() => {
                             if (selectedLead?.lead_id !== lead.lead_id) {
+                              if (testDriveRequestInProgress.current) return;
                               cancelVinSelection();
                               setVinHoldSelection(null);
                               setLicensePhoto(null);
@@ -1159,10 +1218,11 @@ export default function SalesDashboardScreen() {
                   <Text style={styles.fieldLabel}>
                     Ảnh chụp Giấy phép lái xe hợp lệ *
                   </Text>
-                  {USE_MOCK_API ? <View style={styles.photoRow}>
+                  <View style={styles.photoRow}>
                     <TouchableOpacity
                       style={styles.photoBtn}
                       onPress={handleTakeLicensePhoto}
+                      disabled={submittingTD}
                     >
                       <Ionicons name="camera-outline" size={15} color={COLORS.white} />
                       <Text style={styles.photoBtnText}>Chụp bằng lái</Text>
@@ -1170,15 +1230,13 @@ export default function SalesDashboardScreen() {
                     <TouchableOpacity
                       style={styles.photoBtnOutline}
                       onPress={handlePickLicensePhoto}
+                      disabled={submittingTD}
                     >
                       <Ionicons name="images-outline" size={15} color={COLORS.text} />
-                      <Text style={styles.photoBtnOutlineText}>Chọn ảnh mẫu</Text>
+                      <Text style={styles.photoBtnOutlineText}>{USE_MOCK_API ? 'Chọn ảnh mẫu' : 'Chọn ảnh bằng lái'}</Text>
                     </TouchableOpacity>
-                  </View> : (
-                    <Text style={styles.subHint}>
-                      Cần kết nối kho lưu trữ bảo mật của Sales để gửi ảnh bằng lái và đặt lịch thật.
-                    </Text>
-                  )}
+                  </View>
+                  {!USE_MOCK_API && <Text style={styles.subHint}>JPEG hoặc PNG · Tối đa 5 MiB</Text>}
 
                   {licenseUri && (
                     <TouchableOpacity
@@ -1205,10 +1263,16 @@ export default function SalesDashboardScreen() {
                   <TouchableOpacity
                     style={styles.primaryBtn}
                     onPress={handleScheduleTestDrive}
-                    disabled={submittingTD || !USE_MOCK_API}
+                    disabled={submittingTD}
+                    accessibilityState={{ disabled: submittingTD, busy: submittingTD }}
                   >
                     {submittingTD ? (
-                      <ActivityIndicator color={COLORS.white} />
+                      <>
+                        <ActivityIndicator color={COLORS.white} />
+                        <Text style={styles.primaryBtnText}>
+                          {!USE_MOCK_API && !licenseDraft?.uploadedUrl ? 'Đang gửi ảnh…' : 'Đang đặt lịch…'}
+                        </Text>
+                      </>
                     ) : (
                       <>
                         <Text style={styles.primaryBtnText}>Xác nhận Lịch Lái Thử</Text>
@@ -1631,6 +1695,7 @@ export default function SalesDashboardScreen() {
         visible={licenseViewer !== null}
         images={licenseViewer ? [licenseViewer.uri] : []}
         title={licenseViewer?.title}
+        cachePolicy="none"
         onClose={() => setLicenseViewer(null)}
       />
     </SafeAreaView>

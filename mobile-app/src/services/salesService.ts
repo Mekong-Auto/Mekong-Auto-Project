@@ -13,6 +13,7 @@ import {
 } from './axiosClient';
 import { parseSalesAppointment } from '../utils/salesAppointment';
 import { readDemoSalesRecords, saveDemoSalesRecord } from './salesDemoHistory';
+import { Platform } from 'react-native';
 
 type SalesResponse<T> = { data: T };
 
@@ -114,8 +115,93 @@ export type SalesQuotationRecord = SalesQuotation & {
 export type SalesTestDriveRecord = Omit<TestDriveAppointment, 'license_image_url'> & {
   customer_name: string;
   has_license_image: boolean;
+  license_image_id?: string;
 };
 
+export type SalesLicenseAttachment = {
+  uri: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  fileSize?: number;
+  file?: File;
+  width?: number;
+  height?: number;
+};
+
+type TestDriveDraft = Omit<TestDriveAppointment, 'appointment_id' | 'status' | 'license_image_url'>;
+type LicenseImageUpload = { imageId: string; licenseImageUrl: string; contentType: string; sizeBytes: number };
+const LICENSE_ROUTE = '/sales/test-drives/license-images';
+const LICENSE_MAX_BYTES = 5 * 1024 ** 2;
+const uuidPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const licensePathPattern = /^\/api\/v1\/sales\/test-drives\/license-images\/([^/]+)\/([^/]+)$/;
+
+function isLicenseType(type: unknown): type is 'image/jpeg' | 'image/png' {
+  return type === 'image/jpeg' || type === 'image/png';
+}
+
+function managedLicenseId(value: unknown, leadId: string): string | undefined {
+  if (typeof value !== 'string' || !uuidPattern.test(leadId)) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return;
+    const [, urlLeadId, imageId] = licensePathPattern.exec(url.pathname) ?? [];
+    if (urlLeadId?.toLowerCase() === leadId.toLowerCase() && imageId && uuidPattern.test(imageId)) {
+      return imageId.toLowerCase();
+    }
+  } catch {
+    // Old receipts may point to external storage rather than the managed Sales API.
+  }
+}
+
+function secureLicenseEndpoint(path = LICENSE_ROUTE): string {
+  const endpoint = resolveServiceUrl('sales', path);
+  let url: URL | undefined;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    // Invalid configuration uses the same message as an insecure connection.
+  }
+  if (url?.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Cần cấu hình URL Sales HTTPS để gửi hoặc mở ảnh bằng lái.');
+  }
+  return url.href;
+}
+
+function licenseForm(photo: SalesLicenseAttachment): FormData {
+  const declaredType = photo.file?.type || photo.mimeType;
+  const name = (photo.fileName || photo.uri).split(/[?#]/, 1)[0].toLowerCase();
+  const type = declaredType && declaredType !== 'application/octet-stream'
+    ? declaredType
+    : name.endsWith('.png') ? 'image/png' : /\.jpe?g$/.test(name) ? 'image/jpeg' : undefined;
+  if (!isLicenseType(type)) throw new Error('Chọn ảnh bằng lái định dạng JPEG hoặc PNG.');
+  const size = photo.file?.size ?? photo.fileSize;
+  if (size != null && (size <= 0 || size > LICENSE_MAX_BYTES)) {
+    throw new Error('Ảnh bằng lái phải có dữ liệu và không vượt quá 5 MiB.');
+  }
+  const { width = 0, height = 0 } = photo;
+  if (width > 8000 || height > 8000 || width * height > 25_000_000) {
+    throw new Error('Ảnh bằng lái quá lớn. Vui lòng chọn ảnh có kích thước nhỏ hơn.');
+  }
+  const filename = type === 'image/png' ? 'license.png' : 'license.jpg';
+  const body = new FormData();
+  if (photo.file) {
+    body.append('file', photo.file.type === type ? photo.file : new Blob([photo.file], { type }), filename);
+  } else if (Platform.OS !== 'web' && /^(file|content):\/\//i.test(photo.uri)) {
+    // React Native FormData uses the local URI to stream the selected file.
+    body.append('file', { name: filename, uri: photo.uri, type } as unknown as Blob);
+  } else {
+    throw new Error('Không đọc được tệp ảnh. Vui lòng chọn lại ảnh bằng lái.');
+  }
+  return body;
+}
+
+function requireTestDriveVin(value: string): string {
+  const vin = value.trim().toUpperCase();
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) {
+    throw new Error('Chọn xe lái thử có VIN hợp lệ từ kho xe.');
+  }
+  return vin;
+}
 function isApprovedForHold(quote: SalesQuotationRecord): boolean {
   return quote.approval_status === 'APPROVED' &&
     (!quote.valid_until || Date.parse(quote.valid_until) > Date.now());
@@ -370,6 +456,62 @@ export const salesService = {
       .sort((a, b) => (b.ai_score ?? -1) - (a.ai_score ?? -1));
   },
 
+  async uploadTestDriveLicense(leadId: string, photo: SalesLicenseAttachment): Promise<string> {
+    if (!uuidPattern.test(leadId)) throw new Error('Mã khách hàng tiềm năng không hợp lệ.');
+    const endpoint = secureLicenseEndpoint();
+    const { data } = await axiosClient.post<SalesResponse<LicenseImageUpload>>(endpoint, licenseForm(photo), {
+      params: { leadId },
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 45000,
+    });
+    const image = data?.data;
+    if (typeof image?.imageId !== 'string' ||
+      managedLicenseId(image.licenseImageUrl, leadId) !== image.imageId.toLowerCase() ||
+      !isLicenseType(image.contentType) || !Number.isSafeInteger(image.sizeBytes) ||
+      image.sizeBytes <= 0 || image.sizeBytes > LICENSE_MAX_BYTES) {
+      throw new Error('Sales trả về thông tin ảnh bằng lái không hợp lệ.');
+    }
+    return image.licenseImageUrl;
+  },
+
+  async getTestDriveLicense(leadId: string, imageId: string, signal?: AbortSignal): Promise<string> {
+    if (!uuidPattern.test(leadId) || !uuidPattern.test(imageId)) {
+      throw new Error('Mã ảnh bằng lái không hợp lệ.');
+    }
+    const endpoint = secureLicenseEndpoint(`${LICENSE_ROUTE}/${leadId}/${imageId}`);
+    const { data, headers } = await axiosClient.get<ArrayBuffer>(endpoint, {
+      signal, responseType: 'arraybuffer', timeout: 30000,
+      headers: { Accept: 'image/jpeg, image/png' },
+    });
+    const type = headers['content-type'];
+    if (!isLicenseType(type) || !(data instanceof ArrayBuffer) ||
+      data.byteLength === 0 || data.byteLength > LICENSE_MAX_BYTES) {
+      throw new Error('Sales trả về dữ liệu ảnh bằng lái không hợp lệ.');
+    }
+    const bytes = new Uint8Array(data);
+    const chunkSize = 8190; // Divisible by three for base64 without padding inside the image.
+    let base64 = '';
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      base64 += btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
+    }
+    return `data:${type};base64,${base64}`;
+  },
+
+  async createTestDriveWithLicense(
+    draft: TestDriveDraft, photo: SalesLicenseAttachment,
+    uploadedUrl: string | undefined, rememberUpload: (url: string) => void,
+  ): Promise<TestDriveAppointment> {
+    if (USE_MOCK_API) return salesService.createTestDrive({ ...draft, license_image_url: photo.uri });
+    parseSalesAppointment(draft.appointment_date);
+    requireTestDriveVin(draft.vehicle_inventory_id);
+    secureLicenseEndpoint('/sales/test-drives');
+    const url = uploadedUrl && managedLicenseId(uploadedUrl, draft.lead_id)
+      ? uploadedUrl
+      : await salesService.uploadTestDriveLicense(draft.lead_id, photo);
+    rememberUpload(url);
+    return salesService.createTestDrive({ ...draft, license_image_url: url });
+  },
+
   // Đặt lịch lái thử kèm ảnh bằng lái xe (Bảng test_drive_appointments - mekong_sales)
   async createTestDrive(
     payload: Omit<TestDriveAppointment, 'appointment_id' | 'status'>
@@ -405,10 +547,7 @@ export const salesService = {
       return created;
     }
     const licenseImageUrl = requireUploadedLicense(payload.license_image_url);
-    const vin = payload.vehicle_inventory_id.trim().toUpperCase();
-    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) {
-      throw new Error('Chọn xe lái thử có VIN hợp lệ từ kho xe.');
-    }
+    const vin = requireTestDriveVin(payload.vehicle_inventory_id);
     const url = resolveServiceUrl('sales', '/sales/test-drives');
     const { data } = await axiosClient.post<SalesResponse<TestDriveResponse>>(url, {
       leadId: payload.lead_id,
@@ -456,6 +595,7 @@ export const salesService = {
         status: drive.status,
         feedback_notes: drive.feedbackNotes,
         has_license_image: Boolean(drive.licenseImageUrl),
+        license_image_id: managedLicenseId(drive.licenseImageUrl, drive.leadId),
       };
     });
   },
