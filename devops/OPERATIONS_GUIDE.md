@@ -36,8 +36,9 @@
 - **[backend-ci.yml](../.github/workflows/backend-ci.yml), [ai-ci.yml](../.github/workflows/ai-ci.yml), [parts-ci.yml](../.github/workflows/parts-ci.yml):** Giữ nguyên bộ test của nhóm, bổ sung `concurrency` (tự hủy lần chạy cũ khi push liên tiếp), quét động mọi file migration mới và `workflow_dispatch` (nút chạy tay trên GitHub Actions).
 
 ### 1.5. Bộ Script Vận hành, Kịch bản Tải k6 & Bộ Mẫu hỗ trợ đồng đội
-- **[devops/scripts/start-infra.ps1](scripts/start-infra.ps1):** Bật nhanh chỉ phần hạ tầng nền (6 CSDL, Redis, MinIO, Adminer, Mockoon) cho các bạn Dev code trên máy cá nhân.
-- **[devops/scripts/smoke-test.ps1](scripts/smoke-test.ps1):** Tự động kiểm tra sức khỏe 10 điểm trên toàn hệ thống và in bảng PASS/FAIL kèm thời gian phản hồi.
+- **[devops/scripts/start-infra.ps1](scripts/start-infra.ps1):** Bật nhanh chỉ phần hạ tầng nền (6 CSDL, Redis, MinIO + `minio-init`, Adminer, Mockoon) cho các bạn Dev code trên máy cá nhân.
+- **[devops/scripts/start-sales-https-tunnel.ps1](scripts/start-sales-https-tunnel.ps1):** Mở đường hầm HTTPS có chứng chỉ TLS tin cậy (Cloudflare Quick Tunnel qua Docker) trỏ vào `sales-service:8082` để điện thoại thật kiểm thử luồng ảnh GPLX (P21) qua `SALES_LICENSE_STORAGE_PUBLIC_ORIGIN`.
+- **[devops/scripts/smoke-test.ps1](scripts/smoke-test.ps1):** Tự động kiểm tra sức khỏe 11 điểm trên toàn hệ thống (gồm kiểm tra chặn `403` anonymous trên bucket private `mekong-sales-private`) và in bảng PASS/FAIL kèm thời gian phản hồi.
 - **[devops/scripts/backup-db.ps1](scripts/backup-db.ps1) & [devops/scripts/restore-db.ps1](scripts/restore-db.ps1):** Sao lưu và khôi phục 1 hoặc cả 6 CSDL PostgreSQL 17, dùng `pg_dump -f` + `docker cp` + `psql -f` để bảo toàn 100% tiếng Việt UTF-8 trên Windows, có tự dọn bản cũ và bước xác nhận `YES` chống ghi đè nhầm.
 - **[devops/k6/tc_conc_01_hold_vin.js](k6/tc_conc_01_hold_vin.js):** Kịch bản tải đồng thời 20 luồng ảo (`20 VUs`) giữ cùng 1 mã VIN kiểm chứng chống Race Condition (`EVD_02`: `1 lệnh 2xx` + `19 lệnh 409 Conflict`).
 - **[devops/templates/](templates/):** Bộ file mẫu `java-service.Dockerfile.template` và `application-service.yml.template` giúp 5 dịch vụ Backend sắp hoàn thiện ghép vào Docker chỉ trong 30 giây.
@@ -108,6 +109,26 @@ docker compose -f devops/docker/docker-compose.yml down
 # Tắt và XÓA SẠCH ổ dữ liệu để test cài mới từ đầu (cẩn thận khi dùng!)
 docker compose -f devops/docker/docker-compose.yml down -v
 ```
+
+### Bước 6: Kích hoạt lưu trữ ảnh GPLX riêng tư cho Sales (P21 — MinIO Private + HTTPS Mobile)
+Container `mekong-minio-init` tự động tạo bucket private `mekong-sales-private` (khóa `anonymous = none`, không public-read) mỗi khi chạy `docker compose up -d`. Để bật đầy đủ tính năng P21 trên `sales-service` và test từ điện thoại thật:
+1. Tạo file `devops/docker/.env` (không commit lên Git) và đặt credential riêng cho Sales (khác `minioadmin`, secret tối thiểu 16 ký tự):
+   ```dotenv
+   SALES_LICENSE_IMAGE_STORAGE_ENABLED=true
+   SALES_LICENSE_STORAGE_ENDPOINT=http://minio:9000
+   SALES_LICENSE_STORAGE_BUCKET=mekong-sales-private
+   SALES_LICENSE_STORAGE_ACCESS_KEY=sales-license-svc
+   SALES_LICENSE_STORAGE_SECRET_KEY=<secret-ngau-nhien-toi-thieu-16-ky-tu>
+   ```
+2. Chạy script mở đường hầm HTTPS chứng chỉ tin cậy (Cloudflare Quick Tunnel) ở 1 cửa sổ PowerShell riêng:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\devops\scripts\start-sales-https-tunnel.ps1
+   ```
+3. Lấy URL `https://<random>.trycloudflare.com` dán vào `SALES_LICENSE_STORAGE_PUBLIC_ORIGIN` trong `devops/docker/.env`, sau đó nạp lại `minio-init` và `sales-service`:
+   ```powershell
+   docker compose -f devops/docker/docker-compose.yml up -d --force-recreate minio-init sales-service
+   ```
+   - `minio-init` sẽ tự động tạo user IAM riêng và gắn policy `sales-license-images-policy` chỉ cho phép `GetBucketLocation`, `PutObject`, `GetObject` và `ListBucket` (khóa theo prefix `sales/license-images/*`) trên bucket private của Sales — cấm xóa object, cấm tạo bucket, cấm đổi policy và cấm truy cập `mekong-workshop`.
 
 ---
 

@@ -117,6 +117,12 @@ public class SecurityConfig {
                                 && (request.getContextPath() + "/api/v1/sales/test-drives").equals(request.getRequestURI())
                                 && request.getParameterMap().containsKey("salesStaffId"))
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/test-drives/license-images")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/test-drives/license-images/*/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")

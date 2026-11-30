@@ -55,6 +55,88 @@ services:
     networks:
       - mekong-net
 
+  minio-init:
+    # Tự động khởi tạo bucket private riêng cho Sales (P21) và cấp IAM policy quyền tối thiểu trên prefix sales/license-images/*
+    image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
+    container_name: mekong-minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ "$${SALES_BUCKET}" = "$${WORKSHOP_BUCKET}" ]; then
+          echo "ERROR: SALES_LICENSE_STORAGE_BUCKET must not reuse MINIO_BUCKET ($${WORKSHOP_BUCKET})." >&2
+          exit 1
+        fi
+
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        # 1. Provision bucket private riêng cho Sales và khóa tuyệt đối không cho public-read
+        mc mb --ignore-existing "local/$$SALES_BUCKET"
+        mc anonymous set none "local/$$SALES_BUCKET" >/dev/null
+        echo "Private bucket '$$SALES_BUCKET' ensured (anonymous access = none)."
+
+        # 2. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
+        case "$$SALES_ACCESS_KEY:$$SALES_SECRET_KEY" in
+          :|*:|:*|CHANGE_ME*|*:CHANGE_ME*)
+            echo "Sales MinIO IAM user skipped (set real SALES_LICENSE_STORAGE_ACCESS_KEY and SALES_LICENSE_STORAGE_SECRET_KEY in devops/docker/.env to enable P21)."
+            exit 0
+            ;;
+        esac
+
+        if [ "$${SALES_ACCESS_KEY}" = "$${MINIO_ROOT_USER}" ]; then
+          echo "ERROR: SALES_LICENSE_STORAGE_ACCESS_KEY must not reuse MINIO_ROOT_USER." >&2
+          exit 1
+        fi
+
+        cat <<EOF > /tmp/sales-license-policy.json
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "SalesLicenseBucketLocationOnly",
+              "Effect": "Allow",
+              "Action": ["s3:GetBucketLocation"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET"]
+            },
+            {
+              "Sid": "SalesLicenseListPrefixOnly",
+              "Effect": "Allow",
+              "Action": ["s3:ListBucket"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET"],
+              "Condition": {
+                "StringLike": {
+                  "s3:prefix": ["sales/license-images/*"]
+                }
+              }
+            },
+            {
+              "Sid": "SalesLicenseReadWriteObjectsOnly",
+              "Effect": "Allow",
+              "Action": ["s3:PutObject", "s3:GetObject"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET/sales/license-images/*"]
+            }
+          ]
+        }
+        EOF
+
+        mc admin user add local "$$SALES_ACCESS_KEY" "$$SALES_SECRET_KEY" >/dev/null
+        mc admin policy create local sales-license-images-policy /tmp/sales-license-policy.json >/dev/null
+        mc admin policy attach local sales-license-images-policy --user "$$SALES_ACCESS_KEY" >/dev/null || true
+        rm -f /tmp/sales-license-policy.json
+        echo "Scoped IAM policy 'sales-license-images-policy' attached for Sales license-image credential on $$SALES_BUCKET/sales/license-images/*."
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      WORKSHOP_BUCKET: ${MINIO_BUCKET:-mekong-workshop}
+      SALES_BUCKET: ${SALES_LICENSE_STORAGE_BUCKET:-mekong-sales-private}
+      SALES_ACCESS_KEY: ${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
+      SALES_SECRET_KEY: ${SALES_LICENSE_STORAGE_SECRET_KEY:-}
+    networks:
+      - mekong-net
+
   database-init:
     image: postgres:17-alpine
     container_name: mekong-database-init
@@ -228,10 +310,21 @@ services:
       - SALES_JWT_AUDIENCE=${SALES_JWT_AUDIENCE:-mekong-sales}
       - SALES_JWT_ROLES_CLAIM=${SALES_JWT_ROLES_CLAIM:-roles}
       - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
+      # Lưu trữ ảnh GPLX riêng tư (P21) — mặc định tắt cho tới khi cấu hình đủ credential riêng & HTTPS origin trong devops/docker/.env
+      - SALES_LICENSE_IMAGE_STORAGE_ENABLED=${SALES_LICENSE_IMAGE_STORAGE_ENABLED:-false}
+      - SALES_LICENSE_STORAGE_ENDPOINT=${SALES_LICENSE_STORAGE_ENDPOINT:-http://minio:9000}
+      - SALES_LICENSE_STORAGE_BUCKET=${SALES_LICENSE_STORAGE_BUCKET:-mekong-sales-private}
+      - SALES_LICENSE_STORAGE_ACCESS_KEY=${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
+      - SALES_LICENSE_STORAGE_SECRET_KEY=${SALES_LICENSE_STORAGE_SECRET_KEY:-}
+      - SALES_LICENSE_STORAGE_PUBLIC_ORIGIN=${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:-}
     depends_on:
       postgres:
         condition: service_healthy
       database-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
         condition: service_completed_successfully
       mockoon-oem:
         condition: service_healthy
