@@ -113,7 +113,8 @@ export interface Lead {
   customer_name: string; // Hiển thị trên danh sách Lead
   customer_phone: string;
   assigned_sales_staff_id: string;
-  source: 'WEB_PORTAL' | 'SHOWROOM_DIRECT' | 'HOTLINE' | 'FACEBOOK' | 'EVENT';
+  source: 'WEB_PORTAL' | 'SHOWROOM_DIRECT' | 'HOTLINE' | 'FACEBOOK' | 'EVENT'
+    | 'SHOWROOM' | 'WEBSITE' | 'PHONE' | 'REFERRAL' | 'OTHER';
   interested_model_id: number;
   interested_model_name?: string;
   lead_status: LeadStatus;
@@ -167,6 +168,7 @@ export interface SalesQuotation {
   sales_staff_id: string;
   base_price: number;
   discount_amount: number;
+  accessories_amount?: number;
   registration_fee_estimated: number;
   insurance_estimated: number;
   total_amount: number;

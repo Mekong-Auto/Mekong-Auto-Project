@@ -1,7 +1,7 @@
 import { create, isAxiosError, type AxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 
-import type { CustomerVehicle, RecallAlert } from '../types/database';
+import type { CustomerVehicle, JobTaskStatus, RecallAlert } from '../types/database';
 
 export const USE_WORKSHOP_INTAKE_API = __DEV__ &&
   process.env.EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API?.toLowerCase() === 'true';
@@ -72,6 +72,29 @@ export type WorkshopJobCard = {
   createdAt?: string;
   intakePhotos?: string[];
 };
+
+export type WorkshopJobTask = {
+  id: string;
+  jobCardId: string;
+  taskName: string;
+  technicianId: string | null;
+  technicianName?: string | null;
+  bayId: number | null;
+  bayNumber?: string | null;
+  standardLaborHours: number;
+  hourlyRate: number;
+  status: JobTaskStatus;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+};
+
+const taskStatuses: readonly JobTaskStatus[] = ['PENDING', 'DISPATCHED', 'IN_PROGRESS', 'PAUSED', 'FINISHED'];
+
+export function isWorkshopJobTask(task: WorkshopJobTask | null): task is WorkshopJobTask {
+  return typeof task?.id === 'string' && isWorkshopId(task.id) &&
+    typeof task.jobCardId === 'string' && isWorkshopId(task.jobCardId) &&
+    typeof task.taskName === 'string' && taskStatuses.includes(task.status);
+}
 
 export type IntakeDraft = {
   jobCardNumber: string;
@@ -338,6 +361,15 @@ export const workshopIntakeService = {
   async getJobCard(id: string): Promise<WorkshopJobCard> {
     if (!isWorkshopId(id)) throw new Error('Mã phiếu Workshop không hợp lệ.');
     return requireJobCard(await request<WorkshopJobCard>({ url: `/services/job-cards/${id}` }), id);
+  },
+
+  async getJobCardTasks(id: string): Promise<WorkshopJobTask[]> {
+    if (!isWorkshopId(id)) throw new Error('Mã phiếu Workshop không hợp lệ.');
+    const work = await request<WorkshopJobTask[]>({ url: `/services/job-cards/${id}/tasks` });
+    if (!Array.isArray(work) || work.some((task) => !isWorkshopJobTask(task) || task.jobCardId !== id)) {
+      throw new Error('Workshop trả về hạng mục công việc không hợp lệ.');
+    }
+    return work;
   },
 
   async saveReception(

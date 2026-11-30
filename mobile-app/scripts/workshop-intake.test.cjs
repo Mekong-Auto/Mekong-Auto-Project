@@ -62,6 +62,46 @@ function loadService(respond, settings) {
   return loadServiceModule('workshopIntakeService', respond, settings).workshopIntakeService;
 }
 
+test('describes assignment separately from opening a Job Card or failing to load its work', () => {
+  const { describeAssignment } = loadWorkshopModule('../utils/workshopDisplay', {});
+  const assigned = { technicianId: advisorId };
+  const waiting = { technicianId: null };
+  assert.match(describeAssignment(null), /Chưa tải được/);
+  assert.match(describeAssignment([]), /Chưa có hạng mục/);
+  assert.match(describeAssignment([waiting]), /Chờ Quản đốc phân công/);
+  assert.match(describeAssignment([waiting, assigned]), /1\/2/);
+  assert.match(describeAssignment([assigned, assigned]), /2\/2/);
+});
+
+test('reads the saved Job Card tasks with their assignment and checks the card boundary', async () => {
+  const task = {
+    id: '99999999-9999-9999-9999-999999999999', jobCardId: cardId,
+    taskName: 'Kiểm tra phanh', status: 'PENDING', technicianId: null, bayId: null,
+  };
+  let tasks = [task];
+  const service = loadService(({ url, auth }) => {
+    assert.equal(auth.username, 'advisor');
+    if (url === '/services/service-bays') return [];
+    assert.equal(url, `/services/job-cards/${cardId}/tasks`);
+    return tasks;
+  });
+  await service.signIn('advisor', 'advisor-test-password');
+  const [unassigned] = await service.getJobCardTasks(cardId);
+  assert.equal(unassigned.technicianId, null);
+  assert.equal(unassigned.bayId, null);
+
+  tasks = [{ ...task, status: 'IN_PROGRESS', technicianId: advisorId, technicianName: 'Kỹ thuật viên A', bayId: 2, bayNumber: 'BAY-02' }];
+  const [assigned] = await service.getJobCardTasks(cardId);
+  assert.equal(assigned.status, 'IN_PROGRESS');
+  assert.equal(assigned.technicianName, 'Kỹ thuật viên A');
+  assert.equal(assigned.bayNumber, 'BAY-02');
+
+  tasks = [{ ...task, jobCardId: customerId }];
+  await assert.rejects(service.getJobCardTasks(cardId), /không hợp lệ/i);
+  tasks = [];
+  assert.equal((await service.getJobCardTasks(cardId)).length, 0);
+});
+
 test('uses the iPhone Workshop URL and rewrites dev photo hosts without changing the Android URL', async () => {
   const settings = {
     baseURL: 'http://10.0.2.2:8084/api/v1',

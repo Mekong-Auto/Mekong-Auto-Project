@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import type { LuxuryReceiptData } from './LuxuryModal';
 
-type LicensePhoto = { uri: string; title: string };
-type HistoryItem = { receipt: LuxuryReceiptData; summary: string; licensePhoto?: LicensePhoto | null };
+type HistoryItem = {
+  receipt: LuxuryReceiptData;
+  summary: string;
+  onOpenLicense?: () => void;
+  openingLicense?: boolean;
+  licenseNotice?: string;
+  onSubmit?: () => void;
+};
 
 type Props = {
   title: string;
@@ -14,15 +20,18 @@ type Props = {
   emptyMessage: string;
   items: HistoryItem[];
   error: string | null;
+  loading?: boolean;
+  submitting?: boolean;
   onRetry: () => void;
   onNavigate: () => void;
-  onViewLicense?: (photo: LicensePhoto) => void;
 };
 
 const searchableText = (value: string) => value.toLowerCase().normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
-export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, error, onRetry, onNavigate, onViewLicense }: Props) {
+export function SalesHistoryPanel({
+  title, detailTitle, emptyMessage, items, error, loading, submitting, onRetry, onNavigate,
+}: Props) {
   const [query, setQuery] = useState('');
   const [openCode, setOpenCode] = useState<string | null>(null);
   const item = items.find(({ receipt }) => receipt.code === openCode);
@@ -34,7 +43,7 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
   }
 
   if (item) {
-    const { receipt: detail, licensePhoto } = item;
+    const { receipt: detail, onOpenLicense, openingLicense, licenseNotice } = item;
     return (
       <View style={styles.panel}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
@@ -43,7 +52,7 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
         </TouchableOpacity>
         <Text style={styles.title} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
-          <Text style={styles.code}>{detail.code}</Text>
+          <Text selectable style={styles.code}>{detail.code}</Text>
           {detail.badgeText && <Text style={styles.badge}>{detail.badgeText}</Text>}
         </View>
         <View style={styles.detailRow}>
@@ -56,20 +65,34 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
             <Text style={[styles.detailValue, row.highlight && styles.highlight]}>{row.value}</Text>
           </View>
         ))}
-        {licensePhoto && onViewLicense && (
+        {onOpenLicense && (
           <TouchableOpacity
             style={styles.inlineButton}
-            onPress={() => onViewLicense(licensePhoto)}
+            onPress={onOpenLicense}
+            disabled={openingLicense}
             accessibilityRole="button"
+            accessibilityState={{ busy: openingLicense, disabled: openingLicense }}
           >
-            <Ionicons name="image-outline" size={18} color={COLORS.brand600} />
-            <Text style={styles.link}>Xem ảnh bằng lái</Text>
+            {openingLicense
+              ? <ActivityIndicator size="small" color={COLORS.brand600} />
+              : <Ionicons name="image-outline" size={18} color={COLORS.brand600} />}
+            <Text style={styles.link}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
           </TouchableOpacity>
         )}
-        {licensePhoto === null && (
-          <Text style={styles.caption}>Ảnh chỉ xem được trong phiên đặt lịch.</Text>
-        )}
+        {licenseNotice && <Text style={styles.caption}>{licenseNotice}</Text>}
         {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
+        {item.onSubmit && (
+          <TouchableOpacity
+            style={styles.inlineButton}
+            onPress={item.onSubmit}
+            disabled={loading || submitting || Boolean(error)}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
+          >
+            {submitting && <ActivityIndicator size="small" color={COLORS.brand600} />}
+            <Text style={styles.link}>Gửi duyệt báo giá</Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   }
@@ -81,7 +104,9 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
   return (
     <View style={styles.panel}>
       <Text style={styles.title} accessibilityRole="header">{title}</Text>
-      {error ? (
+      {loading ? (
+        <ActivityIndicator size="small" color={COLORS.brand600} accessibilityLabel="Đang tải lịch sử" />
+      ) : error ? (
         <>
           <Text style={styles.caption} accessibilityLiveRegion="polite">{error}</Text>
           <TouchableOpacity style={styles.inlineButton} onPress={onRetry} accessibilityRole="button">
@@ -112,11 +137,11 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
             >
               <View style={styles.itemContent}>
                 <View style={styles.recordHeader}>
-                  <Text style={styles.code}>{receipt.code}</Text>
+                  <Text style={styles.customer}>{receipt.primaryValue}</Text>
                   {receipt.badgeText && <Text style={styles.badge}>{receipt.badgeText}</Text>}
                 </View>
-                <Text style={styles.customer}>{receipt.primaryValue}</Text>
                 <Text style={styles.caption}>{summary}</Text>
+                <Text style={styles.listCode}>{receipt.code}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
             </TouchableOpacity>
@@ -130,36 +155,37 @@ export function SalesHistoryPanel({ title, detailTitle, emptyMessage, items, err
 const styles = StyleSheet.create({
   panel: {
     backgroundColor: COLORS.white,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
     borderWidth: 1,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     gap: SPACING.md,
     ...SHADOWS.card,
   },
-  title: { fontSize: 20, fontFamily: FONTS.bold, color: COLORS.text },
+  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   inlineButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: SPACING.xs },
   link: { color: COLORS.brand600, fontFamily: FONTS.semibold, },
   search: {
-    backgroundColor: COLORS.mist, color: COLORS.text, minHeight: 46,
-    paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.line,
+    backgroundColor: AUTOMOTIVE.canvas, color: COLORS.text, minHeight: 48,
+    paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
   },
   listItem: {
-    borderColor: COLORS.line, borderWidth: 1, borderRadius: RADIUS.lg,
+    borderColor: AUTOMOTIVE.border, borderWidth: 1, borderRadius: RADIUS.lg,
     flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, padding: SPACING.md,
   },
   itemContent: { flex: 1, gap: SPACING.xs },
   recordHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: SPACING.sm, rowGap: SPACING.xs },
-  code: { color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
+  code: { flexShrink: 1, color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
+  listCode: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18 },
   badge: {
     color: COLORS.brand700, backgroundColor: COLORS.brand50,
     paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
     fontSize: 10, fontFamily: FONTS.bold,
   },
-  customer: { color: COLORS.text, fontFamily: FONTS.semibold, fontSize: 15 },
-  caption: { color: COLORS.muted, fontSize: 13 },
+  customer: { flexShrink: 1, color: COLORS.navy, fontFamily: FONTS.bold, fontSize: 16 },
+  caption: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19 },
   detailRow: { paddingTop: SPACING.md, gap: SPACING.xs, borderTopColor: COLORS.line, borderTopWidth: 1 },
-  detailLabel: { color: COLORS.muted, fontSize: 13 },
+  detailLabel: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13 },
   detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
   highlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
 });

@@ -13,6 +13,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -70,6 +71,8 @@ export const useLuxuryModal = (): LuxuryModalContextValue => {
 export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const { width, fontScale } = useWindowDimensions();
+  const stackRows = Math.min(width - 32, 446) / fontScale < 370;
   const [visible, setVisible] = useState(false);
   const [modalOptions, setModalOptions] = useState<ShowLuxuryModalOptions | null>(
     null
@@ -162,14 +165,6 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
         ]
       : [{ label: 'Đã hiểu', variant: 'primary' }];
 
-  const nowFormatted = new Date().toLocaleString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-
   return (
     <LuxuryModalContext.Provider value={{ showModal, hideModal }}>
       {children}
@@ -185,6 +180,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       >
         <Animated.View style={[styles.backdrop, { opacity: fadeAnim }]}>
           <Pressable
+            accessible={false}
+            importantForAccessibility="no"
             style={StyleSheet.absoluteFill}
             onPress={() => {
               if (modalOptions?.dismissable !== false) hideModal();
@@ -193,6 +190,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
 
           {modalOptions && (
             <Animated.View
+              accessibilityViewIsModal
               style={[
                 styles.modalContainer,
                 SHADOWS.modal,
@@ -208,8 +206,10 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                 keyboardShouldPersistTaps="handled"
               >
                 <View style={styles.headerWrap}>
-                  {renderHeaderIcon(modalOptions.type)}
-                  <Text accessibilityRole="header" style={styles.titleText}>{modalOptions.title}</Text>
+                  <View style={styles.titleRow}>
+                    {renderHeaderIcon(modalOptions.type)}
+                    <Text accessibilityRole="header" style={styles.titleText}>{modalOptions.title}</Text>
+                  </View>
                   {modalOptions.message ? (
                     <Text style={styles.messageText}>{modalOptions.message}</Text>
                   ) : null}
@@ -219,7 +219,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                   <View style={styles.receiptCard}>
                     <View style={styles.receiptHeader}>
                       <View style={styles.receiptHeaderText}>
-                        <Text style={styles.receiptCodeLabel}>MÃ PHIẾU ĐIỆN TỬ</Text>
+                        <Text style={styles.receiptCodeLabel}>Mã phiếu</Text>
                         <Text style={styles.receiptCodeValue} selectable>
                           {modalOptions.receipt.code}
                         </Text>
@@ -233,7 +233,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       ) : null}
                     </View>
 
-                    <View style={styles.dashedDivider} />
+                    <View style={styles.divider} />
 
                     <View style={styles.primaryBox}>
                       <Text style={styles.primaryLabel}>
@@ -244,15 +244,16 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       </Text>
                     </View>
 
-                    <View style={styles.dashedDivider} />
+                    <View style={styles.divider} />
 
                     <View style={styles.rowsContainer}>
                       {modalOptions.receipt.rows.map((row, index) => (
-                        <View key={`${row.label}-${index}`} style={styles.receiptRow}>
-                          <Text style={styles.rowLabel}>{row.label}</Text>
+                        <View key={`${row.label}-${index}`} style={[styles.receiptRow, stackRows && styles.stackedRow]}>
+                          <Text style={[styles.rowLabel, !stackRows && styles.labelColumn]}>{row.label}</Text>
                           <Text
                             style={[
                               styles.rowValue,
+                              !stackRows && styles.valueColumn,
                               row.highlight && styles.rowValueHighlight,
                             ]}
                           >
@@ -262,9 +263,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       ))}
                     </View>
 
-                    <View style={styles.dashedDivider} />
-
-                    <View style={styles.receiptFooter}>
+                    {!!modalOptions.receipt.timestamp && <View style={styles.receiptFooter}>
                       <Ionicons
                         name="time-outline"
                         size={13}
@@ -272,9 +271,9 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       />
                       <Text style={styles.timestampText}>
                         Thời gian ghi nhận:{' '}
-                        {modalOptions.receipt.timestamp || nowFormatted}
+                        {modalOptions.receipt.timestamp}
                       </Text>
-                    </View>
+                    </View>}
                   </View>
                 )}
               </ScrollView>
@@ -283,7 +282,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
               <View
                 style={[
                   styles.actionsRow,
-                  defaultActions.length > 1 && styles.actionsRowMultiple,
+                  defaultActions.length > 1 && (stackRows ? styles.actionsStacked : styles.actionsRowMultiple),
                 ]}
               >
                 {defaultActions.map((act, idx) => {
@@ -295,7 +294,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       activeOpacity={0.85}
                       style={[
                         styles.actionBtn,
-                        defaultActions.length > 1 && { flex: 1 },
+                        defaultActions.length > 1 && !stackRows && { flex: 1 },
                         isSecondary
                           ? styles.actionBtnSecondary
                           : isDanger
@@ -348,145 +347,34 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   modalBody: { flexGrow: 0, flexShrink: 1 },
-  headerWrap: {
-    alignItems: 'center',
-  },
-  iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  titleText: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 20,
-    letterSpacing: -0.3,
-    color: COLORS.text,
-    textAlign: 'center',
-    lineHeight: 26,
-  },
-  messageText: {
-    marginTop: SPACING.sm,
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.muted,
-    textAlign: 'center',
-  },
-  receiptCard: {
-    marginTop: SPACING.lg,
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  receiptHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  receiptHeaderText: {
-    flexBasis: 174,
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  receiptCodeLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    color: COLORS.muted,
-    letterSpacing: 1.1,
-  },
-  receiptCodeValue: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 15,
-    letterSpacing: -0.2,
-    color: COLORS.text,
-    marginTop: 3,
-  },
-  receiptBadge: {
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-  },
-  receiptBadgeText: {
-    fontFamily: FONTS.extraBold,
-    color: COLORS.white,
-    fontSize: 10,
-    letterSpacing: 0.4,
-  },
-  dashedDivider: {
-    height: 1,
-    borderWidth: 0.8,
-    borderColor: COLORS.line,
-    borderStyle: 'dashed',
-    marginVertical: SPACING.md,
-  },
-  primaryBox: {
-    backgroundColor: COLORS.white,
-    padding: SPACING.md,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  primaryLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    color: COLORS.muted,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  primaryValue: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 15,
-    color: COLORS.brandBlue,
-    marginTop: 3,
-  },
-  rowsContainer: {
-    gap: 10,
-  },
-  receiptRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  rowLabel: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.muted,
-    flex: 0.9,
-  },
-  rowValue: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.text,
-    textAlign: 'right',
-    flex: 1.5,
-  },
-  rowValueHighlight: {
-    fontSize: 13,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.brandBlue,
-  },
-  receiptFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-  },
-  timestampText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 11,
-    color: COLORS.muted,
-  },
+  headerWrap: { gap: SPACING.sm },
+  titleRow: { flexDirection: 'row', gap: SPACING.md, alignItems: 'center' },
+  iconCircle: { width: 38, height: 38, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
+  titleText: { flex: 1, fontFamily: FONTS.bold, fontSize: 21, lineHeight: 28, color: COLORS.navy },
+  messageText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 21, color: COLORS.muted },
+  receiptCard: { marginTop: SPACING.lg, paddingHorizontal: SPACING.md, paddingVertical: SPACING.lg,
+    backgroundColor: COLORS.surfaceSubtle, borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.md },
+  receiptHeader: { alignItems: 'flex-start', gap: SPACING.sm },
+  receiptHeaderText: { alignSelf: 'stretch', gap: 3 },
+  receiptCodeLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
+  receiptCodeValue: { fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
+  receiptBadge: { maxWidth: '100%', backgroundColor: COLORS.brand50, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 11, color: COLORS.brand700 },
+  divider: { height: 1, backgroundColor: COLORS.line, marginVertical: SPACING.md },
+  primaryBox: { gap: 3 },
+  primaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
+  primaryValue: { fontFamily: FONTS.bold, fontSize: 16, lineHeight: 23, color: COLORS.text },
+  rowsContainer: { gap: SPACING.md },
+  receiptRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
+  stackedRow: { flexDirection: 'column', gap: 2, alignItems: 'stretch' },
+  rowLabel: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19, color: COLORS.muted },
+  labelColumn: { flex: 0.9 },
+  rowValue: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text },
+  valueColumn: { flex: 1.4, textAlign: 'right' },
+  rowValueHighlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
+  receiptFooter: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: SPACING.md },
+  timestampText: { flexShrink: 1, fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
+  actionsStacked: { gap: SPACING.xs },
   actionsRow: {
     marginTop: SPACING.xl,
   },
@@ -517,6 +405,7 @@ const styles = StyleSheet.create({
   actionBtnText: {
     fontFamily: FONTS.bold,
     fontSize: 14,
+    textAlign: 'center',
   },
   actionBtnTextPrimary: {
     color: COLORS.white,
