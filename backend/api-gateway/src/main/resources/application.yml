@@ -1,0 +1,95 @@
+server:
+  port: ${SERVER_PORT:8080}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    compatibility-verifier:
+      enabled: false
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns:
+              - "http://localhost:5173"
+              - "http://localhost:5174"
+              - "http://localhost:5175"
+              - "http://localhost:3000"
+              - "http://127.0.0.1:*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+      routes:
+        # 1. Identity & Auth Service (Đăng nhập, Đăng xuất, RBAC, JWKS)
+        - id: identity-auth
+          uri: ${IDENTITY_SERVICE_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/auth/**,/.well-known/jwks.json,/api/v1/identity/**
+
+        # 2. Sales & CRM Service (Lead, Lái thử, Báo giá, Hợp đồng, Đặt cọc)
+        - id: sales-service
+          uri: ${SALES_SERVICE_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/sales/**
+
+        # 3. Vehicle Inventory Service (Kho xe, VIN Lock, PDI, Incoming Vehicles)
+        - id: vehicle-service
+          uri: ${VEHICLE_SERVICE_URI:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/vehicles/**,/api/v1/vin-reservations/**
+
+        # 4. Workshop & Warranty Service (Đặt hẹn, Tiếp nhận, Job Card, 25 Khoang, Bảo hành, Triệu hồi)
+        - id: workshop-service
+          uri: ${WORKSHOP_SERVICE_URI:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/services/**,/api/v1/workshop/**
+
+        - id: workshop-websocket
+          uri: ${WORKSHOP_WS_URI:ws://localhost:8084}
+          predicates:
+            - Path=/ws-workshop/**
+
+        # 5. Spare Parts Service (6.000 mã phụ tùng, Bán lẻ quầy, Xuất kho, Backorder)
+        - id: parts-service
+          uri: ${PARTS_SERVICE_URI:http://localhost:8085}
+          predicates:
+            - Path=/api/v1/parts/**
+
+        # 6. Finance & Cashier Service (Thu cọc, Thanh toán 100%, Thu chi hộ, Quyết toán)
+        - id: finance-service
+          uri: ${FINANCE_SERVICE_URI:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/finance/**
+
+        # 7. AI & Data Service (Lead Scoring Hot/Warm/Cold, Dự báo phụ tùng)
+        - id: ai-service
+          uri: ${AI_SERVICE_URI:http://localhost:8000}
+          predicates:
+            - Path=/api/v1/ai/**
+
+gateway:
+  security:
+    jwk-set-uri: ${IDENTITY_JWK_SET_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${IDENTITY_JWT_ISSUER:http://identity-service:8081}
+    audience: ${IDENTITY_JWT_AUDIENCE:mekong-3s}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

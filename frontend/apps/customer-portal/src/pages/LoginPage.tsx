@@ -1,7 +1,6 @@
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
-import { useAuth } from '@mekong/auth';
-import type { AuthSession } from '@mekong/types';
+import { loginWithIdentity, useAuth } from '@mekong/auth';
 import { ArrowRight, Check, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { demoCustomer } from '../data/account';
 import { Button } from '../components/ui/Button';
@@ -10,36 +9,29 @@ import { Logo } from '../components/site/Logo';
 export function LoginPage() {
   const { signIn, isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState(demoCustomer.email);
-  const [password, setPassword] = useState('mekong2026');
+  const [email, setEmail] = useState('kh.nguyenvanan');
+  const [password, setPassword] = useState('MekongAuto@2026');
   const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   if (isAuthenticated) {
-    return <Navigate to="/customer/repair-tracking" replace />;
+    return <Navigate to="/customer/garage" replace />;
   }
 
-  const handleLogin = (event: FormEvent) => {
+  const handleLogin = async (event: FormEvent) => {
     event.preventDefault();
-    if (!email.includes('@') || password.length < 6) {
-      setError('Email hoặc mật khẩu chưa đúng. Với bản demo, mật khẩu cần từ 6 ký tự.');
-      return;
+    setError('');
+    setLoading(true);
+    try {
+      const session = await loginWithIdentity(email.trim(), password, 'customer');
+      signIn(session);
+      navigate('/customer/garage', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Tài khoản hoặc mật khẩu chưa đúng.');
+    } finally {
+      setLoading(false);
     }
-
-    const session: AuthSession = {
-      accessToken: 'demo-access-token',
-      refreshToken: 'demo-refresh-token',
-      user: {
-        id: demoCustomer.id,
-        username: email,
-        displayName: demoCustomer.fullName,
-        roles: ['CUSTOMER'],
-        permissions: ['CUSTOMER_PORTAL_READ', 'CUSTOMER_APPROVE_SERVICE', 'CUSTOMER_REVIEW_CREATE'],
-      },
-    };
-
-    signIn(session);
-    navigate('/customer/repair-tracking');
   };
 
   return (
@@ -102,17 +94,17 @@ export function LoginPage() {
           <form onSubmit={handleLogin} className="mt-7 space-y-4">
             <div>
               <label htmlFor="email" className="text-[12.5px] font-semibold text-ink-2">
-                Email
+                Tên đăng nhập hoặc Email
               </label>
               <div className="relative mt-1.5">
                 <Mail size={16} className="absolute top-1/2 left-4 -translate-y-1/2 text-muted" />
                 <input
                   id="email"
-                  type="email"
+                  type="text"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   className="h-12 w-full rounded-2xl border border-line bg-white pr-4 pl-11 text-[14px] text-ink focus:border-ink focus:outline-none"
-                  placeholder="ban@example.com"
+                  placeholder="kh.nguyenvanan hoặc email"
                 />
               </div>
             </div>
@@ -146,8 +138,8 @@ export function LoginPage() {
               <p className="rounded-xl bg-red-50 px-3 py-2 text-[12px] font-medium text-red-600">{error}</p>
             ) : null}
 
-            <Button type="submit" full size="lg">
-              Đăng nhập
+            <Button type="submit" full size="lg" disabled={loading}>
+              {loading ? 'Đang xác thực…' : 'Đăng nhập'}
               <ArrowRight size={17} />
             </Button>
           </form>

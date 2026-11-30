@@ -1,0 +1,14 @@
+{
+  "name": "mekong-auto-3s-root",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install:frontend": "npm --prefix frontend install",
+    "dev:customer": "npm --prefix frontend run dev:customer",
+    "dev:staff": "npm --prefix frontend run dev:staff",
+    "dev:admin": "npm --prefix frontend run dev:admin",
+    "build:frontend": "npm --prefix frontend run build",
+    "type-check": "npm --prefix frontend run type-check",
+    "lint": "npm --prefix frontend run lint"
+  }
+}
