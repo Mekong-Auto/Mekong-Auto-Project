@@ -37,7 +37,7 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final StringRedisTemplate redisTemplate;
 
-    @Value("${identity.security.dev-otp-echo:true}")
+    @Value("${identity.security.dev-otp-echo:false}")
     private boolean devOtpEcho;
 
     public AuthService(

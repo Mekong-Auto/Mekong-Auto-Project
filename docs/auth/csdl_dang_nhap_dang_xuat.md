@@ -261,21 +261,21 @@ ON CONFLICT (role_id, permission_id) DO NOTHING;
 INSERT INTO users (user_id, username, password_hash, full_name, email, phone, department, user_type, is_active)
 VALUES
     -- Nhân sự nội bộ (INTERNAL)
-    ('11111111-1111-4111-8111-111111111101', 'admin.system',    '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Đặng Hệ Thống (Admin)',        'admin@mekongauto.vn',        '0901000101', 'CNTT',          'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111102', 'gm.director',     '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Võ Đại Lý (Giám Đốc)',         'gm@mekongauto.vn',           '0901000102', 'BAN_GIAM_DOC',  'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111103', 'sales.manager',   '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Trần Quốc Quản Lý',            'sales.manager@mekongauto.vn','0901000103', 'KINH_DOANH',    'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111104', 'sales.staff01',   '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Nguyễn Minh Tư Vấn 1',         'sales01@mekongauto.vn',      '0901000104', 'KINH_DOANH',    'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111105', 'sales.staff02',   '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Lê Hoàng Tư Vấn 2',            'sales02@mekongauto.vn',      '0901000105', 'KINH_DOANH',    'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111106', 'service.advisor', '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Phan Thanh Cố Vấn',            'advisor01@mekongauto.vn',    '0901000106', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111107', 'foreman.qc',      '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Hoàng Văn Quản Đốc',           'foreman@mekongauto.vn',      '0901000107', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111108', 'tech.staff01',    '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Đỗ Kỹ Thuật Viên',             'tech01@mekongauto.vn',       '0901000108', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111109', 'vehicle.wh',      '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Bùi Thủ Kho Xe (PDI)',         'vehicle.wh@mekongauto.vn',   '0901000109', 'KHO_XE',        'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111110', 'finance.cashier', '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Phạm Thị Thu Quỹ',             'cashier@mekongauto.vn',      '0901000110', 'TAI_CHINH',     'INTERNAL', TRUE),
-    ('11111111-1111-4111-8111-111111111111', 'parts.wh',        '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Ngô Thủ Kho Phụ Tùng',         'parts.wh@mekongauto.vn',     '0901000111', 'KHO_PHU_TUNG',  'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111101', 'admin.system',    '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Đặng Hệ Thống (Admin)',        'admin@mekongauto.vn',        '0901000101', 'CNTT',          'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111102', 'gm.director',     '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Võ Đại Lý (Giám Đốc)',         'gm@mekongauto.vn',           '0901000102', 'BAN_GIAM_DOC',  'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111103', 'sales.manager',   '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Trần Quốc Quản Lý',            'sales.manager@mekongauto.vn','0901000103', 'KINH_DOANH',    'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111104', 'sales.staff01',   '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Nguyễn Minh Tư Vấn 1',         'sales01@mekongauto.vn',      '0901000104', 'KINH_DOANH',    'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111105', 'sales.staff02',   '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Lê Hoàng Tư Vấn 2',            'sales02@mekongauto.vn',      '0901000105', 'KINH_DOANH',    'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111106', 'service.advisor', '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Phan Thanh Cố Vấn',            'advisor01@mekongauto.vn',    '0901000106', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111107', 'foreman.qc',      '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Hoàng Văn Quản Đốc',           'foreman@mekongauto.vn',      '0901000107', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111108', 'tech.staff01',    '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Đỗ Kỹ Thuật Viên',             'tech01@mekongauto.vn',       '0901000108', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111109', 'vehicle.wh',      '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Bùi Thủ Kho Xe (PDI)',         'vehicle.wh@mekongauto.vn',   '0901000109', 'KHO_XE',        'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111110', 'finance.cashier', '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Phạm Thị Thu Quỹ',             'cashier@mekongauto.vn',      '0901000110', 'TAI_CHINH',     'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111111', 'parts.wh',        '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Ngô Thủ Kho Phụ Tùng',         'parts.wh@mekongauto.vn',     '0901000111', 'KHO_PHU_TUNG',  'INTERNAL', TRUE),
 
     -- Tài khoản Cổng khách hàng (CUSTOMER) - khớp với user_id trong mekong_sales.customers
-    ('11111111-1111-4111-8111-111111111201', 'kh.nguyenvanan',  '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Nguyễn Văn An',                'nguyenvanan.bh@gmail.com',   '0908111222', NULL,            'CUSTOMER', TRUE),
-    ('11111111-1111-4111-8111-111111111202', 'kh.bichngoc',     '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW', 'Trần Thị Bích Ngọc',           'bichngoc.tran@gmail.com',    '0919333444', NULL,            'CUSTOMER', TRUE)
+    ('11111111-1111-4111-8111-111111111201', 'kh.nguyenvanan',  '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Nguyễn Văn An',                'nguyenvanan.bh@gmail.com',   '0908111222', NULL,            'CUSTOMER', TRUE),
+    ('11111111-1111-4111-8111-111111111202', 'kh.bichngoc',     '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Trần Thị Bích Ngọc',           'bichngoc.tran@gmail.com',    '0919333444', NULL,            'CUSTOMER', TRUE)
 ON CONFLICT (user_id) DO NOTHING;
 
 -- 7.5 Gán vai trò cho người dùng (user_roles)

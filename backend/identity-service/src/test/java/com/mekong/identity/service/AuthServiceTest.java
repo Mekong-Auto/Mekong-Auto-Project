@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -124,6 +125,15 @@ class AuthServiceTest {
                 .isInstanceOf(ResponseStatusException.class);
         assertThatCode(() -> passwordPolicyService.validate("MekongAuto@2026!"))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void seedBcryptHashMatchesDefaultDemoPassword() {
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(12);
+        assertThat(encoder.matches(
+                "MekongAuto@2026",
+                "$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we"
+        )).isTrue();
     }
 
     private UserEntity user(String userType, String roleCode, boolean active) {

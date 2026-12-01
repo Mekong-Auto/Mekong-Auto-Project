@@ -20,8 +20,8 @@ export function LoginPage() {
   const { isAuthenticated, isInitializing, user, signIn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [identifier, setIdentifier] = useState('sales.staff01');
-  const [password, setPassword] = useState('MekongAuto@2026');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -75,7 +75,7 @@ export function LoginPage() {
 
         <div>
           <p className="mb-2.5 text-[11px] font-bold tracking-[0.14em] text-white/50 uppercase">
-            Tài khoản mẫu (Mật khẩu: MekongAuto@2026)
+            Chọn nhanh tên đăng nhập mẫu
           </p>
           <div className="grid grid-cols-2 gap-2">
             {DEMO_ACCOUNTS.map((acc) => (
@@ -84,7 +84,6 @@ export function LoginPage() {
                 type="button"
                 onClick={() => {
                   setIdentifier(acc.username);
-                  setPassword('MekongAuto@2026');
                   setError('');
                 }}
                 className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left transition hover:bg-white/10"

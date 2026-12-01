@@ -8,6 +8,7 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -20,11 +21,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -60,23 +62,27 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
 
     private static final List<String> PUBLIC_PATH_PREFIXES = List.of(
             "/api/v1/services/public",
-            "/ws-workshop"
+            "/ws-workshop",
+            "/ws/service-progress"
     );
 
     private final ReactiveStringRedisTemplate redisTemplate;
+    private final WebClient webClient;
     private final AtomicReference<JWKSet> cachedJwkSet = new AtomicReference<>();
 
     @Value("${gateway.security.jwk-set-uri:http://localhost:8081/.well-known/jwks.json}")
-    private String jwkSetUri;
+    private String jwkSetUri = "http://localhost:8081/.well-known/jwks.json";
 
     @Value("${gateway.security.issuer:http://identity-service:8081}")
-    private String expectedIssuer;
+    private String expectedIssuer = "http://identity-service:8081";
 
     @Value("${gateway.security.audience:mekong-3s}")
-    private String expectedAudience;
+    private String expectedAudience = "mekong-3s";
 
-    public JwtAuthGatewayFilter(ReactiveStringRedisTemplate redisTemplate) {
+    @Autowired
+    public JwtAuthGatewayFilter(ReactiveStringRedisTemplate redisTemplate, WebClient.Builder webClientBuilder) {
         this.redisTemplate = redisTemplate;
+        this.webClient = webClientBuilder.build();
     }
 
     @Override
@@ -103,71 +109,123 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
 
         String token = authHeader.substring(7).trim();
         SignedJWT signedJWT;
-        JWTClaimsSet claims;
         try {
             signedJWT = SignedJWT.parse(token);
             if (!JWSAlgorithm.RS256.equals(signedJWT.getHeader().getAlgorithm())) {
                 return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Thuật toán token không hợp lệ");
             }
-            if (!verifySignature(signedJWT)) {
-                return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Chữ ký token không hợp lệ");
-            }
-            claims = signedJWT.getJWTClaimsSet();
-            if (!expectedIssuer.equals(claims.getIssuer())) {
-                return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Nguồn cấp token không hợp lệ");
-            }
-            if (claims.getAudience() == null || !claims.getAudience().contains(expectedAudience)) {
-                return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Đối tượng sử dụng token không hợp lệ");
-            }
-            if (claims.getExpirationTime() == null || claims.getExpirationTime().before(new Date())) {
-                return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Phiên đăng nhập đã hết hạn");
-            }
-            if (claims.getSubject() == null || claims.getJWTID() == null) {
-                return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Token thiếu định danh bắt buộc");
-            }
         } catch (Exception e) {
             return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Token không hợp lệ");
         }
 
-        String jti = claims.getJWTID();
-        Object sidObj = claims.getClaim("sid");
-        String sid = sidObj != null ? sidObj.toString() : null;
-        String userId = claims.getSubject();
-        long iatSec = claims.getIssueTime() != null ? claims.getIssueTime().toInstant().getEpochSecond() : 0L;
+        return verifySignatureReactive(signedJWT)
+                .flatMap(validSignature -> {
+                    if (!Boolean.TRUE.equals(validSignature)) {
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Chữ ký token không hợp lệ");
+                    }
 
-        Mono<Boolean> blacklistedMono = redisTemplate.hasKey(BLACKLIST_PREFIX + jti).onErrorReturn(false);
-        Mono<Boolean> sessionRevokedMono = sid == null
-                ? Mono.just(false)
-                : redisTemplate.hasKey(SESSION_REVOKED_PREFIX + sid).onErrorReturn(false);
-        Mono<Boolean> userRevokedMono = redisTemplate.opsForValue()
-                .get(USER_REVOKED_BEFORE_PREFIX + userId)
-                .map(ts -> iatSec <= Long.parseLong(ts))
-                .defaultIfEmpty(false)
-                .onErrorReturn(false);
+                    JWTClaimsSet claims;
+                    try {
+                        claims = signedJWT.getJWTClaimsSet();
+                    } catch (Exception e) {
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Token không hợp lệ");
+                    }
 
-        return Mono.zip(blacklistedMono, sessionRevokedMono, userRevokedMono).flatMap(tuple -> {
-            if (Boolean.TRUE.equals(tuple.getT1()) || Boolean.TRUE.equals(tuple.getT2()) || Boolean.TRUE.equals(tuple.getT3())) {
-                return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Phiên đăng nhập đã bị đăng xuất hoặc thu hồi");
-            }
+                    if (!expectedIssuer.equals(claims.getIssuer())) {
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Nguồn cấp token không hợp lệ");
+                    }
+                    if (claims.getAudience() == null || !claims.getAudience().contains(expectedAudience)) {
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Đối tượng sử dụng token không hợp lệ");
+                    }
+                    if (claims.getExpirationTime() == null || claims.getExpirationTime().before(new Date())) {
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Phiên đăng nhập đã hết hạn");
+                    }
+                    if (claims.getSubject() == null || claims.getJWTID() == null) {
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Token thiếu định danh bắt buộc");
+                    }
 
-            boolean mustChangePassword = Boolean.TRUE.equals(claims.getClaim("mustChangePassword"));
-            if (mustChangePassword && !isPasswordChangeAllowedPath(path)) {
-                return errorResponse(exchange, HttpStatus.FORBIDDEN, "PASSWORD_CHANGE_REQUIRED", "Bạn phải đổi mật khẩu trước khi tiếp tục");
-            }
+                    String jti = claims.getJWTID();
+                    Object sidObj = claims.getClaim("sid");
+                    String sid = sidObj != null ? sidObj.toString() : null;
+                    String userId = claims.getSubject();
+                    long iatSec = claims.getIssueTime() != null ? claims.getIssueTime().toInstant().getEpochSecond() : 0L;
 
-            List<String> roles = safeStringList(claims.getClaim("roles"));
-            List<String> permissions = safeStringList(claims.getClaim("permissions"));
-            String username = claims.getClaim("username") != null ? claims.getClaim("username").toString() : "";
+                    Mono<Boolean> blacklistedMono = redisTemplate.hasKey(BLACKLIST_PREFIX + jti).onErrorReturn(false);
+                    Mono<Boolean> sessionRevokedMono = sid == null
+                            ? Mono.just(false)
+                            : redisTemplate.hasKey(SESSION_REVOKED_PREFIX + sid).onErrorReturn(false);
+                    Mono<Boolean> userRevokedMono = redisTemplate.opsForValue()
+                            .get(USER_REVOKED_BEFORE_PREFIX + userId)
+                            .map(ts -> iatSec <= Long.parseLong(ts))
+                            .defaultIfEmpty(false)
+                            .onErrorReturn(false);
 
-            ServerHttpRequest mutated = withoutTrustedHeaders(request).mutate()
-                    .header("X-User-Id", userId)
-                    .header("X-Username", username)
-                    .header("X-User-Roles", String.join(",", roles))
-                    .header("X-User-Permissions", String.join(",", permissions))
-                    .build();
+                    return Mono.zip(blacklistedMono, sessionRevokedMono, userRevokedMono).flatMap(tuple -> {
+                        if (Boolean.TRUE.equals(tuple.getT1())
+                                || Boolean.TRUE.equals(tuple.getT2())
+                                || Boolean.TRUE.equals(tuple.getT3())) {
+                            return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Phiên đăng nhập đã bị đăng xuất hoặc thu hồi");
+                        }
 
-            return chain.filter(exchange.mutate().request(mutated).build());
-        });
+                        boolean mustChangePassword = Boolean.TRUE.equals(claims.getClaim("mustChangePassword"));
+                        if (mustChangePassword && !isPasswordChangeAllowedPath(path)) {
+                            return errorResponse(exchange, HttpStatus.FORBIDDEN, "PASSWORD_CHANGE_REQUIRED", "Bạn phải đổi mật khẩu trước khi tiếp tục");
+                        }
+
+                        List<String> roles = safeStringList(claims.getClaim("roles"));
+                        List<String> permissions = safeStringList(claims.getClaim("permissions"));
+                        String username = claims.getClaim("username") != null ? claims.getClaim("username").toString() : "";
+
+                        ServerHttpRequest mutated = withoutTrustedHeaders(request).mutate()
+                                .header("X-User-Id", userId)
+                                .header("X-Username", username)
+                                .header("X-User-Roles", String.join(",", roles))
+                                .header("X-User-Permissions", String.join(",", permissions))
+                                .build();
+
+                        return chain.filter(exchange.mutate().request(mutated).build());
+                    });
+                })
+                .onErrorResume(ex -> errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Không thể xác thực chữ ký token"));
+    }
+
+    private Mono<Boolean> verifySignatureReactive(SignedJWT signedJWT) {
+        String kid = signedJWT.getHeader().getKeyID();
+        JWKSet cached = cachedJwkSet.get();
+        JWK cachedKey = resolveKey(cached, kid);
+        if (cachedKey != null) {
+            return Mono.fromCallable(() -> verifyWithKey(signedJWT, cachedKey));
+        }
+
+        return webClient.get()
+                .uri(jwkSetUri)
+                .retrieve()
+                .bodyToMono(String.class)
+                .timeout(Duration.ofSeconds(3))
+                .flatMap(body -> Mono.fromCallable(() -> {
+                    JWKSet refreshed = JWKSet.parse(body);
+                    cachedJwkSet.set(refreshed);
+                    JWK jwk = resolveKey(refreshed, kid);
+                    return verifyWithKey(signedJWT, jwk);
+                }));
+    }
+
+    private JWK resolveKey(JWKSet jwkSet, String kid) {
+        if (jwkSet == null) {
+            return null;
+        }
+        if (kid != null) {
+            return jwkSet.getKeyByKeyId(kid);
+        }
+        return jwkSet.getKeys().stream().findFirst().orElse(null);
+    }
+
+    private boolean verifyWithKey(SignedJWT signedJWT, JWK jwk) throws Exception {
+        if (!(jwk instanceof RSAKey rsaKey)) {
+            return false;
+        }
+        JWSVerifier verifier = new RSASSAVerifier(rsaKey.toRSAPublicKey());
+        return signedJWT.verify(verifier);
     }
 
     private ServerHttpRequest withoutTrustedHeaders(ServerHttpRequest request) {
@@ -190,24 +248,6 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
                 || "/api/v1/auth/customer/change-password".equals(path)
                 || "/api/v1/auth/me".equals(path)
                 || "/api/v1/auth/logout-all".equals(path);
-    }
-
-    private boolean verifySignature(SignedJWT signedJWT) throws Exception {
-        String kid = signedJWT.getHeader().getKeyID();
-        JWKSet jwkSet = cachedJwkSet.get();
-        JWK jwk = (jwkSet != null && kid != null) ? jwkSet.getKeyByKeyId(kid) : null;
-
-        if (jwk == null) {
-            JWKSet refreshed = JWKSet.load(URI.create(jwkSetUri).toURL());
-            cachedJwkSet.set(refreshed);
-            jwk = (kid != null) ? refreshed.getKeyByKeyId(kid) : refreshed.getKeys().stream().findFirst().orElse(null);
-        }
-
-        if (!(jwk instanceof RSAKey rsaKey)) {
-            return false;
-        }
-        JWSVerifier verifier = new RSASSAVerifier(rsaKey.toRSAPublicKey());
-        return signedJWT.verify(verifier);
     }
 
     private List<String> safeStringList(Object claim) {

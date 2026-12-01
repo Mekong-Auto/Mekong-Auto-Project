@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthSession, CurrentUser } from '@mekong/types';
 import { apiEndpoints } from '@mekong/api-client';
 import { permissionsForRoles } from './permissions';
 import { getDefaultRouteForRoles } from './roles';
-import { logoutAllSessions } from './auth-api';
+import { logoutAllSessions, refreshWithCookie, type AuthPortalScope } from './auth-api';
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -17,7 +17,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const STORAGE_KEY = 'mekong.auth.session';
+const PORTAL_HINT_KEY = 'mekong.auth.portal';
 
 function normalizeSession(session: AuthSession): AuthSession {
   const mergedPermissions = Array.from(
@@ -33,26 +33,23 @@ function normalizeSession(session: AuthSession): AuthSession {
   };
 }
 
-function readStoredSession(): AuthSession | null {
+function readPortalHint(): AuthPortalScope | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(STORAGE_KEY);
-    return raw ? normalizeSession(JSON.parse(raw) as AuthSession) : null;
+    const val = window.sessionStorage.getItem(PORTAL_HINT_KEY);
+    return val === 'customer' || val === 'internal' ? val : null;
   } catch {
     return null;
   }
 }
 
-function persistSession(session: AuthSession | null): void {
+function persistPortalHint(portal: AuthPortalScope | null): void {
   if (typeof window === 'undefined') return;
   try {
-    if (session) {
-      const encoded = JSON.stringify(session);
-      window.sessionStorage.setItem(STORAGE_KEY, encoded);
-      window.localStorage.setItem(STORAGE_KEY, encoded);
+    if (portal) {
+      window.sessionStorage.setItem(PORTAL_HINT_KEY, portal);
     } else {
-      window.sessionStorage.removeItem(STORAGE_KEY);
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.sessionStorage.removeItem(PORTAL_HINT_KEY);
     }
   } catch {
     // Bỏ qua lỗi storage
@@ -60,17 +57,50 @@ function persistSession(session: AuthSession | null): void {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [isInitializing, setIsInitializing] = useState<boolean>(() => readPortalHint() !== null);
+
+  useEffect(() => {
+    const hint = readPortalHint();
+    if (!hint) {
+      setIsInitializing(false);
+      return;
+    }
+
+    let cancelled = false;
+    refreshWithCookie(hint)
+      .then((restored) => {
+        if (!cancelled) {
+          setSession(normalizeSession(restored));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          persistPortalHint(null);
+          setSession(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsInitializing(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const signIn = useCallback((next: AuthSession) => {
     const normalized = normalizeSession(next);
-    persistSession(normalized);
+    const portal: AuthPortalScope = normalized.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
+    persistPortalHint(portal);
     setSession(normalized);
   }, []);
 
   const signOut = useCallback(async () => {
     const current = session;
-    persistSession(null);
+    persistPortalHint(null);
     setSession(null);
 
     if (current?.accessToken && !current.accessToken.startsWith('demo')) {
@@ -93,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOutAll = useCallback(async () => {
     const current = session;
-    persistSession(null);
+    persistPortalHint(null);
     setSession(null);
 
     if (current?.accessToken && !current.accessToken.startsWith('demo')) {
@@ -110,12 +140,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       isAuthenticated: session !== null,
-      isInitializing: false,
+      isInitializing,
       signIn,
       signOut,
       signOutAll,
     }),
-    [session, signIn, signOut, signOutAll],
+    [session, isInitializing, signIn, signOut, signOutAll],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

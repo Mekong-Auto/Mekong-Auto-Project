@@ -322,6 +322,8 @@ services:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
+      identity-service:
+        condition: service_healthy
       minio:
         condition: service_healthy
       minio-init:
@@ -468,6 +470,7 @@ services:
     environment:
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - TZ=Asia/Ho_Chi_Minh
+      - SPRING_PROFILES_ACTIVE=dev
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_identity
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
@@ -542,6 +545,7 @@ services:
   # 6. FRONTEND PORTALS (React 19.3 + Vite + Nginx)
   # ===========================================================================
   customer-portal:
+    profiles: ["frontend"]
     build:
       context: ../../frontend
       dockerfile: Dockerfile
@@ -566,6 +570,7 @@ services:
       - mekong-net
 
   staff-portal:
+    profiles: ["frontend"]
     build:
       context: ../../frontend
       dockerfile: Dockerfile

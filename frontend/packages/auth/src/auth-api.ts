@@ -47,6 +47,23 @@ export async function loginWithIdentity(
   };
 }
 
+export async function refreshWithCookie(portalScope: AuthPortalScope): Promise<AuthSession> {
+  const res = await fetch(`${apiEndpoints.auth}/api/v1/auth/${portalScope}/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    credentials: 'include',
+  });
+  const json = await parseJson<ApiAuthPayload>(res, 'Phiên đăng nhập đã hết hạn.');
+  if (!json.data) {
+    throw new Error('Không thể làm mới phiên đăng nhập.');
+  }
+  return {
+    accessToken: json.data.accessToken,
+    refreshToken: json.data.refreshToken,
+    user: json.data.user,
+  };
+}
+
 export async function registerCustomer(input: {
   fullName: string;
   email: string;

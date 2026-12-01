@@ -9,8 +9,8 @@ import { Logo } from '../components/site/Logo';
 export function LoginPage() {
   const { signIn, isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const [identifier, setIdentifier] = useState('kh.nguyenvanan');
-  const [password, setPassword] = useState('MekongAuto@2026');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);

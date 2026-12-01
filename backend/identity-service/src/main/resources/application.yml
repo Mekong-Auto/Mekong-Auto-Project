@@ -27,7 +27,7 @@ identity:
     remember-me-ttl-seconds: ${IDENTITY_REMEMBER_ME_TTL_SECONDS:2592000}
     key-id: ${IDENTITY_JWT_KEY_ID:mekong-identity-key-1}
   security:
-    dev-otp-echo: ${IDENTITY_DEV_OTP_ECHO:true}
+    dev-otp-echo: ${IDENTITY_DEV_OTP_ECHO:false}
     otp-ttl-seconds: 300
     otp-max-attempts: 5
     otp-resend-cooldown-seconds: 60

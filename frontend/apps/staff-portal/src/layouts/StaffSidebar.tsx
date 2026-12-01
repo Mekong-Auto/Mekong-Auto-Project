@@ -20,13 +20,13 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
     items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)),
   })).filter((group) => group.items.length > 0);
 
+  const toggleGroup = (id: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const handleLogout = async () => {
     await signOut();
     navigate('/login', { replace: true });
-  };
-
-  const toggleGroup = (id: string) => {
-    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
