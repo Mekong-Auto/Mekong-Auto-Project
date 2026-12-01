@@ -1,11 +1,13 @@
 $kind: collection
-description: Chuỗi kiểm thử tích hợp Triệu hồi (50 VIN) -> Tự gắn hạng mục miễn phí -> Backorder -> Nhận hàng -> Warranty Claim OEM (TC_SIM_02A..02F & TC_FIN_03).
+description: Chuỗi kiểm thử tích hợp Triệu hồi (50 VIN) -> Tự gắn hạng mục miễn phí -> Backorder -> Nhận hàng -> Warranty Claim OEM (TC_SIM_02A..02F & TC_FIN_03) bằng RS256 JWT thật.
 variables:
   oem_base_url: http://localhost:3001
   workshop_base_url: http://localhost:8084
   parts_base_url: http://localhost:8085
-  auth_advisor: Basic YWR2aXNvcjpwYXNzd29yZA==
+  seed_password: MekongAuto@2026
   sim_vin: RL4BZ3CDX00000001
   sim_campaign_id: ""
   sim_job_card_id: ""
   sim_po_id: ""
+  live_jwt_service_advisor: ""
+  live_jwt_service_advisor_ts: ""

@@ -1,0 +1,13 @@
+$kind: collection
+description: Bộ kiểm thử tự động Identity Service (8081), API Gateway (8080) và hồi quy 7 lỗi bảo mật/tích hợp SV01 (BUG-AUTH-01..07).
+variables:
+  gateway_base_url: http://localhost:8080
+  identity_base_url: http://localhost:8081
+  customer_portal_url: http://localhost:5173
+  seed_password: MekongAuto@2026
+  staff_access_token: ""
+  staff_refresh_token: ""
+  cust_access_token: ""
+  cust_refresh_token: ""
+  cust_access_token_v2: ""
+  cust_refresh_token_v2: ""

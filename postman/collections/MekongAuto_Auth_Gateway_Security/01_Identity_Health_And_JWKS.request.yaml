@@ -1,0 +1,20 @@
+$kind: http-request
+name: "01. Kiểm tra Identity JWKS RS256 (/.well-known/jwks.json)"
+description: "Xác nhận identity-service (8081) xuất bộ khóa công khai RSA RS256 hợp lệ."
+url: "{{identity_base_url}}/.well-known/jwks.json"
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-01 - Identity JWKS trả HTTP 200 với khóa RSA RS256', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.keys).to.be.an('array').that.is.not.empty;
+          pm.expect(json.keys[0].kty).to.eql('RSA');
+          pm.expect(json.keys[0].alg).to.eql('RS256');
+          pm.expect(json.keys[0].kid).to.be.a('string').and.not.empty;
+      });
+    language: text/javascript
+order: 1000

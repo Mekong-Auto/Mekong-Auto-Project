@@ -6,6 +6,64 @@ method: GET
 headers:
   Accept: "application/json"
 scripts:
+  - type: beforeRequest
+    code: |-
+      // Tự làm sạch toàn bộ cache RS256 JWT khi bắt đầu lượt chạy mới trên Postman Desktop / CLI
+      ['live_jwt_sales_staff01', 'live_jwt_sales_manager', 'live_jwt_finance_cashier',
+       'live_jwt_kh_nguyenvanan', 'live_jwt_service_advisor', 'live_jwt_foreman_qc', 'live_jwt_tech_staff01',
+       'live_jwt_sales_staff01_ts', 'live_jwt_sales_manager_ts', 'live_jwt_finance_cashier_ts',
+       'live_jwt_kh_nguyenvanan_ts', 'live_jwt_service_advisor_ts', 'live_jwt_foreman_qc_ts', 'live_jwt_tech_staff01_ts'].forEach(function (k) {
+          pm.collectionVariables.set(k, '');
+      });
+      pm.collectionVariables.set('e2e_vin', 'RL4BZ3CDX00000001');
+      pm.collectionVariables.set('e2e_sales_model_id', '1');
+      pm.collectionVariables.set('e2e_sales_variant_id', '2');
+
+      // Tự động chọn sẵn 1 cặp (modelId, variantId, vin) IN_WAREHOUSE + PDI PASSED còn trống trong kho
+      var pool = [
+          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057206' },
+          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057218' },
+          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057230' },
+          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057242' },
+          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057254' },
+          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045208' },
+          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045220' },
+          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045232' },
+          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045244' },
+          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045256' },
+          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024202' },
+          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024214' },
+          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024226' },
+          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024238' },
+          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024250' }
+      ];
+      pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/internal/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: 'sales.manager', password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+      }, function (err, loginRes) {
+          if (err || !loginRes || loginRes.code !== 200) return;
+          var mgrTok = loginRes.json().data.accessToken;
+          pm.collectionVariables.set('live_jwt_sales_manager', mgrTok);
+          pm.collectionVariables.set('live_jwt_sales_manager_ts', String(Date.now()));
+          pm.sendRequest({
+              url: 'http://localhost:8082/api/v1/sales/vin-reservations?pageSize=100&sort=createdAt,desc',
+              method: 'GET',
+              header: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + mgrTok }
+          }, function (rErr, rRes) {
+              if (rErr || !rRes || rRes.code !== 200) return;
+              var rows = (rRes.json() && rRes.json().data) || [];
+              var taken = rows
+                  .filter(function (r) { return r.status !== 'CANCELLED' && r.status !== 'EXPIRED'; })
+                  .map(function (r) { return r.vin; });
+              var chosen = pool.find(function (item) { return taken.indexOf(item.vin) === -1; }) || pool[0];
+              pm.collectionVariables.set('e2e_sales_model_id', String(chosen.modelId));
+              pm.collectionVariables.set('e2e_sales_variant_id', String(chosen.variantId));
+              pm.collectionVariables.set('e2e_sales_vin', chosen.vin);
+          });
+      });
+    language: text/javascript
   - type: afterResponse
     code: |-
       pm.test('E2E_01 - Kết nối dịch vụ Bán hàng & Kho xe sẵn sàng (HTTP 200 UP)', function () {
