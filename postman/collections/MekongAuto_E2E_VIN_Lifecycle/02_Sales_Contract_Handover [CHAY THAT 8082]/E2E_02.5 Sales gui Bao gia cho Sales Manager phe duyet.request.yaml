@@ -6,6 +6,7 @@ method: POST
 headers:
   Accept: "application/json"
   Content-Type: "application/json"
+  Authorization: "Bearer {{live_jwt_sales_staff01}}"
 body:
   type: json
   content: |-
@@ -13,9 +14,36 @@ body:
 scripts:
   - type: beforeRequest
     code: |-
-      var _jwt = ['eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ', 'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwNCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkNBUl9TQUxFU19TVEFGRiJdfQ', 'Hz3q7MHPLWO6cDCw89HID0DvAUKlFpdqvTFocGi9PWaeyIzL5Nn8UHa9QKuxb_Eum-0HwO96l6O9lGWxMNezwyHJ4X37gQTwowCSmhf3ZNEAAdwTFgWPeL_ZFWXAdRPLwgiY9OsfcJNAccQgCLX5a3U7hmN2pvJPlUr7mutcQC8hscV3RM5g2-nx0KhlL3Yr5z3XaHgn1JdleC_LILEH9KBzvsuz0HLMsWTLWozAsNTh7pI_McUJyp3jSYcwCus23WIv2ZNlw-gEno29oFbWpeM2V6ChsfC8VE0wplpqQ-UnDyQxqG8UEPEp84Kg71B2egcdJtinKL6uZVaRKsAsRQ'].join('.');
-      pm.request.headers.remove('Authorization');
-      pm.request.headers.add({ key: 'Authorization', value: 'Bearer ' + _jwt });
+      var _roleUser = 'sales.staff01';
+      var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+      var _tsKey = _cacheKey + '_ts';
+      var _cached = pm.collectionVariables.get(_cacheKey);
+      var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+      var _isFresh = false;
+      if (_cached && (Date.now() - _cachedAt) < 30000) {
+        try {
+          var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+          _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+        } catch (_e) { _isFresh = false; }
+      }
+      if (_isFresh) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      } else {
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/internal/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+        }, function (err, res) {
+          if (!err && res && res.code === 200) {
+            var tok = res.json().data.accessToken;
+            pm.collectionVariables.set(_cacheKey, tok);
+            pm.collectionVariables.set(_tsKey, String(Date.now()));
+            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          }
+        });
+      }
     language: text/javascript
   - type: afterResponse
     code: |-
