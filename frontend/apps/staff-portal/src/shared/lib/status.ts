@@ -65,6 +65,31 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 
   // Payment
   CONFIRMED: { label: 'Đã xác nhận', tone: 'success' },
+
+  // Appointment
+  BOOKED: { label: 'Đã đặt', tone: 'brand' },
+  ARRIVED: { label: 'Đã đến', tone: 'success' },
+  RESCHEDULED: { label: 'Đã đổi lịch', tone: 'warn' },
+
+  // Service quotation
+  SENT_TO_CUSTOMER: { label: 'Chờ khách duyệt', tone: 'brand' },
+  REJECTED: { label: 'Bị từ chối', tone: 'danger' },
+
+  // Maintenance reminder
+  DUE_SOON: { label: 'Sắp đến hạn', tone: 'warn' },
+  OVERDUE: { label: 'Quá hạn', tone: 'danger' },
+
+  // Warranty claim
+  SUBMITTED: { label: 'Đã gửi hãng', tone: 'brand' },
+  UNDER_REVIEW: { label: 'Hãng đang duyệt', tone: 'warn' },
+  PAID: { label: 'Hãng đã chi trả', tone: 'success' },
+
+  // Recall
+  ACTIVE: { label: 'Đang hiệu lực', tone: 'success' },
+  NOT_STARTED: { label: 'Chưa xử lý', tone: 'neutral' },
+  CUSTOMER_DECLINED: { label: 'Khách từ chối', tone: 'danger' },
+  READY: { label: 'Đủ phụ tùng', tone: 'success' },
+  SHORT: { label: 'Thiếu phụ tùng', tone: 'danger' },
 };
 
 export function statusOf(value: string): { label: string; tone: Tone } {
