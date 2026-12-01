@@ -1,14 +1,18 @@
 package com.mekong.workshop.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.access.AccessDeniedException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,6 +49,10 @@ class SecurityConfigTest {
                 .getAuthorities().iterator().next().getAuthority());
         assertEquals("ROLE_FOREMAN_QC", users.loadUserByUsername("foreman.qc")
                 .getAuthorities().iterator().next().getAuthority());
+        assertEquals("ROLE_SERVICE_ADVISOR", users.loadUserByUsername("advisor")
+                .getAuthorities().iterator().next().getAuthority());
+        assertEquals("ROLE_WARRANTY_SPECIALIST", users.loadUserByUsername("warranty")
+                .getAuthorities().iterator().next().getAuthority());
     }
 
     @Test
@@ -67,12 +75,43 @@ class SecurityConfigTest {
     }
 
     @Test
+    void jwtMapsWarrantySpecialistRole() {
+        JwtAuthenticationConverter converter = new SecurityConfig()
+                .workshopJwtAuthenticationConverter("roles");
+        Jwt jwt = Jwt.withTokenValue("token")
+                .header("alg", "none")
+                .subject("warranty-user")
+                .claim("roles", java.util.List.of("WARRANTY_SPECIALIST"))
+                .build();
+
+        assertTrue(converter.convert(jwt).getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_WARRANTY_SPECIALIST")));
+    }
+
+    @Test
     void productionProfileFailsFastWithoutJwtConfiguration() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
 
         assertThrows(IllegalStateException.class, () -> new SecurityConfig().securityFilterChain(
-                null, new JwtAuthenticationConverter(), "", "", "", environment));
+                null, new JwtAuthenticationConverter(), "", "", "", environment,
+                new SecurityConfig().workshopAccessDeniedHandler(new ObjectMapper())));
+    }
+
+    @Test
+    void accessDeniedResponseUsesApiErrorJsonWithVietnamOffset() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules()
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        new SecurityConfig().workshopAccessDeniedHandler(objectMapper).handle(
+                new MockHttpServletRequest(), response, new AccessDeniedException("denied"));
+
+        var body = objectMapper.readTree(response.getContentAsString());
+        assertEquals(403, response.getStatus());
+        assertEquals(403, body.get("status").asInt());
+        assertEquals("FORBIDDEN", body.get("code").asText());
+        assertTrue(body.get("message").asText().contains("quyền"));
+        assertTrue(body.get("timestamp").asText().endsWith("+07:00"));
     }
 
     @Test

@@ -21,6 +21,8 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     List<JobCard> findByVinAndStatusIn(String vin, List<String> statuses);
 
+    java.util.Optional<JobCard> findByAppointmentId(UUID appointmentId);
+
     @Query("select card.status, count(card) from JobCard card group by card.status")
     List<Object[]> countGroupedByStatus();
 }

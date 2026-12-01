@@ -4,6 +4,7 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardIntakeResult;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
@@ -36,6 +37,25 @@ class JobCardControllerTest {
         assertSame(expected, controller.getTechnicianTasks(null, technician));
 
         verify(jobTaskService).getByTechnician(null, technician);
+    }
+
+    @Test
+    void appointmentCheckInReturnsCreatedForFirstRequestAndOkForReplay() {
+        UUID appointmentId = UUID.randomUUID();
+        JobCard card = new JobCard();
+        JobCardResponse expected = mock(JobCardResponse.class);
+        when(jobCardService.createFromAppointmentResult(appointmentId, card, "advisor"))
+                .thenReturn(new JobCardIntakeResult(card, true))
+                .thenReturn(new JobCardIntakeResult(card, false));
+        when(responseMapper.toResponse(card)).thenReturn(expected);
+
+        var first = controller.createFromAppointment(appointmentId, card, advisorAuthentication());
+        var replay = controller.createFromAppointment(appointmentId, card, advisorAuthentication());
+
+        org.junit.jupiter.api.Assertions.assertEquals(201, first.getStatusCode().value());
+        org.junit.jupiter.api.Assertions.assertEquals(200, replay.getStatusCode().value());
+        assertSame(expected, first.getBody());
+        assertSame(expected, replay.getBody());
     }
 
     @Test

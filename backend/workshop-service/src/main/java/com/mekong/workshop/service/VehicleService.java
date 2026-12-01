@@ -61,7 +61,10 @@ public class VehicleService {
                 vehicle.getWarrantyKmLimit(),
                 vehicle.getDeliveredAt(),
                 vehicle.getModelCode(),
-                calculateNextServiceKm(vehicle.getCurrentMileage()));
+                calculateNextServiceKm(vehicle.getCurrentMileage()),
+                vehicle.getCustomerId(),
+                vehicle.getCustomerName(),
+                vehicle.getCustomerPhone());
     }
 
     public List<VehicleProfileDTO> getMine(UUID customerId) {

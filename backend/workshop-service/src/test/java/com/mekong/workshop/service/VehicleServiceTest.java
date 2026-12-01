@@ -54,6 +54,9 @@ class VehicleServiceTest {
         assertEquals("Blue", profile.color());
         assertEquals(60000, profile.warrantyKmLimit());
         assertEquals(vehicle.getWarrantyEndDate(), profile.warrantyEndDate());
+        assertEquals(customerId, profile.customerId());
+        assertEquals("Nguyễn Văn An", profile.customerName());
+        assertEquals("0908111222", profile.customerPhone());
     }
 
     @Test
@@ -207,6 +210,8 @@ class VehicleServiceTest {
         CustomerVehicle vehicle = new CustomerVehicle();
         vehicle.setVin(VIN);
         vehicle.setCustomerId(customerId);
+        vehicle.setCustomerName("Nguyễn Văn An");
+        vehicle.setCustomerPhone("0908111222");
         vehicle.setBrand("Toyota");
         vehicle.setModel("Vios");
         vehicle.setVariant("Sedan");

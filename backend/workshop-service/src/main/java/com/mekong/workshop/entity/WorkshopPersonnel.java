@@ -33,6 +33,9 @@ public class WorkshopPersonnel {
     @Column(name = "login_username", length = 64)
     private String loginUsername;
 
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
     public WorkshopPersonnel(UUID id, String fullName, String roleCode) {
         this.id = id;
         this.fullName = fullName;

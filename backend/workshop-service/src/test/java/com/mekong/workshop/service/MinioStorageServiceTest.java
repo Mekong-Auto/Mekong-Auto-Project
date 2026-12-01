@@ -51,8 +51,7 @@ class MinioStorageServiceTest {
         org.mockito.Mockito.when(client.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
         MinioStorageService service = new MinioStorageService(
                 client, "mekong-workshop", "http://192.168.1.15:9000");
-        MockMultipartFile file = new MockMultipartFile("files", "vehicle.webp", "image/webp",
-                new byte[] {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'});
+        MockMultipartFile file = new MockMultipartFile("files", "vehicle.png", "image/png", validPng());
 
         MinioStorageService.StoredPhoto stored = service.upload(UUID.randomUUID(), file);
 

@@ -38,7 +38,7 @@ class JobCardIntakePhotoServiceTest {
     }
 
     @Test
-    void rejectsMoreThanFiveFilesBeforeUploading() {
+    void rejectsMoreThanTenFilesBeforeUploading() {
         JobCardRepository jobCards = mock(JobCardRepository.class);
         JobCardIntakePhotoRepository photos = mock(JobCardIntakePhotoRepository.class);
         MinioStorageService storage = mock(MinioStorageService.class);
@@ -47,7 +47,9 @@ class JobCardIntakePhotoServiceTest {
         when(jobCards.existsById(jobCardId)).thenReturn(true);
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.upload(jobCardId, List.of(image(), image(), image(), image(), image(), image())));
+                () -> service.upload(jobCardId, List.of(
+                        image(), image(), image(), image(), image(), image(),
+                        image(), image(), image(), image(), image())));
 
         verify(storage, never()).upload(eq(jobCardId), any());
     }

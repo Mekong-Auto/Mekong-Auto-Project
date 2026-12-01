@@ -33,6 +33,7 @@ class GlobalExceptionHandlerTest {
                 });
 
         assertEquals(HttpStatus.BAD_REQUEST, handler.handleBadRequest(exception).getStatusCode());
+        assertEquals("INVALID_REQUEST", handler.handleBadRequest(exception).getBody().code());
     }
 
     @Test
@@ -44,5 +45,23 @@ class GlobalExceptionHandlerTest {
         assertEquals("SLOT_FULL", response.getBody().code());
         assertEquals("Khung giờ bạn chọn đã đầy.", response.getBody().message());
         assertEquals(ZoneOffset.ofHours(7), response.getBody().timestamp().getOffset());
+    }
+
+    @Test
+    void genericResponseStatusErrorsStillIncludeAStableCode() {
+        var response = handler.handle(new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Not found"));
+
+        assertEquals("RESOURCE_NOT_FOUND", response.getBody().code());
+    }
+
+    @Test
+    void unsupportedMethodReturnsCodedClientError() {
+        var exception = new org.springframework.web.HttpRequestMethodNotSupportedException("TRACE");
+
+        var response = handler.handleMethodNotAllowed(exception);
+
+        assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
+        assertEquals("METHOD_NOT_ALLOWED", response.getBody().code());
     }
 }

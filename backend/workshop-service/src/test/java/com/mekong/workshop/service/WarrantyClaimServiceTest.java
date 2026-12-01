@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.WarrantyClaimRepository;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,7 @@ class WarrantyClaimServiceTest {
                 () -> service.create(claim, UUID.randomUUID()));
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals("VEHICLE_NOT_FOUND", ((BusinessException) exception).getCode());
         verify(claimRepository, never()).save(any());
     }
 
@@ -77,6 +79,35 @@ class WarrantyClaimServiceTest {
         assertEquals(1, claims.size());
         verify(claimRepository).findByVinIn(List.of(vehicle.getVin()));
         verify(claimRepository, never()).findAll();
+    }
+
+    @Test
+    void expiredWarrantyReturnsCodedUnprocessableError() {
+        UUID customerId = UUID.randomUUID();
+        WarrantyClaim claim = claim();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setWarrantyEndDate(LocalDate.now().minusDays(1));
+        when(vehicleRepository.findById(claim.getVin())).thenReturn(Optional.of(vehicle));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.create(claim, customerId));
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, exception.getStatusCode());
+        assertEquals("WARRANTY_EXPIRED", exception.getCode());
+        verify(claimRepository, never()).save(any());
+    }
+
+    @Test
+    void invalidClaimVinReturnsCodedBadRequest() {
+        WarrantyClaim claim = claim();
+        claim.setVin("I2345678901234567");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.create(claim, UUID.randomUUID()));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("INVALID_VIN_FORMAT", exception.getCode());
+        verifyNoInteractions(vehicleRepository, claimRepository);
     }
 
     private WarrantyClaim claim() {

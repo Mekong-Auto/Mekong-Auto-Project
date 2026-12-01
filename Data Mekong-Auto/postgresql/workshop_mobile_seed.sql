@@ -127,4 +127,20 @@ ON CONFLICT (id) DO UPDATE SET
     photo_url = EXCLUDED.photo_url,
     content_type = EXCLUDED.content_type;
 
+UPDATE public.customer_vehicles
+SET customer_name = CASE customer_id
+        WHEN '11111111-1111-4111-8111-111111111201' THEN 'Nguyễn Văn An'
+        WHEN '11111111-1111-4111-8111-111111111202' THEN 'Trần Thị Bích Ngọc'
+        ELSE customer_name
+    END,
+    customer_phone = CASE customer_id
+        WHEN '11111111-1111-4111-8111-111111111201' THEN '0908111222'
+        WHEN '11111111-1111-4111-8111-111111111202' THEN '0919333444'
+        ELSE customer_phone
+    END
+WHERE customer_id IN (
+    '11111111-1111-4111-8111-111111111201',
+    '11111111-1111-4111-8111-111111111202'
+);
+
 COMMIT;

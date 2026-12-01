@@ -1,6 +1,9 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.Appointment;
+import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.ServiceQuotation;
@@ -18,6 +21,7 @@ import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -73,6 +77,9 @@ class JobCardServiceTest {
     private RecallCampaignVinRepository recallCampaignVinRepository;
     @Mock
     private JobTaskRepository jobTaskRepository;
+
+    @Mock
+    private WorkshopPersonnelRepository workshopPersonnelRepository;
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
@@ -159,6 +166,94 @@ class JobCardServiceTest {
     }
 
     @Test
+    void appointmentIntakeUsesAppointmentOwnerAndAuthenticatedAdvisorAndMarksArrived() {
+        jobCardService.setWorkshopPersonnelRepository(workshopPersonnelRepository);
+        UUID appointmentId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID advisorId = UUID.randomUUID();
+        UUID foremanId = UUID.randomUUID();
+        Appointment appointment = new Appointment();
+        appointment.setId(appointmentId);
+        appointment.setCustomerId(ownerId);
+        appointment.setVin("RL4BZ3CDX00000001");
+        appointment.setServiceType("RECALL");
+        appointment.setStatus("BOOKED");
+        WorkshopPersonnel advisor = personnel(advisorId, "SERVICE_ADVISOR");
+        WorkshopPersonnel foreman = personnel(foremanId, "FOREMAN_QC");
+        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR")).thenReturn(Optional.of(advisor));
+        when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC"))
+                .thenReturn(Optional.of(foreman));
+        when(customerVehicleRepository.existsById(appointment.getVin())).thenReturn(true);
+        JobCard supplied = new JobCard();
+        supplied.setCustomerId(UUID.randomUUID());
+        supplied.setVin("CLIENT-VIN-IGNORED");
+        supplied.setServiceType("GENERAL_REPAIR");
+        supplied.setServiceAdvisorId(UUID.randomUUID());
+        supplied.setForemanId(foremanId);
+        supplied.setFuelLevel("HALF");
+        supplied.setIntakeOdometer(1000);
+        supplied.setInitialSymptoms("Brake check");
+        when(jobCardRepository.save(any(JobCard.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = jobCardService.createFromAppointmentResult(appointmentId, supplied, "advisor");
+
+        assertEquals(true, result.created());
+        assertEquals(ownerId, result.jobCard().getCustomerId());
+        assertEquals(appointment.getVin(), result.jobCard().getVin());
+        assertEquals("RECALL_SERVICE", result.jobCard().getServiceType());
+        assertEquals(advisorId, result.jobCard().getServiceAdvisorId());
+        assertEquals("INTAKE", result.jobCard().getStatus());
+        assertEquals("ARRIVED", appointment.getStatus());
+        org.junit.jupiter.api.Assertions.assertNotNull(appointment.getCheckedInAt());
+        verify(appointmentRepository).save(appointment);
+    }
+
+    @Test
+    void appointmentIntakeIsIdempotentWhenJobCardAlreadyExists() {
+        UUID appointmentId = UUID.randomUUID();
+        Appointment appointment = new Appointment();
+        appointment.setId(appointmentId);
+        JobCard existing = jobCard(UUID.randomUUID(), "INTAKE");
+        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
+        when(jobCardRepository.findByAppointmentId(appointmentId)).thenReturn(Optional.of(existing));
+
+        var result = jobCardService.createFromAppointmentResult(appointmentId, new JobCard(), "advisor");
+
+        assertEquals(false, result.created());
+        assertSame(existing, result.jobCard());
+        verify(jobCardRepository, never()).save(any());
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    void appointmentIntakeRejectsInvalidFuelLevel() {
+        UUID appointmentId = UUID.randomUUID();
+        Appointment appointment = new Appointment();
+        appointment.setId(appointmentId);
+        appointment.setStatus("BOOKED");
+        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
+        when(jobCardRepository.findByAppointmentId(appointmentId)).thenReturn(Optional.empty());
+        JobCard supplied = new JobCard();
+        supplied.setFuelLevel("ALMOST_FULL");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.createFromAppointmentResult(appointmentId, supplied, "advisor"));
+
+        assertEquals("INVALID_FUEL_LEVEL", exception.getCode());
+        verify(jobCardRepository, never()).save(any());
+    }
+
+    private WorkshopPersonnel personnel(UUID id, String roleCode) {
+        WorkshopPersonnel personnel = new WorkshopPersonnel();
+        personnel.setId(id);
+        personnel.setRoleCode(roleCode);
+        personnel.setActive(true);
+        return personnel;
+    }
+
+    @Test
     void customerCannotReadAnotherCustomersJobCard() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = new JobCard();
@@ -233,8 +328,8 @@ class JobCardServiceTest {
                 () -> jobCardService.updateStatus(jobCardId, "QC_PENDING", "foreman"));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
-        assertEquals("Không thể chuyển sang QC_PENDING khi còn hạng mục chưa hoàn thành.",
-                exception.getReason());
+        assertEquals("JOB_CARD_INVALID_STATE", ((BusinessException) exception).getCode());
+        assertEquals("Không thể chuyển sang QC_PENDING khi còn hạng mục chưa hoàn thành.", exception.getReason());
         verify(jobCardRepository, never()).save(jobCard);
         verifyNoInteractions(messagingTemplate);
     }
@@ -251,6 +346,7 @@ class JobCardServiceTest {
                 () -> jobCardService.updateStatus(jobCardId, "QC_PENDING", "foreman"));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals("JOB_CARD_INVALID_STATE", ((BusinessException) exception).getCode());
         verify(jobCardRepository, never()).save(jobCard);
     }
 
@@ -434,7 +530,7 @@ class JobCardServiceTest {
                 ResponseStatusException.class, () -> jobCardService.checkout(jobCardId));
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertEquals("Checkout requires the latest QC inspection to have PASSED", exception.getReason());
+        assertEquals("QC_NOT_PASSED", ((BusinessException) exception).getCode());
         verify(jobCardRepository, never()).save(jobCard);
     }
 

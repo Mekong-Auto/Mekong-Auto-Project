@@ -23,7 +23,7 @@
 
 | Kiểm tra | Kết quả |
 | --- | --- |
-| `mvn -f backend/pom.xml -pl workshop-service -am test` | PASS: 126 tests, 0 failures, 0 errors, 0 skipped |
+| `mvn -f backend/pom.xml -pl workshop-service -am test` | PASS: 141 tests, 0 failures, 0 errors, 0 skipped |
 | `docker compose -f devops/docker/docker-compose.yml config --quiet` | PASS |
 | `git diff --check` | PASS |
 | Dashboard revenue SQL trên PostgreSQL 17 | PASS: prepared/execute với cả hai bounds `NULL` và chỉ `from` có giá trị |
@@ -54,7 +54,7 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 
 | Phân hệ | Phạm vi hiện có | Trạng thái |
 | --- | --- | --- |
-| Appointments | Tạo lịch, xem/phân trang lịch của khách, lọc theo VIN, khách tự hủy khi `BOOKED`; tạo Job Card từ lịch hẹn; giới hạn slot 30 phút theo số khoang hoạt động. | MVP; kiểm tra slot chưa atomic khi có request đồng thời |
+| Appointments | Tạo lịch theo slot :00/:30, xem/phân trang lịch của khách, tra cứu lịch có DTO khách/xe, đổi lịch có capacity, khách tự hủy khi `BOOKED`; tiếp nhận Job Card idempotent và chuyển lịch sang `ARRIVED`. | MVP; capacity được tuần tự hóa bằng khóa các khoang active |
 | Job Cards | Tạo mới luôn ở `INTAKE`, truy vấn, gán nhân sự, ETA `promisedAt`, timeline, hủy và bàn giao sau Checkout. | MVP; status API vẫn có thể đưa `QC_PASSED` sang `PAYMENT_PENDING` mà không kiểm tra báo giá |
 | Job Tasks | Tạo task mới ở `PENDING`, state machine, gán KTV/khoang có khóa tài nguyên, lọc task KTV theo danh tính và tính lại tiền công. | MVP |
 | Service Quotations | Tạo báo giá, lưu danh mục phụ tùng JSONB, tính chi phí/thuế, gửi, duyệt hoặc từ chối; duy trì `quotationVersion`. | MVP |
@@ -90,9 +90,9 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | GET | `/api/v1/services/maintenance-reminders/mine` | `CUSTOMER` |
 | POST/GET | `/api/v1/services/job-cards/{id}/csat` | POST `CUSTOMER`; GET customer/staff |
 | GET | `/api/v1/services/csat` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
-| GET/POST | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
-| GET | `/api/v1/services/recalls/campaigns/{id}/affected-vehicles` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
-| POST | `/api/v1/services/recalls/campaigns/{id}/invite` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
+| GET/POST | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
+| GET | `/api/v1/services/recalls/campaigns/{id}/affected-vehicles` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
+| POST | `/api/v1/services/recalls/campaigns/{id}/invite` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
 | GET | `/api/v1/services/dashboard/summary` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 
 ## 2. Khởi chạy
@@ -142,21 +142,26 @@ http://localhost:8084/api/v1/services
 
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
-| `POST` | `/appointments` | Tạo lịch; với `CUSTOMER`, `customerId` lấy từ identity đã xác thực và VIN phải thuộc khách | `200` |
+| `POST` | `/appointments` | Tạo lịch ở trạng thái `BOOKED`; chỉ nhận phút `00`/`30`; với `CUSTOMER`, `customerId` lấy từ identity và VIN phải thuộc khách | `200` |
 | `GET` | `/appointments/mine?page=0&size=20` | Lịch của khách đang đăng nhập; mặc định 20 bản ghi, tối đa 100 | `200` |
 | `PATCH` | `/appointments/{id}/cancel` | Khách hủy lịch của mình khi trạng thái là `BOOKED` | `200` |
-| `GET` | `/appointments` | Lấy danh sách | `200` |
-| `GET` | `/appointments?vin={vin}` | Lọc theo VIN | `200` |
-| `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Nhân viên cập nhật trạng thái | `200` |
+| `GET` | `/appointments` | Danh sách kèm `customerName`, `customerPhone`, `vehicleModel` | `200` |
+| `GET` | `/appointments?vin={vin}` | Lọc theo VIN, cùng DTO hiển thị | `200` |
+| `PATCH` | `/appointments/{id}/schedule` | Body `{"appointmentDate":"ISO-8601 local date-time"}`; chỉ `BOOKED`/`RESCHEDULED`, giữ `appointmentCode` | `200` |
+| `PATCH` | `/appointments/{id}/status?status={CANCELLED\|RESCHEDULED}` | Nhân viên cập nhật trạng thái; không cho đặt `ARRIVED` thủ công | `200` |
 
-**Kiểm tra sức chứa khung giờ (`SLOT_FULL`)**: mỗi slot dài 30 phút, capacity bằng số `service_bays` đang active. Backend đếm appointment trong cùng slot có status khác `CANCELLED` (do đó cả `RESCHEDULED` vẫn được tính); khi count đạt capacity, trả `409`, code `SLOT_FULL` và message `Khung giờ bạn chọn đã đầy. Vui lòng chọn khung giờ khác.` Không có khóa slot/transaction bao trùm thao tác đếm-và-lưu, nên request đồng thời có thể vượt capacity; cần bổ sung cơ chế đồng bộ nếu yêu cầu giới hạn cứng.
+**Kiểm tra slot và sức chứa (`INVALID_SLOT`, `SLOT_FULL`)**: slot dài 30 phút, chỉ nhận phút `00`/`30` với giây/nano bằng 0; backend không tự làm tròn. Capacity bằng số `service_bays` active. Trong transaction, khóa các dòng bay active trước khi đếm lịch `BOOKED`/`RESCHEDULED` trong cùng slot 30 phút; request tạo/đổi lịch cạnh tranh vì vậy được tuần tự hóa. Khi đầy trả `409 SLOT_FULL`; không có bay active trả `503 WORKSHOP_NOT_READY`. Lịch `CANCELLED`/`ARRIVED` không chiếm slot.
+
+Các lỗi nghiệp vụ trả `{status, code, message, timestamp}`; `timestamp` là ISO-8601 với offset `+07:00`. Mã chính: `INVALID_SLOT`, `SLOT_FULL`, `APPOINTMENT_INVALID_STATE`, `APPOINTMENT_NOT_FOUND`, `JOB_CARD_INVALID_STATE`, `QC_NOT_PASSED`, `QUOTATION_NOT_APPROVED`, `PAYMENT_NOT_CONFIRMED`, `INVALID_FUEL_LEVEL`, `WARRANTY_EXPIRED`, `QUOTATION_PARTS_REQUIRED` và `QUOTATION_PARTS_INVALID`. Lỗi 4xx tổng quát cũng có code fallback ổn định như `INVALID_REQUEST`, `FORBIDDEN` hoặc `RESOURCE_NOT_FOUND`.
 
 ### Job Cards
 
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
 | `POST` | `/job-cards` | Tạo Job Card | `201` |
-| `POST` | `/job-cards/from-appointment/{appointmentId}` | Tạo Job Card từ Appointment; VIN và khách hàng lấy từ Appointment | `201` |
+| `POST` | `/job-cards/from-appointment/{appointmentId}` | Tiếp nhận idempotent: tạo mới lấy VIN/khách/loại dịch vụ từ Appointment và chuyển appointment sang `ARRIVED` + `checked_in_at`; replay trả Job Card cũ | `201` mới, `200` replay |
+| `POST` | `/job-cards/{id}/intake-images` | Upload nhiều ảnh JPEG/PNG, tối đa 5 MB/ảnh và 10 ảnh/phiếu | `200` |
+| `GET` | `/job-cards/{id}/intake-images` | Danh sách ảnh `[{id, url, takenAt}]` | `200` |
 | `GET` | `/job-cards` | Lấy danh sách Job Card | `200` |
 | `GET` | `/job-cards?vin={vin}` | Lọc Job Card theo VIN | `200` |
 | `GET` | `/job-cards/{id}` | Lấy chi tiết Job Card | `200` |
@@ -199,10 +204,10 @@ Hai endpoint dành cho `SERVICE_ADVISOR`, `FOREMAN_QC` và `TECHNICIAN`. Task �
 | --- | --- | --- | --- |
 | `POST` | `/customer-vehicles` | Cố vấn/Admin đăng ký hồ sơ xe; `201` | `201` |
 | `GET` | `/vehicles/mine` | Xe của khách đang đăng nhập; thứ tự `deliveredAt DESC NULLS LAST, vin ASC` | `200`, `[]` nếu chưa có xe |
-| `GET` | `/vehicles/{vin}` | Hồ sơ xe và thông tin bảo hành; Customer chỉ xem xe thuộc mình | `200` |
+| `GET` | `/vehicles/{vin}` | Hồ sơ xe, bảo hành và `customerId`, `customerName`, `customerPhone`; Customer chỉ xem xe thuộc mình | `200` |
 | `GET` | `/vehicles/{vin}/service-history` | Job Card `COMPLETED`/`CLOSED` có báo giá `APPROVED`, tổng tiền và danh sách công việc | `200` |
 
-`VehicleProfileDTO` trả VIN, hãng, dòng xe, phiên bản, biển số, năm sản xuất, màu, số km hiện tại, `warrantyEndDate` và `warrantyKmLimit`. Lịch sử chỉ gồm Job Card có ít nhất một báo giá được duyệt; nếu có nhiều báo giá được duyệt, lấy báo giá có `customerApprovedAt` mới nhất và dùng `grandTotal` làm `totalAmount`.
+`VehicleProfileDTO` trả VIN, hãng, dòng xe, phiên bản, biển số, năm sản xuất, màu, số km hiện tại, `warrantyEndDate`, `warrantyKmLimit` và thông tin khách hàng đã lưu trong Workshop snapshot. Lịch sử chỉ gồm Job Card có ít nhất một báo giá được duyệt; nếu có nhiều báo giá được duyệt, lấy báo giá có `customerApprovedAt` mới nhất và dùng `grandTotal` làm `totalAmount`.
 
 **Lưu ý tạo xe:** endpoint POST chỉ dành cho `SERVICE_ADVISOR`/`ADMIN`. Nếu body bỏ `customerId`, code hiện tại gán customer demo `11111111-1111-4111-8111-111111111201`; khi tạo xe cho khách khác phải gửi đúng `customerId`. Cần thay fallback hard-coded trước khi dùng cho dữ liệu production.
 
@@ -255,10 +260,10 @@ Không gửi request body. Response mẫu:
 
 | Điều kiện | HTTP | `message` |
 | --- | --- | --- |
-| Không có báo giá `APPROVED` | `400` | `Checkout requires a customer-approved quotation` |
-| Không có QC `PASSED` | `400` | `Checkout requires a PASSED QC inspection` |
-| Job Card không ở `QC_PASSED`, `PAYMENT_PENDING` hoặc `COMPLETED` | `400` | `Job card must be QC_PASSED before checkout` |
-| Chưa đăng nhập / không đủ quyền | `401` / `403` | Lỗi xác thực/phân quyền |
+| Không có báo giá `APPROVED` | `400` | `QUOTATION_NOT_APPROVED` — Cần có báo giá được khách hàng duyệt trước khi thanh toán. |
+| Không có QC `PASSED` mới nhất | `400` | `QC_NOT_PASSED` — Cần có kết quả QC mới nhất đạt trước khi thanh toán. |
+| Job Card không ở trạng thái cho phép Checkout | `400` | `QC_NOT_PASSED` — Phiếu sửa chữa phải đạt QC trước khi thanh toán. |
+| Chưa đăng nhập / không đủ quyền | `401` / `403` | `UNAUTHORIZED` / `FORBIDDEN` |
 
 **Lệnh gọi mẫu** (thay `{jobCardId}` bằng UUID thực tế):
 
@@ -348,6 +353,8 @@ Workshop giữ nguyên wrapper response `data` của Parts khi đọc client, đ
 | `GET` | `/warranty-claims` | Lấy danh sách yêu cầu | `200` |
 | `GET` | `/warranty-claims?vin={vin}` | Lọc yêu cầu theo VIN | `200` |
 | `PATCH` | `/warranty-claims/{id}/status?status={status}` | Cập nhật trạng thái | `200` |
+
+`WarrantyClaimResponseDTO` bổ sung thông tin khách/xe từ Workshop snapshot. Các trường `oemRef`, `approvedAmount`, `paidAt`, `jobCardId` hiện trả `null` vì Workshop chưa có nguồn dữ liệu chuẩn cho chúng; không suy diễn giá trị trước khi có tích hợp Warranty/Finance.
 
 ### Tra cứu triệu hồi
 
@@ -537,7 +544,9 @@ Browser requests from the configured local frontend origins can use CORS. This d
 | --- | --- | --- |
 | `user` | `password` | `ROLE_USER` (không được cấp quyền thay cho role nghiệp vụ) |
 | `service.advisor` | `password` | `ROLE_SERVICE_ADVISOR`, personnel `11111111-1111-4111-8111-111111111106` |
+| `advisor` | `password` | Alias dev cho `ROLE_SERVICE_ADVISOR`; được resolve về `service.advisor` khi tiếp nhận từ lịch hẹn |
 | `foreman.qc` | `password` | `ROLE_FOREMAN_QC`, personnel `11111111-1111-4111-8111-111111111107` |
+| `warranty` | `password` | `ROLE_WARRANTY_SPECIALIST` |
 | `tech.staff01` | `password` | `ROLE_TECHNICIAN`, personnel `11111111-1111-4111-8111-111111111108` |
 | `tech.staff02` | `password` | `ROLE_TECHNICIAN`, dev personnel `11111111-1111-4111-8111-111111111112` |
 | `kh.nguyenvanan` | `password` | `ROLE_CUSTOMER`, customer `11111111-1111-4111-8111-111111111201` |
@@ -554,9 +563,10 @@ Basic Auth và các tài khoản demo chỉ được bật ngoài profile `prod`
 | Tạo Appointment | `CUSTOMER`, `SERVICE_ADVISOR` |
 | Xem lịch của tôi / hủy lịch `BOOKED` | `CUSTOMER` |
 | Xem/lọc Appointment toàn cục, cập nhật trạng thái | `SERVICE_ADVISOR`, `FOREMAN_QC` / `SERVICE_ADVISOR` |
-| Tra cứu Recall | `CUSTOMER` (xe thuộc khách), `SERVICE_ADVISOR`, `FOREMAN_QC`; endpoint `/public/recalls/check/{vin}` không cần đăng nhập |
+| Tra cứu Recall | `CUSTOMER` (xe thuộc khách), `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST`; endpoint `/public/recalls/check/{vin}` không cần đăng nhập |
 | Tạo Job Card | `SERVICE_ADVISOR` |
-| Xem Job Card | `CUSTOMER`, `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC` |
+| Xem Job Card | `CUSTOMER`, `SERVICE_ADVISOR`, `TECHNICIAN`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
+| Warranty claims | `CUSTOMER`, `SERVICE_ADVISOR`, `WARRANTY_SPECIALIST` (ownership áp dụng cho khách) |
 | Cập nhật trạng thái/gán nhân sự Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | Hủy Job Card | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | Handover/Complete Job Card | `SERVICE_ADVISOR` |

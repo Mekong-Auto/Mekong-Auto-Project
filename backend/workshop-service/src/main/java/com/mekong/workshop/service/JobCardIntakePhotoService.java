@@ -1,11 +1,13 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobCardIntakePhoto;
+import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -19,7 +21,7 @@ import java.util.UUID;
 public class JobCardIntakePhotoService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JobCardIntakePhotoService.class);
-    private static final int MAX_FILES_PER_REQUEST = 5;
+    private static final int MAX_PHOTOS_PER_JOB_CARD = 10;
 
     private final JobCardRepository jobCardRepository;
     private final JobCardIntakePhotoRepository photoRepository;
@@ -36,13 +38,14 @@ public class JobCardIntakePhotoService {
     @Transactional
     public List<JobCardIntakePhoto> upload(UUID jobCardId, List<MultipartFile> files) {
         if (!jobCardRepository.existsById(jobCardId)) {
-            throw new IllegalArgumentException("Job Card not found: " + jobCardId);
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("At least one image is required");
         }
-        if (files.size() > MAX_FILES_PER_REQUEST) {
-            throw new IllegalArgumentException("At most five intake photos can be uploaded at once");
+        if (photoRepository.countByJobCardId(jobCardId) + files.size() > MAX_PHOTOS_PER_JOB_CARD) {
+            throw new IllegalArgumentException("At most ten intake photos are allowed per job card");
         }
 
         List<String> uploadedKeys = new ArrayList<>();
@@ -74,6 +77,15 @@ public class JobCardIntakePhotoService {
             }
             throw exception;
         }
+    }
+
+    @Transactional(readOnly = true)
+    public List<JobCardIntakePhoto> list(UUID jobCardId) {
+        if (!jobCardRepository.existsById(jobCardId)) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
+        }
+        return photoRepository.findByJobCardIdOrderByCreatedAtAsc(jobCardId);
     }
 
     private void cleanupUploadedObjects(List<String> objectKeys, RuntimeException originalException) {

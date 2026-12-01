@@ -1,6 +1,7 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.dto.RecallCampaignRequest;
+import com.mekong.workshop.dto.RecallAffectedVehicleDTO;
 import com.mekong.workshop.dto.RecallInviteRequest;
 import com.mekong.workshop.entity.RecallCampaignEntity;
 import com.mekong.workshop.entity.RecallCampaignVin;
@@ -16,9 +17,10 @@ public class RecallCampaignController {
     @GetMapping public List<RecallCampaignEntity> list() { return service.list(); }
     @PostMapping public RecallCampaignEntity create(@RequestBody RecallCampaignRequest request) { return service.create(request); }
     @GetMapping("/{id}/affected-vehicles")
-    public List<RecallCampaignVin> affected(@PathVariable UUID id) { return service.affected(id); }
+    public List<RecallAffectedVehicleDTO> affected(@PathVariable UUID id) { return service.affected(id); }
     @PostMapping("/{id}/invite")
-    public List<RecallCampaignVin> invite(@PathVariable UUID id, @RequestBody(required = false) RecallInviteRequest request) {
+    public List<RecallAffectedVehicleDTO> invite(
+            @PathVariable UUID id, @RequestBody(required = false) RecallInviteRequest request) {
         return service.invite(id, request);
     }
 }

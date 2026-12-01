@@ -3,11 +3,13 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardIntakeResult;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -45,11 +47,12 @@ public class JobCardController {
     }
 
     @PostMapping("/from-appointment/{appointmentId}")
-    @ResponseStatus(HttpStatus.CREATED)
-    public JobCardResponse createFromAppointment(
+    public ResponseEntity<JobCardResponse> createFromAppointment(
             @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
-        return jobCardResponseMapper.toResponse(
-                jobCardService.createFromAppointment(appointmentId, jobCard, authentication.getName()));
+        JobCardIntakeResult result = jobCardService.createFromAppointmentResult(
+                appointmentId, jobCard, authentication.getName());
+        HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
     }
 
     @GetMapping("/technician-tasks")

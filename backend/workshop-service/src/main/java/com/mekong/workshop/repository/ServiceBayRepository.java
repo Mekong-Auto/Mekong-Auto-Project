@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.Set;
 
 @Repository
@@ -21,6 +22,10 @@ public interface ServiceBayRepository extends JpaRepository<ServiceBay, Short> {
     long countByActiveTrueAndIdIn(Set<Short> ids);
 
     long countByActiveFalse();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select bay from ServiceBay bay where bay.active = true order by bay.id")
+    List<ServiceBay> lockActiveBays();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select bay from ServiceBay bay where bay.id = :bayId and bay.active = true")
