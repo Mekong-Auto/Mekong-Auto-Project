@@ -35,13 +35,20 @@ import {
   deleteSubstitute,
   PartsApiError,
 } from '../services/parts-api';
+import { usePartsPermissions } from '../utils/parts-permissions';
 
 function formatVND(num: number): string {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(num);
 }
 
-export function PartSubstitutesTab() {
+interface PartSubstitutesTabProps {
+  canManage?: boolean;
+}
+
+export function PartSubstitutesTab({ canManage }: PartSubstitutesTabProps = {}) {
   const queryClient = useQueryClient();
+  const { canIssue } = usePartsPermissions();
+  const canEditSubstitutes = canManage ?? canIssue;
 
   // 1. Target Part Search & Selection
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -493,16 +500,18 @@ export function PartSubstitutesTab() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-red-700 transition-colors"
-                >
-                  <Plus size={14} />
-                  Thêm mã thay thế
-                </button>
-              </div>
+              {canEditSubstitutes && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-red-700 transition-colors"
+                  >
+                    <Plus size={14} />
+                    Thêm mã thay thế
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ) : (
@@ -583,14 +592,16 @@ export function PartSubstitutesTab() {
                   ? 'Không có mã thay thế nào còn tồn hàng khả dụng.'
                   : `Phụ tùng ${selectedPart.partNumber} chưa được liên kết mã thay thế nào.`}
               </p>
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="mt-3 inline-flex items-center gap-1 rounded-lg bg-red-600 px-3.5 py-1.5 font-bold text-white hover:bg-red-700 shadow-2xs"
-              >
-                <Plus size={13} />
-                Thêm mã thay thế ngay
-              </button>
+              {canEditSubstitutes && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="mt-3 inline-flex items-center gap-1 rounded-lg bg-red-600 px-3.5 py-1.5 font-bold text-white hover:bg-red-700 shadow-2xs"
+                >
+                  <Plus size={13} />
+                  Thêm mã thay thế ngay
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -607,7 +618,7 @@ export function PartSubstitutesTab() {
                     <th className="px-4 py-3">Trạng thái kho</th>
                     <th className="px-4 py-3">Kinh doanh</th>
                     <th className="px-4 py-3">Ghi chú</th>
-                    <th className="px-4 py-3 text-right">Thao tác</th>
+                    {canEditSubstitutes && <th className="px-4 py-3 text-right">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
@@ -665,26 +676,28 @@ export function PartSubstitutesTab() {
                             {item.notes || <span className="text-slate-400 italic">Không có</span>}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(item)}
-                              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                              title="Chỉnh sửa ghi chú quan hệ"
-                            >
-                              <Edit2 size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenDelete(item)}
-                              className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-600"
-                              title="Xóa quan hệ thay thế"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </td>
+                        {canEditSubstitutes && (
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(item)}
+                                className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                                title="Chỉnh sửa ghi chú quan hệ"
+                              >
+                                <Edit2 size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDelete(item)}
+                                className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                                title="Xóa quan hệ thay thế"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

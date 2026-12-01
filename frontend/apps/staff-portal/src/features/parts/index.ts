@@ -10,3 +10,5 @@ export { CounterSalesTab } from './components/CounterSalesTab';
 export { ReorderSuggestionsTab } from './components/ReorderSuggestionsTab';
 export { PartVehicleCategoryFilters } from './components/PartVehicleCategoryFilters';
 export * from './utils/part-filters';
+export * from './utils/uuid';
+export * from './utils/parts-permissions';
