@@ -19,6 +19,10 @@ export interface StaffAppointment {
   note?: string | null;
   licensePlate?: string | null;
   appointmentCode?: string | null;
+  checkedInAt?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  vehicleModel?: string | null;
 }
 
 export interface StaffJobCardStatusHistory {
@@ -174,6 +178,9 @@ export interface StaffVehicleProfile {
   deliveredAt?: string | null;
   modelCode?: string | null;
   nextServiceKm?: number | null;
+  customerId?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
 }
 
 export type StaffJobCardServiceType =
@@ -229,6 +236,17 @@ export async function updateStaffAppointmentStatus(
   return data;
 }
 
+/** Đổi giờ hẹn — BE chỉ nhận phút :00/:30, kiểm capacity và giữ appointmentCode. */
+export async function rescheduleStaffAppointment(
+  appointmentId: string,
+  appointmentDate: string,
+): Promise<StaffAppointment> {
+  const { data } = await staffWorkshopHttp.patch<StaffAppointment>(`/appointments/${appointmentId}/schedule`, {
+    appointmentDate,
+  });
+  return data;
+}
+
 export async function getStaffVehicle(vin: string): Promise<StaffVehicleProfile> {
   const { data } = await staffWorkshopHttp.get<StaffVehicleProfile>(`/vehicles/${encodeURIComponent(vin)}`);
   return data;
@@ -245,8 +263,53 @@ export async function createStaffJobCardFromAppointment(
   return data;
 }
 
-export async function listStaffJobCards(params: { vin?: string } = {}): Promise<StaffJobCard[]> {
+export async function listStaffJobCards(params: { vin?: string; status?: string } = {}): Promise<StaffJobCard[]> {
   const { data } = await staffWorkshopHttp.get<StaffJobCard[]>('/job-cards', { params });
+  return data;
+}
+
+/** BE chỉ cho chuyển theo cạnh INTAKE → QUOTED → CUSTOMER_APPROVED → … (xem JobCardService). */
+export async function updateStaffJobCardStatus(jobCardId: string, status: string): Promise<StaffJobCard> {
+  const { data } = await staffWorkshopHttp.patch<StaffJobCard>(`/job-cards/${jobCardId}/status`, null, {
+    params: { status },
+  });
+  return data;
+}
+
+export interface CreateStaffJobTaskPayload {
+  taskName: string;
+  standardLaborHours: number;
+  hourlyRate: number;
+}
+
+/** Hạng mục do cố vấn/quản đốc ghi nhận; BE luôn tạo ở PENDING và chưa gán kỹ thuật viên. */
+export async function createStaffJobTask(
+  jobCardId: string,
+  payload: CreateStaffJobTaskPayload,
+): Promise<StaffJobTask> {
+  const { data } = await staffWorkshopHttp.post<StaffJobTask>(`/job-cards/${jobCardId}/tasks`, payload);
+  return data;
+}
+
+export interface StaffIntakeImage {
+  id: string;
+  url: string;
+  takenAt: string;
+}
+
+/** Ảnh hiện trạng: jpg/png, ≤5MB/ảnh, tối đa 10 ảnh mỗi Job Card (BE kiểm lại). */
+export async function uploadStaffIntakeImages(jobCardId: string, files: File[]): Promise<StaffIntakeImage[]> {
+  const form = new FormData();
+  files.forEach((file) => form.append('files', file));
+  const { data } = await staffWorkshopHttp.post<StaffIntakeImage[]>(
+    `/job-cards/${jobCardId}/intake-images`,
+    form,
+  );
+  return data;
+}
+
+export async function listStaffIntakeImages(jobCardId: string): Promise<StaffIntakeImage[]> {
+  const { data } = await staffWorkshopHttp.get<StaffIntakeImage[]>(`/job-cards/${jobCardId}/intake-images`);
   return data;
 }
 
@@ -262,6 +325,47 @@ export async function listStaffJobTasks(jobCardId: string): Promise<StaffJobTask
 
 export async function listStaffQuotations(jobCardId: string): Promise<StaffQuotation[]> {
   const { data } = await staffWorkshopHttp.get<StaffQuotation[]>(`/job-cards/${jobCardId}/quotations`);
+  return data;
+}
+
+export interface CreateStaffQuotationPayload {
+  parts: StaffQuotationPart[];
+  taxRate: number;
+}
+
+/** Tạo bản nháp mới (BE tự tăng version, hạ `current` của bản cũ); tiền công BE tự tính từ job tasks. */
+export async function createStaffQuotation(
+  jobCardId: string,
+  payload: CreateStaffQuotationPayload,
+): Promise<StaffQuotation> {
+  const { data } = await staffWorkshopHttp.post<StaffQuotation>(
+    `/job-cards/${jobCardId}/quotations/details`,
+    payload,
+  );
+  return data;
+}
+
+export async function sendStaffQuotation(quotationId: string): Promise<StaffQuotation> {
+  const { data } = await staffWorkshopHttp.patch<StaffQuotation>(`/quotations/${quotationId}/send`);
+  return data;
+}
+
+export interface StaffServiceHistoryItem {
+  jobCardId: string;
+  jobCardNumber: string;
+  status: string;
+  completedAt?: string | null;
+  totalAmount?: number | null;
+  services: string[];
+  intakeOdometer?: number | null;
+  serviceType?: string | null;
+  dealerName?: string | null;
+}
+
+export async function getStaffVehicleServiceHistory(vin: string): Promise<StaffServiceHistoryItem[]> {
+  const { data } = await staffWorkshopHttp.get<StaffServiceHistoryItem[]>(
+    `/vehicles/${encodeURIComponent(vin)}/service-history`,
+  );
   return data;
 }
 

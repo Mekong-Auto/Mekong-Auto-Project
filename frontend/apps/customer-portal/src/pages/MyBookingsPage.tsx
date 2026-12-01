@@ -131,17 +131,19 @@ export function MyBookingsPage() {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSelectedDay(null);
+      if (event.key !== 'Escape') return;
+      if (confirmingId) {
         setConfirmingId(null);
+        return;
       }
+      setSelectedDay(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [selectedDay]);
+  }, [selectedDay, confirmingId]);
 
   const cancel = async (appointment: CustomerAppointment) => {
     setCancellingId(appointment.id);
@@ -149,11 +151,11 @@ export function MyBookingsPage() {
     try {
       await cancelAppointment(appointment.id);
       await refetch();
+      setConfirmingId(null);
     } catch (nextError) {
       setActionError(describeApiError(nextError, 'Không huỷ được lịch hẹn, vui lòng thử lại.'));
     } finally {
       setCancellingId(null);
-      setConfirmingId(null);
     }
   };
 
@@ -222,6 +224,9 @@ export function MyBookingsPage() {
 
   const selectedKey = selectedDay ? format(selectedDay, 'yyyy-MM-dd') : null;
   const selectedAppointments = selectedKey ? byDay.get(selectedKey) ?? [] : [];
+  const confirmTarget = confirmingId
+    ? selectedAppointments.find((appointment) => appointment.id === confirmingId) ?? null
+    : null;
   const emptyCta =
     filter === 'test-drive'
       ? { to: '/customer/test-drives', label: 'Đăng ký lái thử' }
@@ -481,12 +486,14 @@ export function MyBookingsPage() {
                 <ul className={cn('grid gap-2.5', denseLayout && 'sm:grid-cols-2')}>
                   {selectedAppointments.map((appointment) => {
                     const status = metaOf(appointment.status);
-                    const canCancel = appointment.status === 'BOOKED';
-                    const confirming = confirmingId === appointment.id;
-                    const cancelling = cancellingId === appointment.id;
+                    const canCancel =
+                      appointment.status === 'BOOKED' || appointment.status === 'RESCHEDULED';
 
                     return (
-                      <li key={appointment.id} className="rounded-2xl border border-line p-3.5">
+                      <li
+                        key={appointment.id}
+                        className="flex h-full flex-col rounded-2xl border border-line p-3.5"
+                      >
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone={status.tone}>{status.label}</Badge>
                           <span className="text-[11px] text-muted">
@@ -504,12 +511,29 @@ export function MyBookingsPage() {
                             ? ` · ${formatNumber(appointment.mileageMilestone)} km`
                             : ''}
                         </p>
-                        {appointment.appointmentCode ? (
-                          <p className="mt-0.5 font-mono text-[10.5px] text-muted">{appointment.appointmentCode}</p>
-                        ) : null}
+                        <div className="mt-0.5 flex items-center justify-between gap-3">
+                          {appointment.appointmentCode ? (
+                            <p className="font-mono text-[10.5px] text-muted">{appointment.appointmentCode}</p>
+                          ) : (
+                            <span />
+                          )}
+                          {canCancel ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActionError('');
+                                setConfirmingId(appointment.id);
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                            >
+                              <X size={12} />
+                              Huỷ lịch
+                            </button>
+                          ) : null}
+                        </div>
 
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {appointment.status === 'ARRIVED' ? (
+                        {appointment.status === 'ARRIVED' ? (
+                          <div className="mt-auto pt-3">
                             <Link
                               to={`/customer/repair-tracking?vin=${appointment.vin}`}
                               className={buttonStyles({ variant: 'outline', size: 'sm' })}
@@ -517,49 +541,69 @@ export function MyBookingsPage() {
                               <Wrench size={13} />
                               Theo dõi sửa chữa
                             </Link>
-                          ) : null}
-
-                          {canCancel && !confirming ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setActionError('');
-                                setConfirmingId(appointment.id);
-                              }}
-                            >
-                              <X size={13} />
-                              Huỷ lịch
-                            </Button>
-                          ) : null}
-
-                          {confirming ? (
-                            <div className="flex w-full flex-wrap items-center gap-2 rounded-xl bg-mist px-2 py-1.5">
-                              <span className="pl-1 text-[11.5px] font-semibold text-ink">Huỷ lịch này?</span>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                disabled={cancelling}
-                                onClick={() => cancel(appointment)}
-                              >
-                                {cancelling ? 'Đang huỷ…' : 'Xác nhận'}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={cancelling}
-                                onClick={() => setConfirmingId(null)}
-                              >
-                                Giữ lại
-                              </Button>
-                            </div>
-                          ) : null}
-                        </div>
+                          </div>
+                        ) : null}
                       </li>
                     );
                   })}
                 </ul>
               )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmTarget ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Huỷ lịch hẹn"
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-ink/45 p-4 backdrop-blur-[2px] sm:items-center"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setConfirmingId(null);
+          }}
+        >
+          <div className="fade-in w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-red-50 text-red-600">
+                <AlertTriangle size={18} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-extrabold text-ink">Huỷ lịch hẹn này?</h3>
+                <p className="mt-1 text-[12px] leading-relaxed text-muted">
+                  {formatDateTime(confirmTarget.appointmentDate)} · VIN{' '}
+                  <span className="font-mono font-semibold text-ink">{confirmTarget.vin}</span>
+                  <br />
+                  Lịch sẽ chuyển sang Đã huỷ và không khôi phục được.
+                </p>
+              </div>
+            </div>
+
+            {actionError ? (
+              <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700">
+                {actionError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex gap-2">
+              <Button
+                variant="outline"
+                size="md"
+                full
+                disabled={cancellingId === confirmTarget.id}
+                onClick={() => setConfirmingId(null)}
+              >
+                Giữ lịch
+              </Button>
+              <Button
+                variant="danger"
+                size="md"
+                full
+                disabled={cancellingId === confirmTarget.id}
+                onClick={() => cancel(confirmTarget)}
+              >
+                {cancellingId === confirmTarget.id ? 'Đang huỷ…' : 'Huỷ lịch'}
+              </Button>
             </div>
           </div>
         </div>

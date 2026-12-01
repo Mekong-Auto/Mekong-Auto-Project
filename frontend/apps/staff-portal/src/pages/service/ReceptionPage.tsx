@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, ClipboardCheck, RefreshCcw, SearchX, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, ImagePlus, RefreshCcw, SearchX, Trash2, TriangleAlert } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import {
   createStaffJobCardFromAppointment,
   describeWorkshopError,
   getStaffVehicle,
   listStaffAppointments,
+  uploadStaffIntakeImages,
   type StaffAppointment,
   type StaffFuelLevel,
+  type StaffIntakeImage,
   type StaffJobCard,
   type StaffJobCardServiceType,
 } from '@mekong/api-client';
@@ -31,7 +33,7 @@ import { staff } from '../../data/mock';
 import { statusOf } from '../../shared/lib/status';
 import { cn } from '@mekong/ui';
 
-const ELIGIBLE_STATUS = new Set(['BOOKED', 'RESCHEDULED', 'ARRIVED']);
+const ELIGIBLE_STATUS = new Set(['BOOKED', 'RESCHEDULED']);
 
 const SERVICE_LABEL: Record<string, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
@@ -77,6 +79,9 @@ export function ReceptionPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [handledIds, setHandledIds] = useState<string[]>([]);
   const [created, setCreated] = useState<StaffJobCard | null>(null);
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [images, setImages] = useState<StaffIntakeImage[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [form, setForm] = useState({
     advisorId: '',
     foremanId: '',
@@ -117,6 +122,9 @@ export function ReceptionPage() {
     (appointment: StaffAppointment) => {
       setSelectedId(appointment.id);
       setCreated(null);
+      setPhotoFiles([]);
+      setImages([]);
+      setPhotoError(null);
       setForm({
         advisorId: defaultAdvisorId,
         foremanId: defaultForemanId,
@@ -148,9 +156,38 @@ export function ReceptionPage() {
       createStaffJobCardFromAppointment(appointment.id, payload),
     onSuccess: (jobCard, variables) => {
       setHandledIds((current) => [...current, variables.appointment.id]);
+      setPhotoFiles([]);
+      setImages([]);
+      setPhotoError(null);
       setCreated(jobCard);
     },
   });
+
+  const uploadMutation = useMutation({
+    mutationFn: ({ jobCardId, files }: { jobCardId: string; files: File[] }) =>
+      uploadStaffIntakeImages(jobCardId, files),
+    onSuccess: (uploaded) => {
+      setImages((current) => [...current, ...uploaded]);
+      setPhotoFiles([]);
+      setPhotoError(null);
+    },
+  });
+
+  const pickPhotos = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const incoming = Array.from(list);
+    if (incoming.some((file) => !['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      setPhotoError('Chỉ nhận ảnh JPG/PNG, tối đa 5MB mỗi ảnh.');
+      return;
+    }
+    const room = 10 - images.length - photoFiles.length;
+    if (incoming.length > room) {
+      setPhotoError(`Chỉ còn ${Math.max(room, 0)} ảnh trống (tối đa 10 ảnh mỗi Job Card).`);
+      return;
+    }
+    setPhotoError(null);
+    setPhotoFiles((current) => [...current, ...incoming]);
+  };
 
   const odometer = Number(form.odometer);
   const canSubmit =
@@ -229,7 +266,7 @@ export function ReceptionPage() {
 
       <div className="grid gap-4 xl:grid-cols-[1fr_1.15fr]">
         <Card className="flex flex-col">
-          <CardHead title="Lịch hẹn chờ tiếp nhận" sub="Đã đặt, đổi lịch hoặc đã đến — bấm để chọn." />
+          <CardHead title="Lịch hẹn chờ tiếp nhận" sub="Chỉ lịch Đã đặt / Đổi lịch — bấm để chọn." />
           <div className="p-3">
             <SearchInput value={search} onChange={setSearch} placeholder="Tìm mã lịch, VIN, biển số…" />
           </div>
@@ -273,7 +310,7 @@ export function ReceptionPage() {
                   <p className="mt-0.5 font-mono text-[11px] text-ink-3">{row.vin}</p>
                   <p className="text-[11px] text-muted">
                     {row.licensePlate ?? 'Chưa biển số'} ·{' '}
-                    {SERVICE_LABEL[row.serviceType] ?? row.serviceType} · Khách {row.customerId.slice(0, 8)}
+                    {SERVICE_LABEL[row.serviceType] ?? row.serviceType} · {row.customerName ?? `Khách ${row.customerId.slice(0, 8)}`}
                   </p>
                 </button>
               ))
@@ -293,23 +330,110 @@ export function ReceptionPage() {
               sang Lê Thu Hà để thao tác.
             </p>
           ) : created ? (
-            <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
-              <span className="grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-600">
-                <CheckCircle2 size={24} />
-              </span>
-              <p className="text-[17px] font-extrabold text-ink">Đã tạo Job Card {created.jobCardNumber}</p>
-              <p className="max-w-sm text-[11.5px] text-muted">
-                Xe {created.vin} đã được tiếp nhận ở trạng thái{' '}
-                <span className="font-semibold text-ink">{statusOf(created.status).label}</span>. Hồ sơ sẵn sàng cho
-                bước báo giá và điều phối.
-              </p>
-              <div className="mt-2 flex gap-2">
+            <div className="flex flex-col gap-4 p-5">
+              <div className="flex flex-col items-center gap-2 text-center">
+                <span className="grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-600">
+                  <CheckCircle2 size={24} />
+                </span>
+                <p className="text-[17px] font-extrabold text-ink">Đã tạo Job Card {created.jobCardNumber}</p>
+                <p className="max-w-sm text-[11.5px] text-muted">
+                  Xe {created.vin} đã được tiếp nhận ở trạng thái{' '}
+                  <span className="font-semibold text-ink">{statusOf(created.status).label}</span>; lịch hẹn đã chuyển
+                  sang <span className="font-semibold text-ink">Đã đến</span>.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-line p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-extrabold text-ink">
+                    Ảnh hiện trạng ({images.length + photoFiles.length}/10)
+                  </p>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-bold text-ink transition-colors hover:bg-mist">
+                    <ImagePlus size={13} /> Chọn ảnh
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png"
+                      className="hidden"
+                      onChange={(event) => {
+                        pickPhotos(event.target.files);
+                        event.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                <p className="mt-1 text-[10.5px] text-muted">JPG/PNG, tối đa 5MB mỗi ảnh, tổng 10 ảnh.</p>
+                {photoError ? (
+                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10.5px] font-semibold text-amber-800">
+                    {photoError}
+                  </p>
+                ) : null}
+                {images.length > 0 ? (
+                  <div className="mt-2 grid grid-cols-4 gap-1.5">
+                    {images.map((image) => (
+                      <a
+                        key={image.id}
+                        href={image.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block overflow-hidden rounded-lg border border-line"
+                        title={`Chụp lúc ${formatTime(image.takenAt)}`}
+                      >
+                        <img src={image.url} alt="Ảnh hiện trạng" className="aspect-square w-full object-cover" />
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+                {photoFiles.length > 0 ? (
+                  <ul className="mt-2 space-y-1">
+                    {photoFiles.map((file) => (
+                      <li
+                        key={`${file.name}-${file.lastModified}`}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-mist px-2.5 py-1.5 text-[10.5px]"
+                      >
+                        <span className="min-w-0 truncate font-semibold text-ink">{file.name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Bỏ ${file.name}`}
+                          onClick={() => setPhotoFiles((current) => current.filter((item) => item !== file))}
+                          className="text-muted transition-colors hover:text-red-600"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {uploadMutation.error ? (
+                  <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[10.5px] font-semibold text-red-700">
+                    {describeWorkshopError(uploadMutation.error, 'Không tải được ảnh hiện trạng.')}
+                  </p>
+                ) : null}
+                {photoFiles.length > 0 ? (
+                  <Button
+                    size="sm"
+                    className="mt-2 w-full"
+                    disabled={uploadMutation.isPending}
+                    onClick={() => uploadMutation.mutate({ jobCardId: created.id, files: photoFiles })}
+                  >
+                    {uploadMutation.isPending ? 'Đang tải ảnh…' : `Tải ${photoFiles.length} ảnh lên`}
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-2">
+                <Link to={`/staff/service/job-cards/${created.id}`} className="inline-flex">
+                  <Button>Mở Job Card</Button>
+                </Link>
                 <Button
                   variant="outline"
                   onClick={() => {
                     setCreated(null);
                     setSelectedId(null);
                     setSearch('');
+                    setPhotoFiles([]);
+                    setImages([]);
+                    setPhotoError(null);
                   }}
                 >
                   Tiếp nhận xe khác
@@ -349,7 +473,7 @@ export function ReceptionPage() {
                     {SERVICE_LABEL[selected.serviceType] ?? selected.serviceType}
                   </p>
                   <p className="mt-1 text-[10.5px] text-muted">
-                    Khách {selected.customerId.slice(0, 8)} · Hẹn {formatTime(selected.appointmentDate)}{' '}
+                    {selected.customerName ?? `Khách ${selected.customerId.slice(0, 8)}`} · Hẹn {formatTime(selected.appointmentDate)}{' '}
                     {formatDate(selected.appointmentDate)}
                   </p>
                 </div>
@@ -361,7 +485,7 @@ export function ReceptionPage() {
                 ) : null}
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Cố vấn dịch vụ" required>
+                  <Field label="Cố vấn dịch vụ" required hint="BE ghi nhận theo tài khoản đang đăng nhập">
                     <Select
                       value={form.advisorId}
                       onChange={(event) => setForm({ ...form, advisorId: event.target.value })}
@@ -439,7 +563,7 @@ export function ReceptionPage() {
                   {createMutation.isPending ? 'Đang tạo Job Card…' : 'Tạo Job Card'}
                 </Button>
                 <p className="mt-2 text-center text-[10.5px] text-muted">
-                  BE chưa gắn Job Card với lịch hẹn nên chưa chặn tạo trùng — mỗi lịch chỉ bấm tạo một lần.
+                  BE gắn Job Card với lịch hẹn: bấm lại sẽ mở đúng phiếu cũ; lịch tự chuyển “Đã đến” sau khi tạo.
                 </p>
               </div>
             </>
@@ -449,11 +573,10 @@ export function ReceptionPage() {
 
       <p className="flex flex-col gap-1 text-[10.5px] text-muted">
         <span>
-          BE chưa có cột `appointment_id` trên job_cards và không đổi trạng thái lịch hẹn sau khi tiếp nhận; FE chỉ ẩn
-          lịch vừa tạo trong phiên, tải lại trang có thể tạo trùng.
+          Tạo Job Card xong BE tự đặt lịch hẹn sang “Đã đến” và gắn appointment_id, nên bấm lại không tạo trùng.
         </span>
-        <span>Ảnh/checklist hiện trạng chưa lưu được vì BE chưa có endpoint upload ảnh cho Job Card.</span>
-        <span>Mã cố vấn/quản đốc dùng UUID seed demo (bbbb…/cccc…); khi có JWT, BE nên lấy từ token thay vì body.</span>
+        <span>Ảnh hiện trạng tải ngay sau khi tạo Job Card (tối đa 10 ảnh); BE lưu MinIO và trả URL để xem lại.</span>
+        <span>Cố vấn lấy theo tài khoản đang đăng nhập ở BE; quản đốc chọn từ danh sách FOREMAN_QC đang hoạt động.</span>
       </p>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -17,6 +17,7 @@ import {
   createStaffAppointment,
   getStaffVehicle,
   listStaffAppointments,
+  rescheduleStaffAppointment,
   updateStaffAppointmentStatus,
   type CreateStaffAppointmentPayload,
   type StaffAppointment,
@@ -36,6 +37,7 @@ import {
   Segmented,
   Select,
   Textarea,
+  TIME_SLOTS,
   TimeSlotPicker,
   slotStartTime,
 } from '@mekong/ui';
@@ -43,7 +45,7 @@ import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { cn } from '@mekong/ui';
 
-type Filter = 'ALL' | 'BOOKED' | 'RESCHEDULED' | 'CANCELLED';
+type Filter = 'ALL' | 'BOOKED' | 'ARRIVED' | 'RESCHEDULED' | 'CANCELLED';
 
 const SERVICE_TYPES: { value: StaffServiceType; label: string }[] = [
   { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
@@ -53,7 +55,7 @@ const SERVICE_TYPES: { value: StaffServiceType; label: string }[] = [
 
 const SERVICE_TYPE_LABEL = Object.fromEntries(SERVICE_TYPES.map((item) => [item.value, item.label]));
 
-const STATUS_ORDER: Record<string, number> = { BOOKED: 0, RESCHEDULED: 1, CANCELLED: 2 };
+const STATUS_ORDER: Record<string, number> = { BOOKED: 0, ARRIVED: 1, RESCHEDULED: 2, CANCELLED: 3 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -103,6 +105,9 @@ export function AppointmentsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [cancelTarget, setCancelTarget] = useState<StaffAppointment | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<StaffAppointment | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState(defaultDate());
+  const [rescheduleSlot, setRescheduleSlot] = useState(DEFAULT_SLOT);
   const [flash, setFlash] = useState<string | null>(null);
 
   const appointments = useMemo(() => appointmentsQuery.data ?? [], [appointmentsQuery.data]);
@@ -116,6 +121,18 @@ export function AppointmentsPage() {
     enabled: normalizedVin.length === 17,
     retry: false,
   });
+
+  const autoCustomerRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const ownerId = vehicleQuery.data?.customerId;
+    if (!ownerId) return;
+    setForm((current) => {
+      if (current.customerId && current.customerId !== autoCustomerRef.current) return current;
+      autoCustomerRef.current = ownerId;
+      return { ...current, customerId: ownerId };
+    });
+  }, [vehicleQuery.data?.customerId]);
 
   const sorted = useMemo(
     () =>
@@ -133,7 +150,7 @@ export function AppointmentsPage() {
         const matchStatus = filter === 'ALL' || row.status === filter;
         const matchDay = !day || row.appointmentDate.slice(0, 10) === day;
         const text =
-          `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.note ?? ''}`.toLowerCase();
+          `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.customerName ?? ''} ${row.customerPhone ?? ''} ${row.vehicleModel ?? ''} ${row.note ?? ''}`.toLowerCase();
         return matchStatus && matchDay && text.includes(search.toLowerCase());
       }),
     [sorted, filter, day, search],
@@ -150,6 +167,7 @@ export function AppointmentsPage() {
       queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
       setCreateOpen(false);
       setForm(EMPTY_FORM);
+      autoCustomerRef.current = null;
       flashMessage(
         `Đã tạo lịch ${appointment.appointmentCode ?? appointment.id} cho VIN ${appointment.vin}.`,
       );
@@ -164,6 +182,37 @@ export function AppointmentsPage() {
       flashMessage(`Đã hủy ${appointment.appointmentCode ?? appointment.id}; slot đã được giải phóng.`);
     },
   });
+
+  const rescheduleMutation = useMutation({
+    mutationFn: (input: { id: string; appointmentDate: string }) =>
+      rescheduleStaffAppointment(input.id, input.appointmentDate),
+    onSuccess: (appointment) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
+      setRescheduleTarget(null);
+      flashMessage(
+        `Đã đổi ${appointment.appointmentCode ?? appointment.id} sang ${formatDateTime(appointment.appointmentDate)}.`,
+      );
+    },
+  });
+
+  const rescheduleAt =
+    rescheduleDate && rescheduleSlot ? `${rescheduleDate}T${slotStartTime(rescheduleSlot)}:00` : '';
+  const canReschedule = Boolean(rescheduleAt) && new Date(rescheduleAt).getTime() > Date.now();
+
+  const openReschedule = (appointment: StaffAppointment) => {
+    rescheduleMutation.reset();
+    const isFuture = new Date(appointment.appointmentDate).getTime() > Date.now();
+    const start = appointment.appointmentDate.slice(11, 16);
+    const slot = TIME_SLOTS.find((item) => item.startsWith(start)) ?? DEFAULT_SLOT;
+    setRescheduleDate(isFuture ? appointment.appointmentDate.slice(0, 10) : defaultDate());
+    setRescheduleSlot(slot);
+    setRescheduleTarget(appointment);
+  };
+
+  const submitReschedule = () => {
+    if (!rescheduleTarget || !canReschedule) return;
+    rescheduleMutation.mutate({ id: rescheduleTarget.id, appointmentDate: rescheduleAt });
+  };
 
   const scheduledAt =
     form.scheduleDate && form.timeSlot
@@ -193,6 +242,7 @@ export function AppointmentsPage() {
 
   const openCreate = () => {
     createMutation.reset();
+    autoCustomerRef.current = null;
     setForm({ ...EMPTY_FORM, scheduleDate: defaultDate(), timeSlot: DEFAULT_SLOT });
     setCreateOpen(true);
   };
@@ -259,6 +309,7 @@ export function AppointmentsPage() {
           items={[
             { id: 'ALL', label: 'Tất cả', count: appointments.length },
             { id: 'BOOKED', label: 'Đã đặt' },
+            { id: 'ARRIVED', label: 'Đã đến' },
             { id: 'RESCHEDULED', label: 'Đổi lịch' },
             { id: 'CANCELLED', label: 'Đã hủy' },
           ]}
@@ -355,7 +406,9 @@ export function AppointmentsPage() {
                 render: (row) => (
                   <div>
                     <p className="font-mono text-[10.5px] text-ink">{row.vin}</p>
-                    <p className="text-[11px] text-muted">{row.licensePlate ?? 'Chưa có biển số'}</p>
+                    <p className="text-[11px] text-muted">
+                      {row.vehicleModel ?? row.licensePlate ?? 'Chưa có thông tin xe'}
+                    </p>
                   </div>
                 ),
               },
@@ -371,8 +424,10 @@ export function AppointmentsPage() {
                 header: 'Khách hàng',
                 render: (row) => (
                   <div title={row.customerId}>
-                    <p className="text-[11.5px] font-semibold text-ink">Khách {row.customerId.slice(0, 8)}</p>
-                    <p className="text-[10.5px] text-muted">BE chưa trả tên khách</p>
+                    <p className="text-[11.5px] font-semibold text-ink">
+                      {row.customerName ?? `Khách ${row.customerId.slice(0, 8)}`}
+                    </p>
+                    <p className="text-[10.5px] text-muted">{row.customerPhone ?? 'Chưa có SĐT'}</p>
                   </div>
                 ),
               },
@@ -398,15 +453,11 @@ export function AppointmentsPage() {
         footer={
           selected ? (
             <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="outline"
-                disabled
-                title="BE chưa có API lưu giờ hẹn mới; chỉ đổi được trạng thái."
-              >
-                <RefreshCcw size={14} /> Đổi lịch (chờ BE)
-              </Button>
-              {canManage && selected.status !== 'CANCELLED' ? (
+              {canManage && ['BOOKED', 'RESCHEDULED'].includes(selected.status) ? (
                 <>
+                  <Button variant="outline" onClick={() => openReschedule(selected)}>
+                    <RefreshCcw size={14} /> Đổi lịch
+                  </Button>
                   <Button
                     onClick={() => {
                       setSelectedId(null);
@@ -444,9 +495,11 @@ export function AppointmentsPage() {
                 ['Mã lịch', selected.appointmentCode ?? '—'],
                 ['Thời gian', formatDateTime(selected.appointmentDate)],
                 ['VIN', selected.vin],
+                ['Dòng xe', selected.vehicleModel ?? '—'],
                 ['Biển số', selected.licensePlate ?? '—'],
                 ['Dịch vụ', SERVICE_TYPE_LABEL[selected.serviceType] ?? selected.serviceType],
                 ['Mốc km', selected.mileageMilestone ? `${selected.mileageMilestone} km` : '—'],
+                ['Giờ vào xưởng', selected.checkedInAt ? formatDateTime(selected.checkedInAt) : '—'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-line p-2.5">
                   <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
@@ -456,9 +509,13 @@ export function AppointmentsPage() {
             </div>
 
             <div className="rounded-xl border border-line p-2.5 text-[11.5px]">
-              <p className="text-[10px] tracking-wide text-muted uppercase">Mã khách hàng (customerId)</p>
-              <p className="mt-0.5 font-mono font-bold break-all text-ink select-all">{selected.customerId}</p>
-              <p className="mt-1 text-[10.5px] text-muted">Dùng mã này khi đặt lịch hộ cho khách.</p>
+              <p className="text-[10px] tracking-wide text-muted uppercase">Khách hàng</p>
+              <p className="mt-0.5 font-bold text-ink">
+                {selected.customerName ?? 'Chưa có tên khách'}
+                {selected.customerPhone ? ` · ${selected.customerPhone}` : ''}
+              </p>
+              <p className="mt-0.5 font-mono text-[10.5px] break-all text-muted select-all">{selected.customerId}</p>
+              <p className="mt-1 text-[10.5px] text-muted">Dùng mã khách (UUID) khi đặt lịch hộ.</p>
             </div>
 
             {selected.note ? (
@@ -499,6 +556,50 @@ export function AppointmentsPage() {
       </Modal>
 
       <Modal
+        open={Boolean(rescheduleTarget)}
+        onClose={() => setRescheduleTarget(null)}
+        title="Đổi giờ hẹn"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRescheduleTarget(null)}>
+              Giữ nguyên
+            </Button>
+            <Button onClick={submitReschedule} disabled={!canReschedule || rescheduleMutation.isPending}>
+              <RefreshCcw size={14} /> {rescheduleMutation.isPending ? 'Đang lưu…' : 'Lưu giờ mới'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12px] text-ink-3">
+          Lịch <span className="font-semibold">{rescheduleTarget?.appointmentCode ?? rescheduleTarget?.id}</span> của VIN{' '}
+          <span className="font-mono">{rescheduleTarget?.vin}</span> đang ở{' '}
+          {rescheduleTarget ? formatDateTime(rescheduleTarget.appointmentDate) : ''}. Giữ nguyên mã lịch; chỉ đổi thời
+          gian.
+        </p>
+        <div className="mt-3 grid gap-3">
+          <Field label="Ngày mới" required className="sm:max-w-[220px]">
+            <Input
+              type="date"
+              value={rescheduleDate}
+              min={toDateValue(new Date())}
+              onChange={(event) => setRescheduleDate(event.target.value)}
+            />
+          </Field>
+          <Field label="Khung giờ" required hint="08:00–18:00, mỗi khung 30 phút — cùng bộ khung với đặt lịch.">
+            <TimeSlotPicker value={rescheduleSlot} onChange={setRescheduleSlot} />
+          </Field>
+        </div>
+        {!canReschedule ? (
+          <p className="mt-2 text-[10.5px] font-semibold text-amber-700">Thời gian mới phải ở tương lai.</p>
+        ) : null}
+        {rescheduleMutation.error ? (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-700">
+            {describeWorkshopError(rescheduleMutation.error, 'Không đổi được giờ hẹn, vui lòng thử lại.')}
+          </p>
+        ) : null}
+      </Modal>
+
+      <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Đặt lịch mới"
@@ -518,7 +619,7 @@ export function AppointmentsPage() {
             label="Mã khách hàng (UUID)"
             required
             className="sm:col-span-2"
-            hint="BE bắt buộc customerId khi cố vấn đặt hộ; lấy từ danh sách lịch hẹn (bấm vào một dòng)."
+            hint="Tự điền khi tra VIN (BE trả customerId); vẫn có thể dán UUID thủ công nếu cần."
           >
             <Input
               value={form.customerId}
@@ -535,7 +636,17 @@ export function AppointmentsPage() {
           <Field label="VIN" required hint="17 ký tự, phải có trong hồ sơ xe của xưởng">
             <Input
               value={form.vin}
-              onChange={(event) => setForm({ ...form, vin: event.target.value.toUpperCase() })}
+              onChange={(event) => {
+                const vin = event.target.value.toUpperCase();
+                setForm((current) => ({
+                  ...current,
+                  vin,
+                  customerId:
+                    current.customerId && current.customerId === autoCustomerRef.current
+                      ? ''
+                      : current.customerId,
+                }));
+              }}
               maxLength={17}
               placeholder="MR0KB3CD500123401"
               className="font-mono"
@@ -557,13 +668,20 @@ export function AppointmentsPage() {
                   {describeWorkshopError(vehicleQuery.error, 'VIN chưa có trong hồ sơ xe của xưởng.')}
                 </p>
               ) : vehicleQuery.data ? (
-                <p className="rounded-lg bg-mist px-3 py-2 text-[11px] text-muted">
-                  {[vehicleQuery.data.brand, vehicleQuery.data.model, vehicleQuery.data.variant]
-                    .filter(Boolean)
-                    .join(' ') || 'Xe trong hồ sơ'}
-                  {vehicleQuery.data.licensePlate ? ` · ${vehicleQuery.data.licensePlate}` : ''}
-                  {vehicleQuery.data.currentMileage ? ` · ${vehicleQuery.data.currentMileage} km` : ''}
-                </p>
+                <div className="rounded-lg bg-mist px-3 py-2 text-[11px] text-muted">
+                  <p>
+                    {[vehicleQuery.data.brand, vehicleQuery.data.model, vehicleQuery.data.variant]
+                      .filter(Boolean)
+                      .join(' ') || 'Xe trong hồ sơ'}
+                    {vehicleQuery.data.licensePlate ? ` · ${vehicleQuery.data.licensePlate}` : ''}
+                    {vehicleQuery.data.currentMileage ? ` · ${vehicleQuery.data.currentMileage} km` : ''}
+                  </p>
+                  <p className="mt-0.5">
+                    Chủ xe: {vehicleQuery.data.customerName ?? '—'}
+                    {vehicleQuery.data.customerPhone ? ` · ${vehicleQuery.data.customerPhone}` : ''}
+                    {vehicleQuery.data.customerId ? ' · đã điền mã khách' : ''}
+                  </p>
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -630,12 +748,8 @@ export function AppointmentsPage() {
       </Modal>
 
       <p className={cn('flex flex-col gap-1 text-[10.5px] text-muted')}>
-        <span>BE chưa trả tên khách/model trong danh sách lịch; cột khách hiển thị mã customerId để đặt hộ.</span>
-        <span>BE chỉ đổi trạng thái lịch (RESCHEDULED/CANCELLED), chưa lưu giờ mới; trạng thái ARRIVED chưa có nên đã bỏ khỏi màn này.</span>
-        <span>
-          Nút Tiếp nhận xe mở màn Tiếp nhận để tạo Job Card; BE chưa gắn appointmentId vào Job Card nên chưa chặn tạo
-          trùng.
-        </span>
+        <span>Danh sách lịch đã join tên/SĐT khách và model xe từ BE; ARRIVED do BE tự đặt khi tạo Job Card từ lịch.</span>
+        <span>Đổi giờ dùng PATCH /appointments/&#123;id&#125;/schedule (BE đã có); nút Đổi lịch sẽ nối ở đợt FE tiếp theo.</span>
       </p>
     </div>
   );

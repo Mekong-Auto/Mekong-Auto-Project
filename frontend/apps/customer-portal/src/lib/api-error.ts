@@ -42,7 +42,7 @@ export function describeApiError(error: unknown, fallback: string): string {
     return fallback;
   }
   if (error.status === 409) {
-    return 'Dữ liệu vừa được cập nhật ở nơi khác. Vui lòng tải lại trang và thử lại.';
+    return error.message.trim() || 'Dữ liệu vừa được cập nhật ở nơi khác. Vui lòng tải lại trang và thử lại.';
   }
   if (error.status === 400 || error.status === 422) {
     return fallback;

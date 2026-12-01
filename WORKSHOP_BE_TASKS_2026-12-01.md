@@ -10,7 +10,7 @@
 | P | Nội dung | Trạng thái FE | Việc BE còn mở |
 |---|---|---|---|
 | P0 | Nền tảng API Staff | Hoàn thành 2026-12-01 | BE-P0-01, BE-P0-02, BE-P0-04 (BE-P0-03 hoãn) |
-| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-08 |
+| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-08 — **đã giao trong `f57f243`, FE đã kiểm tra (xem mục cuối)**; còn P1-07 (sales) + FE nối nút Đổi lịch |
 
 ---
 
@@ -208,12 +208,60 @@ Trang đặt lịch của Customer và modal "Đặt lịch mới" của Staff (
 
 ### Nghiệm thu P1
 
-- [ ] `GET /appointments` trả `customerName`, `customerPhone`, `vehicleModel` cho mọi dòng.
-- [ ] `GET /vehicles/{vin}` (hoặc API tra cứu khách) trả `customerId` để đặt lịch hộ không cần dán UUID.
-- [ ] Đổi giờ hẹn lưu được thời gian mới, kiểm slot, giữ mã lịch; FE mở nút "Đổi lịch".
-- [ ] Hiện thực `ARRIVED` tự động khi tạo Job Card từ lịch hẹn + cột `checked_in_at` (đã chốt hướng 2026-12-01).
-- [ ] `POST /job-cards/from-appointment/{id}` có `appointment_id` + idempotent/409 (không tạo trùng).
-- [ ] BE tự suy ra `serviceType` và `serviceAdvisorId` từ appointment/token, không tin body.
-- [ ] CHECK `fuel_level` đúng 5 giá trị + endpoint `POST/GET /job-cards/{id}/intake-images` (đã chốt 2026-12-01, checklist bỏ khỏi MVP).
+- [x] `GET /appointments` trả `customerName`, `customerPhone`, `vehicleModel` cho mọi dòng.
+- [x] `GET /vehicles/{vin}` (hoặc API tra cứu khách) trả `customerId` để đặt lịch hộ không cần dán UUID.
+- [x] Đổi giờ hẹn lưu được thời gian mới, kiểm slot, giữ mã lịch; FE mở nút "Đổi lịch".
+- [x] Hiện thực `ARRIVED` tự động khi tạo Job Card từ lịch hẹn + cột `checked_in_at` (đã chốt hướng 2026-12-01).
+- [x] `POST /job-cards/from-appointment/{id}` có `appointment_id` + idempotent (replay 200 kèm Job Card cũ).
+- [x] BE tự suy ra `serviceType` và `serviceAdvisorId` từ appointment/token, không tin body.
+- [x] CHECK `fuel_level` đúng 5 giá trị + endpoint `POST/GET /job-cards/{id}/intake-images` (đã chốt 2026-12-01, checklist bỏ khỏi MVP).
 - [ ] `POST /sales/test-drives` lưu được và `GET /sales/test-drives/mine` trả lịch lái thử để tab "Lịch lái thử" có dữ liệu (BE-P1-07).
-- [ ] Lịch hẹn chỉ nhận phút `00`/`30`; phút khác trả 400 `INVALID_SLOT` (BE-P1-08, đã chốt slot 30 phút).
+- [x] Lịch hẹn chỉ nhận phút `00`/`30`; phút khác trả 400 `INVALID_SLOT` (BE-P1-08, đã chốt slot 30 phút).
+
+---
+
+## BE đã giao & FE kiểm tra — workshop `f57f243` (2026-12-01)
+
+BE workshop đã merge commit `f57f243` ("implement P0/P1 staff portal tasks, intake idempotency, and role guards"). FE đã đọc code + chạy `mvn -pl workshop-service -am test`: **141/141 test pass**. Kết quả đối chiếu:
+
+| Mục | Trạng thái | Bằng chứng |
+|---|---|---|
+| BE-P0-01 role `WARRANTY_SPECIALIST` (workshop) | ✅ | `SecurityConfig` thêm role cho warranty/recall/job-card/vehicle; Basic demo `warranty:password`; 403 trả JSON `{status, code, message, timestamp}` qua `workshopAccessDeniedHandler`. `advisor:password` và `service.advisor` đều map SERVICE_ADVISOR. |
+| BE-P1-01 `GET /appointments` join khách/xe | ✅ | `AppointmentResponseDTO` + `getAppointmentViews` trả `customerName`, `customerPhone`, `vehicleModel`; migration 017 thêm cột `customer_vehicles.customer_name/customer_phone` (seed có dữ liệu demo). |
+| BE-P1-02 `GET /vehicles/{vin}` trả khách | ✅ | `VehicleProfileDTO` thêm `customerId/customerName/customerPhone`; `VehicleService#getVehicle` map đủ. |
+| BE-P1-03 đổi giờ | ✅ | `PATCH /appointments/{id}/schedule` body `{appointmentDate}`; chỉ BOOKED/RESCHEDULED, validate slot/capacity, giữ `appointmentCode`, set `RESCHEDULED`. |
+| BE-P1-04 + P1-05 mục 2 `ARRIVED` | ✅ | `JobCardService#createFromAppointmentResult`: tạo Job Card xong set appointment `ARRIVED` + `checked_in_at` (migration 017); PATCH status vẫn chỉ RESCHEDULED/CANCELLED; lịch ARRIVED trả 409 khi hủy/đổi. |
+| BE-P1-05 mục 1 chống trùng | ✅ | `job_cards.appointment_id` + FK + unique partial index; replay trả **200** kèm Job Card cũ (`JobCardIntakeResult.created=false`), lần đầu 201. |
+| BE-P1-05 mục 3–5 | ✅ | BE tự map `RECALL → RECALL_SERVICE`, bỏ qua `serviceType` body; advisor resolve từ principal (`advisor` → `service.advisor` → UUID 111…106); foreman validate `FOREMAN_QC` + `is_active`; fuel CHECK 5 giá trị + `INVALID_FUEL_LEVEL`. |
+| BE-P1-05 mục 6 ảnh | ✅ | `POST/GET /job-cards/{id}/intake-images` (giữ alias `intake-photos`), tối đa 10 ảnh, chỉ jpg/png, ≤5MB, kiểm magic-byte; rollback xóa object. Checklist đúng như chốt: không làm. |
+| BE-P1-08 slot 30 phút | ✅ | `validateSlot` chặn phút ≠ 00/30 (cả giây/nano) → 400 `INVALID_SLOT`; capacity theo slot 30′. |
+| BE-P0-02 mã lỗi | ✅ phần lớn | `BusinessException` có code cho appointment/job-card/quotation/warranty; `ResponseStatusException` được map code mặc định theo status. |
+| BE-P1-06 CORS | ✅ một phần | `SecurityConfig` có `CorsConfigurationSource` cho 5173–5175/8081/19006; gateway vẫn hoãn theo BE-P0-03. |
+
+**Còn mở sau đợt này:**
+
+1. **BE-P0-01 (phần identity-service):** chưa có `WARRANTY_SPECIALIST` trong `backend/identity-service`; hiện chỉ chạy được bằng Basic demo. Khi bật JWT thật phải bổ sung role/permission vào identity + token.
+2. **BE-P1-07 (sales):** `TestDriveController` mới có CRUD staff (`GET/POST/PATCH /api/v1/sales/test-drives`), chưa có `GET .../mine` và luồng huỷ cho khách → tab "Lịch lái thử" của Customer vẫn empty state.
+3. **BE-P1-03 (FE):** ✅ đã nối — drawer Lịch hẹn có nút **Đổi lịch** mở modal chọn ngày + `TimeSlotPicker` 30′, gọi `PATCH /appointments/{id}/schedule`; lỗi `SLOT_FULL`/`APPOINTMENT_PAST_DATE`/`INVALID_SLOT` hiện qua `describeWorkshopError`.
+4. **FE đã đồng bộ trong đợt này:** mock `backendId` advisor/foreman đổi về UUID seed thật (111…106/111…107 — trước đó `bbb…/ccc…` sẽ bị BE trả 400 `FOREMAN_INVALID`), type `StaffAppointment` thêm `checkedInAt/customerName/customerPhone/vehicleModel`, bảng Lịch hẹn + Tiếp nhận hiển thị tên/SĐT khách và model xe, danh sách tiếp nhận chỉ nhận `BOOKED/RESCHEDULED` đúng như BE, form đặt lịch hộ **tự điền customerId từ VIN**, màn Tiếp nhận có **upload ảnh hiện trạng** (`POST /job-cards/{id}/intake-images`, ≤10 ảnh, jpg/png ≤5MB, xem thumbnail).
+
+
+---
+
+## Dữ liệu seed thiếu sau khi dựng lại BE `f57f243` (2026-12-01, phát hiện trên DB demo)
+
+FE đã rebuild `mekong-workshop-service` + áp migration 014/015/017. Hai lỗ hổng **dữ liệu** (không phải code) làm luồng FE lỗi, đã khắc phục cục bộ nhưng cần BE/SQL sửa trong seed:
+
+| Mục | Hiện tượng | Nguyên nhân | Đề nghị |
+|---|---|---|---|
+| BE-P1-05 advisor | Bấm "Tạo Job Card" báo "Bạn không có quyền thực hiện thao tác này với vai trò hiện tại." | `JobCardService#resolveServiceAdvisorId("advisor")` tra `workshop_personnel.login_username='service.advisor'`. Seed `workshop_personnel_seed.sql` có cột `login_username`, nhưng DB demo được init **trước migration `014_workshop_personnel_auth.sql`** (cột `login_username` chưa tồn tại lúc seed chạy) → 3 nhân sự seed thiếu username → BE ném 403 `SERVICE_ADVISOR_REQUIRED`. | Compose chạy migration trước seed nên DB mới không dính; với DB cũ cần chạy lại `docker exec -i mekong-postgres-17 psql -U postgres -d mekong_workshop -v ON_ERROR_STOP=1 < "Data Mekong-Auto/postgresql/workshop_personnel_seed.sql"` (upsert, idempotent). Cân nhắc thêm bước seed lại personnel vào quy trình nâng cấp DB demo. |
+| BE-P1-02 / Customer Portal | `GET /vehicles/mine` trả `[]` → màn "Xe của tôi" trống. | `workshop_seed.sql` gán **cả 50 xe** cho khách demo `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa`, trong khi tài khoản Basic `customer` / `kh.nguyenvanan` map customerId `111…201` (và `kh.bichngoc` → `111…202`). | Seed nên có xe riêng cho `111…201`/`111…202` (VIN 17 ký tự, **không dùng chữ I/O/Q** — BE validate VIN, chữ `O` bị trả 400 `INVALID_REQUEST`). FE đã nạp thủ công 4 xe `RL4BZ3CDXDEMA0001..0004` cho 2 tài khoản demo này. |
+
+---
+
+## BE-P1-09 — Khách huỷ lịch sau khi đã dời (2026-12-01)
+
+- **Hiện tượng:** lịch ở trạng thái `RESCHEDULED` (khách đã đổi giờ) không hủy được — khách kẹt lịch vĩnh viễn sau một lần dời.
+- **Nguyên nhân:** `AppointmentService#cancel` (`backend/workshop-service/src/main/java/com/mekong/workshop/service/AppointmentService.java:142`) chỉ chấp nhận `"BOOKED"`, mọi trạng thái khác trả 409 `APPOINTMENT_INVALID_STATE` ("Chỉ lịch hẹn đang BOOKED mới được hủy.").
+- **Đề nghị:** cho phép `BOOKED` **và** `RESCHEDULED` (vẫn giữ `rejectArrived` để chặn `ARRIVED`, và giữ nguyên `CANCELLED`/`CONVERTED_CONTRACT` → 409/422). Cần test bổ sung cho nhánh RESCHEDULED.
+- **FE:** đã hiện nút **Huỷ lịch** cho cả `BOOKED` và `RESCHEDULED` trong modal ngày của Customer Portal (`MyBookingsPage`). Trước khi BE sửa, bấm huỷ lịch `RESCHEDULED` sẽ nhận lỗi 409 từ BE và hiện câu lỗi; sau khi BE mở điều kiện là chạy đúng, không cần sửa FE.

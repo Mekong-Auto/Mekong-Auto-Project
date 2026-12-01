@@ -32,7 +32,7 @@ export const staff: StaffMember[] = [
   { id: 'u2', name: 'Trần Quốc Bảo', role: 'SALES_MANAGER', roleLabel: 'Trưởng phòng kinh doanh', branch: 'Biên Hòa' },
   {
     id: 'u3',
-    backendId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    backendId: '11111111-1111-4111-8111-111111111106',
     name: 'Lê Thu Hà',
     role: 'SERVICE_ADVISOR',
     roleLabel: 'Cố vấn dịch vụ',
@@ -40,7 +40,7 @@ export const staff: StaffMember[] = [
   },
   {
     id: 'u4',
-    backendId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    backendId: '11111111-1111-4111-8111-111111111107',
     name: 'Phạm Văn Dũng',
     role: 'FOREMAN_QC',
     roleLabel: 'Quản đốc xưởng · QC',
