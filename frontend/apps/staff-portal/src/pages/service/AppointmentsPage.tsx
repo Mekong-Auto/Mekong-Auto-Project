@@ -1,9 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CalendarPlus, CheckCircle2, Clock3, PhoneCall, RefreshCcw, XCircle } from 'lucide-react';
-import { useAuth } from '@mekong/auth';
-import { appointments as seedAppointments } from '../../data/mock';
-import type { Appointment, AppointmentStatus } from '../../data/types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarPlus, CheckCircle2, Clock3, RefreshCcw, SearchX, TriangleAlert, XCircle } from 'lucide-react';
+import { hasPermission, useAuth } from '@mekong/auth';
+import {
+  describeWorkshopError,
+  createStaffAppointment,
+  getStaffVehicle,
+  listStaffAppointments,
+  updateStaffAppointmentStatus,
+  type CreateStaffAppointmentPayload,
+  type StaffAppointment,
+  type StaffServiceType,
+} from '@mekong/api-client';
 import {
   Badge,
   Button,
@@ -17,31 +25,46 @@ import {
   SearchInput,
   Segmented,
   Select,
-  buttonClass,
+  Textarea,
 } from '@mekong/ui';
 import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { cn } from '@mekong/ui';
 
-type Filter = 'ALL' | AppointmentStatus;
+type Filter = 'ALL' | 'BOOKED' | 'RESCHEDULED' | 'CANCELLED';
 
-const SERVICE_TYPES = [
-  'Bảo dưỡng 5.000 km',
-  'Bảo dưỡng 10.000 km',
-  'Bảo dưỡng 20.000 km',
-  'Bảo dưỡng 40.000 km',
-  'Sửa chữa chung',
-  'Kiểm tra điều hoà',
-  'Triệu hồi RECALL-DEMO-001',
+const SERVICE_TYPES: { value: StaffServiceType; label: string }[] = [
+  { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
+  { value: 'RECALL', label: 'Xử lý triệu hồi' },
+  { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung' },
 ];
 
+const SERVICE_TYPE_LABEL = Object.fromEntries(SERVICE_TYPES.map((item) => [item.value, item.label]));
+
+const STATUS_ORDER: Record<string, number> = { BOOKED: 0, RESCHEDULED: 1, CANCELLED: 2 };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function toInputValue(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function defaultSchedule(): string {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(9, 0, 0, 0);
+  return toInputValue(date);
+}
+
 const EMPTY_FORM = {
-  customer: '',
-  phone: '',
+  customerId: '',
   vin: '',
   plate: '',
-  model: 'Camry 2.0Q',
-  serviceType: SERVICE_TYPES[0],
-  scheduledAt: '',
+  serviceType: 'PERIODIC_MAINTENANCE' as StaffServiceType,
+  scheduledAt: defaultSchedule(),
+  mileageMilestone: '',
+  note: '',
 };
 
 function isToday(value: string): boolean {
@@ -50,74 +73,130 @@ function isToday(value: string): boolean {
 
 export function AppointmentsPage() {
   const { user } = useAuth();
-  const [rows, setRows] = useState<Appointment[]>(seedAppointments);
+  const canManage = hasPermission(user?.roles ?? [], 'APPOINTMENT_MANAGE');
+  const queryClient = useQueryClient();
+  const appointmentsQuery = useQuery({
+    queryKey: ['staff-appointments'],
+    queryFn: () => listStaffAppointments(),
+    retry: false,
+  });
+
   const [filter, setFilter] = useState<Filter>('ALL');
-  const [query, setQuery] = useState('');
+  const [day, setDay] = useState('');
+  const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [cancelTarget, setCancelTarget] = useState<StaffAppointment | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
-  const selected = rows.find((row) => row.id === selectedId) ?? null;
+  const appointments = useMemo(() => appointmentsQuery.data ?? [], [appointmentsQuery.data]);
+  const selected = selectedId ? appointments.find((row) => row.id === selectedId) ?? null : null;
+
+  const normalizedVin = form.vin.trim().toUpperCase();
+  const customerIdValid = UUID_RE.test(form.customerId.trim());
+  const vehicleQuery = useQuery({
+    queryKey: ['staff-vehicle', normalizedVin],
+    queryFn: () => getStaffVehicle(normalizedVin),
+    enabled: normalizedVin.length === 17,
+    retry: false,
+  });
+
+  const sorted = useMemo(
+    () =>
+      [...appointments].sort(
+        (a, b) =>
+          (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
+          new Date(a.appointmentDate).getTime() - new Date(b.appointmentDate).getTime(),
+      ),
+    [appointments],
+  );
 
   const visible = useMemo(
     () =>
-      rows.filter((row) => {
-        const matchFilter = filter === 'ALL' || row.status === filter;
-        const text = `${row.id} ${row.customer} ${row.plate} ${row.model} ${row.phone}`.toLowerCase();
-        return matchFilter && text.includes(query.toLowerCase());
+      sorted.filter((row) => {
+        const matchStatus = filter === 'ALL' || row.status === filter;
+        const matchDay = !day || row.appointmentDate.slice(0, 10) === day;
+        const text =
+          `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.note ?? ''}`.toLowerCase();
+        return matchStatus && matchDay && text.includes(search.toLowerCase());
       }),
-    [rows, filter, query],
+    [sorted, filter, day, search],
   );
 
   const flashMessage = (message: string) => {
     setFlash(message);
-    setTimeout(() => setFlash(null), 3200);
+    setTimeout(() => setFlash(null), 3500);
   };
 
-  const update = (id: string, status: AppointmentStatus, message: string) => {
-    setRows((current) => current.map((row) => (row.id === id ? { ...row, status } : row)));
-    flashMessage(message);
-  };
+  const createMutation = useMutation({
+    mutationFn: (payload: CreateStaffAppointmentPayload) => createStaffAppointment(payload),
+    onSuccess: (appointment) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
+      setCreateOpen(false);
+      setForm(EMPTY_FORM);
+      flashMessage(
+        `Đã tạo lịch ${appointment.appointmentCode ?? appointment.id} cho VIN ${appointment.vin}.`,
+      );
+    },
+  });
 
-  const create = () => {
-    if (!form.customer || !form.scheduledAt) return;
-    const next: Appointment = {
-      id: `APT-${3400 + rows.length + 1}`,
-      customer: form.customer,
-      phone: form.phone || '—',
-      vin: form.vin || '—',
-      plate: form.plate || '—',
-      model: form.model,
+  const cancelMutation = useMutation({
+    mutationFn: (appointment: StaffAppointment) => updateStaffAppointmentStatus(appointment.id, 'CANCELLED'),
+    onSuccess: (appointment) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
+      setCancelTarget(null);
+      flashMessage(`Đã hủy ${appointment.appointmentCode ?? appointment.id}; slot đã được giải phóng.`);
+    },
+  });
+
+  const canCreate =
+    customerIdValid &&
+    normalizedVin.length === 17 &&
+    Boolean(form.scheduledAt) &&
+    new Date(form.scheduledAt).getTime() > Date.now();
+
+  const submitCreate = () => {
+    if (!canCreate) return;
+    createMutation.mutate({
+      vin: normalizedVin,
+      customerId: form.customerId.trim(),
+      appointmentDate: form.scheduledAt,
       serviceType: form.serviceType,
-      scheduledAt: new Date(form.scheduledAt).toISOString(),
-      status: 'BOOKED',
-      advisor: user?.displayName ?? 'Lê Thu Hà',
-    };
-    setRows((current) => [next, ...current]);
-    setForm(EMPTY_FORM);
-    setCreateOpen(false);
-    flashMessage(`Đã đặt lịch ${next.id} cho ${next.customer}.`);
+      ...(form.plate.trim() || vehicleQuery.data?.licensePlate
+        ? { licensePlate: form.plate.trim() || vehicleQuery.data?.licensePlate || undefined }
+        : {}),
+      ...(form.mileageMilestone ? { mileageMilestone: Number(form.mileageMilestone) } : {}),
+      ...(form.note.trim() ? { note: form.note.trim() } : {}),
+    });
   };
 
-  const today = rows.filter((row) => isToday(row.scheduledAt)).length;
-  const waiting = rows.filter((row) => row.status === 'BOOKED' || row.status === 'RESCHEDULED').length;
-  const arrived = rows.filter((row) => row.status === 'ARRIVED').length;
+  const openCreate = () => {
+    createMutation.reset();
+    setForm({ ...EMPTY_FORM, scheduledAt: defaultSchedule() });
+    setCreateOpen(true);
+  };
+
+  const upcoming = appointments.filter((row) => row.status === 'BOOKED' || row.status === 'RESCHEDULED').length;
+  const today = appointments.filter((row) => isToday(row.appointmentDate)).length;
+  const cancelled = appointments.filter((row) => row.status === 'CANCELLED').length;
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Xưởng dịch vụ · Cố vấn dịch vụ"
         title="Lịch hẹn"
-        sub="Quản lý lịch đặt trước, xác nhận khách đến và chuyển sang tiếp nhận xe."
+        sub="Theo dõi lịch đặt trước, đặt lịch hộ khách và hủy khi cần."
         actions={
           <>
             <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
-              {today} lịch hôm nay
+              {upcoming} lịch đang chờ
             </Badge>
-            <Button onClick={() => setCreateOpen(true)}>
-              <CalendarPlus size={15} /> Đặt lịch mới
-            </Button>
+            {canManage ? (
+              <Button onClick={openCreate}>
+                <CalendarPlus size={15} /> Đặt lịch mới
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -130,9 +209,9 @@ export function AppointmentsPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          { label: 'Chờ khách đến', value: waiting, hint: 'Đã đặt + đổi lịch' },
-          { label: 'Đã đến quầy', value: arrived, hint: 'Sẵn sàng tạo Job Card' },
-          { label: 'Tổng lịch hôm nay', value: today, hint: 'Tất cả trạng thái' },
+          { label: 'Sắp tới', value: upcoming, hint: 'Đã đặt + đổi lịch' },
+          { label: 'Lịch hôm nay', value: today, hint: 'Tất cả trạng thái' },
+          { label: 'Đã hủy', value: cancelled, hint: 'Slot đã giải phóng' },
         ].map((item) => (
           <Card key={item.label} className="flex items-center justify-between p-4">
             <div>
@@ -148,138 +227,246 @@ export function AppointmentsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Tìm khách, biển số, VIN…" className="w-full sm:w-80" />
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Tìm mã lịch, VIN, biển số, khách…"
+          className="w-full sm:w-80"
+        />
         <Segmented
           value={filter}
           onChange={setFilter}
           items={[
-            { id: 'ALL', label: 'Tất cả', count: rows.length },
+            { id: 'ALL', label: 'Tất cả', count: appointments.length },
             { id: 'BOOKED', label: 'Đã đặt' },
-            { id: 'ARRIVED', label: 'Đã đến' },
             { id: 'RESCHEDULED', label: 'Đổi lịch' },
             { id: 'CANCELLED', label: 'Đã hủy' },
           ]}
         />
+        <Input
+          type="date"
+          value={day}
+          onChange={(event) => setDay(event.target.value)}
+          className="w-auto"
+          aria-label="Lọc theo ngày"
+        />
+        {day || filter !== 'ALL' || search ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setDay('');
+              setFilter('ALL');
+              setSearch('');
+            }}
+          >
+            Bỏ lọc
+          </Button>
+        ) : null}
       </div>
 
-      <Card>
-        <DataTable
-          rows={visible}
-          rowKey={(row) => row.id}
-          onRowClick={(row) => setSelectedId(row.id)}
-          columns={[
-            { key: 'id', header: 'Mã lịch', render: (row) => <span className="font-mono text-[11px] text-muted">{row.id}</span> },
-            {
-              key: 'time',
-              header: 'Thời gian',
-              render: (row) => (
-                <div>
-                  <p className="font-bold text-ink tabular-nums">{formatTime(row.scheduledAt)}</p>
-                  <p className="text-[11px] text-muted">{formatDate(row.scheduledAt)}</p>
-                </div>
-              ),
-            },
-            {
-              key: 'customer',
-              header: 'Khách hàng',
-              render: (row) => (
-                <div>
-                  <p className="font-semibold text-ink">{row.customer}</p>
-                  <p className="text-[11px] text-muted">{row.phone}</p>
-                </div>
-              ),
-            },
-            {
-              key: 'vehicle',
-              header: 'Xe',
-              render: (row) => (
-                <div>
-                  <p className="font-semibold text-ink">{row.model}</p>
-                  <p className="text-[11px] text-muted">{row.plate}</p>
-                </div>
-              ),
-            },
-            { key: 'service', header: 'Dịch vụ', render: (row) => <span className="text-[11.5px]">{row.serviceType}</span> },
-            { key: 'advisor', header: 'Cố vấn', render: (row) => <span className="text-[11.5px] text-muted">{row.advisor}</span> },
-            {
-              key: 'status',
-              header: 'Trạng thái',
-              render: (row) => <Badge tone={statusOf(row.status).tone}>{statusOf(row.status).label}</Badge>,
-            },
-          ]}
-        />
-      </Card>
+      {appointmentsQuery.isPending ? (
+        <Card className="flex items-center justify-center gap-3 p-10 text-[12px] font-semibold text-muted">
+          <span className="size-5 animate-spin rounded-full border-2 border-line border-t-ink" />
+          Đang tải lịch hẹn…
+        </Card>
+      ) : appointmentsQuery.isError ? (
+        <Card className="flex flex-col items-center gap-3 p-8 text-center">
+          <span className="grid size-11 place-items-center rounded-full bg-red-50 text-red-600">
+            <TriangleAlert size={18} />
+          </span>
+          <p className="text-[13px] font-extrabold text-ink">Chưa tải được lịch hẹn</p>
+          <p className="max-w-md text-[11.5px] text-muted">
+            {describeWorkshopError(
+              appointmentsQuery.error,
+              'Kiểm tra workshop-service rồi thử lại.',
+            )}
+          </p>
+          <Button size="sm" onClick={() => appointmentsQuery.refetch()}>
+            <RefreshCcw size={13} className={appointmentsQuery.isFetching ? 'animate-spin' : ''} /> Thử lại
+          </Button>
+        </Card>
+      ) : visible.length === 0 ? (
+        <Card className="flex flex-col items-center gap-3 p-8 text-center">
+          <span className="grid size-11 place-items-center rounded-full bg-mist text-muted">
+            <SearchX size={18} />
+          </span>
+          <p className="text-[13px] font-extrabold text-ink">Không có lịch hẹn phù hợp</p>
+          <p className="max-w-md text-[11.5px] text-muted">
+            {appointments.length === 0
+              ? 'Chưa có lịch hẹn nào trong hệ thống. Đặt lịch mới để bắt đầu.'
+              : 'Thử bỏ lọc hoặc chọn ngày khác.'}
+          </p>
+          {canManage ? (
+            <Button size="sm" variant="outline" onClick={openCreate}>
+              <CalendarPlus size={13} /> Đặt lịch mới
+            </Button>
+          ) : null}
+        </Card>
+      ) : (
+        <Card>
+          <DataTable
+            rows={visible}
+            rowKey={(row) => row.id}
+            onRowClick={(row) => setSelectedId(row.id)}
+            columns={[
+              {
+                key: 'code',
+                header: 'Mã lịch',
+                render: (row) => (
+                  <span className="font-mono text-[10.5px] text-muted">
+                    {row.appointmentCode ?? row.id.slice(0, 8).toUpperCase()}
+                  </span>
+                ),
+              },
+              {
+                key: 'time',
+                header: 'Thời gian',
+                render: (row) => (
+                  <div>
+                    <p className="font-bold text-ink tabular-nums">{formatTime(row.appointmentDate)}</p>
+                    <p className="text-[11px] text-muted">{formatDate(row.appointmentDate)}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'vehicle',
+                header: 'Xe',
+                render: (row) => (
+                  <div>
+                    <p className="font-mono text-[10.5px] text-ink">{row.vin}</p>
+                    <p className="text-[11px] text-muted">{row.licensePlate ?? 'Chưa có biển số'}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'service',
+                header: 'Dịch vụ',
+                render: (row) => (
+                  <span className="text-[11.5px]">{SERVICE_TYPE_LABEL[row.serviceType] ?? row.serviceType}</span>
+                ),
+              },
+              {
+                key: 'customer',
+                header: 'Khách hàng',
+                render: (row) => (
+                  <div title={row.customerId}>
+                    <p className="text-[11.5px] font-semibold text-ink">Khách {row.customerId.slice(0, 8)}</p>
+                    <p className="text-[10.5px] text-muted">BE chưa trả tên khách</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'status',
+                header: 'Trạng thái',
+                render: (row) => (
+                  <Badge tone={statusOf(row.status).tone} className="whitespace-nowrap">
+                    {statusOf(row.status).label}
+                  </Badge>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
 
       <Drawer
         open={Boolean(selected)}
         onClose={() => setSelectedId(null)}
-        title={selected ? `${selected.id} · ${formatTime(selected.scheduledAt)}` : ''}
-        sub={selected ? `${formatDate(selected.scheduledAt)} · ${selected.customer} · ${selected.phone}` : undefined}
+        title={selected ? `${selected.appointmentCode ?? selected.id.slice(0, 8)} · ${formatTime(selected.appointmentDate)}` : ''}
+        sub={selected ? `${formatDate(selected.appointmentDate)} · VIN ${selected.vin}` : undefined}
         footer={
           selected ? (
             <div className="flex flex-wrap justify-end gap-2">
-              <Link to="/staff/service/reception" className={buttonClass('primary')}>
-                Tạo Job Card
-              </Link>
               <Button
                 variant="outline"
-                disabled={selected.status === 'CANCELLED'}
-                onClick={() => update(selected.id, 'RESCHEDULED', `${selected.id} đã đổi lịch — đã thông báo khách.`)}
+                disabled
+                title="BE chưa có API lưu giờ hẹn mới; chỉ đổi được trạng thái."
               >
-                <RefreshCcw size={14} /> Đổi lịch
+                <RefreshCcw size={14} /> Đổi lịch (chờ BE)
               </Button>
-              <Button
-                variant="ghost"
-                disabled={selected.status === 'CANCELLED'}
-                onClick={() => update(selected.id, 'CANCELLED', `${selected.id} đã hủy — slot được giải phóng.`)}
-              >
-                <XCircle size={14} /> Hủy lịch
-              </Button>
+              {canManage && selected.status !== 'CANCELLED' ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    cancelMutation.reset();
+                    setCancelTarget(selected);
+                  }}
+                >
+                  <XCircle size={14} /> Hủy lịch
+                </Button>
+              ) : null}
             </div>
           ) : null
         }
       >
         {selected ? (
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Badge tone={statusOf(selected.status).tone}>{statusOf(selected.status).label}</Badge>
-              <span className="text-[11px] text-muted">Cố vấn: {selected.advisor}</span>
+              <span className="text-[11px] text-muted">
+                {selected.serviceAdvisorId ? `Cố vấn: ${selected.serviceAdvisorId.slice(0, 8)}` : 'Chưa gán cố vấn'}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-[11.5px]">
               {[
-                ['Xe', selected.model],
-                ['Biển số', selected.plate],
+                ['Mã lịch', selected.appointmentCode ?? '—'],
+                ['Thời gian', formatDateTime(selected.appointmentDate)],
                 ['VIN', selected.vin],
-                ['Khoang', selected.bay ? `K${selected.bay}` : 'Chưa xếp'],
-                ['Dịch vụ', selected.serviceType],
-                ['Thời gian', formatDateTime(selected.scheduledAt)],
+                ['Biển số', selected.licensePlate ?? '—'],
+                ['Dịch vụ', SERVICE_TYPE_LABEL[selected.serviceType] ?? selected.serviceType],
+                ['Mốc km', selected.mileageMilestone ? `${selected.mileageMilestone} km` : '—'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-line p-2.5">
                   <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
-                  <p className="mt-0.5 font-bold text-ink">{value}</p>
+                  <p className="mt-0.5 font-bold break-all text-ink">{value}</p>
                 </div>
               ))}
+            </div>
+
+            <div className="rounded-xl border border-line p-2.5 text-[11.5px]">
+              <p className="text-[10px] tracking-wide text-muted uppercase">Mã khách hàng (customerId)</p>
+              <p className="mt-0.5 font-mono font-bold break-all text-ink select-all">{selected.customerId}</p>
+              <p className="mt-1 text-[10.5px] text-muted">Dùng mã này khi đặt lịch hộ cho khách.</p>
             </div>
 
             {selected.note ? (
               <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.note}</div>
             ) : null}
-
-            <button
-              type="button"
-              onClick={() => update(selected.id, 'ARRIVED', `${selected.customer} đã đến quầy lúc ${formatTime(new Date())}.`)}
-              disabled={selected.status === 'ARRIVED' || selected.status === 'CANCELLED'}
-              className={buttonClass('outline', 'md', 'w-full justify-start')}
-            >
-              <CheckCircle2 size={14} /> Đánh dấu khách đã đến
-            </button>
-            <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-              <PhoneCall size={11} /> BE hiện chỉ nhận đổi/hủy lịch (RESCHEDULED/CANCELLED); trạng thái ARRIVED đang mô phỏng trên FE.
-            </p>
           </div>
         ) : null}
       </Drawer>
+
+      <Modal
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        title="Hủy lịch hẹn"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCancelTarget(null)}>
+              Giữ lại
+            </Button>
+            <Button
+              variant="danger"
+              disabled={cancelMutation.isPending}
+              onClick={() => cancelTarget && cancelMutation.mutate(cancelTarget)}
+            >
+              <XCircle size={14} /> {cancelMutation.isPending ? 'Đang hủy…' : 'Xác nhận hủy'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12px] text-ink-3">
+          Hủy lịch <span className="font-semibold">{cancelTarget?.appointmentCode ?? cancelTarget?.id}</span> của VIN{' '}
+          <span className="font-mono font-semibold">{cancelTarget?.vin}</span>? Slot sẽ được giải phóng cho khách khác.
+        </p>
+        {cancelMutation.error ? (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-700">
+            {describeWorkshopError(cancelMutation.error, 'Không hủy được lịch, vui lòng thử lại.')}
+          </p>
+        ) : null}
+      </Modal>
 
       <Modal
         open={createOpen}
@@ -290,48 +477,121 @@ export function AppointmentsPage() {
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
               Hủy
             </Button>
-            <Button onClick={create} disabled={!form.customer || !form.scheduledAt}>
-              Đặt lịch
+            <Button onClick={submitCreate} disabled={!canCreate || createMutation.isPending}>
+              {createMutation.isPending ? 'Đang tạo…' : 'Đặt lịch'}
             </Button>
           </>
         }
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Khách hàng" required>
-            <Input value={form.customer} onChange={(event) => setForm({ ...form, customer: event.target.value })} placeholder="Nguyễn Văn A" />
+          <Field
+            label="Mã khách hàng (UUID)"
+            required
+            className="sm:col-span-2"
+            hint="BE bắt buộc customerId khi cố vấn đặt hộ; lấy từ danh sách lịch hẹn (bấm vào một dòng)."
+          >
+            <Input
+              value={form.customerId}
+              onChange={(event) => setForm({ ...form, customerId: event.target.value })}
+              placeholder="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+              className="font-mono text-[11px]"
+            />
           </Field>
-          <Field label="Số điện thoại">
-            <Input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="0909 123 456" />
+          {form.customerId && !customerIdValid ? (
+            <p className="-mt-2 text-[10.5px] font-semibold text-red-600 sm:col-span-2">
+              customerId phải là UUID hợp lệ.
+            </p>
+          ) : null}
+          <Field label="VIN" required hint="17 ký tự, phải có trong hồ sơ xe của xưởng">
+            <Input
+              value={form.vin}
+              onChange={(event) => setForm({ ...form, vin: event.target.value.toUpperCase() })}
+              maxLength={17}
+              placeholder="MR0KB3CD500123401"
+              className="font-mono"
+            />
           </Field>
           <Field label="Biển số">
-            <Input value={form.plate} onChange={(event) => setForm({ ...form, plate: event.target.value })} placeholder="60A-123.45" />
+            <Input
+              value={form.plate}
+              onChange={(event) => setForm({ ...form, plate: event.target.value.toUpperCase() })}
+              placeholder="60A-123.45"
+            />
           </Field>
-          <Field label="VIN">
-            <Input value={form.vin} onChange={(event) => setForm({ ...form, vin: event.target.value.toUpperCase() })} placeholder="MR0KB3CD5…" className="font-mono" />
-          </Field>
-          <Field label="Dòng xe">
-            <Select value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })}>
-              {['Camry 2.0Q', 'Camry HEV Premium', 'Corolla Cross 1.8V', 'Corolla Cross 1.8HEV', 'Hilux 2.8 Pro', 'Hilux Adventure'].map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Loại dịch vụ">
-            <Select value={form.serviceType} onChange={(event) => setForm({ ...form, serviceType: event.target.value })}>
+          {normalizedVin.length === 17 ? (
+            <div className="sm:col-span-2">
+              {vehicleQuery.isPending ? (
+                <p className="rounded-lg bg-mist px-3 py-2 text-[11px] text-muted">Đang tra cứu VIN…</p>
+              ) : vehicleQuery.isError ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                  {describeWorkshopError(vehicleQuery.error, 'VIN chưa có trong hồ sơ xe của xưởng.')}
+                </p>
+              ) : vehicleQuery.data ? (
+                <p className="rounded-lg bg-mist px-3 py-2 text-[11px] text-muted">
+                  {[vehicleQuery.data.brand, vehicleQuery.data.model, vehicleQuery.data.variant]
+                    .filter(Boolean)
+                    .join(' ') || 'Xe trong hồ sơ'}
+                  {vehicleQuery.data.licensePlate ? ` · ${vehicleQuery.data.licensePlate}` : ''}
+                  {vehicleQuery.data.currentMileage ? ` · ${vehicleQuery.data.currentMileage} km` : ''}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <Field label="Dịch vụ" required>
+            <Select
+              value={form.serviceType}
+              onChange={(event) =>
+                setForm({ ...form, serviceType: event.target.value as StaffServiceType })
+              }
+            >
               {SERVICE_TYPES.map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
               ))}
             </Select>
           </Field>
-          <Field label="Thời gian hẹn" required className="sm:col-span-2">
+          <Field label="Mốc km (tuỳ chọn)">
+            <Input
+              value={form.mileageMilestone}
+              onChange={(event) => setForm({ ...form, mileageMilestone: event.target.value })}
+              inputMode="numeric"
+              placeholder="10000"
+            />
+          </Field>
+          <Field label="Thời gian hẹn" required className="sm:col-span-2" hint="Múi giờ Việt Nam, slot 30 phút">
             <Input
               type="datetime-local"
               value={form.scheduledAt}
+              min={toInputValue(new Date())}
               onChange={(event) => setForm({ ...form, scheduledAt: event.target.value })}
             />
           </Field>
+          {form.scheduledAt && new Date(form.scheduledAt).getTime() <= Date.now() ? (
+            <p className="-mt-2 text-[10.5px] font-semibold text-red-600 sm:col-span-2">
+              Thời gian hẹn phải ở tương lai.
+            </p>
+          ) : null}
+          <Field label="Ghi chú" className="sm:col-span-2">
+            <Textarea
+              value={form.note}
+              onChange={(event) => setForm({ ...form, note: event.target.value })}
+              placeholder="Yêu cầu của khách, hiện tượng cần kiểm tra…"
+            />
+          </Field>
         </div>
+        {createMutation.error ? (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-700">
+            {describeWorkshopError(createMutation.error, 'Không tạo được lịch hẹn, vui lòng thử lại.')}
+          </p>
+        ) : null}
       </Modal>
+
+      <p className={cn('flex flex-col gap-1 text-[10.5px] text-muted')}>
+        <span>BE chưa trả tên khách/model trong danh sách lịch; cột khách hiển thị mã customerId để đặt hộ.</span>
+        <span>BE chỉ đổi trạng thái lịch (RESCHEDULED/CANCELLED), chưa lưu giờ mới; trạng thái ARRIVED chưa có nên đã bỏ khỏi màn này.</span>
+        <span>Tạo Job Card từ lịch hẹn cần BE bổ sung advisor/foreman/km tiếp nhận; sẽ làm ở P1-5.</span>
+      </p>
     </div>
   );
 }

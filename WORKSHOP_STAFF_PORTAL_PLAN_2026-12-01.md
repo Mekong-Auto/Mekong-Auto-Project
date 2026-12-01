@@ -284,3 +284,17 @@ SUBMITTED → UNDER_REVIEW → APPROVED ─→ PAID ─→ CLOSED
 | 6 | Cập nhật `completionStatus/resolved` của VIN triệu hồi khi Job Card xong | Tiến độ chiến dịch đứng yên |
 | 7 | Gửi email/SMS + log mời khách | Nút "Mời khách" chỉ đánh dấu DB |
 | 8 | Đặt phụ tùng thu hồi qua parts-service | Thiếu phụ tùng chiến dịch |
+
+---
+
+## 7. Nhật ký tiến độ
+
+| Ngày | Mục | Kết quả |
+|---|---|---|
+| 2026-12-01 | P0-1, P0-2, P0-4 (FE) | Thêm `staffWorkshopHttp` + `staff-workshop.ts` (type khớp DTO/entity BE), `workshop-errors.ts` (map mã lỗi), proxy dev `/api/staff-workshop`; test map lỗi 4/4 pass; type-check sạch. |
+| 2026-12-01 | P0-3, P0 dữ liệu trả về (BE) | Ghi yêu cầu tại [WORKSHOP_BE_TASKS_2026-12-01.md](WORKSHOP_BE_TASKS_2026-12-01.md): role `WARRANTY_SPECIALIST` + quyền URL, bổ sung `code` cho lỗi nghiệp vụ, chốt auth staff, xác nhận DTO trả về. |
+| 2026-12-01 | P1-1 (FE) | `AppointmentsPage` nối dữ liệu thật: thống kê, tìm kiếm, lọc trạng thái/ngày, bảng lịch, drawer chi tiết. Smoke `GET /api/staff-workshop/appointments` qua proxy trả 6 dòng thật. |
+| 2026-12-01 | P1-2, P1-3 (FE) | Đặt lịch hộ (validate UUID/VIN 17 ký tự/thời gian tương lai, tra cứu VIN) và hủy lịch có xác nhận; gate theo `APPOINTMENT_MANAGE`. Playwright E2E tạo → drawer → hủy pass, dữ liệu test đã xóa. |
+| 2026-12-01 | P1 (BE) | Bổ sung BE-P1-01…06: enrich danh sách, tra cứu customerId, đổi giờ, chốt ARRIVED, tạo Job Card từ lịch hẹn, ghi chú CORS/proxy. |
+
+Ghi chú: P0-1 DoD “gọi được 1 endpoint thật” đã smoke được khi workshop-service chạy Docker (8084): proxy dev trả 200 cho `GET /api/staff-workshop/appointments`. Proxy dev cần bỏ header `Origin` để POST/PATCH không bị workshop-service từ chối CORS.

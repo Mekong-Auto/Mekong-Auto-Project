@@ -1,0 +1,136 @@
+# Workshop — Việc BE cần làm (theo từng P)
+
+> File dùng chung cho toàn bộ các đợt P0 → P7 của Staff Portal.
+> Quy ước: mỗi khi hoàn thành một P ở FE, bổ sung một mục mới vào cuối file; không sửa các mục đã bàn giao trừ khi có quyết định mới.
+> Nguồn đối chiếu: [WORKSHOP_STAFF_PORTAL_PLAN_2026-12-01.md](WORKSHOP_STAFF_PORTAL_PLAN_2026-12-01.md) · FE đã triển khai lớp API tại `frontend/packages/api-client/src/staff-workshop.ts`.
+> Cập nhật gần nhất: 2026-12-01.
+
+## Trạng thái tổng hợp
+
+| P | Nội dung | Trạng thái FE | Việc BE còn mở |
+|---|---|---|---|
+| P0 | Nền tảng API Staff | Hoàn thành 2026-12-01 | BE-P0-01, BE-P0-02, BE-P0-04 (BE-P0-03 hoãn) |
+| P1 | Lịch hẹn | Hoàn thành 2026-12-01 | BE-P1-01 → BE-P1-05 |
+
+---
+
+## P0 — Nền tảng API Staff (hoàn thành FE 2026-12-01)
+
+### BE-P0-01 — Map role `WARRANTY_SPECIALIST` và mở quyền URL (chặn P5/P6)
+
+**Hiện trạng:** `backend/workshop-service/.../config/SecurityConfig.java` chỉ khai báo `SERVICE_ADVISOR`, `FOREMAN_QC`, `TECHNICIAN`, `CUSTOMER`; không có rule nào cho `WARRANTY_SPECIALIST`. Do `.anyRequest().authenticated()` cộng không có rule khớp, mọi API warranty/recall sẽ trả **403** cho chuyên viên bảo hành.
+
+**Cần làm:**
+
+1. identity-service: thêm role `WARRANTY_SPECIALIST` vào enum/bảng role, seed tài khoản demo, cấp permission tương ứng (`WARRANTY_VIEW/MANAGE`, `RECALL_VIEW/MANAGE`, `JOB_CARD_VIEW`, `VIN_VIEW`) và trả role trong token/login.
+2. workshop-service `SecurityConfig`: bổ sung role vào các matcher sau:
+
+| Method + URL | Role hiện tại | Cần thêm |
+|---|---|---|
+| `GET/POST /api/v1/services/warranty-claims`, `GET .../mine`, `PATCH .../{id}/status` | USER, CUSTOMER, SERVICE_ADVISOR | `WARRANTY_SPECIALIST` |
+| `GET /api/v1/services/recalls/campaigns`, `GET .../{id}/affected-vehicles` | SERVICE_ADVISOR, FOREMAN_QC | `WARRANTY_SPECIALIST` |
+| `POST /api/v1/services/recalls/campaigns`, `POST .../{id}/invite` | SERVICE_ADVISOR, FOREMAN_QC | `WARRANTY_SPECIALIST` |
+| `GET /api/v1/services/job-cards`, `GET /api/v1/services/job-cards/{id}` | CUSTOMER, SERVICE_ADVISOR, TECHNICIAN, FOREMAN_QC | `WARRANTY_SPECIALIST` (để mở Job Card từ hồ sơ bảo hành) |
+| `GET /api/v1/services/vehicles/{vin}` | CUSTOMER, SERVICE_ADVISOR, FOREMAN_QC, TECHNICIAN | `WARRANTY_SPECIALIST` (đối chiếu xe khi lập claim) |
+| `GET /api/v1/services/recalls/check/{vin}` | CUSTOMER, SERVICE_ADVISOR, FOREMAN_QC | `WARRANTY_SPECIALIST` |
+
+3. Thêm user Basic demo `warranty:password` với `ROLE_WARRANTY_SPECIALIST` trong `SecurityConfig#userDetailsService` để FE test local bằng `WORKSHOP_STAFF_BASIC_AUTH=warranty:password`.
+4. Trả body 403 thống nhất `{status, code, message, timestamp}` (hiện Spring Security trả body mặc định, FE chỉ đọc được HTTP status).
+
+**FE đang dùng:** dev proxy staff gắn Basic `advisor:password` (biến `WORKSHOP_STAFF_BASIC_AUTH`); production sẽ chuyển sang JWT — cần BE xác nhận tên claim role/permission khi có.
+
+### BE-P0-02 — Bổ sung `code` cho lỗi nghiệp vụ (chặn P0-4)
+
+FE đã có bảng map mã lỗi tại `frontend/packages/api-client/src/workshop-errors.ts` (dựa trên `ApiError.code`). Nhiều nhánh hiện dùng `ResponseStatusException` nên `code = null`, FE chỉ còn câu fallback chung.
+
+**Cần chuyển sang `BusinessException(status, code, message)`** (hoặc trả `code` tương đương) cho các nhánh sau:
+
+| File/dòng | Hiện tại | Đề xuất code |
+|---|---|---|
+| `AppointmentService` 52/56/60/63 | 400 thiếu customer, ngày quá khứ, sai serviceType, thiếu VIN | `CUSTOMER_ID_REQUIRED`, `APPOINTMENT_PAST_DATE`, `INVALID_SERVICE_TYPE`, `VIN_REQUIRED` |
+| `AppointmentService` 117/131/133/141 | 404/400 lịch hẹn | `APPOINTMENT_NOT_FOUND`, `APPOINTMENT_INVALID_STATE`, `APPOINTMENT_CANCELLED` |
+| `AppointmentService` 149/152/155/161 | 400 VIN sai/không có | `VIN_REQUIRED`, `INVALID_VIN_FORMAT`, `VEHICLE_NOT_FOUND` |
+| `WarrantyClaimService#validateWarranty` | 422 hết hạn bảo hành | `WARRANTY_EXPIRED` |
+| `WarrantyClaimService#create` | 400 VIN sai định dạng | `INVALID_VIN_FORMAT` |
+| `JobCardService` 185/190/195/202, 252/261/295/376 | 400/409 chuyển trạng thái, QC, checkout, handover | `JOB_CARD_INVALID_STATE`, `QC_NOT_PASSED`, `QUOTATION_NOT_APPROVED`, `PAYMENT_NOT_CONFIRMED` |
+| `ServiceQuotationService` 132/173/188/209/231/239 | 400 thiếu/sai danh sách phụ tùng | `QUOTATION_PARTS_REQUIRED`, `QUOTATION_PARTS_INVALID` |
+
+Giữ nguyên các mã đã có: `SLOT_FULL`, `WORKSHOP_NOT_READY`, `QUOTATION_INVALID_STATE`, `PARTS_UNAVAILABLE`, `PARTS_RESERVATION_CONFLICT`, `RESERVATION_VERSION_CONFLICT`, `APPROVAL_ROLLBACK`, `VEHICLE_NOT_FOUND`, `JOB_CARD_CANCELLED`, `CSAT_ALREADY_EXISTS`.
+
+### BE-P0-03 — Chốt cơ chế xác thực staff — **HOÃN (Lead/Infra)**
+
+**Quyết định 2026-12-01:** ưu tiên hoàn thiện chức năng và phân quyền giữa các vai trò trước. Gateway/JWT thật để sau, trước buổi demo tích hợp/UAT.
+
+- Dev tiếp tục dùng Vite proxy `/api/staff-workshop` + Basic Auth demo (biến `WORKSHOP_STAFF_BASIC_AUTH`), không chặn P1–P6.
+- Việc còn lại của workshop-service (không phải gateway): thêm user Basic demo theo role, gồm `warranty:password` → `ROLE_WARRANTY_SPECIALIST` (thuộc BE-P0-01).
+- Khi mở lại mục này, Lead/Infra cần chốt: route gateway cho `/api/v1/services/**`, phát/validate JWT, tên claim role/permission, hành vi 401/403. FE chỉ đổi đích proxy và gắn header, không sửa trang.
+
+### BE-P0-04 — Xác nhận dữ liệu trả về cho màn Staff (chặn P1-1/P5-1/P6-1)
+
+Các API đọc hiện trả entity/DTO **chưa đủ trường hiển thị** cho bảng Staff. Cần xác nhận hoặc bổ sung:
+
+| API | Thiếu so với UI | Dùng ở |
+|---|---|---|
+| `GET /appointments` | tên khách, số điện thoại, model xe (entity chỉ có `customerId`, `licensePlate`, `vin`) | Lịch hẹn (P1) |
+| `GET /warranty-claims` | `customerName` có nhưng không có plate/model; không có `oemRef`, `approvedAmount`, `paidAt`, `jobCardId` | Hồ sơ bảo hành (P5) |
+| `GET /recalls/campaigns` | đủ field campaign; VIN list thiếu plate/customer/model/soldAt | Triệu hồi (P6) |
+| `GET /maintenance-reminders` | thiếu thông tin khách/plate để gọi nhắc | Bảo dưỡng (P3) |
+
+Đề xuất: BE trả DTO tổng hợp (join customer_vehicles) thay vì entity thô, hoặc bổ sung endpoint tra cứu xe để FE tự ghép. Chốt hướng nào trước khi FE bỏ mock.
+
+### Nghiệm thu P0
+
+- [ ] `warranty:password` gọi được `GET /warranty-claims` và `GET /recalls/campaigns` (không 403).
+- [ ] `GET /appointments` với `advisor:password` trả 200 và có `code` trong body lỗi khi gửi ngày quá khứ.
+- [ ] Body lỗi 4xx luôn có `status`, `code`, `message`, `timestamp`.
+- [ ] Trả lời BE-P0-04 bằng văn bản để FE chốt hợp đồng P1.
+
+---
+
+## P1 — Lịch hẹn (hoàn thành FE 2026-12-01)
+
+FE đã nối dữ liệu thật: danh sách lọc client-side, đặt lịch hộ (POST), hủy lịch (PATCH status). E2E Playwright đã tạo → mở drawer → hủy thành công, dòng test đã xóa khỏi DB.
+
+### BE-P1-01 — Trả đủ thông tin khách + xe trong `GET /appointments` (chặn hiển thị đúng)
+
+Trùng phạm vi BE-P0-04, nay chốt theo UI: mỗi dòng cần thêm `customerName`, `customerPhone`, `vehicleModel` (hoặc `brand + model`), giữ `licensePlate`. Hiện FE in "Khách aaaaaaaa" + "BE chưa trả tên khách". Nếu BE chọn hướng "endpoint tra cứu riêng" thì ghi rõ hợp đồng để FE ghép.
+
+### BE-P1-02 — Tra cứu khách để lấy `customerId` khi đặt lịch hộ (chặn luồng tạo)
+
+`POST /appointments` bắt buộc `customerId`, nhưng FE không có API tìm khách. Hiện UI yêu cầu nhân viên dán UUID thủ công (lấy từ drawer một lịch cũ) — không dùng được cho khách mới.
+
+Đề xuất (chọn 1):
+- `GET /vehicles/{vin}` trả thêm `customerId` + tên khách; hoặc
+- `GET /customers?search={sdt|ten|vin}` trả `{id, name, phone, vinList}`.
+
+Ưu tiên hướng 1 vì FE đã gọi `GET /vehicles/{vin}` để hiển thị dòng xe.
+
+### BE-P1-03 — API đổi giờ hẹn (chặn nút "Đổi lịch")
+
+`PATCH /appointments/{id}/status` chỉ nhận `RESCHEDULED|CANCELLED` và không nhận thời gian mới, nên FE đang disable nút "Đổi lịch (chờ BE)" kèm tooltip. Cần một trong hai:
+- `PATCH /appointments/{id}/status?status=RESCHEDULED` nhận thêm body `{appointmentDate}`; hoặc
+- `PUT /appointments/{id}/schedule` với `{appointmentDate}` (đổi giờ, giữ nguyên status nếu đang BOOKED).
+
+Cần chốt quy tắc: giữ `appointmentCode`, kiểm slot/capacity như tạo mới, trả 409 `SLOT_FULL` khi trùng.
+
+### BE-P1-04 — Chốt trạng thái `ARRIVED` (FE đã bỏ khỏi UI)
+
+DB constraint cho phép `ARRIVED` và dữ liệu seed có dòng `ARRIVED`, nhưng API không có đường chuyển sang trạng thái này (PATCH chỉ nhận RESCHEDULED/CANCELLED). FE đã bỏ khỏi bộ lọc/nút thao tác và hiển thị read-only.
+
+Cần chốt: khách đến thì cập nhật qua appointment-status hay chỉ qua luồng tiếp nhận Job Card (P2)? Nếu qua appointment, mở `ARRIVED` trong PATCH kèm điều kiện thời gian.
+
+### BE-P1-05 — Tạo Job Card từ lịch hẹn (chặn P1-5)
+
+`JobCardService.createFromAppointment` hiện chỉ copy `vin` + `customerId`; tạo Job Card lại bắt buộc `advisorId`, `foremanId`, `odometer`, `fuelLevel`, `symptoms`. Cần endpoint nhận dữ liệu tiếp nhận, ví dụ `POST /job-cards/from-appointment/{appointmentId}` với các field trên (và trả 404/422 mã lỗi rõ), hoặc cho phép tạo Job Card đầy đủ như hiện tại với `appointmentId` tham chiếu.
+
+### BE-P1-06 — Ghi chú vận hành proxy/CORS
+
+workshop-service trả `Invalid CORS request` cho POST/PATCH khi request có header `Origin` (dev proxy Vite gắn Origin của `localhost:5176`). FE đã xử lý bằng cách bỏ header `Origin` trong proxy dev. Khi chuyển sang gateway/JWT thật, cần cấu hình CORS hoặc dùng same-origin qua gateway — BE/Infra xác nhận trước demo.
+
+### Nghiệm thu P1
+
+- [ ] `GET /appointments` trả `customerName`, `customerPhone`, `vehicleModel` cho mọi dòng.
+- [ ] `GET /vehicles/{vin}` (hoặc API tra cứu khách) trả `customerId` để đặt lịch hộ không cần dán UUID.
+- [ ] Đổi giờ hẹn lưu được thời gian mới, kiểm slot, giữ mã lịch; FE mở nút "Đổi lịch".
+- [ ] Chốt và trả lời cơ chế `ARRIVED` bằng văn bản.
+- [ ] Có hợp đồng endpoint tạo Job Card từ lịch hẹn (field bắt buộc + mã lỗi).

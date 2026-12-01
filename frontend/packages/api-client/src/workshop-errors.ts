@@ -1,0 +1,49 @@
+import { ApiError } from './http-client';
+
+/** Mã lỗi ổn định của workshop-service (`ApiError.code`, xem GlobalExceptionHandler). */
+export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
+  SLOT_FULL: 'Khung giờ này đã đủ chỗ. Chọn khung giờ khác hoặc liên hệ khách để dời lịch.',
+  WORKSHOP_NOT_READY: 'Xưởng chưa có khoang hoạt động nên chưa nhận lịch. Kiểm tra lại cấu hình khoang.',
+  QUOTATION_INVALID_STATE: 'Báo giá đã đổi trạng thái ở nơi khác. Tải lại trang rồi thực hiện lại.',
+  QUOTATION_REJECTED: 'Báo giá đã bị khách từ chối, cần tạo bản mới trước khi tiếp tục.',
+  PARTS_UNAVAILABLE: 'Phụ tùng trong báo giá đang thiếu. Kiểm tra tồn kho trước khi duyệt.',
+  PARTS_RESERVATION_CONFLICT: 'Phụ tùng vừa bị thay đổi bởi giao dịch khác. Tải lại trang rồi thử lại.',
+  RESERVATION_VERSION_CONFLICT: 'Phiên bản giữ phụ tùng không còn khớp. Tải lại trang rồi thử lại.',
+  APPROVAL_ROLLBACK: 'Không lưu được báo giá đã duyệt nên phần giữ phụ tùng đã được hoàn tác.',
+  VEHICLE_NOT_FOUND: 'Không tìm thấy VIN này trong hồ sơ xe của xưởng.',
+  JOB_CARD_CANCELLED: 'Lệnh sửa chữa đã hủy nên không thể thao tác tiếp.',
+  CSAT_ALREADY_EXISTS: 'Lệnh sửa chữa này đã được khách đánh giá.',
+};
+
+export function getWorkshopErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const details = error.details as { code?: unknown } | undefined;
+  return typeof details?.code === 'string' ? details.code : undefined;
+}
+
+/**
+ * Chuyển lỗi workshop thành câu tiếng Việt hiển thị được.
+ * `fallback` dùng cho 400/404/422 để câu phù hợp ngữ cảnh từng màn hình.
+ */
+export function describeWorkshopError(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) {
+    return error instanceof Error && error.message.trim() ? error.message : fallback;
+  }
+
+  const code = getWorkshopErrorCode(error);
+  if (code && WORKSHOP_ERROR_MESSAGES[code]) return WORKSHOP_ERROR_MESSAGES[code];
+
+  if (error.status === 0) {
+    return 'Không kết nối được workshop-service. Kiểm tra kết nối rồi thử lại.';
+  }
+  if (error.status === 401 || error.status === 403) {
+    return 'Bạn không có quyền thực hiện thao tác này với vai trò hiện tại.';
+  }
+  if (error.status === 409) {
+    return 'Dữ liệu vừa thay đổi ở nơi khác. Tải lại trang rồi thử lại.';
+  }
+  if (error.status >= 500) {
+    return 'Hệ thống xưởng đang gián đoạn. Thử lại sau ít phút.';
+  }
+  return fallback;
+}

@@ -42,7 +42,18 @@ export const publicWorkshopHttp = axios.create({
   headers: { Accept: 'application/json' },
 });
 
-for (const client of [workshopHttp, publicWorkshopHttp]) {
+/**
+ * Client nghiệp vụ staff (cố vấn dịch vụ, chuyên viên bảo hành).
+ * Base URL `/api/staff-workshop` — vite dev proxy chuyển tới
+ * `http://localhost:8084/api/v1/services` và gắn Basic Auth của tài khoản staff.
+ */
+export const staffWorkshopHttp = axios.create({
+  baseURL: '/api/staff-workshop',
+  timeout: 15000,
+  headers: { Accept: 'application/json' },
+});
+
+for (const client of [workshopHttp, publicWorkshopHttp, staffWorkshopHttp]) {
   client.interceptors.response.use(
     (response) => response,
     (error: AxiosError<{ message?: string }>) => Promise.reject(normalizeError(error)),
