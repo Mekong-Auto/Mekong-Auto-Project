@@ -10,7 +10,7 @@
 | P | Nội dung | Trạng thái FE | Việc BE còn mở |
 |---|---|---|---|
 | P0 | Nền tảng API Staff | Hoàn thành 2026-12-01 | BE-P0-01, BE-P0-02, BE-P0-04 (BE-P0-03 hoãn) |
-| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-05 |
+| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-07 |
 
 ---
 
@@ -136,6 +136,21 @@ Ngoài ra `createFromAppointment` ném 404 không có `code`; thuộc BE-P0-02 (
 
 workshop-service trả `Invalid CORS request` cho POST/PATCH khi request có header `Origin` (dev proxy Vite gắn Origin của `localhost:5176`). FE đã xử lý bằng cách bỏ header `Origin` trong proxy dev. Khi chuyển sang gateway/JWT thật, cần cấu hình CORS hoặc dùng same-origin qua gateway — BE/Infra xác nhận trước demo.
 
+### BE-P1-07 — API lịch lái thử cho Customer Portal (tab "Lịch lái thử" trong Lịch hẹn của tôi)
+
+Customer Portal (2026-12-01) đã thêm tab lọc **Tất cả / Lịch dịch vụ / Lịch lái thử** cho trang "Lịch hẹn của tôi". Tab "Lịch dịch vụ" chạy thật bằng `GET /api/v1/services/appointments/mine`; tab "Lịch lái thử" hiện chỉ hiển thị empty state vì:
+
+1. `createTestDrive` ở FE vẫn là mock (`TODO(api): POST /api/v1/sales/test-drives`) — đăng ký lái thử không được lưu ở đâu cả.
+2. Không có endpoint trả danh sách lịch lái thử của tài khoản đang đăng nhập.
+
+**Cần làm (sales-service):**
+
+- `POST /api/v1/sales/test-drives`: nhận `modelCode`, `trimId`, `date`, `timeSlot`, `location`, `note`; gắn `customerId` từ token, trả `id`, `code`, `scheduledFor`, `status`.
+- `GET /api/v1/sales/test-drives/mine`: trả mảng lịch lái thử của tài khoản, trường tối thiểu `{id, modelCode, modelName, scheduledFor (ISO-8601 có offset), timeSlot, location, status}` để FE vẽ chấm màu trên lịch tháng như lịch dịch vụ.
+- Chốt enum `status` (đề xuất `PENDING | CONFIRMED | COMPLETED | CANCELLED`) và quy tắc huỷ (`PATCH .../cancel`) nếu cho phép khách tự huỷ.
+
+**FE đang chờ:** `frontend/apps/customer-portal/src/pages/MyBookingsPage.tsx` — hằng `NO_TEST_DRIVES` là điểm ghép dữ liệu khi API có.
+
 ### Nghiệm thu P1
 
 - [ ] `GET /appointments` trả `customerName`, `customerPhone`, `vehicleModel` cho mọi dòng.
@@ -145,3 +160,4 @@ workshop-service trả `Invalid CORS request` cho POST/PATCH khi request có hea
 - [ ] `POST /job-cards/from-appointment/{id}` có `appointment_id` + idempotent/409 (không tạo trùng).
 - [ ] BE tự suy ra `serviceType` và `serviceAdvisorId` từ appointment/token, không tin body.
 - [ ] Chốt bộ giá trị `fuel_level` và endpoint upload ảnh hiện trạng.
+- [ ] `POST /sales/test-drives` lưu được và `GET /sales/test-drives/mine` trả lịch lái thử để tab "Lịch lái thử" có dữ liệu (BE-P1-07).
