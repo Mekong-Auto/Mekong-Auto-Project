@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Entity
@@ -44,6 +45,6 @@ public class JobCardIntakePhoto {
         this.objectKey = objectKey;
         this.photoUrl = photoUrl;
         this.contentType = contentType;
-        this.createdAt = OffsetDateTime.now();
+        this.createdAt = OffsetDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
     }
 }

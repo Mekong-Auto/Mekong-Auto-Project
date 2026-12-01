@@ -2,6 +2,8 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import com.mekong.workshop.dto.AppointmentResponseDTO;
+import com.mekong.workshop.dto.AppointmentScheduleRequest;
 import com.mekong.workshop.service.AppointmentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -45,17 +47,19 @@ public class AppointmentController {
 
     // API: Tra cứu danh sách lịch hẹn (có thể lọc theo VIN nếu muốn)
     @GetMapping
-    public ResponseEntity<List<Appointment>> getAppointments(
+    public ResponseEntity<List<AppointmentResponseDTO>> getAppointments(
             @RequestParam(required = false) String vin) {
-        if (vin != null && !vin.trim().isEmpty()) {
-            return ResponseEntity.ok(appointmentService.getAppointmentsByVin(vin));
-        }
-        return ResponseEntity.ok(appointmentService.getAllAppointments());
+        return ResponseEntity.ok(appointmentService.getAppointmentViews(vin));
     }
 
     @PatchMapping("/{id}/status")
     public Appointment updateStatus(@PathVariable UUID id, @RequestParam String status) {
         return appointmentService.updateStatus(id, status);
+    }
+
+    @PatchMapping("/{id}/schedule")
+    public Appointment reschedule(@PathVariable UUID id, @RequestBody AppointmentScheduleRequest request) {
+        return appointmentService.reschedule(id, request == null ? null : request.appointmentDate());
     }
 
     @PatchMapping("/{id}/cancel")

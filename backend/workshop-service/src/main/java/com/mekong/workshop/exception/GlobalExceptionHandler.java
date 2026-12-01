@@ -14,12 +14,14 @@ import org.springframework.web.server.ResponseStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiError> handle(BusinessException exception) {
@@ -32,10 +34,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiError> handle(ResponseStatusException exception) {
         HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
+        int statusValue = status == null ? 500 : status.value();
         return ResponseEntity.status(exception.getStatusCode())
-                .body(error(status == null ? 500 : status.value(),
-                        null,
+                .body(error(statusValue, defaultCode(statusValue),
                         exception.getReason() == null ? exception.getMessage() : exception.getReason()));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotAllowed(
+            org.springframework.web.HttpRequestMethodNotSupportedException exception) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(error(405, "METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ."));
     }
 
     @ExceptionHandler({
@@ -46,7 +55,7 @@ public class GlobalExceptionHandler {
             MissingServletRequestParameterException.class
     })
     public ResponseEntity<ApiError> handleBadRequest(Exception exception) {
-        return ResponseEntity.badRequest().body(error(400, null,
+        return ResponseEntity.badRequest().body(error(400, "INVALID_REQUEST",
                 exception instanceof MethodArgumentNotValidException validation
                         ? validation.getBindingResult().getAllErrors().get(0).getDefaultMessage()
                         : exception instanceof HttpMessageNotReadableException
@@ -57,12 +66,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiError> handleConflict(DataIntegrityViolationException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(error(409, null, "Xảy ra xung đột dữ liệu. Vui lòng thử lại."));
+                .body(error(409, "DATA_CONFLICT", "Xảy ra xung đột dữ liệu. Vui lòng thử lại."));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(NoResourceFoundException exception) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error(404, null, "Không tìm thấy tài nguyên."));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(error(404, "RESOURCE_NOT_FOUND", "Không tìm thấy tài nguyên."));
     }
 
     @ExceptionHandler(Exception.class)
@@ -74,6 +84,23 @@ public class GlobalExceptionHandler {
 
     private ApiError error(int status, String code, String message) {
         return new ApiError(status, code, message,
-                LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+                OffsetDateTime.now(VIETNAM_ZONE));
     }
+
+    private String defaultCode(int status) {
+        return switch (status) {
+            case 400 -> "INVALID_REQUEST";
+            case 401 -> "UNAUTHORIZED";
+            case 403 -> "FORBIDDEN";
+            case 404 -> "RESOURCE_NOT_FOUND";
+            case 405 -> "METHOD_NOT_ALLOWED";
+            case 409 -> "DATA_CONFLICT";
+            case 415 -> "UNSUPPORTED_MEDIA_TYPE";
+            case 422 -> "VALIDATION_FAILED";
+            case 429 -> "TOO_MANY_REQUESTS";
+            case 503 -> "SERVICE_UNAVAILABLE";
+            default -> status >= 400 && status < 500 ? "REQUEST_REJECTED" : null;
+        };
+    }
+
 }

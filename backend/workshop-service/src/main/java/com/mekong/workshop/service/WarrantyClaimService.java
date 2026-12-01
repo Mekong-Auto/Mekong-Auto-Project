@@ -4,15 +4,16 @@ import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.dto.WarrantyClaimResponseDTO;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class WarrantyClaimService {
@@ -34,15 +35,13 @@ public class WarrantyClaimService {
         claim.setId(null);
         if (claim.getVin() == null
                 || !claim.getVin().trim().toUpperCase(java.util.Locale.ROOT).matches("[A-HJ-NPR-Z0-9]{17}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_VIN_FORMAT",
+                    "VIN phải gồm đúng 17 ký tự hợp lệ.");
         }
         claim.setVin(claim.getVin().trim().toUpperCase(java.util.Locale.ROOT));
         CustomerVehicle vehicle = customerVehicleRepository.findById(claim.getVin())
-                .orElseThrow(() -> customerId == null
-                        ? new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "VIN not found in workshop customer vehicles")
-                        : new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
-                        "Không tìm thấy xe này trong tài khoản của bạn."));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe trong dữ liệu xưởng."));
         if (customerId != null && !customerId.equals(vehicle.getCustomerId())) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
                     "Không tìm thấy xe này trong tài khoản của bạn.");
@@ -62,9 +61,10 @@ public class WarrantyClaimService {
     }
 
     private void validateWarranty(CustomerVehicle vehicle, WarrantyClaim claim) {
-        if (vehicle.getWarrantyEndDate() == null || vehicle.getWarrantyEndDate().isBefore(java.time.LocalDate.now())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Warranty period has expired for VIN " + claim.getVin());
+        if (vehicle.getWarrantyEndDate() == null
+                || vehicle.getWarrantyEndDate().isBefore(java.time.LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")))) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_EXPIRED",
+                    "Thời hạn bảo hành của xe đã hết.");
         }
         if (claim.getEvidenceImages() == null || claim.getEvidenceImages().isBlank()) {
             claim.setEvidenceImages("[]");
@@ -99,9 +99,41 @@ public class WarrantyClaimService {
         return ownedVins.isEmpty() ? List.of() : warrantyClaimRepository.findByVinIn(ownedVins);
     }
 
+    public List<WarrantyClaimResponseDTO> getVisibleClaimResponses(String vin, UUID customerId) {
+        List<WarrantyClaim> claims = getVisibleClaims(vin, customerId);
+        if (claims.isEmpty()) {
+            return List.of();
+        }
+        Map<String, CustomerVehicle> vehiclesByVin = customerVehicleRepository.findByVinIn(
+                        claims.stream().map(WarrantyClaim::getVin).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(CustomerVehicle::getVin, vehicle -> vehicle));
+        return claims.stream().map(claim -> {
+            CustomerVehicle vehicle = vehiclesByVin.get(claim.getVin());
+            String vehicleModel = vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel();
+            return new WarrantyClaimResponseDTO(
+                    claim.getId(),
+                    claim.getVin(),
+                    claim.getCustomerName() != null ? claim.getCustomerName()
+                            : vehicle == null ? null : vehicle.getCustomerName(),
+                    claim.getIssueDescription(),
+                    claim.getStatus(),
+                    claim.getClaimDate(),
+                    claim.getEvidenceImages(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    vehicle == null ? null : vehicle.getCustomerPhone(),
+                    vehicle == null ? null : vehicle.getLicensePlate(),
+                    vehicleModel,
+                    vehicle == null ? null : vehicle.getDeliveredAt());
+        }).toList();
+    }
+
     public WarrantyClaim updateStatus(Long id, String status) {
         WarrantyClaim claim = warrantyClaimRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Warranty claim not found"));
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "WARRANTY_CLAIM_NOT_FOUND",
+                        "Không tìm thấy hồ sơ bảo hành."));
         claim.setStatus(status);
         return warrantyClaimRepository.save(claim);
     }

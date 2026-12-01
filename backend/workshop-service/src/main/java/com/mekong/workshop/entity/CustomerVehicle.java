@@ -28,6 +28,12 @@ public class CustomerVehicle {
     @Column(name = "customer_id", nullable = false)
     private UUID customerId;
 
+    @Column(name = "customer_name", length = 160)
+    private String customerName;
+
+    @Column(name = "customer_phone", length = 20)
+    private String customerPhone;
+
     @Column(nullable = false, length = 32)
     private String brand;
 

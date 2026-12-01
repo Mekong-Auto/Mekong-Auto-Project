@@ -57,4 +57,8 @@ public class Appointment {
 
     @Column(name = "appointment_code", length = 32, unique = true)
     private String appointmentCode;
+
+    @Column(name = "checked_in_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime checkedInAt;
 }

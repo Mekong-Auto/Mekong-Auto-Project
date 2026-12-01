@@ -1,11 +1,15 @@
 package com.mekong.workshop.service;
 
 import io.minio.MinioClient;
+import io.minio.BucketExistsArgs;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import io.minio.SetBucketPolicyArgs;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.util.UUID;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -21,7 +25,7 @@ class MinioStorageServiceTest {
         MinioStorageService service = new MinioStorageService(client, "mekong-workshop", "http://localhost:9000");
         UUID jobCardId = UUID.randomUUID();
         MockMultipartFile file = new MockMultipartFile("files", "vehicle.png", "image/png",
-                new byte[] {1, 2, 3});
+                validPng());
 
         MinioStorageService.StoredPhoto stored = service.upload(jobCardId, file);
 
@@ -39,5 +43,59 @@ class MinioStorageServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> service.upload(
                 UUID.randomUUID(), new MockMultipartFile("files", "document.pdf", "application/pdf", new byte[] {1})));
+    }
+
+    @Test
+    void appliesPublicReadPolicyEvenWhenBucketAlreadyExists() throws Exception {
+        MinioClient client = mock(MinioClient.class);
+        org.mockito.Mockito.when(client.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
+        MinioStorageService service = new MinioStorageService(
+                client, "mekong-workshop", "http://192.168.1.15:9000");
+        MockMultipartFile file = new MockMultipartFile("files", "vehicle.png", "image/png", validPng());
+
+        MinioStorageService.StoredPhoto stored = service.upload(UUID.randomUUID(), file);
+
+        org.junit.jupiter.api.Assertions.assertTrue(stored.photoUrl().startsWith("http://192.168.1.15:9000/"));
+        verify(client).setBucketPolicy(any(SetBucketPolicyArgs.class));
+        verify(client, org.mockito.Mockito.never()).makeBucket(any());
+    }
+
+    @Test
+    void rejectsSpoofedImageTypeAndOversizedImageBeforeStorageAccess() {
+        MinioClient client = mock(MinioClient.class);
+        MinioStorageService service = new MinioStorageService(client, "mekong-workshop", "http://localhost:9000");
+        MockMultipartFile spoofed = new MockMultipartFile(
+                "files", "fake.png", "image/png", "not a png".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        MockMultipartFile oversized = new MockMultipartFile(
+                "files", "large.png", "image/png",
+                new byte[(int) MinioStorageService.MAX_IMAGE_SIZE_BYTES + 1]);
+
+        assertThrows(IllegalArgumentException.class, () -> service.upload(UUID.randomUUID(), spoofed));
+        assertThrows(IllegalArgumentException.class, () -> service.upload(UUID.randomUUID(), oversized));
+        org.mockito.Mockito.verifyNoInteractions(client);
+    }
+
+    @Test
+    void normalizesObjectUrlFromTheConfiguredPublicOrigin() {
+        MinioStorageService service = new MinioStorageService(
+                mock(MinioClient.class), "mekong-workshop", "http://192.168.1.15:9000///");
+
+        assertEquals("http://192.168.1.15:9000/mekong-workshop/job-cards/demo/intake/photo.png",
+                service.publicUrlForObject("/job-cards/demo/intake/photo.png"));
+    }
+
+    @Test
+    void deletesAnUploadedObjectByItsKey() throws Exception {
+        MinioClient client = mock(MinioClient.class);
+        MinioStorageService service = new MinioStorageService(client, "mekong-workshop", "http://localhost:9000");
+
+        service.delete("job-cards/demo/intake/photo.png");
+
+        verify(client).removeObject(any(RemoveObjectArgs.class));
+    }
+
+    private byte[] validPng() {
+        return Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
     }
 }

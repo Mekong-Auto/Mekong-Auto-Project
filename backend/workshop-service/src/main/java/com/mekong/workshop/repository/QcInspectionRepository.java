@@ -8,4 +8,6 @@ import java.util.UUID;
 
 public interface QcInspectionRepository extends JpaRepository<QcInspection, UUID> {
     List<QcInspection> findByJobCardId(UUID jobCardId);
+
+    List<QcInspection> findByJobCardIdOrderByInspectedAtDescIdDesc(UUID jobCardId);
 }

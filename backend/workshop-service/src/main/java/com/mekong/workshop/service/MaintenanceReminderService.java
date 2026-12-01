@@ -50,6 +50,8 @@ public class MaintenanceReminderService {
                 || !LocalDate.now().isBefore(expectedDate.minusDays(30)));
         String status = overdue ? "OVERDUE" : dueSoon ? "DUE_SOON" : "UPCOMING";
         return new MaintenanceReminderDTO(vehicle.getVin(), vehicle.getBrand(), vehicle.getModel(),
-                vehicle.getCurrentMileage(), expectedMileage, expectedDate, status);
+                vehicle.getCurrentMileage(), expectedMileage, expectedDate, status,
+                vehicle.getCustomerId(), vehicle.getCustomerName(), vehicle.getCustomerPhone(),
+                vehicle.getLicensePlate());
     }
 }
