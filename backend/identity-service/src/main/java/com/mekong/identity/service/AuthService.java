@@ -130,6 +130,10 @@ public class AuthService {
         if (user.isActive()) {
             return;
         }
+        boolean pending = Boolean.TRUE.equals(redisTemplate.hasKey(PENDING_VERIFY_PREFIX + user.getUserId()));
+        if (!pending) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản không ở trạng thái chờ xác minh OTP");
+        }
 
         otpService.verifyAndConsume(user.getUserId(), OtpService.Purpose.REGISTER_VERIFY, request.otp());
         user.setActive(true);
@@ -142,7 +146,10 @@ public class AuthService {
     public Map<String, Object> resendCustomerOtp(String identifier) {
         Map<String, Object> payload = new LinkedHashMap<>();
         Optional<UserEntity> found = userRepository.findByIdentifier(identifier == null ? "" : identifier.trim());
-        if (found.isPresent() && "CUSTOMER".equals(found.get().getUserType()) && !found.get().isActive()) {
+        if (found.isPresent()
+                && "CUSTOMER".equals(found.get().getUserType())
+                && !found.get().isActive()
+                && Boolean.TRUE.equals(redisTemplate.hasKey(PENDING_VERIFY_PREFIX + found.get().getUserId()))) {
             String otp = otpService.issueOtp(found.get().getUserId(), OtpService.Purpose.REGISTER_VERIFY);
             if (devOtpEcho) {
                 payload.put("devOtp", otp);

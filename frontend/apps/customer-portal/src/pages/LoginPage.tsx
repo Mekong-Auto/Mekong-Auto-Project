@@ -158,12 +158,14 @@ export function LoginPage() {
             </Link>
           </div>
 
-          <div className="mt-7 rounded-2xl bg-mist p-4">
-            <p className="text-[11px] font-bold tracking-[0.14em] text-muted uppercase">Tài khoản mẫu</p>
-            <p className="mt-1.5 text-[12.5px] text-ink-2">
-              {demoCustomer.email} / kh.nguyenvanan · MK: MekongAuto@2026
-            </p>
-          </div>
+          {import.meta.env.DEV && (
+            <div className="mt-7 rounded-2xl bg-mist p-4">
+              <p className="text-[11px] font-bold tracking-[0.14em] text-muted uppercase">Tài khoản mẫu</p>
+              <p className="mt-1.5 text-[12.5px] text-ink-2">
+                {demoCustomer.email} / kh.nguyenvanan · MK: MekongAuto@2026
+              </p>
+            </div>
+          )}
 
           <p className="mt-6 text-[12.5px] text-muted">
             Chưa có tài khoản?{' '}

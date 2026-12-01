@@ -25,7 +25,7 @@ const items = [
 ];
 
 export function CustomerLayout() {
-  const { isAuthenticated, user, signOut } = useAuth();
+  const { isAuthenticated, isInitializing, user, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const displayName = user?.displayName ?? demoCustomer.fullName;
@@ -64,7 +64,7 @@ export function CustomerLayout() {
       <Navbar />
       <div className="pt-24 pb-20 lg:pt-28 print:pt-0 print:pb-0">
         <Container>
-          {isAuthenticated ? (
+          {isInitializing ? null : isAuthenticated ? (
             <div className="customer-layout-grid grid gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8">
               <aside className="print-hide">
                 <div className="rounded-4xl border border-line bg-white p-5">

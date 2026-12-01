@@ -15,7 +15,10 @@ import { serviceRoutes } from './service-routes';
 import { vehicleRoutes } from './vehicle-routes';
 
 function RequireStaffAuth({ children }: { children: ReactNode }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isInitializing, user } = useAuth();
+  if (isInitializing) {
+    return null;
+  }
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace />;
   }

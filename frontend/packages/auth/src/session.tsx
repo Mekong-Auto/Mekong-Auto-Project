@@ -18,6 +18,19 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const PORTAL_HINT_KEY = 'mekong.auth.portal';
+const inFlightRefresh = new Map<AuthPortalScope, Promise<AuthSession>>();
+
+function refreshOnce(portal: AuthPortalScope): Promise<AuthSession> {
+  const existing = inFlightRefresh.get(portal);
+  if (existing) {
+    return existing;
+  }
+  const promise = refreshWithCookie(portal).finally(() => {
+    inFlightRefresh.delete(portal);
+  });
+  inFlightRefresh.set(portal, promise);
+  return promise;
+}
 
 function normalizeSession(session: AuthSession): AuthSession {
   const mergedPermissions = Array.from(
@@ -68,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let cancelled = false;
-    refreshWithCookie(hint)
+    refreshOnce(hint)
       .then((restored) => {
         if (!cancelled) {
           setSession(normalizeSession(restored));

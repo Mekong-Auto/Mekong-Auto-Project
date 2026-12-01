@@ -37,6 +37,6 @@ USER appuser
 EXPOSE 8081
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=35s --retries=5 \
-  CMD sh -c 'code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/api/v1/auth/health); [ "$code" = "200" ] || [ "$code" = "401" ]'
+  CMD sh -c 'code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/api/v1/auth/health); [ "$code" = "200" ]'
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

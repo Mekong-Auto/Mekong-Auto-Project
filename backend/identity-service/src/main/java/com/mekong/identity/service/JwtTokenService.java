@@ -93,7 +93,7 @@ public class JwtTokenService {
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .issuer(issuer)
                     .subject(userId.toString())
-                    .audience(List.of("mekong-sales", "mekong-3s"))
+                    .audience(List.of("mekong-sales", "mekong-3s", "mekong-workshop"))
                     .issueTime(Date.from(now))
                     .expirationTime(Date.from(expiry))
                     .jwtID(UUID.randomUUID().toString())
@@ -152,11 +152,17 @@ public class JwtTokenService {
         if (token == null || token.isBlank()) return;
         try {
             SignedJWT signedJWT = SignedJWT.parse(token);
+            if (!signedJWT.verify(new RSASSAVerifier(rsaJwk.toRSAPublicKey()))) {
+                return;
+            }
             JWTClaimsSet claims = signedJWT.getJWTClaimsSet();
             String jti = claims.getJWTID();
             Date exp = claims.getExpirationTime();
             if (jti != null && exp != null) {
-                long remainingMillis = exp.getTime() - System.currentTimeMillis();
+                long remainingMillis = Math.min(
+                        exp.getTime() - System.currentTimeMillis(),
+                        Duration.ofSeconds(accessTokenTtlSeconds).toMillis()
+                );
                 if (remainingMillis > 0) {
                     redisTemplate.opsForValue().set(
                             BLACKLIST_PREFIX + jti,
@@ -165,7 +171,7 @@ public class JwtTokenService {
                     );
                 }
             }
-        } catch (ParseException ignored) {
+        } catch (ParseException | JOSEException ignored) {
             // Bỏ qua nếu token không hợp lệ khi logout
         }
     }

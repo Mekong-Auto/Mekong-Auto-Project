@@ -25,12 +25,14 @@ import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.net.ConnectException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
@@ -94,6 +96,35 @@ class JwtAuthGatewayFilterTest {
 
         filter.filter(exchange, ex -> Mono.empty()).block();
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void downstreamConnectionErrorIsNotConvertedTo401() throws Exception {
+        String token = signToken(false);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/parts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .build()
+        );
+
+        assertThatThrownBy(() -> filter.filter(exchange, ex -> Mono.error(new ConnectException("Connection refused"))).block())
+                .hasCauseInstanceOf(ConnectException.class);
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+
+    @Test
+    void redisUnavailableFailsClosedWith503() throws Exception {
+        String token = signToken(false);
+        when(redisTemplate.hasKey(anyString())).thenReturn(Mono.error(new IllegalStateException("Redis down")));
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/sales/leads")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .build()
+        );
+
+        filter.filter(exchange, ex -> Mono.empty()).block();
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     @Test

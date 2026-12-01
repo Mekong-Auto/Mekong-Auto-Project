@@ -119,9 +119,10 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
         }
 
         return verifySignatureReactive(signedJWT)
+                .onErrorReturn(false)
                 .flatMap(validSignature -> {
                     if (!Boolean.TRUE.equals(validSignature)) {
-                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Chữ ký token không hợp lệ");
+                        return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Không thể xác thực chữ ký token");
                     }
 
                     JWTClaimsSet claims;
@@ -150,43 +151,47 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
                     String userId = claims.getSubject();
                     long iatSec = claims.getIssueTime() != null ? claims.getIssueTime().toInstant().getEpochSecond() : 0L;
 
-                    Mono<Boolean> blacklistedMono = redisTemplate.hasKey(BLACKLIST_PREFIX + jti).onErrorReturn(false);
+                    Mono<Boolean> blacklistedMono = redisTemplate.hasKey(BLACKLIST_PREFIX + jti);
                     Mono<Boolean> sessionRevokedMono = sid == null
                             ? Mono.just(false)
-                            : redisTemplate.hasKey(SESSION_REVOKED_PREFIX + sid).onErrorReturn(false);
+                            : redisTemplate.hasKey(SESSION_REVOKED_PREFIX + sid);
                     Mono<Boolean> userRevokedMono = redisTemplate.opsForValue()
                             .get(USER_REVOKED_BEFORE_PREFIX + userId)
                             .map(ts -> iatSec <= Long.parseLong(ts))
-                            .defaultIfEmpty(false)
-                            .onErrorReturn(false);
+                            .defaultIfEmpty(false);
 
-                    return Mono.zip(blacklistedMono, sessionRevokedMono, userRevokedMono).flatMap(tuple -> {
-                        if (Boolean.TRUE.equals(tuple.getT1())
-                                || Boolean.TRUE.equals(tuple.getT2())
-                                || Boolean.TRUE.equals(tuple.getT3())) {
-                            return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Phiên đăng nhập đã bị đăng xuất hoặc thu hồi");
-                        }
+                    return Mono.zip(blacklistedMono, sessionRevokedMono, userRevokedMono)
+                            .map(tuple -> Boolean.TRUE.equals(tuple.getT1())
+                                    || Boolean.TRUE.equals(tuple.getT2())
+                                    || Boolean.TRUE.equals(tuple.getT3()))
+                            .materialize()
+                            .flatMap(signal -> {
+                                if (signal.hasError()) {
+                                    return errorResponse(exchange, HttpStatus.SERVICE_UNAVAILABLE, "AUTH_SESSION_STORE_UNAVAILABLE", "Hệ thống quản lý phiên tạm thời gián đoạn");
+                                }
+                                if (Boolean.TRUE.equals(signal.get())) {
+                                    return errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Phiên đăng nhập đã bị đăng xuất hoặc thu hồi");
+                                }
 
-                        boolean mustChangePassword = Boolean.TRUE.equals(claims.getClaim("mustChangePassword"));
-                        if (mustChangePassword && !isPasswordChangeAllowedPath(path)) {
-                            return errorResponse(exchange, HttpStatus.FORBIDDEN, "PASSWORD_CHANGE_REQUIRED", "Bạn phải đổi mật khẩu trước khi tiếp tục");
-                        }
+                                boolean mustChangePassword = Boolean.TRUE.equals(claims.getClaim("mustChangePassword"));
+                                if (mustChangePassword && !isPasswordChangeAllowedPath(path)) {
+                                    return errorResponse(exchange, HttpStatus.FORBIDDEN, "PASSWORD_CHANGE_REQUIRED", "Bạn phải đổi mật khẩu trước khi tiếp tục");
+                                }
 
-                        List<String> roles = safeStringList(claims.getClaim("roles"));
-                        List<String> permissions = safeStringList(claims.getClaim("permissions"));
-                        String username = claims.getClaim("username") != null ? claims.getClaim("username").toString() : "";
+                                List<String> roles = safeStringList(claims.getClaim("roles"));
+                                List<String> permissions = safeStringList(claims.getClaim("permissions"));
+                                String username = claims.getClaim("username") != null ? claims.getClaim("username").toString() : "";
 
-                        ServerHttpRequest mutated = withoutTrustedHeaders(request).mutate()
-                                .header("X-User-Id", userId)
-                                .header("X-Username", username)
-                                .header("X-User-Roles", String.join(",", roles))
-                                .header("X-User-Permissions", String.join(",", permissions))
-                                .build();
+                                ServerHttpRequest mutated = withoutTrustedHeaders(request).mutate()
+                                        .header("X-User-Id", userId)
+                                        .header("X-Username", username)
+                                        .header("X-User-Roles", String.join(",", roles))
+                                        .header("X-User-Permissions", String.join(",", permissions))
+                                        .build();
 
-                        return chain.filter(exchange.mutate().request(mutated).build());
-                    });
-                })
-                .onErrorResume(ex -> errorResponse(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Không thể xác thực chữ ký token"));
+                                return chain.filter(exchange.mutate().request(mutated).build());
+                            });
+                });
     }
 
     private Mono<Boolean> verifySignatureReactive(SignedJWT signedJWT) {
@@ -260,13 +265,16 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
     private Mono<Void> errorResponse(ServerWebExchange exchange, HttpStatus status, String code, String message) {
         exchange.getResponse().setStatusCode(status);
         exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        String safePath = exchange.getRequest().getURI().getPath()
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"");
         String body = String.format(
                 "{\"status\":%d,\"code\":\"%s\",\"message\":\"%s\",\"timestamp\":\"%s\",\"path\":\"%s\"}",
                 status.value(),
                 code,
-                message.replace("\"", "'"),
+                message.replace("\\", "\\\\").replace("\"", "'"),
                 Instant.now().toString(),
-                exchange.getRequest().getURI().getPath()
+                safePath
         );
         DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(body.getBytes(StandardCharsets.UTF_8));
         return exchange.getResponse().writeWith(Mono.just(buffer));

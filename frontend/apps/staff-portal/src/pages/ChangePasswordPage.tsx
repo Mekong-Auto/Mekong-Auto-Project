@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { changeIdentityPassword, useAuth } from '@mekong/auth';
 
 export function ChangePasswordPage() {
-  const { session, signOut } = useAuth();
+  const { session, isInitializing, signOut } = useAuth();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -12,6 +12,11 @@ export function ChangePasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  if (isInitializing) return null;
+  if (!session) {
+    return <Navigate to="/login" replace />;
+  }
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
