@@ -30,9 +30,19 @@ public class WorkshopPersonnel {
     @Column(length = 32)
     private String phone;
 
+    @Column(name = "login_username", length = 64)
+    private String loginUsername;
+
     public WorkshopPersonnel(UUID id, String fullName, String roleCode) {
         this.id = id;
         this.fullName = fullName;
         this.roleCode = roleCode;
+    }
+
+    public WorkshopPersonnel(UUID id, String fullName, String roleCode, String loginUsername) {
+        this.id = id;
+        this.fullName = fullName;
+        this.roleCode = roleCode;
+        this.loginUsername = loginUsername;
     }
 }

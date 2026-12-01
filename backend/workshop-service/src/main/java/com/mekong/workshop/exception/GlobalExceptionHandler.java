@@ -14,12 +14,14 @@ import org.springframework.web.server.ResponseStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiError> handle(BusinessException exception) {
@@ -74,6 +76,6 @@ public class GlobalExceptionHandler {
 
     private ApiError error(int status, String code, String message) {
         return new ApiError(status, code, message,
-                LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+                OffsetDateTime.now(VIETNAM_ZONE));
     }
 }

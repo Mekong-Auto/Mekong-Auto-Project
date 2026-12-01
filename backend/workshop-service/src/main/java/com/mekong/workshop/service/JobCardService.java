@@ -10,6 +10,8 @@ import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsIssueItemDTO;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.QuotationPart;
+import com.mekong.workshop.dto.ServiceProgressEvent;
+import com.mekong.workshop.dto.TaskProgressPayload;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
@@ -21,6 +23,7 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +48,7 @@ public class JobCardService {
     private final JobCardStatusHistoryRepository statusHistoryRepository;
     private final PartsClient partsClient;
     private final ObjectMapper objectMapper;
+    private final SimpMessagingTemplate messagingTemplate;
     private RecallCampaignRepository recallCampaignRepository;
     private RecallCampaignVinRepository recallCampaignVinRepository;
     private JobTaskRepository jobTaskRepository;
@@ -56,7 +60,8 @@ public class JobCardService {
                           ServiceQuotationRepository serviceQuotationRepository,
                           JobCardStatusHistoryRepository statusHistoryRepository,
                           PartsClient partsClient,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper,
+                          SimpMessagingTemplate messagingTemplate) {
         this.jobCardRepository = jobCardRepository;
         this.appointmentRepository = appointmentRepository;
         this.customerVehicleRepository = customerVehicleRepository;
@@ -65,6 +70,7 @@ public class JobCardService {
         this.statusHistoryRepository = statusHistoryRepository;
         this.partsClient = partsClient;
         this.objectMapper = objectMapper;
+        this.messagingTemplate = messagingTemplate;
     }
 
     @Autowired
@@ -88,9 +94,7 @@ public class JobCardService {
             jobCard.setJobCardNumber("JC-" + LocalDateTime.now(VIETNAM_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE)
                     + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         }
-        if (jobCard.getStatus() == null || jobCard.getStatus().isBlank()) {
-            jobCard.setStatus("INTAKE");
-        }
+        jobCard.setStatus("INTAKE");
         if (jobCard.getServiceType() == null || jobCard.getServiceType().isBlank()) {
             jobCard.setServiceType("GENERAL_REPAIR");
         }
@@ -153,6 +157,10 @@ public class JobCardService {
         return jobCardRepository.findByVin(vin);
     }
 
+    public List<JobCard> getByStatus(String status) {
+        return jobCardRepository.findByStatus(status);
+    }
+
     public List<JobCard> getByCustomerId(UUID customerId) {
         return jobCardRepository.findByCustomerId(customerId);
     }
@@ -196,11 +204,19 @@ public class JobCardService {
                     "Use the handover endpoint to complete a payment-pending job card");
         }
         if (List.of("QC_PASSED", "PAYMENT_PENDING", "COMPLETED").contains(normalizedStatus)) {
-            boolean passed = qcInspectionRepository.findByJobCardId(id).stream()
-                    .anyMatch(qc -> "PASSED".equals(qc.getResult()));
-            if (!passed) {
+            List<com.mekong.workshop.entity.QcInspection> inspections =
+                    qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(id);
+            if (inspections.isEmpty() || !"PASSED".equals(inspections.get(0).getResult())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Job card cannot reach " + normalizedStatus + " without a PASSED QC inspection");
+                        "Job card cannot reach " + normalizedStatus
+                                + " unless the latest QC inspection passed");
+            }
+        }
+        if ("QC_PENDING".equals(normalizedStatus)) {
+            List<JobTask> tasks = jobTaskRepository.findByJobCardId(id);
+            if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Không thể chuyển sang QC_PENDING khi còn hạng mục chưa hoàn thành.");
             }
         }
         String oldStatus = jobCard.getStatus();
@@ -218,7 +234,23 @@ public class JobCardService {
         if ("IN_PROGRESS".equals(normalizedStatus)) {
             issueApprovedPartsBestEffort(saved);
         }
+        if (!normalizedStatus.equals(oldStatus)
+                && List.of("QC_PENDING", "QC_PASSED").contains(normalizedStatus)) {
+            publishQcStatusEvent(saved, changedBy, normalizedStatus);
+        }
         return saved;
+    }
+
+    private void publishQcStatusEvent(JobCard jobCard, String changedBy, String status) {
+        JobTask task = jobTaskRepository.findByJobCardId(jobCard.getId()).stream().findFirst().orElse(null);
+        if (task == null) {
+            return;
+        }
+        ServiceProgressEvent event = new ServiceProgressEvent("TASK_STATUS_UPDATED",
+                TaskProgressPayload.from(task),
+                changedBy == null || changedBy.isBlank() ? "system" : changedBy,
+                java.time.OffsetDateTime.now(VIETNAM_ZONE).toString(), status);
+        ServiceProgressEvents.publishAfterCommit(messagingTemplate, event);
     }
 
     private void issueApprovedPartsBestEffort(JobCard jobCard) {
@@ -322,11 +354,11 @@ public class JobCardService {
             return createInvoiceDto(jobCard, approvedQuotation);
         }
 
-        boolean qcPassed = qcInspectionRepository.findByJobCardId(id).stream()
-                .anyMatch(qc -> "PASSED".equals(qc.getResult()));
-        if (!qcPassed) {
+        List<com.mekong.workshop.entity.QcInspection> inspections =
+                qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(id);
+        if (inspections.isEmpty() || !"PASSED".equals(inspections.get(0).getResult())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Checkout requires a PASSED QC inspection");
+                    "Checkout requires the latest QC inspection to have PASSED");
         }
 
         if (!"QC_PASSED".equals(jobCard.getStatus())) {

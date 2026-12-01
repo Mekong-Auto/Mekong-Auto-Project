@@ -54,23 +54,42 @@ public class JobCardController {
 
     @GetMapping("/technician-tasks")
     public List<com.mekong.workshop.entity.JobTask> getTechnicianTasks(
-            @RequestParam(required = false) UUID technicianId) {
-        return jobTaskService.getByTechnician(technicianId);
+            @RequestParam(required = false) UUID technicianId,
+            Authentication authentication) {
+        return jobTaskService.getByTechnician(technicianId, authentication);
     }
 
     @GetMapping
     public List<JobCardResponse> getAll(
-            @RequestParam(required = false) String vin, Authentication authentication) {
+            @RequestParam(required = false) String vin,
+            @RequestParam(required = false) String status,
+            Authentication authentication) {
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         if (customerId != null) {
             List<JobCard> jobCards = vin == null || vin.isBlank()
                     ? jobCardService.getByCustomerId(customerId)
                     : jobCardService.getByCustomerIdAndVin(customerId, vin);
+            if (status != null && !status.isBlank()) {
+                jobCards = jobCards.stream()
+                        .filter(jobCard -> status.equalsIgnoreCase(jobCard.getStatus()))
+                        .toList();
+            }
             return jobCardResponseMapper.toResponses(jobCards);
         }
-        List<JobCard> jobCards =
-                vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+        List<JobCard> jobCards;
+        if (status != null && !status.isBlank()) {
+            jobCards = jobCardService.getByStatus(status.toUpperCase(java.util.Locale.ROOT));
+            if (vin != null && !vin.isBlank()) {
+                jobCards = jobCards.stream().filter(jobCard -> vin.equals(jobCard.getVin())).toList();
+            }
+        } else {
+            jobCards = vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+        }
         return jobCardResponseMapper.toResponses(jobCards);
+    }
+
+    public List<JobCardResponse> getAll(String vin, Authentication authentication) {
+        return getAll(vin, null, authentication);
     }
 
     @GetMapping("/{id}")

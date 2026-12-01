@@ -4,6 +4,7 @@ import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
@@ -18,7 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class VehicleService {
@@ -87,7 +90,7 @@ public class VehicleService {
         }
         vehicle.setVin(vin);
         if (vehicle.getCustomerId() == null) {
-            vehicle.setCustomerId(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+            vehicle.setCustomerId(UUID.fromString("11111111-1111-4111-8111-111111111201"));
         }
         if (vehicle.getBrand() == null || vehicle.getBrand().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Brand is required");
@@ -118,9 +121,14 @@ public class VehicleService {
         List<UUID> jobCardIds = completedCards.stream().map(JobCard::getId).toList();
         List<ServiceQuotation> approvedQuotations =
                 quotationRepository.findByJobCardIdInAndStatus(jobCardIds, "APPROVED");
+        if (approvedQuotations.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<JobTask>> tasksByJobCardId = jobTaskRepository.findByJobCardIdIn(jobCardIds).stream()
+                .collect(Collectors.groupingBy(JobTask::getJobCardId));
 
         return completedCards.stream()
-                .map(jobCard -> toHistoryItem(jobCard, approvedQuotations))
+                .map(jobCard -> toHistoryItem(jobCard, approvedQuotations, tasksByJobCardId))
                 .filter(item -> item != null)
                 .sorted(Comparator.comparing(
                         VehicleServiceHistoryDTO::completedAt,
@@ -129,7 +137,9 @@ public class VehicleService {
     }
 
     private VehicleServiceHistoryDTO toHistoryItem(
-            JobCard jobCard, List<ServiceQuotation> approvedQuotations) {
+            JobCard jobCard,
+            List<ServiceQuotation> approvedQuotations,
+            Map<UUID, List<JobTask>> tasksByJobCardId) {
         ServiceQuotation approvedQuotation = approvedQuotations.stream()
                 .filter(quotation -> jobCard.getId().equals(quotation.getJobCardId()))
                 .max(Comparator.comparing(
@@ -140,7 +150,7 @@ public class VehicleService {
             return null;
         }
 
-        List<String> services = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+        List<String> services = tasksByJobCardId.getOrDefault(jobCard.getId(), List.of()).stream()
                 .map(task -> task.getTaskName())
                 .filter(taskName -> taskName != null && !taskName.isBlank())
                 .toList();

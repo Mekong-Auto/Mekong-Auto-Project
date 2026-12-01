@@ -9,6 +9,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -42,5 +43,6 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
         assertEquals("SLOT_FULL", response.getBody().code());
         assertEquals("Khung giờ bạn chọn đã đầy.", response.getBody().message());
+        assertEquals(ZoneOffset.ofHours(7), response.getBody().timestamp().getOffset());
     }
 }

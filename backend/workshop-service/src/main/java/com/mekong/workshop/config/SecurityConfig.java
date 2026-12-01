@@ -2,38 +2,66 @@ package com.mekong.workshop.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.Collection;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @Configuration
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationConverter workshopJwtAuthenticationConverter,
+            @Value("${workshop.security.jwk-set-uri:}") String jwkSetUri,
+            @Value("${workshop.security.issuer:}") String issuer,
+            @Value("${workshop.security.audience:}") String audience,
+            Environment environment) throws Exception {
+        boolean production = Arrays.asList(environment.getActiveProfiles()).contains("prod");
+        if (production && (jwkSetUri.isBlank() || issuer.isBlank() || audience.isBlank())) {
+            throw new IllegalStateException(
+                    "Workshop production profile requires JWT JWKS URI, issuer, and audience configuration");
+        }
         http.csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/public/recalls/check/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments").hasAnyRole("USER", "CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/mine").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/*/cancel").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/**").hasRole("SERVICE_ADVISOR")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/**").hasAnyRole("USER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/**").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/recalls/check/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/mine")
                                 .hasRole("CUSTOMER")
@@ -75,7 +103,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/quotations/*").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/tasks").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
-                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/complete", "/api/v1/services/job-cards/*/tasks/*/status", "/api/v1/services/job-cards/*/tasks/*/assignment").hasAnyRole("TECHNICIAN", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/assignment")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/complete",
+                                "/api/v1/services/job-cards/*/tasks/*/status")
+                                .hasAnyRole("TECHNICIAN", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/technician-tasks")
+                                .hasAnyRole("TECHNICIAN", "SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/tasks").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/tasks/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC")
 
@@ -98,13 +132,73 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/backorders")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "CUSTOMER")
 
-                        .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims").hasAnyRole("USER", "CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/warranty-claims/*/status").hasRole("SERVICE_ADVISOR")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/warranty-claims/**").hasAnyRole("USER", "CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/warranty-claims/**").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
 
-                        .anyRequest().authenticated())
-                .httpBasic(Customizer.withDefaults());
+                        .anyRequest().authenticated());
+        if (!production) {
+            http.httpBasic(Customizer.withDefaults());
+        }
+        if (!jwkSetUri.isBlank()) {
+            if (issuer.isBlank() || audience.isBlank()) {
+                throw new IllegalStateException(
+                        "Workshop JWT issuer and audience must be configured when a JWKS URI is set");
+            }
+            JwtDecoder decoder = jwtDecoder(jwkSetUri, issuer, audience);
+            http.oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt -> jwt
+                    .decoder(decoder)
+                    .jwtAuthenticationConverter(workshopJwtAuthenticationConverter)));
+        }
         return http.build();
+    }
+
+    @Bean
+    JwtAuthenticationConverter workshopJwtAuthenticationConverter(
+            @Value("${workshop.security.roles-claim:roles}") String rolesClaim) {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            Set<String> roles = new LinkedHashSet<>();
+            Object claim = jwt.getClaims().get(rolesClaim);
+            if (claim instanceof Collection<?> claimRoles) {
+                claimRoles.stream().filter(String.class::isInstance).map(String.class::cast)
+                        .map(String::trim).filter(role -> !role.isEmpty()).forEach(roles::add);
+            } else if (claim instanceof String claimRoles) {
+                for (String role : claimRoles.split("[,\\s]+")) {
+                    if (!role.isBlank()) {
+                        roles.add(role.trim());
+                    }
+                }
+            }
+
+            Set<GrantedAuthority> authorities = new LinkedHashSet<>();
+            for (String role : roles) {
+                String normalized = role.toUpperCase(Locale.ROOT);
+                if (normalized.startsWith("ROLE_")) {
+                    normalized = normalized.substring("ROLE_".length());
+                }
+                if (Set.of("USER", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "ADMIN")
+                        .contains(normalized)) {
+                    authorities.add(new SimpleGrantedAuthority("ROLE_" + normalized));
+                }
+            }
+            if (authorities.contains(new SimpleGrantedAuthority("ROLE_CUSTOMER"))) {
+                authorities.add(new SimpleGrantedAuthority("CUSTOMER_ID_" + jwt.getSubject()));
+            }
+            return authorities;
+        });
+        return converter;
+    }
+
+    private JwtDecoder jwtDecoder(String jwkSetUri, String issuer, String audience) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        OAuth2TokenValidator<Jwt> audienceValidator = jwt -> jwt.getAudience().contains(audience)
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(
+                        new OAuth2Error("invalid_token", "Required audience is missing", null));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer), audienceValidator));
+        return decoder;
     }
 
     @Bean
@@ -127,8 +221,9 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Profile("!prod")
     UserDetailsService userDetailsService(
-            @Value("${workshop.demo.customer-id:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}") UUID demoCustomerId) {
+            @Value("${workshop.demo.customer-id:11111111-1111-4111-8111-111111111201}") UUID demoCustomerId) {
         return new InMemoryUserDetailsManager(
                 User.withUsername("user").password("{noop}password").roles("USER").build(),
                 User.withUsername("customer").password("{noop}password")
@@ -136,9 +231,20 @@ public class SecurityConfig {
                                 new SimpleGrantedAuthority("ROLE_CUSTOMER"),
                                 new SimpleGrantedAuthority("CUSTOMER_ID_" + demoCustomerId)))
                         .build(),
-                User.withUsername("advisor").password("{noop}password").roles("SERVICE_ADVISOR").build(),
-                User.withUsername("technician").password("{noop}password").roles("TECHNICIAN").build(),
-                User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build(),
+                User.withUsername("kh.nguyenvanan").password("{noop}password")
+                        .authorities(List.of(
+                                new SimpleGrantedAuthority("ROLE_CUSTOMER"),
+                                new SimpleGrantedAuthority("CUSTOMER_ID_11111111-1111-4111-8111-111111111201")))
+                        .build(),
+                User.withUsername("kh.bichngoc").password("{noop}password")
+                        .authorities(List.of(
+                                new SimpleGrantedAuthority("ROLE_CUSTOMER"),
+                                new SimpleGrantedAuthority("CUSTOMER_ID_11111111-1111-4111-8111-111111111202")))
+                        .build(),
+                User.withUsername("service.advisor").password("{noop}password").roles("SERVICE_ADVISOR").build(),
+                User.withUsername("tech.staff01").password("{noop}password").roles("TECHNICIAN").build(),
+                User.withUsername("tech.staff02").password("{noop}password").roles("TECHNICIAN").build(),
+                User.withUsername("foreman.qc").password("{noop}password").roles("FOREMAN_QC").build(),
                 User.withUsername("admin").password("{noop}password").roles("ADMIN").build());
     }
 }

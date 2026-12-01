@@ -73,12 +73,35 @@ services:
         fi
 
         mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
-        # 1. Provision bucket private riêng cho Sales và khóa tuyệt đối không cho public-read
+        # 1. Ensure the Workshop bucket and expose only the job-cards object prefix.
+        mc mb --ignore-existing "local/$$WORKSHOP_BUCKET"
+        cat <<EOF > /tmp/workshop-anonymous-policy.json
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": "*",
+              "Action": ["s3:GetObject"],
+              "Resource": ["arn:aws:s3:::$$WORKSHOP_BUCKET/job-cards/*"]
+            }
+          ]
+        }
+        EOF
+        mc anonymous set-json /tmp/workshop-anonymous-policy.json "local/$$WORKSHOP_BUCKET" >/dev/null
+        printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC' \
+          | base64 -d > /tmp/workshop-demo.png
+        mc cp --quiet /tmp/workshop-demo.png \
+          "local/$$WORKSHOP_BUCKET/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png"
+        rm -f /tmp/workshop-anonymous-policy.json /tmp/workshop-demo.png
+        echo "Workshop bucket '$$WORKSHOP_BUCKET' ensured with public read limited to job-cards/*."
+
+        # 2. Provision bucket private riêng cho Sales và khóa tuyệt đối không cho public-read
         mc mb --ignore-existing "local/$$SALES_BUCKET"
         mc anonymous set none "local/$$SALES_BUCKET" >/dev/null
         echo "Private bucket '$$SALES_BUCKET' ensured (anonymous access = none)."
 
-        # 2. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
+        # 3. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
         case "$$SALES_ACCESS_KEY:$$SALES_SECRET_KEY" in
           :|*:|:*|CHANGE_ME*|*:CHANGE_ME*)
             echo "Sales MinIO IAM user skipped (set real SALES_LICENSE_STORAGE_ACCESS_KEY and SALES_LICENSE_STORAGE_SECRET_KEY in devops/docker/.env to enable P21)."
@@ -173,6 +196,7 @@ services:
           done
           if [ "$$database" = "mekong_workshop" ]; then
             if [ "$${APP_ENV:-development}" != "production" ]; then
+              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_personnel_seed.sql
               workshop_vehicles_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.customer_vehicles" 2>/dev/null || echo "0")
               if [ "$$workshop_vehicles_count" -lt 50 ]; then
                 echo "Seeding mekong_workshop (current vehicles: $$workshop_vehicles_count < 50) for $${APP_ENV:-development} environment..."
@@ -180,6 +204,11 @@ services:
               else
                 echo "Table public.customer_vehicles already contains $$workshop_vehicles_count records (>= 50). Skipping workshop_seed.sql to preserve existing demo/test data."
               fi
+              minio_public_url="$${MINIO_PUBLIC_URL:-http://localhost:9000}"
+              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 \
+                -v minio_public_url="$$minio_public_url" -f /scripts/workshop_mobile_seed.sql
+              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 \
+                -f /scripts/workshop_history_seed.sql
             else
               echo "Production environment detected (APP_ENV=production). Skipping workshop seed."
             fi
@@ -202,6 +231,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
       APP_ENV: ${APP_ENV:-development}
     networks:
       - mekong-net
@@ -298,6 +328,7 @@ services:
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - TZ=Asia/Ho_Chi_Minh
       - SPRING_PROFILES_ACTIVE=dev
+      - SPRING_PROFILES_ACTIVE=dev
       - SERVER_ADDRESS=0.0.0.0
       - SALES_DB_URL=jdbc:postgresql://postgres:5432/mekong_sales
       - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
@@ -393,6 +424,10 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
       - MINIO_BUCKET=${MINIO_BUCKET:-mekong-workshop}
       - MINIO_PUBLIC_URL=${MINIO_PUBLIC_URL:-http://localhost:9000}
+      - WORKSHOP_JWT_ISSUER=${WORKSHOP_JWT_ISSUER:-}
+      - WORKSHOP_JWT_JWK_SET_URI=${WORKSHOP_JWT_JWK_SET_URI:-}
+      - WORKSHOP_JWT_AUDIENCE=${WORKSHOP_JWT_AUDIENCE:-mekong-workshop}
+      - WORKSHOP_JWT_ROLES_CLAIM=${WORKSHOP_JWT_ROLES_CLAIM:-roles}
     depends_on:
       postgres:
         condition: service_healthy
@@ -402,6 +437,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
       parts-service:
         condition: service_started
     healthcheck:

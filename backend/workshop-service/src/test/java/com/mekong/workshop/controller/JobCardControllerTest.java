@@ -30,11 +30,23 @@ class JobCardControllerTest {
     @Test
     void technicianTasksEndpointDoesNotTreatLiteralPathAsJobCardId() {
         List<JobTask> expected = List.of(new JobTask());
-        when(jobTaskService.getByTechnician(null)).thenReturn(expected);
+        var technician = technicianAuthentication();
+        when(jobTaskService.getByTechnician(null, technician)).thenReturn(expected);
 
-        assertSame(expected, controller.getTechnicianTasks(null));
+        assertSame(expected, controller.getTechnicianTasks(null, technician));
 
-        verify(jobTaskService).getByTechnician(null);
+        verify(jobTaskService).getByTechnician(null, technician);
+    }
+
+    @Test
+    void staffCanFilterJobCardsByStatusForForemanQueue() {
+        List<JobCard> newCards = List.of(new JobCard());
+        when(jobCardService.getByStatus("INTAKE")).thenReturn(newCards);
+        when(responseMapper.toResponses(newCards)).thenReturn(List.of());
+
+        controller.getAll(null, "INTAKE", foremanAuthentication());
+
+        verify(jobCardService).getByStatus("INTAKE");
     }
 
     @Test
@@ -112,6 +124,16 @@ class JobCardControllerTest {
     private UsernamePasswordAuthenticationToken advisorAuthentication() {
         return new UsernamePasswordAuthenticationToken(
                 "advisor", "password", List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+    }
+
+    private UsernamePasswordAuthenticationToken foremanAuthentication() {
+        return new UsernamePasswordAuthenticationToken(
+                "foreman", "password", List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));
+    }
+
+    private UsernamePasswordAuthenticationToken technicianAuthentication() {
+        return new UsernamePasswordAuthenticationToken(
+                "tech.staff01", "password", List.of(new SimpleGrantedAuthority("ROLE_TECHNICIAN")));
     }
 
     private UsernamePasswordAuthenticationToken customerAuthentication(UUID customerId) {
