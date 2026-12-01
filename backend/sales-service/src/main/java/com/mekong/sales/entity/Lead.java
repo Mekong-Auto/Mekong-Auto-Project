@@ -46,7 +46,7 @@ public class Lead {
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false, columnDefinition = "TIMESTAMPTZ")
     private OffsetDateTime updatedAt;
 
-    @Column(name = "lead_code", length = 40, insertable = false, updatable = false)
+    @Column(name = "lead_code", length = 40, updatable = false)
     private String leadCode;
     @Column(name = "budget_min", precision = 15, scale = 2)
     private BigDecimal budgetMin;
@@ -61,6 +61,7 @@ public class Lead {
     private UUID createdBy;
 
     public String getLeadCode() { return leadCode; }
+    public void setLeadCode(String value) { leadCode = value; }
     public BigDecimal getBudgetMin() { return budgetMin; }
     public void setBudgetMin(BigDecimal value) { budgetMin = value; }
     public BigDecimal getBudgetMax() { return budgetMax; }

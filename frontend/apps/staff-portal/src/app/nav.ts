@@ -1,21 +1,28 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  ArrowDownToLine,
+  ArrowLeftRight,
   BadgeCheck,
   BarChart3,
   Boxes,
   CalendarCheck,
   CarFront,
   ClipboardList,
+  Factory,
   FileText,
   Gauge,
   Handshake,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Megaphone,
+  Package,
   PackageCheck,
+  PackageSearch,
   ScanLine,
   ShieldAlert,
   ShieldCheck,
+  ShoppingCart,
   Truck,
   Users,
   Wallet,
@@ -35,6 +42,8 @@ export interface NavItem {
 export interface NavGroup {
   id: string;
   label: string;
+  icon?: LucideIcon;
+  collapsible?: boolean;
   items: NavItem[];
 }
 
@@ -78,14 +87,26 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    id: 'warehouse',
-    label: 'Kho & phụ tùng',
+    id: 'parts',
+    label: 'Kho phụ tùng',
+    icon: Package,
+    collapsible: true,
     items: [
-      { id: 'inventory', label: 'Tồn kho phụ tùng', path: '/staff/parts/inventory', icon: Boxes, permission: 'PARTS_VIEW' },
-      { id: 'requisitions', label: 'Cấp phát vật tư', path: '/staff/parts/requisitions', icon: PackageCheck, permission: 'PARTS_ISSUE' },
-      { id: 'backorders', label: 'Đặt hàng bù', path: '/staff/parts/backorders', icon: Truck, permission: 'BACKORDER_CREATE' },
-      { id: 'vehicles', label: 'Kho xe & PDI', path: '/staff/vehicle/vins', icon: CarFront, permission: 'VIN_VIEW' },
+      { id: 'parts-catalog', label: 'Danh mục phụ tùng', path: '/staff/parts/catalog', icon: Package, permission: 'PARTS_VIEW' },
+      { id: 'inventory', label: 'Quản lý tồn kho', path: '/staff/parts/inventory', icon: Boxes, permission: 'PARTS_VIEW' },
+      { id: 'parts-inbound', label: 'Nhập kho', path: '/staff/parts/inbound', icon: ArrowDownToLine, permission: 'PARTS_ISSUE' },
+      { id: 'requisitions', label: 'Giữ hàng & xuất kho', path: '/staff/parts/outbound', icon: PackageCheck, permission: 'PARTS_ISSUE' },
+      { id: 'purchase-orders', label: 'Đặt hàng hãng OEM', path: '/staff/parts/purchase-orders', icon: Factory, permission: 'BACKORDER_CREATE' },
+      { id: 'backorders', label: 'Backorder & Auto-Hold', path: '/staff/parts/backorders', icon: Layers, permission: 'BACKORDER_CREATE' },
+      { id: 'substitutes', label: 'Mã phụ tùng thay thế', path: '/staff/parts/substitutes', icon: ArrowLeftRight, permission: 'PARTS_VIEW' },
+      { id: 'counter-sales', label: 'Bán phụ tùng tại quầy', path: '/staff/parts/counter-sales', icon: ShoppingCart, permission: 'PARTS_ISSUE' },
+      { id: 'reorder-suggestions', label: 'Đề xuất đặt hàng', path: '/staff/parts/reorder-suggestions', icon: PackageSearch, permission: 'PARTS_VIEW' },
     ],
+  },
+  {
+    id: 'warehouse',
+    label: 'Kho xe & PDI',
+    items: [{ id: 'vehicles', label: 'Kho xe & PDI', path: '/staff/vehicle/vins', icon: Truck, permission: 'VIN_VIEW' }],
   },
   {
     id: 'finance',

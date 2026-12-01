@@ -3,8 +3,12 @@ package com.mekong.sales;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.repository.*;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +23,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -52,21 +59,50 @@ class LeadControllerIntegrationTest {
     @MockitoBean TestDriveRepository testDrives;
     @MockitoBean TestDriveLockRepository testDriveLocks;
     @MockitoBean QuotationRepository quotations;
+    @MockitoBean Clock clock;
+    private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-11-29T14:00:00Z"), ZoneOffset.UTC);
+    private final Map<UUID, Lead> savedLeads = new ConcurrentHashMap<>();
     private Lead lead;
     @BeforeEach void setup() {
+        savedLeads.clear();
         lead = new Lead(); lead.setStatus(LeadStatus.NEW); lead.setAssignedSalesStaffId(A);
+        lead.setLeadCode("LEAD-2026-0001");
         lead.setCustomerId(CUSTOMER); lead.setSource(LeadSource.WEB_PORTAL); lead.setInterestedModelId(1);
+        org.springframework.test.util.ReflectionTestUtils.setField(lead, "leadId", ID);
         org.springframework.test.util.ReflectionTestUtils.setField(lead, "updatedAt", OffsetDateTime.parse("2026-01-01T00:00:00Z"));
+        savedLeads.put(ID, lead);
         var customer = new Customer(); customer.setFullName("TEST-P3 Customer"); customer.setPhone("0999300001");
         org.springframework.test.util.ReflectionTestUtils.setField(customer, "customerId", CUSTOMER);
         when(customers.findById(CUSTOMER)).thenReturn(Optional.of(customer));
-        when(leads.findByLeadIdAndAssignedSalesStaffId(ID, A)).thenReturn(Optional.of(lead));
-        when(leads.findById(ID)).thenReturn(Optional.of(lead));
-        when(leads.lockByIdAndOwner(ID, A)).thenReturn(Optional.of(lead));
-        when(leads.lockById(ID)).thenReturn(Optional.of(lead));
-        when(leads.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+        when(leads.findByLeadIdAndAssignedSalesStaffId(any(UUID.class), any(UUID.class)))
+                .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0)))
+                        .filter(l -> i.getArgument(1).equals(l.getAssignedSalesStaffId())));
+        when(leads.findById(any(UUID.class)))
+                .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0))));
+        when(leads.lockByIdAndOwner(any(UUID.class), any(UUID.class)))
+                .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0)))
+                        .filter(l -> i.getArgument(1).equals(l.getAssignedSalesStaffId())));
+        when(leads.lockById(any(UUID.class)))
+                .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0))));
+        when(leads.saveAndFlush(any())).thenAnswer(i -> {
+            Lead entity = i.getArgument(0);
+            if (entity.getLeadId() == null) {
+                org.springframework.test.util.ReflectionTestUtils.setField(entity, "leadId", UUID.randomUUID());
+            }
+            savedLeads.put(entity.getLeadId(), entity);
+            return entity;
+        });
         when(leads.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Lead>>any(), any(Pageable.class)))
                 .thenAnswer(i -> new PageImpl<Lead>(List.of(), i.getArgument(1), 0));
+        jakarta.persistence.Query lockQuery = mock(jakarta.persistence.Query.class);
+        when(entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(:key)")).thenReturn(lockQuery);
+        when(lockQuery.setParameter(eq("key"), anyLong())).thenReturn(lockQuery);
+        when(lockQuery.getSingleResult()).thenReturn(null);
+        when(leads.maxLeadCodeSuffix(anyString())).thenReturn(1000);
+        when(leads.existsByLeadCode(anyString())).thenReturn(false);
+        when(clock.instant()).thenReturn(FIXED_CLOCK.instant());
+        when(clock.getZone()).thenReturn(FIXED_CLOCK.getZone());
+        when(clock.withZone(any())).thenAnswer(i -> FIXED_CLOCK.withZone(i.getArgument(0)));
     }
     private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder request, String role, UUID user) {
         return request.header("X-Dev-User-Id", user.toString()).header("X-Dev-Role", role);
@@ -127,11 +163,14 @@ class LeadControllerIntegrationTest {
         String base = createBody("CAR_SALES_STAFF");
         for (String body : List.of("{}", base.replace("EVENT", "Website"), base.replace(":1", ":0"),
                 base.substring(0, base.length()-1)+",\"assignedSalesStaffId\":null}",
+                base.substring(0, base.length()-1)+",\"leadCode\":\"LEAD-2026-9999\"}",
+                base.substring(0, base.length()-1)+",\"leadCode\":null}",
                 base.substring(0, base.length()-1)+",\"aiScore\":10}", base.substring(0, base.length()-1)+",\"status\":\"NEW\"}")) {
             mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A).contentType("application/json").content(body)).andExpect(status().isBadRequest());
         }
         mvc.perform(auth(post("/api/v1/sales/leads"), "SALES_MANAGER", A).contentType("application/json").content(base)).andExpect(status().isBadRequest());
         for (String body : List.of("{\"customerId\":null}", "{\"source\":null}", "{\"assignedSalesStaffId\":null}",
+                "{\"leadCode\":\"LEAD-2026-9999\"}", "{\"leadCode\":null}",
                 "{\"lastContactDate\":\"2026-11-21T10:00:00\"}", "{\"aiClassification\":\"HOT\"}", "{\"createdAt\":null}")) {
             mvc.perform(auth(patch("/api/v1/sales/leads/"+ID), "CAR_SALES_STAFF", A).contentType("application/json").content(body)).andExpect(status().isBadRequest());
         }
@@ -180,5 +219,57 @@ class LeadControllerIntegrationTest {
         for (String invalid : List.of("overdue=abc", "overdue=yes", "overdue=1", "overdue=on", "overdue=", "overdue=TRUE", "sort=score,desc")) {
             mvc.perform(auth(get("/api/v1/sales/leads?"+invalid), "SALES_MANAGER", A)).andExpect(status().isBadRequest());
         }
+    }
+    @Test void createGeneratesLeadCodeAndGetAndPatchPreserveIt() throws Exception {
+        var createResult = mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(createBody("CAR_SALES_STAFF")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.leadCode").value("LEAD-2026-1001"))
+                .andReturn();
+        var createdJson = mapper.readTree(createResult.getResponse().getContentAsString());
+        String createdId = createdJson.at("/data/id").asText();
+        String createdCode = createdJson.at("/data/leadCode").asText();
+        assertThat(UUID.fromString(createdId)).isNotNull();
+        assertThat(createdCode).isEqualTo("LEAD-2026-1001");
+
+        mvc.perform(auth(get("/api/v1/sales/leads/" + createdId), "CAR_SALES_STAFF", A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(createdId))
+                .andExpect(jsonPath("$.data.leadCode").value(createdCode));
+
+        mvc.perform(auth(patch("/api/v1/sales/leads/" + createdId), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content("{\"source\":\"WEB_PORTAL\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(createdId))
+                .andExpect(jsonPath("$.data.source").value("WEB_PORTAL"))
+                .andExpect(jsonPath("$.data.leadCode").value(createdCode));
+
+        mvc.perform(auth(patch("/api/v1/sales/leads/" + createdId), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(createdId))
+                .andExpect(jsonPath("$.data.source").value("WEB_PORTAL"))
+                .andExpect(jsonPath("$.data.leadCode").value(createdCode));
+
+        mvc.perform(auth(get("/api/v1/sales/leads/" + createdId), "CAR_SALES_STAFF", A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(createdId))
+                .andExpect(jsonPath("$.data.leadCode").value(createdCode));
+    }
+    @Test void leadCodeGenerationFailureReturns503WithSixFieldEnvelope() throws Exception {
+        when(leads.maxLeadCodeSuffix(anyString())).thenReturn(9999);
+        var result = mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(createBody("CAR_SALES_STAFF")))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.code").value("LEAD_CODE_GENERATION_FAILED"))
+                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.details").isMap())
+                .andExpect(jsonPath("$.timestamp").isNotEmpty())
+                .andExpect(jsonPath("$.path").value("/api/v1/sales/leads"))
+                .andReturn();
+        var json = mapper.readTree(result.getResponse().getContentAsString());
+        assertThat(json.size()).isEqualTo(6);
+        assertThat(json.get("details").size()).isZero();
     }
 }

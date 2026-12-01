@@ -172,6 +172,90 @@ class TestDriveServiceTest {
         verify(appointments, never()).saveAndFlush(any());
     }
 
+    @Test void createAndPatchVerifyManagedLicenseImageBeforeWriteTransaction() {
+        var storage = mock(com.mekong.sales.client.LicenseImageStorage.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.mekong.sales.client.LicenseImageStorage> storageProvider =
+                mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        var imageService = new TestDriveLicenseImageService(
+                leads, actors, storageProvider, mock(LicenseImageValidationPolicy.class), "https://api.mekongauto.example");
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<TestDriveLicenseImageService> imageProvider =
+                mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(imageProvider.getIfAvailable()).thenReturn(imageService);
+        var verifiedService = new TestDriveService(appointments, locks, leads, customers, actors,
+                new TestDriveMapper(), clock, new TestDriveProperties(60, 5), provider, imageProvider,
+                entityManager, transactions);
+
+        UUID imgId = UUID.randomUUID();
+        String managedUrl = "https://api.mekongauto.example/api/v1/sales/test-drives/license-images/" + leadId + "/" + imgId;
+        when(storage.stat(leadId, imgId)).thenReturn(
+                new com.mekong.sales.client.LicenseImageStorage.StoredImageMetadata(leadId, imgId, "image/jpeg", 1024));
+
+        // 1. Valid managed URL verifies before write transaction
+        var validReq = request();
+        validReq.setLicenseImageUrl(managedUrl);
+        verifiedService.create(validReq);
+        var order = inOrder(storage, transactions, locks, appointments);
+        order.verify(storage).stat(leadId, imgId);
+        order.verify(transactions).getTransaction(any());
+        order.verify(locks).acquire(anyString(), anyString());
+        order.verify(appointments).saveAndFlush(any());
+
+        // 2. Cross-lead, encoded URL, missing image, and storage unavailable fail before write transaction
+        clearInvocations(transactions, locks, appointments, storage);
+        var crossLeadReq = request();
+        crossLeadReq.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + UUID.randomUUID() + "/" + imgId);
+        assertCode(() -> verifiedService.create(crossLeadReq), "TEST_DRIVE_LICENSE_IMAGE_LEAD_MISMATCH");
+
+        var encodedReq = request();
+        encodedReq.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-%69mages/"
+                + leadId + "/" + imgId);
+        assertCode(() -> verifiedService.create(encodedReq), "TEST_DRIVE_LICENSE_IMAGE_INVALID");
+
+        UUID missingImg = UUID.randomUUID();
+        when(storage.stat(leadId, missingImg))
+                .thenThrow(new com.mekong.sales.client.LicenseImageStorage.StorageNotFoundException("missing"));
+        var missingReq = request();
+        missingReq.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + leadId + "/" + missingImg);
+        assertCode(() -> verifiedService.create(missingReq), "TEST_DRIVE_LICENSE_IMAGE_NOT_FOUND");
+
+        UUID downImg = UUID.randomUUID();
+        when(storage.stat(leadId, downImg))
+                .thenThrow(new com.mekong.sales.client.LicenseImageStorage.StorageUnavailableException("down"));
+        var downReq = request();
+        downReq.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + leadId + "/" + downImg);
+        assertThatThrownBy(() -> verifiedService.create(downReq))
+                .isInstanceOfSatisfying(TestDriveException.class, e -> assertThat(e.getStatus()).isEqualTo(503));
+
+        verifyNoInteractions(transactions, locks);
+        verify(appointments, never()).saveAndFlush(any());
+
+        // 3. PATCH: changed managed URL verifies before transaction; no-op does not UPDATE or call storage
+        var patchNew = new PatchTestDriveRequest();
+        patchNew.setLicenseImageUrl(managedUrl);
+        verifiedService.patch(id, patchNew);
+        verify(storage).stat(leadId, imgId);
+        verify(appointments).saveAndFlush(any());
+
+        clearInvocations(storage, appointments);
+        var patchNoOp = new PatchTestDriveRequest();
+        patchNoOp.setLicenseImageUrl(appointment.getLicenseImageUrl());
+        verifiedService.patch(id, patchNoOp);
+        verifyNoInteractions(storage);
+        verify(appointments, never()).saveAndFlush(any());
+
+        // 4. Legacy external URL remains compatible on create
+        var legacyReq = request();
+        legacyReq.setLicenseImageUrl("https://cdn.example.com/legacy-dl.jpg");
+        verifiedService.create(legacyReq);
+        verifyNoInteractions(storage);
+    }
+
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, String code) {
         assertThatThrownBy(action).isInstanceOfSatisfying(TestDriveException.class, e -> assertThat(e.getCode()).isEqualTo(code));
     }

@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface JobCardIntakePhotoRepository extends JpaRepository<JobCardIntakePhoto, UUID> {
 
     List<JobCardIntakePhoto> findByJobCardIdOrderByCreatedAtAsc(UUID jobCardId);
+
+    long countByJobCardId(UUID jobCardId);
 }

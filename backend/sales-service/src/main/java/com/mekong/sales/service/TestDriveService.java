@@ -38,22 +38,33 @@ public class TestDriveService {
     private final Clock clock;
     private final TestDriveProperties properties;
     private final ObjectProvider<VehicleClient> vehicleClient;
+    private final ObjectProvider<TestDriveLicenseImageService> licenseImages;
     private final EntityManager entityManager;
     private final TransactionTemplate writes;
     public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
             CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
             ObjectProvider<VehicleClient> vehicleClient, EntityManager entityManager, PlatformTransactionManager transactions) {
+        this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, null, entityManager, transactions);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
+            CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
+            ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<TestDriveLicenseImageService> licenseImages,
+            EntityManager entityManager, PlatformTransactionManager transactions) {
         this.appointments = appointments; this.locks = locks; this.leads = leads; this.customers = customers;
         this.actors = actors; this.mapper = mapper; this.clock = clock; this.properties = properties;
         this.vehicleClient = vehicleClient;
+        this.licenseImages = licenseImages;
         this.entityManager = entityManager;
         writes = new TransactionTemplate(transactions);
         writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
     public TestDriveResponse create(CreateTestDriveRequest request) {
         CurrentActor actor = actors.current();
-        eligibleLead(leads.findById(request.getLeadId()), actor);
+        Lead initialLead = eligibleLead(leads.findById(request.getLeadId()), actor);
         TestDrivePolicy.future(request.getAppointmentDate(), now());
+        verifyManagedLicenseImage(initialLead.getLeadId(), request.getLicenseImageUrl());
         checkVehicle(request.getVin());
         return writes.execute(transaction -> {
             locks.configureTimeout();
@@ -107,6 +118,9 @@ public class TestDriveService {
         for (int attempt = 0; attempt <= 2; attempt++) {
             var snapshot = find(id, false);
             TestDrivePolicy.editable(snapshot.getStatus());
+            if (request.hasField("licenseImageUrl") && !Objects.equals(request.getLicenseImageUrl(), snapshot.getLicenseImageUrl())) {
+                verifyManagedLicenseImage(snapshot.getLeadId(), request.getLicenseImageUrl());
+            }
             var requested = schedule(snapshot, request);
             String checkedVin = null;
             if (requested.differsFrom(snapshot)) {
@@ -152,6 +166,13 @@ public class TestDriveService {
     private static Schedule schedule(TestDriveAppointment appointment, PatchTestDriveRequest request) {
         return new Schedule(request.hasField("vin") ? request.getVin() : appointment.getVin(),
                 request.hasField("appointmentDate") ? request.getAppointmentDate() : appointment.getAppointmentDate());
+    }
+
+    private void verifyManagedLicenseImage(UUID leadId, String licenseImageUrl) {
+        TestDriveLicenseImageService imageService = licenseImages == null ? null : licenseImages.getIfAvailable();
+        if (imageService != null) {
+            imageService.verifyManagedImageIfApplicable(leadId, licenseImageUrl);
+        }
     }
 
     private void checkVehicle(String vin) {

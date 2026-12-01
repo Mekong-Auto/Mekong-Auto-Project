@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
@@ -54,6 +55,7 @@ class ServiceQuotationSendTest {
                 ResponseStatusException.class, () -> service.send(quotationId));
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals("QUOTATION_INVALID_STATE", ((BusinessException) exception).getCode());
         verify(quotationRepository, never()).save(any());
     }
 
