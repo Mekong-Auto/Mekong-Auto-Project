@@ -35,25 +35,21 @@ spring:
             allowCredentials: true
             maxAge: 3600
       routes:
-        # 1. Identity & Auth Service (Đăng nhập, Đăng xuất, RBAC, JWKS)
         - id: identity-auth
           uri: ${IDENTITY_SERVICE_URI:http://localhost:8081}
           predicates:
             - Path=/api/v1/auth/**,/.well-known/jwks.json,/api/v1/identity/**
 
-        # 2. Sales & CRM Service (Lead, Lái thử, Báo giá, Hợp đồng, Đặt cọc)
         - id: sales-service
           uri: ${SALES_SERVICE_URI:http://localhost:8082}
           predicates:
             - Path=/api/v1/sales/**
 
-        # 3. Vehicle Inventory Service (Kho xe, VIN Lock, PDI, Incoming Vehicles)
         - id: vehicle-service
           uri: ${VEHICLE_SERVICE_URI:http://localhost:8083}
           predicates:
             - Path=/api/v1/vehicles/**,/api/v1/vin-reservations/**
 
-        # 4. Workshop & Warranty Service (Đặt hẹn, Tiếp nhận, Job Card, 25 Khoang, Bảo hành, Triệu hồi)
         - id: workshop-service
           uri: ${WORKSHOP_SERVICE_URI:http://localhost:8084}
           predicates:
@@ -64,19 +60,16 @@ spring:
           predicates:
             - Path=/ws-workshop/**
 
-        # 5. Spare Parts Service (6.000 mã phụ tùng, Bán lẻ quầy, Xuất kho, Backorder)
         - id: parts-service
           uri: ${PARTS_SERVICE_URI:http://localhost:8085}
           predicates:
             - Path=/api/v1/parts/**
 
-        # 6. Finance & Cashier Service (Thu cọc, Thanh toán 100%, Thu chi hộ, Quyết toán)
         - id: finance-service
           uri: ${FINANCE_SERVICE_URI:http://localhost:8086}
           predicates:
             - Path=/api/v1/finance/**
 
-        # 7. AI & Data Service (Lead Scoring Hot/Warm/Cold, Dự báo phụ tùng)
         - id: ai-service
           uri: ${AI_SERVICE_URI:http://localhost:8000}
           predicates:

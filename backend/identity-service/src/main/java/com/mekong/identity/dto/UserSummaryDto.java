@@ -8,6 +8,7 @@ public record UserSummaryDto(
         String username,
         String displayName,
         String email,
+        String phone,
         String department,
         String userType,
         boolean mustChangePassword,

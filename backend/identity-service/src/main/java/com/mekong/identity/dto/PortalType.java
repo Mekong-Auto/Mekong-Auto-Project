@@ -1,14 +1,16 @@
 package com.mekong.identity.dto;
 
 public enum PortalType {
-    CUSTOMER,
-    INTERNAL;
+    CUSTOMER("customer"),
+    INTERNAL("internal");
 
-    public boolean accepts(String userType) {
-        return name().equalsIgnoreCase(userType);
+    private final String pathSegment;
+
+    PortalType(String pathSegment) {
+        this.pathSegment = pathSegment;
     }
 
     public String pathSegment() {
-        return name().toLowerCase();
+        return pathSegment;
     }
 }

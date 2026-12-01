@@ -1,6 +1,8 @@
 package com.mekong.identity.service;
 
-import com.nimbusds.jose.*;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -11,24 +13,26 @@ import com.nimbusds.jwt.SignedJWT;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.*;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class JwtTokenService {
 
     private static final String BLACKLIST_PREFIX = "auth:blacklist:";
-    private static final String REQUIRED_AUDIENCE = "mekong-3s";
+    private static final String SESSION_REVOKED_PREFIX = "auth:session_revoked:";
+    private static final String USER_REVOKED_BEFORE_PREFIX = "auth:user_revoked_before:";
 
     private final StringRedisTemplate redisTemplate;
-
-    public JwtTokenService(StringRedisTemplate redisTemplate) {
-        this.redisTemplate = redisTemplate;
-    }
 
     @Value("${identity.jwt.issuer:http://identity-service:8081}")
     private String issuer;
@@ -41,10 +45,15 @@ public class JwtTokenService {
 
     private RSAKey rsaJwk;
 
+    public JwtTokenService(StringRedisTemplate redisTemplate) {
+        this.redisTemplate = redisTemplate;
+    }
+
     @PostConstruct
     public void initKeys() throws JOSEException {
+        String runtimeKeyId = keyId + "-" + UUID.randomUUID().toString().substring(0, 8);
         this.rsaJwk = new RSAKeyGenerator(2048)
-                .keyID(keyId)
+                .keyID(runtimeKeyId)
                 .algorithm(JWSAlgorithm.RS256)
                 .generate();
     }
@@ -63,11 +72,22 @@ public class JwtTokenService {
             String displayName,
             String userType,
             boolean mustChangePassword,
+            String sessionId,
             List<String> roles,
             List<String> permissions
     ) {
         try {
             Instant now = Instant.now();
+            String revokedBefore = redisTemplate.opsForValue().get(USER_REVOKED_BEFORE_PREFIX + userId);
+            if (revokedBefore != null) {
+                try {
+                    long revokedSec = Long.parseLong(revokedBefore);
+                    if (now.getEpochSecond() <= revokedSec) {
+                        now = Instant.ofEpochSecond(revokedSec + 1);
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
             Instant expiry = now.plusSeconds(accessTokenTtlSeconds);
 
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
@@ -81,6 +101,7 @@ public class JwtTokenService {
                     .claim("fullName", displayName)
                     .claim("userType", userType)
                     .claim("mustChangePassword", mustChangePassword)
+                    .claim("sid", sessionId)
                     .claim("roles", roles)
                     .claim("permissions", permissions)
                     .build();
@@ -99,39 +120,36 @@ public class JwtTokenService {
     public JWTClaimsSet parseAndValidate(String token) {
         try {
             SignedJWT signedJWT = SignedJWT.parse(token);
-            if (!JWSAlgorithm.RS256.equals(signedJWT.getHeader().getAlgorithm())) {
-                throw new IllegalArgumentException("Thuật toán JWT không hợp lệ");
-            }
             if (!signedJWT.verify(new RSASSAVerifier(rsaJwk.toRSAPublicKey()))) {
-                throw new IllegalArgumentException("Chữ ký JWT không hợp lệ");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chữ ký token không hợp lệ");
             }
             JWTClaimsSet claims = signedJWT.getJWTClaimsSet();
-            if (!issuer.equals(claims.getIssuer())) {
-                throw new IllegalArgumentException("JWT issuer không hợp lệ");
-            }
-            if (claims.getAudience() == null || !claims.getAudience().contains(REQUIRED_AUDIENCE)) {
-                throw new IllegalArgumentException("JWT audience không hợp lệ");
-            }
             if (claims.getExpirationTime() == null || claims.getExpirationTime().before(new Date())) {
-                throw new IllegalArgumentException("JWT đã hết hạn");
-            }
-            if (claims.getNotBeforeTime() != null && claims.getNotBeforeTime().after(new Date())) {
-                throw new IllegalArgumentException("JWT chưa có hiệu lực");
-            }
-            if (claims.getSubject() == null || claims.getJWTID() == null) {
-                throw new IllegalArgumentException("JWT thiếu định danh bắt buộc");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn");
             }
             String jti = claims.getJWTID();
             if (jti != null && Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + jti))) {
-                throw new IllegalArgumentException("Phiên đăng nhập đã bị đăng xuất");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã bị đăng xuất");
+            }
+            Object sid = claims.getClaim("sid");
+            if (sid != null && Boolean.TRUE.equals(redisTemplate.hasKey(SESSION_REVOKED_PREFIX + sid))) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên thiết bị đã bị thu hồi");
+            }
+            String revokedBefore = redisTemplate.opsForValue().get(USER_REVOKED_BEFORE_PREFIX + claims.getSubject());
+            if (revokedBefore != null && claims.getIssueTime() != null) {
+                long iatSec = claims.getIssueTime().toInstant().getEpochSecond();
+                if (iatSec <= Long.parseLong(revokedBefore)) {
+                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã bị thu hồi");
+                }
             }
             return claims;
         } catch (ParseException | JOSEException e) {
-            throw new IllegalArgumentException("Token không hợp lệ", e);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token không hợp lệ");
         }
     }
 
     public void blacklistAccessToken(String token) {
+        if (token == null || token.isBlank()) return;
         try {
             SignedJWT signedJWT = SignedJWT.parse(token);
             JWTClaimsSet claims = signedJWT.getJWTClaimsSet();
@@ -148,7 +166,7 @@ public class JwtTokenService {
                 }
             }
         } catch (ParseException ignored) {
-            // Bỏ qua nếu token đã hỏng định dạng khi logout
+            // Bỏ qua nếu token không hợp lệ khi logout
         }
     }
 }

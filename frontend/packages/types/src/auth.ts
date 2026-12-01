@@ -3,6 +3,7 @@ export interface CurrentUser {
   username: string;
   displayName: string;
   email?: string;
+  phone?: string;
   department?: string;
   userType?: 'CUSTOMER' | 'INTERNAL';
   mustChangePassword?: boolean;
@@ -15,4 +16,14 @@ export interface AuthSession {
   accessToken: string;
   refreshToken?: string;
   user: CurrentUser;
+}
+
+export interface SessionDeviceInfo {
+  sessionId: string;
+  portalType: string;
+  deviceInfo: string;
+  ipAddress: string;
+  createdAt: string;
+  expiresAt: string;
+  current: boolean;
 }

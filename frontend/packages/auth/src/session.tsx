@@ -3,6 +3,7 @@ import type { AuthSession, CurrentUser } from '@mekong/types';
 import { apiEndpoints } from '@mekong/api-client';
 import { permissionsForRoles } from './permissions';
 import { getDefaultRouteForRoles } from './roles';
+import { logoutAllSessions } from './auth-api';
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -11,6 +12,7 @@ interface AuthContextValue {
   isInitializing: boolean;
   signIn: (session: AuthSession) => void;
   signOut: () => Promise<void>;
+  signOutAll: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -89,6 +91,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session]);
 
+  const signOutAll = useCallback(async () => {
+    const current = session;
+    persistSession(null);
+    setSession(null);
+
+    if (current?.accessToken && !current.accessToken.startsWith('demo')) {
+      try {
+        await logoutAllSessions(current.accessToken);
+      } catch {
+        // Bỏ qua lỗi mạng
+      }
+    }
+  }, [session]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
@@ -97,8 +113,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isInitializing: false,
       signIn,
       signOut,
+      signOutAll,
     }),
-    [session, signIn, signOut],
+    [session, signIn, signOut, signOutAll],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

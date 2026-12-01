@@ -3,10 +3,6 @@ package com.mekong.identity.service;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Ánh xạ duy nhất từ Role nghiệp vụ sang đường dẫn mặc định sau khi đăng nhập.
- * Đảm bảo đăng nhập bằng tài khoản role nào thì điều hướng vào đúng không gian của role đó.
- */
 public final class RoleRouteResolver {
 
     private static final Map<String, String> ROLE_DEFAULT_ROUTES = Map.ofEntries(
@@ -36,8 +32,7 @@ public final class RoleRouteResolver {
             return "/login";
         }
         for (String role : roles) {
-            String normalized = normalizeRoleCode(role);
-            String route = ROLE_DEFAULT_ROUTES.get(normalized);
+            String route = ROLE_DEFAULT_ROUTES.get(normalizeRoleCode(role));
             if (route != null) {
                 return route;
             }

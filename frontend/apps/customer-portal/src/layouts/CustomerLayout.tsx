@@ -21,6 +21,7 @@ const items = [
   { to: '/customer/warranty-claims', label: 'Hồ sơ bảo hành', icon: FileCheck2 },
   { to: '/customer/reviews', label: 'Đánh giá dịch vụ', icon: Star },
   { to: '/customer/appointments', label: 'Lịch hẹn của tôi', icon: CalendarCheck },
+  { to: '/customer/account', label: 'Tài khoản & Bảo mật', icon: UserRound },
 ];
 
 export function CustomerLayout() {
