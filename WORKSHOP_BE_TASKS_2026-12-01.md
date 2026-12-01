@@ -10,7 +10,7 @@
 | P | Nội dung | Trạng thái FE | Việc BE còn mở |
 |---|---|---|---|
 | P0 | Nền tảng API Staff | Hoàn thành 2026-12-01 | BE-P0-01, BE-P0-02, BE-P0-04 (BE-P0-03 hoãn) |
-| P1 | Lịch hẹn | Hoàn thành 2026-12-01 | BE-P1-01 → BE-P1-05 |
+| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-05 |
 
 ---
 
@@ -119,9 +119,18 @@ DB constraint cho phép `ARRIVED` và dữ liệu seed có dòng `ARRIVED`, như
 
 Cần chốt: khách đến thì cập nhật qua appointment-status hay chỉ qua luồng tiếp nhận Job Card (P2)? Nếu qua appointment, mở `ARRIVED` trong PATCH kèm điều kiện thời gian.
 
-### BE-P1-05 — Tạo Job Card từ lịch hẹn (chặn P1-5)
+### BE-P1-05 — Tạo Job Card từ lịch hẹn (FE đã xong 2026-12-01, BE còn 6 điểm)
 
-`JobCardService.createFromAppointment` hiện chỉ copy `vin` + `customerId`; tạo Job Card lại bắt buộc `advisorId`, `foremanId`, `odometer`, `fuelLevel`, `symptoms`. Cần endpoint nhận dữ liệu tiếp nhận, ví dụ `POST /job-cards/from-appointment/{appointmentId}` với các field trên (và trả 404/422 mã lỗi rõ), hoặc cho phép tạo Job Card đầy đủ như hiện tại với `appointmentId` tham chiếu.
+FE đã nối `POST /job-cards/from-appointment/{appointmentId}` (E2E 201 → `INTAKE`). Màn **Tiếp nhận xe** liệt kê lịch `BOOKED/RESCHEDULED/ARRIVED`, thu 5 trường bắt buộc và gọi endpoint có sẵn. Các điểm BE cần bổ sung/chốt:
+
+1. **Chống tạo trùng:** bảng `job_cards` không có `appointment_id` nên BE không biết lịch đã được tiếp nhận; gọi lại tạo thêm Job Card. Đề xuất thêm cột `appointment_id` (unique, nullable) + idempotent: nếu đã có thì trả Job Card cũ kèm mã lỗi `APPOINTMENT_ALREADY_INTAKEN` (409) hoặc 200.
+2. **Đổi trạng thái lịch hẹn:** sau khi tạo Job Card, appointment vẫn `BOOKED` → khách vẫn thấy "đã đặt" và lịch tiếp tục chiếm slot. Cần chốt cùng P1-04 (`ARRIVED` + `checked_in_at` hoặc `CONVERTED`).
+3. **Service type:** FE map `RECALL → RECALL_SERVICE` vì enum `job_cards` khác `appointments`. BE nên tự suy ra từ appointment và bỏ qua/validate `serviceType` client gửi.
+4. **Advisor/foreman:** DB bắt buộc `service_advisor_id`, `foreman_id` nhưng hiện lấy từ body (FE đang dùng UUID seed `bbbb…/cccc…`). Khi có JWT, BE nên lấy advisor từ token và validate foreman thuộc xưởng.
+5. **Fuel level:** cột `varchar(16)` không có CHECK; FE đang dùng bộ `FULL | THREE_QUARTER | HALF | QUARTER | EMPTY`. Đề nghị BE chốt enum để tránh dữ liệu tự do.
+6. **Ảnh/checklist hiện trạng:** `intake_images` có cột nhưng chưa có endpoint upload; checklist hiện trạng chưa lưu. Cần endpoint upload (như P5-3) và field checklist nếu muốn giữ.
+
+Ngoài ra `createFromAppointment` ném 404 không có `code`; thuộc BE-P0-02 (`APPOINTMENT_NOT_FOUND`).
 
 ### BE-P1-06 — Ghi chú vận hành proxy/CORS
 
@@ -133,4 +142,6 @@ workshop-service trả `Invalid CORS request` cho POST/PATCH khi request có hea
 - [ ] `GET /vehicles/{vin}` (hoặc API tra cứu khách) trả `customerId` để đặt lịch hộ không cần dán UUID.
 - [ ] Đổi giờ hẹn lưu được thời gian mới, kiểm slot, giữ mã lịch; FE mở nút "Đổi lịch".
 - [ ] Chốt và trả lời cơ chế `ARRIVED` bằng văn bản.
-- [ ] Có hợp đồng endpoint tạo Job Card từ lịch hẹn (field bắt buộc + mã lỗi).
+- [ ] `POST /job-cards/from-appointment/{id}` có `appointment_id` + idempotent/409 (không tạo trùng).
+- [ ] BE tự suy ra `serviceType` và `serviceAdvisorId` từ appointment/token, không tin body.
+- [ ] Chốt bộ giá trị `fuel_level` và endpoint upload ảnh hiện trạng.

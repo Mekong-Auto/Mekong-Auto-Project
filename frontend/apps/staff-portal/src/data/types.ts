@@ -170,6 +170,8 @@ export interface Activity {
 
 export interface StaffMember {
   id: string;
+  /** UUID tương ứng bên DB xưởng (seed demo) — dùng cho service_advisor_id/foreman_id khi chưa có JWT. */
+  backendId?: string;
   name: string;
   role: string;
   roleLabel: string;

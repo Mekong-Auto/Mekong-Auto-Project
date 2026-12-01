@@ -176,6 +176,26 @@ export interface StaffVehicleProfile {
   nextServiceKm?: number | null;
 }
 
+export type StaffJobCardServiceType =
+  | 'PERIODIC_MAINTENANCE'
+  | 'GENERAL_REPAIR'
+  | 'BODY_PAINT'
+  | 'RECALL_SERVICE'
+  | 'WARRANTY_CLAIM';
+
+/** Cột DB chỉ là varchar(16), dùng đúng bộ giá trị seed để thống nhất hiển thị. */
+export type StaffFuelLevel = 'FULL' | 'THREE_QUARTER' | 'HALF' | 'QUARTER' | 'EMPTY';
+
+/** BE bắt buộc 5 trường này khi tạo Job Card (job_cards NOT NULL), kể cả luồng from-appointment. */
+export interface CreateStaffJobCardPayload {
+  serviceAdvisorId: string;
+  foremanId: string;
+  intakeOdometer: number;
+  fuelLevel: StaffFuelLevel;
+  initialSymptoms: string;
+  serviceType: StaffJobCardServiceType;
+}
+
 /** BE yêu cầu customerId khi cố vấn đặt lịch hộ (staff không có CUSTOMER_ID trong token). */
 export interface CreateStaffAppointmentPayload {
   vin: string;
@@ -211,6 +231,17 @@ export async function updateStaffAppointmentStatus(
 
 export async function getStaffVehicle(vin: string): Promise<StaffVehicleProfile> {
   const { data } = await staffWorkshopHttp.get<StaffVehicleProfile>(`/vehicles/${encodeURIComponent(vin)}`);
+  return data;
+}
+
+export async function createStaffJobCardFromAppointment(
+  appointmentId: string,
+  payload: CreateStaffJobCardPayload,
+): Promise<StaffJobCard> {
+  const { data } = await staffWorkshopHttp.post<StaffJobCard>(
+    `/job-cards/from-appointment/${appointmentId}`,
+    payload,
+  );
   return data;
 }
 

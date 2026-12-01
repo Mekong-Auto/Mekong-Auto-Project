@@ -296,5 +296,6 @@ SUBMITTED → UNDER_REVIEW → APPROVED ─→ PAID ─→ CLOSED
 | 2026-12-01 | P1-1 (FE) | `AppointmentsPage` nối dữ liệu thật: thống kê, tìm kiếm, lọc trạng thái/ngày, bảng lịch, drawer chi tiết. Smoke `GET /api/staff-workshop/appointments` qua proxy trả 6 dòng thật. |
 | 2026-12-01 | P1-2, P1-3 (FE) | Đặt lịch hộ (validate UUID/VIN 17 ký tự/thời gian tương lai, tra cứu VIN) và hủy lịch có xác nhận; gate theo `APPOINTMENT_MANAGE`. Playwright E2E tạo → drawer → hủy pass, dữ liệu test đã xóa. |
 | 2026-12-01 | P1 (BE) | Bổ sung BE-P1-01…06: enrich danh sách, tra cứu customerId, đổi giờ, chốt ARRIVED, tạo Job Card từ lịch hẹn, ghi chú CORS/proxy. |
+| 2026-12-01 | P1-4, P1-5 (FE) | Màn **Tiếp nhận xe** dùng dữ liệu thật: danh sách lịch chờ tiếp nhận, form km/xăng/triệu chứng/cố vấn/quản đốc, tạo Job Card qua `POST /job-cards/from-appointment/{id}`; nút Tiếp nhận từ drawer lịch hẹn deep-link `?appointmentId=`. Playwright E2E 201 → `INTAKE` pass; Job Card test đã xóa. BE còn 6 điểm tại BE-P1-05. |
 
 Ghi chú: P0-1 DoD “gọi được 1 endpoint thật” đã smoke được khi workshop-service chạy Docker (8084): proxy dev trả 200 cho `GET /api/staff-workshop/appointments`. Proxy dev cần bỏ header `Origin` để POST/PATCH không bị workshop-service từ chối CORS.

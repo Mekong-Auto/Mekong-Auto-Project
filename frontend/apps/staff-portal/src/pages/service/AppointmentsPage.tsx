@@ -1,6 +1,16 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, CheckCircle2, Clock3, RefreshCcw, SearchX, TriangleAlert, XCircle } from 'lucide-react';
+import {
+  CalendarPlus,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock3,
+  RefreshCcw,
+  SearchX,
+  TriangleAlert,
+  XCircle,
+} from 'lucide-react';
 import { hasPermission, useAuth } from '@mekong/auth';
 import {
   describeWorkshopError,
@@ -74,6 +84,7 @@ function isToday(value: string): boolean {
 export function AppointmentsPage() {
   const { user } = useAuth();
   const canManage = hasPermission(user?.roles ?? [], 'APPOINTMENT_MANAGE');
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const appointmentsQuery = useQuery({
     queryKey: ['staff-appointments'],
@@ -386,15 +397,25 @@ export function AppointmentsPage() {
                 <RefreshCcw size={14} /> Đổi lịch (chờ BE)
               </Button>
               {canManage && selected.status !== 'CANCELLED' ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    cancelMutation.reset();
-                    setCancelTarget(selected);
-                  }}
-                >
-                  <XCircle size={14} /> Hủy lịch
-                </Button>
+                <>
+                  <Button
+                    onClick={() => {
+                      setSelectedId(null);
+                      navigate(`/staff/service/reception?appointmentId=${selected.id}`);
+                    }}
+                  >
+                    <ClipboardCheck size={14} /> Tiếp nhận xe
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      cancelMutation.reset();
+                      setCancelTarget(selected);
+                    }}
+                  >
+                    <XCircle size={14} /> Hủy lịch
+                  </Button>
+                </>
               ) : null}
             </div>
           ) : null
@@ -590,7 +611,10 @@ export function AppointmentsPage() {
       <p className={cn('flex flex-col gap-1 text-[10.5px] text-muted')}>
         <span>BE chưa trả tên khách/model trong danh sách lịch; cột khách hiển thị mã customerId để đặt hộ.</span>
         <span>BE chỉ đổi trạng thái lịch (RESCHEDULED/CANCELLED), chưa lưu giờ mới; trạng thái ARRIVED chưa có nên đã bỏ khỏi màn này.</span>
-        <span>Tạo Job Card từ lịch hẹn cần BE bổ sung advisor/foreman/km tiếp nhận; sẽ làm ở P1-5.</span>
+        <span>
+          Nút Tiếp nhận xe mở màn Tiếp nhận để tạo Job Card; BE chưa gắn appointmentId vào Job Card nên chưa chặn tạo
+          trùng.
+        </span>
       </p>
     </div>
   );
