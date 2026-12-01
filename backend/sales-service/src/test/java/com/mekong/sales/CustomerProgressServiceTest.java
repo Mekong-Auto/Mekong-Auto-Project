@@ -308,6 +308,27 @@ class CustomerProgressServiceTest {
         assertThat(progress.handover().handoverDate()).isEqualTo(TIME_UTC);
     }
 
+    @Test
+    void signedAtIsExposedInUtcOnCustomerContractProgress() {
+        contract.sign(TIME_VN);
+        when(contracts.countByCustomerId(customerId)).thenReturn(1L);
+        when(contracts.findByCustomerId(eq(customerId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(contract)));
+        when(contracts.findByIdAndCustomerId(contractId, customerId)).thenReturn(Optional.of(contract));
+        when(contractItems.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
+        when(reservations.findById(reservationId)).thenReturn(Optional.of(reservation));
+        when(registrationExpenses.findByContractIdOrderByCreatedAtDescIdAsc(contractId)).thenReturn(List.of());
+        when(bankLoanDossiers.findByContractIdOrderByCreatedAtDescIdAsc(contractId)).thenReturn(List.of());
+        when(handovers.findByContractId(contractId)).thenReturn(Optional.empty());
+
+        var list = service.listContracts(new CustomerContractListRequest());
+        assertThat(list.data()).hasSize(1);
+        assertThat(list.data().get(0).signedAt()).isEqualTo(TIME_UTC);
+
+        var detail = service.getContractProgress(contractId);
+        assertThat(detail.contract().signedAt()).isEqualTo(TIME_UTC);
+    }
+
     private VehicleHandover createHandover(HandoverStatus status) {
         ObjectNode body = new ObjectMapper().createObjectNode()
                 .put("handoverDate", TIME_VN.toString())
