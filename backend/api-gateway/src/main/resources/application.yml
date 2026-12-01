@@ -1,0 +1,83 @@
+server:
+  port: ${SERVER_PORT:8080}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    compatibility-verifier:
+      enabled: false
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns: "${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000,http://127.0.0.1:*}"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+      routes:
+        - id: identity-auth
+          uri: ${IDENTITY_SERVICE_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/auth/**,/.well-known/jwks.json,/api/v1/identity/**
+
+        - id: sales-service
+          uri: ${SALES_SERVICE_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/sales/**
+
+        - id: vehicle-service
+          uri: ${VEHICLE_SERVICE_URI:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/vehicles/**,/api/v1/vin-reservations/**
+
+        - id: workshop-service
+          uri: ${WORKSHOP_SERVICE_URI:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/services/**,/api/v1/workshop/**,/api/v1/job-cards/**
+
+        - id: workshop-websocket
+          uri: ${WORKSHOP_WS_URI:ws://localhost:8084}
+          predicates:
+            - Path=/ws-workshop/**,/ws/service-progress/**
+
+        - id: parts-service
+          uri: ${PARTS_SERVICE_URI:http://localhost:8085}
+          predicates:
+            - Path=/api/v1/parts/**
+
+        - id: finance-service
+          uri: ${FINANCE_SERVICE_URI:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/finance/**
+
+        - id: ai-service
+          uri: ${AI_SERVICE_URI:http://localhost:8000}
+          predicates:
+            - Path=/api/v1/ai/**,/api/ai/lead-score,/api/ai/**
+
+gateway:
+  security:
+    jwk-set-uri: ${IDENTITY_JWK_SET_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${IDENTITY_JWT_ISSUER:http://identity-service:8081}
+    audience: ${IDENTITY_JWT_AUDIENCE:mekong-3s}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
