@@ -1,10 +1,12 @@
 # =============================================================================
 # MEKONG AUTO 3S - DOCKER COMPOSE (STAGING / LOCAL DEVELOPMENT)
-# Khởi chạy nhanh toàn bộ hạ tầng & các dịch vụ đã hoàn thiện:
+# Khởi chạy nhanh toàn bộ hạ tầng & các dịch vụ Backend/AI đã hoàn thiện:
 #   docker compose -f devops/docker/docker-compose.yml up --build -d
-# Lưu ý: 4 dịch vụ khung rỗng đang gắn profiles: ["pending"] để lệnh mặc định
-# không bị lỗi thiếu Dockerfile. Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ
-# dòng profiles của dịch vụ đó.
+# Khởi chạy kèm 2 cổng Web Frontend (Customer 5173 + Staff 5174):
+#   docker compose -f devops/docker/docker-compose.yml --profile frontend up --build -d
+# Lưu ý: 2 dịch vụ khung rỗng (vehicle-service, finance-service) đang gắn
+# profiles: ["pending"] để lệnh mặc định không bị lỗi thiếu Dockerfile.
+# Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ dòng profiles của dịch vụ đó.
 # =============================================================================
 
 services:
@@ -328,7 +330,6 @@ services:
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
       - TZ=Asia/Ho_Chi_Minh
       - SPRING_PROFILES_ACTIVE=dev
-      - SPRING_PROFILES_ACTIVE=dev
       - SERVER_ADDRESS=0.0.0.0
       - SALES_DB_URL=jdbc:postgresql://postgres:5432/mekong_sales
       - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
@@ -426,8 +427,8 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
       - MINIO_BUCKET=${MINIO_BUCKET:-mekong-workshop}
       - MINIO_PUBLIC_URL=${MINIO_PUBLIC_URL:-http://localhost:9000}
-      - WORKSHOP_JWT_ISSUER=${WORKSHOP_JWT_ISSUER:-}
-      - WORKSHOP_JWT_JWK_SET_URI=${WORKSHOP_JWT_JWK_SET_URI:-}
+      - WORKSHOP_JWT_ISSUER=${WORKSHOP_JWT_ISSUER:-http://identity-service:8081}
+      - WORKSHOP_JWT_JWK_SET_URI=${WORKSHOP_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
       - WORKSHOP_JWT_AUDIENCE=${WORKSHOP_JWT_AUDIENCE:-mekong-workshop}
       - WORKSHOP_JWT_ROLES_CLAIM=${WORKSHOP_JWT_ROLES_CLAIM:-roles}
     depends_on:
@@ -435,6 +436,8 @@ services:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
+      identity-service:
+        condition: service_healthy
       mockoon-oem:
         condition: service_healthy
       minio:
@@ -453,8 +456,7 @@ services:
       - mekong-net
 
   # ===========================================================================
-  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
-  # Khi Dev hoàn thiện & có Dockerfile cho dịch vụ nào, chỉ cần xóa mục profiles
+  # 4B. CỔNG API GATEWAY & DỊCH VỤ XÁC THỰC IDENTITY (SV01)
   # ===========================================================================
   api-gateway:
     build:
@@ -474,6 +476,7 @@ services:
       - IDENTITY_JWK_SET_URI=http://identity-service:8081/.well-known/jwks.json
       - IDENTITY_JWT_ISSUER=${IDENTITY_JWT_ISSUER:-http://identity-service:8081}
       - IDENTITY_JWT_AUDIENCE=${IDENTITY_JWT_AUDIENCE:-mekong-3s}
+      - GATEWAY_CORS_ALLOWED_ORIGINS=${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000,http://127.0.0.1:*}
       - SALES_SERVICE_URI=http://sales-service:8082
       - VEHICLE_SERVICE_URI=http://vehicle-service:8083
       - WORKSHOP_SERVICE_URI=http://workshop-service:8084
@@ -530,6 +533,10 @@ services:
     networks:
       - mekong-net
 
+  # ===========================================================================
+  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
+  # Khi Dev hoàn thiện & có Dockerfile cho dịch vụ nào, chỉ cần xóa mục profiles
+  # ===========================================================================
   vehicle-service:
     profiles: ["pending"]
     build:
