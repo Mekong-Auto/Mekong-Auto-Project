@@ -252,6 +252,22 @@ class FinanceConfirmationServiceTest {
         verify(reservations, never()).saveAndFlush(any());
     }
 
+    @Test void paymentConfirmationDoesNotSetOrClearSignedAtAndWorksUnsigned() {
+        reservation.confirmDeposit(depositId);
+        assertThat(contract.getSignedAt()).isNull();
+        var unsignedDeposited = service.confirmPayment(payment("250.00"), context);
+        assertThat(unsignedDeposited.contractStatus()).isEqualTo(ContractStatus.DEPOSITED);
+        assertThat(unsignedDeposited.signedAt()).isNull();
+        assertThat(contract.getSignedAt()).isNull();
+
+        OffsetDateTime signedAt = NOW.minusMinutes(10);
+        contract.sign(signedAt);
+        var signedPaid = service.confirmPayment(payment("1000.00"), context);
+        assertThat(signedPaid.contractStatus()).isEqualTo(ContractStatus.FULLY_PAID);
+        assertThat(signedPaid.signedAt()).isEqualTo(signedAt);
+        assertThat(contract.getSignedAt()).isEqualTo(signedAt);
+    }
+
     private DepositCommand deposit() { return new DepositCommand(reservationId, depositId); }
     private PaymentCommand payment(String amount) { return new PaymentCommand(contractId, new BigDecimal(amount)); }
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, int status, String code) {

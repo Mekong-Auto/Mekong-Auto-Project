@@ -229,6 +229,19 @@ class VehicleHandoverServiceTest {
         assertThat(reservation.getStatus()).isEqualTo(VinReservationStatus.CONVERTED_CONTRACT);
     }
 
+    @Test void createAndCompleteSucceedWithoutSignedAt() {
+        assertThat(contract.getSignedAt()).isNull();
+        when(handovers.findByContractId(contractId)).thenReturn(Optional.empty());
+        var created = service.create(contractId, body);
+        assertThat(created.response().status()).isEqualTo(HandoverStatus.DRAFT);
+
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 1, 1)));
+        var completed = service.complete(id);
+        assertThat(completed.status()).isEqualTo(HandoverStatus.COMPLETED);
+        assertThat(contract.getSignedAt()).isNull();
+    }
+
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, int status, String code) {
         assertThatThrownBy(action).isInstanceOfSatisfying(HandoverException.class, exception -> {
             assertThat(exception.getStatus()).isEqualTo(status);

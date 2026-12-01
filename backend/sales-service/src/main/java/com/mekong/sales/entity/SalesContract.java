@@ -103,4 +103,10 @@ public class SalesContract {
     }
 
     public void changePaymentMethodExpected(ContractPaymentMethod value) { this.paymentMethodExpected = value; }
+
+    public void sign(OffsetDateTime signedAt) {
+        if (this.signedAt == null) {
+            this.signedAt = signedAt;
+        }
+    }
 }
