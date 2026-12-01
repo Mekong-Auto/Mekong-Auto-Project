@@ -4,6 +4,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ReportsPage } from '../pages/ReportsPage';
 import { RequirePermission } from '../app/guards';
+import { salesRoutes } from './sales-routes';
 
 
 /**
@@ -26,6 +27,7 @@ const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
+      ...salesRoutes,
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -1,0 +1,87 @@
+import { apiEndpoints } from '@mekong/api-client';
+import type { ApiEnvelope } from '../types';
+
+export class SalesApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'SalesApiError';
+  }
+}
+
+export async function getSalesApi<T>(
+  path: string,
+  accessToken: string,
+  params?: URLSearchParams,
+): Promise<ApiEnvelope<T>> {
+  return requestSalesApi<T>(path, accessToken, params);
+}
+
+export async function postSalesApi<T>(
+  path: string,
+  accessToken: string,
+  body: unknown,
+): Promise<ApiEnvelope<T>> {
+  return requestSalesApi<T>(path, accessToken, undefined, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+async function requestSalesApi<T>(
+  path: string,
+  accessToken: string,
+  params?: URLSearchParams,
+  init?: RequestInit,
+): Promise<ApiEnvelope<T>> {
+  if (accessToken.startsWith('demo.')) {
+    throw new SalesApiError('Phiên Staff Portal hiện tại là phiên demo, chưa có token đăng nhập Sales API hợp lệ.');
+  }
+
+  const url = new URL(
+    `${apiEndpoints.sales.replace(/\/+$/, '')}/api/v1/sales/${path.replace(/^\/+/, '')}`,
+    window.location.origin,
+  );
+  params?.forEach((value, key) => url.searchParams.set(key, value));
+
+  const headers = new Headers(init?.headers);
+  headers.set('Accept', 'application/json');
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  const response = await fetch(url, { ...init, headers });
+  const body = await response.text();
+  let payload: unknown = null;
+  if (body) {
+    try {
+      payload = JSON.parse(body) as unknown;
+    } catch {
+      if (response.ok) throw new SalesApiError('Sales API trả về nội dung không phải JSON hợp lệ.');
+    }
+  }
+
+  if (!response.ok) {
+    const errorPayload =
+      payload && typeof payload === 'object' && 'message' in payload && typeof payload.message === 'string'
+        ? payload.message
+        : `Sales API trả về lỗi HTTP ${response.status}.`;
+    const errorCode =
+      payload && typeof payload === 'object' && 'code' in payload && typeof payload.code === 'string'
+        ? payload.code
+        : undefined;
+    throw new SalesApiError(errorPayload, response.status, errorCode);
+  }
+
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !('data' in payload) ||
+    !('meta' in payload)
+  ) {
+    throw new SalesApiError('Sales API trả về response không đúng cấu trúc mong đợi.');
+  }
+
+  return payload as ApiEnvelope<T>;
+}

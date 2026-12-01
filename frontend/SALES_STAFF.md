@@ -1,1070 +1,1361 @@
-# MEKONG AUTO 3S — ĐẶC TẢ TRIỂN KHAI SALES STAFF PORTAL CHO AI AGENT
+# MEKONG AUTO 3S — ĐẶC TẢ NGHIỆP VỤ SALES STAFF PORTAL
 
-> **Dự án:** Mekong Auto 3S  
-> **Phân hệ:** Sales & CRM – Staff Portal  
-> **Người phụ trách:** SV06 / FE 1  
-> **Ứng dụng:** `frontend/apps/staff-portal`  
-> **Stack hiện có:** React, TypeScript, Vite, React Router, TanStack Query, Axios, React Hook Form, Zod, Zustand, Lucide React  
-> **Tài liệu này:** Chỉ đạo AI khảo sát và triển khai Frontend Sales dựa trên repository hiện tại. Đây không phải yêu cầu tạo dự án mới.
-
----
-
-## 0. CHỈ THỊ QUAN TRỌNG CHO AI AGENT
-
-Bạn đang làm việc trên repository Mekong Auto đã có cấu trúc, code, routes, shared packages, phân quyền và các trang Sales hiện hữu. **Không được tạo mới một ứng dụng Sales riêng, không viết lại toàn bộ Staff Portal và không tự ý thay đổi kiến trúc.**
-
-Trước khi chỉnh sửa bất kỳ file nào, phải:
-
-1. Đọc tài liệu này.
-2. Đọc `README.md`, `frontend/README.md`, `frontend/FRONTEND_TEAM_CONVENTION.md`, `frontend/FOLDER.md` và các tài liệu nghiệp vụ liên quan trong repository.
-3. Kiểm tra code thực tế trong `frontend/apps/staff-portal/src/pages/sales/`, `features/sales/`, `routes/`, `layouts/` và `frontend/packages/`.
-4. Đọc các file SQL liên quan để hiểu schema hiện có; SQL chỉ là căn cứ tham khảo dữ liệu, không phải quyền tự ý sửa database.
-5. Kiểm tra `git status`, `git branch --show-current`; tuyệt đối không ghi đè hoặc xóa thay đổi chưa commit của người khác.
-6. Lập báo cáo hiện trạng và kế hoạch file sẽ sửa/tạo. **Chưa được code cho đến khi người dùng xác nhận kế hoạch.**
-
-### Các hành vi bị cấm
-
-- Không tạo `sales-portal` riêng; Sales phải nằm trong `staff-portal`.
-- Không tự đổi React/Vite sang framework hoặc bundler khác.
-- Không tự đổi tên, di chuyển hoặc xóa file đang được sử dụng.
-- Không tự sửa Service, Parts, Customer Portal, Admin Portal, Mobile App, Backend, API Gateway hoặc database.
-- Không tự bịa endpoint, request/response DTO, enum, role, permission, trạng thái hoặc quy tắc tính giá.
-- Không gọi SQL Server trực tiếp từ frontend.
-- Không dùng dữ liệu hard-code trong component như dữ liệu thật. Mock phải nằm trong `features/sales/mocks/` và có nhãn **DỮ LIỆU DEMO**.
-- Không hiển thị thông báo “đã thu tiền”, “đã ký”, “đã duyệt vay”, “VIN đã khóa”, “PDI đạt” hoặc “đã bàn giao” nếu Backend/Finance chưa trả trạng thái xác nhận.
-- Không cho nhân viên Sales tự xác nhận tiền thực nhận, tự duyệt chiết khấu vượt quyền, sửa/xóa giao dịch đã phát sinh hoặc tự sửa tồn kho/VIN.
-- Không tự tạo công thức giá, tỷ lệ phí, hạn mức chiết khấu hoặc quy tắc giải ngân.
-- Không tự cài thêm thư viện nếu thư viện hiện tại đã đáp ứng; nếu cần thêm phải nêu lý do và xin xác nhận.
-
-Nếu source, SQL, tài liệu nghiệp vụ và API contract không thống nhất, ghi rõ điểm mâu thuẫn, không tự chọn một phương án rồi triển khai nghiệp vụ có rủi ro.
+**Phiên bản:** 1.0
+**Phân hệ:** Sales & CRM
+**Ứng dụng:** `frontend/apps/staff-portal`
+**Vai trò phụ trách:** Nhân viên tư vấn bán hàng, Trưởng phòng kinh doanh
+**Tài liệu tham chiếu:** Sales Service, Vehicle Service, Finance Service và dữ liệu VIN 360
 
 ---
 
-## 1. BỐI CẢNH VÀ MỤC TIÊU NGHIỆP VỤ
+## 1. Mục đích tài liệu
 
-Mekong Auto là đại lý 3S kinh doanh xe du lịch và xe bán tải tại Đồng Nai. Quy mô giả định:
+Tài liệu này quy định phạm vi giao diện và luồng nghiệp vụ dành cho nhân viên kinh doanh trong Staff Portal. Nội dung được xây dựng dựa trên hệ thống Mekong Auto 3S hiện có và API Sales Service đã triển khai.
 
-- 80 nhân viên.
+Mục tiêu:
+
+- Quản lý toàn bộ hành trình khách hàng từ Lead đến bàn giao xe.
+- Theo dõi hồ sơ khách hàng, nhu cầu, lịch lái thử, báo giá và hợp đồng.
+- Kết nối dữ liệu xe theo số khung VIN.
+- Đảm bảo nhân viên chỉ thực hiện thao tác được phân quyền.
+- Hiển thị rõ trạng thái hệ thống, không diễn giải trạng thái giả hoặc thao tác thành công khi Backend chưa xác nhận.
+
+Tài liệu không yêu cầu tạo ứng dụng riêng, viết lại Staff Portal hoặc thay đổi backend, database, phân quyền shared hoặc API công khai.
+
+---
+
+## 2. Bối cảnh kinh doanh
+
+Mekong Auto là đại lý ô tô 3S tại Đồng Nai, quản lý:
+
+- Khoảng 80 nhân viên.
 - Khoảng 80 xe bán mỗi tháng.
-- Xưởng 25 khoang, khoảng 1.200 lượt xe/tháng.
+- Xưởng 25 khoang.
+- Khoảng 1.200 lượt xe vào xưởng mỗi tháng.
 - Kho phụ tùng khoảng 6.000 mã.
 
-Hiện tại dữ liệu Sales được theo dõi bằng Excel; các bộ phận Sales, Service và Parts sử dụng các phần mềm khác nhau; hồ sơ bảo hành gửi hãng thủ công. Hệ thống mới cần kết nối dữ liệu theo **VIN** để theo dõi vòng đời xe từ bán hàng, bàn giao đến bảo dưỡng, bảo hành và triệu hồi.
-
-### Mục tiêu riêng của Sales Staff
-
-Xây dựng giao diện nghiệp vụ cho nhân viên kinh doanh và trưởng phòng kinh doanh để quản lý quy trình:
-
-`Lead → Customer → Test Drive → Quotation → VIN Hold → Contract → Deposit/Payment → Financing (nếu có) → Registration Fees (nếu sử dụng dịch vụ đăng ký hộ) → Vehicle Delivery/PDI → VIN 360`.
-
-Đây là luồng nghiệp vụ tổng quát. Một số bước là tùy chọn theo tình huống:
-
-- Khách không cần lái thử vẫn có thể tiếp tục báo giá.
-- Khách thanh toán toàn bộ không cần hồ sơ vay.
-- Khách trả góp phải theo dõi hồ sơ ngân hàng và giải ngân.
-- VIN Hold là nghiệp vụ kiểm tra/giữ VIN; không được coi là đã bán xe.
-- Dịch vụ đăng ký xe hộ là khoản thu hộ – chi hộ, không phải doanh thu bán xe.
-- VIN 360 là màn hình tổng hợp/tra cứu, không phải một bước giao dịch bắt buộc.
+Hệ thống cần thay Excel và các phần mềm rời rạc bằng quy trình thống nhất, trong đó VIN là mã định danh trung tâm để liên kết bán xe, hợp đồng, bàn giao, bảo dưỡng, bảo hành và triệu hồi.
 
 ---
 
-## 2. HIỆN TRẠNG SOURCE CODE ĐÃ KIỂM TRA TRONG ZIP
+## 3. Phạm vi Sales Staff
 
-AI phải đối chiếu lại với working tree hiện tại trước khi code vì repository có thể đã thay đổi sau thời điểm tạo ZIP.
+### 3.1. Người dùng
 
-### 2.1. Các trang Sales đang tồn tại
-
-Đường dẫn: `frontend/apps/staff-portal/src/pages/sales/`
-
-| File hiện có | Vai trò hiện tại cần giữ và khảo sát |
+| Vai trò | Trách nhiệm chính |
 |---|---|
-| `SalesDashboardPage.tsx` | Dashboard Sales |
-| `LeadPipelinePage.tsx` | Danh sách/pipeline Lead |
-| `CustomerDetailPage.tsx` | Trang CRM/chi tiết khách hàng; kiểm tra đúng chức năng trước khi mở rộng |
-| `TestDrivePage.tsx` | Lịch và quản lý lái thử |
-| `QuotePage.tsx` | Báo giá |
-| `VinHoldPage.tsx` | Yêu cầu giữ VIN |
-| `ContractPage.tsx` | Danh sách/chi tiết hợp đồng |
-| `ContractCreatePage.tsx` | Tạo hợp đồng |
-| `DepositPage.tsx` | Đặt cọc và theo dõi thanh toán hiện có |
-| `SalesWorkflowPage.tsx` | Workflow hiện có; route đang dùng `type="delivery"` cho bàn giao |
-| `Vin360Page.tsx` | Tra cứu hồ sơ VIN |
-| `SalesProfilePage.tsx` | Hồ sơ nhân viên Sales |
+| `CAR_SALES_STAFF` | Quản lý Lead, khách hàng, lái thử, báo giá, VIN Hold, hợp đồng, hồ sơ vay, thu chi hộ và bàn giao |
+| `SALES_MANAGER` | Giám sát, phân công Lead, duyệt/từ chối báo giá, xử lý ngoại lệ theo quyền |
+| `GENERAL_MANAGER` | Theo dõi, xem dữ liệu Sales và báo cáo |
+| `FINANCE_CASHIER` | Xác nhận giao dịch tiền trong backend; Sales không thay vai trò này |
 
-Các file CSS theo trang hiện có gồm `dashboard.css`, `lead-pipeline.css`, `customer-detail.css`, `test-drive.css`, `quotation-page.css`, `contract-page.css`, `contract-create-page.css`, `deposit-page.css`, `sales-workflow.css`, `vin-pages.css`, `vin-hold-page.css`, `sales-profile.css`, `sales-financial-pages.css`.
+`SYSTEM_ADMIN` không được xem là vai trò nghiệp vụ Sales. Không cho phép tài khoản hệ thống tự sửa số liệu bán hàng hoặc dòng tiền.
 
-**Không tạo trang trùng chức năng.** Ưu tiên mở rộng trang/component hiện có. Chỉ tạo trang mới cho chức năng thực sự chưa có và sau khi kiểm tra route/API.
+### 3.2. Quy tắc chung
 
-### 2.2. Các thành phần Sales hiện có
-
-Đường dẫn: `frontend/apps/staff-portal/src/features/sales/`
-
-- `components/SalesLayout.tsx`
-- `components/SalesSidebar.tsx`
-- `components/SalesHeader.tsx`
-- `components/SectionPlaceholder.tsx`
-- `components/sales-layout.css`
-- `types.ts`
-- `index.ts`
-- `mocks/dashboard-demo.ts`
-- `mocks/leads-demo.ts`
-- `mocks/customers-demo.ts`
-- `mocks/test-drives-demo.ts`
-- các thư mục `hooks/`, `services/`, `schemas/`, `__tests__/` hiện có thể còn trống hoặc chưa hoàn thiện.
-
-Tái sử dụng layout, header, sidebar, style và types hiện tại. Không xây thêm một layout Sales thứ hai.
-
-### 2.3. Routes hiện có
-
-File: `frontend/apps/staff-portal/src/routes/sales-routes.tsx`
-
-Các route đã thấy trong source:
-
-- `/staff/sales/dashboard`
-- `/staff/sales/leads`
-- `/staff/sales/customers`
-- `/staff/sales/test-drives`
-- `/staff/sales/quotations`
-- `/staff/sales/contracts`
-- `/staff/sales/contracts/new`
-- `/staff/sales/deposits`
-- `/staff/sales/delivery`
-- `/staff/sales/vin-hold`
-- `/staff/sales/vin-360`
-- `/staff/sales/profile`
-
-Route hiện tại có khai báo thêm các mục placeholder trong `salesSections`. AI phải rà soát kỹ nguy cơ route bị khai báo trùng với route đã khai báo trực tiếp, đặc biệt `vin-hold` và `vin-360`, trước khi chỉnh. Không được xóa route đang hoạt động nếu chưa xác định nơi sử dụng.
-
-### 2.4. Sidebar hiện có
-
-File: `frontend/apps/staff-portal/src/features/sales/components/SalesSidebar.tsx`
-
-Sidebar hiện có 10 mục nghiệp vụ:
-
-1. Dashboard
-2. Leads
-3. Khách hàng
-4. Lái thử
-5. Báo giá
-6. Hợp đồng
-7. Đặt cọc & TT
-8. Bàn giao xe
-9. VIN Hold
-10. VIN 360
-
-Ngoài ra có Hồ sơ cá nhân và Đăng xuất. Sidebar đã dùng `useAuth`, `Role`, `Permission` và `NavLink`. Phải giữ cơ chế responsive và phân quyền hiện có.
-
-### 2.5. Shared auth hiện có
-
-`frontend/packages/auth/src/roles.ts` đang khai báo các role:
-
-- `CUSTOMER`
-- `CAR_SALES_STAFF`
-- `SERVICE_ADVISOR`
-- `FOREMAN_QC`
-- `TECHNICIAN`
-- `WAREHOUSE_STAFF`
-- `VEHICLE_WAREHOUSE`
-- `FINANCE_CASHIER`
-- `SYSTEM_ADMIN`
-- `GENERAL_MANAGER`
-- `SALES_MANAGER`
-
-`frontend/packages/auth/src/permissions.ts` hiện có:
-
-- `LEAD_VIEW`
-- `LEAD_CREATE`
-- `LEAD_UPDATE`
-- `QUOTE_CREATE`
-- `QUOTE_APPROVE`
-- `JOB_CARD_VIEW`
-- `JOB_CARD_UPDATE`
-- `PARTS_VIEW`
-- `PARTS_ISSUE`
-- `BACKORDER_CREATE`
-- `PAYMENT_CONFIRM`
-- `USER_MANAGE`
-
-Mapping hiện tại thể hiện `CAR_SALES_STAFF` có quyền Lead và tạo báo giá; `FINANCE_CASHIER` có `PAYMENT_CONFIRM`; `SALES_MANAGER` đã có role nhưng mapping permission hiện tại chưa thể hiện đầy đủ. **Không tự thêm quyền vào shared auth** nếu chưa được người phụ trách xác nhận. Hãy báo cáo permission còn thiếu cho các nghiệp vụ mới.
-
-### 2.6. Các SQL schema liên quan đã thấy
-
-#### `Data Mekong-Auto/03_sales.sql`
-
-Các bảng hiện có:
-
-- `customers`: hồ sơ khách hàng, `customer_id`, `user_id`, `identity_number`, `full_name`, `phone`, `email`, `address`, `created_at`.
-- `leads`: `lead_id`, `customer_id`, `assigned_sales_staff_id`, `source`, `interested_model_id`, `lead_status`, `ai_score`, `ai_classification`, `last_contact_date`, `next_follow_up_date`, timestamps.
-- `test_drive_appointments`: Lead, Customer, `vehicle_inventory_id`, Sales Staff, ngày hẹn, ảnh giấy phép lái xe, trạng thái, feedback.
-- `sales_quotations`: Lead, variant, Sales Staff, base price, discount, registration fee estimate, insurance estimate, total amount, manager approval flag/status.
-- `sales_contracts`: Lead, Contract, contract number, Customer, VIN, Sales Staff, total price, paid amount, contract status, created/signed date.
-- `vehicle_handovers`: Contract, VIN, Sales Staff, ngày bàn giao, odometer, checklist, chữ ký khách, trạng thái.
-- `vin_reservations`: VIN, Lead, Sales Staff, manager approver, deposit reference, hold type, status, expiry.
-
-Enum/check constraint được thấy trong SQL:
-
-- Lead: `NEW`, `CONTACTED`, `TEST_DRIVEN`, `NEGOTIATING`, `WON`, `LOST`.
-- AI classification: `HOT`, `WARM`, `COLD`.
-- Quotation approval: `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`.
-- Contract: `DRAFT`, `DEPOSITED`, `DISBURSED`, `FULLY_PAID`, `CANCELLED`.
-- Vehicle handover: `DRAFT`, `COMPLETED`.
-- VIN hold type: `PRE_ORDER_INCOMING`, `STOCK_HOLD`.
-- VIN reservation: `PENDING_DEPOSIT`, `LOCKED`, `EXPIRED`, `CANCELLED`, `CONVERTED_CONTRACT`.
-
-Test drive SQL đang có các trạng thái `SCHEDULED`, `COMPLETED`, `CANCELLED`.
-
-#### `Data Mekong-Auto/06_finance.sql`
-
-Các bảng đã thấy:
-
-- `invoices`: loại hóa đơn `VEHICLE_SALES`, `SERVICE_REPAIR`, `PARTS_RETAIL`; reference, Customer, subtotal, tax, final amount, cleared flag và thông tin người/thời điểm cleared.
-- `transactions`: invoice, payment purpose, amount, payment method, cashier, transaction date, status.
-- `payment_purpose`: `CAR_DEPOSIT`, `CONTRACT_INSTALLMENT`, `REGISTRATION_FEE`, `PLATE_FEE`, `SERVICE_PAYMENT`.
-- `payment_method`: `CASH`, `BANK_TRANSFER`, `POS`, `CREDIT`.
-- `transaction.status`: `PENDING`, `CONFIRMED`, `VOIDED`.
-
-Schema Finance hiện thấy có nghiệp vụ giao dịch thu tiền nhưng chưa đủ căn cứ để kết luận đã có API/DB đầy đủ cho **hồ sơ vay ngân hàng** hoặc **chi tiền đăng ký xe hộ**. Không tự bịa bảng, API hoặc trạng thái cho hai nghiệp vụ này.
-
-### 2.7. Những điểm source hiện tại cần AI lưu ý
-
-- `DepositPage.tsx` và `ContractCreatePage.tsx` có nội dung demo/hard-code. Phải kiểm tra và phân tách dữ liệu demo khỏi nghiệp vụ thật; không coi thông báo toast hoặc thao tác local là giao dịch đã thành công.
-- `VinHoldPage.tsx` có dữ liệu gợi ý/demo. Không được coi lựa chọn VIN gõ tay là dữ liệu tồn kho chính thức.
-- `SectionPlaceholder.tsx` chỉ là trang placeholder, không được trình bày như tính năng đã hoàn thành.
-- Sidebar hiện có dòng mô tả đại lý/địa điểm/nhãn xe. Thông tin này cần được đối chiếu với đề bài và cấu hình dự án; không tự sửa sang một hãng hoặc địa điểm khác khi chưa có xác nhận. Đề bài nghiệp vụ hiện tại xác định đại lý ở Đồng Nai.
-- `SALES_FRONTEND_WORK_LOG.md` trong ZIP hiện chưa có nội dung. AI không được giả định đã có log triển khai.
+- Nhân viên Sales chỉ xem và thao tác dữ liệu thuộc phạm vi quyền của mình.
+- Một Lead có thể có nhiều lần tương tác.
+- Lead và Customer là hai thực thể khác nhau; `CreateLeadRequest` yêu cầu `customerId` đã tồn tại.
+- API tạo Lead hiện yêu cầu `customerId` có sẵn; chưa thấy endpoint chuyển đổi Lead thành Customer riêng. Luồng nhập mới cần tạo/đối chiếu Customer trước rồi mới tạo Lead, hoặc chờ Backend xác nhận thay đổi.
+- Báo giá không đồng nghĩa hợp đồng.
+- VIN Hold không đồng nghĩa VIN đã bán.
+- Đặt cọc chưa được xác nhận không được hiển thị là tiền đã thu.
+- Hợp đồng chỉ được tạo từ báo giá hợp lệ và Reservation hợp lệ.
+- Hồ sơ vay là luồng tùy chọn; không tạo với hợp đồng thanh toán tiền mặt.
+- Thu hộ – chi hộ đăng ký xe không tính vào doanh thu bán xe.
+- PDI và bàn giao xe chỉ hoàn tất khi Backend xác nhận điều kiện đủ.
+- VIN 360 chỉ là màn hình tổng hợp; không cho phép chỉnh dữ liệu Service, Parts hoặc Vehicle.
 
 ---
 
-## 3. PHẠM VI CHỨC NĂNG SALES STAFF CẦN HOÀN THIỆN
-
-Phân hệ Sales có 10 khu vực hiện hữu và 2 khu vực cần bổ sung theo yêu cầu nghiệp vụ. Có thể nhóm menu để sidebar không quá dài, nhưng phải truy cập được đầy đủ chức năng.
-
-| STT | Khu vực | Trạng thái source trong ZIP | Mục tiêu |
-|---:|---|---|---|
-| 1 | Dashboard | Đã có page | KPI, pipeline, lịch và việc cần xử lý |
-| 2 | Leads | Đã có page | Tiếp nhận, chăm sóc, phân công và chuyển đổi Lead |
-| 3 | Khách hàng | Đã có page | Hồ sơ CRM và lịch sử liên quan |
-| 4 | Lái thử | Đã có page | Lịch, xe lái thử và kết quả |
-| 5 | Báo giá | Đã có page | Cấu hình xe và tính báo giá theo dữ liệu hệ thống |
-| 6 | VIN Hold | Đã có page | Yêu cầu giữ VIN và theo dõi kết quả |
-| 7 | Hợp đồng | Đã có page | Hợp đồng từ báo giá hợp lệ |
-| 8 | Đặt cọc & thanh toán | Đã có page | Theo dõi yêu cầu thu và giao dịch được Finance xác nhận |
-| 9 | Hồ sơ trả góp | Chưa thấy page riêng | Theo dõi hồ sơ vay và trạng thái ngân hàng nếu API hỗ trợ |
-| 10 | Thu hộ – chi hộ đăng ký | Chưa thấy page riêng | Theo dõi phí đăng ký, thu, chi và đối soát theo API Finance |
-| 11 | Bàn giao xe & PDI | Có workflow page | Điều kiện bàn giao, checklist, lịch và biên bản |
-| 12 | VIN 360 | Đã có page | Tra cứu hồ sơ xe và timeline liên kết 3S |
-
-**Quy tắc:** Không nhất thiết mỗi khu vực phải có một service hoặc một bảng DB riêng. Menu/page là cách tổ chức giao diện. Backend service và API phải theo kiến trúc thực tế của dự án.
-
-### Gợi ý nhóm Sidebar
-
-**TỔNG QUAN**
-- Dashboard
-
-**KHÁCH HÀNG & TƯ VẤN**
-- Leads
-- Khách hàng
-- Lái thử
-
-**QUY TRÌNH BÁN XE**
-- Báo giá
-- VIN Hold
-- Hợp đồng
-- Đặt cọc & thanh toán
-- Hồ sơ trả góp
-- Thu hộ – chi hộ đăng ký
-- Bàn giao xe & PDI
-
-**HỒ SƠ XE**
-- VIN 360
-
-Có thể giữ các mục đang tồn tại và bổ sung hai route/page còn thiếu. Không thay đổi đường dẫn hiện có nếu không cần thiết. Đề xuất route mới chỉ là tên dự kiến, phải kiểm tra convention và API trước khi chốt:
-
-- `/staff/sales/financing`
-- `/staff/sales/registration-fees`
-
----
-
-## 4. WORKFLOW NGHIỆP VỤ TỔNG THỂ
+## 4. Luồng nghiệp vụ chuẩn
 
 ```mermaid
 flowchart TD
-    A[Tiếp nhận Lead] --> B[Phân công và chăm sóc]
-    B --> C{Khách có nhu cầu tiếp tục?}
-    C -- Chưa --> B
-    C -- Có --> D[Customer / hồ sơ khách hàng]
-    D --> E{Có lái thử?}
-    E -- Có --> F[Đặt lịch và ghi nhận kết quả lái thử]
-    E -- Không --> G[Lập báo giá]
-    F --> G
-    G --> H[Khách xem và phản hồi báo giá]
-    H --> I{Khách đồng ý mua?}
-    I -- Không --> B
-    I -- Có --> J[Kiểm tra và gửi yêu cầu VIN Hold]
-    J --> K{VIN Hold được xác nhận?}
-    K -- Chưa --> J
-    K -- Có / theo quy trình --> L[Lập hợp đồng]
-    L --> M[Theo dõi đặt cọc và các đợt thanh toán]
-    M --> N{Khách trả góp?}
-    N -- Có --> O[Theo dõi hồ sơ vay và giải ngân]
-    N -- Không --> P[Kiểm tra điều kiện tài chính]
-    O --> P
-    P --> Q{Finance xác nhận đủ điều kiện?}
-    Q -- Chưa --> M
-    Q -- Đủ --> R{Có dịch vụ đăng ký hộ?}
-    R -- Có --> S[Theo dõi thu hộ - chi hộ và đối soát]
+    A[Tiếp nhận thông tin khách] --> B[Đối chiếu hoặc tạo Customer]
+    B --> C[Tạo Lead gắn customerId]
+    C --> D[Phân công và chăm sóc]
+    D --> E{Có nhu cầu tiếp tục?}
+    E -- Không --> F[Đánh dấu Lost]
+    E -- Có --> G{Có lái thử?}
+    G -- Có --> H[Đặt lịch và ghi nhận kết quả]
+    G -- Không --> I[Lập báo giá]
+    H --> I
+    I --> J[Khách xem và phản hồi]
+    J --> K{Khách đồng ý?}
+    K -- Không --> D
+    K -- Có --> L[Kiểm tra VIN khả dụng]
+    L --> M[Tạo VIN Reservation]
+    M --> N[Tạo hợp đồng theo điều kiện Backend]
+    N --> O{Thanh toán trả góp?}
+    O -- Có --> P[Theo dõi hồ sơ vay]
+    O -- Không --> Q[Theo dõi thanh toán]
+    P --> Q
+    Q --> R{Có đăng ký xe hộ?}
+    R -- Có --> S[Theo dõi hồ sơ thu chi hộ]
     R -- Không --> T[Chuẩn bị bàn giao]
     S --> T
-    T --> U[Kiểm tra VIN và trạng thái PDI]
-    U --> V[Đặt lịch và lập hồ sơ bàn giao]
-    V --> W[Theo dõi xác nhận bàn giao từ Backend]
-    W --> X[VIN 360 cập nhật timeline]
+    T --> U[Kiểm tra thanh toán và PDI]
+    U --> V[Hoàn tất bàn giao]
+    V --> W[Cập nhật VIN 360 nếu có API tích hợp]
 ```
 
-### Quy tắc luồng
-
-- Lead có thể có nhiều lần tương tác; cần lưu lịch sử và lịch follow-up.
-- Lead và Customer là hai khái niệm khác nhau. Chuyển đổi phải theo API và giữ liên kết.
-- Lái thử không bắt buộc trong mọi giao dịch.
-- Báo giá không phải hợp đồng và không tự động giữ VIN.
-- VIN Hold phải kiểm tra trạng thái VIN từ Vehicle Service; xử lý trường hợp xung đột.
-- Hợp đồng chỉ tạo từ báo giá hợp lệ và dữ liệu xe/khách đã được xác nhận theo API.
-- Tiền khách báo đã chuyển khác với giao dịch Finance xác nhận đã thu.
-- Trả góp là luồng tùy chọn; không tạo hồ sơ vay giả cho khách thanh toán thẳng.
-- Thu hộ – chi hộ đăng ký là luồng tùy chọn; không cộng vào doanh thu bán xe.
-- Chỉ hiển thị đủ điều kiện bàn giao khi các hệ thống liên quan trả trạng thái xác nhận.
-- VIN 360 tổng hợp dữ liệu theo VIN từ các phân hệ; không sở hữu dữ liệu kho, xưởng hoặc phụ tùng.
+Luồng lái thử, hồ sơ vay và dịch vụ đăng ký hộ là luồng tùy chọn. API hiện yêu cầu Customer tồn tại trước khi tạo Lead; đây là thứ tự kỹ thuật của contract hiện tại, dù giao diện có thể bắt đầu từ thao tác “tiếp nhận Lead”. Thứ tự hợp đồng/đặt cọc phải xác nhận với Backend/Business owner; không được suy diễn ở frontend.
 
 ---
 
-## 5. ĐẶC TẢ CHI TIẾT TỪNG MÀN HÌNH
+## 5. Điều hướng Sales trong Staff Portal
 
-### 5.1. Dashboard Sales
+### 5.1. Quy tắc mục tiêu
 
-**Mục tiêu:** Giúp nhân viên và quản lý Sales theo dõi kết quả, pipeline và công việc cần làm.
+- Sales là một phân hệ của Staff Portal, dùng sidebar, header và `StaffLayout` chung.
+- Theo Phương án A, nhóm Kinh doanh có Khách tiềm năng, Hồ sơ khách hàng và Lịch lái thử. Hồ sơ khách hàng dành cho `CAR_SALES_STAFF` và `SALES_MANAGER`; Báo cáo của tôi ở nhóm Quản lý và chỉ dành cho `CAR_SALES_STAFF`.
+- Sidebar là navigation dùng chung. Hồ sơ khách hàng chỉ thêm vào nhóm Kinh doanh cho hai vai trò Sales được yêu cầu; Báo cáo của tôi chỉ thêm vào nhóm Quản lý cho `CAR_SALES_STAFF`. Không đổi menu Service/Parts hoặc quyền báo cáo 3S.
 
-**Khu vực đề xuất:**
+### 5.2. Trạng thái source tại thời điểm rà soát
 
-- Bộ lọc thời gian: hôm nay, tuần, tháng, khoảng ngày nếu API hỗ trợ.
-- KPI: Lead được giao/phụ trách, Lead mới, lịch lái thử, báo giá chờ phản hồi, hợp đồng đang xử lý, xe đã bán hoặc doanh số theo định nghĩa Backend.
-- Pipeline: mới → đã liên hệ → lái thử → thương lượng → thắng/thua. Chỉ dùng đúng trạng thái API/SQL.
-- Biểu đồ doanh số theo thời gian và theo tư vấn viên nếu API có dữ liệu.
-- Lịch lái thử sắp tới.
-- Báo giá cần follow-up.
-- Hợp đồng/thu tiền cần xử lý.
-- VIN Hold sắp hết hạn hoặc có xung đột.
+- `app/nav.ts` hiện khai báo năm mục trong nhóm Kinh doanh: Khách tiềm năng (`/staff/sales/leads`), Hồ sơ khách hàng (`/staff/sales/customers`), Lịch lái thử (`/staff/sales/test-drives`), Báo giá (`/staff/sales/quotes`) và Giữ VIN (`/staff/sales/vin-holds`).
+- Nhóm Quản lý có Hàng chờ duyệt (`/staff/sales/approvals`), Báo cáo của tôi (`/staff/sales/reports`, chỉ `CAR_SALES_STAFF`) và Báo cáo 3S (`/staff/reports`, yêu cầu `REPORT_VIEW`).
+- Router master đã ghép `salesRoutes`; Sales route module đăng ký `/staff/sales/leads`, `/staff/sales/customers`, `/staff/sales/customers/:customerId` và `/staff/sales/reports`.
+- Hồ sơ khách hàng dùng Customer API; mục và route chỉ dành cho `CAR_SALES_STAFF` và `SALES_MANAGER`.
+- Báo cáo của tôi trong nhóm Quản lý đi tới báo cáo riêng của nhân viên Sales, không phải báo cáo 3S. Menu Test Drive/Báo giá/Giữ VIN/Duyệt báo giá vẫn chưa có route tương ứng được ghép vào router master. Không coi các URL đó là page đang hoạt động.
+
+### 5.3. Route đã đăng ký và route dự kiến
+
+| Route | Trạng thái source |
+|---|---|
+| `/staff/sales/leads` | Đã đăng ký; yêu cầu `LEAD_VIEW` cho dữ liệu thật; phiên demo chỉ xem dữ liệu minh họa |
+| `/staff/sales/customers` | Đã đăng ký; danh sách hồ sơ khách hàng, tìm kiếm/phân trang qua Customer API; chỉ `CAR_SALES_STAFF` và `SALES_MANAGER` |
+| `/staff/sales/customers/:customerId` | Đã đăng ký; trang chi tiết hồ sơ khách hàng; chỉ `CAR_SALES_STAFF` và `SALES_MANAGER` |
+| `/staff/sales/reports` | Đã đăng ký; chỉ `CAR_SALES_STAFF` xem dữ liệu thật; tổng hợp Lead được giao cho nhân viên đó; phiên demo chỉ xem dữ liệu minh họa |
+| `/staff/reports` | Báo cáo 3S toàn chi nhánh; yêu cầu `REPORT_VIEW`, không cấp quyền này cho `CAR_SALES_STAFF` |
+| `/staff/sales/test-drives` | Có menu/page source, nhưng chưa đăng ký trong router master |
+| `/staff/sales/quotes` | Có menu/page source, nhưng chưa đăng ký trong router master |
+| `/staff/sales/vin-holds` | Có menu/page source, nhưng chưa đăng ký trong router master |
+| `/staff/sales/approvals` | Có menu/page source, nhưng chưa đăng ký trong router master |
+| Customer create/update, Dashboard Sales, hợp đồng, thanh toán, hồ sơ vay, đăng ký hộ, bàn giao, VIN 360 | Route cần xác minh/tạo khi page, API, permission và owner đã thống nhất |
+
+Không đổi tên route hiện hành chỉ để đồng nhất với tài liệu. Mọi route mới cần có page thật, guard/permission đúng và được ghép trong Sales route module; chỉ sau đó mới bật menu hoặc liên kết phù hợp.
+
+---
+
+## 6. Dashboard Sales
+
+### 6.1. Mục tiêu
+
+Dashboard cung cấp bức tranh nhanh về công việc và hiệu quả bán hàng trong khoảng thời gian được chọn.
+
+### 6.2. KPI
+
+- Lead mới.
+- Lead đang được phụ trách.
+- Lead quá hạn follow-up.
+- Lịch lái thử sắp diễn ra.
+- Báo giá đang chờ phản hồi hoặc duyệt.
+- VIN Reservation sắp hết hạn.
+- Hợp đồng đang xử lý.
+- Khoản thanh toán cần theo dõi.
+- Hồ sơ vay đang thẩm định.
 - Lịch bàn giao sắp tới.
-- Hoạt động gần đây và nút thao tác nhanh.
+- Doanh số xe và tỷ lệ chuyển đổi theo định nghĩa Backend.
 
-**Quy tắc dữ liệu:**
+### 6.3. Dữ liệu và quy tắc
 
-- Không tự tính doanh thu bằng cách cộng tất cả giao dịch.
-- Không tính phí trước bạ, phí biển số hoặc khoản thu hộ – chi hộ vào doanh thu bán xe.
-- KPI phải có định nghĩa, nguồn dữ liệu và thời gian thống nhất với Backend.
-- Nhấn KPI/card phải điều hướng đến danh sách đã lọc tương ứng nếu có thể.
+- Doanh thu và doanh số lấy từ API; không cộng giao dịch hoặc báo giá ở frontend.
+- Phí trước bạ, phí đăng ký, bảo hiểm và thu hộ – chi hộ không tính vào doanh thu bán xe.
+- Biểu đồ theo nhân viên phải tuân thủ quyền truy cập.
+- Card chỉ điều hướng đến danh sách đã lọc khi danh sách tương ứng có route và API.
+- Mục chưa được Backend cung cấp phải hiển thị `Chưa có dữ liệu tích hợp`, không dùng số 0 giả.
 
-### 5.2. Leads – Khách hàng tiềm năng
+### 6.4. API hiện có
 
-**Nguồn Lead:** showroom, website, sự kiện và các nguồn khác nếu Backend hỗ trợ.
+- `GET /api/v1/sales/analytics/staff-conversion`
+- `GET /api/v1/sales/analytics/lead-classification`
 
-**Danh sách:**
+Hai endpoint có trong source nhưng `sales.features.analytics-enabled` mặc định tắt. Chỉ hiển thị dữ liệu khi Backend bật feature, auth/permission hợp lệ và endpoint trả dữ liệu; các widget còn lại chỉ kết nối khi có API tương ứng.
 
-- Mã Lead.
-- Tên khách hàng và thông tin liên hệ được phép xem.
-- Nguồn Lead.
-- Dòng xe/nhu cầu quan tâm.
-- Nhân viên phụ trách.
-- Trạng thái Lead.
-- Phân loại AI Hot/Warm/Cold và điểm AI nếu Backend cung cấp.
-- Lần liên hệ gần nhất.
-- Lịch follow-up tiếp theo.
+---
 
-**Chức năng:**
+## 7. Lead – Khách hàng tiềm năng
 
-- Tạo Lead.
-- Xem và cập nhật thông tin được phép.
-- Phân công hoặc đề xuất phân công theo quyền.
-- Ghi nhận cuộc gọi, email, gặp trực tiếp và ghi chú.
-- Đặt lịch follow-up.
-- Tìm kiếm, lọc theo nguồn, trạng thái, nhân viên, ngày, phân loại AI.
-- Chuyển Lead thành Customer theo API.
-- Đánh dấu Won/Lost chỉ khi nghiệp vụ/API cho phép; yêu cầu lý do nếu contract quy định.
+### 7.1. Trạng thái
 
-**Trạng thái hiện có trong SQL:** `NEW`, `CONTACTED`, `TEST_DRIVEN`, `NEGOTIATING`, `WON`, `LOST`. Không tự thêm enum khác.
+Backend hỗ trợ các trạng thái:
 
-### 5.3. Khách hàng – Customer CRM
+- `NEW`
+- `CONTACTED`
+- `TEST_DRIVEN`
+- `NEGOTIATING`
+- `WON`
+- `LOST`
 
-**Mục tiêu:** Tạo một hồ sơ khách hàng có liên kết với Lead và các nghiệp vụ bán xe.
+Frontend không tự thêm hoặc tự dịch sang trạng thái không có trong API.
 
-**Thông tin:**
+### 7.2. Bộ lọc và bảng Kanban
+
+- Từ khóa `q` hiện tìm theo tên hoặc số điện thoại Customer liên kết; chưa tìm theo mã Lead.
+- Trạng thái được biểu diễn thành các cột; không lọc trạng thái để tránh làm mất các giai đoạn khác trên bảng.
+- Nhân viên phụ trách (Manager/role được phép lọc; với Staff, Backend tự giới hạn theo owner và không gửi `assignedSalesStaffId`).
+- Nguồn Lead và mức ưu tiên.
+- Follow-up quá hạn.
+- `customerId`.
+- Phân trang `page`/`pageSize`; sort hỗ trợ `createdAt`, `nextFollowUpDate` hoặc `aiScore`.
+- API hiện chưa có filter theo khoảng ngày tạo/ngày liên hệ.
+
+Giao diện Khách tiềm năng hiện dùng Kanban với bốn nhóm:
+
+- `NEW` — Mới.
+- `CONTACTED` — Đang chăm sóc.
+- `TEST_DRIVEN` và `NEGOTIATING` — Đang cân nhắc.
+- `WON` và `LOST` — Kết quả.
+
+Thẻ vẫn hiển thị đúng trạng thái backend, mã Lead, khách hàng, nguồn, điểm và lịch follow-up. Nhóm `Kết quả` không gộp hoặc thay đổi dữ liệu trạng thái. Các thẻ được chọn để xem nhật ký hoạt động ở khung bên cạnh; nếu màn hình hẹp, bảng có thể cuộn ngang.
+
+Trang hiện hỗ trợ tìm kiếm, lọc nguồn/mức ưu tiên/quá hạn, sắp xếp và phân trang. Không dùng kéo-thả để đổi trạng thái: cần xác nhận policy và endpoint chuyển trạng thái trước khi cung cấp thao tác đó. Phân loại AI, nhân viên phụ trách và ngày liên hệ gần nhất chưa được thể hiện trên thẻ hiện tại.
+
+### 7.3. Tạo Lead
+
+Request Backend:
+
+- Bắt buộc: `customerId`, `interestedModelId`, `source`.
+- Tuỳ chọn: `budgetMin`, `budgetMax`, `priority`.
+- `assignedSalesStaffId` chỉ gửi theo luồng Manager; Staff không được gửi field này vì Backend tự gán owner.
+
+Các giá trị enum nguồn và mức ưu tiên phải đọc từ API hoặc contract; không hard-code như dữ liệu thật nếu chưa có nguồn chính thức.
+
+Contract hiện tại khai báo:
+
+- `source`: `WEB_PORTAL`, `SHOWROOM_DIRECT`, `HOTLINE`, `FACEBOOK`, `EVENT`, `SHOWROOM`, `WEBSITE`, `PHONE`, `REFERRAL`, `OTHER`.
+- `priority`: `LOW`, `NORMAL`, `HIGH`, `URGENT`.
+- `temperature`/AI classification: `HOT`, `WARM`, `COLD`.
+
+### 7.4. Chức năng
+
+- Trang Kanban hiện tại hỗ trợ xem Lead, chọn Lead và xem lịch sử tương tác; chưa cung cấp luồng tạo Lead hoặc cập nhật trạng thái.
+- Khung Hoạt động hỗ trợ ghi nhận cuộc gọi, email, gặp khách, tư vấn, lái thử, ghi chú hoặc theo dõi.
+- Form hoạt động lưu nội dung, thời điểm phát sinh và có thể đặt lịch follow-up tiếp theo.
+- Không có endpoint chuyển đổi Lead thành Customer trong `LeadController` hiện tại. Tạo/đối chiếu Customer trước, sau đó tạo Lead bằng `customerId`; nếu nghiệp vụ cần một thao tác chuyển đổi nguyên tử, cần yêu cầu Backend bổ sung contract.
+- Phân công lại chỉ khi vai trò cho phép.
+- `LOST` có thể chuyển theo policy; `WON` là enum nhưng endpoint cập nhật status hiện từ chối chuyển trực tiếp sang `WON`. Không đưa `WON` thành thao tác UI cho tới khi Backend xác nhận luồng chốt thắng.
+
+### 7.5. Lead Activity
+
+API:
+
+- `GET /api/v1/sales/leads/{leadId}/activities`
+- `POST /api/v1/sales/leads/{leadId}/activities`
+
+Hoạt động hiển thị theo timeline, gồm loại, thời gian, nội dung và kết quả. `LeadActivityResponse` chỉ trả `createdBy` dạng user ID; muốn hiện tên nhân viên cần API tra cứu thông tin nhân sự.
+
+Staff Portal tải tối đa 10 hoạt động mới nhất cho Lead đang chọn. Khi ghi hoạt động thành công, trang làm mới timeline và danh sách Lead từ API. Trong chế độ demo, hoạt động mẫu được gắn nhãn minh họa và không thể ghi/lưu.
+
+Backend cho phép `CAR_SALES_STAFF` và `SALES_MANAGER` tạo hoạt động; `GENERAL_MANAGER` chỉ xem. Giao diện ẩn thao tác ghi nhận với vai trò chỉ đọc.
+
+---
+
+## 8. Customer CRM
+
+### 8.1. Thông tin khách hàng
 
 - Customer ID.
 - Họ tên.
 - Số điện thoại.
 - Email.
 - Địa chỉ.
-- Mã định danh nếu người dùng có quyền xem.
-- Lead nguồn và nhân viên phụ trách.
-- Nhu cầu, dòng xe quan tâm.
-- Lịch sử tương tác.
-- Lịch sử lái thử.
+- Giấy tờ định danh với điều kiện quyền xem.
+- Phương thức liên hệ ưu tiên.
+- Đồng ý tiếp thị.
+- Nhân viên phụ trách nếu có thể suy ra từ Lead/hợp đồng liên quan; `CustomerResponse` hiện không có trường assigned staff riêng.
+
+### 8.2. Giao diện chi tiết
+
+Sử dụng tab hoặc section:
+
+- Tổng quan.
+- Hoạt động.
+- Lái thử.
 - Báo giá.
 - Hợp đồng.
-- Các VIN liên quan và liên kết VIN 360.
+- Xe liên quan.
+- VIN 360.
 
-**UI:** Dùng tab hoặc section: Tổng quan, Hoạt động, Lái thử, Báo giá, Hợp đồng, Xe sở hữu. Không đưa mọi thông tin vào một form dài.
+Không đặt toàn bộ thông tin lịch sử trong một form dài.
 
-**Bảo mật:** Che số định danh và thông tin nhạy cảm nếu role không có quyền. Không xóa khách hàng đã có giao dịch; xử lý theo quy trình Backend.
+### 8.3. API
 
-### 5.4. Test Drive – Lái thử
+- `POST /api/v1/sales/customers`
+- `GET /api/v1/sales/customers`
+- `GET /api/v1/sales/customers/{customerId}`
+- `PATCH /api/v1/sales/customers/{customerId}`
 
-**Danh sách và lịch:** Có chế độ Calendar ngày/tuần và bảng danh sách; bộ lọc theo ngày, trạng thái, xe, nhân viên.
+`POST` yêu cầu `fullName` và `phone`; danh sách nhận `page`, `pageSize`, `q` và `sort` (`createdAt` hoặc `fullName`). Customer API không có field nhân viên phụ trách trong request/response hiện tại.
 
-**Thông tin lịch:**
+Không xóa Customer đã phát sinh giao dịch. Không hiển thị giấy tờ đầy đủ cho role không có quyền.
 
-- Lead/Customer.
-- Xe và phiên bản.
-- VIN/xe lái thử từ Vehicle Service nếu được cấp.
-- Ngày, giờ và thời lượng.
-- Nhân viên phụ trách.
-- Ảnh giấy phép lái xe nếu API yêu cầu; dữ liệu này phải được bảo vệ.
+Lưu ý bảo mật: `CustomerResponse` hiện có `identityNumber`, và controller chưa thể hiện cơ chế che field theo permission riêng. Không coi việc ẩn field trên UI là bảo vệ API; cần Backend owner xác nhận hoặc bổ sung field-level authorization trước khi hiển thị giấy tờ cho Staff.
+
+---
+
+## 9. Lái thử
+
+### 9.1. Chức năng
+
+- Xem lịch lái thử theo ngày, tuần và dạng bảng.
+- Tạo lịch lái thử.
+- Đổi lịch hoặc hủy.
+- Ghi trạng thái hoàn thành.
+- Ghi feedback sau lái thử.
+- Kiểm tra trùng lịch theo VIN và nhân viên.
+
+### 9.2. Thông tin lịch
+
+- `leadId` liên kết Lead.
+- `vin` xe lái thử.
+- `appointmentDate`.
+- `licenseImageUrl` hợp lệ theo yêu cầu API hiện tại.
+- Thời lượng do Backend quy định.
 - Trạng thái.
-- Feedback sau lái thử.
+- Feedback.
 
-**Chức năng:** tạo lịch, xem, đổi lịch, hủy, xác nhận, ghi nhận hoàn thành và kết quả. Kiểm tra trùng lịch nếu API hỗ trợ.
+Contract `CreateTestDriveRequest` hiện yêu cầu Lead ID, VIN, ngày giờ hẹn và URL ảnh giấy phép lái xe; không gửi `customerId` thay cho `leadId`.
 
-**Trạng thái SQL hiện có:** `SCHEDULED`, `COMPLETED`, `CANCELLED`. Không tự tạo thêm trạng thái Backend.
+### 9.3. Trạng thái
 
-### 5.5. Quotation – Báo giá
+- `SCHEDULED`
+- `COMPLETED`
+- `CANCELLED`
 
-**Mục tiêu:** Tạo báo giá minh bạch theo dòng xe, phiên bản, màu và các khoản chi phí.
+Frontend không đổi trạng thái bằng thao tác local. Chỉ dùng response hoặc dữ liệu refresh từ API.
 
-**Bố cục đề xuất:**
+### 9.4. API
 
-- Header: mã báo giá, khách hàng, nhân viên, ngày tạo, hiệu lực và trạng thái.
-- Cột nội dung: chọn khách hàng; chọn dòng xe/phiên bản/màu từ Vehicle Catalog; cấu hình phụ kiện và bảo hiểm; ưu đãi/chiết khấu theo quyền.
-- Cột tổng hợp: giá xe, phụ kiện, bảo hiểm, giảm giá, phí trước bạ, phí đăng ký và tổng chi phí dự kiến.
-- Footer: lưu nháp, xem trước/in, gửi khách, nhân bản hoặc tạo hợp đồng khi đủ điều kiện và API hỗ trợ.
+- `POST /api/v1/sales/test-drives`
+- `GET /api/v1/sales/test-drives`
+- `GET /api/v1/sales/test-drives/{id}`
+- `PATCH /api/v1/sales/test-drives/{id}`
+- `PATCH /api/v1/sales/test-drives/{id}/status`
+- `PATCH /api/v1/sales/test-drives/{id}/feedback`
 
-**Yêu cầu bắt buộc:**
+---
 
-- Giá niêm yết phải lấy từ nguồn dữ liệu chính thức.
-- Phí trước bạ, phí đăng ký, bảo hiểm, phụ kiện và khuyến mãi phải lấy từ API/cấu hình được duyệt; không hard-code công thức.
-- Các tham số phí phải có thời điểm áp dụng/hiệu lực nếu API cung cấp.
-- Hiển thị tách biệt giá xe, chi phí tùy chọn, giảm giá, phí thu hộ và tổng dự kiến.
-- Phải thể hiện rõ báo giá chỉ là dự toán/đề nghị, chưa phải hợp đồng và chưa xác nhận giao dịch.
-- Chiết khấu vượt hạn mức phải chuyển cấp có thẩm quyền; Sales Staff không tự phê duyệt.
+## 10. Báo giá
 
-**Schema SQL hiện có:** `sales_quotations` có `base_price`, `discount_amount`, `registration_fee_estimated`, `insurance_estimated`, `total_amount`, `requires_manager_approval`, `approval_status`. Chưa thấy cột phụ kiện trong đoạn schema hiện có; không tự suy diễn API/DB.
+### 10.1. Mục tiêu
 
-**Trạng thái approval SQL:** `DRAFT`, `PENDING`, `APPROVED`, `REJECTED`.
+Báo giá thể hiện rõ giá xe, phụ kiện, bảo hiểm, giảm giá, phí đăng ký ước tính và tổng chi phí dự kiến.
 
-### 5.6. VIN Hold – Giữ xe
+### 10.2. Dữ liệu cấu hình
 
-**Mục tiêu:** Gửi yêu cầu giữ một VIN cụ thể cho Lead/Customer theo chính sách đại lý.
+- `leadId`; customer được suy ra từ Lead trong API. `CreateQuotationRequest` hiện không nhận `customerId` riêng.
+- Dòng xe, variant và màu từ nguồn Vehicle Catalog.
+- Giá xe.
+- Phụ kiện.
+- Bảo hiểm.
+- Chiết khấu.
+- Phí đăng ký ước tính.
+- Ngày hiệu lực báo giá.
 
-**Danh sách:**
+Frontend không được hard-code giá niêm yết, công thức phí, tỷ lệ khuyến mãi hoặc hạn mức chiết khấu.
+Quotation API hiện nhận `leadId`, `variantId`, `basePrice`, `discountAmount`, `accessoriesAmount`, `registrationFeeEstimated`, `insuranceEstimated` và `validUntil`; không thấy itemized accessory/insurance catalog fields trong DTO hiện tại. Xác nhận nguồn giá/variant với Vehicle owner trước khi dựng form.
 
-- Hold/Reservation ID.
-- VIN.
-- Dòng xe, phiên bản, màu.
-- Lead/Customer.
-- Báo giá/hợp đồng liên quan nếu có.
-- Người yêu cầu.
-- Người duyệt nếu có.
-- Thời điểm tạo, hạn giữ.
-- Loại hold.
-- Trạng thái.
+### 10.3. Tính năng
 
-**Chức năng:** tìm VIN từ Vehicle Service; kiểm tra trạng thái; gửi yêu cầu giữ; xem kết quả; theo dõi hết hạn, hủy, gia hạn hoặc chuyển sang hợp đồng nếu API cho phép.
+- Tạo bản nháp.
+- Xem trước.
+- Sửa các trường trong trạng thái cho phép.
+- Gửi xem xét.
+- Gửi duyệt nếu discount vượt hạn mức.
+- Từ chối hoặc duyệt do Sales Manager.
+- Tạo hợp đồng sau khi báo giá được duyệt và VIN Reservation đủ điều kiện.
 
-**Loại hold SQL:** `PRE_ORDER_INCOMING`, `STOCK_HOLD`.
+Sales API hiện không có endpoint clone báo giá; không hiển thị thao tác này như chức năng backend.
 
-**Trạng thái SQL:** `PENDING_DEPOSIT`, `LOCKED`, `EXPIRED`, `CANCELLED`, `CONVERTED_CONTRACT`.
+### 10.4. Trạng thái
 
-**Quy tắc cạnh tranh:**
+- `DRAFT`
+- `PENDING`
+- `APPROVED`
+- `REJECTED`
 
-- Backend là nơi khóa VIN thực tế và chống giữ/bán trùng.
-- Frontend không được tự cập nhật trạng thái tồn kho.
-- Nếu API trả conflict (ví dụ HTTP 409), hiển thị thông báo VIN không còn khả dụng và tải lại dữ liệu.
-- Không tự retry lệnh tạo hold nếu API chưa có cơ chế idempotency.
-- Không hiển thị “Đã giữ xe” chỉ vì nhân viên bấm Gửi yêu cầu.
-- Luồng xe đang về phải phân biệt với xe có sẵn; không coi xe incoming là xe sẵn sàng bàn giao.
+### 10.5. Request tạo
 
-### 5.7. Contract – Hợp đồng
+```json
+{
+  "leadId": "uuid",
+  "variantId": 1,
+  "basePrice": "100000000.00",
+  "discountAmount": "0.00",
+  "accessoriesAmount": "0.00",
+  "registrationFeeEstimated": "0.00",
+  "insuranceEstimated": "0.00",
+  "validUntil": "2026-12-31T17:00:00+07:00"
+}
+```
 
-**Mục tiêu:** Tạo hợp đồng từ báo giá hợp lệ và theo dõi tình trạng ký.
+Tất cả số tiền dùng chuỗi hoặc `BigDecimal` theo contract backend. Không dùng số thập phân JavaScript làm nguồn tính toán nghiệp vụ.
 
-**Danh sách:**
+### 10.6. API
+
+- `POST /api/v1/sales/quotations`
+- `GET /api/v1/sales/quotations`
+- `GET /api/v1/sales/quotations/{id}`
+- `PATCH /api/v1/sales/quotations/{id}`
+- `POST /api/v1/sales/quotations/{id}/submit`
+- `POST /api/v1/sales/quotations/{id}/approve`
+- `POST /api/v1/sales/quotations/{id}/reject`
+
+Mã approval của Manager chỉ được thực hiện qua role `SALES_MANAGER`.
+
+---
+
+## 11. VIN Hold – Giữ xe
+
+### 11.1. Mục tiêu
+
+Giữ một VIN cụ thể trong thời gian cho phép, chống cùng một lúc nhiều người giữ hoặc bán trùng VIN.
+
+### 11.2. Loại giữ
+
+- `PRE_ORDER_INCOMING`: xe hãng đang về.
+- `STOCK_HOLD`: xe có trong tồn kho.
+
+Xe đang về không được hiển thị là xe sẵn sàng bàn giao.
+
+### 11.3. Trạng thái
+
+- `PENDING_DEPOSIT`
+- `LOCKED`
+- `EXPIRED`
+- `CANCELLED`
+- `CONVERTED_CONTRACT`
+
+### 11.4. Request tạo
+
+```json
+{
+  "leadId": "uuid",
+  "quotationId": "uuid",
+  "vin": "RL4BZ3CDX99900101",
+  "holdType": "STOCK_HOLD"
+}
+```
+
+VIN phải là chuỗi 17 ký tự hợp lệ.
+
+### 11.5. Chức năng
+
+- Tìm VIN từ Vehicle Service.
+- Kiểm tra trạng thái VIN.
+- Tạo Reservation.
+- Gia hạn nếu được quyền và API cho phép.
+- Hủy.
+- Xác nhận đặt cọc.
+- Chuyển sang hợp đồng.
+
+### 11.6. API
+
+- `GET /api/v1/sales/vin-reservations`
+- `POST /api/v1/sales/vin-reservations`
+- `GET /api/v1/sales/vin-reservations/{id}`
+- `POST /api/v1/sales/vin-reservations/{id}/extend`
+- `POST /api/v1/sales/vin-reservations/{id}/cancel`
+- `POST /api/v1/sales/vin-reservations/{id}/confirm-deposit`
+
+Frontend phải xử lý HTTP `409` khi VIN không còn khả dụng, không tự retry tạo giữ khi chưa có idempotency và không hiển thị “Đã giữ VIN” chỉ sau thao tác người dùng.
+
+---
+
+## 12. Hợp đồng mua bán
+
+### 12.1. Điều kiện
+
+Hợp đồng chỉ được tạo từ:
+
+- Báo giá có trạng thái hợp lệ.
+- VIN Reservation còn hiệu lực hoặc đã khóa.
+- Customer và Lead đã được xác nhận theo API.
+
+### 12.2. Request tạo
+
+```json
+{
+  "reservationId": "uuid",
+  "paymentMethodExpected": "BANK_TRANSFER"
+}
+```
+
+Giá trị phương thức thanh toán hỗ trợ từ backend:
+
+- `CASH`
+- `BANK_TRANSFER`
+- `FINANCING`
+- `OTHER`
+
+### 12.3. Thông tin hiển thị
 
 - Mã hợp đồng.
 - Khách hàng.
-- Dòng xe/phiên bản/màu.
-- VIN nếu đã được phân bổ hợp lệ.
+- Lead liên quan.
+- VIN.
+- Dòng xe, variant và màu.
 - Giá trị hợp đồng.
-- Tổng đã thanh toán được Finance xác nhận.
+- Số tiền đã xác nhận.
 - Số còn phải thanh toán.
 - Nhân viên phụ trách.
-- Ngày tạo/ngày ký.
+- Ngày tạo.
+- Ngày ký nếu Backend cung cấp.
 - Trạng thái.
 
-**Chi tiết:** Thông tin hợp đồng, bên mua/bên bán, xe và VIN, cấu phần giá, điều khoản, lịch thanh toán, hồ sơ vay, tài liệu và lịch sử thay đổi.
+### 12.4. Trạng thái
 
-**Chức năng:** tạo bản nháp từ báo giá hợp lệ; xem/in hợp đồng nếu được phép; theo dõi trạng thái ký; xem lịch sử và liên kết thanh toán.
+- `DRAFT`
+- `DEPOSITED`
+- `DISBURSED`
+- `FULLY_PAID`
+- `CANCELLED`
 
-**Quy tắc:**
+Không tự diễn giải `DISBURSED` là “đã giải ngân” trừ khi contract backend và Finance xác nhận cùng ý nghĩa.
 
-- Không tự sinh số hợp đồng nếu Backend chịu trách nhiệm sinh mã.
-- Không tự đánh dấu hợp đồng đã ký.
-- Không cho phép sửa/xóa hợp đồng đã phát sinh giao dịch.
-- Không gắn VIN không hợp lệ hoặc VIN chưa được phân bổ/giữ theo quy trình.
-- Không tự coi báo giá được khách đồng ý là hợp đồng đã ký.
+### 12.5. API
 
-**Trạng thái SQL hiện có:** `DRAFT`, `DEPOSITED`, `DISBURSED`, `FULLY_PAID`, `CANCELLED`. Lưu ý: trạng thái `DISBURSED` trong schema cần được Backend giải thích chính xác trước khi UI diễn giải thành “đã giải ngân” hay một ý nghĩa khác.
+- `POST /api/v1/sales/contracts`
+- `GET /api/v1/sales/contracts`
+- `GET /api/v1/sales/contracts/{id}`
+- `PATCH /api/v1/sales/contracts/{id}`
 
-### 5.8. Deposit & Payment – Đặt cọc và thanh toán
+Frontend không tự sinh số hợp đồng, không đánh dấu đã ký, không sửa hoặc xóa hợp đồng đã phát sinh giao dịch.
 
-**Mục tiêu:** Theo dõi các khoản khách phải trả và tình trạng xác nhận giao dịch.
+---
 
-**Các trường hợp cần hỗ trợ:**
+## 13. Đặt cọc và thanh toán
 
-- Đặt cọc.
-- Thanh toán đợt 1, đợt 2, các đợt tiếp theo.
-- Thanh toán toàn bộ một lần.
-- Thanh toán phần còn lại trước khi giao xe.
-- Giao dịch chờ xác nhận, đã xác nhận, bị void/hủy theo Finance.
-- Hoàn tiền chỉ hiển thị/theo dõi nếu API và phân quyền cho phép.
+### 13.1. Mục tiêu
 
-**Bố cục:**
+Theo dõi yêu cầu thu, chứng từ chuyển tiền và giao dịch đã được Finance xác nhận.
 
-- Tóm tắt hợp đồng: giá trị hợp đồng, khoản phải thu, đã xác nhận, còn lại.
-- Timeline giao dịch: ngày, mục đích, số tiền, phương thức, mã tham chiếu, trạng thái, người xác nhận.
-- Form gửi thông tin thanh toán/chứng từ nếu API hỗ trợ.
-- Lọc theo hợp đồng, khách, ngày, phương thức, trạng thái.
+### 13.2. Bố cục
 
-**Phân biệt bắt buộc:**
+- Tóm tắt giá trị hợp đồng.
+- Tổng đã xác nhận.
+- Số còn lại.
+- Timeline giao dịch chỉ hiển thị nếu Finance/API cung cấp dữ liệu giao dịch.
+- Sales Service hiện có endpoint xác nhận tiền nhưng chưa thấy API list payment transaction riêng; không tự dựng lịch sử từ số tổng.
 
-- Khách thông báo đã chuyển tiền.
-- Nhân viên Sales gửi thông tin/chứng từ thanh toán.
-- Finance/Cashier xác nhận giao dịch thực nhận.
-- Chỉ giao dịch `CONFIRMED` mới được tính vào số tiền đã thu; `PENDING` không được tính là đã thu.
+### 13.3. Phân biệt trạng thái
 
-**Schema Finance hiện có:** `transactions` với `payment_purpose` gồm `CAR_DEPOSIT`, `CONTRACT_INSTALLMENT`, `REGISTRATION_FEE`, `PLATE_FEE`, `SERVICE_PAYMENT`; `payment_method` gồm `CASH`, `BANK_TRANSFER`, `POS`, `CREDIT`; `status` gồm `PENDING`, `CONFIRMED`, `VOIDED`.
+- Khách nói đã chuyển tiền: chưa phải giao dịch xác nhận.
+- Sales gửi thông tin/chứng từ: yêu cầu hoặc bản ghi chờ xử lý.
+- Finance xác nhận: giao dịch thực nhận.
+- Chỉ tính khoản tiền đã được Finance xác nhận theo response Backend.
+- Không tự thêm trạng thái `CONFIRMED`, `PENDING` hoặc `VOIDED` nếu endpoint/DTO tích hợp không trả các trạng thái này.
 
-**Quyền:** `FINANCE_CASHIER` hiện có permission `PAYMENT_CONFIRM`. Sales Staff không mặc nhiên có quyền xác nhận tiền thực nhận, void giao dịch hoặc hoàn tiền.
+### 13.4. Quyền
 
-### 5.9. Financing – Hồ sơ trả góp
+- `FINANCE_CASHIER` là role duy nhất xác nhận tiền.
+- Sales Staff không xác nhận tiền thực nhận.
+- Sales Manager không xác nhận tiền nếu Backend quy định role hiện tại.
+- Không cho void hoặc hoàn tiền nếu không có API và permission.
 
-**Mục tiêu:** Cho Sales theo dõi hồ sơ vay của khách mua xe trả góp. Đây là luồng tùy chọn, không áp dụng với khách thanh toán toàn bộ.
+### 13.5. API
 
-**Thông tin giao diện dự kiến, chỉ triển khai trường nào được API xác nhận:**
+- `POST /api/v1/sales/vin-reservations/{reservationId}/confirm-deposit`
+- `POST /api/v1/sales/contracts/{contractId}/confirm-payment`
 
-- Khách hàng và hợp đồng liên quan.
-- Ngân hàng/đơn vị tài trợ.
-- Giá trị hợp đồng.
-- Số tiền khách tự thanh toán.
-- Số tiền đề nghị vay.
-- Thời hạn vay.
-- Danh mục hồ sơ/tài liệu cần nộp.
-- Ngày gửi hồ sơ.
-- Trạng thái tiếp nhận/thẩm định/phê duyệt/từ chối.
-- Số tiền được duyệt và tình trạng giải ngân nếu API cung cấp.
-- Ghi chú và lịch sử cập nhật.
+Hai endpoint yêu cầu role `FINANCE_CASHIER` và feature flag `sales.features.finance-confirmations-enabled` (mặc định tắt). Không tạo màn hình xác nhận cho Sales Staff.
 
-**Quy tắc:**
+---
 
-- Không tự tạo hồ sơ vay giả hoặc tự kết luận khách đã được duyệt.
-- Không tự kết luận giải ngân thành công.
-- Không lưu file giấy tờ nhạy cảm ở localStorage hoặc log trình duyệt.
-- Chỉ hiển thị trạng thái do ngân hàng/Finance/Backend cung cấp.
-- Nếu chưa có API contract, chỉ lập UI skeleton hoặc mock có nhãn DEMO sau khi người dùng đồng ý; không mô phỏng quy trình thành công.
+## 14. Hồ sơ trả góp
 
-**Hiện trạng:** Trong `06_finance.sql` đã thấy invoice/transaction nhưng chưa thấy bảng hồ sơ vay ngân hàng. AI phải báo cáo đây là khoảng trống cần Backend/Finance xác nhận; không tự tạo schema.
+### 14.1. Điều kiện hiển thị
 
-### 5.10. Registration Fees – Thu hộ, chi hộ đăng ký xe
+Chỉ hiển thị hồ sơ vay cho hợp đồng có `paymentMethodExpected = FINANCING`.
 
-**Mục tiêu:** Theo dõi dịch vụ đại lý thực hiện thủ tục đăng ký xe hộ khách. Đây là khoản thu hộ – chi hộ, không phải doanh thu bán xe.
+### 14.2. Thông tin
 
-**Thông tin dự kiến:**
+- Khách hàng.
+- Hợp đồng.
+- Ngân hàng.
+- Mã hồ sơ ngân hàng.
+- Số tiền vay đề nghị.
+- Lãi suất.
+- Kỳ hạn vay.
+- Giấy bảo lãnh nếu Backend cung cấp URL an toàn.
+- Ghi chú.
+- Trạng thái.
 
-- Khách hàng, hợp đồng và VIN liên quan.
-- Các khoản phí theo cấu hình: lệ phí trước bạ, phí biển số/đăng ký và khoản hợp lệ khác.
-- Số tiền dự kiến thu.
-- Số tiền thực tế khách nộp.
-- Giao dịch thu đã được Finance xác nhận hay chưa.
-- Khoản chi thực tế và chứng từ chi nếu Finance API hỗ trợ.
-- Số dư/chênh lệch cần hoàn lại hoặc thu bổ sung.
-- Trạng thái đối soát.
+### 14.3. Trạng thái cần lấy đúng từ API
 
-**Quy tắc:**
+Frontend không tự suy diễn tên trạng thái từ nghiệp vụ ngân hàng. Chỉ render enum Backend trả về.
 
-- Phân biệt phí ước tính trong báo giá và khoản thu/chi thực tế.
-- Không coi số tiền dự kiến là tiền đã thu.
-- Không tự xác nhận khoản chi hoặc hoàn tiền.
-- Không cộng các khoản thu hộ – chi hộ vào doanh thu bán xe.
-- Giao dịch thu đăng ký có thể liên quan `REGISTRATION_FEE` hoặc `PLATE_FEE` trong Finance SQL; phải mapping đúng theo API.
-- SQL hiện thấy transaction thu nhưng chưa thấy cấu trúc riêng thể hiện chi hộ/đối soát chi. Phải yêu cầu Backend/Finance xác nhận API và dữ liệu; không tự tạo endpoint hoặc bảng.
+### 14.4. API
 
-### 5.11. Vehicle Delivery – Giao xe và PDI
+- `GET /api/v1/sales/bank-loan-dossiers`
+- `GET /api/v1/sales/bank-loan-dossiers/{dossierId}`
+- `GET /api/v1/sales/contracts/{contractId}/bank-loan-dossier`
+- `POST /api/v1/sales/contracts/{contractId}/bank-loan-dossier`
+- `PATCH /api/v1/sales/contracts/{contractId}/bank-loan-dossier`
+- `PATCH /api/v1/sales/contracts/{contractId}/bank-loan-dossier/status`
 
-**Mục tiêu:** Theo dõi điều kiện và quá trình bàn giao xe đã bán.
+Các endpoint hồ sơ vay đã có trong source nhưng feature flag `sales.features.bank-loan-dossiers-enabled` mặc định tắt. Chỉ kết nối thật sau khi Backend owner xác nhận flag/dependency của môi trường. Không tự kết luận giải ngân thành công khi API chưa cập nhật trạng thái.
 
-**Thông tin:**
+---
 
-- Customer và hợp đồng.
-- VIN, số máy và thông tin xe từ Vehicle Service.
-- Ngày/giờ hẹn bàn giao.
-- Tình trạng thanh toán do Finance xác nhận.
-- Trạng thái PDI do bộ phận/kho xe có thẩm quyền cập nhật.
-- Checklist PDI, hình ảnh, lỗi cần xử lý nếu API hỗ trợ.
-- Phụ kiện, giấy tờ và quà tặng bàn giao.
-- Odometer.
-- Biên bản bàn giao và chữ ký khách.
-- Trạng thái bàn giao.
+## 15. Thu hộ – chi hộ đăng ký xe
 
-**Quy tắc:**
+### 15.1. Nguyên tắc
 
-- Sales có thể theo dõi và phối hợp lịch bàn giao; không tự xác nhận PDI đạt nếu quyền thuộc Vehicle Warehouse.
-- Không tự thay đổi tồn kho hoặc VIN.
-- Không cho hoàn tất bàn giao nếu Backend trả điều kiện chưa đạt.
-- Không tự giả lập chữ ký khách.
-- Handover phải liên kết đúng một hợp đồng/VIN theo API.
+Đây là khoản đại lý thu hoặc chi thay cho khách để thực hiện thủ tục đăng ký xe.
 
-**SQL hiện có:** `vehicle_handovers` có `contract_id`, `vin`, `sales_staff_id`, `handover_date`, `odometer_reading`, `checklist_result`, `customer_signature_url`, `status` (`DRAFT`, `COMPLETED`). Không tự suy diễn checklist JSON nếu chưa có contract cụ thể.
+- Không cộng vào doanh thu bán xe.
+- Phân biệt số tiền ước tính và số tiền thực thu/chi.
+- Không hiển thị số thực thu nếu không có giao dịch xác nhận.
+- Không cho Sales xác nhận chi hộ hoặc hoàn tiền.
 
-### 5.12. VIN 360 – Hồ sơ xe theo VIN
+### 15.2. Trường dữ liệu
 
-**Mục tiêu:** Tra cứu thông tin và timeline vòng đời xe theo VIN, tạo liên kết Sales với Service/Parts/Warranty/Recall.
+- Hợp đồng liên quan.
+- VIN.
+- Khách hàng.
+- Lệ phí trước bạ ước tính.
+- Phí biển số ước tính.
+- Phí đăng kiểm ước tính.
+- Phí dịch vụ.
+- Nhân viên phụ trách.
+- Ghi chú.
+- Trạng thái hồ sơ.
+- Mã hồ sơ đăng ký nếu Backend cấp.
 
-**Thông tin có thể hiển thị tùy API và permission:**
+### 15.3. API
 
-- VIN, số máy, dòng xe, phiên bản, màu.
-- Trạng thái kho/xe incoming/xe trưng bày/xe lái thử.
-- Hold/reservation history.
+- `GET /api/v1/sales/registration-expenses`
+- `GET /api/v1/sales/registration-expenses/{id}`
+- `GET /api/v1/sales/contracts/{contractId}/registration-expense`
+- `POST /api/v1/sales/contracts/{contractId}/registration-expense`
+- `PATCH /api/v1/sales/contracts/{contractId}/registration-expense`
+- `PATCH /api/v1/sales/contracts/{contractId}/registration-expense/status`
+
+Phần thu/chi thực tế và đối soát chỉ hiển thị trường Backend trả về; không tự tạo.
+
+---
+
+## 16. Bàn giao xe và PDI
+
+### 16.1. Điều kiện bàn giao
+
+Chỉ cho phép hoàn tất khi Backend xác nhận:
+
+- Hợp đồng ở trạng thái đủ điều kiện thanh toán.
+- Số tiền đã xác nhận đủ theo contract.
+- VIN trùng hợp đồng.
+- PDI đạt.
+- Checklist bắt buộc hoàn thành.
+- Dữ liệu chữ ký hợp lệ nếu có.
+
+Frontend không tự xác nhận PDI hoặc thanh toán.
+
+### 16.2. Thông tin
+
+- Contract.
+- VIN.
+- Khách hàng.
+- Nhân viên Sales.
+- `handoverDate`.
+- `odometerReading`.
+- `checklistResult`.
+- `customerSignatureUrl`.
+- Trạng thái.
+
+Contract hiện yêu cầu đủ bốn trường này để tạo handover. Khi hoàn tất, Backend kiểm tra hợp đồng đã thanh toán đủ, reservation còn hợp lệ, checklist/signature hợp lệ và PDI từ Vehicle Service ở trạng thái `PASSED`; nếu Vehicle Service không khả dụng, thao tác bị từ chối.
+
+### 16.3. Trạng thái
+
+- `DRAFT`
+- `COMPLETED`
+
+### 16.4. API
+
+- `GET /api/v1/sales/vehicle-handovers`
+- `GET /api/v1/sales/vehicle-handovers/{handoverId}`
+- `POST /api/v1/sales/contracts/{contractId}/vehicle-handover`
+- `PATCH /api/v1/sales/vehicle-handovers/{handoverId}`
+- `POST /api/v1/sales/vehicle-handovers/{handoverId}/complete`
+
+Không thay đổi tồn kho hoặc VIN từ frontend.
+
+---
+
+## 17. VIN 360
+
+### 17.1. Mục tiêu
+
+Tạo hồ sơ tổng hợp vòng đời một xe theo VIN.
+
+### 17.2. Phần dữ liệu
+
+- Thông tin VIN và số máy.
+- Dòng xe, phiên bản, màu.
+- Trạng thái kho.
+- Lịch sử giữ xe.
 - Hợp đồng và ngày bán.
-- Chủ xe hiện tại.
+- Chủ xe.
 - Ngày bàn giao và PDI.
-- Lịch sử bảo dưỡng/sửa chữa.
-- Bảo hành/claim.
+- Lịch sử bảo dưỡng.
+- Claim bảo hành.
 - Triệu hồi.
-- Lịch sử phụ tùng liên quan nếu API cấp.
+- Phụ tùng liên quan.
 
-**Quy tắc:** VIN 360 là màn hình tra cứu tích hợp. Sales không được chỉnh sửa dữ liệu thuộc Vehicle, Service, Parts hoặc Warranty. Nếu một nguồn dữ liệu chưa có API, hiển thị “Chưa có dữ liệu tích hợp” thay vì tự tạo lịch sử giả.
+### 17.3. Quy tắc
 
----
-
-## 6. GIAO DIỆN VÀ DESIGN SYSTEM
-
-### 6.1. Định hướng tổng thể
-
-Giữ nhận diện giao diện hiện có của Sales Staff Portal:
-
-- Sidebar navy/xanh đậm.
-- Header sáng, tìm kiếm và thông báo.
-- Nền nội dung sáng, card trắng, đường viền nhẹ.
-- Typography dễ đọc, phân cấp rõ ràng.
-- Màu trạng thái nhất quán; không dùng quá nhiều màu trang trí.
-- Responsive cho desktop, tablet và mobile.
-
-Không tạo giao diện khác hẳn với `SalesLayout`, `SalesSidebar`, `SalesHeader` và CSS hiện có.
-
-### 6.2. Quy tắc bố cục
-
-- Dashboard: KPI cards, chart, pipeline, task list.
-- Danh sách: page heading + KPI phụ nếu cần + search/filter toolbar + table + pagination.
-- Chi tiết: header thông tin chính + status + tab/section.
-- Form nhiều bước: chia section rõ, có summary bên cạnh khi phù hợp.
-- Báo giá: ưu tiên bố cục hai cột; cấu hình xe ở cột chính, tổng hợp giá ở cột phụ.
-- Thanh toán: summary số tiền và timeline giao dịch.
-- Financing/Registration: form và timeline/trạng thái, không gộp vào báo giá.
-- Không dùng modal khổng lồ cho toàn bộ quy trình; modal chỉ dành cho thao tác ngắn/xác nhận.
-
-### 6.3. Thành phần dùng chung nên tái sử dụng
-
-Trước khi tạo component mới, kiểm tra `packages/ui` và code hiện tại. Có thể cần các component Sales dùng chung:
-
-- PageHeader / Breadcrumb.
-- StatCard.
-- SearchFilterBar.
-- DataTable / Pagination.
-- StatusBadge.
-- EmptyState / ErrorState / LoadingState.
-- ConfirmDialog.
-- CustomerPicker.
-- VehiclePicker / VINLookup.
-- MoneyDisplay / CurrencyInput.
-- ActivityTimeline.
-- FileUpload nếu có API và bảo mật phù hợp.
-
-Không tạo component chung trong shared package nếu chỉ Sales sử dụng và chưa được nhóm thống nhất; có thể để trong `features/sales/components/`.
-
-### 6.4. Quy tắc tương tác
-
-Mọi nút phải có hành động thực tế. Không để nút trang trí hoặc thông báo thành công giả.
-
-- Nút lưu phải validate và gọi service phù hợp.
-- Nút gửi phải có loading/disabled để tránh gửi lặp.
-- Thao tác nguy hiểm phải có xác nhận.
-- Khi lỗi API, giữ dữ liệu form phù hợp và hiển thị thông báo dễ hiểu.
-- Khi không có quyền, ẩn hoặc disable hành động và giải thích phù hợp.
-- Không dùng toast “thành công” trước khi API trả thành công.
+- Chỉ hiển thị dữ liệu từ API được phân quyền.
+- Không chỉnh dữ liệu Vehicle, Service, Parts hoặc Warranty.
+- Khi nguồn chưa tích hợp, hiển thị `Chưa có dữ liệu tích hợp`.
+- Không tạo timeline giả bằng dữ liệu demo.
 
 ---
 
-## 7. KIẾN TRÚC FRONTEND VÀ QUY TẮC CODE
+## 18. Thiết kế giao diện
 
-### 7.1. Cấu trúc cần giữ
+### 18.1. Nguyên tắc
 
-```text
-frontend/apps/staff-portal/src/
-├── routes/
-│   ├── staff-routes.tsx
-│   └── sales-routes.tsx
-├── layouts/
-│   ├── StaffLayout.tsx
-│   ├── StaffHeader.tsx
-│   └── StaffSidebar.tsx
-├── pages/sales/
-│   ├── SalesDashboardPage.tsx
-│   ├── LeadPipelinePage.tsx
-│   ├── CustomerDetailPage.tsx
-│   ├── TestDrivePage.tsx
-│   ├── QuotePage.tsx
-│   ├── VinHoldPage.tsx
-│   ├── ContractPage.tsx
-│   ├── ContractCreatePage.tsx
-│   ├── DepositPage.tsx
-│   ├── SalesWorkflowPage.tsx
-│   ├── Vin360Page.tsx
-│   ├── SalesProfilePage.tsx
-│   ├── FinancingPage.tsx              # chỉ tạo sau khi xác nhận phạm vi/API
-│   └── RegistrationFeesPage.tsx        # chỉ tạo sau khi xác nhận phạm vi/API
-└── features/sales/
-    ├── components/
-    ├── hooks/
-    ├── services/
-    ├── schemas/
-    ├── mocks/
-    ├── types.ts
-    ├── __tests__/
-    └── index.ts
+- Tái sử dụng `StaffLayout`, `StaffSidebar`, `StaffHeader` và component/design token hiện có; không tạo shell riêng cho Sales.
+- Nền sáng, card trắng, đường viền nhẹ.
+- Tuân theo màu sắc và kích thước sidebar/header của Staff Portal hiện tại; không tự tạo sidebar thứ hai.
+- Màu trạng thái nhất quán.
+- Desktop là nền tảng chính; hỗ trợ tablet và mobile cơ bản.
+- Không dùng modal lớn cho toàn bộ quy trình.
+
+### 18.2. Bố cục trang
+
+- Dashboard: KPI, pipeline, task và lịch.
+- Danh sách: heading, filter, search, bảng, phân trang.
+- Chi tiết: header, trạng thái, tab/section.
+- Form: chia nhóm rõ ràng; thiếu dữ liệu bắt buộc phải chỉ ra.
+- Báo giá: cột cấu hình xe và cột tổng tiền.
+- Thanh toán: tóm tắt tiền và timeline.
+- Giao dịch vay/đăng ký: section form và timeline riêng.
+
+### 18.3. Trạng thái component
+
+Mỗi trang danh sách hoặc chi tiết cần có:
+
+- Loading state.
+- Empty state.
+- Error state.
+- Retry hoặc refresh.
+- Pagination.
+- Confirm dialog trước thao tác không thể hoàn tác.
+- Disabled state trước khi backend xác nhận hoặc khi thiếu quyền.
+
+---
+
+## 19. Tích hợp API frontend
+
+### 19.1. API Base
+
+Môi trường frontend sử dụng biến:
+
+- `VITE_SALES_API_URL`
+- `VITE_VEHICLE_API_URL`
+- `VITE_FINANCE_API_URL`
+- `VITE_WORKSHOP_API_URL`
+
+Không nối thẳng PostgreSQL hoặc database khác từ browser.
+
+### 19.2. Response contract
+
+Backend trả dữ liệu theo contract có envelope:
+
+```json
+{
+  "data": {},
+  "message": "",
+  "meta": {}
+}
 ```
 
-Danh sách là định hướng, không phải yêu cầu phải tạo toàn bộ file mới. Ưu tiên tên file và cấu trúc đang có trong source.
+Frontend phải đọc theo contract thực tế của từng endpoint, không tự đoán shape.
 
-### 7.2. Phân lớp trách nhiệm
+### 19.3. Error contract
 
-- `pages/sales/`: composition của màn hình, điều phối component/hook.
-- `features/sales/components/`: component UI theo nghiệp vụ Sales.
-- `features/sales/hooks/`: query/mutation hooks, state nghiệp vụ phía client.
-- `features/sales/services/`: gọi API qua shared API client.
-- `features/sales/schemas/`: Zod schema cho form khi cần.
-- `features/sales/mocks/`: dữ liệu mock/demo có nhãn rõ.
-- `features/sales/types.ts`: type đặc thù Sales; ưu tiên dùng `@mekong/types` cho type dùng chung.
-- `features/sales/__tests__/`: unit/component tests.
+Lỗi có thông tin:
 
-Không đưa API call trực tiếp vào JSX page nếu có thể tách service/hook theo convention hiện tại.
+- `status`
+- `code`
+- `message`
+- `details`
+- `timestamp`
+- `path`
 
-### 7.3. API integration
+Giao diện cần ánh xạ:
 
-- Dùng API client trong `frontend/packages/api-client/`.
-- Dùng React Query nếu phù hợp với convention hiện tại.
-- Không truy cập SQL Server trực tiếp.
-- Không tự tạo URL endpoint dựa trên suy đoán.
-- Đọc `api_specialization_document.docx`, API contract và các service hiện có trước khi map API.
-- Nếu API chưa tồn tại, ghi rõ `TBD – cần Backend xác nhận`; không giả vờ đã tích hợp.
-- Không để mock và API thật trộn lẫn trong cùng một nguồn dữ liệu mà không có cờ cấu hình rõ ràng.
+- `400/422`: dữ liệu không hợp lệ.
+- `401`: phiên đăng nhập hết hạn.
+- `403`: không có quyền.
+- `404`: dữ liệu không tồn tại hoặc ngoài phạm vi Staff.
+- `409`: xung đột nghiệp vụ hoặc race condition.
+- `503`: tính năng đang bảo trì hoặc service liên kết lỗi.
 
-### 7.4. Form và validation
+Không che lỗi bằng thông báo thành công mặc định.
 
-- Ưu tiên React Hook Form + Zod theo dependency hiện có.
-- Validation phía frontend hỗ trợ trải nghiệm, Backend vẫn validate cuối cùng.
-- Tiền dùng kiểu số ở model; chỉ format VND ở lớp hiển thị.
-- Ngày giờ cần thống nhất timezone theo API.
-- Không lưu thông tin nhạy cảm trong localStorage/sessionStorage.
+### 19.4. RBAC
 
-### 7.5. Trạng thái UI bắt buộc
+Frontend chỉ là lớp trải nghiệm:
 
-Mọi page/list/form phải có trạng thái phù hợp:
-
-- Initial/loading.
-- Empty.
-- Success.
-- Error.
-- Disabled/permission denied.
-- Submitting.
-- Conflict (đặc biệt VIN Hold).
-
-Xử lý đúng lỗi 401, 403, 404, 409 và lỗi validation theo chuẩn dự án. Không tự hiển thị dữ liệu cũ như dữ liệu mới sau lỗi mutation.
+- Ẩn thao tác không đủ quyền.
+- Backend là lớp phân quyền cuối cùng.
+- Không cache kết quả quyền ngoài auth store.
+- Nếu backend trả `403/404`, hiển thị theo contract thay vì cố gắng retry.
 
 ---
 
-## 8. RBAC VÀ PHÂN ĐỊNH TRÁCH NHIỆM
+## 20. Dữ liệu demo
 
-Role và permission hiện có phải được đọc từ `packages/auth`; không hard-code role/permission mới trong Sales page.
+Dữ liệu demo phải nằm tách khỏi service/API thật theo convention đang dùng trong Staff Portal. Ví dụ hiện tại: mock chung trong `src/data/mock.ts`; demo riêng của màn Leads trong `src/features/sales/data/demo-leads.ts`. Mọi demo phải được gắn nhãn rõ:
 
-### 8.1. Nguyên tắc
+- `DỮ LIỆU DEMO`
 
-- `CAR_SALES_STAFF`: chăm sóc Lead, tạo/cập nhật nghiệp vụ Sales trong phạm vi được cấp, lập báo giá trong hạn mức, gửi yêu cầu VIN Hold, theo dõi hợp đồng/thanh toán/bàn giao.
-- `SALES_MANAGER`: giám sát Sales, tái phân bổ Lead và phê duyệt chiết khấu vượt hạn mức hoặc ngoại lệ VIN Hold nếu backend policy cho phép.
-- `FINANCE_CASHIER`: xác nhận giao dịch thu tiền và xử lý nghiệp vụ tài chính theo permission.
-- `VEHICLE_WAREHOUSE`: nghiệp vụ kho xe/PDI theo phân quyền hệ thống.
-- `SYSTEM_ADMIN`: quản trị tài khoản, role, permission và cấu hình kỹ thuật; không mặc nhiên có quyền duyệt chiết khấu, xác nhận tiền hoặc sửa giao dịch kinh doanh.
-- `GENERAL_MANAGER`: xem báo cáo/tổng quan theo quyền được cấp; không mặc nhiên có quyền sửa giao dịch.
+Các dữ liệu sau không được hiển thị như dữ liệu thật:
 
-### 8.2. Quyền nhạy cảm
-
-Các hành động sau phải kiểm tra permission từ hệ thống và Backend:
-
-- Approve discount.
-- Confirm payment.
-- Void/refund transaction.
-- Approve/extend/cancel VIN Hold nếu quy trình yêu cầu quản lý.
-- Mark contract signed.
-- Confirm PDI passed.
-- Complete vehicle handover.
-- View sensitive customer information.
-
-**Ẩn nút trên UI không thay thế authorization ở Backend.** Nếu permission hiện tại chưa có, báo cáo cần bổ sung; không tự thêm quyền để làm UI chạy được.
+- VIN chưa lấy từ Vehicle Inventory.
+- Giá xe hoặc phí chưa lấy từ cấu hình Backend.
+- Trạng thái giữ VIN, ký hợp đồng, thanh toán, PDI hoặc bàn giao.
+- Timeline Service/Parts/Warranty nếu API chưa có dữ liệu.
 
 ---
 
-## 9. DỮ LIỆU DEMO VÀ CÁCH TRÌNH BÀY
+## 21. Thứ tự triển khai đề xuất
 
-Khi API chưa sẵn sàng:
+### Giai đoạn 1 – Nền tảng
 
-- Chỉ dùng mock trong `features/sales/mocks/`.
-- Thêm nhãn hiển thị rõ `DỮ LIỆU DEMO` ở page hoặc vùng dữ liệu.
-- Dùng dữ liệu nhất quán giữa các màn hình demo để có thể trình diễn workflow.
-- Không giả lập kết quả tài chính, phê duyệt, ký hợp đồng, khóa VIN hoặc bàn giao thành công.
-- Không dùng số điện thoại/email/CCCD thật của cá nhân. Chỉ dùng dữ liệu giả.
-- Không trộn dữ liệu mock với dữ liệu API thật mà không thể phân biệt.
+- Hoàn thiện auth và permission cho màn hình Sales.
+- Chuẩn hóa API client, envelope response và error handling.
+- Hoàn thiện type và schema cho DTO được backend hỗ trợ.
+- Tái sử dụng layout/sidebar/header hiện có.
 
-Nếu tạo demo flow, phải nói rõ hành động chỉ thay đổi state demo và không phát sinh giao dịch thật.
+### Giai đoạn 2 – CRM và tư vấn
 
----
+- Lead list/detail/create/update.
+- Lead activity timeline.
+- Customer detail với các tab liên quan.
+- Test drive lịch và feedback.
+- Dashboard Sales cơ bản.
 
-## 10. KẾ HOẠCH TRIỂN KHAI THEO GIAI ĐOẠN
+### Giai đoạn 3 – Chốt giao dịch
 
-### Giai đoạn 0 – Audit, chưa code
+- Tạo và submit báo giá.
+- Quy trình duyệt/từ chối do Sales Manager.
+- VIN lookup và tạo Reservation.
+- Tạo hợp đồng.
+- Theo dõi đặt cọc.
 
-1. Kiểm tra Git status/branch.
-2. Đọc các tài liệu và source được nêu ở trên.
-3. Lập bảng: trang đã có, chức năng đang hoạt động, chức năng demo, API đã có, API còn thiếu.
-4. Kiểm tra route trùng, component trùng, permission thiếu và file CSS đang dùng.
-5. Xác định rõ Financing và Registration Fees có API/contract chưa.
-6. Báo cáo file dự kiến tạo/sửa và rủi ro.
-7. Chờ người dùng duyệt kế hoạch.
+### Giai đoạn 4 – Tài chính và bàn giao
 
-### Giai đoạn 1 – Chuẩn hóa navigation và trải nghiệm
-
-- Giữ SalesLayout/SalesHeader/SalesSidebar hiện tại.
-- Hoàn thiện menu và route cho các trang đã có.
-- Bổ sung điều hướng Financing và Registration Fees sau khi được xác nhận.
-- Xử lý route trùng nếu có.
-- Không ảnh hưởng route Service/Parts.
-
-### Giai đoạn 2 – Hoàn thiện các trang lõi
-
-Thứ tự:
-
-1. Dashboard.
-2. Leads.
-3. Khách hàng.
-4. Lái thử.
-5. Báo giá.
-6. VIN Hold.
-7. Hợp đồng.
-8. Đặt cọc & thanh toán.
-9. Bàn giao xe & PDI.
-10. VIN 360.
-
-Mỗi trang cần có UI thực tế, tìm kiếm/lọc phù hợp, validation, loading/empty/error và workflow liên kết. Không chỉ làm giao diện tĩnh.
-
-### Giai đoạn 3 – Bổ sung nghiệp vụ còn thiếu
-
-1. Financing – chỉ triển khai nghiệp vụ thật khi API contract được cung cấp.
-2. Registration Fees – hiển thị tách riêng thu hộ/chi hộ; đối soát chi chỉ làm khi Finance API hỗ trợ.
-3. Bổ sung permission theo xác nhận của người phụ trách/backend.
-
-### Giai đoạn 4 – API integration
-
-Tích hợp theo thứ tự:
-
-`Auth/Permission → Lead/Customer → Test Drive → Vehicle Catalog/VIN lookup → Quotation → VIN Hold → Contract → Finance Payment → Financing → Registration Fees → Delivery/PDI → VIN 360`.
-
-Với mỗi API phải ghi rõ endpoint theo contract, method, DTO mapping, permission, loading/error handling và test.
-
-### Giai đoạn 5 – Kiểm thử xuyên quy trình
-
-- Tạo Lead, ghi nhận tương tác và chuyển thành Customer.
-- Đặt lịch lái thử và ghi nhận kết quả.
-- Tạo báo giá, kiểm tra cấu phần giá và trạng thái duyệt chiết khấu.
-- Gửi VIN Hold; mô phỏng hai yêu cầu cùng VIN và xử lý conflict.
-- Tạo hợp đồng từ báo giá hợp lệ.
-- Gửi thông tin đặt cọc nhưng không ghi nhận đã thu trước khi Finance xác nhận.
-- Thanh toán nhiều đợt và thanh toán toàn bộ một lần.
-- Hồ sơ trả góp chỉ hiển thị đúng trạng thái ngân hàng/Finance trả về.
-- Thu hộ – chi hộ đăng ký được tách khỏi doanh thu bán xe.
-- Chỉ cho theo dõi/đặt lịch bàn giao khi Backend trả điều kiện hợp lệ.
-- VIN 360 hiển thị timeline liên kết, không tạo dữ liệu giả.
+- Hồ sơ vay.
+- Hồ sơ thu chi hộ đăng ký.
+- Theo dõi giao dịch thanh toán.
+- Vehicle handover và PDI.
+- VIN 360.
 
 ---
 
-## 11. KIỂM THỬ VÀ TIÊU CHÍ NGHIỆM THU
+## 22. Tiêu chí nghiệm thu
 
-### 11.1. Chất lượng kỹ thuật
+Một tính năng Sales được xem là hoàn thành khi:
 
-- [ ] Không phá cấu trúc monorepo và các app khác.
-- [ ] Không tạo Sales Portal riêng.
-- [ ] Routes hoạt động, không trùng và refresh không lỗi.
-- [ ] Sidebar active đúng route và responsive.
-- [ ] Không có TypeScript error.
-- [ ] Lint/format theo cấu hình repository.
-- [ ] Build Staff Portal thành công.
-- [ ] Test các component/hook/service quan trọng.
-- [ ] Không có nút giả hoặc thông báo thành công giả.
-
-### 11.2. Chất lượng nghiệp vụ
-
-- [ ] Lead và Customer được liên kết đúng.
-- [ ] Test Drive liên kết đúng Lead/Customer và xe.
-- [ ] Báo giá tách giá xe, phụ kiện, bảo hiểm, khuyến mãi và phí.
-- [ ] Phí/giá lấy từ API/cấu hình, không hard-code.
-- [ ] VIN Hold không cho UI tự quyết định khóa VIN; xử lý xung đột.
-- [ ] Contract liên kết Quote, Customer và VIN hợp lệ.
-- [ ] Thanh toán nhiều đợt và thanh toán toàn bộ được biểu diễn rõ.
-- [ ] `PENDING` không bị tính là tiền đã thu.
-- [ ] Chỉ Finance/role có quyền mới xác nhận giao dịch.
-- [ ] Financing là luồng tùy chọn và không tự kết luận được duyệt/giải ngân.
-- [ ] Thu hộ – chi hộ tách riêng, không cộng doanh thu bán xe.
-- [ ] PDI/bàn giao lấy trạng thái từ hệ thống có thẩm quyền.
-- [ ] VIN 360 liên kết dữ liệu theo VIN, không sở hữu dữ liệu phân hệ khác.
-- [ ] Dữ liệu nhạy cảm được che theo permission.
-
-### 11.3. Nghiệm thu đề tài
-
-Phải hỗ trợ trình diễn luồng chính:
-
-`Lead → tư vấn/lái thử → báo giá → VIN Hold → hợp đồng → thanh toán → bàn giao → VIN 360`.
-
-Trong đó phải có thể minh họa:
-
-- Một khách thanh toán nhiều đợt.
-- Một khách thanh toán toàn bộ một lần.
-- Một khách mua xe trả góp (nếu API/demo được duyệt).
-- Một giao dịch có thu hộ – chi hộ đăng ký và được tách khỏi doanh thu.
-- Một VIN không thể bị giữ/bán trùng.
-- Một hợp đồng không thể tự sửa/xóa sau khi phát sinh giao dịch.
+- Có route hợp lệ trong Staff Portal.
+- Kết nối đúng API Sales hoặc service liên kết.
+- Xử lý loading, empty, error, 400, 401, 403, 404, 409 và 503.
+- Không hiển thị trạng thái giả.
+- Không cho role không được phép gọi hoặc thực hiện thao tác.
+- Cập nhật dữ liệu sau thao tác từ Backend, không chỉ đóng modal.
+- Phân biệt số tiền dự kiến, số tiền đã xác nhận và số còn lại.
+- Chỉ dùng VIN hợp lệ lấy từ nguồn Vehicle Service.
+- Không sửa dữ liệu Service, Parts, Finance, Vehicle hoặc database ngoài scope.
+- Có test tối thiểu cho render, validation, error và trạng thái phân quyền.
 
 ---
 
-## 12. RANH GIỚI FILE VÀ GIT
+## 23. Các chỗ chưa có API hoặc chưa được xác nhận
 
-### Được chủ động làm trong phạm vi SV06
+Không được triển khai mô phỏng thành chức năng thật khi chưa có contract backend:
 
-- `frontend/apps/staff-portal/src/pages/sales/**`
-- `frontend/apps/staff-portal/src/features/sales/**`
-- CSS riêng của Sales trong phạm vi các page Sales.
+- Hồ sơ vay và registration expense có endpoint trong Sales Service source, nhưng feature flag mặc định tắt; xác nhận contract, môi trường và flag với Backend owner trước khi tích hợp thật.
+- Chứng từ ký hợp đồng điện tử.
+- Hủy hợp đồng.
+- CRUD item trong hợp đồng.
+- Chức năng ghi chi hộ thực tế hoặc đối soát đăng ký trong Finance.
+- Checklist PDI chi tiết nếu Vehicle chưa cung cấp API.
+- VIN 360 tổng hợp đa service nếu chưa có endpoint tích hợp.
+- AI Lead score thay đổi nếu AI Service chưa cung cấp API được xác nhận.
 
-### Phải phối hợp trước khi sửa
-
-- `frontend/apps/staff-portal/src/routes/sales-routes.tsx`
-- `frontend/apps/staff-portal/src/routes/staff-routes.tsx`
-- `frontend/apps/staff-portal/src/layouts/**`
-- `frontend/apps/staff-portal/src/App.tsx`
-- `frontend/packages/**`
-- package/config/lockfile.
-
-### Không tự ý sửa
-
-- `features/service/**`, `pages/service/**`, `routes/service-routes.tsx`.
-- `features/parts/**`, `pages/parts/**`, `routes/parts-routes.tsx`.
-- Backend, SQL scripts, Docker, API Gateway, các portal khác.
-
-### Git
-
-- Không `git reset --hard`, không `git clean -fd`, không force push.
-- Không tự checkout/merge/rebase nếu chưa được yêu cầu.
-- Không dùng `git add .`; chỉ stage file thuộc phạm vi SV06 và đã kiểm tra diff.
-- Không commit `.env`, secret, dữ liệu khách hàng thật, build output.
+Các điểm trên phải được ghi rõ trong UI hoặc backlog thay vì tự tạo schema, trạng thái hoặc endpoint.
 
 ---
 
-## 13. BÁO CÁO SAU MỖI GIAI ĐOẠN
+## 24. Hướng dẫn thực hiện phần FE Sales trong repository
 
-AI phải trả báo cáo theo cấu trúc:
+Phần này bổ sung cách biến đặc tả nghiệp vụ ở trên thành công việc cụ thể trong source hiện tại. Nội dung các mục trước vẫn được giữ nguyên.
 
-1. **Đã hoàn thành:** chức năng và luồng đã làm.
-2. **File tạo mới:** danh sách đường dẫn và lý do.
-3. **File đã sửa:** danh sách đường dẫn và phạm vi thay đổi.
-4. **API:** API thật đã tích hợp; API còn TBD.
-5. **Mock:** file mock đang dùng và nhãn DEMO ở đâu.
-6. **Phân quyền:** permission/role đã dùng; quyền còn thiếu cần xác nhận.
-7. **Kiểm thử:** lệnh chạy và kết quả thực tế.
-8. **Vấn đề/rủi ro:** các điểm cần người dùng/Backend/Finance xác nhận.
-9. **Git:** branch, trạng thái working tree; không tự commit/push nếu chưa được yêu cầu.
+### 24.1. Ranh giới file và trách nhiệm
 
-Không được báo “hoàn thành” nếu mới chỉ dựng UI hoặc dùng mock.
+| Khu vực | Người thực hiện | Quy tắc |
+|---|---|---|
+| `apps/staff-portal/src/pages/sales/**` | FE Sales | Xây trang Sales và các page composition thuộc Sales |
+| `apps/staff-portal/src/features/sales/**` | FE Sales | Chứa component, hook, API service, schema, type và test chỉ dùng cho Sales |
+| `apps/staff-portal/src/routes/sales-routes.tsx` | FE Sales | Route module hiện có, đang đăng ký Leads; bổ sung page route vào module này theo permission đã xác minh |
+| `apps/staff-portal/src/routes/staff-routes.tsx` | Người tích hợp Staff | Router master hiện đã ghép `salesRoutes`; thay đổi mount thêm route vẫn cần phối hợp owner |
+| `apps/staff-portal/src/app/nav.ts` | Người quản lý navigation chung | Menu đang dùng chung cho Staff; thay đổi này chỉ thêm mục báo cáo Sales, không đổi mục Service/Parts |
+| `layouts/StaffLayout.tsx`, `StaffHeader.tsx`, `StaffSidebar.tsx` | Chủ sở hữu Staff shell | FE Sales dùng lại; không tạo shell/header/sidebar Sales riêng |
+| `apps/staff-portal/src/pages/service/**`, `pages/parts/**` và feature tương ứng | FE Service/Parts | Không sửa, di chuyển hoặc format lại |
+| `frontend/packages/**` | Chủ sở hữu package/shared | Không sửa Auth, API client, types hoặc UI package chỉ để làm riêng Sales nếu chưa được duyệt |
+| `backend/**`, `Data Mekong-Auto/**` | Backend/DB owner | FE Sales chỉ đọc contract; không sửa code, schema, migration hoặc dữ liệu |
 
----
+Nếu một tính năng Sales cần thay đổi file dùng chung, FE Sales mô tả thay đổi cần thiết và phối hợp đúng owner. Không đưa thay đổi đó vào cùng một patch với phần page Sales nếu chưa được thống nhất.
 
-## 14. PROMPT KHỞI ĐỘNG DÀNH CHO AI TRONG VS CODE / CURSOR
+### 24.2. Staff shell và header/taskbar
 
-Sao chép prompt dưới đây sau khi mở đúng repository:
+- Header/taskbar dùng chung **chỉ trong Staff Portal**, bao phủ các module Sales, Service và Parts.
+- Không áp dụng yêu cầu này sang Customer Portal hoặc Admin Portal.
+- Source Staff Portal hiện dùng `StaffLayout`, `StaffHeader` và `StaffSidebar`. Sales phải render trong layout này.
+- `SalesLayout`, `SalesSidebar`, `SalesHeader` được nhắc trong một số mô tả giao diện trước đó không phải lý do để tạo thêm các shell riêng; đối chiếu source hiện tại và tái sử dụng Staff shell.
+- Nếu Sales cần action riêng như “Tạo Lead”, đặt trong heading/action của trang Sales. Chỉ đưa action lên header chung khi owner Staff shell đồng ý và action có quy tắc permission rõ.
+
+### 24.3. Cách menu, route và page liên kết
+
+Quan hệ giữa các phần:
 
 ```text
-Bạn là Senior Frontend Engineer phụ trách hỗ trợ tôi triển khai SV06 – Sales & CRM Staff Portal trong dự án Mekong Auto 3S.
+NAV item trong app/nav.ts
+  → URL, ví dụ /staff/sales/leads
+  → route Sales được khai báo
+  → page tương ứng, ví dụ LeadsPage
+  → page nằm trong <Outlet /> của StaffLayout
+```
 
-Trước tiên, đọc toàn bộ file `MEKONG_AUTO_SALES_STAFF_AI_SPEC.md` (hoặc file đặc tả Sales Staff tôi cung cấp), `frontend/Sale-staff.md` nếu còn tồn tại, `frontend/README.md`, `frontend/FRONTEND_TEAM_CONVENTION.md`, `frontend/FOLDER.md`, API specialization document và source code liên quan.
+Trạng thái source đã kiểm tra:
 
-Đây là repository đã có sẵn. Không tạo dự án mới, không tạo sales-portal riêng, không viết lại toàn bộ Staff Portal và không tự ý thay đổi kiến trúc.
+- `app/nav.ts` có Hồ sơ khách hàng trong nhóm Kinh doanh; mục chỉ hiển thị cho `CAR_SALES_STAFF` và `SALES_MANAGER` có quyền `LEAD_VIEW`.
+- Báo cáo của tôi (`/staff/sales/reports`) nằm trong nhóm Quản lý, giới hạn cho `CAR_SALES_STAFF`.
+- Báo cáo 3S (`/staff/reports`) vẫn yêu cầu `REPORT_VIEW`; không cấp quyền này cho Sales Staff.
+- Nhóm Kinh doanh có Leads (`/staff/sales/leads`), Hồ sơ khách hàng (`/staff/sales/customers`), Lái thử (`/staff/sales/test-drives`), Báo giá (`/staff/sales/quotes`) và Giữ VIN (`/staff/sales/vin-holds`); Duyệt báo giá vẫn thuộc nhóm Quản lý và yêu cầu `QUOTE_APPROVE`.
+- Router master `staff-routes.tsx` đã import `salesRoutes`; `sales-routes.tsx` đăng ký danh sách/chi tiết khách hàng cùng các route Leads và báo cáo.
+- Các page Test Drives, Quotes, VIN Holds và Approvals có file trong source, nhưng vẫn dùng dữ liệu/mock local và chưa có route tương ứng được ghép. Các path trong menu không chứng minh rằng route đã hoạt động.
+- Báo cáo của tôi dùng GET danh sách Leads, lấy phân bố trạng thái/phân loại và số Lead quá hạn theo API. Sales API giới hạn `CAR_SALES_STAFF` vào Lead được giao cho chính nhân viên; không gọi Sales Analytics, không hiển thị doanh thu/hợp đồng và chưa có lọc ngày.
+- Customer list/detail đã nối `GET /api/v1/sales/customers` và `GET /api/v1/sales/customers/{id}`; create/update, Sales Dashboard, Contracts, Payments, Financing, Registration, Delivery và VIN 360 vẫn là route cần triển khai/xác minh.
 
-BƯỚC 1 – CHỈ KHẢO SÁT, CHƯA CODE:
-- Kiểm tra git status và branch hiện tại.
-- Đọc các trang Sales, SalesLayout, SalesSidebar, SalesHeader, sales-routes, types, mocks, shared packages, auth roles/permissions và SQL schema liên quan.
-- Liệt kê chức năng đã có, chức năng mới chỉ là placeholder, chức năng đang hard-code/mock và API đã/chưa có.
-- Kiểm tra route trùng, permission thiếu và các điểm chưa thống nhất.
-- Đưa ra danh sách file sẽ sửa/tạo, thứ tự triển khai và rủi ro.
-- Dừng lại và chờ tôi xác nhận. Không chỉnh sửa file trong bước này.
+Quy trình lắp route:
 
-BƯỚC 2 – SAU KHI TÔI DUYỆT:
-Triển khai Sales Staff theo đặc tả, giữ nguyên React + TypeScript + Vite và kiến trúc monorepo hiện tại. Tái sử dụng các page và component đang có. Hoàn thiện Lead, Customer, Test Drive, Quotation, VIN Hold, Contract, Deposit/Payment, Delivery/PDI và VIN 360; bổ sung Financing và Registration Fees theo API contract được xác nhận.
+1. FE Sales thêm route vào `sales-routes.tsx`, tham chiếu đúng page và permission đã xác minh.
+2. Router master hiện đã ghép `...salesRoutes`; không cần thêm router/app thứ hai.
+3. Nếu cấu trúc mount hoặc file router master cần đổi, phối hợp owner Staff trước khi sửa.
+4. Chủ sở hữu `app/nav.ts` xác nhận các mục menu và permission tương ứng; hiện menu có một số link chưa có route.
+5. Kiểm tra URL trực tiếp và click menu sau khi route được đăng ký; không bật menu cho placeholder.
 
-Bắt buộc tuân thủ:
-- Không bịa endpoint, DTO, enum, role, permission, trạng thái, công thức giá hoặc dữ liệu tồn kho.
-- Không gọi SQL trực tiếp từ frontend.
-- Không tự xác nhận tiền đã thu, hợp đồng đã ký, khoản vay đã duyệt/giải ngân, PDI đạt hoặc xe đã bàn giao.
-- Sales Staff không tự xác nhận giao dịch tài chính, không tự duyệt chiết khấu vượt quyền, không sửa/xóa giao dịch đã phát sinh.
-- Thu hộ – chi hộ đăng ký phải tách khỏi doanh thu bán xe.
-- VIN Hold phải xử lý xung đột VIN từ Backend; frontend không tự khóa VIN.
-- Mock phải nằm trong features/sales/mocks và hiển thị nhãn DỮ LIỆU DEMO.
-- Không sửa Service, Parts, Backend, database hoặc portal khác.
-- Không ghi đè thay đổi chưa commit của tôi/đồng đội.
+Không thêm route giả trỏ tới placeholder chỉ để menu không báo lỗi. Nếu page/API chưa sẵn sàng, ghi trạng thái chưa triển khai và thống nhất với người tích hợp trước khi đưa mục đó lên menu.
 
-Mọi màn hình phải có loading, empty, error, success, disabled/permission state phù hợp; form phải validate; bảng có tìm kiếm/lọc/phân trang khi cần; responsive; mọi nút phải có hành động thật.
+### 24.4. Cấu trúc kết nối API trong feature Sales
 
-Sau mỗi giai đoạn, báo cáo file tạo/sửa, API thật/mock, quyền, kiểm thử và vấn đề cần xác nhận. Chạy đúng script có sẵn trong frontend/package.json; không tự thay đổi package nếu chưa xin phép.
+Mỗi page nên theo luồng:
+
+```text
+Page
+  → hook/query mutation trong features/sales/hooks/
+  → hàm HTTP trong features/sales/services/
+  → Sales Service tại VITE_SALES_API_URL
+```
+
+Ví dụ tổ chức khi bắt đầu làm Lead:
+
+```text
+features/sales/
+├── services/
+│   └── leads.ts
+├── hooks/
+│   ├── use-leads.ts
+│   └── use-sales-report.ts
+├── data/
+│   └── demo-leads.ts
+├── types.ts
+```
+
+Đây là ví dụ tổ chức, không bắt buộc tạo toàn bộ file nếu pattern hiện tại khác. Không tạo request trực tiếp trong JSX và không sao chép cùng một endpoint vào nhiều page.
+
+Base URL đã được cấu hình:
+
+- `.env.example` có `VITE_SALES_API_URL=http://localhost:8082`.
+- `@mekong/config` cung cấp `env.salesApiUrl`.
+- `@mekong/api-client` có `apiEndpoints.sales`.
+- Sales feature hiện đã có service/hook riêng để gọi GET danh sách Leads; chưa có client/service hoàn chỉnh cho toàn bộ nghiệp vụ Sales.
+
+API adapter riêng nằm dưới `features/sales/services/`. Trước khi mở rộng sang endpoint khác, kiểm tra pattern về timeout, error và auth; không sửa package dùng chung nếu chưa thống nhất với owner.
+
+### 24.5. Cách triển khai một thao tác API
+
+Lát cắt đầu tiên đã triển khai GET danh sách Lead:
+
+1. DTO/type khớp các trường Lead hiện dùng.
+2. `features/sales/services/leads.ts` gọi `GET /api/v1/sales/leads`; `features/sales/hooks/use-leads.ts` dùng TanStack Query.
+3. Leads page hiển thị loading/error/empty, search/filter/sort/pagination và nhãn dữ liệu minh họa.
+4. Chưa xác minh live E2E vì phiên Staff Portal mặc định là demo, auth/CORS của môi trường cần được xác nhận.
+
+Báo cáo của tôi chỉ dành cho `CAR_SALES_STAFF`, dùng GET Leads đã được Backend giới hạn theo nhân viên đang đăng nhập; phân trang để tổng hợp Lead được giao và gọi bộ lọc `overdue` để lấy tổng Lead quá hạn. Đây không phải Sales Analytics endpoint; không suy ra doanh thu, tỷ lệ chốt xe hoặc dữ liệu 3S từ Lead.
+
+Quy tắc tương tự áp dụng cho tạo/sửa Lead, activity, lái thử, báo giá, VIN reservation và hợp đồng. Tên field, enum, query parameter và response shape phải lấy từ DTO/service Backend đang có. Không dùng trạng thái local để giả lập mutation thành công.
+
+### 24.6. Auth khi chạy local
+
+- Staff Portal hiện tạo demo session trong `app/providers.tsx`; demo session không tự động chứng minh rằng Sales Backend đã nhận được token hoặc role phù hợp.
+- Không tự thêm `Authorization`, `X-Dev-User-Id`, `X-Dev-Role` hoặc header khác khi chưa xác nhận cấu hình backend local.
+- Nếu cần Sales dev-auth, thống nhất user/role, profile và header với người phụ trách Sales Backend. Chỉ dùng trong local/dev.
+- Không thay `packages/auth`, `SessionBootstrap` hoặc role mapping để làm API chạy được cho một màn Sales.
+- Nếu backend trả `401` hoặc `403`, hiển thị lỗi và báo thiếu cấu hình/permission; không giả lập response thành công.
+
+### 24.7. Thứ tự ưu tiên để bắt đầu
+
+Nên làm theo lát cắt nhỏ từ UI đến Backend:
+
+1. **Leads list:** đã có UI và GET service; cần xác minh live E2E bằng token/role thật và CORS đúng.
+2. **Báo cáo của tôi:** đã có route và tổng hợp Leads API dành riêng cho `CAR_SALES_STAFF`; xác minh live bằng tài khoản Sales thật, không mở `/staff/reports` hoặc `REPORT_VIEW`.
+3. **Lead detail/activity:** nối GET chi tiết, GET/POST activity.
+4. **Lead create/update:** hiện API bắt buộc có Customer trước; không dựng luồng “convert Lead” khi chưa có endpoint.
+5. **Customer CRM:** xác minh list/detail/create/update và cách chống trùng.
+6. **Test drives:** chỉ làm tiếp khi feature flag/dependency bật; request yêu cầu `leadId`, VIN, appointmentDate và licenseImageUrl.
+7. **Quotations:** create/patch/submit; Manager approve/reject; flag mặc định tắt.
+8. **VIN reservations/contracts/payments:** xác nhận feature flags, Vehicle dependency và thứ tự đặt cọc/hợp đồng.
+9. **Các luồng tùy chọn:** hồ sơ vay, registration expense, handover, analytics và VIN 360 theo contract/flag thực tế.
+
+Không cần chờ hoàn thành toàn bộ Sales mới có thể demo. Mỗi lát cắt chỉ được đánh dấu “đã nối backend” sau khi kiểm thử request và response thật.
+
+---
+
+## 25. Chạy thử FE Sales trong Staff Portal
+
+### 25.1. Khởi động giao diện
+
+Mở terminal tại `frontend`:
+
+```powershell
+npm run dev:staff
+```
+
+Mở `http://localhost:5174`. Đây là Staff Portal; Sales không có URL host/port riêng.
+
+### 25.2. Kiểm tra backend
+
+- Sales Service mặc định chạy ở `http://localhost:8082`.
+- Health endpoint hiện có: `http://localhost:8082/health`.
+- Nếu gọi endpoint nghiệp vụ bị `401/403/503`, kiểm tra trạng thái service, profile/feature flag và cấu hình auth với Backend owner; không thay bằng mock thành công.
+
+### 25.3. Kiểm tra đường dẫn Sales
+
+Route Sales đã đăng ký trong router tại thời điểm rà soát:
+
+- `http://localhost:5174/staff/sales/leads`
+
+Các link sau đang được khai báo trong navigation hoặc tài liệu nhưng chưa có route Sales được ghép; hiện có thể rơi vào Not Found:
+
+- `http://localhost:5174/staff/sales/test-drives`
+- `http://localhost:5174/staff/sales/quotes`
+- `http://localhost:5174/staff/sales/vin-holds`
+- `http://localhost:5174/staff/sales/approvals`
+
+Nếu URL hiển thị Not Found:
+
+1. Kiểm tra route module Sales đã được import vào router master chưa.
+2. Kiểm tra path trong route có prefix phù hợp với children của `/staff` không.
+3. Kiểm tra menu path có khớp route không.
+4. Không giải quyết bằng cách tạo một router/ứng dụng độc lập cho Sales.
+
+---
+
+## 26. Kiểm tra trước khi bàn giao cho nhóm
+
+Trước khi gửi code:
+
+- Chạy `git status` và chỉ đưa vào thay đổi các file thuộc Sales được phép sửa.
+- Kiểm tra diff để chắc chắn không có thay đổi trong Service, Parts, shared shell, auth hoặc backend.
+- Chạy type-check, lint và build của Staff Portal.
+- Mở từng route Sales trực tiếp và qua sidebar.
+- Kiểm tra bằng tài khoản/role phù hợp; ghi rõ nếu môi trường hiện chỉ dùng demo session.
+- Xác nhận GET trả dữ liệu từ Sales Service và mutation thực sự được Backend ghi nhận trước khi báo hoàn tất.
+- Ghi rõ endpoint, permission, feature flag và các vấn đề cần owner khác xử lý.
+
+Thông tin bàn giao tối thiểu:
+
+```text
+Trang/luồng Sales:
+Route:
+File Sales đã sửa:
+API Sales đã nối:
+Quyền cần:
+Phần còn demo/TBD:
+Type-check/lint/build/test:
+Thay đổi cần người tích hợp thực hiện:
 ```
 
 ---
 
-## 15. CÁC ĐIỂM CẦN XÁC NHẬN TRƯỚC KHI LÀM NGHIỆP VỤ MỚI
+## 27. Bảng theo dõi triển khai Sales Staff
 
-Các nội dung sau chưa thể kết luận chỉ từ source hiện tại:
+Bảng này theo dõi phạm vi FE Sales trong Staff Portal. Phần trăm tính theo số hạng mục đã hoàn thành về code trên tổng 12 hạng mục; E2E với Backend thật được theo dõi riêng. Các luồng ngoài Sales UI không nằm trong checklist này.
 
-1. API chính thức cho hồ sơ vay ngân hàng và giải ngân.
-2. API/DTO cho chi tiền đăng ký hộ và đối soát thu – chi.
-3. Cấu hình tham số phí trước bạ, phí đăng ký, bảo hiểm, phụ kiện và khuyến mãi.
-4. Hạn mức chiết khấu và permission phê duyệt tương ứng.
-5. Quy tắc chính thức về thời điểm VIN Hold được khóa cứng: lúc gửi yêu cầu, lúc duyệt hay sau khi Finance xác nhận đặt cọc.
-6. Điều kiện chính thức để hợp đồng được ký và xe được phép bàn giao.
-7. API và permission cho trạng thái PDI do Vehicle Warehouse xác nhận.
-8. Mapping dữ liệu VIN 360 giữa Vehicle, Sales, Service, Parts và Finance.
-9. Tên hãng xe/nhãn hiệu và thông tin showroom hiển thị trong giao diện; phải thống nhất với đề bài và dữ liệu dự án trước khi sửa nội dung thương hiệu.
+| # | Hạng mục | Trạng thái | Tiến độ | Ghi chú |
+|---|---|---|---:|---|
+| 1 | Route danh sách Leads trong Staff Portal và quyền `LEAD_VIEW` | Hoàn thành | 100% | `/staff/sales/leads`; tài khoản demo chỉ xem được dữ liệu minh họa |
+| 2 | Gọi GET danh sách Leads theo response DTO và pagination backend | Hoàn thành | 100% | Dùng `VITE_SALES_API_URL`, không coi dữ liệu local là response thật |
+| 3 | Tìm kiếm, lọc trạng thái/nguồn/ưu tiên/quá hạn và sắp xếp | Hoàn thành | 100% | Tham số khớp `LeadListRequest` |
+| 4 | Giao diện loading, lỗi, rỗng, phân trang và làm mới | Hoàn thành | 100% | Lỗi xác thực/quyền được hiển thị rõ |
+| 5 | Chế độ dữ liệu minh họa có cảnh báo riêng | Hoàn thành | 100% | Chỉ xem; không tạo/cập nhật dữ liệu backend |
+| 6 | Xác minh end-to-end bằng tài khoản Sales thật | Chưa làm | 0% | Phiên Staff hiện là demo; cần token hợp lệ và quyền `LEAD_VIEW` |
+| 7 | Chi tiết Lead và lịch sử hoạt động | Chưa làm | 0% | Chưa nối GET detail/activities |
+| 8 | Tạo/cập nhật Lead và chuyển giai đoạn | Chưa làm | 0% | Cần Customer ID và model ID hợp lệ từ backend |
+| 9 | Lịch lái thử | Chưa làm | 0% | Chưa thay dữ liệu demo bằng API |
+| 10 | Báo giá, giữ VIN, hợp đồng và bàn giao | Chưa làm | 0% | Các luồng Sales tiếp theo |
+| 11 | Báo cáo bán hàng cá nhân từ Leads API | Hoàn thành về code | 100% | `/staff/sales/reports`; chưa xác minh E2E bằng tài khoản Sales thật; không bao gồm doanh thu/3S |
+| 12 | Danh sách và chi tiết Hồ sơ khách hàng | Hoàn thành về code | 100% | `/staff/sales/customers`; Customer API; dành cho `CAR_SALES_STAFF` và `SALES_MANAGER`; E2E còn chờ |
 
-AI phải liệt kê những điểm này trong báo cáo khảo sát, không tự quyết định thay nhóm.
+**Tổng tiến độ code: 58% (7/12 hạng mục).** Hạng mục 2–5 và 11–12 đã có code tích hợp, nhưng chưa được xác nhận bằng phiên đăng nhập thật; vì vậy E2E vẫn cần kiểm tra riêng.
+
+### Điều kiện để kiểm tra dữ liệu thật
+
+- Khởi động Staff Portal ở `http://localhost:5174` và Sales Service ở `http://localhost:8082`.
+- Đăng nhập bằng tài khoản có quyền `LEAD_VIEW`. Phiên demo tự tạo của Staff Portal không phải token có thể dùng với Sales API; dùng nút **Xem dữ liệu minh họa** nếu chỉ cần kiểm tra giao diện.
+- Khi đang dùng phiên demo hiện tại không có `LEAD_VIEW`, mở trực tiếp `http://localhost:5174/staff/sales/leads` để xem chế độ minh họa chỉ đọc; chế độ này không gửi request tới Sales API.
+- Mở `http://localhost:5174/staff/sales/reports` trong phiên demo để xem giao diện báo cáo minh họa; dữ liệu mẫu không đại diện cho tài khoản thật.
+- Nếu trình duyệt báo CORS khi gọi trực tiếp từ cổng `5174`, Backend owner cần cho phép origin `http://localhost:5174` trong `SALES_CORS_ALLOWED_ORIGINS` (giữ lại các origin đang dùng của môi trường khác).
+- Không bật dev-auth hoặc giả lập token trong UI để làm cho request trông như thành công.
 
 ---
 
-**Kết thúc đặc tả Sales Staff Portal – Mekong Auto 3S.**
+## 28. Bổ sung quyết định phạm vi và điều hướng Sales
+
+Mục này làm rõ phạm vi SV06 và cách truy cập để tránh hiểu rằng sidebar gọn đồng nghĩa với việc bỏ các nghiệp vụ còn lại. Nội dung này bổ sung cho các mục trước; không xóa luồng nghiệp vụ đã mô tả.
+
+### 28.1. Phương án A giữ menu gọn, có báo cáo Sales cá nhân
+
+SV06 vẫn triển khai đầy đủ hành trình Sales:
+
+1. Dashboard kinh doanh.
+2. Lead và Customer CRM.
+3. Lịch lái thử.
+4. Báo giá và duyệt báo giá.
+5. Tra cứu tồn kho và giữ VIN.
+6. Hợp đồng.
+7. Đặt cọc và theo dõi thanh toán.
+8. Hồ sơ trả góp.
+9. Thu hộ – chi hộ đăng ký xe.
+10. Bàn giao/PDI.
+11. VIN 360.
+
+Theo Phương án A, nhóm **Kinh doanh** trên sidebar có **Khách tiềm năng**, **Hồ sơ khách hàng** và **Lịch lái thử**. Hồ sơ khách hàng hiển thị cho `CAR_SALES_STAFF` và `SALES_MANAGER`. Nhóm **Quản lý** hiển thị **Báo cáo của tôi** cho `CAR_SALES_STAFF`; dữ liệu chỉ gồm Lead được giao cho nhân viên đó. **Báo cáo 3S** toàn chi nhánh vẫn chỉ dành cho vai trò có `REPORT_VIEW`. Những nghiệp vụ Sales khác vẫn mở từ hồ sơ Lead/Customer, bước giao dịch, widget hoặc liên kết nội bộ; route riêng không đồng nghĩa với mục sidebar riêng.
+
+### 28.2. Phân biệt dashboard
+
+- **Dashboard chung** là trang Staff Portal dùng chung; SV06 không thay thế hoặc đổi quyền sở hữu.
+- **Dashboard kinh doanh** là trang nội dung Sales trong vùng main content, thuộc phạm vi SV06. Có thể đi tới bằng widget/link nội bộ nếu không nằm trên sidebar.
+- Chỉ hiển thị KPI có API và quyền phù hợp. Widget chưa có dữ liệu phải ghi `Chưa tích hợp dữ liệu`, không hiển thị số demo như số thực.
+
+### 28.3. Staff shell và page Sales
+
+Khung dùng chung cần giữ nguyên:
+
+- Sidebar Staff Portal.
+- Header/taskbar, breadcrumb, thông tin tài khoản và layout/Outlet.
+- Điều hướng các module Staff Portal khác.
+
+SV06 xây phần nội dung nằm trong main content: Dashboard kinh doanh, CRM, lái thử, báo giá, VIN Reservation, hợp đồng, thanh toán, hồ sơ vay, đăng ký hộ, bàn giao/PDI và VIN 360. Tái sử dụng `StaffLayout`, `StaffHeader`, `StaffSidebar` và component/design token sẵn có; không tạo `SalesLayout`, `SalesSidebar` hoặc `SalesHeader`.
+
+Khi chuyển giữa các trang Sales, sidebar/header dùng chung phải giữ nguyên; chỉ nội dung theo route thay đổi. Không sửa shell, navigation hoặc page Service/Parts nếu chưa có owner đồng ý.
+
+### 28.4. Nguyên tắc route và deep-link
+
+Các path trong tài liệu là gợi ý/định hướng; trước khi thêm hoặc đổi route phải kiểm tra `app/nav.ts`, `sales-routes.tsx`, `staff-routes.tsx` và page hiện tại. Source có thể đang dùng `/quotes`, `/vin-holds`, `/approvals` thay vì tên route nghiệp vụ đầy đủ.
+
+Không đổi route đang dùng chỉ để đồng nhất tên. Không tạo menu trỏ tới placeholder. Các trang chưa nằm trên sidebar phải có lối đi rõ ràng từ hồ sơ khách hàng, quy trình giao dịch hoặc liên kết nội bộ và phải hỗ trợ deep-link nếu có yêu cầu nghiệp vụ.
+
+---
+
+## 29. Kế hoạch triển khai tham khảo theo 15 ngày
+
+Kế hoạch dưới đây là trình tự tham khảo cho một người làm khoảng 4–6 giờ tập trung mỗi ngày. Có thể điều chỉnh lịch theo tiến độ nhóm nhưng không bỏ qua điều kiện nghiệm thu hoặc dependency backend.
+
+| Ngày | Trọng tâm | Công việc và kết quả cần đạt |
+|---|---|---|
+| 1 | Khảo sát repository | Chạy Staff Portal; đọc package scripts, routes, navigation, Staff shell, Sales pages, auth/roles/permissions, API client. Lập danh sách file được phép sửa, route/page/API hiện trạng. |
+| 2 | Nền tảng Sales | Xác nhận Phương án A; tạo/cập nhật Sales route module trong phạm vi được phân công; tổ chức `features/sales` theo pattern hiện có; render Sales trong Staff shell. |
+| 3 | Dashboard kinh doanh | Dựng KPI, pipeline, task và lịch cần xử lý; có loading/empty/error. Chỉ nối analytics khi API được bật và có quyền; widget chưa có nguồn dữ liệu phải được đánh dấu. |
+| 4 | Lead list | Tìm kiếm, lọc, sort, pagination; tạo Lead và validation chỉ khi DTO/endpoint/backend auth đã xác minh. |
+| 5 | Lead detail/activity | Chi tiết Lead, activity timeline, ghi nhận tương tác/follow-up, cập nhật trạng thái theo API; không đổi trạng thái chỉ ở local state. |
+| 6 | Customer CRM | Tìm kiếm và chi tiết khách; hoạt động, lái thử, báo giá, hợp đồng và xe liên quan theo API có thật; tránh tạo Customer trùng. |
+| 7 | Lịch lái thử | List/calendar, tạo/sửa/hủy, kết quả và feedback; xử lý conflict lịch theo lỗi Backend. |
+| 8 | Báo giá – tạo và xem trước | Chọn Customer/model/variant/màu từ nguồn hợp lệ; thể hiện giá, phụ kiện, bảo hiểm, chiết khấu, phí ước tính và thời hạn. Không hard-code giá hoặc công thức phí. |
+| 9 | Báo giá – submit và duyệt | Danh sách/chi tiết, submit, trạng thái; Sales Manager approve/reject theo permission và hạn mức Backend. |
+| 10 | Tra cứu và giữ VIN | Tìm VIN/trạng thái từ nguồn xe; tạo, gia hạn/hủy reservation theo API; xử lý VIN conflict `409`. |
+| 11 | Hợp đồng | Tạo từ quotation/reservation đủ điều kiện; list/detail và trạng thái lấy từ Backend; không tự sinh mã hay đánh dấu ký. |
+| 12 | Đặt cọc/thanh toán | Phân biệt yêu cầu/chứng từ với giao dịch Finance đã xác nhận; thể hiện tổng đã thu và còn phải thu theo response chuẩn. |
+| 13 | Vay và đăng ký hộ | Hồ sơ vay và phí đăng ký theo API/feature flag; phân tách thu hộ–chi hộ khỏi doanh thu xe. |
+| 14 | Bàn giao/PDI và VIN 360 | Hoàn tất bàn giao chỉ qua API khi đủ điều kiện; VIN 360 chỉ tổng hợp nguồn đã tích hợp, không giả dữ liệu Service/Parts/Warranty. |
+| 15 | Tích hợp và bàn giao | Kiểm tra RBAC, direct route/menu, lỗi `400/401/403/404/409/503`, type-check/lint/build; rà diff và ghi rõ phần blocked. |
+
+### 29.1. Chu trình làm việc hằng ngày
+
+1. Chọn một lát cắt nhỏ; đọc component/page, DTO, controller và permission liên quan.
+2. Xác nhận file, route và owner trước khi sửa file dùng chung.
+3. Hoàn thiện loading/empty/error/validation; sau đó nối API.
+4. Chạy kiểm tra nhỏ phù hợp và thử luồng vừa làm.
+5. Xem diff để tránh lẫn thay đổi Service/Parts/shared shell.
+6. Ghi rõ UI hoàn tất, API đã gọi, role đã thử, kết quả test và phần còn blocked.
+
+### 29.2. Nhật ký cuối ngày
+
+```text
+Ngày:
+Mục tiêu:
+Đã hoàn thành:
+File đã sửa:
+Route đã kiểm tra:
+API đã gọi:
+Role/permission đã thử:
+Test đã chạy:
+DEMO_ONLY hoặc BLOCKED_BACKEND:
+Commit:
+Việc tiếp theo:
+```
+
+---
+
+## 30. Bổ sung tiêu chí xác nhận mức hoàn thành
+
+Không dùng một nhãn “Hoàn thành” chung cho giao diện mock và chức năng chạy thật. Ghi riêng một trong các mức sau:
+
+| Nhãn | Ý nghĩa |
+|---|---|
+| `UI_DONE` | Giao diện, validation phía client và các trạng thái loading/empty/error đã có. |
+| `API_CONNECTED` | Đã gọi đúng endpoint, DTO/query parameter và xử lý response/error thật. |
+| `E2E_VERIFIED` | Đã kiểm thử luồng với Backend đang hoạt động và tài khoản/role thực tế phù hợp. |
+| `DEMO_ONLY` | Chỉ dùng dữ liệu minh họa; không ghi hoặc cập nhật nghiệp vụ thật. |
+| `BLOCKED_BACKEND` | Thiếu API/DTO/permission/config hoặc dependency nên chưa thể tích hợp thật. |
+
+Một hạng mục chỉ được coi là `E2E_VERIFIED` sau khi thực hiện được luồng tương ứng từ UI đến Backend. Với mutation, cần xác nhận response hoặc đọc lại dữ liệu; không chỉ đóng dialog hay đổi local state.
+
+### 30.1. Luồng nghiệm thu tổng thể
+
+Lead → hoạt động/follow-up → Customer → lái thử (nếu cần) → báo giá/duyệt → kiểm tra VIN/Reservation → hợp đồng → đặt cọc/thanh toán → hồ sơ vay nếu chọn FINANCING → đăng ký hộ nếu có → PDI/bàn giao → VIN 360.
+
+Thứ tự chính xác giữa đặt cọc và tạo hợp đồng cần khớp contract API/Business đã xác nhận. Không tự suy diễn thứ tự nếu nghiệp vụ hoặc tài liệu Backend chưa thống nhất.
+
+---
+
+## 31. Hiện trạng Sales Backend và điều kiện tích hợp
+
+Phần này ghi nhận source Sales Service đã có API nào và phân biệt API có trong code với API đang bật ở môi trường. Việc có controller/service không đồng nghĩa frontend gọi được ở runtime.
+
+### 31.1. API cốt lõi
+
+| Nghiệp vụ | API hiện có | Ghi chú |
+|---|---|---|
+| Health | `GET /health` | Endpoint kiểm tra service. |
+| Customer | `POST/GET /api/v1/sales/customers`, `GET/PATCH /api/v1/sales/customers/{customerId}` | CRUD cơ bản; có phân quyền role. |
+| Lead | `POST/GET /api/v1/sales/leads`, `GET/PATCH /api/v1/sales/leads/{leadId}`, `PATCH .../{leadId}/status`, `PATCH .../{leadId}/assignment` | Có filter/pagination; phân công chỉ dành cho Manager. |
+| Lead activity | `GET/POST /api/v1/sales/leads/{leadId}/activities` | Đọc và ghi lịch sử hoạt động. |
+
+Các endpoint Lead/Customer/Activity không nằm trong danh sách controller bị chặn bởi feature flag ở [SalesFeatureWebConfig.java](../backend/sales-service/src/main/java/com/mekong/sales/config/SalesFeatureWebConfig.java), nhưng vẫn cần database, auth, role và cấu hình môi trường hợp lệ.
+
+### 31.2. Luồng có controller/service nhưng feature flag mặc định tắt
+
+Theo cấu hình source trong [application.yml](../backend/sales-service/src/main/resources/application.yml), các flag sau mặc định là `false`:
+
+| Nghiệp vụ | Flag |
+|---|---|
+| Lái thử | `sales.features.test-drives-enabled` |
+| Báo giá | `sales.features.quotations-enabled` |
+| Hợp đồng | `sales.features.contracts-enabled` |
+| Giữ VIN | `sales.features.vin-reservations-enabled` |
+| Thu chi hộ đăng ký | `sales.features.registration-expenses-enabled` |
+| Hồ sơ vay | `sales.features.bank-loan-dossiers-enabled` |
+| Bàn giao xe | `sales.features.vehicle-handovers-enabled` |
+| Xác nhận tiền | `sales.features.finance-confirmations-enabled` |
+| Analytics Sales | `sales.features.analytics-enabled` |
+| Tiến độ hợp đồng khách hàng | `sales.features.customer-progress-enabled` |
+
+Khi flag đang tắt, các API tương ứng bị feature gate chặn; kiểm tra [SalesFeatureWebConfig.java](../backend/sales-service/src/main/java/com/mekong/sales/config/SalesFeatureWebConfig.java). Trước khi làm UI kết nối thật, hỏi Backend owner flag nào được bật trong môi trường tích hợp, dependency nào cần chạy và permission/DTO nào đang được dùng. Không tự bật tất cả flag trên môi trường dùng chung.
+
+### 31.3. Nhóm endpoint đã có trong source
+
+- **Lái thử:** `/api/v1/sales/test-drives` — list/create/detail/update/status/feedback.
+- **Báo giá:** `/api/v1/sales/quotations` — list/create/detail/update/submit/approve/reject.
+- **VIN Reservation:** `/api/v1/sales/vin-reservations` — list/create/detail/extend/cancel; xác nhận đặt cọc nằm ở Finance Confirmation.
+- **Hợp đồng:** `/api/v1/sales/contracts` — list/create/detail/update; thanh toán xác nhận qua endpoint riêng.
+- **Hồ sơ vay:** `/api/v1/sales/bank-loan-dossiers` và endpoint theo contract — list/detail/create/update/status.
+- **Thu chi hộ:** `/api/v1/sales/registration-expenses` và endpoint theo contract — list/detail/create/update/status.
+- **Finance confirmation:** `POST /api/v1/sales/vin-reservations/{reservationId}/confirm-deposit` và `POST /api/v1/sales/contracts/{contractId}/confirm-payment`; role xác nhận là `FINANCE_CASHIER`.
+- **Bàn giao:** `/api/v1/sales/vehicle-handovers` và endpoint tạo theo contract; list/detail/create/update/complete.
+- **Analytics:** `/api/v1/sales/analytics/staff-conversion` và `/api/v1/sales/analytics/lead-classification`.
+- **Customer progress:** `/api/v1/sales/me/contracts` và `/api/v1/sales/me/contracts/{contractId}/progress`; dành cho role `CUSTOMER`.
+
+Danh sách trên mô tả source hiện tại, không khẳng định môi trường đang chạy đã bật các feature flag hoặc đã sẵn sàng mọi service phụ thuộc.
+
+### 31.4. Giới hạn và dependency
+
+- Sales Service có luồng reservation theo VIN nhưng không thay thế Vehicle Service làm hệ thống quản lý toàn bộ tồn kho xe.
+- Chưa xác nhận được một API tổng hợp VIN 360 ở Sales Service. Chỉ xây VIN 360 khi xác định rõ nguồn dữ liệu và endpoint tổng hợp/đọc từ các service khác.
+- Trong Sales Service không thấy API trực tiếp cho bảo hành/triệu hồi, workshop hoặc parts; các nội dung này phải kết nối service/owner tương ứng, không tạo endpoint giả trong FE Sales.
+- `sales.security.dev-auth-enabled` mặc định `false`; cần auth/JWT hoặc cấu hình dev-auth được Backend owner duyệt.
+- CORS mặc định trong source cho `http://localhost:5173`, trong khi Staff Portal dùng `http://localhost:5174`. Muốn gọi API trực tiếp từ Staff Portal phải cấu hình thêm origin `5174` mà không xóa các origin môi trường khác.
+- Các rule role/permission và feature gate phải kiểm tra ở Backend; ẩn nút trên FE không thay thế authorization.
+
+---
+
+## 32. Bảng theo dõi toàn bộ phạm vi SV06
+
+**Lưu ý:** Con số 58% ở mục 27 chỉ tính checklist của lát cắt đầu tiên đã định nghĩa tại mục đó, không đại diện cho toàn bộ hành trình Sales dưới đây.
+
+| Nhóm việc | Hiện trạng cần ghi | Điều kiện để chuyển `E2E_VERIFIED` |
+|---|---|---|
+| Leads list | `UI_DONE`; API client đã được viết; live E2E còn chờ auth/CORS | Đọc được dữ liệu thật bằng token role Sales và test lọc/phân trang |
+| Báo cáo bán hàng cá nhân | `UI_DONE`; tổng hợp GET Leads và overdue; live E2E còn chờ auth/CORS | Kiểm tra bằng tài khoản Sales thật, đối chiếu tổng/trạng thái/quá hạn theo phạm vi API; xác nhận không truy cập `/staff/reports` |
+| Lead detail, activity, create/update | Chưa hoàn tất FE | GET/POST/PATCH đúng DTO; kiểm tra owner/permission và đọc lại dữ liệu |
+| Customer CRM | `UI_DONE`; list/detail gọi Customer API; live E2E còn chờ auth/CORS | Đăng nhập bằng `CAR_SALES_STAFF` và `SALES_MANAGER`; test tìm kiếm, phân trang, chi tiết và quyền truy cập |
+| Lái thử | Backend API có nhưng flag mặc định tắt; page FE cần xác minh | Flag/dependency được bật; test tạo, đổi trạng thái, feedback và conflict |
+| Báo giá/duyệt | Backend API có nhưng flag mặc định tắt; page hiện có cần phân biệt demo/live | Test create/submit và quyền Manager approve/reject |
+| VIN Reservation | Backend API có nhưng flag mặc định tắt; cần Vehicle dependency | Test trạng thái VIN, race/conflict, extend/cancel và deposit condition |
+| Hợp đồng/thanh toán | Backend API có nhưng flags mặc định tắt; xác nhận thứ tự nghiệp vụ | Tạo từ dữ liệu hợp lệ; chỉ Finance xác nhận tiền; kiểm tra tổng đã thu |
+| Vay/đăng ký hộ | Backend API có nhưng flags mặc định tắt | Test điều kiện FINANCING; tách thu hộ khỏi doanh thu; xác nhận role |
+| Bàn giao/PDI | Backend API có nhưng flag mặc định tắt; checklist phụ thuộc contract thực tế | Test điều kiện thanh toán, checklist/PDI và complete response |
+| Dashboard/Analytics | Backend analytics có nhưng flag mặc định tắt; UI/API coverage cần kiểm tra | Nguồn KPI, khoảng ngày và role đúng; không tính KPI từ mock |
+| VIN 360, bảo hành, triệu hồi, workshop, parts | Chưa xác định API tổng hợp/không thuộc Sales Service | Chỉ tích hợp khi owner cung cấp contract và quyền truy cập |
+
+Baseline kiểm tra repository tại lần rà soát này: Vite build và lint các file Leads đã sửa thành công; full Staff Portal type-check vẫn báo lỗi import/type ở một số trang Sales/Staff khác (Finance, Approvals, Quotes, Test Drives, VIN Holds, Vehicles). Đây không phải lý do để sửa file ngoài phạm vi SV06; ghi lại và phối hợp owner tương ứng.
+
+Mỗi lần cập nhật, ghi riêng `UI_DONE`, `API_CONNECTED`, `E2E_VERIFIED`, `DEMO_ONLY` hoặc `BLOCKED_BACKEND`; không cộng phần trăm chỉ dựa trên số lượng màn hình đã dựng.
+
+---
+
+## 33. Các câu hỏi nghiệp vụ/backend còn cần xác nhận
+
+| Câu hỏi | Tác động nếu chưa xác nhận |
+|---|---|
+| Hợp đồng được tạo trước hay sau khi xác nhận đặt cọc? Reservation nào cần deposit trước? | Có thể khóa sai thứ tự màn hình và điều kiện tạo hợp đồng. |
+| Deposit thuộc Reservation hay Contract; endpoint nào là nguồn chuẩn? | Tránh ghi nhận trùng hoặc liên kết sai giao dịch. |
+| Role nào tạo yêu cầu thanh toán, role nào xác nhận tiền thực thu? | Tránh để Sales thực hiện quyền của Finance. |
+| Hạn mức chiết khấu và luồng approval lấy từ config/API nào? | Không hard-code hạn mức hoặc tự duyệt. |
+| Thời hạn giữ VIN, gia hạn và tự giải phóng được quy định thế nào? | Tránh giữ xe trùng hoặc quá hạn. |
+| Checklist PDI lấy từ Vehicle hay Sales Service; ai có quyền đánh dấu? | Không để Sales xác nhận hạng mục kỹ thuật sai quyền. |
+| VIN 360 có endpoint tổng hợp hay FE cần gọi nhiều service? | Quyết định kiến trúc, permission và trạng thái thiếu dữ liệu. |
+| Feature flag nào được bật trong môi trường tích hợp và dependency nào đang chạy? | Tránh nhầm controller có code với API khả dụng. |
+
+Khi chưa có câu trả lời, ghi `OPEN_QUESTION` hoặc `BLOCKED_BACKEND`. Có thể làm prototype chỉ đọc nếu cần, nhưng phải gắn `DEMO_ONLY`; không tự thêm endpoint, enum, trạng thái hoặc mutation giả.
+
+---
+
+## 34. Hướng dẫn ngắn cho AI khi triển khai từng lát cắt
+
+Trước khi code, yêu cầu AI:
+
+1. Đọc phần tài liệu và source liên quan; xác minh route, DTO, permission, feature flag và dependency hiện tại.
+2. Chỉ sửa file Sales trong phạm vi được giao; không dựng lại Staff shell hoặc sửa page Service/Parts.
+3. Không bịa API, enum, quyền, giá, dữ liệu hoặc kết quả nghiệp vụ.
+4. Nếu backend chưa sẵn sàng, ghi `BLOCKED_BACKEND` và chỉ dùng `DEMO_ONLY` cho prototype có nhãn rõ.
+5. Sau khi code, báo file đã sửa, route/API đã kiểm tra, role đã thử, lệnh test và lỗi còn lại.
+6. Không tuyên bố `E2E_VERIFIED` nếu chưa chạy với Backend và tài khoản/role phù hợp.
