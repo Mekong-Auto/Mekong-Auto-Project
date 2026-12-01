@@ -10,7 +10,43 @@
 | P | Nội dung | Trạng thái FE | Việc BE còn mở |
 |---|---|---|---|
 | P0 | Nền tảng API Staff | Hoàn thành 2026-12-01 | BE-P0-01, BE-P0-02, BE-P0-04 (BE-P0-03 hoãn) |
-| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-07 |
+| P1 | Lịch hẹn + Tiếp nhận | Hoàn thành FE 2026-12-01 (P1-1→P1-3, P1-5) | BE-P1-01 → BE-P1-08 |
+
+---
+
+## Ưu tiên cho BE (chốt 2026-12-01, phạm vi Staff Portal)
+
+Trạng thái FE liên quan: Lịch hẹn (list/filter/hủy), **Đặt lịch hộ dùng chung bộ khung 30 phút với Customer**, Tiếp nhận xe tạo Job Card từ lịch hẹn (`POST /job-cards/from-appointment/{id}`), modal đã cuộn trong màn hình. FE đã sẵn sàng cho các việc dưới đây — BE làm được việc nào thì FE bỏ ghi chú/placeholder của việc đó.
+
+### Làm ngay được (không phụ thuộc quyết định khác)
+
+| Thứ tự | Việc | Mã | Lý do / tác động |
+|---|---|---|---|
+| 1 | Chỉ nhận phút `00`/`30` cho `appointmentDate`, trả 400 `INVALID_SLOT`; kiểm capacity theo slot 30 phút | BE-P1-08 | Nhỏ, chốt hướng 30 phút 2026-12-01; FE hai bên đã đổi khung 30′. Chặn dữ liệu lịch lệch slot. |
+| 2 | Bổ sung `code` lỗi nghiệp vụ (bảng mã BE-P0-02, ưu tiên `INVALID_SLOT`, `APPOINTMENT_*`, `JOB_CARD_INVALID_STATE`) | BE-P0-02 | FE hiện chỉ hiện câu fallback chung; thêm code là FE map được thông điệp tiếng Việt ngay. |
+| 3 | `GET /appointments` trả `customerName`, `customerPhone`, `vehicleModel` (join `customer_vehicles`) | BE-P1-01 / BE-P0-04 | Bảng Lịch hẹn Staff đang hiển thị UUID khách; đây là điểm xấu nhất khi demo. |
+| 4 | API tra khách theo VIN/SĐT trả `customerId` + tên (ưu tiên mở rộng `GET /vehicles/{vin}`) | BE-P1-02 | Bỏ yêu cầu dán UUID tay khi đặt lịch hộ — chặn luồng tạo lịch cho khách mới. |
+| 5 | Thêm `job_cards.appointment_id` (unique, nullable) + idempotent khi tiếp nhận lại (replay trả **200** kèm Job Card cũ, không 409) | BE-P1-05 (mục 1) | Độc lập với quyết định `ARRIVED`; chặn tạo trùng Job Card, FE mở lại tiếp nhận vẫn vào đúng phiếu. |
+| 6 | API đổi giờ hẹn nhận `appointmentDate` mới (30 phút), giữ mã lịch, kiểm slot | BE-P1-03 | Mở nút "Đổi lịch" đang disable ở FE. |
+| 7 | Role `WARRANTY_SPECIALIST` + mở quyền URL + user Basic demo | BE-P0-01 | Song song được; mở khóa màn Hồ sơ bảo hành/Triệu hồi (FE đã dựng khung). |
+
+### Đã chốt hướng (2026-12-01) — BE làm theo, không cần hỏi lại
+
+| Việc | Mã | Quyết định | Lý do |
+|---|---|---|---|
+| Trạng thái lịch hẹn khi tiếp nhận xe | BE-P1-04 + BE-P1-05 (mục 2) | Dùng **`ARRIVED`**, không thêm `CONVERTED`. Khi `POST /job-cards/from-appointment/{id}` thành công, cùng transaction đặt appointment `ARRIVED` + `checked_in_at` (cột mới nullable). **Không** mở PATCH `ARRIVED` thủ công: PATCH chỉ còn `RESCHEDULED`/`CANCELLED`, lịch đã `ARRIVED` trả 409 `APPOINTMENT_INVALID_STATE`. | Một nguồn sự thật duy nhất (Job Card là bằng chứng xe đã vào xưởng). DB constraint đã cho `ARRIVED`, enum FE đã có; Customer Portal đang hiển thị chấm xanh "Xe đã đến" + link theo dõi sửa chữa theo VIN — không phải sửa FE. |
+| `serviceType` của Job Card | BE-P1-05 (mục 3) | BE **tự suy ra** từ appointment (`RECALL → RECALL_SERVICE`, các loại còn lại map trong service); giá trị client gửi bị bỏ qua. | Appointment là nguồn đúng, tránh client cũ gửi lệch enum. |
+| Advisor / Foreman | BE-P1-05 (mục 4) | `serviceAdvisorId` lấy từ principal (JWT khi có, Basic hiện tại resolve `advisor` → UUID seed); body gửi cũng bị bỏ qua. `foremanId` vẫn từ body nhưng bắt buộc, validate role `FOREMAN_QC` đang active. | Chống giả mạo người lập Job Card; hợp đồng chốt trước để đổi JWT không phải sửa FE. |
+| `fuel_level` | BE-P1-05 (mục 5) | CHECK đúng 5 giá trị `FULL \| THREE_QUARTER \| HALF \| QUARTER \| EMPTY`, NOT NULL; sai trả 400 `INVALID_FUEL_LEVEL`. | Khớp đúng bộ FE đang gửi, chặn dữ liệu tự do. |
+| Ảnh hiện trạng / checklist | BE-P1-05 (mục 6) | Chỉ làm **ảnh**: `POST /api/v1/services/job-cards/{id}/intake-images` multipart nhiều file (jpg/png, ≤5MB/ảnh, tối đa 10 ảnh) và `GET .../intake-images` trả `[{id, url, takenAt}]`. **Checklist hiện trạng bỏ khỏi MVP.** | FE chưa có UI checklist; ảnh đủ cho demo và không phình phạm vi. |
+| DTO danh sách lịch | BE-P1-01 | Join sẵn ở `GET /appointments` (`customerName`, `customerPhone`, `vehicleModel`); không mở endpoint ghép riêng. | Một request là đủ cho bảng Staff; ít code FE. |
+| Tra khách khi đặt hộ | BE-P1-02 | Mở rộng `GET /vehicles/{vin}` trả thêm `customerId`, `customerName`, `customerPhone`. Không làm `GET /customers?search` ở MVP. | FE đã gọi endpoint này ngay ở bước nhập VIN. |
+| Đổi giờ hẹn | BE-P1-03 | `PATCH /appointments/{id}/schedule` body `{appointmentDate}`; chỉ cho `BOOKED`/`RESCHEDULED`; validate phút :00/:30 + capacity; giữ `appointmentCode`. | Rõ ràng hơn nhồi thêm body vào PATCH status, tách trách nhiệm. |
+
+### Không chặn Staff (làm song song được)
+
+- **BE-P1-07** (`POST /sales/test-drives` + `GET .../mine`): phục vụ tab "Lịch lái thử" ở Customer Portal, sales-service làm độc lập.
+- **BE-P1-06**: cấu hình CORS/gateway chỉ cần khi chuyển khỏi dev proxy Basic; gộp vào BE-P0-03.
 
 ---
 
@@ -93,7 +129,9 @@ FE đã nối dữ liệu thật: danh sách lọc client-side, đặt lịch h�
 
 ### BE-P1-01 — Trả đủ thông tin khách + xe trong `GET /appointments` (chặn hiển thị đúng)
 
-Trùng phạm vi BE-P0-04, nay chốt theo UI: mỗi dòng cần thêm `customerName`, `customerPhone`, `vehicleModel` (hoặc `brand + model`), giữ `licensePlate`. Hiện FE in "Khách aaaaaaaa" + "BE chưa trả tên khách". Nếu BE chọn hướng "endpoint tra cứu riêng" thì ghi rõ hợp đồng để FE ghép.
+Trùng phạm vi BE-P0-04, nay chốt theo UI: mỗi dòng cần thêm `customerName`, `customerPhone`, `vehicleModel` (hoặc `brand + model`), giữ `licensePlate`. Hiện FE in "Khách aaaaaaaa" + "BE chưa trả tên khách".
+
+**Chốt 2026-12-01:** trả DTO join sẵn ngay trong `GET /appointments`; không mở endpoint ghép riêng.
 
 ### BE-P1-02 — Tra cứu khách để lấy `customerId` khi đặt lịch hộ (chặn luồng tạo)
 
@@ -105,6 +143,8 @@ Trùng phạm vi BE-P0-04, nay chốt theo UI: mỗi dòng cần thêm `customer
 
 Ưu tiên hướng 1 vì FE đã gọi `GET /vehicles/{vin}` để hiển thị dòng xe.
 
+**Chốt 2026-12-01:** chọn hướng 1 — `GET /vehicles/{vin}` trả thêm `customerId`, `customerName`, `customerPhone`; không làm `GET /customers?search` ở MVP.
+
 ### BE-P1-03 — API đổi giờ hẹn (chặn nút "Đổi lịch")
 
 `PATCH /appointments/{id}/status` chỉ nhận `RESCHEDULED|CANCELLED` và không nhận thời gian mới, nên FE đang disable nút "Đổi lịch (chờ BE)" kèm tooltip. Cần một trong hai:
@@ -113,22 +153,26 @@ Trùng phạm vi BE-P0-04, nay chốt theo UI: mỗi dòng cần thêm `customer
 
 Cần chốt quy tắc: giữ `appointmentCode`, kiểm slot/capacity như tạo mới, trả 409 `SLOT_FULL` khi trùng.
 
+**Chốt 2026-12-01:** làm `PATCH /appointments/{id}/schedule` body `{appointmentDate}` (không nhồi vào PATCH status); chỉ áp dụng cho `BOOKED`/`RESCHEDULED`, validate phút :00/:30 + capacity, giữ mã lịch.
+
 ### BE-P1-04 — Chốt trạng thái `ARRIVED` (FE đã bỏ khỏi UI)
 
 DB constraint cho phép `ARRIVED` và dữ liệu seed có dòng `ARRIVED`, nhưng API không có đường chuyển sang trạng thái này (PATCH chỉ nhận RESCHEDULED/CANCELLED). FE đã bỏ khỏi bộ lọc/nút thao tác và hiển thị read-only.
 
 Cần chốt: khách đến thì cập nhật qua appointment-status hay chỉ qua luồng tiếp nhận Job Card (P2)? Nếu qua appointment, mở `ARRIVED` trong PATCH kèm điều kiện thời gian.
 
+**Chốt 2026-12-01:** dùng `ARRIVED`, chỉ đặt **tự động** khi tạo Job Card từ lịch hẹn thành công (cùng transaction, kèm `checked_in_at`); không mở PATCH `ARRIVED` thủ công, không thêm `CONVERTED`. Lịch đã `ARRIVED` không hủy được → 409 `APPOINTMENT_INVALID_STATE`.
+
 ### BE-P1-05 — Tạo Job Card từ lịch hẹn (FE đã xong 2026-12-01, BE còn 6 điểm)
 
 FE đã nối `POST /job-cards/from-appointment/{appointmentId}` (E2E 201 → `INTAKE`). Màn **Tiếp nhận xe** liệt kê lịch `BOOKED/RESCHEDULED/ARRIVED`, thu 5 trường bắt buộc và gọi endpoint có sẵn. Các điểm BE cần bổ sung/chốt:
 
-1. **Chống tạo trùng:** bảng `job_cards` không có `appointment_id` nên BE không biết lịch đã được tiếp nhận; gọi lại tạo thêm Job Card. Đề xuất thêm cột `appointment_id` (unique, nullable) + idempotent: nếu đã có thì trả Job Card cũ kèm mã lỗi `APPOINTMENT_ALREADY_INTAKEN` (409) hoặc 200.
-2. **Đổi trạng thái lịch hẹn:** sau khi tạo Job Card, appointment vẫn `BOOKED` → khách vẫn thấy "đã đặt" và lịch tiếp tục chiếm slot. Cần chốt cùng P1-04 (`ARRIVED` + `checked_in_at` hoặc `CONVERTED`).
-3. **Service type:** FE map `RECALL → RECALL_SERVICE` vì enum `job_cards` khác `appointments`. BE nên tự suy ra từ appointment và bỏ qua/validate `serviceType` client gửi.
-4. **Advisor/foreman:** DB bắt buộc `service_advisor_id`, `foreman_id` nhưng hiện lấy từ body (FE đang dùng UUID seed `bbbb…/cccc…`). Khi có JWT, BE nên lấy advisor từ token và validate foreman thuộc xưởng.
-5. **Fuel level:** cột `varchar(16)` không có CHECK; FE đang dùng bộ `FULL | THREE_QUARTER | HALF | QUARTER | EMPTY`. Đề nghị BE chốt enum để tránh dữ liệu tự do.
-6. **Ảnh/checklist hiện trạng:** `intake_images` có cột nhưng chưa có endpoint upload; checklist hiện trạng chưa lưu. Cần endpoint upload (như P5-3) và field checklist nếu muốn giữ.
+1. **Chống tạo trùng:** bảng `job_cards` không có `appointment_id` nên BE không biết lịch đã được tiếp nhận; gọi lại tạo thêm Job Card. Đề xuất thêm cột `appointment_id` (unique, nullable) + idempotent: nếu đã có thì trả Job Card cũ kèm mã lỗi `APPOINTMENT_ALREADY_INTAKEN` (409) hoặc 200. → **Chốt 2026-12-01: replay trả 200 kèm Job Card cũ (idempotent), không 409.**
+2. **Đổi trạng thái lịch hẹn:** sau khi tạo Job Card, appointment vẫn `BOOKED` → khách vẫn thấy "đã đặt" và lịch tiếp tục chiếm slot. Cần chốt cùng P1-04 (`ARRIVED` + `checked_in_at` hoặc `CONVERTED`). → **Chốt: `ARRIVED` + `checked_in_at`, tự động trong transaction tạo Job Card (xem BE-P1-04).**
+3. **Service type:** FE map `RECALL → RECALL_SERVICE` vì enum `job_cards` khác `appointments`. BE nên tự suy ra từ appointment và bỏ qua/validate `serviceType` client gửi. → **Chốt: BE tự suy ra, bỏ qua `serviceType` trong body.**
+4. **Advisor/foreman:** DB bắt buộc `service_advisor_id`, `foreman_id` nhưng hiện lấy từ body (FE đang dùng UUID seed `bbbb…/cccc…`). Khi có JWT, BE nên lấy advisor từ token và validate foreman thuộc xưởng. → **Chốt: advisor lấy từ principal (Basic hiện tại resolve `advisor` → UUID seed), bỏ qua body; foreman vẫn từ body nhưng validate role `FOREMAN_QC` active.**
+5. **Fuel level:** cột `varchar(16)` không có CHECK; FE đang dùng bộ `FULL | THREE_QUARTER | HALF | QUARTER | EMPTY`. Đề nghị BE chốt enum để tránh dữ liệu tự do. → **Chốt: CHECK đúng 5 giá trị, NOT NULL, sai trả 400 `INVALID_FUEL_LEVEL`.**
+6. **Ảnh/checklist hiện trạng:** `intake_images` có cột nhưng chưa có endpoint upload; checklist hiện trạng chưa lưu. Cần endpoint upload (như P5-3) và field checklist nếu muốn giữ. → **Chốt: chỉ làm `POST/GET /job-cards/{id}/intake-images` (multipart, jpg/png ≤5MB, tối đa 10 ảnh); checklist bỏ khỏi MVP.**
 
 Ngoài ra `createFromAppointment` ném 404 không có `code`; thuộc BE-P0-02 (`APPOINTMENT_NOT_FOUND`).
 
@@ -151,13 +195,25 @@ Customer Portal (2026-12-01) đã thêm tab lọc **Tất cả / Lịch dịch v
 
 **FE đang chờ:** `frontend/apps/customer-portal/src/pages/MyBookingsPage.tsx` — hằng `NO_TEST_DRIVES` là điểm ghép dữ liệu khi API có.
 
+### BE-P1-08 — Lệch bước khung giờ 15 phút (FE) và slot 30 phút (BE) — **ĐÃ CHỐT 30 PHÚT**
+
+Trang đặt lịch của Customer và modal "Đặt lịch mới" của Staff (2026-12-01) từng dùng bộ khung 15 phút 08:00–18:00 (`TimeSlotPicker`); `AppointmentService` xếp slot theo 30 phút và tự làm tròn phút <30 về :00, ≥30 về :30 (`withMinute(...< 30 ? 0 : 30)`).
+
+**Quyết định 2026-12-01 (Product):** chốt slot tiếp nhận **30 phút**. FE đã đổi bộ khung ở cả hai nơi sang bước 30 phút (08:00–08:30 … 17:30–18:00), `slotStartTime` gửi phút :00/:30 như trước.
+
+**Việc BE còn lại:**
+
+- `POST /appointments` và API đổi giờ: chỉ nhận phút `00`/`30`; phút khác trả 400 mã `INVALID_SLOT` (bổ sung vào bảng mã ở BE-P0-02) thay vì làm tròn im lặng — để client cũ/gọi tay không lách slot.
+- Kiểm capacity theo đúng slot 30 phút, giữ mã `SLOT_FULL` khi đầy.
+
 ### Nghiệm thu P1
 
 - [ ] `GET /appointments` trả `customerName`, `customerPhone`, `vehicleModel` cho mọi dòng.
 - [ ] `GET /vehicles/{vin}` (hoặc API tra cứu khách) trả `customerId` để đặt lịch hộ không cần dán UUID.
 - [ ] Đổi giờ hẹn lưu được thời gian mới, kiểm slot, giữ mã lịch; FE mở nút "Đổi lịch".
-- [ ] Chốt và trả lời cơ chế `ARRIVED` bằng văn bản.
+- [ ] Hiện thực `ARRIVED` tự động khi tạo Job Card từ lịch hẹn + cột `checked_in_at` (đã chốt hướng 2026-12-01).
 - [ ] `POST /job-cards/from-appointment/{id}` có `appointment_id` + idempotent/409 (không tạo trùng).
 - [ ] BE tự suy ra `serviceType` và `serviceAdvisorId` từ appointment/token, không tin body.
-- [ ] Chốt bộ giá trị `fuel_level` và endpoint upload ảnh hiện trạng.
+- [ ] CHECK `fuel_level` đúng 5 giá trị + endpoint `POST/GET /job-cards/{id}/intake-images` (đã chốt 2026-12-01, checklist bỏ khỏi MVP).
 - [ ] `POST /sales/test-drives` lưu được và `GET /sales/test-drives/mine` trả lịch lái thử để tab "Lịch lái thử" có dữ liệu (BE-P1-07).
+- [ ] Lịch hẹn chỉ nhận phút `00`/`30`; phút khác trả 400 `INVALID_SLOT` (BE-P1-08, đã chốt slot 30 phút).

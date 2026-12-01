@@ -36,6 +36,8 @@ import {
   Segmented,
   Select,
   Textarea,
+  TimeSlotPicker,
+  slotStartTime,
 } from '@mekong/ui';
 import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
@@ -55,24 +57,26 @@ const STATUS_ORDER: Record<string, number> = { BOOKED: 0, RESCHEDULED: 1, CANCEL
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function toInputValue(date: Date): string {
+function toDateValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function defaultSchedule(): string {
+function defaultDate(): string {
   const date = new Date();
   date.setDate(date.getDate() + 1);
-  date.setHours(9, 0, 0, 0);
-  return toInputValue(date);
+  return toDateValue(date);
 }
+
+const DEFAULT_SLOT = '09:00 – 09:30';
 
 const EMPTY_FORM = {
   customerId: '',
   vin: '',
   plate: '',
   serviceType: 'PERIODIC_MAINTENANCE' as StaffServiceType,
-  scheduledAt: defaultSchedule(),
+  scheduleDate: defaultDate(),
+  timeSlot: DEFAULT_SLOT,
   mileageMilestone: '',
   note: '',
 };
@@ -161,18 +165,23 @@ export function AppointmentsPage() {
     },
   });
 
+  const scheduledAt =
+    form.scheduleDate && form.timeSlot
+      ? `${form.scheduleDate}T${slotStartTime(form.timeSlot)}:00`
+      : '';
+
   const canCreate =
     customerIdValid &&
     normalizedVin.length === 17 &&
-    Boolean(form.scheduledAt) &&
-    new Date(form.scheduledAt).getTime() > Date.now();
+    Boolean(scheduledAt) &&
+    new Date(scheduledAt).getTime() > Date.now();
 
   const submitCreate = () => {
     if (!canCreate) return;
     createMutation.mutate({
       vin: normalizedVin,
       customerId: form.customerId.trim(),
-      appointmentDate: form.scheduledAt,
+      appointmentDate: scheduledAt,
       serviceType: form.serviceType,
       ...(form.plate.trim() || vehicleQuery.data?.licensePlate
         ? { licensePlate: form.plate.trim() || vehicleQuery.data?.licensePlate || undefined }
@@ -184,7 +193,7 @@ export function AppointmentsPage() {
 
   const openCreate = () => {
     createMutation.reset();
-    setForm({ ...EMPTY_FORM, scheduledAt: defaultSchedule() });
+    setForm({ ...EMPTY_FORM, scheduleDate: defaultDate(), timeSlot: DEFAULT_SLOT });
     setCreateOpen(true);
   };
 
@@ -580,15 +589,27 @@ export function AppointmentsPage() {
               placeholder="10000"
             />
           </Field>
-          <Field label="Thời gian hẹn" required className="sm:col-span-2" hint="Múi giờ Việt Nam, slot 30 phút">
+          <Field label="Ngày hẹn" required className="sm:col-span-2" hint="Múi giờ Việt Nam">
             <Input
-              type="datetime-local"
-              value={form.scheduledAt}
-              min={toInputValue(new Date())}
-              onChange={(event) => setForm({ ...form, scheduledAt: event.target.value })}
+              type="date"
+              value={form.scheduleDate}
+              min={toDateValue(new Date())}
+              onChange={(event) => setForm({ ...form, scheduleDate: event.target.value })}
+              className="max-w-[220px]"
             />
           </Field>
-          {form.scheduledAt && new Date(form.scheduledAt).getTime() <= Date.now() ? (
+          <Field
+            label="Khung giờ"
+            required
+            className="sm:col-span-2"
+            hint="Giờ làm việc 08:00–18:00, mỗi khung 30 phút — cùng bộ khung với trang đặt lịch của khách."
+          >
+            <TimeSlotPicker
+              value={form.timeSlot}
+              onChange={(slot) => setForm({ ...form, timeSlot: slot })}
+            />
+          </Field>
+          {scheduledAt && new Date(scheduledAt).getTime() <= Date.now() ? (
             <p className="-mt-2 text-[10.5px] font-semibold text-red-600 sm:col-span-2">
               Thời gian hẹn phải ở tương lai.
             </p>

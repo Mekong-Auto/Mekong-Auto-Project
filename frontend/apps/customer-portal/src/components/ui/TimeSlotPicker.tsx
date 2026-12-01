@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn';
 
 const START_MINUTES = 8 * 60;
 const END_MINUTES = 18 * 60;
-const STEP_MINUTES = 15;
+const STEP_MINUTES = 30;
 const PAGE_SIZE = 15;
 
 function hhmm(totalMinutes: number) {
@@ -27,7 +27,7 @@ interface TimeSlotPickerProps {
 }
 
 /**
- * Khung giờ 08:00–18:00, mỗi khung 15 phút.
+ * Khung giờ 08:00–18:00, mỗi khung 30 phút (khớp slot tiếp nhận của xưởng).
  * Hiển thị 5 cột × 3 hàng mỗi trang, có nút chuyển trang.
  */
 export function TimeSlotPicker({ value, onChange }: TimeSlotPickerProps) {
