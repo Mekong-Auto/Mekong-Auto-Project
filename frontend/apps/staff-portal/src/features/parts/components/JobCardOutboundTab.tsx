@@ -35,6 +35,11 @@ import {
   releaseBackorderHold,
   PartsApiError,
 } from '../services/parts-api';
+import {
+  DEFAULT_QUOTATION_UUID,
+  isValidUUID,
+  sanitizeOptionalUUID,
+} from '../utils/uuid';
 
 // UUID v4 Generator cho Idempotency Request ID
 function generateUUID(): string {
@@ -69,10 +74,10 @@ export function JobCardOutboundTab() {
   const [isBackorderHoldModalOpen, setIsBackorderHoldModalOpen] = useState(false);
 
   // Form States for Operations
-  const [quotationId, setQuotationId] = useState('qt-default-001');
+  const [quotationId, setQuotationId] = useState(DEFAULT_QUOTATION_UUID);
   const [quotationVersion, setQuotationVersion] = useState<number>(1);
   const [releaseReason, setReleaseReason] = useState('Khách hàng từ chối báo giá');
-  const [issuePerformedBy, setIssuePerformedBy] = useState('Thủ kho Nguyễn Văn A');
+  const [issuePerformedBy, setIssuePerformedBy] = useState('');
   const [issueNotes, setIssueNotes] = useState('Xuất kho phục vụ sửa chữa theo Lệnh');
   const [issueRequestId, setIssueRequestId] = useState(generateUUID());
   const [issueItemQuantities, setIssueItemQuantities] = useState<Record<string, number>>({});
@@ -210,8 +215,18 @@ export function JobCardOutboundTab() {
       })) ||
       [];
 
+    const trimmedQuotationId = quotationId.trim() || DEFAULT_QUOTATION_UUID;
+    if (!isValidUUID(trimmedQuotationId)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã Báo giá không hợp lệ',
+        message: 'Mã Báo giá (Quotation UUID) phải đúng định dạng UUID 36 ký tự.',
+      });
+      return;
+    }
+
     const dto: PartReservationRequestDTO = {
-      quotationId: quotationId.trim() || 'qt-default-001',
+      quotationId: trimmedQuotationId,
       quotationVersion: Number(quotationVersion) || 1,
       items,
       notes: 'Yêu cầu giữ hàng phụ tùng theo Lệnh sửa chữa',
@@ -247,8 +262,18 @@ export function JobCardOutboundTab() {
 
   const handleConfirmRelease = () => {
     if (!activeJobCardId) return;
+    const trimmedQuotationId = quotationId.trim() || DEFAULT_QUOTATION_UUID;
+    if (!isValidUUID(trimmedQuotationId)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã Báo giá không hợp lệ',
+        message: 'Mã Báo giá (Quotation UUID) phải đúng định dạng UUID 36 ký tự.',
+      });
+      return;
+    }
+
     const dto: PartReservationReleaseRequestDTO = {
-      quotationId: quotationId.trim() || 'qt-default-001',
+      quotationId: trimmedQuotationId,
       quotationVersion: Number(quotationVersion) || 1,
       reason: releaseReason.trim() || 'Hủy theo yêu cầu Lệnh sửa chữa',
     };
@@ -331,13 +356,32 @@ export function JobCardOutboundTab() {
       return;
     }
 
+    const trimmedQuotationId = quotationId.trim() || DEFAULT_QUOTATION_UUID;
+    if (!isValidUUID(trimmedQuotationId)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã Báo giá không hợp lệ',
+        message: 'Mã Báo giá (Quotation UUID) phải đúng định dạng UUID 36 ký tự.',
+      });
+      return;
+    }
+
+    if (issuePerformedBy.trim() && !isValidUUID(issuePerformedBy)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã người xuất kho không hợp lệ',
+        message: 'Trường Người thực hiện xuất phải là UUID 36 ký tự hợp lệ hoặc để trống.',
+      });
+      return;
+    }
+
     const dto: PartOutboundIssueRequestDTO = {
-      quotationId: quotationId.trim() || 'qt-default-001',
+      quotationId: trimmedQuotationId,
       quotationVersion: Number(quotationVersion) || 1,
       requestId: issueRequestId,
       items,
       notes: issueNotes.trim(),
-      performedBy: issuePerformedBy.trim(),
+      performedBy: sanitizeOptionalUUID(issuePerformedBy),
     };
 
     issueMutation.mutate(dto);
@@ -925,13 +969,13 @@ export function JobCardOutboundTab() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700">Mã Báo giá (Quotation ID) *</label>
+                <label className="block text-xs font-bold text-slate-700">Mã Báo giá (Quotation UUID) *</label>
                 <input
                   type="text"
                   value={quotationId}
                   onChange={(e) => setQuotationId(e.target.value)}
-                  placeholder="qt-001 hoặc UUID..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-indigo-600 focus:outline-hidden"
+                  placeholder="00000000-0000-0000-0000-000000000010"
+                  className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-xs font-mono focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
@@ -1098,21 +1142,23 @@ export function JobCardOutboundTab() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700">Mã Báo giá (Quotation ID)</label>
+                  <label className="block text-xs font-bold text-slate-700">Mã Báo giá (Quotation UUID)</label>
                   <input
                     type="text"
                     value={quotationId}
                     onChange={(e) => setQuotationId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-emerald-600 focus:outline-hidden"
+                    placeholder="00000000-0000-0000-0000-000000000010"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs font-mono focus:border-emerald-600 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700">Người thực hiện xuất</label>
+                  <label className="block text-xs font-bold text-slate-700">Người thực hiện xuất (UUID - tùy chọn)</label>
                   <input
                     type="text"
                     value={issuePerformedBy}
                     onChange={(e) => setIssuePerformedBy(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-emerald-600 focus:outline-hidden"
+                    placeholder="VD: 00000000-0000-0000-0000-000000000001 (để trống nếu không có)"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs font-mono focus:border-emerald-600 focus:outline-hidden"
                   />
                 </div>
               </div>

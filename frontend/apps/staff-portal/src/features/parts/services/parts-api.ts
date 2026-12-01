@@ -515,10 +515,14 @@ export async function fetchPurchaseOrders(
   query.set('size', String(size));
   if (sort) query.set('sort', sort);
 
-  return request<PartsPageResponse<PartPurchaseOrderResponseDTO>>(
-    `/purchase-orders?${query.toString()}`,
-    { method: 'GET' },
-  );
+  const raw = await request<
+    PartsPageResponse<PartPurchaseOrderResponseDTO> & { number?: number }
+  >(`/purchase-orders?${query.toString()}`, { method: 'GET' });
+
+  return {
+    ...raw,
+    page: raw.page ?? raw.number ?? 0,
+  };
 }
 
 /**

@@ -26,6 +26,7 @@ import {
   createPurchaseOrder,
   receivePurchaseOrder,
 } from '../services/parts-api';
+import { isValidUUID, sanitizeOptionalUUID } from '../utils/uuid';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -70,7 +71,7 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
   // Create Form State
   const [createNotes, setCreateNotes] = useState('');
   const [createExpectedDate, setCreateExpectedDate] = useState('');
-  const [createCreatedBy, setCreateCreatedBy] = useState('Nhân viên Mua hàng');
+  const [createCreatedBy, setCreateCreatedBy] = useState('');
   const [createItems, setCreateItems] = useState<Array<{ partNumber: string; quantity: number }>>([
     { partNumber: '', quantity: 10 },
   ]);
@@ -88,7 +89,7 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
 
   // Receive Form State
   const [receiveReference, setReceiveReference] = useState('');
-  const [receivePerformedBy, setReceivePerformedBy] = useState('Thủ kho Nguyễn Văn A');
+  const [receivePerformedBy, setReceivePerformedBy] = useState('');
   const [receiveNotes, setReceiveNotes] = useState('Nhận hàng từ nhà máy OEM');
   const [receiveRequestId, setReceiveRequestId] = useState(generateUUID());
   const [receiveItems, setReceiveItems] = useState<
@@ -201,11 +202,20 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
       return;
     }
 
+    if (createCreatedBy.trim() && !isValidUUID(createCreatedBy)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã người lập đơn không hợp lệ',
+        message: 'Trường Người lập đơn phải là UUID 36 ký tự hợp lệ hoặc để trống.',
+      });
+      return;
+    }
+
     const dto: PartPurchaseOrderCreateRequestDTO = {
       requestId: generateUUID(),
       expectedDeliveryDate: createExpectedDate ? new Date(createExpectedDate).toISOString() : undefined,
       notes: createNotes.trim() || undefined,
-      createdBy: createCreatedBy.trim() || undefined,
+      createdBy: sanitizeOptionalUUID(createCreatedBy),
       items: validItems,
     };
 
@@ -255,10 +265,19 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
       return;
     }
 
+    if (receivePerformedBy.trim() && !isValidUUID(receivePerformedBy)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã người nhận hàng không hợp lệ',
+        message: 'Trường Người thực hiện nhận phải là UUID 36 ký tự hợp lệ hoặc để trống.',
+      });
+      return;
+    }
+
     const dto: PartPurchaseOrderReceiveRequestDTO = {
       requestId: receiveRequestId,
       referenceNumber: receiveReference.trim() || undefined,
-      performedBy: receivePerformedBy.trim() || undefined,
+      performedBy: sanitizeOptionalUUID(receivePerformedBy),
       notes: receiveNotes.trim() || undefined,
       items: itemsToReceive,
     };
@@ -523,7 +542,7 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
         {poPage && poPage.totalPages > 1 && (
           <div className="flex items-center justify-between border-t border-slate-200 p-4 text-xs text-slate-500">
             <span>
-              Trang <strong>{poPage.page + 1}</strong> / <strong>{poPage.totalPages}</strong> (
+              Trang <strong>{(poPage.page ?? 0) + 1}</strong> / <strong>{poPage.totalPages}</strong> (
               {poPage.totalElements} đơn)
             </span>
             <div className="flex items-center gap-2">
@@ -584,12 +603,13 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700">Người lập đơn</label>
+                  <label className="block text-xs font-bold text-slate-700">Người lập đơn (UUID - tùy chọn)</label>
                   <input
                     type="text"
+                    placeholder="VD: 00000000-0000-0000-0000-000000000001 (để trống nếu không có)"
                     value={createCreatedBy}
                     onChange={(e) => setCreateCreatedBy(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-red-500 focus:outline-hidden"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs font-mono focus:border-red-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
@@ -870,12 +890,13 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700">Người thực hiện nhận</label>
+                  <label className="block text-xs font-bold text-slate-700">Người thực hiện nhận (UUID - tùy chọn)</label>
                   <input
                     type="text"
+                    placeholder="VD: 00000000-0000-0000-0000-000000000001 (để trống nếu không có)"
                     value={receivePerformedBy}
                     onChange={(e) => setReceivePerformedBy(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-emerald-600 focus:outline-hidden"
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs font-mono focus:border-emerald-600 focus:outline-hidden"
                   />
                 </div>
               </div>

@@ -35,12 +35,14 @@ import {
   fetchParts,
   fetchWithModelAndCategory,
   updatePart,
+  usePartsPermissions,
 } from '../../features/parts';
 
 const COMMON_UNITS = ['Cái', 'Bộ', 'Cặp', 'Bình', 'Can', 'Sợi', 'Chai 1L', 'Can 4L', 'Lít'];
 
 export function CatalogPage() {
   const queryClient = useQueryClient();
+  const { canIssue } = usePartsPermissions();
 
   const [catalogKeyword, setCatalogKeyword] = useState('');
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_CAR_MODEL);
@@ -367,16 +369,18 @@ export function CatalogPage() {
               <RefreshCw size={13} className={isCatalogFetching ? 'animate-spin' : ''} />
               Đồng bộ
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setCreateError(null);
-                setIsCreateModalOpen(true);
-              }}
-            >
-              <Plus size={14} /> Thêm phụ tùng mới
-            </Button>
+            {canIssue && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setCreateError(null);
+                  setIsCreateModalOpen(true);
+                }}
+              >
+                <Plus size={14} /> Thêm phụ tùng mới
+              </Button>
+            )}
           </div>
         }
       />
@@ -500,16 +504,18 @@ export function CatalogPage() {
                     <td className="px-4 py-3 text-center">{renderCommercialStatusBadge(p.status)}</td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setInboundPartTarget(p);
-                            setIsInboundModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
-                        >
-                          <ArrowDownToLine size={11} /> Nhập kho
-                        </button>
+                        {canIssue && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInboundPartTarget(p);
+                              setIsInboundModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <ArrowDownToLine size={11} /> Nhập kho
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setSelectedPartId(p.partId)}
@@ -517,29 +523,33 @@ export function CatalogPage() {
                         >
                           <Eye size={11} /> Xem
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(p)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-brand-200 px-2 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-50"
-                        >
-                          <Pencil size={11} /> Sửa
-                        </button>
-                        {p.status === 'DISCONTINUED' ? (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmTarget({ part: p, action: 'activate' })}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                          >
-                            <RotateCcw size={11} /> Mở bán
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmTarget({ part: p, action: 'discontinue' })}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
-                          >
-                            <Ban size={11} /> Ngừng KD
-                          </button>
+                        {canIssue && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-brand-200 px-2 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-50"
+                            >
+                              <Pencil size={11} /> Sửa
+                            </button>
+                            {p.status === 'DISCONTINUED' ? (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmTarget({ part: p, action: 'activate' })}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <RotateCcw size={11} /> Mở bán
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmTarget({ part: p, action: 'discontinue' })}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
+                              >
+                                <Ban size={11} /> Ngừng KD
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </td>

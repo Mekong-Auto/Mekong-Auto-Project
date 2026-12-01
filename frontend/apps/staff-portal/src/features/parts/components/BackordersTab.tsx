@@ -37,6 +37,7 @@ import {
   receiveBackorder,
   releaseBackorderHold,
 } from '../services/parts-api';
+import { isValidUUID, sanitizeOptionalUUID } from '../utils/uuid';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -75,14 +76,14 @@ export function BackordersTab() {
   const [createJobCardId, setCreateJobCardId] = useState('');
   const [createNotes, setCreateNotes] = useState('');
   const [createExpectedDate, setCreateExpectedDate] = useState('');
-  const [createCreatedBy, setCreateCreatedBy] = useState('Cố vấn dịch vụ / Thủ kho');
+  const [createCreatedBy, setCreateCreatedBy] = useState('');
   const [createItems, setCreateItems] = useState<Array<{ partNumber: string; quantity: number }>>([
     { partNumber: '', quantity: 2 },
   ]);
 
   // Receive Form State
   const [receiveReference, setReceiveReference] = useState('');
-  const [receivePerformedBy, setReceivePerformedBy] = useState('Thủ kho Nguyễn Văn A');
+  const [receivePerformedBy, setReceivePerformedBy] = useState('');
   const [receiveNotes, setReceiveNotes] = useState('Nhận hàng đặt bù Backorder & kích hoạt Auto-Hold');
   const [receiveRequestId, setReceiveRequestId] = useState(generateUUID());
   const [receiveItems, setReceiveItems] = useState<
@@ -218,7 +219,7 @@ export function BackordersTab() {
     if (bo && bo.targetJobCardId) {
       setReleaseHoldJobCardId(bo.targetJobCardId);
       if (bo.items.length > 0) {
-        setReleaseHoldPartId(bo.items[0].partId);
+        setReleaseHoldPartId(sanitizeOptionalUUID(bo.items[0].partId) ?? '');
       }
     } else {
       setReleaseHoldJobCardId('');
@@ -232,11 +233,20 @@ export function BackordersTab() {
   // Handler xác nhận tạo đơn Backorder
   const handleConfirmCreate = () => {
     const trimmedJobCardId = createJobCardId.trim();
-    if (!trimmedJobCardId) {
+    if (!trimmedJobCardId || !isValidUUID(trimmedJobCardId)) {
       setFeedback({
         type: 'error',
-        title: 'Thiếu thông tin Job Card',
-        message: 'Vui lòng nhập mã UUID của Lệnh sửa chữa (Job Card) xưởng cần đặt hàng bù.',
+        title: 'Mã Job Card không hợp lệ',
+        message: 'Vui lòng nhập mã UUID 36 ký tự hợp lệ của Lệnh sửa chữa (Job Card) cần đặt hàng bù.',
+      });
+      return;
+    }
+
+    if (createCreatedBy.trim() && !isValidUUID(createCreatedBy)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã người lập đơn không hợp lệ',
+        message: 'Trường Người lập đơn phải là UUID 36 ký tự hợp lệ hoặc để trống.',
       });
       return;
     }
@@ -261,7 +271,7 @@ export function BackordersTab() {
       requestId: generateUUID(),
       expectedDeliveryDate: createExpectedDate ? new Date(createExpectedDate).toISOString() : undefined,
       notes: createNotes.trim() || undefined,
-      createdBy: createCreatedBy.trim() || undefined,
+      createdBy: sanitizeOptionalUUID(createCreatedBy),
       items: validItems,
     };
 
@@ -311,10 +321,19 @@ export function BackordersTab() {
       return;
     }
 
+    if (receivePerformedBy.trim() && !isValidUUID(receivePerformedBy)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã người nhận hàng không hợp lệ',
+        message: 'Trường Người thực hiện nhận hàng phải là UUID 36 ký tự hợp lệ hoặc để trống.',
+      });
+      return;
+    }
+
     const dto: PartBackorderReceiveRequestDTO = {
       requestId: receiveRequestId,
       referenceNumber: receiveReference.trim() || undefined,
-      performedBy: receivePerformedBy.trim() || undefined,
+      performedBy: sanitizeOptionalUUID(receivePerformedBy),
       notes: receiveNotes.trim() || undefined,
       items: itemsToReceive,
     };
@@ -325,18 +344,27 @@ export function BackordersTab() {
   // Handler xác nhận giải phóng Auto-Hold
   const handleConfirmReleaseHold = () => {
     const trimmedJobCardId = releaseHoldJobCardId.trim();
-    if (!trimmedJobCardId) {
+    if (!trimmedJobCardId || !isValidUUID(trimmedJobCardId)) {
       setFeedback({
         type: 'error',
-        title: 'Thiếu Job Card ID',
-        message: 'Vui lòng nhập Job Card ID cần giải phóng hàng Auto-Hold.',
+        title: 'Job Card UUID không hợp lệ',
+        message: 'Vui lòng nhập Job Card UUID 36 ký tự hợp lệ cần giải phóng hàng Auto-Hold.',
+      });
+      return;
+    }
+
+    if (releaseHoldPartId.trim() && !isValidUUID(releaseHoldPartId)) {
+      setFeedback({
+        type: 'error',
+        title: 'Mã phụ tùng không hợp lệ',
+        message: 'Mã UUID Phụ tùng phải đúng định dạng UUID 36 ký tự hoặc để trống.',
       });
       return;
     }
 
     const dto: PartBackorderHoldReleaseRequestDTO = {
       requestId: releaseHoldRequestId,
-      partId: releaseHoldPartId.trim() || undefined,
+      partId: sanitizeOptionalUUID(releaseHoldPartId),
       quantity: releaseHoldQuantity > 0 ? releaseHoldQuantity : undefined,
       reason: releaseHoldReason.trim() || undefined,
       notes: releaseHoldNotes.trim() || undefined,
@@ -802,12 +830,13 @@ export function BackordersTab() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700">Người lập đơn</label>
+                  <label className="block text-xs font-bold text-slate-700">Người lập đơn (UUID - tùy chọn)</label>
                   <input
                     type="text"
+                    placeholder="VD: 00000000-0000-0000-0000-000000000001 (để trống nếu không có)"
                     value={createCreatedBy}
                     onChange={(e) => setCreateCreatedBy(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:border-red-500 focus:outline-hidden"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono text-slate-700 focus:border-red-500 focus:outline-hidden"
                   />
                 </div>
               </div>
@@ -1106,12 +1135,13 @@ export function BackordersTab() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700">Người thực hiện nhận hàng</label>
+                  <label className="block text-xs font-bold text-slate-700">Người thực hiện nhận hàng (UUID - tùy chọn)</label>
                   <input
                     type="text"
+                    placeholder="VD: 00000000-0000-0000-0000-000000000001 (để trống nếu không có)"
                     value={receivePerformedBy}
                     onChange={(e) => setReceivePerformedBy(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-red-500 focus:outline-hidden"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono text-slate-800 focus:border-red-500 focus:outline-hidden"
                   />
                 </div>
               </div>

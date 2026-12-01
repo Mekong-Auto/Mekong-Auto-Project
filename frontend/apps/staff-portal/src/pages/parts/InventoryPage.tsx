@@ -24,6 +24,7 @@ import {
   fetchInventory,
   fetchLowStock,
   fetchWithModelAndCategory,
+  usePartsPermissions,
 } from '../../features/parts';
 
 type Filter = 'ALL' | 'LOW' | 'OUT';
@@ -40,6 +41,7 @@ const WAREHOUSE_ZONES = [
 
 export function InventoryPage() {
   const queryClient = useQueryClient();
+  const { canIssue } = usePartsPermissions();
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_CAR_MODEL);
@@ -136,16 +138,18 @@ export function InventoryPage() {
               <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} />
               Đồng bộ
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setInboundTarget(null);
-                setIsInboundOpen(true);
-              }}
-            >
-              <ArrowDownToLine size={14} /> Nhập kho nhanh
-            </Button>
+            {canIssue && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setInboundTarget(null);
+                  setIsInboundOpen(true);
+                }}
+              >
+                <ArrowDownToLine size={14} /> Nhập kho nhanh
+              </Button>
+            )}
           </div>
         }
       />
@@ -359,23 +363,27 @@ export function InventoryPage() {
                     <Badge tone="success">Đủ hàng</Badge>
                   ),
               },
-              {
-                key: 'actions',
-                header: '',
-                align: 'right',
-                render: (row) => (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInboundTarget(row);
-                      setIsInboundOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
-                  >
-                    <ArrowDownToLine size={11} /> Nhập kho
-                  </button>
-                ),
-              },
+              ...(canIssue
+                ? [
+                    {
+                      key: 'actions',
+                      header: '',
+                      align: 'right' as const,
+                      render: (row: PartInventoryDTO) => (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInboundTarget(row);
+                            setIsInboundOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <ArrowDownToLine size={11} /> Nhập kho
+                        </button>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         )}

@@ -21,9 +21,11 @@ import {
   DEFAULT_PART_CATEGORY,
   fetchWithModelAndCategory,
 } from '../utils/part-filters';
+import { usePartsPermissions } from '../utils/parts-permissions';
 
 interface ReorderSuggestionsTabProps {
   onNavigateToCreatePO?: (item: { partNumber: string; quantity: number }) => void;
+  canCreatePO?: boolean;
 }
 
 const WAREHOUSE_ZONES = [
@@ -33,8 +35,13 @@ const WAREHOUSE_ZONES = [
   { label: 'Khu C (KHO-C)', value: 'KHO-C' },
 ];
 
-export function ReorderSuggestionsTab({ onNavigateToCreatePO }: ReorderSuggestionsTabProps) {
+export function ReorderSuggestionsTab({
+  onNavigateToCreatePO,
+  canCreatePO,
+}: ReorderSuggestionsTabProps) {
   const searchInputId = useId();
+  const { canBackorder } = usePartsPermissions();
+  const allowCreatePO = canCreatePO ?? canBackorder;
 
   // Filters & Pagination State
   const [keyword, setKeyword] = useState('');
@@ -400,14 +407,18 @@ export function ReorderSuggestionsTab({ onNavigateToCreatePO }: ReorderSuggestio
                       {/* Nút Tạo đơn PO */}
                       <td className="px-4 py-3 text-right">
                         {needsOrder && !isDiscontinued ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenConfirmModal(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition-colors"
-                          >
-                            <Factory size={13} />
-                            Tạo đơn PO
-                          </button>
+                          allowCreatePO ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenConfirmModal(item)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition-colors"
+                            >
+                              <Factory size={13} />
+                              Tạo đơn PO
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">Chỉ xem</span>
+                          )
                         ) : (
                           <span className="text-[11px] text-slate-400 italic">Không cần đặt</span>
                         )}

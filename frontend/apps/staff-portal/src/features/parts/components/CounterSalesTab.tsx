@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useId } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '@mekong/auth';
 import {
   ShoppingCart,
   Search,
@@ -34,6 +33,13 @@ import {
   fetchCounterSales,
   fetchCounterSaleById,
 } from '../services/parts-api';
+import {
+  DEFAULT_WAREHOUSE_STAFF_UUID,
+  isValidUUID,
+  resolveUUIDOrDefault,
+  sanitizeOptionalUUID,
+} from '../utils/uuid';
+import { useSafePartsAuth } from '../utils/parts-permissions';
 
 function formatVND(num: number | undefined | null): string {
   if (num === undefined || num === null || isNaN(num)) return '0 ₫';
@@ -107,14 +113,6 @@ function safeRemoveStorage(key: string): void {
   }
 }
 
-function useSafeAuth() {
-  try {
-    return useAuth();
-  } catch {
-    return { user: null, isAuthenticated: false };
-  }
-}
-
 interface CartItem {
   partId: string;
   partNumber: string;
@@ -138,12 +136,10 @@ interface PendingTransaction {
   errorMessage?: string;
 }
 
-const DEFAULT_WAREHOUSE_STAFF_ID = '00000000-0000-0000-0000-000000000001';
-
 export function CounterSalesTab() {
   const queryClient = useQueryClient();
   const searchInputId = useId();
-  const { user } = useSafeAuth();
+  const { user } = useSafePartsAuth();
 
   // Navigation: POS Checkout vs History
   const [activeSubView, setActiveSubView] = useState<'pos' | 'history'>('pos');
@@ -158,7 +154,7 @@ export function CounterSalesTab() {
   const [isWalkInCustomer, setIsWalkInCustomer] = useState(true);
   const [customerId, setCustomerId] = useState('');
   const [warehouseStaffId, setWarehouseStaffId] = useState(
-    () => user?.id || DEFAULT_WAREHOUSE_STAFF_ID,
+    () => resolveUUIDOrDefault(user?.id, DEFAULT_WAREHOUSE_STAFF_UUID),
   );
 
   // Preview & Stale status
@@ -466,6 +462,18 @@ export function CounterSalesTab() {
           title: conflictTitle,
           message: conflictDetail,
         });
+      } else if (
+        errorMsg.includes('400') ||
+        errorMsg.toLowerCase().includes('bad request') ||
+        errorMsg.toLowerCase().includes('cannot deserialize')
+      ) {
+        safeRemoveStorage(STORAGE_PENDING_TX_KEY);
+        setPendingTx(null);
+        setFeedback({
+          type: 'error',
+          title: 'Dữ liệu bán lẻ không hợp lệ',
+          message: errorMsg,
+        });
       } else {
         // Network timeout / 5xx / In-flight interruption: Giao dịch chưa rõ kết quả (FAILED / UNVERIFIED)
         const unverifiedTx: PendingTransaction = {
@@ -519,6 +527,30 @@ export function CounterSalesTab() {
       return;
     }
 
+    const trimmedStaffId = warehouseStaffId.trim();
+    const trimmedCustomerId = customerId.trim();
+
+    if (!isRetry) {
+      if (!isValidUUID(trimmedStaffId)) {
+        setFeedback({
+          type: 'error',
+          title: 'Mã nhân viên kho không hợp lệ',
+          message:
+            'Mã nhân viên kho (Warehouse Staff UUID) phải đúng định dạng UUID 36 ký tự (VD: 00000000-0000-0000-0000-000000000001).',
+        });
+        return;
+      }
+
+      if (!isWalkInCustomer && trimmedCustomerId && !isValidUUID(trimmedCustomerId)) {
+        setFeedback({
+          type: 'error',
+          title: 'Mã khách hàng không hợp lệ',
+          message: 'Mã khách hàng (Customer UUID) phải đúng định dạng UUID 36 ký tự hoặc bỏ trống.',
+        });
+        return;
+      }
+    }
+
     // Determine requestId: reuse pendingTx if retry, else generate new UUID
     const requestId = isRetry && pendingTx ? pendingTx.requestId : generateUUID();
 
@@ -526,8 +558,8 @@ export function CounterSalesTab() {
       ? pendingTx.payload
       : {
           requestId,
-          customerId: isWalkInCustomer ? undefined : customerId.trim() || undefined,
-          warehouseStaffId: warehouseStaffId.trim() || DEFAULT_WAREHOUSE_STAFF_ID,
+          customerId: isWalkInCustomer ? undefined : sanitizeOptionalUUID(trimmedCustomerId),
+          warehouseStaffId: resolveUUIDOrDefault(trimmedStaffId, DEFAULT_WAREHOUSE_STAFF_UUID),
           items: cart.map((it) => ({
             partId: it.partId,
             quantity: it.quantity,
@@ -1035,9 +1067,9 @@ export function CounterSalesTab() {
                   onChange={(e) => setWarehouseStaffId(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900 font-mono focus:border-red-500 focus:outline-hidden"
                 />
-                {!user?.id && (
+                {!isValidUUID(user?.id) && (
                   <span className="text-[10px] text-slate-400 italic block mt-0.5">
-                    * Chưa đăng nhập Identity tập trung — đang dùng Staff ID mặc định
+                    * Phiên đăng nhập chưa gắn UUID — tự động dùng Staff UUID mặc định hợp lệ
                   </span>
                 )}
               </div>
