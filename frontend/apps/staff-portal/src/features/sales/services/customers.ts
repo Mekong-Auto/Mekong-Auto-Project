@@ -1,5 +1,6 @@
-import { getSalesApi, SalesApiError } from './sales-api';
+import { getSalesApi, postSalesApi, SalesApiError } from './sales-api';
 import type {
+  CreateCustomerRequest,
   CustomerListFilters,
   CustomerResponse,
   PaginationMeta,
@@ -35,5 +36,16 @@ export async function getCustomer(customerId: string, accessToken: string): Prom
     throw new SalesApiError('Sales API trả về hồ sơ khách hàng không đúng cấu trúc mong đợi.');
   }
 
+  return payload.data;
+}
+
+export async function createCustomer(
+  request: CreateCustomerRequest,
+  accessToken: string,
+): Promise<CustomerResponse> {
+  const payload = await postSalesApi<CustomerResponse>('customers', accessToken, request);
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về hồ sơ khách hàng vừa tạo không đúng cấu trúc mong đợi.');
+  }
   return payload.data;
 }

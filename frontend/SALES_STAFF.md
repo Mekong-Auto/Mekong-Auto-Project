@@ -124,7 +124,7 @@ Luồng lái thử, hồ sơ vay và dịch vụ đăng ký hộ là luồng tù
 
 | Route | Trạng thái source |
 |---|---|
-| `/staff/sales/leads` | Đã đăng ký; yêu cầu `LEAD_VIEW` cho dữ liệu thật; phiên demo chỉ xem dữ liệu minh họa |
+| `/staff/sales/leads` | Đã đăng ký; yêu cầu `LEAD_VIEW` cho dữ liệu thật; demo cho phép thử tạo/sửa/đánh dấu Lost trong state phiên, không ghi Backend |
 | `/staff/sales/customers` | Đã đăng ký; danh sách hồ sơ khách hàng, tìm kiếm/phân trang qua Customer API; chỉ `CAR_SALES_STAFF` và `SALES_MANAGER` |
 | `/staff/sales/customers/:customerId` | Đã đăng ký; trang chi tiết hồ sơ khách hàng; chỉ `CAR_SALES_STAFF` và `SALES_MANAGER` |
 | `/staff/sales/reports` | Đã đăng ký; chỉ `CAR_SALES_STAFF` xem dữ liệu thật; tổng hợp Lead được giao cho nhân viên đó; phiên demo chỉ xem dữ liệu minh họa |
@@ -194,24 +194,26 @@ Frontend không tự thêm hoặc tự dịch sang trạng thái không có tron
 ### 7.2. Bộ lọc và bảng Kanban
 
 - Từ khóa `q` hiện tìm theo tên hoặc số điện thoại Customer liên kết; chưa tìm theo mã Lead.
-- Trạng thái được biểu diễn thành các cột; không lọc trạng thái để tránh làm mất các giai đoạn khác trên bảng.
+- Trạng thái được biểu diễn thành các cột; bộ lọc nâng cao có thể lọc một trạng thái cụ thể bằng `status`.
 - Nhân viên phụ trách (Manager/role được phép lọc; với Staff, Backend tự giới hạn theo owner và không gửi `assignedSalesStaffId`).
 - Nguồn Lead và mức ưu tiên.
 - Follow-up quá hạn.
 - `customerId`.
 - Phân trang `page`/`pageSize`; sort hỗ trợ `createdAt`, `nextFollowUpDate` hoặc `aiScore`.
-- API hiện chưa có filter theo khoảng ngày tạo/ngày liên hệ.
+- API hiện chưa có filter theo dòng xe/phiên bản hoặc khoảng ngày tạo/ngày liên hệ.
 
-Giao diện Khách tiềm năng hiện dùng Kanban với bốn nhóm:
+Giao diện Khách tiềm năng là bàn làm việc Sales, có tìm kiếm ở đầu trang và bốn KPI: tổng Lead, Lead cần chăm sóc (hôm nay hoặc quá hạn), khách HOT và Lead đang thương lượng. Danh sách mặc định ưu tiên lịch chăm sóc gần nhất. Hồ sơ Lead đang chọn đặt các thao tác Gọi điện, Đặt lịch, Lái thử và Báo giá ở đầu panel; timeline hoạt động nằm bên dưới.
+
+Kanban có bốn nhóm:
 
 - `NEW` — Mới.
 - `CONTACTED` — Đang chăm sóc.
 - `TEST_DRIVEN` và `NEGOTIATING` — Đang cân nhắc.
 - `WON` và `LOST` — Kết quả.
 
-Thẻ vẫn hiển thị đúng trạng thái backend, mã Lead, khách hàng, nguồn, điểm và lịch follow-up. Nhóm `Kết quả` không gộp hoặc thay đổi dữ liệu trạng thái. Các thẻ được chọn để xem nhật ký hoạt động ở khung bên cạnh; nếu màn hình hẹp, bảng có thể cuộn ngang.
+Thẻ vẫn hiển thị đúng trạng thái backend, mã Lead, khách hàng, nguồn, dòng xe quan tâm, ngân sách, mã nhân viên phụ trách và lịch follow-up có ngày giờ. `WON` được hiển thị là `Sales thắng`, không đồng nghĩa Lead đã chuyển thành Customer. `LOST` hiển thị là `Không tiềm năng`. Các thẻ được chọn để xem hồ sơ, lịch hẹn/báo giá liên quan và nhật ký hoạt động ở khung bên cạnh; nếu màn hình hẹp, bảng có thể cuộn ngang.
 
-Trang hiện hỗ trợ tìm kiếm, lọc nguồn/mức ưu tiên/quá hạn, sắp xếp và phân trang. Không dùng kéo-thả để đổi trạng thái: cần xác nhận policy và endpoint chuyển trạng thái trước khi cung cấp thao tác đó. Phân loại AI, nhân viên phụ trách và ngày liên hệ gần nhất chưa được thể hiện trên thẻ hiện tại.
+Trang hỗ trợ tìm kiếm, lọc trạng thái/nguồn/mức ưu tiên/quá hạn/chăm sóc hôm nay, sắp xếp và phân trang. Bộ lọc hôm nay được áp dụng trên toàn bộ Lead đã tải, theo múi giờ máy người dùng; KPI tổng hợp theo bộ lọc hiện tại. Không có KPI chuyển đổi vì Backend chưa có endpoint chuyển đổi Lead thành Customer. Không dùng kéo-thả để đổi trạng thái.
 
 ### 7.3. Tạo Lead
 
@@ -221,7 +223,7 @@ Request Backend:
 - Tuỳ chọn: `budgetMin`, `budgetMax`, `priority`.
 - `assignedSalesStaffId` chỉ gửi theo luồng Manager; Staff không được gửi field này vì Backend tự gán owner.
 
-Các giá trị enum nguồn và mức ưu tiên phải đọc từ API hoặc contract; không hard-code như dữ liệu thật nếu chưa có nguồn chính thức.
+Staff Portal tạo hồ sơ Customer trước (nếu chưa tồn tại), sau đó gửi `POST /api/v1/sales/leads`. Trước khi tạo, giao diện tìm hồ sơ theo số điện thoại và cho chọn Customer đã có. Backend cũng áp dụng ràng buộc số điện thoại duy nhất. Nếu tạo Customer thành công nhưng tạo Lead thất bại, giao diện báo rõ trạng thái tạo một phần để tránh gửi lại Customer.
 
 Contract hiện tại khai báo:
 
@@ -231,12 +233,15 @@ Contract hiện tại khai báo:
 
 ### 7.4. Chức năng
 
-- Trang Kanban hiện tại hỗ trợ xem Lead, chọn Lead và xem lịch sử tương tác; chưa cung cấp luồng tạo Lead hoặc cập nhật trạng thái.
-- Khung Hoạt động hỗ trợ ghi nhận cuộc gọi, email, gặp khách, tư vấn, lái thử, ghi chú hoặc theo dõi.
-- Form hoạt động lưu nội dung, thời điểm phát sinh và có thể đặt lịch follow-up tiếp theo.
-- Không có endpoint chuyển đổi Lead thành Customer trong `LeadController` hiện tại. Tạo/đối chiếu Customer trước, sau đó tạo Lead bằng `customerId`; nếu nghiệp vụ cần một thao tác chuyển đổi nguyên tử, cần yêu cầu Backend bổ sung contract.
-- Phân công lại chỉ khi vai trò cho phép.
-- `LOST` có thể chuyển theo policy; `WON` là enum nhưng endpoint cập nhật status hiện từ chối chuyển trực tiếp sang `WON`. Không đưa `WON` thành thao tác UI cho tới khi Backend xác nhận luồng chốt thắng.
+- Trang Kanban hỗ trợ xem/chọn Lead; xem thông tin nhu cầu, mở hồ sơ Customer, sửa mã dòng xe/nguồn/ưu tiên/ngân sách/lịch chăm sóc bằng `PATCH /api/v1/sales/leads/{leadId}`.
+- Nhân viên `CAR_SALES_STAFF` có thể tạo Lead. Sales Manager chưa có thao tác tạo trong UI vì Backend bắt buộc `assignedSalesStaffId`, trong khi frontend chưa có API/danh mục nhân viên để chọn người phụ trách.
+- Có thể đánh dấu `LOST` bằng `PATCH /api/v1/sales/leads/{leadId}/status`; giao diện yêu cầu lý do trước khi gửi.
+- Có thể chuyển từng bước `NEW` → `CONTACTED` → `TEST_DRIVEN` → `NEGOTIATING` qua status API. Chỉ chọn `TEST_DRIVEN` sau khi khách hoàn tất lái thử; Backend chưa cho phép đánh dấu `WON`.
+- Panel hồ sơ có thao tác gọi điện, đặt lịch chăm sóc, lái thử và tạo báo giá. Đặt lịch chăm sóc mở form hoạt động `FOLLOW_UP`, yêu cầu ngày giờ và gắn với nhân viên đang đăng nhập. API lưu thời điểm follow-up nhưng chưa có dịch vụ nhắc việc tự động. Nút `Ghi hoạt động` cho phép ghi cuộc gọi, ghi chú hoặc tương tác khác vào timeline.
+- Từ Lead có thể tạo và xem lịch lái thử (`POST/GET /api/v1/sales/test-drives`) và báo giá nháp (`POST/GET /api/v1/sales/quotations`). API lái thử yêu cầu VIN và URL ảnh GPLX, chưa có API tải ảnh hoặc nhận địa điểm; API báo giá yêu cầu mã phiên bản và giá, trong khi danh mục phiên bản chưa có API cho Staff Portal.
+- Chưa có API chuyển đổi Lead thành Customer. Giao diện không giả lập thao tác chuyển đổi; `WON` chỉ là kết quả Sales, không xác nhận hợp đồng hay Customer được tạo.
+- Hồ sơ Customer đã được liên kết khi tạo Lead qua `customerId`; giao diện mở hồ sơ đã liên kết, không tạo Customer rời để giả làm chuyển đổi.
+- Danh mục xe và danh mục nhân viên chưa được nối. Form Lead cần nhập mã dòng xe; báo giá cần nhập mã phiên bản; nhân viên phụ trách hiện được biểu diễn bằng ID backend.
 
 ### 7.5. Lead Activity
 
@@ -247,7 +252,7 @@ API:
 
 Hoạt động hiển thị theo timeline, gồm loại, thời gian, nội dung và kết quả. `LeadActivityResponse` chỉ trả `createdBy` dạng user ID; muốn hiện tên nhân viên cần API tra cứu thông tin nhân sự.
 
-Staff Portal tải tối đa 10 hoạt động mới nhất cho Lead đang chọn. Khi ghi hoạt động thành công, trang làm mới timeline và danh sách Lead từ API. Trong chế độ demo, hoạt động mẫu được gắn nhãn minh họa và không thể ghi/lưu.
+Staff Portal tải toàn bộ trang hoạt động của Lead đang chọn (100 bản ghi mỗi trang API). Khi ghi hoạt động thành công, trang làm mới timeline, danh sách và KPI từ API. Timeline thể hiện cuộc gọi, ghi chú, tư vấn và lịch chăm sóc; lịch lái thử và báo giá liên quan được hiển thị trong các mục riêng cùng hồ sơ Lead. Trong chế độ demo, thao tác tạo/sửa/đánh dấu Lost chỉ tồn tại trong phiên hiện tại; không gửi thay đổi nghiệp vụ lên Backend.
 
 Backend cho phép `CAR_SALES_STAFF` và `SALES_MANAGER` tạo hoạt động; `GENERAL_MANAGER` chỉ xem. Giao diện ẩn thao tác ghi nhận với vai trò chỉ đọc.
 
@@ -1102,26 +1107,26 @@ Bảng này theo dõi phạm vi FE Sales trong Staff Portal. Phần trăm tính 
 
 | # | Hạng mục | Trạng thái | Tiến độ | Ghi chú |
 |---|---|---|---:|---|
-| 1 | Route danh sách Leads trong Staff Portal và quyền `LEAD_VIEW` | Hoàn thành | 100% | `/staff/sales/leads`; tài khoản demo chỉ xem được dữ liệu minh họa |
+| 1 | Route danh sách Leads trong Staff Portal và quyền `LEAD_VIEW` | Hoàn thành | 100% | `/staff/sales/leads`; dữ liệu demo được gắn nhãn riêng |
 | 2 | Gọi GET danh sách Leads theo response DTO và pagination backend | Hoàn thành | 100% | Dùng `VITE_SALES_API_URL`, không coi dữ liệu local là response thật |
 | 3 | Tìm kiếm, lọc trạng thái/nguồn/ưu tiên/quá hạn và sắp xếp | Hoàn thành | 100% | Tham số khớp `LeadListRequest` |
 | 4 | Giao diện loading, lỗi, rỗng, phân trang và làm mới | Hoàn thành | 100% | Lỗi xác thực/quyền được hiển thị rõ |
-| 5 | Chế độ dữ liệu minh họa có cảnh báo riêng | Hoàn thành | 100% | Chỉ xem; không tạo/cập nhật dữ liệu backend |
+| 5 | Chế độ dữ liệu minh họa có cảnh báo riêng | Hoàn thành | 100% | Tạo/sửa/đánh dấu Lost chỉ đổi state phiên; không ghi Backend |
 | 6 | Xác minh end-to-end bằng tài khoản Sales thật | Chưa làm | 0% | Phiên Staff hiện là demo; cần token hợp lệ và quyền `LEAD_VIEW` |
-| 7 | Chi tiết Lead và lịch sử hoạt động | Chưa làm | 0% | Chưa nối GET detail/activities |
-| 8 | Tạo/cập nhật Lead và chuyển giai đoạn | Chưa làm | 0% | Cần Customer ID và model ID hợp lệ từ backend |
-| 9 | Lịch lái thử | Chưa làm | 0% | Chưa thay dữ liệu demo bằng API |
-| 10 | Báo giá, giữ VIN, hợp đồng và bàn giao | Chưa làm | 0% | Các luồng Sales tiếp theo |
+| 7 | Chi tiết Lead và lịch sử hoạt động | Hoàn thành | 100% | Timeline tải đủ các trang hoạt động; lịch lái thử/báo giá liên quan tải từ API riêng |
+| 8 | Tạo/cập nhật Lead và đánh dấu Lost | Hoàn thành | 100% | Đã nối API; chưa có API chuyển đổi Lead thành Customer |
+| 9 | Lịch lái thử | Hoàn thành một phần | 60% | Tạo/xem lịch từ Lead đã nối API; còn thiếu danh mục VIN, tải ảnh GPLX và địa điểm |
+| 10 | Báo giá, giữ VIN, hợp đồng và bàn giao | Hoàn thành một phần | 25% | Lead tạo/xem báo giá nháp qua API; chưa có danh mục phiên bản, gửi/duyệt tại màn hình Lead, giữ VIN, hợp đồng và bàn giao |
 | 11 | Báo cáo bán hàng cá nhân từ Leads API | Hoàn thành về code | 100% | `/staff/sales/reports`; chưa xác minh E2E bằng tài khoản Sales thật; không bao gồm doanh thu/3S |
 | 12 | Danh sách và chi tiết Hồ sơ khách hàng | Hoàn thành về code | 100% | `/staff/sales/customers`; Customer API; dành cho `CAR_SALES_STAFF` và `SALES_MANAGER`; E2E còn chờ |
 
-**Tổng tiến độ code: 58% (7/12 hạng mục).** Hạng mục 2–5 và 11–12 đã có code tích hợp, nhưng chưa được xác nhận bằng phiên đăng nhập thật; vì vậy E2E vẫn cần kiểm tra riêng.
+**Tổng tiến độ code: 75% (9/12 hạng mục hoàn thành đầy đủ).** Hạng mục 9–10 mới hoàn thành một phần. Hạng mục 2–5, 7–12 có phần code tích hợp nhưng chưa được xác nhận bằng phiên đăng nhập thật; vì vậy E2E vẫn cần kiểm tra riêng.
 
 ### Điều kiện để kiểm tra dữ liệu thật
 
 - Khởi động Staff Portal ở `http://localhost:5174` và Sales Service ở `http://localhost:8082`.
 - Đăng nhập bằng tài khoản có quyền `LEAD_VIEW`. Phiên demo tự tạo của Staff Portal không phải token có thể dùng với Sales API; dùng nút **Xem dữ liệu minh họa** nếu chỉ cần kiểm tra giao diện.
-- Khi đang dùng phiên demo hiện tại không có `LEAD_VIEW`, mở trực tiếp `http://localhost:5174/staff/sales/leads` để xem chế độ minh họa chỉ đọc; chế độ này không gửi request tới Sales API.
+- Khi đang dùng phiên demo hiện tại không có `LEAD_VIEW`, mở trực tiếp `http://localhost:5174/staff/sales/leads` để thử giao diện với dữ liệu minh họa; tạo/sửa/đánh dấu Lost chỉ thay đổi state trong phiên. Lịch lái thử và báo giá không được giả lập trong demo.
 - Mở `http://localhost:5174/staff/sales/reports` trong phiên demo để xem giao diện báo cáo minh họa; dữ liệu mẫu không đại diện cho tài khoản thật.
 - Nếu trình duyệt báo CORS khi gọi trực tiếp từ cổng `5174`, Backend owner cần cho phép origin `http://localhost:5174` trong `SALES_CORS_ALLOWED_ORIGINS` (giữ lại các origin đang dùng của môi trường khác).
 - Không bật dev-auth hoặc giả lập token trong UI để làm cho request trông như thành công.

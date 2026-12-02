@@ -1,5 +1,12 @@
-import { getSalesApi, SalesApiError } from './sales-api';
-import type { LeadListFilters, LeadResponse, PaginationMeta } from '../types';
+import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
+import type {
+  CreateLeadRequest,
+  LeadListFilters,
+  LeadResponse,
+  PatchLeadRequest,
+  LeadStatusUpdateRequest,
+  PaginationMeta,
+} from '../types';
 
 export { SalesApiError } from './sales-api';
 
@@ -26,4 +33,70 @@ export async function listLeads(filters: LeadListFilters, accessToken: string): 
   }
 
   return { items: payload.data, meta: payload.meta as PaginationMeta };
+}
+
+export async function listAllLeads(
+  filters: LeadListFilters,
+  accessToken: string,
+): Promise<LeadListResult> {
+  const firstPage = await listLeads({ ...filters, page: 1, pageSize: 100 }, accessToken);
+  if (firstPage.meta.totalPages <= 1) return firstPage;
+
+  const otherPages = await Promise.all(
+    Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
+      listLeads({ ...filters, page: index + 2, pageSize: 100 }, accessToken),
+    ),
+  );
+  return {
+    items: [...firstPage.items, ...otherPages.flatMap((page) => page.items)],
+    meta: firstPage.meta,
+  };
+}
+
+export async function getLead(leadId: string, accessToken: string): Promise<LeadResponse> {
+  const payload = await getSalesApi<LeadResponse>(`leads/${encodeURIComponent(leadId)}`, accessToken);
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về Lead không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function createLead(request: CreateLeadRequest, accessToken: string): Promise<LeadResponse> {
+  const payload = await postSalesApi<LeadResponse>('leads', accessToken, request);
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về Lead vừa tạo không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function patchLead(
+  leadId: string,
+  request: PatchLeadRequest,
+  accessToken: string,
+): Promise<LeadResponse> {
+  const payload = await patchSalesApi<LeadResponse>(
+    `leads/${encodeURIComponent(leadId)}`,
+    accessToken,
+    request,
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về Lead đã cập nhật không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function updateLeadStatus(
+  leadId: string,
+  request: LeadStatusUpdateRequest,
+  accessToken: string,
+): Promise<LeadResponse> {
+  const payload = await patchSalesApi<LeadResponse>(
+    `leads/${encodeURIComponent(leadId)}/status`,
+    accessToken,
+    request,
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về trạng thái Lead không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
 }

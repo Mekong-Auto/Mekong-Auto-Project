@@ -74,6 +74,36 @@ export interface LeadListFilters {
   sort: LeadSort;
 }
 
+export interface CreateCustomerRequest {
+  fullName: string;
+  phone: string;
+  email?: string;
+  address?: string;
+}
+
+export interface CreateLeadRequest {
+  customerId: string;
+  interestedModelId: number;
+  source: LeadSource;
+  priority?: LeadPriority;
+  budgetMin?: number;
+  budgetMax?: number;
+}
+
+export interface PatchLeadRequest {
+  interestedModelId?: number;
+  source?: LeadSource;
+  priority?: LeadPriority;
+  budgetMin?: number | null;
+  budgetMax?: number | null;
+  nextFollowUpDate?: string | null;
+}
+
+export interface LeadStatusUpdateRequest {
+  status: LeadStatus;
+  lostReason?: string;
+}
+
 export interface LeadActivityResponse {
   id: string;
   leadId: string;
@@ -91,8 +121,66 @@ export interface CreateLeadActivityRequest {
   activityType: LeadActivityType;
   summary: string;
   details?: string;
+  outcome?: string;
   occurredAt: string;
   nextActionAt?: string;
+}
+
+export type TestDriveStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+
+export interface TestDriveResponse {
+  id: string;
+  leadId: string;
+  customerId: string;
+  salesStaffId: string;
+  vin: string;
+  appointmentDate: string;
+  licenseImageUrl: string;
+  status: TestDriveStatus;
+  feedbackNotes: string | null;
+  endAt: string;
+  createdAt: string;
+}
+
+export interface CreateTestDriveRequest {
+  leadId: string;
+  vin: string;
+  appointmentDate: string;
+  licenseImageUrl: string;
+}
+
+export interface QuotationResponse {
+  id: string;
+  leadId: string;
+  salesStaffId: string;
+  variantId: number;
+  basePrice: number | string;
+  discountAmount: number | string;
+  registrationFeeEstimated: number | string;
+  insuranceEstimated: number | string;
+  totalAmount: number | string;
+  requiresManagerApproval: boolean;
+  approvalStatus: string;
+  createdAt: string;
+  updatedAt: string;
+  quotationCode: string;
+  versionNo: number;
+  accessoriesAmount: number | string;
+  validUntil: string | null;
+  approvedByManagerId: string | null;
+  approvedAt: string | null;
+  rejectionReason: string | null;
+}
+
+export interface CreateQuotationRequest {
+  leadId: string;
+  variantId: number;
+  basePrice: number;
+  discountAmount: number;
+  accessoriesAmount: number;
+  registrationFeeEstimated: number;
+  insuranceEstimated: number;
+  validUntil?: string;
 }
 
 export type PreferredContactMethod = 'PHONE' | 'EMAIL' | 'SMS' | 'OTHER';

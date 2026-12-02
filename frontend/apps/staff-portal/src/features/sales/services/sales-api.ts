@@ -32,6 +32,18 @@ export async function postSalesApi<T>(
   });
 }
 
+export async function patchSalesApi<T>(
+  path: string,
+  accessToken: string,
+  body: unknown,
+): Promise<ApiEnvelope<T>> {
+  return requestSalesApi<T>(path, accessToken, undefined, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 async function requestSalesApi<T>(
   path: string,
   accessToken: string,

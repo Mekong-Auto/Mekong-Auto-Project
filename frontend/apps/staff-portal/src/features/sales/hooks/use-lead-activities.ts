@@ -37,6 +37,7 @@ export function useCreateLeadActivity(leadId: string | null) {
           queryKey: ['sales', 'lead-activities', user?.id, leadId],
         }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
       ]);
     },
   });
