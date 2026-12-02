@@ -1,10 +1,15 @@
 package com.mekong.sales.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mekong.sales.config.QuotationProperties;
 import com.mekong.sales.client.VehicleClient;
+import com.mekong.sales.client.VehicleVariantInfo;
 import jakarta.persistence.EntityManager;
 import java.time.temporal.ChronoUnit;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,10 +42,17 @@ public class QuotationService {
     private final ObjectProvider<VehicleClient> vehicles;
     private final QuotationCodeGenerator codes;
     private final TransactionTemplate writes;
+    private final PromotionRepository promotions;
+    private final PromotionEligibilityPolicy promotionEligibility;
+    private final PromotionPricingPolicy promotionPricing;
+    private final ObjectMapper objectMapper;
 
+    @Autowired
     public QuotationService(QuotationRepository quotations, LeadRepository leads, CurrentActorProvider actors,
             QuotationMapper mapper, QuotationPricingPolicy pricing, Clock clock, EntityManager entityManager,
-            ObjectProvider<VehicleClient> vehicles, QuotationCodeGenerator codes, PlatformTransactionManager transactions) {
+            ObjectProvider<VehicleClient> vehicles, QuotationCodeGenerator codes, PlatformTransactionManager transactions,
+            PromotionRepository promotions, PromotionEligibilityPolicy promotionEligibility,
+            PromotionPricingPolicy promotionPricing, ObjectMapper objectMapper) {
         this.quotations = quotations;
         this.leads = leads;
         this.actors = actors;
@@ -52,6 +64,10 @@ public class QuotationService {
         this.codes = codes;
         this.writes = new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.promotions = promotions;
+        this.promotionEligibility = promotionEligibility;
+        this.promotionPricing = promotionPricing;
+        this.objectMapper = objectMapper;
     }
 
     public QuotationResponse create(CreateQuotationRequest request) {
@@ -102,6 +118,9 @@ public class QuotationService {
             SalesQuotation snapshot = find(id, false);
             requireDraft(snapshot);
             if (!request.getVariantId().equals(snapshot.getVariantId())) {
+                if (snapshot.getPromotionSnapshot() != null) {
+                    throw new QuotationException(422, "QUOTATION_PROMOTION_LOCKED");
+                }
                 requireVariant(request.getVariantId());
                 verifiedVariant = request.getVariantId();
             }
@@ -111,6 +130,11 @@ public class QuotationService {
         if (result != null) return result;
 
         // The requested variant matched the snapshot but no longer matches the locked row.
+        SalesQuotation latest = find(id, false);
+        requireDraft(latest);
+        if (latest.getPromotionSnapshot() != null) {
+            throw new QuotationException(422, "QUOTATION_PROMOTION_LOCKED");
+        }
         requireVariant(request.getVariantId());
         return writes.execute(transaction -> patchLocked(id, request, request.getVariantId()));
     }
@@ -120,12 +144,16 @@ public class QuotationService {
         requireDraft(quotation);
         Integer variant = request.hasField("variantId") ? request.getVariantId() : quotation.getVariantId();
         boolean variantChanged = !variant.equals(quotation.getVariantId());
+        BigDecimal base = request.hasField("basePrice") ? request.getBasePrice() : quotation.getBasePrice();
+        BigDecimal discount = request.hasField("discountAmount") ? request.getDiscountAmount() : quotation.getDiscountAmount();
+        if (quotation.getPromotionSnapshot() != null
+                && (variantChanged || base.compareTo(quotation.getBasePrice()) != 0 || discount.compareTo(quotation.getDiscountAmount()) != 0)) {
+            throw new QuotationException(422, "QUOTATION_PROMOTION_LOCKED");
+        }
         if (variantChanged && !variant.equals(verifiedVariant)) return null;
         var expiry = request.hasField("validUntil") ? request.getValidUntil() : quotation.getValidUntil();
         boolean expiryChanged = !sameInstant(expiry, quotation.getValidUntil());
         if (expiryChanged) validateNewExpiry(expiry);
-        BigDecimal base = request.hasField("basePrice") ? request.getBasePrice() : quotation.getBasePrice();
-        BigDecimal discount = request.hasField("discountAmount") ? request.getDiscountAmount() : quotation.getDiscountAmount();
         BigDecimal registration = request.hasField("registrationFeeEstimated") ? request.getRegistrationFeeEstimated() : quotation.getRegistrationFeeEstimated();
         BigDecimal insurance = request.hasField("insuranceEstimated") ? request.getInsuranceEstimated() : quotation.getInsuranceEstimated();
         BigDecimal accessories = request.hasField("accessoriesAmount") ? request.getAccessoriesAmount() : quotation.getAccessoriesAmount();
@@ -143,19 +171,120 @@ public class QuotationService {
         return save(quotation);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public QuotationResponse applyPromotion(UUID id, UUID promotionId) {
+        SalesQuotation precheck = find(id, false);
+        requireDraft(precheck);
+        requireUnexpired(precheck, now());
+        if (isPromotionReplay(precheck, promotionId)) {
+            QuotationResponse replayResult = writes.execute(tx -> {
+                SalesQuotation locked = find(id, true);
+                requireDraft(locked);
+                requireUnexpired(locked, now());
+                return isPromotionReplay(locked, promotionId) ? mapper.response(locked) : null;
+            });
+            if (replayResult != null) return replayResult;
+        }
+        for (int attempt = 0; attempt < 3; attempt++) {
+            SalesQuotation snapshot = attempt == 0 ? precheck : find(id, false);
+            requireDraft(snapshot);
+            requireUnexpired(snapshot, now());
+            Integer checkedVariantId = snapshot.getVariantId();
+            VehicleVariantInfo variant = requireVariant(checkedVariantId);
+            QuotationResponse result = writes.execute(tx -> {
+                SalesQuotation locked = find(id, true);
+                requireDraft(locked);
+                requireUnexpired(locked, now());
+                if (isPromotionReplay(locked, promotionId)) {
+                    return mapper.response(locked);
+                }
+                if (locked.getPromotionSnapshot() == null && locked.getDiscountAmount().signum() > 0) {
+                    throw new QuotationException(422, "MANUAL_DISCOUNT_PRESENT");
+                }
+                if (!locked.getVariantId().equals(checkedVariantId)) {
+                    return null;
+                }
+                Promotion promotion = promotions.lockById(promotionId)
+                        .orElseThrow(() -> new PromotionException(404, "PROMOTION_NOT_FOUND"));
+                OffsetDateTime decisionNow = now();
+                var terms = promotionEligibility.validateTerms(promotion.getTerms());
+                promotionEligibility.requireEligible(promotion, terms, variant, decisionNow);
+                BigDecimal discount = promotionPricing.calculateDiscount(
+                        promotion.getDiscountType(), promotion.getDiscountValue(), terms.maxDiscount(), locked.getBasePrice());
+                var amounts = pricing.calculate(locked.getBasePrice(), discount, locked.getRegistrationFeeEstimated(),
+                        locked.getInsuranceEstimated(), locked.getAccessoriesAmount());
+                ObjectNode snapshotNode = buildPromotionSnapshot(promotion, terms.maxDiscount(), variant, locked.getBasePrice(), discount, decisionNow);
+                locked.setPromotionId(promotion.getId());
+                locked.setPromotionCodeSnapshot(promotion.getPromotionCode());
+                locked.setPromotionDiscountAmount(discount);
+                locked.setPromotionAppliedAt(decisionNow);
+                locked.setPromotionSnapshot(snapshotNode);
+                apply(locked, amounts);
+                return save(locked);
+            });
+            if (result != null) return result;
+        }
+        throw new PromotionException(503, "PROMOTION_CONCURRENT_MODIFICATION");
+    }
+
+    public QuotationResponse removePromotion(UUID id) {
+        return writes.execute(tx -> {
+            SalesQuotation locked = find(id, true);
+            requireDraft(locked);
+            requireUnexpired(locked, now());
+            if (locked.getPromotionSnapshot() == null) {
+                return mapper.response(locked);
+            }
+            locked.setPromotionId(null);
+            locked.setPromotionCodeSnapshot(null);
+            locked.setPromotionDiscountAmount(new BigDecimal("0.00"));
+            locked.setPromotionAppliedAt(null);
+            locked.setPromotionSnapshot(null);
+            var amounts = pricing.calculate(locked.getBasePrice(), BigDecimal.ZERO,
+                    locked.getRegistrationFeeEstimated(), locked.getInsuranceEstimated(), locked.getAccessoriesAmount());
+            apply(locked, amounts);
+            return save(locked);
+        });
+    }
+
     public QuotationResponse submit(UUID id) {
-        SalesQuotation quotation = find(id, true);
-        boolean requiresApproval = pricing.requiresManagerApproval(quotation.getBasePrice(), quotation.getDiscountAmount());
-        QuotationApprovalStatus target = QuotationApprovalPolicy.submit(quotation.getApprovalStatus(), requiresApproval);
-        var timestamp = now();
-        requireUnexpired(quotation, timestamp);
-        eligibleLead(leads.findById(quotation.getLeadId()));
-        quotation.setRequiresManagerApproval(requiresApproval);
-        quotation.setApprovalStatus(target);
-        quotation.setApprovedByManagerId(null);
-        quotation.setApprovedAt(target == QuotationApprovalStatus.APPROVED ? timestamp : null);
-        return save(quotation);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            SalesQuotation precheck = find(id, false);
+            VehicleVariantInfo variant = precheck.getPromotionSnapshot() != null
+                    ? requireVariant(precheck.getVariantId())
+                    : null;
+            QuotationResponse result = writes.execute(tx -> {
+                SalesQuotation quotation = find(id, true);
+                if (quotation.getPromotionSnapshot() != null) {
+                    if (variant == null || !quotation.getVariantId().equals(variant.variantId())) {
+                        return null;
+                    }
+                    UUID promoId = quotation.getPromotionId();
+                    if (promoId == null) {
+                        throw new PromotionException(422, "PROMOTION_NOT_ACTIVE");
+                    }
+                    Promotion promotion = promotions.lockById(promoId)
+                            .orElseThrow(() -> new PromotionException(422, "PROMOTION_NOT_ACTIVE"));
+                    OffsetDateTime decisionNow = now();
+                    var terms = promotionEligibility.validateTerms(promotion.getTerms());
+                    promotionEligibility.requireEligible(promotion, terms, variant, decisionNow);
+                    BigDecimal expectedDiscount = promotionPricing.calculateDiscount(
+                            promotion.getDiscountType(), promotion.getDiscountValue(), terms.maxDiscount(), quotation.getBasePrice());
+                    verifyPromotionSnapshotMatches(quotation, promotion, expectedDiscount);
+                }
+                boolean requiresApproval = pricing.requiresManagerApproval(quotation.getBasePrice(), quotation.getDiscountAmount());
+                QuotationApprovalStatus target = QuotationApprovalPolicy.submit(quotation.getApprovalStatus(), requiresApproval);
+                var timestamp = now();
+                requireUnexpired(quotation, timestamp);
+                eligibleLead(leads.findById(quotation.getLeadId()));
+                quotation.setRequiresManagerApproval(requiresApproval);
+                quotation.setApprovalStatus(target);
+                quotation.setApprovedByManagerId(null);
+                quotation.setApprovedAt(target == QuotationApprovalStatus.APPROVED ? timestamp : null);
+                return save(quotation);
+            });
+            if (result != null) return result;
+        }
+        throw new PromotionException(503, "PROMOTION_CONCURRENT_MODIFICATION");
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -210,10 +339,53 @@ public class QuotationService {
         return first == null ? second == null : second != null && first.isEqual(second);
     }
 
-    private void requireVariant(int id) {
+    private VehicleVariantInfo requireVariant(int id) {
         VehicleClient client = vehicles.getIfAvailable();
         if (client == null) throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
-        client.findVariantById(id).orElseThrow(() -> new QuotationException(404, "VARIANT_NOT_FOUND"));
+        return client.findVariantById(id).orElseThrow(() -> new QuotationException(404, "VARIANT_NOT_FOUND"));
+    }
+
+    private static boolean isPromotionReplay(SalesQuotation quotation, UUID requestedPromotionId) {
+        JsonNode snap = quotation.getPromotionSnapshot();
+        if (snap == null || !snap.hasNonNull("promotionId")) return false;
+        return requestedPromotionId.toString().equals(snap.get("promotionId").asText());
+    }
+
+    private ObjectNode buildPromotionSnapshot(Promotion promotion, BigDecimal maxDiscount, VehicleVariantInfo variant,
+            BigDecimal basePrice, BigDecimal discountAmount, OffsetDateTime appliedAt) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("schemaVersion", 1);
+        node.put("promotionId", promotion.getId().toString());
+        node.put("promotionCode", promotion.getPromotionCode());
+        node.put("promotionName", promotion.getPromotionName());
+        node.put("discountType", promotion.getDiscountType().name());
+        node.put("discountValue", promotion.getDiscountValue().setScale(2));
+        if (maxDiscount != null) {
+            node.put("maxDiscount", maxDiscount.setScale(2));
+        } else {
+            node.putNull("maxDiscount");
+        }
+        node.set("termsApplied", promotion.getTerms());
+        node.put("variantId", variant.variantId());
+        node.put("modelCode", variant.modelCode());
+        node.put("basePrice", basePrice.setScale(2));
+        node.put("discountAmount", discountAmount.setScale(2));
+        node.put("appliedAt", appliedAt.toString());
+        return node;
+    }
+
+    private static void verifyPromotionSnapshotMatches(SalesQuotation quotation, Promotion promotion, BigDecimal expectedDiscount) {
+        JsonNode snap = quotation.getPromotionSnapshot();
+        if (quotation.getPromotionDiscountAmount() == null
+                || quotation.getPromotionDiscountAmount().compareTo(expectedDiscount) != 0
+                || quotation.getDiscountAmount().compareTo(expectedDiscount) != 0
+                || !Objects.equals(quotation.getPromotionCodeSnapshot(), promotion.getPromotionCode())
+                || snap == null
+                || !promotion.getDiscountType().name().equals(snap.path("discountType").asText())
+                || promotion.getDiscountValue().compareTo(snap.path("discountValue").decimalValue()) != 0
+                || !Objects.equals(promotion.getTerms(), snap.get("termsApplied"))) {
+            throw new PromotionException(422, "PROMOTION_SNAPSHOT_MISMATCH");
+        }
     }
 
     private OffsetDateTime now() {

@@ -42,6 +42,7 @@ class ContractSignFeatureSecurityTest {
     @MockitoBean LeadAssignmentRepository assignments;
     @MockitoBean QuotationService quotations;
     @MockitoBean QuotationRepository quotationRepository;
+    @MockitoBean PromotionRepository promotionRepository;
     @MockitoBean VinReservationService reservations;
     @MockitoBean TestDriveService testDrives;
     @MockitoBean ContractService contracts;

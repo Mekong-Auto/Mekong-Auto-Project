@@ -72,6 +72,7 @@ class JwtSecurityIntegrationTest {
     @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
     @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
+    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;

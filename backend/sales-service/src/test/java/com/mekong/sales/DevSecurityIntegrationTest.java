@@ -52,6 +52,7 @@ class DevSecurityIntegrationTest {
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactionManager;
     @MockitoBean com.mekong.sales.repository.CustomerRepository customers;
+    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean com.mekong.sales.repository.LeadRepository leads;
     @MockitoBean com.mekong.sales.repository.TestDriveRepository testDrives;
     @MockitoBean com.mekong.sales.repository.TestDriveLockRepository testDriveLocks;
