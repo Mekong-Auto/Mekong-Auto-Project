@@ -164,6 +164,8 @@ export interface TestDriveAppointment {
 export interface SalesQuotation {
   quotation_id?: string;
   quotation_code?: string;
+  promotion_id?: string;
+  promotion_code?: string;
   lead_id: string;
   variant_id: number;
   sales_staff_id: string;

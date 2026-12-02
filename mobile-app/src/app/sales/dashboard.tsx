@@ -14,7 +14,7 @@ import {
   Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, useRouter } from 'expo-router';
+import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -28,7 +28,8 @@ import {
   TestDriveAppointment,
 } from '../../types/database';
 import { salesService, type SalesQuotationRecord, type SalesTestDriveRecord } from '../../services/salesService';
-import { ApiRequestError, tokenStorage, USE_MOCK_API } from '../../services/axiosClient';
+import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
+import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -161,7 +162,7 @@ function quoteReceipt(quote: SalesQuotation, customerName: string, vehicleName: 
     rows: [
       { label: 'Phiên bản xe', value: vehicleName },
       { label: 'Giá niêm yết', value: formatMoney(quote.base_price) },
-      { label: 'Chiết khấu áp dụng', value: `- ${formatMoney(quote.discount_amount)}` },
+      { label: quote.promotion_code ? `Khuyến mãi ${quote.promotion_code}` : 'Chiết khấu áp dụng', value: `- ${formatMoney(quote.discount_amount)}` },
       { label: USE_MOCK_API ? 'Thuế + Biển + Bảo hiểm' : 'Phí đăng ký + Bảo hiểm', value: formatMoney(fees) },
       ...(quote.accessories_amount ? [{ label: 'Phụ kiện', value: formatMoney(quote.accessories_amount) }] : []),
       { label: USE_MOCK_API ? 'Tổng giá lăn bánh' : 'Tổng tiền báo giá', value: formatMoney(quote.total_amount), highlight: true },
@@ -170,6 +171,13 @@ function quoteReceipt(quote: SalesQuotation, customerName: string, vehicleName: 
 }
 
 export default function SalesDashboardScreen() {
+  if (!USE_MOCK_API && !identitySession.userId('CAR_SALES_STAFF')) {
+    return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
+  }
+  return <SalesWorkScreen />;
+}
+
+function SalesWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -255,6 +263,7 @@ export default function SalesDashboardScreen() {
   };
 
   const loadHistory = async (tab: SalesHistoryTab) => {
+    if (tab === 'QUOTE' && quoteRequestInProgress.current) return;
     const request = ++historyRequest.current;
     setHistoryError(null);
     if (!USE_MOCK_API) setLoadingHistory(true);
@@ -769,6 +778,19 @@ export default function SalesDashboardScreen() {
     basePrice - discountAmount + registrationFee + insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0);
   const requiresManagerApproval = USE_MOCK_API && validQuote && discountAmount > MAX_STAFF_DISCOUNT;
 
+  const changeQuotationPromotion = async (id: string, promotionId: string | null) => {
+    if (quoteRequestInProgress.current) throw new Error('Báo giá đang được xử lý. Vui lòng đợi rồi thử lại.');
+    quoteRequestInProgress.current = true;
+    setSubmittingQuote(true);
+    try {
+      const quote = await salesService.changeQuotationPromotion(id, promotionId);
+      setLiveQuotations((current) => current.map((record) => record.quotation_id === id ? quote : record));
+    } finally {
+      quoteRequestInProgress.current = false;
+      setSubmittingQuote(false);
+    }
+  };
+
   const handleSubmitQuotation = async (id: string, customerName: string, vehicleName: string) => {
     if (quoteRequestInProgress.current) return;
     quoteRequestInProgress.current = true;
@@ -866,7 +888,7 @@ export default function SalesDashboardScreen() {
             setLicensePhoto(null);
             setLicenseViewer(null);
             setSessionLicensePhotos({});
-            if (!USE_MOCK_API) await tokenStorage.clearAuth();
+            if (!USE_MOCK_API) await identitySession.signOut();
             router.replace('/?step=login' as Href);
           },
         },
@@ -1057,6 +1079,11 @@ export default function SalesDashboardScreen() {
                       timestamp: formatSalesAppointment(quote.created_at),
                     },
                     summary: formatMoney(quote.total_amount),
+                    promotionActions: quote.approval_status === 'DRAFT' ? (
+                      <SalesQuotationPromotions key={quote.quotation_id} quote={quote}
+                        disabled={submittingQuote || loadingHistory || Boolean(historyError)}
+                        onChange={(promotionId) => changeQuotationPromotion(quote.quotation_id, promotionId)} />
+                    ) : undefined,
                     onSubmit: quote.approval_status === 'DRAFT'
                       ? () => void handleSubmitQuotation(quote.quotation_id, customerName, vehicleName)
                       : undefined,

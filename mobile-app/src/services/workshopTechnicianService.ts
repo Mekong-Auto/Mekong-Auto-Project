@@ -1,4 +1,5 @@
 import type { JobTaskStatus } from '../types/database';
+import { identitySession, requireSecureStaffUrl, USE_IDENTITY_WORKSHOP } from './axiosClient';
 import {
   isWorkshopId,
   isWorkshopJobTask,
@@ -6,24 +7,26 @@ import {
   requestWithWorkshopAuth,
   workshopBaseUrl,
   workshopPhotoUrls,
-  type WorkshopCredentials,
+  type WorkshopAuth,
   type WorkshopJobCard,
   type WorkshopJobTask,
 } from './workshopIntakeService';
 import type { TechnicianJobTask } from './workshopService';
 
-export const USE_WORKSHOP_TECH_API = __DEV__ &&
-  process.env.EXPO_PUBLIC_USE_WORKSHOP_TECH_API?.toLowerCase() === 'true';
+export const USE_WORKSHOP_TECH_API = USE_IDENTITY_WORKSHOP || (__DEV__ &&
+  process.env.EXPO_PUBLIC_USE_WORKSHOP_TECH_API?.toLowerCase() === 'true');
 
 type TechnicianSession = {
   technicianId: string;
-  auth: WorkshopCredentials;
+  auth: WorkshopAuth;
 };
 
 const taskListPath = '/services/job-cards/technician-tasks';
 let session: TechnicianSession | undefined;
 
 function getSession(): TechnicianSession {
+  const technicianId = USE_IDENTITY_WORKSHOP ? identitySession.userId('TECHNICIAN') : undefined;
+  if (USE_IDENTITY_WORKSHOP && technicianId) return { technicianId, auth: { role: 'TECHNICIAN' } };
   if (!session) throw new Error('Vui lòng đăng nhập Kỹ thuật viên Workshop.');
   return session;
 }
@@ -58,20 +61,20 @@ function mapTask(task: WorkshopJobTask): TechnicianJobTask {
 async function listAssignedTasks(access: TechnicianSession): Promise<TechnicianJobTask[]> {
   const records = await requestWithWorkshopAuth<WorkshopJobTask[]>({
     url: taskListPath,
-    params: { technicianId: access.technicianId },
+    params: 'role' in access.auth ? undefined : { technicianId: access.technicianId },
   }, access.auth);
   if (!Array.isArray(records)) throw new Error('Workshop không trả về danh sách công việc.');
   return records.filter((task) => isAssigned(task, access.technicianId)).map(mapTask);
 }
 
-async function getCard(id: string, auth: WorkshopCredentials): Promise<WorkshopJobCard | undefined> {
+async function getCard(id: string, auth: WorkshopAuth): Promise<WorkshopJobCard | undefined> {
   const card = await requestWithWorkshopAuth<WorkshopJobCard>({
     url: `/services/job-cards/${id}`,
   }, auth).catch(() => undefined);
   return card?.id === id ? card : undefined;
 }
 
-async function withCardDetails(tasks: TechnicianJobTask[], auth: WorkshopCredentials): Promise<TechnicianJobTask[]> {
+async function withCardDetails(tasks: TechnicianJobTask[], auth: WorkshopAuth): Promise<TechnicianJobTask[]> {
   const cardIds = new Set(tasks.map((task) => task.job_card_id));
   const cards = new Map(await Promise.all([...cardIds].map(async (id) => [id, await getCard(id, auth)] as const)));
   const vins = new Set([...cards.values()].flatMap((card) =>
@@ -103,6 +106,10 @@ async function withCardDetails(tasks: TechnicianJobTask[], auth: WorkshopCredent
 }
 
 export const workshopTechnicianService = {
+  async verifyIdentityAccess(): Promise<void> {
+    await listAssignedTasks(getSession());
+  },
+
   async signIn(username: string, password: string): Promise<void> {
     const technicianId = process.env.EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID?.trim().toLowerCase() ?? '';
     if (!isWorkshopId(technicianId)) throw new Error('Cấu hình UUID Kỹ thuật viên Workshop trước khi đăng nhập.');
@@ -111,8 +118,13 @@ export const workshopTechnicianService = {
     session = access;
   },
 
-  signOut(): void { session = undefined; },
-  hasSession(): boolean { return session !== undefined; },
+  async signOut(): Promise<void> {
+    session = undefined;
+    if (USE_IDENTITY_WORKSHOP) await identitySession.signOut();
+  },
+  hasSession(): boolean {
+    return USE_IDENTITY_WORKSHOP ? Boolean(identitySession.userId('TECHNICIAN')) : session !== undefined;
+  },
 
   async getTechnicianTasks(): Promise<TechnicianJobTask[]> {
     const access = getSession();
@@ -140,10 +152,13 @@ export const workshopTechnicianService = {
     return { ...updated, job_card_status: card?.status };
   },
 
-  socketConnection(): { url: string; authorization: string } {
+  socketConnection(): { url: string; authorization: string | (() => Promise<string>) } {
     const { auth } = getSession();
-    const url = new URL('/ws/service-progress', workshopBaseUrl());
+    const base = workshopBaseUrl();
+    const url = new URL('/ws/service-progress', 'role' in auth ? requireSecureStaffUrl(base) : base);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    if ('role' in auth) return { url: url.href, authorization: async () =>
+      `Bearer ${await identitySession.accessToken('TECHNICIAN')}` };
     const utf8 = encodeURIComponent(`${auth.username}:${auth.password}`)
       .replace(/%([\dA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
     return { url: url.href, authorization: `Basic ${btoa(utf8)}` };

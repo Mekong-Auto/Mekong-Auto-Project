@@ -27,7 +27,7 @@ function loadWorkshopModule(name, globals) {
 function loadServiceModule(moduleName, respond, {
   formData = FormData, host = 'localhost', baseURL = `http://${host}:8084/api/v1`,
   technicianId = 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-  platform = 'android', iosBaseURL, dev = true,
+  platform = 'android', iosBaseURL, dev = true, identity = {},
 } = {}) {
   const globals = {
     URL,
@@ -46,6 +46,7 @@ function loadServiceModule(moduleName, respond, {
     } },
     require: (name) => {
       if (name === 'react-native') return { Platform: { OS: platform } };
+      if (name === './axiosClient') return identity;
       if (name === './workshopIntakeService') return loadWorkshopModule('workshopIntakeService', globals);
       assert.equal(name, 'axios');
       if (!respond) return axios;
@@ -190,6 +191,74 @@ test('Workshop technician sign-in validates UUID and requires a working task end
   });
   await assert.rejects(unavailable.signIn('technician', 'wrong'), /mật khẩu/i);
   assert.equal(unavailable.hasSession(), false);
+});
+
+test('uses Identity ownership for Workshop tasks and gets the latest Bearer token on each socket connection', async () => {
+  const technician = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+  let token = 'jwt-one';
+  let signedIn = true;
+  const identity = {
+    USE_IDENTITY_WORKSHOP: true,
+    API_BASE_URL: 'https://gateway.test/api/v1',
+    requireSecureStaffUrl: (url) => url,
+    identitySession: {
+      userId: (role) => role === 'TECHNICIAN' && signedIn ? technician : undefined,
+      accessToken: async (role) => { assert.equal(role, 'TECHNICIAN'); return token; },
+      signOut: async () => { signedIn = false; },
+    },
+  };
+  const { workshopTechnicianService: service, USE_WORKSHOP_TECH_API } = loadServiceModule('workshopTechnicianService', (config) => {
+    assert.equal(config.baseURL, identity.API_BASE_URL);
+    assert.equal(config.auth, undefined);
+    assert.equal(config.headers.Authorization, 'Bearer jwt-one');
+    assert.equal(config.url, '/services/job-cards/technician-tasks');
+    assert.equal(config.params, undefined);
+    return [];
+  }, { dev: false, baseURL: '', technicianId: '', identity });
+  assert.equal(USE_WORKSHOP_TECH_API, true);
+  assert.equal(service.hasSession(), true);
+  await service.verifyIdentityAccess();
+  const connection = service.socketConnection();
+  assert.equal(connection.url, 'wss://gateway.test/ws/service-progress');
+  assert.equal(await connection.authorization(), 'Bearer jwt-one');
+  token = 'jwt-two';
+  assert.equal(await connection.authorization(), 'Bearer jwt-two');
+  await service.signOut();
+  assert.equal(service.hasSession(), false);
+  await assert.rejects(service.getTechnicianTasks(), /đăng nhập/i);
+});
+
+test('opens intake from a selected Workshop appointment and never appends photos to another intake', async () => {
+  const appointment = { id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', vin, customerId,
+    appointmentDate: '2026-12-04T08:00:00+07:00', status: 'BOOKED' };
+  let uploads = 0;
+  let saved = false;
+  const service = loadService(({ url, data }) => {
+    if (url === '/services/service-bays') return [];
+    if (url === '/services/appointments') return [appointment, { ...appointment, status: 'CANCELLED' }];
+    if (url === `/services/job-cards/from-appointment/${appointment.id}`) {
+      assert.equal(data.foremanId, foremanId);
+      assert.equal(data.intakeOdometer, 10000);
+      assert.equal(data.customerId, undefined);
+      assert.equal(data.serviceAdvisorId, undefined);
+      const existing = saved;
+      saved = true;
+      return { ...card, customerId, jobCardNumber: existing ? 'JC-NEW' : data.jobCardNumber };
+    }
+    assert.equal(url, `/services/job-cards/${cardId}/intake-photos`);
+    uploads++;
+    return { ...card, customerId, jobCardNumber: 'JC-NEW' };
+  }, { platform: 'web' });
+  await service.signIn('advisor', 'fixture');
+  assert.equal((await service.listIntakeAppointments(vin)).length, 1);
+  const draft = { jobCardNumber: 'JC-NEW', appointmentId: appointment.id, vin, customerId,
+    odometer: 10000, fuelLevel: 'HALF', milestone: 10000, zones: [], symptoms: 'Kiểm tra xe' };
+  const file = new File(['photo'], 'intake.jpg', { type: 'image/jpeg' });
+  const attachments = [{ uri: 'file:///intake.jpg', mimeType: 'image/jpeg', fileName: 'intake.jpg', file }];
+  await service.saveReception(draft, attachments, null, () => {});
+  await assert.rejects(service.saveReception({ ...draft, jobCardNumber: 'JC-OTHER' }, attachments, null, () => {}),
+    (error) => error.card?.jobCardNumber === 'JC-NEW');
+  assert.equal(uploads, 1);
 });
 
 test('Workshop realtime authenticates the handshake and refreshes only on the subscribed topic', async () => {

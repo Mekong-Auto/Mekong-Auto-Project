@@ -160,8 +160,8 @@ function TechnicianWorkScreen() {
     async (initialLoad: boolean, notifyError = true) => {
       const requestNumber = ++latestTaskRequest.current;
       try {
-        const data = await (USE_WORKSHOP_TECH_API ? workshopTechnicianService : workshopService)
-          .getTechnicianTasks();
+        const data = await (USE_WORKSHOP_TECH_API
+          ? workshopTechnicianService.getTechnicianTasks() : workshopService.getTechnicianTasks(true));
         if (requestNumber === latestTaskRequest.current) {
           setTasks(data);
           setLoadError(null);
@@ -216,7 +216,7 @@ function TechnicianWorkScreen() {
         socketService.disconnect();
       };
     }
-    void socketService.connect();
+    socketService.connectDemo();
 
     const unsubState = socketService.onConnectionStateChange((nextState) => {
       setSocketState(nextState);
@@ -255,7 +255,7 @@ function TechnicianWorkScreen() {
     try {
       const updated = USE_WORKSHOP_TECH_API
         ? await workshopTechnicianService.updateTaskStatus(task, nextStatus)
-        : await workshopService.updateTaskStatus(task.task_id, task.job_card_id, nextStatus);
+        : await workshopService.updateTaskStatus(task.task_id, task.job_card_id, nextStatus, true);
       if (USE_WORKSHOP_TECH_API) {
         latestTaskRequest.current++;
         setTasks((current) => current.map((row) => row.task_id === updated.task_id ? updated : row));
@@ -348,8 +348,9 @@ function TechnicianWorkScreen() {
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => {
-            workshopTechnicianService.signOut();
+          onPress: async () => {
+            socketService.disconnect();
+            await workshopTechnicianService.signOut();
             router.replace('/?step=login' as Href);
           },
         },

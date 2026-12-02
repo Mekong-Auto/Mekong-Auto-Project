@@ -81,6 +81,8 @@ type TestDriveResponse = {
 type QuotationResponse = {
   id: string;
   quotationCode: string;
+  promotionId?: string | null;
+  promotionCodeSnapshot?: string | null;
   leadId: string;
   variantId: number;
   salesStaffId: string;
@@ -94,6 +96,14 @@ type QuotationResponse = {
   approvalStatus: SalesQuotation['approval_status'];
   createdAt: string;
   validUntil?: string | null;
+};
+
+export type SalesPromotion = {
+  id: string;
+  promotionCode: string;
+  promotionName: string;
+  discountType: 'AMOUNT' | 'PERCENT';
+  discountValue: number;
 };
 
 type VinReservationResponse = {
@@ -218,6 +228,8 @@ function mapQuotation(quote?: QuotationResponse): SalesQuotationRecord {
   return {
     quotation_id: quote.id,
     quotation_code: quote.quotationCode,
+    promotion_id: quote.promotionId ?? undefined,
+    promotion_code: quote.promotionCodeSnapshot ?? undefined,
     lead_id: quote.leadId,
     variant_id: quote.variantId,
     sales_staff_id: quote.salesStaffId,
@@ -774,6 +786,38 @@ export const salesService = {
       throw new Error('Sales chưa trả về danh sách báo giá hợp lệ.');
     }
     return data.data.map(mapQuotation);
+  },
+
+  async getActivePromotions(page = 1, signal?: AbortSignal): Promise<{ items: SalesPromotion[]; totalPages: number }> {
+    if (USE_MOCK_API) return { items: [], totalPages: 0 };
+    const url = resolveServiceUrl('sales', '/sales/promotions');
+    const { data } = await axiosClient.get<SalesResponse<SalesPromotion[]> & {
+      meta?: { page: number; totalPages: number };
+    }>(url, { params: { activeOnly: true, page, pageSize: 20 }, signal });
+    if (data?.meta?.page !== page || !Number.isSafeInteger(data.meta.totalPages) || data.meta.totalPages < 0 ||
+        !Array.isArray(data.data) || data.data.some((item) => !uuidPattern.test(item?.id) ||
+          typeof item.promotionCode !== 'string' || typeof item.promotionName !== 'string' ||
+          !['AMOUNT', 'PERCENT'].includes(item.discountType) || !Number.isFinite(item.discountValue))) {
+      throw new Error('Sales trả về danh sách khuyến mãi không hợp lệ.');
+    }
+    return { items: data.data, totalPages: data.meta.totalPages };
+  },
+
+  async changeQuotationPromotion(id: string, promotionId: string | null): Promise<SalesQuotationRecord> {
+    if (USE_MOCK_API || !uuidPattern.test(id) || (promotionId !== null && !uuidPattern.test(promotionId))) {
+      throw new Error('Cần báo giá và mã khuyến mãi hợp lệ từ Sales.');
+    }
+    const action = promotionId ? 'apply-promotion' : 'remove-promotion';
+    const url = resolveServiceUrl('sales', `/sales/quotations/${id}/${action}`);
+    const { data } = await axiosClient.post<SalesResponse<QuotationResponse>>(
+      url, promotionId ? { promotionId } : undefined,
+    );
+    const quote = mapQuotation(data?.data);
+    if (quote.quotation_id !== id || quote.approval_status !== 'DRAFT' ||
+        (quote.promotion_id ?? null) !== promotionId) {
+      throw new Error('Sales chưa xác nhận được thay đổi. Hãy tải lại báo giá để kiểm tra.');
+    }
+    return quote;
   },
 
   async submitQuotation(id: string): Promise<SalesQuotationRecord> {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -12,6 +12,7 @@ type HistoryItem = {
   openingLicense?: boolean;
   licenseNotice?: string;
   onSubmit?: () => void;
+  promotionActions?: ReactNode;
 };
 
 type Props = {
@@ -81,6 +82,7 @@ export function SalesHistoryPanel({
         )}
         {licenseNotice && <Text style={styles.caption}>{licenseNotice}</Text>}
         {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
+        {item.promotionActions}
         {item.onSubmit && (
           <TouchableOpacity
             style={styles.inlineButton}

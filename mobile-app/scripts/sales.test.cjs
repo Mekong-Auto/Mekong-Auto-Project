@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
 
-function loadAxiosModule(adapter) {
+function loadAxiosModule(adapter, env = {}) {
   const filename = join(__dirname, '../src/services/axiosClient.ts');
   const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -14,12 +14,15 @@ function loadAxiosModule(adapter) {
   const exports = {};
   runInNewContext(outputText, {
     exports,
-    process: { env: {} },
+    process: { env },
+    URL,
+    __DEV__: true,
+    setTimeout: (callback) => callback(),
     require: (name) => {
       if (name === 'react-native') return { Platform: { OS: 'web' } };
       if (name === 'expo-secure-store') return {};
       assert.equal(name, 'axios');
-      return { create: (config) => axios.create({ ...config, adapter }) };
+      return { create: (config) => axios.create({ ...config, adapter }), isAxiosError: axios.isAxiosError };
     },
   }, { filename });
   return exports;
@@ -92,6 +95,91 @@ const quoteDraft = {
   insurance_estimated: 12000000, total_amount: 867000000,
   requires_manager_approval: true, approval_status: 'PENDING',
 };
+
+test('signs in through Identity with the selected staff role, refreshes once and revokes on logout', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const calls = [];
+  const tokens = (accessToken, refreshToken, expiresIn) => ({
+    data: { accessToken, refreshToken, expiresIn, tokenType: 'Bearer', user: { id: staffId, roles: ['CAR_SALES_STAFF'] } },
+  });
+  const { axiosClient, identitySession } = loadAxiosModule(async (config) => {
+    const body = config.data && JSON.parse(config.data);
+    calls.push(config.url);
+    let data;
+    if (config.url.endsWith('/login')) {
+      assert.equal(config.url, env.EXPO_PUBLIC_API_BASE_URL + '/auth/internal/login');
+      assert.deepEqual(body, { identifier: 'Sales.Staff', password: 'test password ', rememberMe: false });
+      data = tokens('access-one', 'refresh-one', 2);
+    } else if (config.url.endsWith('/refresh')) {
+      assert.deepEqual(body, { refreshToken: 'refresh-one' });
+      data = tokens('access-two', 'refresh-two', 3600);
+    } else if (config.url.endsWith('/logout')) {
+      assert.deepEqual(body, { refreshToken: 'refresh-two' });
+      assert.equal(config.headers.Authorization, 'Bearer access-two');
+    } else {
+      assert.equal(config.headers.Authorization, 'Bearer access-two');
+    }
+    return { config, status: 200, data };
+  }, env);
+  assert.equal(await identitySession.signIn(' Sales.Staff ', 'test password ', ['CAR_SALES_STAFF']), 'CAR_SALES_STAFF');
+  assert.equal(identitySession.userId('CAR_SALES_STAFF'), staffId);
+  await Promise.all([axiosClient.get('/sales/leads'), axiosClient.get('/sales/customers')]);
+  assert.equal(calls.filter((url) => url.endsWith('/refresh')).length, 1);
+  await identitySession.signOut();
+  assert.equal(identitySession.userId('CAR_SALES_STAFF'), undefined);
+  assert.ok(calls.at(-1).endsWith('/logout'));
+});
+
+test('rejects a mismatched Identity role or insecure Identity URL without opening a session', async () => {
+  const { identitySession } = loadAxiosModule(async (config) => {
+    assert.ok(config.url.endsWith('/login') || config.url.endsWith('/logout'));
+    return { config, status: 200, data: { data: {
+      accessToken: 'access', refreshToken: 'refresh', expiresIn: 3600, tokenType: 'Bearer',
+      user: { id: staffId, roles: ['TECHNICIAN'] },
+    } } };
+  });
+  await assert.rejects(identitySession.signIn('tech', 'test', ['CAR_SALES_STAFF']), /vai trò/);
+  assert.equal(identitySession.userId('TECHNICIAN'), undefined);
+  const insecure = loadAxiosModule(() => assert.fail('Credentials left the device'), {
+    EXPO_PUBLIC_IDENTITY_SERVICE_URL: 'http://192.168.1.3:8080/api/v1',
+  });
+  await assert.rejects(insecure.identitySession.signIn('sales', 'test', ['CAR_SALES_STAFF']), /HTTPS/);
+});
+
+test('lists active promotions and uses the amounts and snapshot returned by Sales on a draft', async () => {
+  const quoteId = '44444444-4444-4444-4444-444444444444';
+  const promotion = { id: licenseId, promotionCode: 'DEC-01', promotionName: 'Ưu đãi tháng 12',
+    discountType: 'AMOUNT', discountValue: 30000000 };
+  const draft = {
+    id: quoteId, quotationCode: 'QT-01', leadId, variantId: 12, salesStaffId: staffId,
+    basePrice: 800000000, discountAmount: 0, totalAmount: 800000000, approvalStatus: 'DRAFT',
+  };
+  const sales = loadSales({
+    get: async (url, { params }) => {
+      assert.equal(url, '/sales/promotions');
+      assert.deepEqual({ ...params }, { activeOnly: true, page: 2, pageSize: 20 });
+      return { data: { data: [promotion], meta: { page: 2, totalPages: 3 } } };
+    },
+    post: async (url, payload) => {
+      if (url.endsWith('/apply-promotion')) {
+        assert.equal(url, `/sales/quotations/${quoteId}/apply-promotion`);
+        assert.deepEqual({ ...payload }, { promotionId: licenseId });
+        return { data: { data: { ...draft, discountAmount: 30000000, totalAmount: 770000000,
+          promotionId: licenseId, promotionCodeSnapshot: 'DEC-01' } } };
+      }
+      assert.equal(url, `/sales/quotations/${quoteId}/remove-promotion`);
+      assert.equal(payload, undefined);
+      return { data: { data: draft } };
+    },
+  });
+  const page = await sales.getActivePromotions(2);
+  assert.equal(page.items[0].promotionCode, 'DEC-01');
+  assert.equal(page.totalPages, 3);
+  const applied = await sales.changeQuotationPromotion(quoteId, licenseId);
+  assert.equal(applied.promotion_code, 'DEC-01');
+  assert.equal(applied.total_amount, 770000000);
+  assert.equal((await sales.changeQuotationPromotion(quoteId, null)).total_amount, 800000000);
+});
 
 test('reads customer pages and detail using Sales endpoints and keeps identity fields out of screen data', async () => {
   const fixture = {

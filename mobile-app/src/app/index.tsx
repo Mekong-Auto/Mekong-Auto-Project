@@ -20,12 +20,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Image } from 'expo-image';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { COLORS, FONTS, SPACING } from '../theme/tokens';
 import { MekongBrand } from '../components/StaffShell';
 import { useLuxuryModal } from '../components/LuxuryModal';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
 import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
+import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
 
 const HERO_IMAGE = require('../../assets/images/brand/hilux-midnight.webp');
 
@@ -51,11 +52,20 @@ const TRACK_PADDING = 5;
 const SWIPE_MARKERS = [0, 1, 2, 3];
 const SWIPE_THRESHOLD = 0.8;
 const technicianUsername = USE_WORKSHOP_TECH_API ? 'technician' : 'tech';
+const staffRoles = [
+  { role: 'SERVICE_ADVISOR', user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline', route: '/advisor/dashboard',
+    mode: USE_IDENTITY_WORKSHOP ? 'identity' : USE_WORKSHOP_INTAKE_API ? 'workshop' : 'demo' },
+  { role: 'TECHNICIAN', user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline', route: '/technician/dashboard',
+    mode: USE_IDENTITY_WORKSHOP ? 'identity' : USE_WORKSHOP_TECH_API ? 'workshop' : 'demo' },
+  { role: 'CAR_SALES_STAFF', user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline', route: '/sales/dashboard',
+    mode: USE_MOCK_API ? 'demo' : 'identity' },
+] as const;
+const identityRoles = staffRoles.filter(({ mode }) => mode === 'identity').map(({ role }) => role);
 
-function workshopRole(username: string) {
-  if (USE_WORKSHOP_INTAKE_API && username === 'advisor') return 'advisor';
-  if (USE_WORKSHOP_TECH_API && (username === 'technician' || username === 'tech')) return 'technician';
-  return undefined;
+function roleForUsername(username: string) {
+  return staffRoles.find(({ user, role }) => user === username ||
+    (role === 'SERVICE_ADVISOR' && username === 'service.advisor') ||
+    (role === 'TECHNICIAN' && ['tech', 'tech.staff01', 'tech.staff02'].includes(username)));
 }
 
 function StartControl({ onComplete }: { onComplete: () => void }) {
@@ -146,6 +156,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const [step, setStep] = useState<Step>(initialStep);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [selectedRole, setSelectedRole] = useState<MobileStaffRole>();
   const [showPassword, setShowPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const router = useRouter();
@@ -154,10 +165,11 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const compact = width < 360 || height < 700;
 
   const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
-  const cleanUsername = username.trim().toLowerCase();
-  const knownUser = ['advisor', 'tech', technicianUsername, 'sales'].includes(cleanUsername);
-  const loginHint = !knownUser ? 'Chọn vai trò hoặc nhập tài khoản của bạn.'
-    : workshopRole(cleanUsername) ? 'Dùng mật khẩu Workshop của tài khoản này.' : 'Tài khoản demo dùng mật khẩu 123.';
+  const inferredRole = roleForUsername(username.trim().toLowerCase());
+  const loginRole = staffRoles.find(({ role }) => role === selectedRole) ?? inferredRole;
+  const loginHint = loginRole?.mode === 'identity' ? 'Dùng tài khoản nhân viên do nhóm cấp.'
+    : loginRole?.mode === 'workshop' ? 'Dùng mật khẩu Workshop của tài khoản này.'
+    : loginRole?.mode === 'demo' ? 'Tài khoản demo dùng mật khẩu 123.' : 'Chọn vai trò hoặc nhập tài khoản của bạn.';
   const openLogin = useCallback(() => setStep('login'), []);
 
   const handleLogin = async () => {
@@ -172,17 +184,36 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       return;
     }
 
-    const role = workshopRole(cleanUser);
-    if (role) {
+    const allowedRoles = loginRole ? (loginRole.mode === 'identity' ? [loginRole.role] : []) : identityRoles;
+    if (allowedRoles.length) {
+      setSigningIn(true);
+      let authenticated = false;
+      try {
+        const role = await identitySession.signIn(username, password, allowedRoles);
+        authenticated = true;
+        if (role === 'SERVICE_ADVISOR') await workshopIntakeService.verifyIdentityAccess();
+        if (role === 'TECHNICIAN') await workshopTechnicianService.verifyIdentityAccess();
+        const destination = staffRoles.find((item) => item.role === role);
+        if (destination) router.replace(destination.route);
+      } catch (error) {
+        if (authenticated) await identitySession.signOut();
+        showModal({
+          type: 'error',
+          title: authenticated ? 'Không thể vào Workshop' : 'Không thể đăng nhập nhân viên',
+          message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+        });
+      } finally {
+        setSigningIn(false);
+      }
+    } else if (loginRole?.mode === 'workshop' && inferredRole?.role === loginRole.role) {
       setSigningIn(true);
       try {
-        if (role === 'advisor') {
+        if (loginRole.role === 'SERVICE_ADVISOR') {
           await workshopIntakeService.signIn(cleanUser, password);
-          router.replace('/advisor/dashboard');
         } else {
-          await workshopTechnicianService.signIn(technicianUsername, password);
-          router.replace('/technician/dashboard');
+          await workshopTechnicianService.signIn(cleanUser === 'tech' ? technicianUsername : cleanUser, password);
         }
+        router.replace(loginRole.route);
       } catch (error) {
         showModal({
           type: 'error',
@@ -192,18 +223,14 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       } finally {
         setSigningIn(false);
       }
-    } else if (cleanUser === 'advisor' && password === '123') {
-      router.replace('/advisor/dashboard' as Href);
-    } else if (cleanUser === 'tech' && password === '123') {
-      router.replace('/technician/dashboard' as Href);
-    } else if (cleanUser === 'sales' && password === '123') {
-      router.replace('/sales/dashboard' as Href);
+    } else if (loginRole?.mode === 'demo' && cleanUser === loginRole.user && password === '123') {
+      router.replace(loginRole.route);
     } else {
       showModal({
         type: 'error',
         title: 'Xác thực không thành công',
         message:
-          `Kiểm tra lại tài khoản và mật khẩu.\n• Cố vấn: advisor (${USE_WORKSHOP_INTAKE_API ? 'mật khẩu Workshop' : 'demo 123'})\n• Kỹ thuật viên: ${technicianUsername} (${USE_WORKSHOP_TECH_API ? 'mật khẩu Workshop' : 'demo 123'})\n• Bán hàng: sales (demo 123)`,
+          'Kiểm tra lại tài khoản, mật khẩu và vai trò đã chọn.',
       });
     }
   };
@@ -276,24 +303,23 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               <View style={[styles.glassMaterial, styles.glassTint, webBlur]} pointerEvents="none" />
               <Text style={styles.subtitle}>Chọn vai trò</Text>
               <View style={styles.quickRoleRow}>
-                {[
-                  { user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline' as const },
-                  { user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
-                  { user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline' as const },
-                ].map((item) => {
-                  const isSelected = username === item.user;
+                {staffRoles.map((item) => {
+                  const isSelected = loginRole?.role === item.role;
                   return (
                     <TouchableOpacity
                       key={item.user}
                       accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                      disabled={signingIn}
                       accessibilityState={{ selected: isSelected }}
                       style={[
                         styles.quickRoleChip,
                         isSelected && styles.quickRoleChipActive,
                       ]}
                       onPress={() => {
-                        setUsername(item.user);
-                        setPassword(workshopRole(item.user) ? '' : '123');
+                        setSelectedRole(item.role);
+                        setUsername(item.mode === 'identity' ? '' : item.user);
+                        setPassword(item.mode === 'demo' ? '123' : '');
                       }}
                     >
                       <Ionicons
@@ -380,10 +406,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     showModal({
                       type: 'confirm',
                       title: 'Cấp lại mật khẩu nội bộ',
-                      message:
-                          USE_WORKSHOP_INTAKE_API || USE_WORKSHOP_TECH_API
-                            ? 'Liên hệ người phụ trách Workshop để lấy mật khẩu tài khoản Workshop. Tài khoản demo dùng mật khẩu 123.'
-                            : 'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
+                      message: loginRole?.mode === 'workshop'
+                        ? 'Liên hệ người phụ trách Workshop để cấp lại mật khẩu.'
+                        : loginRole?.mode === 'demo' ? 'Tài khoản demo dùng mật khẩu 123.'
+                        : 'Liên hệ Quản trị hệ thống của Mekong Auto 3S để cấp lại mật khẩu nhân viên.',
                       actions: [{ label: 'Đã hiểu', variant: 'primary' }],
                     })
                   }

@@ -18,7 +18,7 @@
 
 - [X] **Điều phối 25 Khoang xưởng (`BAY-01` → `BAY-25`):** Hiển thị danh sách hạng mục kỹ thuật (`job_tasks`) được giao kèm giờ công định mức (`standard_labor_hours`) và biển số xe.
 - [X] **Cập nhật tiến độ hạng mục qua Workshop REST:** Đã kiểm tra trên Android khi chuyển *Chờ nhận việc (`PENDING`)* → *Đang thực hiện (`IN_PROGRESS`)* → *Hoàn thành (`FINISHED`)*. Trạng thái QC của cả Job Card theo luồng riêng trên Workshop.
-- [ ] **Nghiệm thu cập nhật qua WebSocket STOMP (`/ws/service-progress`):** Mobile đã đăng ký `/topic/service-progress` để tải lại danh sách khi có thông báo. Cần Workshop phát sự kiện thật khi phân công hoặc đổi trạng thái để kiểm tra trên thiết bị. KTV có thể kéo xuống để tải lại qua REST.
+- [ ] **Nghiệm thu cập nhật qua WebSocket STOMP (`/ws/service-progress`):** Workshop PR #76 đã phát sự kiện khi phân công hoặc đổi trạng thái. Mobile đăng ký `/topic/service-progress` và tải lại danh sách của KTV. Cần kiểm tra trên bản Workshop đã cập nhật cùng hai tài khoản KTV. Trình duyệt dùng thao tác kéo để tải lại qua REST.
 
 ### Phân hệ Tư vấn Bán hàng (`CAR_SALES_STAFF`)
 
@@ -44,7 +44,7 @@
 
 | Phân hệ Microservice           | Database Đích     | Phụ trách      | Các Endpoint & Kênh kết nối từ Mobile App                                                                                                                                                                                                                                       |
 | :------------------------------- | :------------------ | :--------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/login` (JWT Token & RBAC Roles)                                                                                                                                                                                                                                 |
+| **1. Identity Service**    | `mekong_identity` | SV01 / SV10      | `POST /api/v1/auth/internal/login`, `/internal/refresh` và `/internal/logout` theo tiền tố `/api/v1/auth`. |
 | **2. Sales & CRM Service** | `mekong_sales`    | SV02 + SV09 (AI) | `GET /api/v1/sales/leads`, `GET/POST /api/v1/sales/test-drives`, `GET/POST /api/v1/sales/quotations`, `POST /api/v1/sales/vin-reservations`. |
 | **3. Vehicle Service**     | `mekong_vehicle`  | SV03             | Mobile chờ `GET /api/v1/vehicles/inventory` để tra kho và gợi ý xe đang về. Phiếu giữ VIN được tạo qua Sales. |
 | **4. Workshop Service**    | `mekong_workshop` | SV04 (Bình)     | Tiếp nhận thật dùng `GET /api/v1/services/vehicles/{vin}`, `GET /api/v1/services/recalls/check/{vin}`, `POST /api/v1/services/job-cards`, `POST /api/v1/services/job-cards/{id}/intake-photos` và `GET /api/v1/services/job-cards/{id}`. Màn KTV có chế độ demo. |
@@ -106,7 +106,7 @@ EXPO_PUBLIC_WORKSHOP_SERVICE_URL=http://10.0.2.2:8084/api/v1
 EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID=dddddddd-dddd-dddd-dddd-dddddddddddd
 ```
 
-Mã trên là UUID KTV trong dữ liệu seed. Dùng UUID và mật khẩu Workshop của môi trường bạn đang thử. Chọn **Kỹ thuật viên** để đăng nhập tài khoản Workshop `technician`. App lọc danh sách theo UUID, gọi `PATCH` để cập nhật trạng thái và lấy thêm chi tiết Job Card để hiển thị VIN, biển số và ảnh. Sales có thể tiếp tục chạy demo trong cấu hình này.
+Trong cấu hình Basic Auth local, dùng UUID khớp với tài khoản Workshop. Bản Workshop cũ dùng `technician`. Bản mới có thể dùng `tech.staff01` hoặc `tech.staff02` khi Basic Auth được bật. App gọi `PATCH` để cập nhật trạng thái và lấy thêm chi tiết Job Card để hiển thị VIN, biển số và ảnh.
 
 Trên Android/iOS, đặt `EXPO_PUBLIC_USE_MOCK_SOCKET=false` để thử WebSocket native. App lấy host và cổng từ URL Workshop rồi kết nối `/ws/service-progress`. Khi nhận thông báo trên `/topic/service-progress`, app tải lại danh sách của KTV. Trình duyệt và phiên chưa kết nối WebSocket dùng thao tác kéo xuống để tải lại.
 
@@ -121,6 +121,8 @@ Lịch sử demo lưu cục bộ trên thiết bị hoặc trình duyệt. Trong
 
 Mobile đọc Lead và thông tin khách hàng lồng nhau theo hợp đồng Sales trên `develop`. Trong chế độ kết nối Sales, app lưu báo giá thành bản nháp, đọc 20 báo giá gần nhất từ máy chủ và gửi duyệt qua một thao tác riêng. Sales trả về tổng tiền và trạng thái sau khi gửi. Phí đăng ký và bảo hiểm trên phiếu thật là số tiền dự tính do nhân viên nhập.
 
+Trong **Báo giá nhanh → Báo giá đã tạo**, mở bản nháp để chọn, đổi hoặc gỡ khuyến mãi. Danh sách lấy từ Sales với bộ lọc đang hiệu lực. Sales kiểm tra điều kiện áp dụng cho từng xe và trả về mã khuyến mãi, chiết khấu và tổng tiền mới. Báo giá có chiết khấu nhập tay cần được xử lý theo quy tắc Sales trước khi áp khuyến mãi.
+
 - **Lịch đã đặt** đọc 20 lịch lái thử gần nhất trên Sales, gồm trạng thái và phản hồi đã lưu. Với ảnh được gửi qua API Sales, vào chi tiết lịch và chọn **Xem ảnh bằng lái**. App tải ảnh bằng phiên Sales hiện tại và chỉ giữ ảnh trong bộ nhớ khi xem.
 - **Kho VIN** yêu cầu chọn báo giá đã duyệt, còn hạn của đúng khách và phiên bản trước khi tạo phiếu giữ xe. Kiểm tra hạn giữ VIN và trạng thái chờ cọc trên phiếu Sales trả về.
 - Khi Sales báo `VIN_ALREADY_RESERVED` hoặc `VIN_ALREADY_CONTRACTED` (HTTP 409), mobile đánh dấu VIN đó không khả dụng, đọc lại kho để tìm xe `INCOMING` cùng phiên bản rồi cho người dùng chọn báo giá để gửi yêu cầu giữ xe khác. Kéo xuống để đồng bộ lại trạng thái kho. Nếu báo giá đã có phiếu giữ còn hiệu lực, mobile hướng dẫn kiểm tra phiếu đó trên Sales.
@@ -131,12 +133,20 @@ Chạy `node --test scripts/sales.test.cjs` để kiểm tra hợp đồng, lị
 
 Trong **Bán hàng → Khách hàng**, tìm theo tên, điện thoại hoặc email, rồi chạm vào kết quả để xem thông tin liên hệ. Demo dùng lại khách mẫu của Sales. Khi chạy với API, màn hình dùng `GET /api/v1/sales/customers` (phân trang từ 1) và `GET /api/v1/sales/customers/{customerId}` qua phiên Sales hiện có. Màn hình chỉ đọc và cần JWT Sales hợp lệ để nghiệm thu với dữ liệu dev.
 
+### Đăng nhập nhân viên qua Identity/Gateway
+
+Với Sales thật, đặt `EXPO_PUBLIC_USE_MOCK_API=false`. Để bật JWT cho cả Cố vấn và KTV với bản Workshop mới, đặt thêm `EXPO_PUBLIC_USE_IDENTITY_WORKSHOP=true`. Các URL service để trống sẽ dùng `EXPO_PUBLIC_API_BASE_URL` của Gateway. Địa chỉ Gateway trên điện thoại thật cần HTTPS và phải truy cập được từ thiết bị. Bản Expo dev chấp nhận HTTP tại `localhost`, `127.0.0.1` và `10.0.2.2`.
+
+Chọn vai trò rồi nhập tài khoản do nhóm cấp. App giữ phiên trong bộ nhớ, tự làm mới khi token sắp hết hạn và yêu cầu đăng nhập lại khi khởi động lại ứng dụng. Tài khoản buộc đổi mật khẩu lần đầu thực hiện trên Staff Portal trước. Khi bật JWT Workshop, UUID Cố vấn và KTV lấy từ phiên Identity. `EXPO_PUBLIC_WORKSHOP_FOREMAN_ID` vẫn cần trỏ đến Quản đốc đang hoạt động để lập phiếu.
+
+Khi tra VIN ở màn Cố vấn, chọn lịch đã đặt hoặc đã đổi hẹn để lập phiếu từ lịch đó. Workshop lấy VIN và khách hàng từ lịch, chuyển lịch sang đã đến và trả lại phiếu cũ nếu lịch đã được tiếp nhận. App mở phiếu đã có và giữ ảnh hiện trạng đã lưu trên phiếu đó.
+
 ### Điều kiện nghiệm thu trên môi trường dev chung
 
 | Phụ trách | Cần bàn giao |
 | --- | --- |
 | Sales / DevOps | URL Sales dev truy cập được từ Android và iPhone, `GET /health` trả HTTP 200 và PostgreSQL `UP`, dữ liệu dev có Lead thuộc tài khoản kiểm thử, báo giá `APPROVED` còn hạn và lịch lái thử. |
-| Identity / Gateway | URL HTTPS, hợp đồng đăng nhập và làm mới phiên, tài khoản `CAR_SALES_STAFF` thử nghiệm, JWT có issuer, audience và claim quyền mà Sales chấp nhận. |
+| Identity / Gateway | URL HTTPS đã triển khai và tài khoản `CAR_SALES_STAFF`, `SERVICE_ADVISOR`, `TECHNICIAN` thử nghiệm. Kiểm tra JWT do Identity cấp được Gateway, Sales và Workshop chấp nhận. |
 | Vehicle | API kho VIN với mã phiên bản, giá và trạng thái. Seed VIN có thể giữ, VIN `INCOMING` cùng phiên bản và VIN `TEST_DRIVE` để nghiệm thu các luồng tương ứng. |
 | Sales / lưu trữ | P21 đã có hợp đồng POST multipart và GET ảnh riêng tư. Để nghiệm thu cần bật `SALES_LICENSE_IMAGE_STORAGE_ENABLED`, cấp bucket MinIO riêng và cung cấp URL HTTPS Sales cùng phiên có quyền trên Lead kiểm thử. |
-| Workshop | Một Job Card dev có hạng mục được phân công cho KTV thử nghiệm, sự kiện thật trên `/topic/service-progress` và quy trình chuyển cả phiếu qua QC nếu nằm trong phạm vi nghiệm thu. |
+| Workshop | Bản chạy chứa PR #76, nhân sự Workshop khớp UUID tài khoản Identity, VIN có lịch hẹn, hai KTV có hạng mục riêng và MinIO truy cập được từ thiết bị. |

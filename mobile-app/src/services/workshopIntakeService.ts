@@ -2,9 +2,10 @@ import { create, isAxiosError, type AxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 
 import type { CustomerVehicle, JobTaskStatus, RecallAlert } from '../types/database';
+import { API_BASE_URL, identitySession, requireSecureStaffUrl, USE_IDENTITY_WORKSHOP } from './axiosClient';
 
-export const USE_WORKSHOP_INTAKE_API = __DEV__ &&
-  process.env.EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API?.toLowerCase() === 'true';
+export const USE_WORKSHOP_INTAKE_API = USE_IDENTITY_WORKSHOP || (__DEV__ &&
+  process.env.EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API?.toLowerCase() === 'true');
 
 const VIN_PATTERN = /^[A-HJ-NPR-Z0-9]{17}$/;
 const UUID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -98,6 +99,7 @@ export function isWorkshopJobTask(task: WorkshopJobTask | null): task is Worksho
 
 export type IntakeDraft = {
   jobCardNumber: string;
+  appointmentId?: string;
   vin: string;
   customerId: string;
   odometer: number;
@@ -106,6 +108,21 @@ export type IntakeDraft = {
   zones: string[];
   symptoms: string;
 };
+
+export type WorkshopIntakeAppointment = {
+  id: string;
+  vin: string;
+  customerId: string;
+  appointmentCode?: string;
+  appointmentDate: string;
+  status: string;
+};
+
+export class ExistingAppointmentCard extends Error {
+  constructor(readonly card: WorkshopJobCard) {
+    super('Lịch hẹn đã có phiếu tiếp nhận.');
+  }
+}
 
 export type IntakePhoto = {
   uri: string;
@@ -120,7 +137,8 @@ export function workshopBaseUrl(): string {
   const iosAddress = __DEV__ && Platform.OS === 'ios'
     ? process.env.EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL?.trim()
     : undefined;
-  const value = iosAddress || process.env.EXPO_PUBLIC_WORKSHOP_SERVICE_URL?.trim();
+  const value = iosAddress || process.env.EXPO_PUBLIC_WORKSHOP_SERVICE_URL?.trim() ||
+    (USE_IDENTITY_WORKSHOP ? API_BASE_URL : undefined);
   if (value) {
     try {
       const url = new URL(value);
@@ -138,18 +156,27 @@ export function workshopBaseUrl(): string {
 }
 
 export type WorkshopCredentials = NonNullable<AxiosRequestConfig['auth']>;
+export type WorkshopAuth = WorkshopCredentials | { role: 'SERVICE_ADVISOR' | 'TECHNICIAN' };
 
 export async function requestWithWorkshopAuth<T>(
   config: AxiosRequestConfig,
-  auth: WorkshopCredentials,
+  auth: WorkshopAuth,
 ): Promise<T> {
+  const baseURL = workshopBaseUrl();
+  const bearer = 'role' in auth
+    ? `Bearer ${await identitySession.accessToken(auth.role)}`
+    : undefined;
   try {
-    const { data } = await client.request<T>({ ...config, baseURL: workshopBaseUrl(), auth });
+    const { data } = await client.request<T>('role' in auth ? {
+      ...config, baseURL: requireSecureStaffUrl(baseURL), headers: { ...config.headers, Authorization: bearer },
+    } : { ...config, baseURL, auth });
     return data;
   } catch (error) {
     if (!isAxiosError(error)) throw error;
     switch (error.response?.status) {
-      case 401: throw new Error('Workshop từ chối tài khoản hoặc mật khẩu.');
+      case 401:
+        if (bearer) identitySession.rejectAccessToken(bearer);
+        throw new Error(bearer ? 'Workshop từ chối phiên đăng nhập.' : 'Workshop từ chối tài khoản hoặc mật khẩu.');
       case 403: throw new Error('Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.');
       case 404: throw new WorkshopHttpError(404, 'Workshop không tìm thấy hồ sơ yêu cầu.');
       case 409: throw new WorkshopHttpError(409, 'Dữ liệu đã tồn tại trong Workshop.');
@@ -162,7 +189,8 @@ export async function requestWithWorkshopAuth<T>(
   }
 }
 
-function request<T>(config: AxiosRequestConfig, auth = credentials): Promise<T> {
+function request<T>(config: AxiosRequestConfig, auth: WorkshopAuth | undefined = USE_IDENTITY_WORKSHOP
+  ? { role: 'SERVICE_ADVISOR' } : credentials): Promise<T> {
   if (!auth) return Promise.reject(new Error('Vui lòng đăng nhập Cố vấn Workshop.'));
   return requestWithWorkshopAuth<T>(config, auth);
 }
@@ -199,7 +227,8 @@ function photoMimeType(photo: IntakePhoto): keyof typeof PHOTO_EXTENSIONS {
 }
 
 async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
-  const serviceAdvisorId = process.env.EXPO_PUBLIC_WORKSHOP_ADVISOR_ID?.trim() ?? '';
+  const serviceAdvisorId = (USE_IDENTITY_WORKSHOP ? identitySession.userId('SERVICE_ADVISOR')
+    : process.env.EXPO_PUBLIC_WORKSHOP_ADVISOR_ID?.trim()) ?? '';
   const foremanId = process.env.EXPO_PUBLIC_WORKSHOP_FOREMAN_ID?.trim() ?? '';
   if (!isWorkshopId(serviceAdvisorId) || !isWorkshopId(foremanId)) {
     throw new Error('Cấu hình UUID cố vấn và quản đốc Workshop trước khi lập phiếu.');
@@ -210,6 +239,20 @@ async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
     draft.zones.length ? `Vùng kiểm tra: ${draft.zones.join(', ')}` : '',
     draft.symptoms,
   ].filter(Boolean).join('\n');
+  if (draft.appointmentId) {
+    if (!isWorkshopId(draft.appointmentId)) throw new Error('Mã lịch hẹn Workshop không hợp lệ.');
+    const card = requireJobCard(await request<WorkshopJobCard>({
+      method: 'POST',
+      url: `/services/job-cards/from-appointment/${draft.appointmentId}`,
+      data: { jobCardNumber: draft.jobCardNumber, foremanId, intakeOdometer: draft.odometer,
+        fuelLevel: draft.fuelLevel, initialSymptoms: notes },
+    }));
+    if (card.vin !== draft.vin || card.customerId?.toLowerCase() !== draft.customerId.trim().toLowerCase()) {
+      throw new Error('Hồ sơ lịch hẹn đã thay đổi. Tải lại VIN để kiểm tra phiếu Workshop.');
+    }
+    if (card.jobCardNumber !== draft.jobCardNumber) throw new ExistingAppointmentCard(card);
+    return card;
+  }
   try {
     return requireJobCard(await request<WorkshopJobCard>({
       method: 'POST',
@@ -278,14 +321,23 @@ async function uploadPhoto(id: string, photo: IntakePhoto): Promise<WorkshopJobC
 }
 
 export const workshopIntakeService = {
+  async verifyIdentityAccess(): Promise<void> {
+    await request({ url: '/services/service-bays' }, { role: 'SERVICE_ADVISOR' });
+  },
+
   async signIn(username: string, password: string): Promise<void> {
     const auth = { username, password };
     await request({ url: '/services/service-bays' }, auth);
     credentials = auth;
   },
 
-  signOut(): void { credentials = undefined; },
-  hasSession(): boolean { return credentials !== undefined; },
+  async signOut(): Promise<void> {
+    credentials = undefined;
+    if (USE_IDENTITY_WORKSHOP) await identitySession.signOut();
+  },
+  hasSession(): boolean {
+    return USE_IDENTITY_WORKSHOP ? Boolean(identitySession.userId('SERVICE_ADVISOR')) : credentials !== undefined;
+  },
 
   async getVehicleByVin(vin: string): Promise<CustomerVehicle> {
     const cleanVin = vin.trim().toUpperCase();
@@ -347,6 +399,16 @@ export const workshopIntakeService = {
   },
 
   listJobCards,
+
+  async listIntakeAppointments(vin: string): Promise<WorkshopIntakeAppointment[]> {
+    const appointments = await request<WorkshopIntakeAppointment[]>({
+      url: '/services/appointments', params: { vin },
+    });
+    if (!Array.isArray(appointments)) throw new Error('Workshop không trả về danh sách lịch hẹn.');
+    return appointments.filter((item) => item?.vin === vin && ['BOOKED', 'RESCHEDULED'].includes(item.status) &&
+      typeof item.id === 'string' && isWorkshopId(item.id) &&
+      typeof item.customerId === 'string' && isWorkshopId(item.customerId) && typeof item.appointmentDate === 'string');
+  },
 
   async getAppointmentCustomerId(vin: string): Promise<string | undefined> {
     const appointments = await request<{ customerId?: string; status: string }[]>({
