@@ -1,0 +1,468 @@
+.github/workflows/docker-ci.yml
+BUG_REPORT_TEST_API_SV01.md
+Data Mekong-Auto/postgresql/01_identity.sql
+Data Mekong-Auto/postgresql/migrations/014_workshop_personnel_auth.sql
+Data Mekong-Auto/postgresql/migrations/015_workshop_history_indexes.sql
+Data Mekong-Auto/postgresql/migrations/017_workshop_staff_intake.sql
+Data Mekong-Auto/postgresql/migrations/018_identity_fix_seed_password_hash.sql
+Data Mekong-Auto/postgresql/workshop_history_seed.sql
+Data Mekong-Auto/postgresql/workshop_mobile_seed.sql
+Data Mekong-Auto/postgresql/workshop_personnel_seed.sql
+Data Mekong-Auto/postgresql/workshop_seed.sql
+backend/api-gateway/Dockerfile
+backend/api-gateway/pom.xml
+backend/api-gateway/src/main/java/com/mekong/gateway/controller/GatewayHealthController.java
+backend/api-gateway/src/main/java/com/mekong/gateway/filter/JwtAuthGatewayFilter.java
+backend/api-gateway/src/main/resources/application.yml
+backend/api-gateway/src/test/java/com/mekong/gateway/filter/JwtAuthGatewayFilterTest.java
+backend/identity-service/Dockerfile
+backend/identity-service/pom.xml
+backend/identity-service/src/main/java/com/mekong/identity/config/GlobalExceptionHandler.java
+backend/identity-service/src/main/java/com/mekong/identity/config/SecurityConfig.java
+backend/identity-service/src/main/java/com/mekong/identity/controller/AuthController.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/AuthResponse.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/AuthenticationResult.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/ChangePasswordRequest.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/ForgotPasswordRequest.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/LoginRequest.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/PortalType.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/RegisterCustomerRequest.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/ResetPasswordRequest.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/SessionDto.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/UserSummaryDto.java
+backend/identity-service/src/main/java/com/mekong/identity/dto/VerifyOtpRequest.java
+backend/identity-service/src/main/java/com/mekong/identity/entity/AuditLogEntity.java
+backend/identity-service/src/main/java/com/mekong/identity/entity/PermissionEntity.java
+backend/identity-service/src/main/java/com/mekong/identity/entity/RoleEntity.java
+backend/identity-service/src/main/java/com/mekong/identity/entity/UserEntity.java
+backend/identity-service/src/main/java/com/mekong/identity/repository/AuditLogRepository.java
+backend/identity-service/src/main/java/com/mekong/identity/repository/RoleRepository.java
+backend/identity-service/src/main/java/com/mekong/identity/repository/UserRepository.java
+backend/identity-service/src/main/java/com/mekong/identity/service/AuthService.java
+backend/identity-service/src/main/java/com/mekong/identity/service/JwtTokenService.java
+backend/identity-service/src/main/java/com/mekong/identity/service/OtpService.java
+backend/identity-service/src/main/java/com/mekong/identity/service/PasswordPolicyService.java
+backend/identity-service/src/main/java/com/mekong/identity/service/RefreshTokenService.java
+backend/identity-service/src/main/java/com/mekong/identity/service/RoleRouteResolver.java
+backend/identity-service/src/main/java/com/mekong/identity/service/SecurityRateLimitService.java
+backend/identity-service/src/main/resources/application-dev.yml
+backend/identity-service/src/main/resources/application.yml
+backend/identity-service/src/test/java/com/mekong/identity/service/AuthServiceTest.java
+backend/identity-service/src/test/java/com/mekong/identity/service/RefreshTokenServiceTest.java
+backend/sales-service/.env.example
+backend/sales-service/LICENSE_IMAGE_UPLOAD.md
+backend/sales-service/pom.xml
+backend/sales-service/src/main/java/com/mekong/sales/client/LicenseImageStorage.java
+backend/sales-service/src/main/java/com/mekong/sales/client/MinioLicenseImageStorage.java
+backend/sales-service/src/main/java/com/mekong/sales/config/LicenseImageStorageConfig.java
+backend/sales-service/src/main/java/com/mekong/sales/config/LicenseImageStorageProperties.java
+backend/sales-service/src/main/java/com/mekong/sales/config/SalesFeatureProperties.java
+backend/sales-service/src/main/java/com/mekong/sales/config/SalesFeatureWebConfig.java
+backend/sales-service/src/main/java/com/mekong/sales/controller/ContractController.java
+backend/sales-service/src/main/java/com/mekong/sales/controller/TestDriveLicenseImageController.java
+backend/sales-service/src/main/java/com/mekong/sales/dto/response/LicenseImageUploadResponse.java
+backend/sales-service/src/main/java/com/mekong/sales/entity/Lead.java
+backend/sales-service/src/main/java/com/mekong/sales/entity/SalesContract.java
+backend/sales-service/src/main/java/com/mekong/sales/exception/GlobalExceptionHandler.java
+backend/sales-service/src/main/java/com/mekong/sales/exception/LeadCodeGenerationException.java
+backend/sales-service/src/main/java/com/mekong/sales/repository/LeadRepository.java
+backend/sales-service/src/main/java/com/mekong/sales/security/SecurityConfig.java
+backend/sales-service/src/main/java/com/mekong/sales/service/ContractService.java
+backend/sales-service/src/main/java/com/mekong/sales/service/LeadCodeGenerator.java
+backend/sales-service/src/main/java/com/mekong/sales/service/LeadService.java
+backend/sales-service/src/main/java/com/mekong/sales/service/LicenseImageValidationPolicy.java
+backend/sales-service/src/main/java/com/mekong/sales/service/TestDriveLicenseImageService.java
+backend/sales-service/src/main/java/com/mekong/sales/service/TestDriveService.java
+backend/sales-service/src/main/resources/application.yml
+backend/sales-service/src/test/java/com/mekong/sales/ContractControllerTest.java
+backend/sales-service/src/test/java/com/mekong/sales/ContractServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/ContractSignFeatureSecurityTest.java
+backend/sales-service/src/test/java/com/mekong/sales/CustomerProgressServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/FinanceConfirmationServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/LeadCodeGeneratorTest.java
+backend/sales-service/src/test/java/com/mekong/sales/LeadControllerIntegrationTest.java
+backend/sales-service/src/test/java/com/mekong/sales/LeadDtoTest.java
+backend/sales-service/src/test/java/com/mekong/sales/LeadServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/LicenseImageValidationPolicyTest.java
+backend/sales-service/src/test/java/com/mekong/sales/SalesFeatureGateIntegrationTest.java
+backend/sales-service/src/test/java/com/mekong/sales/TestDriveLicenseImageControllerTest.java
+backend/sales-service/src/test/java/com/mekong/sales/TestDriveLicenseImageServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/TestDriveServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/VehicleHandoverServiceTest.java
+backend/sales-service/src/test/java/com/mekong/sales/client/MinioLicenseImageStorageTest.java
+backend/sales-service/src/test/java/com/mekong/sales/config/LicenseImageStorageConfigTest.java
+backend/sales-service/src/test/java/com/mekong/sales/config/TestDriveStartupGuardTest.java
+backend/workshop-service/appointment-feature.md
+backend/workshop-service/pom.xml
+backend/workshop-service/src/main/java/com/mekong/workshop/config/SecurityConfig.java
+backend/workshop-service/src/main/java/com/mekong/workshop/config/VietnamLocalDateTimeSerializer.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/AppointmentController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/BackorderController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/IntakePhotoController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/JobCardController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/JobTaskController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/QcInspectionController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/RecallCampaignController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/controller/WarrantyClaimController.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/AppointmentResponseDTO.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/AppointmentScheduleRequest.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/IntakeImageDTO.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/JobCardIntakeResult.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/MaintenanceReminderDTO.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/RecallAffectedVehicleDTO.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/ServiceProgressEvent.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/TaskProgressPayload.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/VehicleProfileDTO.java
+backend/workshop-service/src/main/java/com/mekong/workshop/dto/WarrantyClaimResponseDTO.java
+backend/workshop-service/src/main/java/com/mekong/workshop/entity/Appointment.java
+backend/workshop-service/src/main/java/com/mekong/workshop/entity/CustomerVehicle.java
+backend/workshop-service/src/main/java/com/mekong/workshop/entity/JobCard.java
+backend/workshop-service/src/main/java/com/mekong/workshop/entity/JobCardIntakePhoto.java
+backend/workshop-service/src/main/java/com/mekong/workshop/entity/WarrantyClaim.java
+backend/workshop-service/src/main/java/com/mekong/workshop/entity/WorkshopPersonnel.java
+backend/workshop-service/src/main/java/com/mekong/workshop/exception/ApiError.java
+backend/workshop-service/src/main/java/com/mekong/workshop/exception/GlobalExceptionHandler.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/AppointmentRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/CsatSurveyRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/CustomerVehicleRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/JobCardIntakePhotoRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/JobCardRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/JobTaskRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/QcInspectionRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/ServiceBayRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/ServiceQuotationRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/repository/WorkshopPersonnelRepository.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/AppointmentService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/DashboardService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/JobCardIntakePhotoService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/JobCardResponseMapper.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/JobCardService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/JobTaskService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/MaintenanceReminderService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/MinioStorageService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/QcInspectionService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/RecallCampaignService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/ResourceAvailabilityService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/ServiceProgressEvents.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/ServiceQuotationService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/VehicleService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/service/WarrantyClaimService.java
+backend/workshop-service/src/main/java/com/mekong/workshop/websocket/WorkshopWebSocketConfig.java
+backend/workshop-service/src/main/resources/application.yml
+backend/workshop-service/src/test/java/com/mekong/workshop/config/SecurityConfigTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/controller/BackorderControllerTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/controller/JobCardControllerTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/entity/WarrantyClaimSerializationTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/exception/GlobalExceptionHandlerTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/AppointmentServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/JobCardIntakePhotoServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/JobCardResponseMapperTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/JobCardServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/JobTaskServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/MinioStorageServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/P2FeatureServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/QcInspectionServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/ResourceAvailabilityServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/ServiceProgressEventsTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/ServiceQuotationSendTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/VehicleServiceTest.java
+backend/workshop-service/src/test/java/com/mekong/workshop/service/WarrantyClaimServiceTest.java
+devops/OPERATIONS_GUIDE.md
+devops/docker/.env.example
+devops/docker/docker-compose.yml
+devops/k6/tc_conc_01_hold_vin.js
+devops/k6/tc_conc_02_workshop_intake_slot.js
+devops/k6/tc_conc_03_parts_stock_race.js
+devops/k6/tc_perf_01_gateway_auth_load.js
+devops/scripts/smoke-test.ps1
+devops/scripts/start-infra.ps1
+devops/scripts/start-sales-https-tunnel.ps1
+docs/auth/csdl_dang_nhap_dang_xuat.md
+docs/auth/dang_nhap_dang_xuat_api_gateway.md
+docs/auth/dang_nhap_dang_xuat_cua_customer.md
+docs/auth/tai_khoan_mk_cho_tung_role.md
+frontend/.dockerignore
+frontend/Dockerfile
+frontend/apps/customer-portal/nginx.conf
+frontend/apps/customer-portal/src/components/PartOrderModal.tsx
+frontend/apps/customer-portal/src/components/__tests__/PartOrderModal.test.tsx
+frontend/apps/customer-portal/src/components/auth/PasswordStrengthMeter.tsx
+frontend/apps/customer-portal/src/layouts/CustomerLayout.tsx
+frontend/apps/customer-portal/src/lib/part-order-validation.ts
+frontend/apps/customer-portal/src/pages/AccountPage.tsx
+frontend/apps/customer-portal/src/pages/ForgotPasswordPage.tsx
+frontend/apps/customer-portal/src/pages/LoginPage.tsx
+frontend/apps/customer-portal/src/pages/PartsCatalogPage.tsx
+frontend/apps/customer-portal/src/pages/RegisterPage.tsx
+frontend/apps/customer-portal/src/pages/VehicleDetailPage.tsx
+frontend/apps/customer-portal/src/routes/customer-routes.tsx
+frontend/apps/staff-portal/nginx.conf
+frontend/apps/staff-portal/src/app/nav.ts
+frontend/apps/staff-portal/src/app/providers.tsx
+frontend/apps/staff-portal/src/features/parts/__tests__/part-filters.test.ts
+frontend/apps/staff-portal/src/features/parts/__tests__/parts-api.test.ts
+frontend/apps/staff-portal/src/features/parts/__tests__/phase2-inbound-outbound.test.tsx
+frontend/apps/staff-portal/src/features/parts/__tests__/phase3-oem-backorder.test.tsx
+frontend/apps/staff-portal/src/features/parts/__tests__/phase4-part-substitutes.test.tsx
+frontend/apps/staff-portal/src/features/parts/__tests__/phase5-pos-counter-sales.test.tsx
+frontend/apps/staff-portal/src/features/parts/__tests__/phase6-reorder-suggestions-and-pos-fix.test.tsx
+frontend/apps/staff-portal/src/features/parts/__tests__/qa-fixes.test.tsx
+frontend/apps/staff-portal/src/features/parts/components/BackordersTab.tsx
+frontend/apps/staff-portal/src/features/parts/components/CounterSalesTab.tsx
+frontend/apps/staff-portal/src/features/parts/components/JobCardOutboundTab.tsx
+frontend/apps/staff-portal/src/features/parts/components/PartSubstitutesTab.tsx
+frontend/apps/staff-portal/src/features/parts/components/PartVehicleCategoryFilters.tsx
+frontend/apps/staff-portal/src/features/parts/components/PurchaseOrdersTab.tsx
+frontend/apps/staff-portal/src/features/parts/components/ReorderSuggestionsTab.tsx
+frontend/apps/staff-portal/src/features/parts/components/StockInboundModal.tsx
+frontend/apps/staff-portal/src/features/parts/index.ts
+frontend/apps/staff-portal/src/features/parts/schemas/parts-schemas.ts
+frontend/apps/staff-portal/src/features/parts/services/parts-api.ts
+frontend/apps/staff-portal/src/features/parts/utils/part-filters.ts
+frontend/apps/staff-portal/src/features/parts/utils/parts-permissions.ts
+frontend/apps/staff-portal/src/features/parts/utils/uuid.ts
+frontend/apps/staff-portal/src/layouts/StaffSidebar.tsx
+frontend/apps/staff-portal/src/pages/ChangePasswordPage.tsx
+frontend/apps/staff-portal/src/pages/LoginPage.tsx
+frontend/apps/staff-portal/src/pages/finance/.gitkeep
+frontend/apps/staff-portal/src/pages/finance/FinancePage.tsx
+frontend/apps/staff-portal/src/pages/management/ApprovalsPage.tsx
+frontend/apps/staff-portal/src/pages/parts/BackordersPage.tsx
+frontend/apps/staff-portal/src/pages/parts/CatalogPage.tsx
+frontend/apps/staff-portal/src/pages/parts/CounterSalesPage.tsx
+frontend/apps/staff-portal/src/pages/parts/InboundPage.tsx
+frontend/apps/staff-portal/src/pages/parts/InventoryPage.tsx
+frontend/apps/staff-portal/src/pages/parts/PurchaseOrdersPage.tsx
+frontend/apps/staff-portal/src/pages/parts/ReorderSuggestionsPage.tsx
+frontend/apps/staff-portal/src/pages/parts/RequisitionsPage.tsx
+frontend/apps/staff-portal/src/pages/parts/SubstitutesPage.tsx
+frontend/apps/staff-portal/src/pages/sales/.gitkeep
+frontend/apps/staff-portal/src/pages/sales/CustomerProfilePage.tsx
+frontend/apps/staff-portal/src/pages/sales/CustomersPage.tsx
+frontend/apps/staff-portal/src/pages/sales/LeadCreateDialog.tsx
+frontend/apps/staff-portal/src/pages/sales/LeadManagementPage.tsx
+frontend/apps/staff-portal/src/pages/sales/LeadWorkflowPanel.tsx
+frontend/apps/staff-portal/src/pages/sales/LeadsPage.tsx
+frontend/apps/staff-portal/src/pages/sales/QuotesPage.tsx
+frontend/apps/staff-portal/src/pages/sales/SalesCustomersRoute.tsx
+frontend/apps/staff-portal/src/pages/sales/SalesLeadManagementRoute.tsx
+frontend/apps/staff-portal/src/pages/sales/SalesLeadsRoute.tsx
+frontend/apps/staff-portal/src/pages/sales/SalesReportPage.tsx
+frontend/apps/staff-portal/src/pages/sales/SalesReportRoute.tsx
+frontend/apps/staff-portal/src/pages/sales/TestDrivesPage.tsx
+frontend/apps/staff-portal/src/pages/sales/VinHoldsPage.tsx
+frontend/apps/staff-portal/src/pages/vehicle/.gitkeep
+frontend/apps/staff-portal/src/pages/vehicle/VehiclesPage.tsx
+frontend/apps/staff-portal/src/routes/finance-routes.tsx
+frontend/apps/staff-portal/src/routes/parts-routes.tsx
+frontend/apps/staff-portal/src/routes/sales-routes.tsx
+frontend/apps/staff-portal/src/routes/staff-routes.tsx
+frontend/apps/staff-portal/src/routes/vehicle-routes.tsx
+frontend/packages/auth/package.json
+frontend/packages/auth/src/auth-api.ts
+frontend/packages/auth/src/index.ts
+frontend/packages/auth/src/password-strength.ts
+frontend/packages/auth/src/roles.ts
+frontend/packages/auth/src/session.tsx
+frontend/packages/types/src/auth.ts
+mobile-app/.agents/skills/ui-ux-pro-max/LICENSE
+mobile-app/.agents/skills/ui-ux-pro-max/SKILL.md
+mobile-app/.agents/skills/ui-ux-pro-max/data/app-interface.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/catalog-summary.json
+mobile-app/.agents/skills/ui-ux-pro-max/data/charts.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/colors.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/data-provenance.json
+mobile-app/.agents/skills/ui-ux-pro-max/data/google-font-licenses.json
+mobile-app/.agents/skills/ui-ux-pro-max/data/google-fonts.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/icons.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/landing.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/motion.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/phosphor-icons-upstream.json
+mobile-app/.agents/skills/ui-ux-pro-max/data/products.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/react-performance.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/angular.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/astro.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/avalonia.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/flutter.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/html-tailwind.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/javafx.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/laravel.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/nextjs.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/pyside6-qss.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/react-native.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/react.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/shadcn.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/svelte.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/swiftui.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/threejs.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/uno.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/uwp.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/vue.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/winui.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/stacks/wpf.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/styles.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/typography.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/ui-reasoning.csv
+mobile-app/.agents/skills/ui-ux-pro-max/data/ux-guidelines.csv
+mobile-app/.agents/skills/ui-ux-pro-max/references/pro-rules.md
+mobile-app/.agents/skills/ui-ux-pro-max/references/quick-reference.md
+mobile-app/.agents/skills/ui-ux-pro-max/scripts/core.py
+mobile-app/.agents/skills/ui-ux-pro-max/scripts/design_system.py
+mobile-app/.agents/skills/ui-ux-pro-max/scripts/preview.py
+mobile-app/.agents/skills/ui-ux-pro-max/scripts/reasoning_contract.py
+mobile-app/.agents/skills/ui-ux-pro-max/scripts/search.py
+mobile-app/.agents/skills/ui-ux-pro-max/scripts/validate_data.py
+mobile-app/README.md
+mobile-app/assets/images/brand/hilux-midnight.webp
+mobile-app/assets/images/tabIcons/explore.png
+mobile-app/assets/images/tabIcons/explore@2x.png
+mobile-app/assets/images/tabIcons/explore@3x.png
+mobile-app/assets/images/tabIcons/home.png
+mobile-app/assets/images/tabIcons/home@2x.png
+mobile-app/assets/images/tabIcons/home@3x.png
+mobile-app/scripts/sales.test.cjs
+mobile-app/scripts/workshop-intake.test.cjs
+mobile-app/src/app/advisor/dashboard.tsx
+mobile-app/src/app/index.tsx
+mobile-app/src/app/sales/dashboard.tsx
+mobile-app/src/app/technician/dashboard.tsx
+mobile-app/src/components/AutomotiveSurface.tsx
+mobile-app/src/components/ImageViewer.tsx
+mobile-app/src/components/LuxuryModal.tsx
+mobile-app/src/components/SalesCustomerDirectory.tsx
+mobile-app/src/components/SalesHistoryPanel.tsx
+mobile-app/src/components/StaffShell.tsx
+mobile-app/src/components/animated-icon.module.css
+mobile-app/src/components/animated-icon.tsx
+mobile-app/src/components/animated-icon.web.tsx
+mobile-app/src/components/app-tabs.tsx
+mobile-app/src/components/app-tabs.web.tsx
+mobile-app/src/components/external-link.tsx
+mobile-app/src/components/hint-row.tsx
+mobile-app/src/components/themed-text.tsx
+mobile-app/src/components/themed-view.tsx
+mobile-app/src/components/ui/collapsible.tsx
+mobile-app/src/components/web-badge.tsx
+mobile-app/src/constants/theme.ts
+mobile-app/src/global.css
+mobile-app/src/hooks/use-color-scheme.ts
+mobile-app/src/hooks/use-color-scheme.web.ts
+mobile-app/src/hooks/use-theme.ts
+mobile-app/src/services/axiosClient.ts
+mobile-app/src/services/salesService.ts
+mobile-app/src/services/workshopIntakeService.ts
+mobile-app/src/services/workshopTechnicianService.ts
+mobile-app/src/theme/tokens.ts
+mobile-app/src/types/database.ts
+mobile-app/src/utils/workshopDisplay.ts
+postman/collections/MekongAuto_Auth_Gateway_Security/.resources/definition.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/01_Identity_Health_And_JWKS.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/02_Gateway_Unauth_Guard_401.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/03_Internal_Login_SalesStaff.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/04_Gateway_Header_Spoofing_Blocked.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/05_Gateway_To_Sales_Real_JWT.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/06_Gateway_To_Parts_Real_JWT.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/07_CrossPortal_Customer_On_Internal_403.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/08_CrossPortal_Staff_On_Customer_403.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/09_Customer_Login_And_HttpOnly_Cookie.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/10_Customer_List_Sessions.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/11_Refresh_Rotation_Success.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/12_Refresh_Reuse_Detection_401.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/13_Verify_Token_Revoked_After_Reuse.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/14_Regression_BUG_AUTH_04_Forged_Logout.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/15_Regression_BUG_AUTH_01_No_WWW_Authenticate.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/16_Staff_Logout_Cleanup.request.yaml
+postman/collections/MekongAuto_Auth_Gateway_Security/17_Verify_Staff_Token_Blacklisted_401.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/.resources/definition.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/01_Vehicle_Catalog_PDI_Ready [CHAY THAT 8082]/E2E_01 Kiem tra ket noi Kho xe mekong_vehicle va san sang PDI PASSED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_02.1 Tao ho so Khach hang mua xe moi.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_02.2 Tao Lead mua xe Corolla Cross uu tien HIGH.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_02.3 Dat lich lai thu xe mau MR2KUAAG4N0040869.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_02.4 Lap Bao gia Corolla Cross 865tr giam 10tr kem du toan dang ky 100tr.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_02.5 Sales gui Bao gia cho Sales Manager phe duyet.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_02.6 Sales Manager phe duyet chiet khau 10tr sang APPROVED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_03.1 Tra cuu danh sach giu xe va tu chon VIN Corolla Cross trong kho.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_03.2 Sales giu cho tam VIN cho khach dat coc (PENDING_DEPOSIT).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_03.3 Ke toan xac nhan thu coc sang Khoa cung VIN (LOCKED).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_04.1 Lap Hop dong ban xe ghi nhan dung doanh thu xe 855tr (khong gop thu ho).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_04.2 Lap ho so thu ho Truoc ba 80tr va Bien so 20tr = 100tr tach biet.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_04.3 Ke toan xac nhan thu du 100 phan tram Hop dong 855tr sang FULLY_PAID.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_04.4 Lap bien ban ban giao nhap (DRAFT) cho xe da thanh toan du.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/02_Sales_Contract_Handover [CHAY THAT 8082]/E2E_04.5 Hoan tat Ban giao xe (kiem tra chot chan PDI PASSED) sang COMPLETED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_05.1 Khach hang dat lich bao duong dinh ky cho VIN.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.1 Co van tiep nhan xe tao Job Card tu lich hen.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.2 Co van them cong viec sua chua 2 gio x 300k.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.3 Co van lap bao gia chi tiet kem phu tung PT-000001.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.4 Co van gui bao gia cho khach hang.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.5 Chuyen trang thai Job Card sang QUOTED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.6 Khach hang duyet bao gia (tu dong giu phu tung sang Parts 8085).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_06.7 Chuyen trang thai Job Card sang CUSTOMER_APPROVED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_07.1 Quan doc phan cong viec vao Khoang va Ky thuat vien.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_07.2 Chuyen Job Card sang IN_PROGRESS (tu dong xuat phu tung 8085).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_07.3 Ky thuat vien hoan thanh cong viec sua chua.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_07.4 Chuyen Job Card sang QC_PENDING.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_07.5 Quan doc nghiem thu dat QC_PASSED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_07.6 Chuyen Job Card sang QC_PASSED.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_08.1 Quyet toan Job Card xuat hoa don InvoiceDTO (Doi soat TC_FIN_02).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_08.2 Ban giao xe hoan tat Job Card (Handover - COMPLETED).request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_08.3 Khach hang gui danh gia CSAT 5 sao.request.yaml
+postman/collections/MekongAuto_E2E_VIN_Lifecycle/03_Workshop_Parts_AfterSales [CHAY THAT 8084-8085]/E2E_08.4 Tra cuu lich su dich vu day du theo VIN.request.yaml
+postman/collections/MekongAuto_RBAC_11Roles/.resources/definition.yaml
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_01 - CUSTOMER (Kh\303\241ch h\303\240ng)/1.1 [CHO PH\303\211P] Tra c\341\273\251u th\303\264ng tin tri\341\273\207u h\341\273\223i chung theo VI.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_01 - CUSTOMER (Kh\303\241ch h\303\240ng)/1.2 [CHO PH\303\211P] Kh\303\241ch h\303\240ng xem danh s\303\241ch xe ch\303\255nh ch\341\273\247 c\341\273\247.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_01 - CUSTOMER (Kh\303\241ch h\303\240ng)/1.3 [CH\341\272\266N - NEGATIVE] Kh\303\241ch h\303\240ng A tra c\341\273\251u l\341\273\213ch s\341\273\255 s.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_01 - CUSTOMER (Kh\303\241ch h\303\240ng)/1.4 [CH\341\272\266N - NEGATIVE] Kh\303\241ch h\303\240ng c\341\273\221 t\303\254nh g\341\273\215i API n\341\273\231i.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_02 - CAR_SALES_STAFF (T\306\260 v\341\272\245n b\303\241n h\303\240ng)/2.1 [CHO PHEP] Sales tao ho so Khach hang mua xe moi.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_02 - CAR_SALES_STAFF (T\306\260 v\341\272\245n b\303\241n h\303\240ng)/2.2 [CHO PHEP] Sales tao Lead mua xe moi.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_02 - CAR_SALES_STAFF (T\306\260 v\341\272\245n b\303\241n h\303\240ng)/2.3 [CHO PHEP] Sales lap Bao gia chiet khau vuot han muc 15tr.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_02 - CAR_SALES_STAFF (T\306\260 v\341\272\245n b\303\241n h\303\240ng)/2.4 [CHO PHEP] Sales gui duyet Bao gia chiet khau sang PENDING.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_02 - CAR_SALES_STAFF (T\306\260 v\341\272\245n b\303\241n h\303\240ng)/2.5 [CHAN - NEGATIVE] Chan Sales tu phe duyet Bao gia vuot khung.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_02 - CAR_SALES_STAFF (T\306\260 v\341\272\245n b\303\241n h\303\240ng)/2.6 [CHAN - NEGATIVE] Chan Sales tu y xac nhan thu coc de khoa cung VIN.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_03 - SERVICE_ADVISOR (C\341\273\221 v\341\272\245n d\341\273\213ch v\341\273\245)/3.1 [CH\341\272\266N - NEGATIVE] C\341\273\221 v\341\272\245n t\341\273\261 \303\275 b\341\272\245m Quy\341\272\277t to\303\241n (.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_03 - SERVICE_ADVISOR (C\341\273\221 v\341\272\245n d\341\273\213ch v\341\273\245)/3.2 [CH\341\272\266N - NEGATIVE] C\341\273\221 v\341\272\245n t\341\273\261 \303\275 b\341\272\245m B\303\240n giao xe (H.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_03 - SERVICE_ADVISOR (C\341\273\221 v\341\272\245n d\341\273\213ch v\341\273\245)/3.3 [CH\341\272\266N - NEGATIVE] C\341\273\221 v\341\272\245n th\341\273\255 nh\341\272\243y c\303\263c tr\341\272\241ng th.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_04 - FOREMAN_QC (Qu\341\272\243n \304\221\341\273\221c x\306\260\341\273\237ng & QC)/4.1 [CHO PH\303\211P] Qu\341\272\243n \304\221\341\273\221c ph\303\242n c\303\264ng vi\341\273\207c v\303\240o Khoang 05.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_04 - FOREMAN_QC (Qu\341\272\243n \304\221\341\273\221c x\306\260\341\273\237ng & QC)/4.2 [CHO PH\303\211P] Qu\341\272\243n \304\221\341\273\221c x\303\241c nh\341\272\255n nghi\341\273\207m thu ch\341\272\245t l.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_04 - FOREMAN_QC (Qu\341\272\243n \304\221\341\273\221c x\306\260\341\273\237ng & QC)/4.3 [CH\341\272\266N - NEGATIVE] Qu\341\272\243n \304\221\341\273\221c c\341\273\221 t\303\254nh b\341\272\245m B\303\240n giao.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_05 - TECHNICIAN (K\341\273\271 thu\341\272\255t vi\303\252n)/5.1 [CHO PH\303\211P] K\341\273\271 thu\341\272\255t vi\303\252n xem danh s\303\241ch c\303\264ng vi\341\273\207c (.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_05 - TECHNICIAN (K\341\273\271 thu\341\272\255t vi\303\252n)/5.2 [CHO PH\303\211P] K\341\273\271 thu\341\272\255t vi\303\252n c\341\272\255p nh\341\272\255t tr\341\272\241ng th\303\241i c.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_05 - TECHNICIAN (K\341\273\271 thu\341\272\255t vi\303\252n)/5.3 [CHO PH\303\211P] K\341\273\271 thu\341\272\255t vi\303\252n b\341\272\245m Ho\303\240n th\303\240nh c\303\264ng vi.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_05 - TECHNICIAN (K\341\273\271 thu\341\272\255t vi\303\252n)/5.4 [CH\341\272\266N - NEGATIVE] K\341\273\271 thu\341\272\255t vi\303\252n c\341\273\221 t\303\254nh m\341\273\237 xem B.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_05 - TECHNICIAN (K\341\273\271 thu\341\272\255t vi\303\252n)/5.5 [CH\341\272\266N - NEGATIVE] K\341\273\271 thu\341\272\255t vi\303\252n c\341\273\221 t\303\254nh t\341\273\261 duy.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_07 - VEHICLE_WAREHOUSE [7.1 CH\341\273\234 8083 - 7.2..7.4 CH\341\272\240Y TH\341\272\254T 8082]/7.2 [CHAY THAT 8082] Ke toan xac nhan thu du 100 phan tram Hop dong xe PDI PENDING.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_07 - VEHICLE_WAREHOUSE [7.1 CH\341\273\234 8083 - 7.2..7.4 CH\341\272\240Y TH\341\272\254T 8082]/7.3 [CHAY THAT 8082] Sales lap bien ban ban giao nhap cho xe PDI PENDING.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_07 - VEHICLE_WAREHOUSE [7.1 CH\341\273\234 8083 - 7.2..7.4 CH\341\272\240Y TH\341\272\254T 8082]/7.4 [CHAN - NEGATIVE] Chan hoan tat ban giao xe khi PDI = PENDING (422).request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.1 Tao Khach hang giao dich dat coc xe.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.10 [CHO PHEP] Ke toan xac nhan thu du 100 phan tram Hop dong sang FULLY_PAID.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.11 [CHAN - NEGATIVE] Chan Ke toan thu ngan tu y tao Hop dong ban xe.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.2 Tao Lead va Lap Bao gia khong chiet khau 725tr.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.3 Lap Bao gia 725tr kem du toan thu ho 92.5tr.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.4 Submit Bao gia 0d chiet khau tu dong APPROVED.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.5 Tu dong chon VIN Corolla Altis trong kho.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.6 Sales giu cho tam VIN (PENDING_DEPOSIT).request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.7 [CHO PHEP] Ke toan xac nhan thu tien coc sang LOCKED.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.8 Lap Hop dong 725tr tach biet khoi khoan thu ho 92.5tr.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_08 - FINANCE_CASHIER (K\341\272\277 to\303\241n thu ng\303\242n)/8.9 Ghi nhan ho so thu ho 92.5tr va Ke toan xac nhan thu du 725tr.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_09 - SYSTEM_ADMIN [9.1 CH\341\273\234 8081 - 9.2 CH\341\272\240Y TH\341\272\254T 8082]/9.1 [CHO CODE 8081] System Admin xem Audit Log va cau hinh tai khoan RBAC.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_09 - SYSTEM_ADMIN [9.1 CH\341\273\234 8081 - 9.2 CH\341\272\240Y TH\341\272\254T 8082]/9.2 [CHAN - NEGATIVE] Chan System Admin sua Hop dong ban xe tren Sales Service.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.1 Tao Khach hang trinh duyet chiet khau Manager.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.2 Tao Lead va Bao gia giam 20tr cho Manager duyet.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.3 Sales lap Bao gia giam 20tr vuot han muc.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.4 Sales gui Bao gia sang trang thai PENDING.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.5 [CHO PHEP] Sales Manager phe duyet bao gia vuot han muc sang APPROVED.request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.6 [CHO PHEP] General Manager xem Analytics Ty le chuyen doi Sales (Read-only).request.yaml"
+"postman/collections/MekongAuto_RBAC_11Roles/TC_RBAC_10 - SALES_MANAGER & GENERAL_MANAGER (Qu\341\272\243n l\303\275 & Gi\303\241m \304\221\341\273\221c)/10.7 [CHAN - NEGATIVE] Chan General Manager tao Lead kinh doanh (Read-only).request.yaml"
+postman/collections/MekongAuto_Sim02_Recall_Backorder_Claim/.resources/definition.yaml
+postman/collections/MekongAuto_Sim02_Recall_Backorder_Claim/2A.2 [TC_SIM_02A] Xem danh sach chien dich trieu hoi noi bo Workshop.request.yaml
+postman/collections/MekongAuto_Sim02_Recall_Backorder_Claim/2A.3 [TC_SIM_02A] Gui loi moi trieu hoi cho xe thuoc chien dich.request.yaml
+postman/collections/MekongAuto_Sim02_Recall_Backorder_Claim/2B.1 [TC_SIM_02B] Quet VIN trieu hoi tao Job Card tu gan hang muc mien phi.request.yaml
+postman/collections/MekongAuto_Sim02_Recall_Backorder_Claim/2B.2 [TC_SIM_02B] Xac nhan hang muc trieu hoi trong Job Card co gia 0 VND.request.yaml
+postman/collections/MekongAuto_Sim02_Recall_Backorder_Claim/2F.1 [TC_SIM_02F] Co van lap ho so Warranty Claim tren Workshop.request.yaml
+qa-reports/BangkehoachkiemthuQA.xlsx
+qa-reports/EVD_03_BUG_TRACKER.md
+qa-reports/evd_01_postman_report.md
+qa-reports/evd_02_k6_report.md
+qa-reports/evd_04_backup_restore_report.md

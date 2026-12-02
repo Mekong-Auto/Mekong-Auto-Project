@@ -1,10 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useAuth } from '@mekong/auth';
-import { AlertCircle, Search, X } from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
 import { Button } from '@mekong/ui';
-import { listCustomers } from '../../features/sales/services/customers';
 import type {
-  CustomerResponse,
   LeadPriority,
   LeadResponse,
   LeadSource,
@@ -24,7 +21,7 @@ export interface LeadCreateValues {
 }
 
 export interface LeadUpdateValues {
-  interestedModelId: number;
+  interestedModelId: number | null;
   source: LeadSource;
   priority: LeadPriority;
   budgetMin: number | null;
@@ -45,10 +42,6 @@ const SOURCES: { value: LeadSource; label: string }[] = [
 const FIELD_CLASS =
   'mt-1.5 h-10 w-full rounded-xl border border-line bg-white px-3 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
 
-function normalizePhone(phone: string): string {
-  return phone.replace(/\D/g, '');
-}
-
 function dateTimeLocal(value: string | null): string {
   if (!value) return '';
   const date = new Date(value);
@@ -66,10 +59,9 @@ export function LeadCreateDialog({
   demoMode: boolean;
   initialLead?: LeadResponse;
   onClose: () => void;
-  onCreate?: (values: LeadCreateValues, existingCustomerId: string | null) => Promise<void>;
+  onCreate?: (values: LeadCreateValues) => Promise<void>;
   onUpdate?: (values: LeadUpdateValues) => Promise<void>;
 }) {
-  const { session } = useAuth();
   const [values, setValues] = useState<LeadCreateValues>({
     fullName: initialLead?.customer?.fullName ?? '',
     phone: initialLead?.customer?.phone ?? '',
@@ -88,10 +80,6 @@ export function LeadCreateDialog({
         : Number(initialLead.budgetMax),
     nextFollowUpDate: initialLead?.nextFollowUpDate ?? null,
   });
-  const [customers, setCustomers] = useState<CustomerResponse[]>([]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
-  const [checkedPhone, setCheckedPhone] = useState('');
-  const [lookupLoading, setLookupLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,67 +87,12 @@ export function LeadCreateDialog({
   const update = <K extends keyof LeadCreateValues>(key: K, value: LeadCreateValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
     setDirty(true);
-    if (key === 'phone') {
-      setCustomers([]);
-      setSelectedCustomerId(null);
-      setCheckedPhone('');
-    }
     setError(null);
-  };
-
-  const lookupCustomer = async () => {
-    const phone = normalizePhone(values.phone);
-    if (phone.length < 9 || phone.length > 15) {
-      setError('Nhập số điện thoại hợp lệ trước khi kiểm tra khách hàng trùng.');
-      return;
-    }
-    if (demoMode) {
-      setCustomers([]);
-      setSelectedCustomerId(null);
-      setCheckedPhone(phone);
-      setError(null);
-      return;
-    }
-    if (!session?.accessToken) {
-      setError('Phiên đăng nhập không có access token hợp lệ.');
-      return;
-    }
-
-    setLookupLoading(true);
-    setError(null);
-    try {
-      const result = await listCustomers(
-        { page: 1, pageSize: 100, q: values.phone.trim(), sort: 'createdAt,desc' },
-        session.accessToken,
-      );
-      const exactMatches = result.items.filter(
-        (customer) => normalizePhone(customer.phone) === phone,
-      );
-      setCustomers(exactMatches);
-      setSelectedCustomerId(exactMatches.length === 1 ? exactMatches[0].id : null);
-      setCheckedPhone(phone);
-    } catch (lookupError) {
-      setError(
-        lookupError instanceof Error
-          ? `Không thể kiểm tra khách hàng trùng: ${lookupError.message}`
-          : 'Không thể kiểm tra khách hàng trùng. Vui lòng thử lại.',
-      );
-    } finally {
-      setLookupLoading(false);
-    }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    if (!initialLead && !demoMode && checkedPhone !== normalizePhone(values.phone)) {
-      setError('Hãy kiểm tra số điện thoại trước khi tạo Lead để tránh tạo trùng khách hàng.');
-      return;
-    }
-    if (customers.length > 1 && !selectedCustomerId) {
-      setError('Chọn hồ sơ khách hàng phù hợp trước khi tiếp tục.');
-      return;
-    }
     if (
       values.budgetMin !== null &&
       values.budgetMax !== null &&
@@ -174,7 +107,7 @@ export function LeadCreateDialog({
       if (initialLead) {
         if (!onUpdate) throw new Error('Không có thao tác cập nhật Lead.');
         await onUpdate({
-          interestedModelId: values.interestedModelId,
+          interestedModelId: values.interestedModelId || initialLead.interestedModelId,
           source: values.source,
           priority: values.priority,
           budgetMin: values.budgetMin,
@@ -183,7 +116,7 @@ export function LeadCreateDialog({
         });
       } else {
         if (!onCreate) throw new Error('Không có thao tác tạo Lead.');
-        await onCreate(values, selectedCustomerId);
+        await onCreate(values);
       }
       onClose();
     } catch (createError) {
@@ -196,9 +129,6 @@ export function LeadCreateDialog({
       setSaving(false);
     }
   };
-
-  const customerLabel = (customer: CustomerResponse) =>
-    `${customer.fullName} · ${customer.phone}${customer.email ? ` · ${customer.email}` : ''}`;
 
   const requestClose = () => {
     if (dirty && !saving && !window.confirm('Bạn có thay đổi chưa lưu. Đóng form và bỏ các thay đổi này?')) {
@@ -230,8 +160,8 @@ export function LeadCreateDialog({
             </h2>
             <p className="mt-1 text-[11.5px] text-muted">
               {initialLead
-                ? 'Cập nhật nhu cầu và lịch chăm sóc. Thông tin hồ sơ Customer không được chỉnh sửa tại đây.'
-                : 'Khách hàng và nhu cầu mua xe được liên kết trong một hồ sơ Lead.'}
+                ? 'Cập nhật nhu cầu và lịch chăm sóc. Thông tin liên hệ Lead không được chỉnh sửa tại đây.'
+                : 'Lead được lưu độc lập; hồ sơ Customer chỉ được tạo khi chuyển đổi.'}
             </p>
           </div>
           <button
@@ -255,7 +185,7 @@ export function LeadCreateDialog({
         <form onSubmit={submit} className="space-y-5 p-5">
           <section>
             <h3 className="text-[12px] font-extrabold text-ink">
-              {initialLead ? 'Hồ sơ khách hàng liên kết' : 'Thông tin khách hàng'}
+              {initialLead ? 'Thông tin khách hàng tiềm năng' : 'Thông tin khách hàng tiềm năng'}
             </h3>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="text-[11px] font-bold text-ink">
@@ -272,7 +202,7 @@ export function LeadCreateDialog({
               </label>
               <label className="text-[11px] font-bold text-ink">
                 Số điện thoại <span className="text-red-600">*</span>
-                <div className="mt-1.5 flex gap-2">
+                <div className="mt-1.5">
                   <input
                     required
                     inputMode="tel"
@@ -283,17 +213,6 @@ export function LeadCreateDialog({
                     className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
                     autoComplete="tel"
                   />
-                  {!initialLead ? <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void lookupCustomer()}
-                    disabled={lookupLoading || saving}
-                    aria-label="Kiểm tra khách hàng trùng theo số điện thoại"
-                  >
-                    <Search size={14} />
-                    <span className="hidden sm:inline">{lookupLoading ? 'Đang tìm' : 'Kiểm tra'}</span>
-                  </Button> : null}
                 </div>
               </label>
               <label className="text-[11px] font-bold text-ink">
@@ -321,38 +240,10 @@ export function LeadCreateDialog({
               </label>
             </div>
 
-            {!initialLead && checkedPhone === normalizePhone(values.phone) && !demoMode ? (
-              customers.length === 0 ? (
-                <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800">
-                  Chưa tìm thấy hồ sơ trùng số điện thoại. Khi lưu, hệ thống sẽ tạo Customer trước rồi tạo Lead.
-                </p>
-              ) : (
-                <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                  <p className="text-[11px] font-bold text-amber-900">
-                    Tìm thấy {customers.length} hồ sơ cùng số điện thoại. Chọn hồ sơ để liên kết:
-                  </p>
-                  <div className="mt-2 space-y-1.5">
-                    {customers.map((customer) => (
-                      <label
-                        key={customer.id}
-                        className="flex cursor-pointer items-start gap-2 rounded-lg bg-white px-3 py-2 text-[11px] text-ink"
-                      >
-                        <input
-                          type="radio"
-                          name="existing-customer"
-                          checked={selectedCustomerId === customer.id}
-                          onChange={() => {
-                            setSelectedCustomerId(customer.id);
-                            setDirty(true);
-                          }}
-                          className="mt-0.5 accent-brand-600"
-                        />
-                        <span>{customerLabel(customer)}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )
+            {!initialLead ? (
+              <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-800">
+                Lead chưa tạo hồ sơ Customer. Hệ thống sẽ tạo Customer khi nhân viên chuyển đổi Lead.
+              </p>
             ) : null}
           </section>
 
@@ -390,8 +281,8 @@ export function LeadCreateDialog({
                 Mã dòng xe <span className="text-red-600">*</span>
                 <input
                   type="number"
-                  required
-                  min={1}
+                  required={!initialLead}
+                  min={initialLead ? 0 : 1}
                   step={1}
                   value={values.interestedModelId || ''}
                   onChange={(event) =>
@@ -468,7 +359,7 @@ export function LeadCreateDialog({
             <Button type="button" variant="outline" onClick={requestClose} disabled={saving}>
               Hủy
             </Button>
-            <Button type="submit" disabled={saving || lookupLoading}>
+            <Button type="submit" disabled={saving}>
               {saving ? 'Đang lưu…' : initialLead ? 'Lưu thay đổi' : 'Tạo Lead'}
             </Button>
           </footer>

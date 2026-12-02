@@ -175,16 +175,22 @@ function AssignmentDialog({
   onAssign: (staffId: string, reason: string) => Promise<void>;
 }) {
   const [staffId, setStaffId] = useState('');
+  const [manualStaffId, setManualStaffId] = useState('');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const normalizedManualStaffId = manualStaffId.trim();
+  const manualStaffIdIsValid =
+    !normalizedManualStaffId ||
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(normalizedManualStaffId);
+  const selectedStaffId = normalizedManualStaffId || staffId;
 
   const submitAssignment = async () => {
-    if (!staffId || submitting) return;
+    if (!selectedStaffId || !manualStaffIdIsValid || submitting) return;
     setSubmitting(true);
     setError('');
     try {
-      await onAssign(staffId, reason.trim());
+      await onAssign(selectedStaffId, reason.trim());
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Không thể phân công Lead.');
     } finally {
@@ -228,9 +234,11 @@ function AssignmentDialog({
           <label className="block text-[12px] font-bold text-ink">
             Nhân viên phụ trách
             <select
-              required
               value={staffId}
-              onChange={(event) => setStaffId(event.target.value)}
+              onChange={(event) => {
+                setStaffId(event.target.value);
+                setManualStaffId('');
+              }}
               className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[13px] font-medium outline-none focus:border-brand-500"
             >
               <option value="">Chọn nhân viên</option>
@@ -241,13 +249,34 @@ function AssignmentDialog({
               ))}
             </select>
           </label>
+          <label className="block text-[12px] font-bold text-ink">
+            Hoặc nhập UUID nhân viên Sales
+            <input
+              value={manualStaffId}
+              onChange={(event) => {
+                setManualStaffId(event.target.value);
+                if (event.target.value) setStaffId('');
+              }}
+              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              aria-invalid={!manualStaffIdIsValid}
+              className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 font-mono text-[12px] font-medium outline-none focus:border-brand-500"
+            />
+            {!manualStaffIdIsValid ? (
+              <span className="mt-1 block text-[10.5px] font-medium text-red-700" role="alert">
+                Nhập UUID hợp lệ của nhân viên Sales.
+              </span>
+            ) : null}
+          </label>
           {team.length ? (
             <div className="grid gap-2 sm:grid-cols-2">
               {team.map((member) => (
                 <button
                   key={member.id}
                   type="button"
-                  onClick={() => setStaffId(member.id)}
+                  onClick={() => {
+                    setStaffId(member.id);
+                    setManualStaffId('');
+                  }}
                   className={`rounded-xl border p-3 text-left transition ${
                     staffId === member.id
                       ? 'border-brand-500 bg-brand-50'
@@ -263,7 +292,7 @@ function AssignmentDialog({
             </div>
           ) : (
             <p className="rounded-lg bg-amber-50 p-3 text-[11px] text-amber-900">
-              Chưa có danh sách nhân viên Sales để phân công.
+              Chưa có nhân viên Sales trong danh sách; có thể nhập UUID ở trên.
             </p>
           )}
           {teamNotice ? (
@@ -289,7 +318,10 @@ function AssignmentDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Hủy
             </Button>
-            <Button type="submit" disabled={!staffId || submitting || team.length === 0}>
+            <Button
+              type="submit"
+              disabled={!selectedStaffId || !manualStaffIdIsValid || submitting}
+            >
               <Check size={14} /> {submitting ? 'Đang phân công…' : 'Xác nhận phân công'}
             </Button>
           </div>
@@ -299,8 +331,15 @@ function AssignmentDialog({
   );
 }
 
-export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean }) {
+export function LeadManagementPage({
+  demoOnly = false,
+  readOnly = false,
+}: {
+  demoOnly?: boolean;
+  readOnly?: boolean;
+}) {
   const { session, user } = useAuth();
+  const canAssign = !readOnly;
   const queryClient = useQueryClient();
   const leadsQuery = useLeadMetrics(MANAGER_LEAD_FILTERS, !demoOnly);
   const [analyticsRange] = useState(() => {
@@ -435,6 +474,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
   };
 
   const assignLeads = async (staffId: string, reason: string) => {
+    if (!canAssign) throw new Error('Tài khoản hiện tại chỉ có quyền xem Lead.');
     const assignedAt = new Date().toISOString();
     const changedLeads = leads.filter(
       (lead) =>
@@ -699,18 +739,16 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
               </div>
               {!demoOnly && team.length === 0 ? (
                 <p className="text-[11px] text-amber-800">
-                  Chưa có ID nhân viên Sales trong dữ liệu Lead; cần API danh sách nhân viên để phân
-                  công.
+                  Chưa có danh sách nhân viên Sales. Có thể nhập UUID nhân viên trong hộp thoại phân công.
                 </p>
               ) : null}
-              {selectedIds.length ? (
+              {canAssign && selectedIds.length ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2">
                   <span className="text-[12px] font-bold text-brand-900">
                     Đã chọn {selectedIds.length} Lead
                   </span>
                   <Button
                     size="sm"
-                    disabled={!demoOnly && team.length === 0}
                     onClick={() => {
                       setAssignmentIds(selectedIds);
                       setSelectedLeadId(selectedIds[0] ?? null);
@@ -726,7 +764,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
               <table className="w-full min-w-[1120px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-line bg-slate-50 text-[10px] font-extrabold uppercase tracking-wide text-muted">
-                    <th className="w-10 px-4 py-3">
+                    {canAssign ? <th className="w-10 px-4 py-3">
                       <input
                         type="checkbox"
                         aria-label="Chọn tất cả Lead chưa phân công đang hiển thị"
@@ -742,7 +780,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                         disabled={selectableLeads.length === 0}
                         className="accent-brand-600"
                       />
-                    </th>
+                    </th> : null}
                     <th className="px-3 py-3">Mã Lead</th>
                     <th className="px-3 py-3">Khách hàng</th>
                     <th className="px-3 py-3">Số điện thoại</th>
@@ -751,7 +789,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                     <th className="px-3 py-3">Ưu tiên</th>
                     <th className="px-3 py-3">Tiếp nhận</th>
                     <th className="px-3 py-3">Trạng thái</th>
-                    <th className="px-3 py-3 text-right">Thao tác</th>
+                    {canAssign ? <th className="px-3 py-3 text-right">Thao tác</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -763,15 +801,17 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                         selectedLead?.id === lead.id ? 'bg-brand-50/60' : 'bg-white'
                       }`}
                     >
-                      <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Chọn Lead ${lead.leadCode}`}
-                          checked={selectedIds.includes(lead.id)}
-                          onChange={() => toggleLead(lead.id)}
-                          className="accent-brand-600"
-                        />
-                      </td>
+                      {canAssign ? (
+                        <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Chọn Lead ${lead.leadCode}`}
+                            checked={selectedIds.includes(lead.id)}
+                            onChange={() => toggleLead(lead.id)}
+                            className="accent-brand-600"
+                          />
+                        </td>
+                      ) : null}
                       <td className="whitespace-nowrap px-3 py-3 text-[10px] font-bold text-muted">
                         {lead.leadCode}
                       </td>
@@ -800,32 +840,33 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                       <td className="px-3 py-3">
                         <Badge tone={STATUS_TONES[lead.status]}>{STATUS_LABELS[lead.status]}</Badge>
                       </td>
-                      <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setSelectedLeadId(lead.id)}
-                          >
-                            Xem
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={!demoOnly && team.length === 0}
-                            onClick={() => {
-                              setSelectedLeadId(lead.id);
-                              setAssignmentIds([lead.id]);
-                            }}
-                          >
-                            Phân công
-                          </Button>
-                        </div>
-                      </td>
+                      {canAssign ? (
+                        <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setSelectedLeadId(lead.id)}
+                            >
+                              Xem
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                setSelectedLeadId(lead.id);
+                                setAssignmentIds([lead.id]);
+                              }}
+                            >
+                              Phân công
+                            </Button>
+                          </div>
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                   {filteredUnassignedLeads.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-4 py-12 text-center text-[12px] text-muted">
+                      <td colSpan={canAssign ? 10 : 8} className="px-4 py-12 text-center text-[12px] text-muted">
                         {!demoOnly && leadsQuery.isPending
                           ? 'Đang tải Lead từ Sales API…'
                           : !demoOnly && leadsQuery.isError
@@ -911,15 +952,17 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                       </span>
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    className="w-full"
-                    disabled={isTerminal(selectedLead) || (!demoOnly && team.length === 0)}
-                    onClick={() => setAssignmentIds([selectedLead.id])}
-                  >
-                    <ArrowRightLeft size={14} />{' '}
-                    {selectedLead.assignedSalesStaffId ? 'Điều chuyển Lead' : 'Phân công Lead'}
-                  </Button>
+                  {canAssign ? (
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      disabled={isTerminal(selectedLead)}
+                      onClick={() => setAssignmentIds([selectedLead.id])}
+                    >
+                      <ArrowRightLeft size={14} />{' '}
+                      {selectedLead.assignedSalesStaffId ? 'Điều chuyển Lead' : 'Phân công Lead'}
+                    </Button>
+                  ) : null}
                 </div>
                 <div className="p-4">
                   <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-ink">
@@ -1053,7 +1096,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                   <th className="px-3 py-3">Chăm sóc gần nhất</th>
                   <th className="px-3 py-3">Lịch tiếp theo</th>
                   <th className="px-3 py-3">Theo dõi</th>
-                  <th className="px-3 py-3 text-right">Thao tác</th>
+                  {canAssign ? <th className="px-3 py-3 text-right">Thao tác</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -1108,28 +1151,30 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                           <Badge tone="success">Đang theo dõi</Badge>
                         )}
                       </td>
-                      <td
-                        className="px-3 py-3 text-right"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isTerminal(lead)}
-                          onClick={() => {
-                            setSelectedLeadId(lead.id);
-                            setAssignmentIds([lead.id]);
-                          }}
+                      {canAssign ? (
+                        <td
+                          className="px-3 py-3 text-right"
+                          onClick={(event) => event.stopPropagation()}
                         >
-                          Điều chuyển
-                        </Button>
-                      </td>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isTerminal(lead)}
+                            onClick={() => {
+                              setSelectedLeadId(lead.id);
+                              setAssignmentIds([lead.id]);
+                            }}
+                          >
+                            Điều chuyển
+                          </Button>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
                 {monitoredLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-[12px] text-muted">
+                    <td colSpan={canAssign ? 8 : 7} className="px-4 py-10 text-center text-[12px] text-muted">
                       Không có Lead đã phân công phù hợp bộ lọc.
                     </td>
                   </tr>
@@ -1370,7 +1415,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
         </Card>
       </>
 
-      {assignmentIds ? (
+      {assignmentIds && canAssign ? (
         <AssignmentDialog
           count={assignmentIds.length}
           team={team}
@@ -1378,7 +1423,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
           teamNotice={
             demoOnly
               ? undefined
-              : 'Danh sách hiện chỉ gồm nhân viên có ID trong Lead hoặc analytics; cần API danh sách Sales staff để hiển thị tên và đầy đủ nhân viên.'
+              : 'Danh sách hiện chỉ gồm nhân viên có ID trong Lead hoặc analytics. Có thể nhập UUID khác nếu nhân viên chưa xuất hiện trong danh sách.'
           }
           onClose={() => setAssignmentIds(null)}
           onAssign={assignLeads}

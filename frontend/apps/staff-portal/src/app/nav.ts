@@ -60,7 +60,7 @@ export const NAV: NavGroup[] = [
         path: '/staff/sales/leads',
         icon: Users,
         permission: 'LEAD_VIEW',
-        roles: ['CAR_SALES_STAFF'],
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
       {
         id: 'customers',
@@ -68,7 +68,7 @@ export const NAV: NavGroup[] = [
         path: '/staff/sales/customers',
         icon: Users,
         permission: 'LEAD_VIEW',
-        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER'],
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
       { id: 'test-drives', label: 'Lịch lái thử', path: '/staff/sales/test-drives', icon: CalendarCheck, permission: 'LEAD_VIEW' },
       { id: 'quotes', label: 'Báo giá', path: '/staff/sales/quotes', icon: FileText, permission: 'QUOTE_CREATE' },
@@ -123,7 +123,7 @@ export const NAV: NavGroup[] = [
         path: '/staff/sales/lead-management',
         icon: Users,
         permission: 'LEAD_VIEW',
-        roles: ['SALES_MANAGER'],
+        roles: ['SALES_MANAGER', 'GENERAL_MANAGER'],
       },
       { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
       {

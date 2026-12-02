@@ -12,7 +12,6 @@ import {
   Search,
 } from 'lucide-react';
 import { Badge, Button, Card, PageHeader, SearchInput, StatCard } from '@mekong/ui';
-import { createCustomer } from '../../features/sales/services/customers';
 import {
   useLeadActivities,
   useCreateLeadActivity,
@@ -295,7 +294,7 @@ function LeadActivityPanel({
   onRetry: () => void;
   onCreate: (activity: CreateLeadActivityRequest, onSuccess: () => void) => void;
   onAdvanceStatus: () => void;
-  onMarkLost: (reason: string) => void;
+  onMarkLost: (reason: string, onSuccess: () => void) => void;
   creating: boolean;
   statusSaving: boolean;
   statusError: string | null;
@@ -448,7 +447,12 @@ function LeadActivityPanel({
                   className="space-y-2 rounded-xl border border-red-200 bg-red-50/70 p-3"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (lostReason.trim()) onMarkLost(lostReason.trim());
+                    if (lostReason.trim()) {
+                      onMarkLost(lostReason.trim(), () => {
+                        setLostFormOpen(false);
+                        setLostReason('');
+                      });
+                    }
                   }}
                 >
                   <label className="block text-[10.5px] font-bold text-ink">
@@ -650,6 +654,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const [activityCommand, setActivityCommand] = useState<ActivityCommand>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogLeadId, setEditDialogLeadId] = useState<string | null>(null);
+  const [editingLeadSnapshot, setEditingLeadSnapshot] = useState<LeadResponse | null>(null);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(filters.q);
   const requestFilters = { ...filters, q: deferredQuery };
@@ -733,21 +738,20 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     createActivityMutation.mutate(activity, { onSuccess });
   };
 
-  const handleCreateLead = async (values: LeadCreateValues, existingCustomerId: string | null) => {
+  const handleCreateLead = async (values: LeadCreateValues) => {
     if (demoMode) {
       const now = new Date().toISOString();
       const leadId = `demo-lead-${Date.now()}`;
-      const customerId = existingCustomerId ?? `demo-customer-${Date.now()}`;
       const lead: LeadResponse = {
         id: leadId,
-        customerId: demoMode ? null : customerId,
+        customerId: null,
         customer: {
-          id: customerId,
+          id: null,
           fullName: values.fullName.trim(),
           phone: values.phone.trim(),
           email: values.email.trim() || null,
         },
-        assignedSalesStaffId: user?.id ?? null,
+        assignedSalesStaffId: null,
         interestedModelId: values.interestedModelId,
         source: values.source,
         status: 'NEW',
@@ -771,54 +775,33 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     }
 
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token hợp lệ.');
-    let customerId = existingCustomerId;
-    let createdCustomer = false;
-    if (!customerId) {
-      const customer = await createCustomer(
-        {
-          fullName: values.fullName.trim(),
-          phone: values.phone.replace(/\s/g, ''),
-          ...(values.email.trim() ? { email: values.email.trim() } : {}),
-          ...(values.address.trim() ? { address: values.address.trim() } : {}),
-        },
-        session.accessToken,
-      );
-      customerId = customer.id;
-      createdCustomer = true;
-    }
-
     const request: CreateLeadRequest = {
-      customerId,
+      fullName: values.fullName.trim(),
+      phone: values.phone.replace(/\s/g, ''),
+      ...(values.email.trim() ? { email: values.email.trim() } : {}),
+      ...(values.address.trim() ? { address: values.address.trim() } : {}),
       interestedModelId: values.interestedModelId,
       source: values.source,
       priority: values.priority,
       ...(values.budgetMin !== null ? { budgetMin: values.budgetMin } : {}),
       ...(values.budgetMax !== null ? { budgetMax: values.budgetMax } : {}),
     };
-    try {
-      const lead = await createLeadMutation.mutateAsync(request);
-      setSelectedLeadId(lead.id);
-      setFilters((current) => ({ ...current, page: 1, status: '' }));
-    } catch (error) {
-      if (createdCustomer) {
-        throw new Error(
-          `Đã tạo hồ sơ khách hàng ${customerId}, nhưng chưa tạo được Lead. Không gửi lại form để tránh tạo trùng Customer; hãy tải lại danh sách khách hàng rồi tiếp tục. Chi tiết: ${getErrorMessage(error, 'Lỗi Sales API.')}`,
-        );
-      }
-      throw error;
-    }
+    const lead = await createLeadMutation.mutateAsync(request);
+    setSelectedLeadId(lead.id);
+    setFilters((current) => ({ ...current, page: 1, status: '' }));
   };
 
-  const handleMarkLost = (reason: string) => {
+  const handleMarkLost = (reason: string, onSuccess: () => void) => {
     if (demoMode && selectedLead) {
       setDemoRecords((current) =>
         current.map((lead) =>
           lead.id === selectedLead.id ? { ...lead, status: 'LOST', lostReason: reason } : lead,
         ),
       );
+      onSuccess();
       return;
     }
-    updateStatusMutation.mutate({ status: 'LOST', lostReason: reason });
+    updateStatusMutation.mutate({ status: 'LOST', lostReason: reason }, { onSuccess });
   };
 
   const handleAdvanceStatus = () => {
@@ -835,7 +818,10 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   };
 
   const handleUpdateLead = async (values: LeadUpdateValues) => {
-    const editingLead = rows.find((lead) => lead.id === editDialogLeadId);
+    const editingLead =
+      editingLeadSnapshot?.id === editDialogLeadId
+        ? editingLeadSnapshot
+        : rows.find((lead) => lead.id === editDialogLeadId);
     if (!editingLead) throw new Error('Không tìm thấy Lead cần cập nhật.');
     if (demoMode) {
       setDemoRecords((current) =>
@@ -857,7 +843,9 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       return;
     }
     await patchLeadMutation.mutateAsync({
-      interestedModelId: values.interestedModelId,
+      ...(values.interestedModelId !== null
+        ? { interestedModelId: values.interestedModelId }
+        : {}),
       source: values.source,
       priority: values.priority,
       budgetMin: values.budgetMin,
@@ -1180,7 +1168,12 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                   onStartActivity={(type) =>
                     setActivityCommand((current) => ({ id: (current?.id ?? 0) + 1, type }))
                   }
-                  onEdit={() => setEditDialogLeadId(selectedLead?.id ?? null)}
+                  onEdit={() => {
+                    const leadToEdit = leadDetail ?? selectedLead;
+                    if (!leadToEdit) return;
+                    setEditingLeadSnapshot(leadToEdit);
+                    setEditDialogLeadId(leadToEdit.id);
+                  }}
                 />
                 <LeadActivityPanel
                   key={`${selectedLead?.id ?? 'none'}-${demoMode}`}
@@ -1274,8 +1267,15 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         <LeadCreateDialog
           key={`edit-${editDialogLeadId}`}
           demoMode={demoMode}
-          initialLead={rows.find((lead) => lead.id === editDialogLeadId) ?? undefined}
-          onClose={() => setEditDialogLeadId(null)}
+          initialLead={
+            editingLeadSnapshot?.id === editDialogLeadId
+              ? editingLeadSnapshot
+              : (rows.find((lead) => lead.id === editDialogLeadId) ?? undefined)
+          }
+          onClose={() => {
+            setEditDialogLeadId(null);
+            setEditingLeadSnapshot(null);
+          }}
           onUpdate={handleUpdateLead}
         />
       ) : null}

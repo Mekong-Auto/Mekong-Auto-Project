@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import {
   createLead,
+  convertLeadToCustomer,
   getLead,
   listAllLeads,
   listLeads,
@@ -34,7 +35,8 @@ export function usePatchLead(leadId: string | null) {
 
   return useMutation({
     mutationFn: (request: PatchLeadRequest) => {
-      if (!session?.accessToken || !leadId) throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
+      if (!session?.accessToken || !leadId)
+        throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
       return patchLead(leadId, request, session.accessToken);
     },
     onSuccess: async () => {
@@ -65,9 +67,12 @@ export function useLead(leadId: string | null, enabled = true) {
 
   return useQuery({
     queryKey: ['sales', 'lead', user?.id, leadId],
-    enabled: Boolean(enabled && leadId && session?.accessToken && !session.accessToken.startsWith('demo.')),
+    enabled: Boolean(
+      enabled && leadId && session?.accessToken && !session.accessToken.startsWith('demo.'),
+    ),
     queryFn: () => {
-      if (!session?.accessToken || !leadId) throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
+      if (!session?.accessToken || !leadId)
+        throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
       return getLead(leadId, session.accessToken);
     },
   });
@@ -98,7 +103,8 @@ export function useUpdateLeadStatus(leadId: string | null) {
 
   return useMutation({
     mutationFn: (request: LeadStatusUpdateRequest) => {
-      if (!session?.accessToken || !leadId) throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
+      if (!session?.accessToken || !leadId)
+        throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
       return updateLeadStatus(leadId, request, session.accessToken);
     },
     onSuccess: async () => {
@@ -106,6 +112,30 @@ export function useUpdateLeadStatus(leadId: string | null) {
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
+      ]);
+    },
+  });
+}
+
+export function useConvertLeadToCustomer(leadId: string | null) {
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => {
+      if (!session?.accessToken || !leadId)
+        throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
+      return convertLeadToCustomer(leadId, session.accessToken);
+    },
+    onSuccess: async (lead) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'customers', user?.id] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'customer', user?.id, lead.customerId],
+        }),
       ]);
     },
   });

@@ -27,7 +27,7 @@ export interface LeadResponse {
   id: string;
   customerId: string | null;
   customer: {
-    id: string;
+    id: string | null;
     fullName: string;
     phone: string;
     email: string | null;
@@ -82,7 +82,10 @@ export interface CreateCustomerRequest {
 }
 
 export interface CreateLeadRequest {
-  customerId: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  address?: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
@@ -194,6 +197,7 @@ export type CustomerSort = 'createdAt,desc' | 'createdAt,asc' | 'fullName,asc' |
 export interface CustomerResponse {
   id: string;
   userId: string | null;
+  salesStaffId: string | null;
   identityNumber: string | null;
   fullName: string;
   phone: string;

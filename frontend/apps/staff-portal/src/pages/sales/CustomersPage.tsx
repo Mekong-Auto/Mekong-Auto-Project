@@ -82,12 +82,16 @@ export function CustomersPage({ demoOnly = false }: { demoOnly?: boolean }) {
       header: 'KHÁCH HÀNG',
       render: (customer) => (
         <div className="min-w-40">
-          <Link
-            to={`/staff/sales/customers/${encodeURIComponent(customer.id)}`}
-            className="font-bold text-ink hover:text-brand-700"
-          >
-            {customer.fullName}
-          </Link>
+          {demoMode ? (
+            <span className="font-bold text-ink">{customer.fullName}</span>
+          ) : (
+            <Link
+              to={`/staff/sales/customers/${encodeURIComponent(customer.id)}`}
+              className="font-bold text-ink hover:text-brand-700"
+            >
+              {customer.fullName}
+            </Link>
+          )}
           <p className="mt-0.5 font-mono text-[10px] text-muted">Mã …{customer.id.slice(-4)}</p>
         </div>
       ),
@@ -122,12 +126,16 @@ export function CustomersPage({ demoOnly = false }: { demoOnly?: boolean }) {
       key: 'profile',
       header: '',
       render: (customer) => (
-        <Link
-          to={`/staff/sales/customers/${encodeURIComponent(customer.id)}`}
-          className="text-[11.5px] font-bold text-brand-700 hover:text-brand-900"
-        >
-          Xem hồ sơ
-        </Link>
+        demoMode ? (
+          <span className="text-[11.5px] text-muted">Dữ liệu minh họa</span>
+        ) : (
+          <Link
+            to={`/staff/sales/customers/${encodeURIComponent(customer.id)}`}
+            className="text-[11.5px] font-bold text-brand-700 hover:text-brand-900"
+          >
+            Xem hồ sơ
+          </Link>
+        )
       ),
     },
   ];

@@ -54,8 +54,11 @@ async function requestSalesApi<T>(
     throw new SalesApiError('Phiên Staff Portal hiện tại là phiên demo, chưa có token đăng nhập Sales API hợp lệ.');
   }
 
+  const baseUrl = apiEndpoints.sales
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1\/sales$/, '');
   const url = new URL(
-    `${apiEndpoints.sales.replace(/\/+$/, '')}/api/v1/sales/${path.replace(/^\/+/, '')}`,
+    `${baseUrl}/api/v1/sales/${path.replace(/^\/+/, '')}`,
     window.location.origin,
   );
   params?.forEach((value, key) => url.searchParams.set(key, value));
@@ -86,14 +89,19 @@ async function requestSalesApi<T>(
     throw new SalesApiError(errorPayload, response.status, errorCode);
   }
 
-  if (
-    !payload ||
-    typeof payload !== 'object' ||
-    !('data' in payload) ||
-    !('meta' in payload)
-  ) {
+  if (!payload || typeof payload !== 'object' || !('data' in payload)) {
     throw new SalesApiError('Sales API trả về response không đúng cấu trúc mong đợi.');
   }
 
-  return payload as ApiEnvelope<T>;
+  const envelope = payload as Record<string, unknown>;
+  const meta =
+    envelope.meta && typeof envelope.meta === 'object' && !Array.isArray(envelope.meta)
+      ? (envelope.meta as ApiEnvelope<T>['meta'])
+      : null;
+
+  return {
+    data: envelope.data as T,
+    message: typeof envelope.message === 'string' ? envelope.message : null,
+    meta,
+  };
 }

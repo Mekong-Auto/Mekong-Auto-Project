@@ -16,7 +16,10 @@ export interface LeadListResult {
   meta: PaginationMeta;
 }
 
-export async function listLeads(filters: LeadListFilters, accessToken: string): Promise<LeadListResult> {
+export async function listLeads(
+  filters: LeadListFilters,
+  accessToken: string,
+): Promise<LeadListResult> {
   const params = new URLSearchParams({
     page: String(filters.page),
     pageSize: String(filters.pageSize),
@@ -55,14 +58,20 @@ export async function listAllLeads(
 }
 
 export async function getLead(leadId: string, accessToken: string): Promise<LeadResponse> {
-  const payload = await getSalesApi<LeadResponse>(`leads/${encodeURIComponent(leadId)}`, accessToken);
+  const payload = await getSalesApi<LeadResponse>(
+    `leads/${encodeURIComponent(leadId)}`,
+    accessToken,
+  );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về Lead không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }
 
-export async function createLead(request: CreateLeadRequest, accessToken: string): Promise<LeadResponse> {
+export async function createLead(
+  request: CreateLeadRequest,
+  accessToken: string,
+): Promise<LeadResponse> {
   const payload = await postSalesApi<LeadResponse>('leads', accessToken, request);
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về Lead vừa tạo không đúng cấu trúc mong đợi.');
@@ -114,6 +123,21 @@ export async function assignLead(
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về Lead đã phân công không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function convertLeadToCustomer(
+  leadId: string,
+  accessToken: string,
+): Promise<LeadResponse> {
+  const payload = await postSalesApi<LeadResponse>(
+    `leads/${encodeURIComponent(leadId)}/convert`,
+    accessToken,
+    {},
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về Lead đã chuyển đổi không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }
