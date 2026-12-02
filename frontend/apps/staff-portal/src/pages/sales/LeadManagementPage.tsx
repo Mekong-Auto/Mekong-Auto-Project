@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
-import { AlertCircle, ArrowRightLeft, CalendarClock, Check, Clock3, Users, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  ArrowRightLeft,
+  CalendarClock,
+  Check,
+  Clock3,
+  Users,
+  X,
+} from 'lucide-react';
 import { Badge, Button, Card, PageHeader, SearchInput, StatCard } from '@mekong/ui';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
@@ -71,6 +81,7 @@ const TEAM = [
 ];
 
 const EMPTY_LEADS: LeadResponse[] = [];
+const MONITORED_LEADS_PAGE_SIZE = 10;
 
 const MANAGER_LEAD_FILTERS: LeadListFilters = {
   page: 1,
@@ -321,6 +332,8 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
   const [statusFilter, setStatusFilter] = useState<LeadStatus | ''>('');
   const [ownerFilter, setOwnerFilter] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const [monitoredPage, setMonitoredPage] = useState(1);
+  const [showAllMonitored, setShowAllMonitored] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(
     DEMO_LEADS.find((lead) => !lead.assignedSalesStaffId)?.id ?? DEMO_LEADS[0]?.id ?? null,
@@ -389,6 +402,17 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
       (!ownerFilter || lead.assignedSalesStaffId === ownerFilter) &&
       (!attentionOnly || isOverdue(lead) || isInactive(lead)),
   );
+  const monitoredPageCount = Math.max(
+    1,
+    Math.ceil(monitoredLeads.length / MONITORED_LEADS_PAGE_SIZE),
+  );
+  const currentMonitoredPage = Math.min(monitoredPage, monitoredPageCount);
+  const visibleMonitoredLeads = showAllMonitored
+    ? monitoredLeads
+    : monitoredLeads.slice(
+        (currentMonitoredPage - 1) * MONITORED_LEADS_PAGE_SIZE,
+        currentMonitoredPage * MONITORED_LEADS_PAGE_SIZE,
+      );
   const selectableLeads = filteredUnassignedLeads;
 
   const totalLeads = leads.length;
@@ -400,7 +424,9 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
   ).length;
   const overdueCount = leads.filter(isOverdue).length;
   const wonCount = leads.filter((lead) => lead.status === 'WON').length;
-  const inactiveCount = leads.filter(isInactive).length;
+  useEffect(() => {
+    setMonitoredPage(1);
+  }, [query, statusFilter, ownerFilter, attentionOnly]);
 
   const toggleLead = (leadId: string) => {
     setSelectedIds((current) =>
@@ -582,61 +608,6 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
           </p>
         </div>
       ) : null}
-
-      <Card className="overflow-hidden">
-        <div className="grid gap-4 p-4 xl:grid-cols-[1fr_auto_1.2fr] xl:items-center">
-          <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-wide text-muted">
-              Các nguồn tiếp nhận
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {[
-                'Showroom',
-                'Website',
-                'Facebook / Zalo',
-                'Sự kiện',
-                'Giới thiệu',
-                'Sales tự khai thác',
-              ].map((source) => (
-                <span
-                  key={source}
-                  className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700"
-                >
-                  {source}
-                </span>
-              ))}
-            </div>
-          </div>
-          <span className="hidden text-brand-500 xl:block" aria-hidden="true">
-            →
-          </span>
-          <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-wide text-muted">
-              Luồng xử lý Lead
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-ink">
-              {[
-                'Kho Lead chung',
-                'Kiểm tra trùng',
-                'Manager phân công',
-                'Sales chăm sóc',
-                'Chuyển Customer',
-              ].map((step, index) => (
-                <span key={step} className="flex items-center gap-1.5">
-                  <span
-                    className={`rounded-lg px-2 py-1.5 ${
-                      index === 0 ? 'bg-brand-50 text-brand-800' : 'bg-slate-100'
-                    }`}
-                  >
-                    {step}
-                  </span>
-                  {index < 4 ? <span className="text-muted">→</span> : null}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </Card>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
@@ -1008,12 +979,6 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                   Theo dõi người phụ trách, lịch sử chăm sóc và các Lead cần quản lý hỗ trợ.
                 </p>
               </div>
-              <div className="flex gap-2">
-                <Badge tone="neutral">{monitoredLeads.length} Lead</Badge>
-                <Badge tone={inactiveCount ? 'danger' : 'success'}>
-                  {inactiveCount} lâu chưa chăm sóc
-                </Badge>
-              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -1052,6 +1017,30 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                 Quá hạn / lâu chưa có hoạt động
               </label>
             </div>
+            {monitoredLeads.length > MONITORED_LEADS_PAGE_SIZE ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                <span className="text-[11px] text-muted">
+                  {showAllMonitored
+                    ? `Đang xem toàn bộ ${monitoredLeads.length} Lead`
+                    : `Hiển thị ${(currentMonitoredPage - 1) * MONITORED_LEADS_PAGE_SIZE + 1}–${Math.min(
+                        currentMonitoredPage * MONITORED_LEADS_PAGE_SIZE,
+                        monitoredLeads.length,
+                      )} / ${monitoredLeads.length} Lead`}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setShowAllMonitored((current) => !current);
+                      setMonitoredPage(1);
+                    }}
+                  >
+                    {showAllMonitored ? 'Thu gọn danh sách' : 'Xem toàn bộ Lead'}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1050px] text-left">
@@ -1068,7 +1057,7 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
                 </tr>
               </thead>
               <tbody>
-                {monitoredLeads.map((lead) => {
+                {visibleMonitoredLeads.map((lead) => {
                   const latestAssignment = assignmentHistory.find(
                     (entry) => entry.leadId === lead.id,
                   );
@@ -1148,6 +1137,31 @@ export function LeadManagementPage({ demoOnly = false }: { demoOnly?: boolean })
               </tbody>
             </table>
           </div>
+          {monitoredLeads.length > MONITORED_LEADS_PAGE_SIZE && !showAllMonitored ? (
+            <div className="flex justify-end border-t border-line px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={currentMonitoredPage <= 1}
+                  onClick={() => setMonitoredPage((page) => Math.max(1, page - 1))}
+                >
+                  <ArrowLeft size={14} /> Trước
+                </Button>
+                <span className="min-w-16 text-center text-[11px] font-semibold text-muted">
+                  {currentMonitoredPage} / {monitoredPageCount}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={currentMonitoredPage >= monitoredPageCount}
+                  onClick={() => setMonitoredPage((page) => Math.min(monitoredPageCount, page + 1))}
+                >
+                  Tiếp <ArrowRight size={14} />
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </Card>
 
         <Card className="overflow-hidden">

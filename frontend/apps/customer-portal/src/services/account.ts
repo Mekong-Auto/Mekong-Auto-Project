@@ -1,4 +1,4 @@
-import { reviews, type JobCard, type ServiceHistoryItem } from '../data/account';
+import { reviews, type JobCard } from '../data/account';
 import { isValidVin, normalizeVin } from '../lib/workshop-vin';
 import { loadJobCard, loadLookup, loadWarranty } from './workshop';
 
