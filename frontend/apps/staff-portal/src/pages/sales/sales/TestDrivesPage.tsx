@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarCheck, Check, Clock } from 'lucide-react';
-import { testDrives as seed } from '../../data/mock';
-import type { TestDrive } from '../../data/types';
+import { testDrives as seed } from '../../../data/mock';
+import type { TestDrive } from '../../../data/types';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatDate, formatTime } from '@mekong/ui';
 

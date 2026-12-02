@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { BadgeCheck, CarFront } from 'lucide-react';
-import { vehicles as seed } from '../../data/mock';
+import { vehicles as seed } from '../../../data/mock';
 import { Badge, Button, Card, DataTable, Modal, PageHeader, Segmented, StatCard } from '@mekong/ui';
 import { formatCompact } from '@mekong/ui';
-import { statusOf } from '../../shared/lib/status';
+import { statusOf } from '../../../shared/lib/status';
 
 type Filter = 'ALL' | 'IN_STOCK' | 'HOLD' | 'PDI' | 'INCOMING';
 

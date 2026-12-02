@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { FilePlus2, Send } from 'lucide-react';
-import { quotes as seed } from '../../data/mock';
+import { quotes as seed } from '../../../data/mock';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatCompact, formatDate, formatVND } from '@mekong/ui';
-import { statusOf } from '../../shared/lib/status';
+import { statusOf } from '../../../shared/lib/status';
 
 type Filter = 'ALL' | 'DRAFT' | 'SENT' | 'APPROVED' | 'EXPIRED';
 

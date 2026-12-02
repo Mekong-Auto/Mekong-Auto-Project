@@ -1,13 +1,11 @@
-import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '@mekong/auth';
-import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
   CalendarClock,
   FileText,
-  Filter,
   MessageSquareText,
   Plus,
   RefreshCw,
@@ -67,7 +65,7 @@ const STATUS_LABELS: Record<LeadStatus, string> = {
 
 const SOURCE_LABELS: Record<LeadSource, string> = {
   WEB_PORTAL: 'Cổng web',
-  SHOWROOM_DIRECT: 'Showroom',
+  SHOWROOM_DIRECT: 'Showroom trực tiếp',
   HOTLINE: 'Hotline',
   FACEBOOK: 'Facebook',
   EVENT: 'Sự kiện',
@@ -313,7 +311,7 @@ function LeadActivityPanel({
   const [lostFormOpen, setLostFormOpen] = useState(false);
   const [lostReason, setLostReason] = useState('');
 
-  const openActivityForm = (type: LeadActivityType) => {
+  const openActivityForm = useCallback((type: LeadActivityType) => {
     setActivityType(type);
     setSummary('');
     setDetails('');
@@ -321,19 +319,13 @@ function LeadActivityPanel({
     setNextActionAt('');
     setFormError(null);
     setFormOpen(true);
-  };
+  }, []);
 
   useEffect(() => {
     if (!activityCommand || !lead || demoMode || !canCreate) return;
-    setActivityType(activityCommand.type);
-    setSummary('');
-    setDetails('');
-    setOutcome('');
-    setNextActionAt('');
-    setFormError(null);
-    setFormOpen(true);
+    openActivityForm(activityCommand.type);
     onActivityCommandHandled(activityCommand.id);
-  }, [activityCommand, canCreate, demoMode, lead, onActivityCommandHandled]);
+  }, [activityCommand, canCreate, demoMode, lead, onActivityCommandHandled, openActivityForm]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -381,35 +373,23 @@ function LeadActivityPanel({
           <h2 className="text-[14px] font-extrabold text-ink">Hoạt động gần đây</h2>
         </div>
         {lead && !demoMode && canCreate ? (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              size="sm"
-              onClick={() => {
-                if (formOpen) setFormOpen(false);
-                else openActivityForm('CONSULTATION');
-              }}
-            >
-              <Plus size={14} /> Ghi hoạt động
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            onClick={() => {
+              if (formOpen) setFormOpen(false);
+              else openActivityForm('CONSULTATION');
+            }}
+          >
+            <Plus size={14} /> Ghi hoạt động
+          </Button>
         ) : null}
       </div>
 
       {lead ? (
         <div className="space-y-3 border-b border-line p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[11px] font-extrabold tracking-wide text-ink uppercase">
-              Tóm tắt nhu cầu
-            </h3>
-            {lead.customerId && !demoMode ? (
-              <Link
-                to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
-                className="text-[10.5px] font-bold text-brand-700 hover:text-brand-900"
-              >
-                Hồ sơ khách hàng
-              </Link>
-            ) : null}
-          </div>
+          <h3 className="text-[11px] font-extrabold tracking-wide text-ink uppercase">
+            Tóm tắt nhu cầu
+          </h3>
           <div className="grid grid-cols-2 gap-2 text-[10.5px]">
             <div className="rounded-lg bg-slate-50 px-2.5 py-2">
               <span className="block text-muted">Dòng xe quan tâm</span>
@@ -670,12 +650,11 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const [activityCommand, setActivityCommand] = useState<ActivityCommand>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogLeadId, setEditDialogLeadId] = useState<string | null>(null);
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(filters.q);
   const requestFilters = { ...filters, q: deferredQuery };
-  const leadsQuery = useLeads(requestFilters, !demoOnly && !demoMode);
-  const leadMetricsQuery = useLeadMetrics(requestFilters, !demoOnly && !demoMode);
+  const leadsQuery = useLeads(requestFilters, !demoMode);
+  const leadMetricsQuery = useLeadMetrics(requestFilters, !demoMode);
   const demoResult = useMemo(() => filterDemoLeads(filters, demoRecords), [filters, demoRecords]);
   const allMetricLeads = demoMode ? demoResult.matching : (leadMetricsQuery.data?.items ?? []);
   const metricLeads = followUpToday
@@ -723,6 +702,12 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     ? getErrorMessage(createActivityMutation.error, 'Không thể lưu hoạt động.')
     : null;
   const canCreateActivity = user?.roles.includes('CAR_SALES_STAFF') ?? false;
+  const canViewCustomer =
+    demoMode ||
+    (user
+      ? user.permissions.includes('LEAD_VIEW') &&
+        user.roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER')
+      : false);
   const canCreateLead = demoMode || user?.roles.includes('CAR_SALES_STAFF') === true;
   const pageHotLeads = allMetricLeads.filter((lead) => lead.temperature === 'HOT').length;
   const overdueFollowUps = allMetricLeads.filter((lead) => {
@@ -917,13 +902,6 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         }
       />
 
-      {user?.roles.includes('SALES_MANAGER') && !demoMode ? (
-        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[11.5px] leading-relaxed text-sky-900">
-          Trang này tập trung xử lý Lead được giao cho nhân viên Sales; giao diện phân công và giám
-          sát toàn đội sẽ làm riêng cho Quản lý Sales.
-        </div>
-      ) : null}
-
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Tổng Lead"
@@ -951,9 +929,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[14px] font-extrabold text-ink">Khách hàng tiềm năng</h2>
-            </div>
+            <h2 className="text-[14px] font-extrabold text-ink">Khách hàng tiềm năng</h2>
             <span className="text-[11px] font-semibold text-muted">{total} kết quả</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -967,6 +943,19 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
               {SOURCE_OPTIONS.map((source) => (
                 <option key={source} value={source}>
                   {SOURCE_LABELS[source]}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Lọc trạng thái Lead"
+              value={filters.status}
+              onChange={(event) => updateFilter('status', event.target.value as LeadStatus | '')}
+              className="h-10 rounded-full border border-line bg-white px-3 text-[12px] font-semibold text-ink outline-none focus:border-brand-500"
+            >
+              <option value="">Tất cả trạng thái</option>
+              {(Object.keys(STATUS_LABELS) as LeadStatus[]).map((status) => (
+                <option key={status} value={status}>
+                  {STATUS_LABELS[status]}
                 </option>
               ))}
             </select>
@@ -1017,13 +1006,6 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
               />
               Chăm sóc hôm nay
             </label>
-            <Button
-              variant="outline"
-              onClick={() => setAdvancedFiltersOpen((open) => !open)}
-              aria-expanded={advancedFiltersOpen}
-            >
-              <Filter size={14} /> Bộ lọc nâng cao
-            </Button>
             {filters.status ||
             filters.source ||
             filters.priority ||
@@ -1045,28 +1027,6 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
               </Button>
             ) : null}
           </div>
-          {advancedFiltersOpen ? (
-            <div className="grid gap-3 rounded-xl border border-line bg-slate-50/70 p-3 sm:grid-cols-[minmax(220px,280px)_1fr]">
-              <label className="text-[11px] font-bold text-ink">
-                Trạng thái Lead
-                <select
-                  aria-label="Lọc trạng thái Lead"
-                  value={filters.status}
-                  onChange={(event) =>
-                    updateFilter('status', event.target.value as LeadStatus | '')
-                  }
-                  className="mt-1.5 h-10 w-full rounded-xl border border-line bg-white px-3 text-[12px] font-semibold outline-none focus:border-brand-500"
-                >
-                  <option value="">Tất cả trạng thái</option>
-                  {(Object.keys(STATUS_LABELS) as LeadStatus[]).map((status) => (
-                    <option key={status} value={status}>
-                      {STATUS_LABELS[status]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : null}
         </div>
 
         {!demoMode && leadsQuery.isPending ? (
@@ -1216,6 +1176,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                   lead={leadDetail}
                   demoMode={demoMode}
                   canWrite={canCreateActivity}
+                  canViewCustomer={canViewCustomer}
                   onStartActivity={(type) =>
                     setActivityCommand((current) => ({ id: (current?.id ?? 0) + 1, type }))
                   }

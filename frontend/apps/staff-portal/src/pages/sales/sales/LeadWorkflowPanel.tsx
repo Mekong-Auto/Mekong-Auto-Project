@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw } from 'lucide-react';
+import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
+import { Link } from 'react-router-dom';
 import { Badge, Button, Card } from '@mekong/ui';
 import {
   useCreateLeadQuotation,
@@ -275,17 +275,18 @@ export function LeadWorkflowPanel({
   lead,
   demoMode,
   canWrite,
+  canViewCustomer,
   onStartActivity,
   onEdit,
 }: {
   lead: LeadResponse | null;
   demoMode: boolean;
   canWrite: boolean;
+  canViewCustomer: boolean;
   onStartActivity: (type: LeadActivityType) => void;
   onEdit: () => void;
 }) {
   const { session } = useAuth();
-  const navigate = useNavigate();
   const [dialog, setDialog] = useState<'test-drive' | 'quotation' | null>(null);
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
@@ -306,10 +307,6 @@ export function LeadWorkflowPanel({
     WON: 'Sales thắng',
     LOST: 'Không tiềm năng',
   };
-  const linkedCustomerHref = lead.customerId
-    ? `/staff/sales/customers/${encodeURIComponent(lead.customerId)}`
-    : null;
-
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-line p-4">
@@ -339,16 +336,6 @@ export function LeadWorkflowPanel({
             </Button>
           ) : null}
         </div>
-        {linkedCustomerHref && !demoMode ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="mt-2 px-0"
-            onClick={() => navigate(linkedCustomerHref)}
-          >
-            Mở hồ sơ khách hàng
-          </Button>
-        ) : null}
         <div className="mt-3 grid grid-cols-2 gap-2">
           {phone && !demoMode ? (
             <a
@@ -389,6 +376,29 @@ export function LeadWorkflowPanel({
             <FilePlus2 size={14} /> Báo giá
           </Button>
         </div>
+        {canViewCustomer ? (
+          <div className="mt-2">
+            {lead.customerId ? (
+              <Link
+                to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
+                title="Customer đã liên kết với Lead này; mở hồ sơ hiện có."
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
+              >
+                <Users size={14} /> Chuyển thành Customer
+              </Link>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-10 w-full"
+                disabled
+                title="Lead chưa liên kết với Customer; hiện chưa có API chuyển đổi riêng."
+              >
+                <Users size={14} /> Chuyển thành Customer
+              </Button>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {!demoMode && apiReady ? (
