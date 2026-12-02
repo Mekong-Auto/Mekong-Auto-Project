@@ -29,3 +29,12 @@ spring:
 oem:
   factory:
     url: ${OEM_MOCK_URL:http://localhost:3001}
+
+# Cấu hình bảo mật JWT Resource Server & RBAC (mặc định tắt ở dev để tương thích call nội bộ chưa kèm token)
+parts:
+  security:
+    enabled: ${PARTS_SECURITY_ENABLED:false}
+    issuer: ${PARTS_JWT_ISSUER:http://identity-service:8081}
+    jwk-set-uri: ${PARTS_JWT_JWK_SET_URI:http://localhost:8081/.well-known/jwks.json}
+    audience: ${PARTS_JWT_AUDIENCE:mekong-3s}
+    roles-claim: ${PARTS_JWT_ROLES_CLAIM:roles}
