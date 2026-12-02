@@ -17,7 +17,11 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
 
   const groups = NAV.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)),
+    items: group.items.filter(
+      (item) =>
+        (!item.permission || permissions.includes(item.permission)) &&
+        (!item.roles || item.roles.some((role) => user?.roles.includes(role))),
+    ),
   })).filter((group) => group.items.length > 0);
 
   const toggleGroup = (id: string) => {
