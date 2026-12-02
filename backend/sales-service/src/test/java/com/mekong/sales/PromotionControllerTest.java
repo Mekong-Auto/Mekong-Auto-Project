@@ -114,4 +114,116 @@ class PromotionControllerTest {
                 .header("X-Dev-User-Id", USER).header("X-Dev-Role", "FINANCE_CASHIER"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void createAndPatchEnforceDescriptionMaxLength4000AndPatchNullClears() throws Exception {
+        String okDesc = "a".repeat(4000);
+        String tooLongDesc = "a".repeat(4001);
+        String createOk = """
+                {
+                  "promotionCode": "PROMO-4000",
+                  "promotionName": "Promo",
+                  "description": "%s",
+                  "discountType": "AMOUNT",
+                  "discountValue": 5000000,
+                  "startAt": "2026-12-01T00:00:00Z",
+                  "endAt": "2026-12-31T00:00:00Z",
+                  "terms": {"schema_version": 1, "applicable_variants": [1]}
+                }
+                """.formatted(okDesc);
+        String createTooLong = createOk.replace(okDesc, tooLongDesc);
+
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(createOk)
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isCreated());
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(createTooLong)
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isBadRequest());
+        verify(service, times(1)).create(any());
+
+        when(service.patch(eq(ID), any())).thenAnswer(inv -> {
+            var res = service.get(ID);
+            return res;
+        });
+        mvc.perform(patch(BASE + "/" + ID).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"description\":\"" + okDesc + "\"}")
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isOk());
+        mvc.perform(patch(BASE + "/" + ID).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"description\":\"" + tooLongDesc + "\"}")
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(BASE + "/" + ID).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"description\":null}")
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isOk());
+
+        var captor = org.mockito.ArgumentCaptor.forClass(com.mekong.sales.dto.request.PatchPromotionRequest.class);
+        verify(service, times(2)).patch(eq(ID), captor.capture());
+        var patchCalls = captor.getAllValues();
+        org.assertj.core.api.Assertions.assertThat(patchCalls.get(0).getDescription()).hasSize(4000);
+        org.assertj.core.api.Assertions.assertThat(patchCalls.get(1).hasField("description")).isTrue();
+        org.assertj.core.api.Assertions.assertThat(patchCalls.get(1).getDescription()).isNull();
+    }
+
+    @Test
+    void createAndPatchRejectExtremeExponentDiscountValuesAs400WithoutOom() throws Exception {
+        for (String badVal : new String[]{"1e1000000", "-1e1000000", "1e-1000000", "1.001"}) {
+            String createBody = """
+                    {
+                      "promotionCode": "PROMO-EXP",
+                      "promotionName": "Promo",
+                      "discountType": "AMOUNT",
+                      "discountValue": %s,
+                      "startAt": "2026-12-01T00:00:00Z",
+                      "endAt": "2026-12-31T00:00:00Z",
+                      "terms": {"schema_version": 1, "applicable_variants": [1]}
+                    }
+                    """.formatted(badVal);
+            mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(createBody)
+                    .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(patch(BASE + "/" + ID).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"discountValue\":" + badVal + "}")
+                    .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(service, never()).create(any());
+        verify(service, never()).patch(any(), any());
+    }
+
+    @Test
+    void createAndPatchDeserializeTermsNumbersAsDecimalNodeWithoutAlteringSharedMapper() throws Exception {
+        String createBody = """
+                {
+                  "promotionCode": "PROMO-DEC",
+                  "promotionName": "Promo",
+                  "discountType": "AMOUNT",
+                  "discountValue": 5000000,
+                  "startAt": "2026-12-01T00:00:00Z",
+                  "endAt": "2026-12-31T00:00:00Z",
+                  "terms": {"schema_version": 1, "applicable_variants": [1], "max_discount": 1e-1000000}
+                }
+                """;
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(createBody)
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isCreated());
+        var createCaptor = org.mockito.ArgumentCaptor.forClass(com.mekong.sales.dto.request.CreatePromotionRequest.class);
+        verify(service).create(createCaptor.capture());
+        var createMaxNode = createCaptor.getValue().getTerms().get("max_discount");
+        org.assertj.core.api.Assertions.assertThat(createMaxNode.isBigDecimal()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(createMaxNode.decimalValue()).isEqualByComparingTo("1e-1000000");
+
+        var res = service.get(ID);
+        when(service.patch(eq(ID), any())).thenReturn(res);
+        mvc.perform(patch(BASE + "/" + ID).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"terms\":{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1e-1000000}}")
+                .header("X-Dev-User-Id", USER).header("X-Dev-Role", "SALES_MANAGER"))
+                .andExpect(status().isOk());
+        var patchCaptor = org.mockito.ArgumentCaptor.forClass(com.mekong.sales.dto.request.PatchPromotionRequest.class);
+        verify(service).patch(eq(ID), patchCaptor.capture());
+        var patchMaxNode = patchCaptor.getValue().getTerms().get("max_discount");
+        org.assertj.core.api.Assertions.assertThat(patchMaxNode.isBigDecimal()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(patchMaxNode.decimalValue()).isEqualByComparingTo("1e-1000000");
+    }
 }

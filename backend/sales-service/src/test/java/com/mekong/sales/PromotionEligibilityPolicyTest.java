@@ -1,6 +1,11 @@
 package com.mekong.sales;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.FloatNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mekong.sales.client.VehicleVariantInfo;
 import com.mekong.sales.entity.Promotion;
 import com.mekong.sales.entity.PromotionDiscountType;
@@ -38,7 +43,11 @@ class PromotionEligibilityPolicyTest {
                 "{\"schema_version\":2,\"applicable_variants\":[1]}",
                 "{\"schema_version\":1,\"applicable_variants\":[]}",
                 "{\"schema_version\":1,\"applicable_variants\":[1],\"unknown_key\":true}",
-                "{\"schema_version\":1,\"applicable_variants\":[1],\"applicable_models\":[\"corolla-cross\"]}"
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"applicable_models\":[\"corolla-cross\"]}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":10000000000000.00}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1e1000000}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1.001}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":-0.01}"
         }) {
             assertThatThrownBy(() -> policy.validateTerms(mapper.readTree(bad)))
                     .isInstanceOfSatisfying(PromotionException.class, e -> {
@@ -46,6 +55,59 @@ class PromotionEligibilityPolicyTest {
                         assertThat(e.getCode()).isEqualTo("PROMOTION_TERMS_INVALID");
                     });
         }
+
+        var maxValid = policy.validateTerms(mapper.readTree("""
+                {"schema_version":1,"applicable_variants":[1],"max_discount":9999999999999.99}
+                """));
+        assertThat(maxValid.maxDiscount()).isEqualTo(new BigDecimal("9999999999999.99"));
+
+        var trailingZero = policy.validateTerms(mapper.readTree("""
+                {"schema_version":1,"applicable_variants":[1],"max_discount":1.000}
+                """));
+        assertThat(trailingZero.maxDiscount()).isEqualTo(new BigDecimal("1.00"));
+
+        // Exact DecimalNode + non-finite DoubleNode/FloatNode checks
+        for (var badNode : new com.fasterxml.jackson.databind.JsonNode[]{
+                new DoubleNode(Double.POSITIVE_INFINITY),
+                new DoubleNode(Double.NEGATIVE_INFINITY),
+                new DoubleNode(Double.NaN),
+                new FloatNode(Float.NaN),
+                new DecimalNode(new BigDecimal("1e1000000")),
+                new DecimalNode(new BigDecimal("1e-1000000")),
+                new DecimalNode(new BigDecimal("1.001")),
+                new DecimalNode(new BigDecimal("10000000000000.00"))
+        }) {
+            var obj = mapper.createObjectNode();
+            obj.put("schema_version", 1);
+            obj.putArray("applicable_variants").add(1);
+            obj.set("max_discount", badNode);
+            assertThatThrownBy(() -> policy.validateTerms(obj))
+                    .isInstanceOfSatisfying(PromotionException.class, e -> {
+                        assertThat(e.getStatus()).isEqualTo(422);
+                        assertThat(e.getCode()).isEqualTo("PROMOTION_TERMS_INVALID");
+                    });
+        }
+
+        // Exact BigDecimal JSON deserialization path (prevents DoubleNode underflow of 1e-1000000 -> 0.0)
+        ObjectMapper exactMapper = new ObjectMapper()
+                .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
+        for (String exactBad : new String[]{
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1e-1000000}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1e1000000}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1.001}",
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":10000000000000.00}"
+        }) {
+            var tree = exactMapper.readTree(exactBad);
+            assertThatThrownBy(() -> policy.validateTerms(tree))
+                    .isInstanceOfSatisfying(PromotionException.class, e -> {
+                        assertThat(e.getStatus()).isEqualTo(422);
+                        assertThat(e.getCode()).isEqualTo("PROMOTION_TERMS_INVALID");
+                    });
+        }
+        var exactTrailing = policy.validateTerms(exactMapper.readTree(
+                "{\"schema_version\":1,\"applicable_variants\":[1],\"max_discount\":1.000}"));
+        assertThat(exactTrailing.maxDiscount()).isEqualTo(new BigDecimal("1.00"));
     }
 
     @Test

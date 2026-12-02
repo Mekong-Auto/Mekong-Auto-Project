@@ -2,6 +2,7 @@ package com.mekong.sales.dto.request;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.mekong.sales.entity.PromotionDiscountType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -20,6 +21,7 @@ public class CreatePromotionRequest {
     @NotBlank @Size(max = 160)
     private String promotionName;
 
+    @Size(max = 4000)
     private String description;
 
     @NotNull
@@ -35,6 +37,7 @@ public class CreatePromotionRequest {
     private OffsetDateTime endAt;
 
     @NotNull
+    @JsonDeserialize(using = ExactBigDecimalJsonNodeDeserializer.class)
     private JsonNode terms;
 
     public String getPromotionCode() { return promotionCode; }
@@ -69,8 +72,14 @@ public class CreatePromotionRequest {
         throw new IllegalArgumentException("Unsupported promotion field: " + name);
     }
 
+    private static final BigDecimal MAX_MONETARY_AMOUNT = new BigDecimal("9999999999999.99");
+
     private static BigDecimal normalized(BigDecimal value) {
         if (value == null) throw new IllegalArgumentException("discountValue must not be null");
+        if (value.abs().compareTo(MAX_MONETARY_AMOUNT) > 0) {
+            throw new IllegalArgumentException("discountValue is out of range");
+        }
+        if (value.signum() == 0) return BigDecimal.ZERO;
         BigDecimal normalized = value.stripTrailingZeros();
         return normalized.scale() < 0 ? normalized.setScale(0) : normalized;
     }

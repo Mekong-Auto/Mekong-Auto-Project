@@ -57,7 +57,7 @@ public class PromotionService {
 
     @Transactional(readOnly = true)
     public ApiResponse<List<PromotionResponse>> list(PromotionListRequest request) {
-        var page = promotions.findAll(PromotionSpecifications.filter(request), request.pageable());
+        var page = promotions.findAll(PromotionSpecifications.filter(request, now()), request.pageable());
         return new ApiResponse<>(
                 page.getContent().stream().map(mapper::response).toList(),
                 null,

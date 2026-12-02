@@ -3,6 +3,7 @@ package com.mekong.sales.dto.request;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.mekong.sales.entity.PromotionDiscountType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -15,6 +16,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class PatchPromotionRequest {
+    private static final BigDecimal MAX_MONETARY_AMOUNT = new BigDecimal("9999999999999.99");
     private final Set<String> fields = new HashSet<>();
     private String promotionName;
     private String description;
@@ -22,6 +24,7 @@ public class PatchPromotionRequest {
     private BigDecimal discountValue;
     private OffsetDateTime startAt;
     private OffsetDateTime endAt;
+    @JsonDeserialize(using = ExactBigDecimalJsonNodeDeserializer.class)
     private JsonNode terms;
 
     @Size(min = 1, max = 160)
@@ -32,6 +35,7 @@ public class PatchPromotionRequest {
         promotionName = value.strip();
     }
 
+    @Size(max = 4000)
     public String getDescription() { return description; }
     public void setDescription(String value) {
         fields.add("description");
@@ -49,7 +53,14 @@ public class PatchPromotionRequest {
     public BigDecimal getDiscountValue() { return discountValue; }
     public void setDiscountValue(BigDecimal value) {
         if (value == null) throw new IllegalArgumentException("discountValue must not be null");
+        if (value.abs().compareTo(MAX_MONETARY_AMOUNT) > 0) {
+            throw new IllegalArgumentException("discountValue is out of range");
+        }
         fields.add("discountValue");
+        if (value.signum() == 0) {
+            discountValue = BigDecimal.ZERO;
+            return;
+        }
         BigDecimal normalized = value.stripTrailingZeros();
         discountValue = normalized.scale() < 0 ? normalized.setScale(0) : normalized;
     }

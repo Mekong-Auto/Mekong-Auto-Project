@@ -249,11 +249,15 @@ public class QuotationService {
     public QuotationResponse submit(UUID id) {
         for (int attempt = 0; attempt < 3; attempt++) {
             SalesQuotation precheck = find(id, false);
+            boolean precheckRequiresApproval = pricing.requiresManagerApproval(precheck.getBasePrice(), precheck.getDiscountAmount());
+            QuotationApprovalPolicy.submit(precheck.getApprovalStatus(), precheckRequiresApproval);
             VehicleVariantInfo variant = precheck.getPromotionSnapshot() != null
                     ? requireVariant(precheck.getVariantId())
                     : null;
             QuotationResponse result = writes.execute(tx -> {
                 SalesQuotation quotation = find(id, true);
+                boolean requiresApproval = pricing.requiresManagerApproval(quotation.getBasePrice(), quotation.getDiscountAmount());
+                QuotationApprovalStatus target = QuotationApprovalPolicy.submit(quotation.getApprovalStatus(), requiresApproval);
                 if (quotation.getPromotionSnapshot() != null) {
                     if (variant == null || !quotation.getVariantId().equals(variant.variantId())) {
                         return null;
@@ -271,8 +275,6 @@ public class QuotationService {
                             promotion.getDiscountType(), promotion.getDiscountValue(), terms.maxDiscount(), quotation.getBasePrice());
                     verifyPromotionSnapshotMatches(quotation, promotion, expectedDiscount);
                 }
-                boolean requiresApproval = pricing.requiresManagerApproval(quotation.getBasePrice(), quotation.getDiscountAmount());
-                QuotationApprovalStatus target = QuotationApprovalPolicy.submit(quotation.getApprovalStatus(), requiresApproval);
                 var timestamp = now();
                 requireUnexpired(quotation, timestamp);
                 eligibleLead(leads.findById(quotation.getLeadId()));

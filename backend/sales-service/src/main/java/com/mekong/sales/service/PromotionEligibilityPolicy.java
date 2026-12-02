@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 public class PromotionEligibilityPolicy {
     private static final Set<String> ALLOWED_KEYS = Set.of(
             "schema_version", "applicable_variants", "applicable_models", "max_discount");
+    private static final BigDecimal MAX_MONETARY_AMOUNT = new BigDecimal("9999999999999.99");
 
     public ValidatedTerms validateTerms(JsonNode terms) {
         if (terms == null || !terms.isObject()) {
@@ -70,11 +71,22 @@ public class PromotionEligibilityPolicy {
             if (!maxNode.isNumber()) {
                 throw invalidTerms();
             }
-            BigDecimal raw = maxNode.decimalValue().stripTrailingZeros();
-            if (raw.scale() > 2 || raw.signum() < 0) {
+            if (maxNode.isFloatingPointNumber() && !maxNode.isBigDecimal() && !Double.isFinite(maxNode.doubleValue())) {
                 throw invalidTerms();
             }
-            maxDiscount = raw.setScale(2, RoundingMode.HALF_UP);
+            BigDecimal raw = maxNode.decimalValue();
+            if (raw.signum() < 0 || raw.compareTo(MAX_MONETARY_AMOUNT) > 0) {
+                throw invalidTerms();
+            }
+            if (raw.signum() == 0) {
+                maxDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            } else {
+                BigDecimal normalized = raw.stripTrailingZeros();
+                if (normalized.scale() > 2) {
+                    throw invalidTerms();
+                }
+                maxDiscount = normalized.setScale(2, RoundingMode.HALF_UP);
+            }
         }
 
         return new ValidatedTerms(1, Set.copyOf(variants), models, maxDiscount);

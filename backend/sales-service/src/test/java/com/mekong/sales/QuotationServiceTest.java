@@ -324,6 +324,80 @@ class QuotationServiceTest {
         verify(quotations, never()).saveAndFlush(any());
     }
 
+    @Test void submitRejectsNonDraftWithSnapshotBeforeCallingVehicleOrPromotion() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-EXPIRED");
+        quotation.setPromotionDiscountAmount(new BigDecimal("10.00"));
+        quotation.setDiscountAmount(new BigDecimal("10.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(vehicle.findVariantById(1)).thenThrow(new IllegalStateException("vehicle down"));
+
+        for (QuotationApprovalStatus nonDraft : List.of(
+                QuotationApprovalStatus.PENDING,
+                QuotationApprovalStatus.APPROVED,
+                QuotationApprovalStatus.REJECTED)) {
+            quotation.setApprovalStatus(nonDraft);
+            assertThatThrownBy(() -> service.submit(id))
+                    .isInstanceOf(QuotationTransitionException.class);
+        }
+        verifyNoInteractions(vehicle, promotions);
+    }
+
+    @Test void submitRejectsWhenStatusChangedBetweenPrecheckAndLockBeforeLockingPromotion() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setApprovalStatus(QuotationApprovalStatus.DRAFT);
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-2026");
+        quotation.setPromotionDiscountAmount(new BigDecimal("10.00"));
+        quotation.setDiscountAmount(new BigDecimal("10.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+
+        SalesQuotation lockedApproved = new SalesQuotation();
+        org.springframework.test.util.ReflectionTestUtils.setField(lockedApproved, "id", id);
+        lockedApproved.setLeadId(leadId);
+        lockedApproved.setSalesStaffId(owner);
+        lockedApproved.setVariantId(1);
+        lockedApproved.setBasePrice(new BigDecimal("100.00"));
+        lockedApproved.setDiscountAmount(new BigDecimal("10.00"));
+        lockedApproved.setRegistrationFeeEstimated(new BigDecimal("0.00"));
+        lockedApproved.setInsuranceEstimated(new BigDecimal("0.00"));
+        lockedApproved.setAccessoriesAmount(new BigDecimal("0.00"));
+        lockedApproved.setTotalAmount(new BigDecimal("90.00"));
+        lockedApproved.setApprovalStatus(QuotationApprovalStatus.APPROVED);
+        lockedApproved.setPromotionId(promoId);
+        lockedApproved.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(lockedApproved));
+
+        assertThatThrownBy(() -> service.submit(id))
+                .isInstanceOf(QuotationTransitionException.class);
+        verify(vehicle, times(1)).findVariantById(1);
+        verifyNoInteractions(promotions);
+    }
+
+    @Test void pricingPolicyAndQuotationFieldsRejectExtremeExponentsAndKeepMoneyContract() throws Exception {
+        for (String bad : List.of("1e1000000", "-1e1000000", "1e-1000000", "1.001")) {
+            BigDecimal bd = new BigDecimal(bad);
+            assertThatThrownBy(() -> pricing.calculate(bd, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO))
+                    .isInstanceOf(QuotationException.class);
+        }
+        var ok = pricing.calculate(new BigDecimal("100.000"), new BigDecimal("0E+1000000"), BigDecimal.ZERO, BigDecimal.ZERO);
+        assertThat(ok.basePrice()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(ok.discountAmount()).isEqualTo(new BigDecimal("0.00"));
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertThatThrownBy(() -> mapper.readValue("{\"basePrice\":1e1000000}", PatchQuotationRequest.class))
+                .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
+        var validPatch = mapper.readValue("{\"basePrice\":100.000,\"discountAmount\":0E+1000000}", PatchQuotationRequest.class);
+        assertThat(validPatch.getBasePrice()).isEqualByComparingTo("100");
+        assertThat(validPatch.getDiscountAmount()).isEqualByComparingTo("0");
+    }
+
     private Promotion activePromotion(UUID promoId, String code, BigDecimal value) {
         Promotion p = new Promotion();
         org.springframework.test.util.ReflectionTestUtils.setField(p, "id", promoId);

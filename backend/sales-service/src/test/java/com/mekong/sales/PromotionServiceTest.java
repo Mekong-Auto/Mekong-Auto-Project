@@ -114,6 +114,18 @@ class PromotionServiceTest {
         verify(promotions, never()).saveAndFlush(any());
     }
 
+    @Test
+    void listUsesSingleClockTimestampForFilter() {
+        var page = new org.springframework.data.domain.PageImpl<>(java.util.List.of(buildPromo(PromotionStatus.ACTIVE)));
+        when(promotions.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(page);
+        var req = new com.mekong.sales.dto.request.PromotionListRequest();
+        req.setActiveOnly("true");
+        var res = service.list(req);
+        assertThat(res.data()).hasSize(1);
+        verify(promotions, times(1)).findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class));
+    }
+
     private Promotion buildPromo(PromotionStatus status) {
         Promotion p = new Promotion();
         org.springframework.test.util.ReflectionTestUtils.setField(p, "id", promoId);
