@@ -12,6 +12,8 @@ import com.mekong.parts.service.PartSubstituteService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.mekong.parts.config.SecurityConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
@@ -36,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PartSubstituteController.class)
+@Import(SecurityConfig.class)
 @DisplayName("Unit Test: PartSubstituteController (MockMvc Độc lập)")
 class PartSubstituteControllerUnitTest {
 

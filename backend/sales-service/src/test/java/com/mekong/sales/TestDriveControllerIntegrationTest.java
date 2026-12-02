@@ -53,6 +53,7 @@ class TestDriveControllerIntegrationTest {
     @MockitoBean com.mekong.sales.client.VehicleClient vehicles;
     @MockitoBean LeadAssignmentRepository assignments;
     @MockitoBean QuotationRepository quotations;
+    @MockitoBean PromotionRepository promotions;
     private final String create = "{\"leadId\":\""+ID+"\",\"vin\":\"MR2KUAAG4N0040869\",\"appointmentDate\":\"2030-01-01T09:00:00+07:00\",\"licenseImageUrl\":\"https://example.com/test-p5.jpg\"}";
     @BeforeEach void setup() {
         var response = new TestDriveResponse(ID, ID, ID, null, UUID.fromString(USER), "MR2KUAAG4N0040869",

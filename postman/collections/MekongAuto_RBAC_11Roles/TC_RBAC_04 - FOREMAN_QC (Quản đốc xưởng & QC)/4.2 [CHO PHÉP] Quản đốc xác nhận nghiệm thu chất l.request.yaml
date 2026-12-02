@@ -1,22 +1,115 @@
 $kind: http-request
 name: 4.2 [CHO PHÉP] Quản đốc xác nhận nghiệm thu chất lượng đạt (QC Passed)
-description: "Quản đốc chạy thử và xác nhận xe đạt tiêu chuẩn kỹ thuật (result: PASSED)."
-url: http://localhost:8084/api/v1/services/job-cards/33333333-3333-3333-3333-333333333333/qc-inspections
+description: "Quản đốc chạy thử và xác nhận xe đạt tiêu chuẩn kỹ thuật (result: PASSED) trên Job Card ở trạng thái QC_PENDING bằng RS256 JWT thật."
+url: http://localhost:8084/api/v1/services/job-cards/{{rbac_qc_job_card_id}}/qc-inspections
 method: POST
 headers:
   Accept: application/json
-  Authorization: "{{basic_auth_0d4k}}"
+  Authorization: "Bearer {{live_jwt_foreman_qc}}"
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "inspectorId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "inspectorId": "11111111-1111-4111-8111-111111111107",
       "testDriveRequired": true,
       "checklistItems": "[{\"item\":\"Kiểm tra hệ thống phanh\",\"passed\":true},{\"item\":\"Chạy thử đường trường\",\"passed\":true}]",
       "result": "PASSED"
     }
 scripts:
+  - type: beforeRequest
+    code: |-
+      function getLiveJwt(roleUser, cb) {
+          var key = 'live_jwt_' + roleUser.replace(/\./g, '_');
+          var tsKey = key + '_ts';
+          var cached = pm.collectionVariables.get(key);
+          var cachedAt = Number(pm.collectionVariables.get(tsKey) || 0);
+          var fresh = false;
+          if (cached && (Date.now() - cachedAt) < 30000) {
+              try {
+                  var p = cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+                  var pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(p)));
+                  fresh = Boolean(pl && pl.exp && (pl.exp * 1000 > Date.now() + 60000));
+              } catch (_e) { fresh = false; }
+          }
+          if (fresh) { cb(cached); return; }
+          pm.sendRequest({
+              url: 'http://localhost:8080/api/v1/auth/internal/login',
+              method: 'POST',
+              header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+              body: { mode: 'raw', raw: JSON.stringify({ identifier: roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+          }, function (err, res) {
+              if (!err && res && res.code === 200) {
+                  var tok = res.json().data.accessToken;
+                  pm.collectionVariables.set(key, tok);
+                  pm.collectionVariables.set(tsKey, String(Date.now()));
+                  cb(tok);
+              }
+          });
+      }
+      var base = 'http://localhost:8084/api/v1/services/job-cards';
+      getLiveJwt('foreman.qc', function (foremanTok) {
+          var authForeman = 'Bearer ' + foremanTok;
+          pm.request.headers.upsert({ key: 'Authorization', value: authForeman });
+          getLiveJwt('service.advisor', function (advisorTok) {
+              var authAdvisor = 'Bearer ' + advisorTok;
+              pm.sendRequest({
+                  url: base,
+                  method: 'POST',
+                  header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
+                  body: {
+                      mode: 'raw',
+                      raw: JSON.stringify({
+                          vin: 'RL4BZ3CDX00000002',
+                          customerId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                          serviceAdvisorId: '11111111-1111-4111-8111-111111111106',
+                          foremanId: '11111111-1111-4111-8111-111111111107',
+                          intakeOdometer: 18500,
+                          fuelLevel: 'HALF',
+                          initialSymptoms: 'RBAC_04.2 QC inspection fixture',
+                          serviceType: 'GENERAL_REPAIR'
+                      })
+                  }
+              }, function (err, jcRes) {
+                  if (err || !jcRes || jcRes.code !== 201) return;
+                  var jcId = jcRes.json().id;
+                  pm.collectionVariables.set('rbac_qc_job_card_id', jcId);
+                  pm.sendRequest({
+                      url: base + '/' + jcId + '/tasks',
+                      method: 'POST',
+                      header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
+                      body: { mode: 'raw', raw: JSON.stringify({ taskName: 'Hang muc chuan bi QC', standardLaborHours: 1.0, hourlyRate: 300000 }) }
+                  }, function (tErr, tRes) {
+                      if (tErr || !tRes || tRes.code !== 201) return;
+                      var patchStatus = function (url, auth, next) {
+                          pm.sendRequest({ url: url, method: 'PATCH', header: { Accept: 'application/json', Authorization: auth } }, function () { if (next) next(); });
+                      };
+                      var advanceCard = function () {
+                          patchStatus(base + '/' + jcId + '/status?status=QUOTED', authAdvisor, function () {
+                              patchStatus(base + '/' + jcId + '/status?status=CUSTOMER_APPROVED', authAdvisor, function () {
+                                  patchStatus(base + '/' + jcId + '/status?status=IN_PROGRESS', authForeman, function () {
+                                      patchStatus(base + '/' + jcId + '/status?status=QC_PENDING', authForeman);
+                                  });
+                              });
+                          });
+                      };
+                      pm.sendRequest({ url: base + '/' + jcId + '/tasks', method: 'GET', header: { Accept: 'application/json', Authorization: authForeman } }, function (lErr, lRes) {
+                          var tasks = (!lErr && lRes && lRes.code === 200) ? (lRes.json() || []) : [{ id: tRes.json().id }];
+                          var idx = 0;
+                          var finishNext = function () {
+                              if (idx >= tasks.length) { advanceCard(); return; }
+                              var tid = tasks[idx++].id;
+                              patchStatus(base + '/' + jcId + '/tasks/' + tid + '/status?status=IN_PROGRESS', authForeman, function () {
+                                  patchStatus(base + '/' + jcId + '/tasks/' + tid + '/complete', authForeman, finishNext);
+                              });
+                          };
+                          finishNext();
+                      });
+                  });
+              });
+          });
+      });
+    language: text/javascript
   - type: afterResponse
     code: |-
       pm.test('TC_RBAC_04.2 - Quản đốc tạo phiếu nghiệm thu QC PASSED thành công (HTTP 201 Created)', function () {

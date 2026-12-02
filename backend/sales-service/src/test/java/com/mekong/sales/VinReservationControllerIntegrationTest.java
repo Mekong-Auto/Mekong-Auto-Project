@@ -50,6 +50,7 @@ class VinReservationControllerIntegrationTest {
     @MockitoBean TestDriveRepository appointments;
     @MockitoBean TestDriveLockRepository locks;
     @MockitoBean QuotationRepository quotations;
+    @MockitoBean PromotionRepository promotions;
     @MockitoBean VinReservationService service;
     @MockitoBean com.mekong.sales.client.VehicleClient vehicle;
 

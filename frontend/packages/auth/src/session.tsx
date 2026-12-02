@@ -1,64 +1,164 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthSession, CurrentUser } from '@mekong/types';
+import { apiEndpoints } from '@mekong/api-client';
+import { permissionsForRoles } from './permissions';
+import { getDefaultRouteForRoles } from './roles';
+import { logoutAllSessions, refreshWithCookie, type AuthPortalScope } from './auth-api';
 
 interface AuthContextValue {
   session: AuthSession | null;
   user: CurrentUser | null;
   isAuthenticated: boolean;
+  isInitializing: boolean;
   signIn: (session: AuthSession) => void;
-  signOut: () => void;
+  signOut: () => Promise<void>;
+  signOutAll: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const STORAGE_KEY = 'mekong.auth.session';
+const PORTAL_HINT_KEY = 'mekong.auth.portal';
+const inFlightRefresh = new Map<AuthPortalScope, Promise<AuthSession>>();
 
-/**
- * Giữ phiên đăng nhập qua lần tải lại trang (sessionStorage — mất khi đóng tab).
- * Token thật sẽ do identity-service cấp; ở đây chỉ lưu session để điều hướng không bị mất.
- */
-function readStoredSession(): AuthSession | null {
+function refreshOnce(portal: AuthPortalScope): Promise<AuthSession> {
+  const existing = inFlightRefresh.get(portal);
+  if (existing) {
+    return existing;
+  }
+  const promise = refreshWithCookie(portal).finally(() => {
+    inFlightRefresh.delete(portal);
+  });
+  inFlightRefresh.set(portal, promise);
+  return promise;
+}
+
+function normalizeSession(session: AuthSession): AuthSession {
+  const mergedPermissions = Array.from(
+    new Set([...(session.user.permissions ?? []), ...permissionsForRoles(session.user.roles)]),
+  );
+  return {
+    ...session,
+    user: {
+      ...session.user,
+      permissions: mergedPermissions,
+      defaultRoute: session.user.defaultRoute ?? getDefaultRouteForRoles(session.user.roles),
+    },
+  };
+}
+
+function readPortalHint(): AuthPortalScope | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AuthSession) : null;
+    const val = window.sessionStorage.getItem(PORTAL_HINT_KEY);
+    return val === 'customer' || val === 'internal' ? val : null;
   } catch {
     return null;
   }
 }
 
-function persistSession(session: AuthSession | null): void {
+function persistPortalHint(portal: AuthPortalScope | null): void {
   if (typeof window === 'undefined') return;
   try {
-    if (session) window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    else window.sessionStorage.removeItem(STORAGE_KEY);
+    if (portal) {
+      window.sessionStorage.setItem(PORTAL_HINT_KEY, portal);
+    } else {
+      window.sessionStorage.removeItem(PORTAL_HINT_KEY);
+    }
   } catch {
-    // Bỏ qua lỗi storage (chế độ riêng tư, quota…) — phiên vẫn hoạt động trong bộ nhớ.
+    // Bỏ qua lỗi storage
   }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [isInitializing, setIsInitializing] = useState<boolean>(() => readPortalHint() !== null);
+
+  useEffect(() => {
+    const hint = readPortalHint();
+    if (!hint) {
+      setIsInitializing(false);
+      return;
+    }
+
+    let cancelled = false;
+    refreshOnce(hint)
+      .then((restored) => {
+        if (!cancelled) {
+          setSession(normalizeSession(restored));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          persistPortalHint(null);
+          setSession(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsInitializing(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const signIn = useCallback((next: AuthSession) => {
-    persistSession(next);
-    setSession(next);
+    const normalized = normalizeSession(next);
+    const portal: AuthPortalScope = normalized.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
+    persistPortalHint(portal);
+    setSession(normalized);
   }, []);
 
-  const signOut = useCallback(() => {
-    persistSession(null);
+  const signOut = useCallback(async () => {
+    const current = session;
+    persistPortalHint(null);
     setSession(null);
-  }, []);
+
+    if (current?.accessToken && !current.accessToken.startsWith('demo')) {
+      const portalScope = current.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
+      try {
+        await fetch(`${apiEndpoints.auth}/api/v1/auth/${portalScope}/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${current.accessToken}`,
+          },
+          credentials: 'include',
+          body: JSON.stringify({ refreshToken: current.refreshToken ?? '' }),
+        });
+      } catch {
+        // Bỏ qua lỗi mạng khi đăng xuất cục bộ
+      }
+    }
+  }, [session]);
+
+  const signOutAll = useCallback(async () => {
+    const current = session;
+    persistPortalHint(null);
+    setSession(null);
+
+    if (current?.accessToken && !current.accessToken.startsWith('demo')) {
+      try {
+        await logoutAllSessions(current.accessToken);
+      } catch {
+        // Bỏ qua lỗi mạng
+      }
+    }
+  }, [session]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       user: session?.user ?? null,
       isAuthenticated: session !== null,
+      isInitializing,
       signIn,
       signOut,
+      signOutAll,
     }),
-    [session, signIn, signOut],
+    [session, isInitializing, signIn, signOut, signOutAll],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

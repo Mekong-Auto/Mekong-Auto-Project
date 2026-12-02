@@ -5,9 +5,13 @@ import com.mekong.sales.dto.response.ContractResponse;
 import com.mekong.sales.entity.ContractItemType;
 import com.mekong.sales.entity.ContractPaymentMethod;
 import com.mekong.sales.entity.ContractStatus;
+import com.mekong.sales.exception.ContractException;
 import com.mekong.sales.service.ContractService;
 import com.mekong.sales.security.CurrentActor;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -18,7 +22,12 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -45,11 +54,14 @@ class ContractControllerTest {
                     .content("{\"reservationId\":\"" + ID + "\"}")).andExpect(status().is(write ? 201 : 403));
             mvc.perform(patch(BASE + "/" + ID).headers(headers(role)).contentType("application/json").content("{}"))
                     .andExpect(status().is(write ? 200 : 403));
+            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers(role)))
+                    .andExpect(status().is(write ? 200 : 403));
         }
     }
 
     @Test void anonymousAndStaffFilterAndInvalidFields() throws Exception {
         mvc.perform(get(BASE)).andExpect(status().isUnauthorized());
+        mvc.perform(post(BASE + "/" + ID + "/sign")).andExpect(status().isUnauthorized());
         mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers("SALES_MANAGER")))
                 .andExpect(status().isNotFound());
         mvc.perform(get(BASE + "?salesStaffId=invalid").headers(headers("CAR_SALES_STAFF"))).andExpect(status().isForbidden());
@@ -93,6 +105,104 @@ class ContractControllerTest {
                 .andExpect(jsonPath("$.data.items.length()").value(2))
                 .andExpect(jsonPath("$.data.items[0].id").value(itemId.toString()))
                 .andExpect(jsonPath("$.data.items[1].lineTotal").value(25.00));
+    }
+
+    @Test void signAcceptsEmptyBodyAndEmptyObjectAndRejectsInvalidPayloads() throws Exception {
+        UUID contractId = UUID.fromString(ID);
+        UUID itemId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+        OffsetDateTime signedAtUtc = OffsetDateTime.of(2026, 12, 1, 4, 30, 0, 0, ZoneOffset.UTC);
+        var snapshotItems = List.of(new ContractItemResponse(
+                itemId, ContractItemType.VEHICLE, "Xe theo báo giá BG-2026-0001",
+                1, new BigDecimal("1000.00"), new BigDecimal("0.00"), new BigDecimal("1000.00"), null));
+        var response = new ContractResponse(contractId, "HDMB-2026-0001", UUID.randomUUID(), contractId,
+                UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
+                new BigDecimal("1000.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
+                ContractPaymentMethod.CASH, signedAtUtc, false, snapshotItems, signedAtUtc, signedAtUtc);
+        when(service.sign(contractId)).thenReturn(response);
+
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(ID))
+                .andExpect(jsonPath("$.data.signedAt").value("2026-12-01T04:30:00Z"))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(itemId.toString()));
+
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER"))
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signedAt").value("2026-12-01T04:30:00Z"));
+
+        clearInvocations(service);
+
+        String oversized = "{\"extra\":\"" + "a".repeat(65536) + "\"}";
+        for (String invalid : new String[]{
+                "{\"signedAt\":\"2026-12-01T04:30:00Z\"}",
+                "{\"extra\":true}",
+                oversized,
+                "{} trailing",
+                "null",
+                "[]",
+                "\"text\"",
+                "123"
+        }) {
+            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF"))
+                            .contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+
+        mvc.perform(post(BASE + "/not-a-uuid/sign").headers(headers("CAR_SALES_STAFF")))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).sign(any());
+    }
+
+    @Test void signAllowsExactly4096ByteEmptyObject() throws Exception {
+        UUID contractId = UUID.fromString(ID);
+        OffsetDateTime signedAtUtc = OffsetDateTime.of(2026, 12, 1, 4, 30, 0, 0, ZoneOffset.UTC);
+        var response = new ContractResponse(contractId, "HDMB-2026-0001", UUID.randomUUID(), contractId,
+                UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
+                new BigDecimal("1000.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
+                ContractPaymentMethod.CASH, signedAtUtc, false, List.of(), signedAtUtc, signedAtUtc);
+        when(service.sign(contractId)).thenReturn(response);
+
+        String exact4096 = "{}" + " ".repeat(4094);
+        assertThat(exact4096.getBytes(StandardCharsets.UTF_8)).hasSize(4096);
+
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF"))
+                        .contentType("application/json").content(exact4096))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.signedAt").value("2026-12-01T04:30:00Z"));
+
+        verify(service, times(1)).sign(contractId);
+    }
+
+    @Test void signRejectsOver4096BytesTrailingAndMalformedJsonWithoutCallingService() throws Exception {
+        String over4096WithTrailer = "{}" + " ".repeat(4094) + "x";
+        String over4096Spaces = "{}" + " ".repeat(4095);
+        assertThat(over4096WithTrailer.getBytes(StandardCharsets.UTF_8)).hasSize(4097);
+        assertThat(over4096Spaces.getBytes(StandardCharsets.UTF_8)).hasSize(4097);
+
+        for (String invalid : new String[]{
+                over4096WithTrailer,
+                over4096Spaces,
+                "{}{}",
+                "{",
+                "{\"signedAt\":null}"
+        }) {
+            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF"))
+                            .contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+
+        verify(service, never()).sign(any());
+    }
+
+    @Test void signWrongOwnerReturns404() throws Exception {
+        UUID contractId = UUID.fromString(ID);
+        when(service.sign(contractId)).thenThrow(new ContractException(404, "CONTRACT_NOT_FOUND"));
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONTRACT_NOT_FOUND"));
     }
 
     private static org.springframework.http.HttpHeaders headers(String role) {

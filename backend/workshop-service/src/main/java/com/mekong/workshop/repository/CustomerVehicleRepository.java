@@ -10,4 +10,6 @@ import java.util.UUID;
 @Repository
 public interface CustomerVehicleRepository extends JpaRepository<CustomerVehicle, String> {
     List<CustomerVehicle> findByCustomerId(UUID customerId);
+
+    List<CustomerVehicle> findByVinIn(List<String> vins);
 }

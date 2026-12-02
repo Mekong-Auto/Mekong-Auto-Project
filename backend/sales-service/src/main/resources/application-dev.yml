@@ -13,5 +13,6 @@ sales:
     finance-confirmations-enabled: true
     analytics-enabled: true
     customer-progress-enabled: true
+    promotions-enabled: true
   vehicle:
     dev-jdbc-enabled: true

@@ -1,0 +1,42 @@
+server:
+  port: ${SERVER_PORT:8081}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/mekong_identity}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:MekongAuto2026!Secure}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+identity:
+  jwt:
+    issuer: ${IDENTITY_JWT_ISSUER:http://identity-service:8081}
+    access-token-ttl-seconds: ${IDENTITY_JWT_TTL_SECONDS:900}
+    refresh-token-ttl-seconds: ${IDENTITY_REFRESH_TTL_SECONDS:604800}
+    remember-me-ttl-seconds: ${IDENTITY_REMEMBER_ME_TTL_SECONDS:2592000}
+    key-id: ${IDENTITY_JWT_KEY_ID:mekong-identity-key-1}
+  security:
+    dev-otp-echo: ${IDENTITY_DEV_OTP_ECHO:false}
+    otp-ttl-seconds: 300
+    otp-max-attempts: 5
+    otp-resend-cooldown-seconds: 60
+    max-failed-attempts: 5
+    lockout-seconds: 300
+  cookie:
+    secure: ${IDENTITY_COOKIE_SECURE:false}
+    same-site: ${IDENTITY_COOKIE_SAME_SITE:Lax}
+
+logging:
+  level:
+    com.mekong.identity: INFO

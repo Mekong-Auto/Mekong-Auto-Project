@@ -54,8 +54,14 @@ public abstract class QuotationFields {
     }
     @JsonIgnore public boolean hasField(String name) { return fields.contains(name); }
     @JsonAnySetter public void rejectUnknown(String name, Object value) { throw new IllegalArgumentException("Unsupported quotation field"); }
+    private static final BigDecimal MAX_MONETARY_AMOUNT = new BigDecimal("9999999999999.99");
+
     private static BigDecimal normalized(BigDecimal value) {
         if (value == null) throw new IllegalArgumentException("Quotation values must not be null");
+        if (value.abs().compareTo(MAX_MONETARY_AMOUNT) > 0) {
+            throw new IllegalArgumentException("Quotation values are out of range");
+        }
+        if (value.signum() == 0) return BigDecimal.ZERO;
         BigDecimal normalized = value.stripTrailingZeros();
         return normalized.scale() < 0 ? normalized.setScale(0) : normalized;
     }

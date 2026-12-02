@@ -13,8 +13,11 @@ function useCrumbs() {
   const item = ALL_NAV_ITEMS.find((entry) => pathname === entry.path);
   const group = NAV.find((entry) => entry.items.some((navItem) => navItem.path === pathname));
   if (item && group) return [group.label, item.label];
-  const parent = ALL_NAV_ITEMS.find((entry) => pathname.startsWith(entry.path) && entry.path !== '/staff');
-  if (parent) return ['Xưởng dịch vụ', parent.label, 'Chi tiết'];
+  const parent = ALL_NAV_ITEMS.find((entry) => pathname.startsWith(`${entry.path}/`) && entry.path !== '/staff');
+  if (parent) {
+    const parentGroup = NAV.find((entry) => entry.items.some((navItem) => navItem.path === parent.path));
+    return [parentGroup?.label ?? 'Mekong Auto', parent.label, 'Chi tiết'];
+  }
   return ['Mekong Auto', 'Staff Portal'];
 }
 

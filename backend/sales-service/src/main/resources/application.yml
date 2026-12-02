@@ -51,6 +51,7 @@ sales:
     analytics-enabled: false
     customer-progress-enabled: false
     license-image-storage-enabled: ${SALES_LICENSE_IMAGE_STORAGE_ENABLED:false}
+    promotions-enabled: false
   license-storage:
     endpoint: ${SALES_LICENSE_STORAGE_ENDPOINT:}
     bucket: ${SALES_LICENSE_STORAGE_BUCKET:mekong-sales-private}

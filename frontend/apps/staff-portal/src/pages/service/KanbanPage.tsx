@@ -22,13 +22,6 @@ const BAY_TONE: Record<Bay['status'], string> = {
   FREE: 'border-line bg-white text-muted/60',
 };
 
-function bayStatusFor(status: JobStatus): Bay['status'] {
-  if (status === 'IN_PROGRESS') return 'BUSY';
-  if (status === 'QC_PENDING') return 'QC';
-  if (status === 'COMPLETED') return 'DONE';
-  return 'FREE';
-}
-
 export function KanbanPage() {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobCard[]>(seedJobs);

@@ -87,13 +87,61 @@ class P2FeatureServiceTest {
         JobTaskRepository tasks = mock(JobTaskRepository.class);
         ServiceQuotationRepository quotations = mock(ServiceQuotationRepository.class);
         CsatSurveyRepository surveys = mock(CsatSurveyRepository.class);
-        JobCard card = new JobCard(); card.setId(UUID.randomUUID()); card.setStatus("COMPLETED");
-        when(cards.findAll()).thenReturn(List.of(card));
-        ServiceQuotation quotation = new ServiceQuotation(); quotation.setJobCardId(card.getId());
-        quotation.setGrandTotal(BigDecimal.TEN); quotation.setQuotationVersion(2);
-        when(quotations.findByJobCardIdInAndStatus(anyList(), eq("APPROVED"))).thenReturn(List.of(quotation));
-        CsatSurvey survey = new CsatSurvey(); survey.setRating(4); when(surveys.findAll()).thenReturn(List.of(survey));
+        when(cards.count()).thenReturn(1L);
+        when(cards.countGroupedByStatus()).thenReturn(List.<Object[]>of(new Object[] {"COMPLETED", 1L}));
+        when(tasks.findDistinctBayIdsByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
+                .thenReturn(List.of((short) 1));
+        when(bays.countByActiveTrue()).thenReturn(2L);
+        when(bays.countByActiveTrueAndIdIn(Set.of((short) 1))).thenReturn(1L);
+        when(bays.countByActiveFalse()).thenReturn(1L);
+        when(quotations.sumLatestApprovedRevenue()).thenReturn(BigDecimal.TEN);
+        when(surveys.aggregateRating()).thenReturn(List.<Object[]>of(new Object[] {4.0, 1L}));
         DashboardSummaryDTO result = new DashboardService(cards, bays, tasks, quotations, surveys).summary();
         assertEquals(BigDecimal.TEN, result.totalRevenue()); assertEquals(4, result.averageCsat());
+        assertEquals(1L, result.csatCount());
+        assertEquals(1L, result.totalJobCards());
+        verify(quotations).sumLatestApprovedRevenue();
+        verify(surveys).aggregateRating();
+        verify(cards, never()).findAll();
+        verify(tasks, never()).findAll();
+        verify(bays, never()).findAll();
+        verify(surveys, never()).findAll();
+    }
+
+    @Test
+    void dashboardUsesDateFilteredAggregatesWithoutNullQueryBounds() {
+        JobCardRepository cards = mock(JobCardRepository.class);
+        ServiceBayRepository bays = mock(ServiceBayRepository.class);
+        JobTaskRepository tasks = mock(JobTaskRepository.class);
+        ServiceQuotationRepository quotations = mock(ServiceQuotationRepository.class);
+        CsatSurveyRepository surveys = mock(CsatSurveyRepository.class);
+        LocalDateTime from = LocalDateTime.of(2026, 12, 1, 0, 0);
+        LocalDateTime to = LocalDateTime.of(2026, 12, 31, 23, 59, 59);
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        OffsetDateTime expectedFrom = from.atZone(zone).toOffsetDateTime();
+        OffsetDateTime expectedTo = to.atZone(zone).toOffsetDateTime();
+        when(cards.countGroupedByStatus()).thenReturn(List.of());
+        when(tasks.findDistinctBayIdsByStatusIn(anyList())).thenReturn(List.of());
+        when(quotations.sumLatestApprovedRevenue(from, null)).thenReturn(BigDecimal.ZERO);
+        when(quotations.sumLatestApprovedRevenue(null, to)).thenReturn(BigDecimal.ZERO);
+        when(quotations.sumLatestApprovedRevenue(from, to)).thenReturn(BigDecimal.ZERO);
+        when(surveys.aggregateRatingFrom(expectedFrom)).thenReturn(List.<Object[]>of(new Object[] {0.0, 0L}));
+        when(surveys.aggregateRatingTo(expectedTo)).thenReturn(List.<Object[]>of(new Object[] {0.0, 0L}));
+        when(surveys.aggregateRatingBetween(expectedFrom, expectedTo))
+                .thenReturn(List.<Object[]>of(new Object[] {0.0, 0L}));
+
+        DashboardService service = new DashboardService(cards, bays, tasks, quotations, surveys);
+        service.summary(from, null);
+        service.summary(null, to);
+        service.summary(from, to);
+
+        verify(quotations).sumLatestApprovedRevenue(from, null);
+        verify(quotations).sumLatestApprovedRevenue(null, to);
+        verify(quotations).sumLatestApprovedRevenue(from, to);
+        verify(surveys).aggregateRatingFrom(expectedFrom);
+        verify(surveys).aggregateRatingTo(expectedTo);
+        verify(surveys).aggregateRatingBetween(expectedFrom, expectedTo);
+        verify(quotations, never()).sumLatestApprovedRevenue();
+        verify(surveys, never()).aggregateRating();
     }
 }

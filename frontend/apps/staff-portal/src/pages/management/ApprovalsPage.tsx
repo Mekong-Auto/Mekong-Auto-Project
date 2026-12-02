@@ -5,7 +5,6 @@ import type { Quote, VinHold } from '../../data/types';
 import { Badge, Button, Card, CardHead, DataTable, PageHeader, Segmented, buttonClass } from '@mekong/ui';
 import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
 import { approvalTier, requiresApproval } from '../../features/sales/lib/approval';
-import { statusOf } from '../../shared/lib/status';
 
 type Tab = 'DISCOUNT' | 'VIN';
 

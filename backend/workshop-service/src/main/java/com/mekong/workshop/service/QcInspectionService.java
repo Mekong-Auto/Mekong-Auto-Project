@@ -1,40 +1,110 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.dto.ServiceProgressEvent;
+import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.entity.QcInspection;
+import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.JobCardRepository;
-import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 public class QcInspectionService {
 
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private final QcInspectionRepository inspectionRepository;
     private final JobCardRepository jobCardRepository;
+    private final JobTaskRepository jobTaskRepository;
+    private final WorkshopPersonnelRepository personnelRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     public QcInspectionService(QcInspectionRepository inspectionRepository,
-                               JobCardRepository jobCardRepository) {
+                               JobCardRepository jobCardRepository,
+                               JobTaskRepository jobTaskRepository,
+                               WorkshopPersonnelRepository personnelRepository,
+                               SimpMessagingTemplate messagingTemplate) {
         this.inspectionRepository = inspectionRepository;
         this.jobCardRepository = jobCardRepository;
+        this.jobTaskRepository = jobTaskRepository;
+        this.personnelRepository = personnelRepository;
+        this.messagingTemplate = messagingTemplate;
     }
 
-    public QcInspection create(QcInspection inspection) {
-        if (inspection.getJobCardId() == null || !jobCardRepository.existsById(inspection.getJobCardId())) {
+    @Transactional
+    public QcInspection create(QcInspection inspection, Authentication authentication) {
+        var jobCard = inspection.getJobCardId() == null ? null
+                : jobCardRepository.findById(inspection.getJobCardId()).orElse(null);
+        if (jobCard == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
         }
+        if (!"QC_PENDING".equals(jobCard.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Chỉ có thể kiểm tra chất lượng khi Job Card đang ở trạng thái QC_PENDING.");
+        }
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId());
+        if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Tất cả hạng mục công việc phải hoàn thành trước khi nghiệm thu QC.");
+        }
+        inspection.setInspectorId(resolveInspectorId(authentication));
         if (inspection.getInspectedAt() == null) {
-            inspection.setInspectedAt(LocalDateTime.now());
+            inspection.setInspectedAt(LocalDateTime.now(VIETNAM_ZONE));
         }
         if (inspection.getTestDriveRequired() == null) {
             inspection.setTestDriveRequired(false);
         }
-        return inspectionRepository.save(inspection);
+        QcInspection saved = inspectionRepository.save(inspection);
+        jobTaskRepository.findByJobCardId(saved.getJobCardId()).stream().findFirst().ifPresent(task -> {
+            ServiceProgressEvent event = new ServiceProgressEvent("TASK_STATUS_UPDATED",
+                    TaskProgressPayload.from(task), "QC",
+                    OffsetDateTime.now(VIETNAM_ZONE).toString(), null);
+            ServiceProgressEvents.publishAfterCommit(messagingTemplate, event);
+        });
+        return saved;
+    }
+
+    private UUID resolveInspectorId(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Không xác định được nhân sự nghiệm thu QC.");
+        }
+        boolean authorizedRole = authentication.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .anyMatch(role -> List.of("ROLE_FOREMAN_QC", "ROLE_SERVICE_ADVISOR").contains(role));
+        if (!authorizedRole) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Tài khoản không có quyền nghiệm thu QC.");
+        }
+        String principal = authentication.getName();
+        WorkshopPersonnel personnel = null;
+        try {
+            personnel = personnelRepository.findById(UUID.fromString(principal)).orElse(null);
+        } catch (IllegalArgumentException ignored) {
+            // Local Basic-auth principals are resolved by their configured login name.
+        }
+        if (personnel == null) {
+            personnel = personnelRepository.findByLoginUsername(principal).orElse(null);
+        }
+        if (personnel == null || !List.of("FOREMAN_QC", "SERVICE_ADVISOR")
+                .contains(personnel.getRoleCode().toUpperCase(java.util.Locale.ROOT))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Tài khoản chưa được liên kết với nhân sự có quyền nghiệm thu QC.");
+        }
+        return personnel.getId();
     }
 
     public List<QcInspection> getByJobCard(UUID jobCardId) {

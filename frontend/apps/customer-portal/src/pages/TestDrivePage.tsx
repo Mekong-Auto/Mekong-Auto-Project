@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { useMutation } from '@tanstack/react-query';
@@ -8,7 +8,6 @@ import { ArrowRight, CalendarDays, Check, Clock, MapPin, Phone, ShieldCheck } fr
 import { vehicleModels } from '../data/catalog';
 import { dealer } from '../data/content';
 import { createTestDrive } from '../services/bookings';
-import { cn } from '../lib/cn';
 import { formatDate, formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';

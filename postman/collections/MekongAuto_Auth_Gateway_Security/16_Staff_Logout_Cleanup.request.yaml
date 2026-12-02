@@ -1,0 +1,23 @@
+$kind: http-request
+name: "16. [POSITIVE] Đăng xuất phiên nhân viên sales.staff01 (Dọn phiên test)"
+description: "Đăng xuất phiên đã tạo ở bước 03 để thu hồi accessToken và xóa refreshToken trên Redis."
+url: "{{gateway_base_url}}/api/v1/auth/internal/logout"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: "Bearer {{staff_access_token}}"
+body:
+  type: json
+  content: |-
+    {
+      "refreshToken": "{{staff_refresh_token}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-16 - Đăng xuất thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 16000
