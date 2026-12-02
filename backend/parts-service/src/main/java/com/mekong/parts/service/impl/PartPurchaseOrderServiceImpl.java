@@ -314,6 +314,10 @@ public class PartPurchaseOrderServiceImpl implements PartPurchaseOrderService {
         }
 
         // Kiểm tra tính hợp lệ của trạng thái đơn hàng
+        if (po.getOrderStatus() == PartPurchaseOrderStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Đơn đặt hàng đã bị hủy (CANCELLED), không thể nhận hàng vào kho.");
+        }
         if (po.getOrderStatus() == PartPurchaseOrderStatus.DRAFT) {
             throw new IllegalStateException(
                     "Không thể nhận hàng cho đơn đặt hàng đang ở trạng thái DRAFT. Đơn phải được gửi sang hãng (ORDERED_FACTORY hoặc IN_TRANSIT) trước khi nhận kho.");

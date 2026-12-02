@@ -935,6 +935,42 @@
           }
         },
         {
+          "name": "6.5b Hủy đơn đặt hàng bù (Backorder Cancel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cancelReason\": \"Khách hàng hủy lệnh sửa chữa\",\n  \"cancelledBy\": \"{{warehouseStaffId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/backorders/{{poId}}/cancel",
+              "protocol": "http",
+              "host": [
+                "localhost:8085"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parts",
+                "backorders",
+                "{{poId}}",
+                "cancel"
+              ],
+              "query": []
+            }
+          }
+        },
+        {
           "name": "6.6 Tạo đơn mua hàng OEM kho",
           "request": {
             "method": "POST",

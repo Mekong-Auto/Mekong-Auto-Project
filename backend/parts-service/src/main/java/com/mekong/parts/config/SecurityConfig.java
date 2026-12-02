@@ -104,6 +104,8 @@ public class SecurityConfig {
                         // 3. Backorders & OEM Purchase Orders
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/backorders/**", "/api/v1/parts/purchase-orders/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FINANCE_CASHIER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/parts/backorders/*/cancel")
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/parts/backorders/*/receive",
                                 "/api/v1/parts/purchase-orders",

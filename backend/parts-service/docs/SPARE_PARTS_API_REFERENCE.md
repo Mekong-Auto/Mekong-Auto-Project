@@ -26,7 +26,7 @@ Khi có lỗi nghiệp vụ hoặc dữ liệu không hợp lệ:
 
 ---
 
-## MỤC LỤC 15 NHÓM NGHIỆP VỤ & 38 ENDPOINTS THỰC TẾ
+## MỤC LỤC 15 NHÓM NGHIỆP VỤ & 39 ENDPOINTS THỰC TẾ
 
 1. [Database Health Check](#1-database-health-check) (1 API)
 2. [Parts Catalog CRUD](#2-parts-catalog-crud) (7 APIs)
@@ -37,7 +37,7 @@ Khi có lỗi nghiệp vụ hoặc dữ liệu không hợp lệ:
 7. [Reserve](#7-reserve) (1 API)
 8. [Release](#8-release) (1 API)
 9. [Issue](#9-issue) (1 API)
-10. [Backorder](#10-backorder) (4 APIs)
+10. [Backorder](#10-backorder) (5 APIs)
 11. [OEM Purchase Orders](#11-oem-purchase-orders) (4 APIs)
 12. [Part Substitutes](#12-part-substitutes) (5 APIs)
 13. [POS Counter Sales](#13-pos-counter-sales) (4 APIs)
@@ -381,6 +381,24 @@ Khi có lỗi nghiệp vụ hoặc dữ liệu không hợp lệ:
 - **Path Params:** `poId` (UUID).
 - **Response 200 OK:** `PartBackorderResponseDTO`.
 - **Trạng thái:** Đã merge.
+
+### 10.5 Hủy đơn đặt hàng bù (Backorder Cancel - Trước khi hàng về)
+- **HTTP Method:** `POST`
+- **Endpoint:** `/api/v1/parts/backorders/{poId}/cancel`
+- **Path Params:** `poId` (UUID).
+- **Request Body (`PartBackorderCancelRequestDTO`, optional):**
+  ```json
+  {
+    "cancelReason": "Khách hàng hủy lệnh sửa chữa",
+    "cancelledBy": "c1d2e3f4-1111-2222-3333-444455556666"
+  }
+  ```
+- **Quy tắc nghiệp vụ:**
+  - Cho phép hủy khi đơn Backorder đang ở trạng thái `DRAFT` hoặc `ORDERED_FACTORY` -> chuyển `orderStatus` sang `CANCELLED`, lưu `cancelledAt` (UTC) và `cancelReason`.
+  - **Idempotent:** Nếu đơn đã ở trạng thái `CANCELLED`, trả về `200 OK` giữ nguyên dữ liệu đã hủy.
+  - **409 Conflict:** Từ chối nếu đơn đã chuyển sang `IN_TRANSIT` / `RECEIVED` hoặc nếu `poId` là đơn nhập kho thông thường (`PO-*` không gắn Job Card).
+  - Migration: `Data Mekong-Auto/postgresql/migrations/021_parts_backorder_cancel.sql`.
+- **Response 200 OK:** `PartBackorderResponseDTO` (`orderStatus: "CANCELLED"`, `cancelledAt`, `cancelReason`).
 
 ---
 
