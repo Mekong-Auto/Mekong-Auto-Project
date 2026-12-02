@@ -1,11 +1,8 @@
 import type { RouteObject } from 'react-router-dom';
 import { RequirePermission } from '../app/guards';
 import { ApprovalsPage } from '../pages/management/ApprovalsPage';
+import { LeadsPage } from '../pages/sales/LeadsPage';
 import { QuotesPage } from '../pages/sales/QuotesPage';
-import { SalesCustomersRoute } from '../pages/sales/SalesCustomersRoute';
-import { SalesLeadManagementRoute } from '../pages/sales/SalesLeadManagementRoute';
-import { SalesLeadsRoute } from '../pages/sales/SalesLeadsRoute';
-import { SalesReportRoute } from '../pages/sales/SalesReportRoute';
 import { TestDrivesPage } from '../pages/sales/TestDrivesPage';
 import { VinHoldsPage } from '../pages/sales/VinHoldsPage';
 
@@ -13,23 +10,11 @@ import { VinHoldsPage } from '../pages/sales/VinHoldsPage';
 export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/leads',
-    element: <SalesLeadsRoute />,
-  },
-  {
-    path: 'sales/lead-management',
-    element: <SalesLeadManagementRoute />,
-  },
-  {
-    path: 'sales/reports',
-    element: <SalesReportRoute />,
-  },
-  {
-    path: 'sales/customers',
-    element: <SalesCustomersRoute />,
-  },
-  {
-    path: 'sales/customers/:customerId',
-    element: <SalesCustomersRoute />,
+    element: (
+      <RequirePermission permission="LEAD_VIEW">
+        <LeadsPage />
+      </RequirePermission>
+    ),
   },
   {
     path: 'sales/test-drives',
