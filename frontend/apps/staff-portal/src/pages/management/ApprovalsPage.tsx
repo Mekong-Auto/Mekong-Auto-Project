@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { BadgeCheck, Check, Clock3, Info, X } from 'lucide-react';
-import { quotes as seedQuotes, vinHolds as seedHolds } from '../../../data/mock';
-import type { Quote, VinHold } from '../../../data/types';
+import { quotes as seedQuotes, vinHolds as seedHolds } from '../../data/mock';
+import type { Quote, VinHold } from '../../data/types';
 import { Badge, Button, Card, CardHead, DataTable, PageHeader, Segmented, buttonClass } from '@mekong/ui';
 import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
-import { approvalTier, requiresApproval } from '../../../features/sales/lib/approval';
+import { approvalTier, requiresApproval } from '../../features/sales/lib/approval';
 
 type Tab = 'DISCOUNT' | 'VIN';
 

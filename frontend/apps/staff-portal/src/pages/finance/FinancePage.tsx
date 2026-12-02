@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, Receipt, Wallet } from 'lucide-react';
-import { payments as seed } from '../../../data/mock';
-import type { Payment } from '../../../data/types';
+import { payments as seed } from '../../data/mock';
+import type { Payment } from '../../data/types';
 import { Badge, Button, Card, DataTable, PageHeader, Segmented, StatCard } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
 
