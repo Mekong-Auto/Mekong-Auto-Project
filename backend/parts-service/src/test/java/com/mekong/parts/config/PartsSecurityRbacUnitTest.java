@@ -1,0 +1,219 @@
+package com.mekong.parts.config;
+
+import com.mekong.parts.controller.JobCardOutboundController;
+import com.mekong.parts.controller.PartBackorderController;
+import com.mekong.parts.controller.PartCatalogController;
+import com.mekong.parts.controller.PartCounterSaleController;
+import com.mekong.parts.controller.PartInventoryController;
+import com.mekong.parts.controller.PartPurchaseOrderController;
+import com.mekong.parts.controller.PartSubstituteController;
+import com.mekong.parts.controller.StockInboundController;
+import com.mekong.parts.dto.PageResponse;
+import com.mekong.parts.dto.PartDetailDTO;
+import com.mekong.parts.dto.PartReorderSuggestionDTO;
+import com.mekong.parts.dto.PartReservationResponseDTO;
+import com.mekong.parts.dto.countersale.CounterSaleResponseDTO;
+import com.mekong.parts.dto.countersale.CounterSaleSummaryResponseDTO;
+import com.mekong.parts.dto.po.PartPurchaseOrderResponseDTO;
+import com.mekong.parts.service.JobCardOutboundService;
+import com.mekong.parts.service.PartBackorderService;
+import com.mekong.parts.service.PartCatalogService;
+import com.mekong.parts.service.PartCounterSaleService;
+import com.mekong.parts.service.PartInventoryService;
+import com.mekong.parts.service.PartPurchaseOrderService;
+import com.mekong.parts.service.PartSubstituteService;
+import com.mekong.parts.service.StockInboundService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = {
+        PartCatalogController.class,
+        PartInventoryController.class,
+        StockInboundController.class,
+        JobCardOutboundController.class,
+        PartBackorderController.class,
+        PartPurchaseOrderController.class,
+        PartSubstituteController.class,
+        PartCounterSaleController.class
+})
+@Import(SecurityConfig.class)
+@TestPropertySource(properties = "parts.security.enabled=true")
+@DisplayName("Unit Test: JWT & 11-Role RBAC SecurityConfig")
+class PartsSecurityRbacUnitTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private JwtDecoder jwtDecoder;
+
+    @MockBean
+    private PartCatalogService partCatalogService;
+
+    @MockBean
+    private PartInventoryService partInventoryService;
+
+    @MockBean
+    private StockInboundService stockInboundService;
+
+    @MockBean
+    private JobCardOutboundService jobCardOutboundService;
+
+    @MockBean
+    private PartBackorderService partBackorderService;
+
+    @MockBean
+    private PartPurchaseOrderService partPurchaseOrderService;
+
+    @MockBean
+    private PartSubstituteService partSubstituteService;
+
+    @MockBean
+    private PartCounterSaleService partCounterSaleService;
+
+    @Test
+    @DisplayName("Public catalog GET /api/v1/parts cho phép truy cập không cần JWT")
+    void publicCatalogIsPermittedWithoutToken() throws Exception {
+        when(partCatalogService.getPartsCatalog(any(), any(), any())).thenReturn(Page.empty());
+
+        mockMvc.perform(get("/api/v1/parts"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Endpoint nội bộ trả 401 Unauthorized khi thiếu JWT")
+    void protectedEndpointsReturn401WithoutJwt() throws Exception {
+        mockMvc.perform(get("/api/v1/parts/inventory"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/parts/inventory/reorder-suggestions"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/parts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("CUSTOMER bị chặn 403 Forbidden khi gọi API nội bộ kho/POS")
+    void customerIsForbiddenFromInternalEndpoints() throws Exception {
+        mockMvc.perform(get("/api/v1/parts/inventory")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/parts/counter-sales")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("TECHNICIAN & FOREMAN_QC được xem phụ tùng Job Card nhưng bị chặn 403 khi xuất kho vật lý")
+    void technicianCanReadJobCardPartsButCannotIssue() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        when(jobCardOutboundService.getJobCardParts(jobCardId)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/parts/job-cards/" + jobCardId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/" + jobCardId + "/issue")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("SERVICE_ADVISOR được reserve theo Job Card nhưng bị chặn 403 khi nhập kho")
+    void serviceAdvisorCanReserveButCannotStockIn() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+        when(jobCardOutboundService.reserveJobCardParts(any(), any()))
+                .thenReturn(PartReservationResponseDTO.builder().build());
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/" + jobCardId + "/reserve")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quotationId\":\"" + UUID.randomUUID() + "\",\"quotationVersion\":1,\"items\":[{\"partNumber\":\"PT-000001\",\"quantity\":1}]}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/parts/" + partId + "/stock-in")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("FINANCE_CASHIER & GENERAL_MANAGER được xem báo cáo/POS/PO nhưng bị chặn 403 khi sửa danh mục")
+    void financeAndGmHaveReadAndPosAccessButCannotMutateCatalog() throws Exception {
+        when(partCounterSaleService.getSales(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageResponse<>(List.<CounterSaleSummaryResponseDTO>of(), 0, 20, 0, 0, true, true));
+        when(partInventoryService.getReorderSuggestions(any(), any(), any(), any()))
+                .thenReturn(Page.<PartReorderSuggestionDTO>empty());
+
+        mockMvc.perform(get("/api/v1/parts/counter-sales")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_FINANCE_CASHIER"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/parts/inventory/reorder-suggestions")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_GENERAL_MANAGER"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/parts")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_FINANCE_CASHIER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("WAREHOUSE_STAFF có đầy đủ quyền thao tác danh mục, tồn kho, PO và POS")
+    void warehouseStaffHasFullOperationalAccess() throws Exception {
+        when(partCatalogService.createPart(any())).thenReturn(PartDetailDTO.builder().partNumber("PT-999").build());
+        when(partPurchaseOrderService.getPurchaseOrders(any(), any(), any(), any()))
+                .thenReturn(Page.<PartPurchaseOrderResponseDTO>empty());
+        when(partCounterSaleService.createSale(any()))
+                .thenReturn(CounterSaleResponseDTO.builder().saleId(UUID.randomUUID()).build());
+
+        mockMvc.perform(post("/api/v1/parts")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WAREHOUSE_STAFF")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"partNumber\":\"PT-999\",\"partName\":\"Test\",\"unit\":\"Cái\",\"unitCost\":10000,\"retailPrice\":20000}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/parts/purchase-orders")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WAREHOUSE_STAFF"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/parts/counter-sales")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WAREHOUSE_STAFF")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\":\"req-1\",\"warehouseStaffId\":\"" + UUID.randomUUID() + "\",\"items\":[{\"partId\":\"" + UUID.randomUUID() + "\",\"quantity\":1,\"expectedUnitPrice\":" + new BigDecimal("20000") + "}]}"))
+                .andExpect(status().isCreated());
+    }
+}

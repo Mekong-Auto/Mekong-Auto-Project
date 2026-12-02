@@ -12,11 +12,9 @@ import {
   Users,
   Wrench,
   Check,
-  ShieldCheck,
   Package,
   Eye,
   RefreshCw,
-  Sparkles,
   CalendarCheck,
   X,
 } from 'lucide-react';

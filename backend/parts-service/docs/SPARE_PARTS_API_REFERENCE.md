@@ -26,12 +26,12 @@ Khi có lỗi nghiệp vụ hoặc dữ liệu không hợp lệ:
 
 ---
 
-## MỤC LỤC 15 NHÓM NGHIỆP VỤ & 37 ENDPOINTS THỰC TẾ
+## MỤC LỤC 15 NHÓM NGHIỆP VỤ & 38 ENDPOINTS THỰC TẾ
 
 1. [Database Health Check](#1-database-health-check) (1 API)
 2. [Parts Catalog CRUD](#2-parts-catalog-crud) (7 APIs)
 3. [Inventory](#3-inventory) (1 API)
-4. [Low Stock](#4-low-stock) (1 API)
+4. [Low Stock & Reorder Suggestions](#4-low-stock) (2 APIs)
 5. [Stock Inbound](#5-stock-inbound) (2 APIs)
 6. [Job Card Preview](#6-job-card-preview) (3 APIs)
 7. [Reserve](#7-reserve) (1 API)

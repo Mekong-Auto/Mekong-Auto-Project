@@ -1,7 +1,10 @@
 import type { RouteObject } from 'react-router-dom';
 import { RequirePermission } from '../app/guards';
 import { ApprovalsPage } from '../pages/management/ApprovalsPage';
-import { LeadsPage } from '../pages/sales/LeadsPage';
+import { SalesCustomersRoute } from '../pages/sales/SalesCustomersRoute';
+import { SalesLeadsRoute } from '../pages/sales/SalesLeadsRoute';
+import { SalesLeadManagementRoute } from '../pages/sales/SalesLeadManagementRoute';
+import { SalesReportRoute } from '../pages/sales/SalesReportRoute';
 import { QuotesPage } from '../pages/sales/QuotesPage';
 import { TestDrivesPage } from '../pages/sales/TestDrivesPage';
 import { VinHoldsPage } from '../pages/sales/VinHoldsPage';
@@ -9,12 +12,24 @@ import { VinHoldsPage } from '../pages/sales/VinHoldsPage';
 /** Route module Sales/CRM — ownership của FE 1. */
 export const salesRoutes: RouteObject[] = [
   {
+    path: 'sales/lead-management',
+    element: <SalesLeadManagementRoute />,
+  },
+  {
     path: 'sales/leads',
-    element: (
-      <RequirePermission permission="LEAD_VIEW">
-        <LeadsPage />
-      </RequirePermission>
-    ),
+    element: <SalesLeadsRoute />,
+  },
+  {
+    path: 'sales/customers',
+    element: <SalesCustomersRoute />,
+  },
+  {
+    path: 'sales/customers/:customerId',
+    element: <SalesCustomersRoute />,
+  },
+  {
+    path: 'sales/reports',
+    element: <SalesReportRoute />,
   },
   {
     path: 'sales/test-drives',

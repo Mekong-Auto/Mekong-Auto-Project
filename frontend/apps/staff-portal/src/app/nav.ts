@@ -32,6 +32,7 @@ export interface NavItem {
   path: string;
   icon: LucideIcon;
   permission?: Permission;
+  roles?: string[];
   hint?: string;
 }
 
@@ -53,7 +54,22 @@ export const NAV: NavGroup[] = [
     id: 'sales',
     label: 'Kinh doanh',
     items: [
-      { id: 'leads', label: 'Khách tiềm năng', path: '/staff/sales/leads', icon: Users, permission: 'LEAD_VIEW' },
+      {
+        id: 'leads',
+        label: 'Khách tiềm năng',
+        path: '/staff/sales/leads',
+        icon: Users,
+        permission: 'LEAD_VIEW',
+        roles: ['CAR_SALES_STAFF', 'GENERAL_MANAGER'],
+      },
+      {
+        id: 'customers',
+        label: 'Hồ sơ khách hàng',
+        path: '/staff/sales/customers',
+        icon: Users,
+        permission: 'LEAD_VIEW',
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
+      },
       { id: 'test-drives', label: 'Lịch lái thử', path: '/staff/sales/test-drives', icon: CalendarCheck, permission: 'LEAD_VIEW' },
       { id: 'quotes', label: 'Báo giá', path: '/staff/sales/quotes', icon: FileText, permission: 'QUOTE_CREATE' },
       { id: 'vin-holds', label: 'Giữ VIN', path: '/staff/sales/vin-holds', icon: CarFront, permission: 'VIN_HOLD' },
@@ -101,7 +117,23 @@ export const NAV: NavGroup[] = [
     id: 'management',
     label: 'Quản lý',
     items: [
+      {
+        id: 'lead-management',
+        label: 'Quản lý khách tiềm năng',
+        path: '/staff/sales/lead-management',
+        icon: Users,
+        permission: 'LEAD_VIEW',
+        roles: ['SALES_MANAGER', 'GENERAL_MANAGER'],
+      },
       { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
+      {
+        id: 'sales-reports',
+        label: 'Báo cáo của tôi',
+        path: '/staff/sales/reports',
+        icon: BarChart3,
+        permission: 'LEAD_VIEW',
+        roles: ['CAR_SALES_STAFF'],
+      },
       { id: 'reports', label: 'Báo cáo 3S', path: '/staff/reports', icon: BarChart3, permission: 'REPORT_VIEW' },
     ],
   },
