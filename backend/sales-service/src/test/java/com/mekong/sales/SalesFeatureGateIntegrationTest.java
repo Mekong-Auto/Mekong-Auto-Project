@@ -38,6 +38,7 @@ class SalesFeatureGateIntegrationTest {
     @MockitoBean JdbcTemplate jdbc;
     @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
     @MockitoBean EntityManager entityManager;
+    @MockitoBean org.springframework.transaction.PlatformTransactionManager transactions;
     @MockitoBean CustomerRepository customers;
     @MockitoBean LeadRepository leads;
     @MockitoBean LeadAssignmentRepository assignments;

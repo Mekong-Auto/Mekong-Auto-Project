@@ -1,17 +1,19 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.DashboardSummaryDTO;
-import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.repository.*;
 import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 public class DashboardService {
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final List<String> BUSY_TASK_STATUSES = List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+
     private final JobCardRepository jobCards;
     private final ServiceBayRepository bays;
     private final JobTaskRepository tasks;
@@ -26,52 +28,38 @@ public class DashboardService {
     }
 
     public DashboardSummaryDTO summary(LocalDateTime from, LocalDateTime to) {
-        List<JobCard> cards = jobCards.findAll();
-        Map<String, Long> byStatus = cards.stream().collect(Collectors.groupingBy(
-                JobCard::getStatus, TreeMap::new, Collectors.counting()));
-        List<String> busyStatuses = List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
-        Set<Short> busyBayIds = tasks.findAll().stream().filter(t -> t.getBayId() != null && busyStatuses.contains(t.getStatus()))
-                .map(t -> t.getBayId()).collect(Collectors.toSet());
+        Map<String, Long> byStatus = new TreeMap<>();
+        jobCards.countGroupedByStatus().forEach(row -> byStatus.put((String) row[0], ((Number) row[1]).longValue()));
+        Set<Short> busyBayIds = new HashSet<>(tasks.findDistinctBayIdsByStatusIn(BUSY_TASK_STATUSES));
         long busy = busyBayIds.size();
-        long available = bays.findAll().stream().filter(b -> b.isActive()
-                && !busyBayIds.contains(b.getId())).count();
-        long inactive = bays.findAll().stream().filter(b -> !b.isActive()).count();
+        long activeBays = bays.countByActiveTrue();
+        long busyActiveBays = busyBayIds.isEmpty() ? 0 : bays.countByActiveTrueAndIdIn(busyBayIds);
+        long available = activeBays - busyActiveBays;
+        long inactive = bays.countByActiveFalse();
         Map<String, Long> bayStatus = new LinkedHashMap<>();
         bayStatus.put("AVAILABLE", available); bayStatus.put("BUSY", busy); bayStatus.put("INACTIVE", inactive);
-        List<UUID> completedIds = cards.stream().filter(c -> "COMPLETED".equals(c.getStatus())).map(JobCard::getId).toList();
-        Map<UUID, com.mekong.workshop.entity.ServiceQuotation> latestQuotations =
-                quotations.findByJobCardIdInAndStatus(completedIds, "APPROVED").stream()
-                .filter(q -> inRange(q.getCustomerApprovedAt(), from, to))
-                .collect(Collectors.toMap(com.mekong.workshop.entity.ServiceQuotation::getJobCardId,
-                        q -> q, (left, right) -> latestQuotation(left, right)));
-        BigDecimal revenue = latestQuotations.values().stream()
-                .map(q -> q.getGrandTotal() == null ? BigDecimal.ZERO : q.getGrandTotal())
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        List<com.mekong.workshop.entity.CsatSurvey> filteredSurveys = surveys.findAll().stream()
-                .filter(s -> inRange(s.getCreatedAt(), from, to)).toList();
-        double average = filteredSurveys.stream().mapToInt(s -> s.getRating()).average().orElse(0);
-        return new DashboardSummaryDTO(cards.size(), byStatus, bayStatus, revenue, average, filteredSurveys.size());
-    }
-
-    private com.mekong.workshop.entity.ServiceQuotation latestQuotation(
-            com.mekong.workshop.entity.ServiceQuotation left,
-            com.mekong.workshop.entity.ServiceQuotation right) {
-        int leftVersion = left.getQuotationVersion() == null ? 1 : left.getQuotationVersion();
-        int rightVersion = right.getQuotationVersion() == null ? 1 : right.getQuotationVersion();
-        if (rightVersion != leftVersion) {
-            return rightVersion > leftVersion ? right : left;
+        boolean unfiltered = from == null && to == null;
+        BigDecimal revenue = unfiltered
+                ? quotations.sumLatestApprovedRevenue()
+                : quotations.sumLatestApprovedRevenue(from, to);
+        List<Object[]> csatRows;
+        if (unfiltered) {
+            csatRows = surveys.aggregateRating();
+        } else if (from == null) {
+            csatRows = surveys.aggregateRatingTo(toOffsetDateTime(to));
+        } else if (to == null) {
+            csatRows = surveys.aggregateRatingFrom(toOffsetDateTime(from));
+        } else {
+            csatRows = surveys.aggregateRatingBetween(toOffsetDateTime(from), toOffsetDateTime(to));
         }
-        LocalDateTime leftAt = left.getCustomerApprovedAt();
-        LocalDateTime rightAt = right.getCustomerApprovedAt();
-        return rightAt != null && (leftAt == null || rightAt.isAfter(leftAt)) ? right : left;
+        Object[] csat = csatRows.get(0);
+        double average = ((Number) csat[0]).doubleValue();
+        long count = ((Number) csat[1]).longValue();
+        return new DashboardSummaryDTO(jobCards.count(), byStatus, bayStatus,
+                revenue == null ? BigDecimal.ZERO : revenue, average, count);
     }
 
-    private boolean inRange(LocalDateTime value, LocalDateTime from, LocalDateTime to) {
-        if (value == null) return from == null && to == null;
-        return (from == null || !value.isBefore(from)) && (to == null || value.isBefore(to));
-    }
-
-    private boolean inRange(OffsetDateTime value, LocalDateTime from, LocalDateTime to) {
-        return (from == null && to == null) || value != null && inRange(value.toLocalDateTime(), from, to);
+    private OffsetDateTime toOffsetDateTime(LocalDateTime localDateTime) {
+        return localDateTime == null ? null : localDateTime.atZone(VIETNAM_ZONE).toOffsetDateTime();
     }
 }

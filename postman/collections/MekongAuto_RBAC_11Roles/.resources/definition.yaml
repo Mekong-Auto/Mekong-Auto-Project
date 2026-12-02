@@ -1,35 +1,8 @@
 $kind: collection
-description: Bộ kiểm thử Phân quyền & Bảo mật 11 Vai trò (TC_RBAC_01 -> TC_RBAC_10) - Phiên bản URL tĩnh & tự gắn JWT chống lỗi mất biến trên Git Workspace.
+description: Bộ kiểm thử Phân quyền & Bảo mật 11 Vai trò (TC_RBAC_01 -> TC_RBAC_10) - 100% RS256 JWT thật từ identity-service (8081), không lưu secret tĩnh.
 variables:
-  - key: basic_auth_1a38
-    secret: true
-    disabled: false
-  - key: basic_auth_0wn7
-    secret: true
-    disabled: false
-  - key: basic_auth_0tvp
-    secret: true
-    disabled: false
-  - key: basic_auth_0d4k
-    secret: true
-    disabled: false
-  - key: basic_auth_0pzh
-    secret: true
-    disabled: false
-  - key: basic_auth_01qr
-    secret: true
-    disabled: false
-  - key: basic_auth_1d50
-    secret: true
-    disabled: false
-  - key: basic_auth_120s
-    secret: true
-    disabled: false
-  - key: basic_auth_0z3s
-    secret: true
-    disabled: false
-  - key: basic_auth_0dvc
-    secret: true
+  - key: seed_password
+    value: MekongAuto@2026
     disabled: false
   - key: rbac_customer_phone
     value: ""
@@ -58,6 +31,12 @@ variables:
   - key: rbac_cashier_quotation_id
     value: ""
     disabled: false
+  - key: rbac_cashier_model_id
+    value: "2"
+    disabled: false
+  - key: rbac_cashier_variant_id
+    value: "8"
+    disabled: false
   - key: rbac_cashier_vin
     value: ""
     disabled: false
@@ -80,5 +59,68 @@ variables:
     value: ""
     disabled: false
   - key: rbac_mgr_quotation_id
+    value: ""
+    disabled: false
+  - key: rbac_ws_job_card_id
+    value: ""
+    disabled: false
+  - key: rbac_ws_task_id
+    value: ""
+    disabled: false
+  - key: rbac_qc_job_card_id
+    value: ""
+    disabled: false
+  - key: live_jwt_kh_nguyenvanan
+    value: ""
+    disabled: false
+  - key: live_jwt_kh_nguyenvanan_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_service_advisor
+    value: ""
+    disabled: false
+  - key: live_jwt_service_advisor_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_foreman_qc
+    value: ""
+    disabled: false
+  - key: live_jwt_foreman_qc_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_tech_staff01
+    value: ""
+    disabled: false
+  - key: live_jwt_tech_staff01_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_sales_staff01
+    value: ""
+    disabled: false
+  - key: live_jwt_sales_staff01_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_finance_cashier
+    value: ""
+    disabled: false
+  - key: live_jwt_finance_cashier_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_sales_manager
+    value: ""
+    disabled: false
+  - key: live_jwt_sales_manager_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_admin_system
+    value: ""
+    disabled: false
+  - key: live_jwt_admin_system_ts
+    value: ""
+    disabled: false
+  - key: live_jwt_gm_director
+    value: ""
+    disabled: false
+  - key: live_jwt_gm_director_ts
     value: ""
     disabled: false

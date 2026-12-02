@@ -1,0 +1,20 @@
+$kind: http-request
+name: "10. [POSITIVE] Khách hàng xem danh sách phiên thiết bị (/api/v1/auth/sessions)"
+description: "Kiểm tra danh sách phiên đang hoạt động trên Redis chứa phiên hiện tại (current=true)."
+url: "{{gateway_base_url}}/api/v1/auth/sessions"
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "Bearer {{cust_access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-10 - Danh sách phiên thiết bị trả HTTP 200 có phiên hiện tại', function () {
+          pm.response.to.have.status(200);
+          var list = pm.response.json().data;
+          pm.expect(list).to.be.an('array').that.is.not.empty;
+          var hasCurrent = list.some(function (s) { return s.current === true; });
+          pm.expect(hasCurrent).to.eql(true);
+      });
+    language: text/javascript
+order: 10000

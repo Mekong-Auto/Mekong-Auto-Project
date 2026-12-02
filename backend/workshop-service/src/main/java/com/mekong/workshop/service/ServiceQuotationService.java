@@ -55,7 +55,8 @@ public class ServiceQuotationService {
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
         if (!jobCardRepository.existsById(jobCardId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
@@ -112,7 +113,7 @@ public class ServiceQuotationService {
 
     public ServiceQuotation getById(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         return quotation;
     }
@@ -120,7 +121,7 @@ public class ServiceQuotationService {
     @org.springframework.transaction.annotation.Transactional
     public ServiceQuotation approve(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
                 || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
@@ -129,8 +130,8 @@ public class ServiceQuotationService {
         }
         List<QuotationPart> quotationParts = readParts(quotation);
         if (quotationParts.isEmpty() && quotation.getTotalPartsCost().signum() > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Itemized parts are required before approving a quotation with parts cost");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
+                    "Cần có danh sách phụ tùng chi tiết trước khi duyệt báo giá.");
         }
         boolean reserved = false;
         if (!quotationParts.isEmpty()) {
@@ -168,10 +169,10 @@ public class ServiceQuotationService {
 
     public ServiceQuotation send(UUID quotationId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         if (!"DRAFT".equals(quotation.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Only DRAFT quotations can be sent to the customer");
+            throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
+                    "Chỉ báo giá ở trạng thái DRAFT mới được gửi cho khách hàng.");
         }
         quotation.setStatus("SENT_TO_CUSTOMER");
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
@@ -182,10 +183,12 @@ public class ServiceQuotationService {
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, GenerateQuotationRequest request) {
         if (!jobCardRepository.existsById(jobCardId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
         if (request == null || request.getParts() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parts list is required");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
+                    "Danh sách phụ tùng là bắt buộc.");
         }
         BigDecimal partsCost = request.getParts().stream()
                 .map(this::partTotal)
@@ -199,15 +202,16 @@ public class ServiceQuotationService {
         } catch (ResponseStatusException exception) {
             throw exception;
         } catch (Exception exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid parts list", exception);
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Danh sách phụ tùng không hợp lệ.", exception);
         }
     }
 
     private BigDecimal partTotal(QuotationPart part) {
         if (part.getQuantity() == null || part.getQuantity() <= 0
                 || part.getUnitPrice() == null || part.getUnitPrice().signum() < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Part quantity must be positive and unit price must not be negative");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Số lượng phụ tùng phải lớn hơn 0 và đơn giá không được âm.");
         }
         return part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity()));
     }
@@ -228,23 +232,23 @@ public class ServiceQuotationService {
             return objectMapper.readValue(quotation.getPartsItems(),
                     objectMapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
         } catch (Exception exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Quotation contains an invalid parts list", exception);
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Báo giá chứa danh sách phụ tùng không hợp lệ.", exception);
         }
     }
 
     private PartsReservationItemDTO toReservationItem(QuotationPart part) {
         if (part.getPartNumber() == null || part.getPartNumber().isBlank()
                 || part.getQuantity() == null || part.getQuantity() <= 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Quotation parts require a partNumber and positive quantity");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
         }
         return new PartsReservationItemDTO(part.getPartNumber().trim(), part.getQuantity());
     }
 
     public ServiceQuotation reject(UUID quotationId, String reason, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
                 || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
@@ -288,7 +292,13 @@ public class ServiceQuotationService {
                 .map(jobCard -> customerId.equals(jobCard.getCustomerId()))
                 .orElse(false);
         if (!ownsJobCard) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
+    }
+
+    private BusinessException quotationNotFound() {
+        return new BusinessException(HttpStatus.NOT_FOUND, "QUOTATION_NOT_FOUND",
+                "Không tìm thấy báo giá.");
     }
 }

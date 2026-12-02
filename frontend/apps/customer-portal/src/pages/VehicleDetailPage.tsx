@@ -18,7 +18,6 @@ import {
   RefreshCw,
   Sparkles,
   CalendarCheck,
-  CheckCircle2,
   X,
 } from 'lucide-react';
 import { getModel, getModels } from '../services/catalog';
@@ -34,7 +33,7 @@ import { Gallery } from '../components/vehicle/Gallery';
 import { ModelCard } from '../components/vehicle/ModelCard';
 import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartImageUrl } from '../services/parts';
-import { cn } from '../lib/cn';
+import { PartOrderModal, type PartOrderType } from '../components/PartOrderModal';
 
 export function VehicleDetailPage() {
   const { modelCode } = useParams<{ modelCode: string }>();
@@ -435,33 +434,11 @@ function VehiclePartsRecommendation({ carName }: { carName: string }) {
 
   // State cho Modal Đặt hẹn thay thế / Mua phụ tùng (giống trang PartsCatalog)
   const [orderPart, setOrderPart] = useState<PartSummaryDTO | null>(null);
-  const [orderType, setOrderType] = useState<'service' | 'pickup'>('service');
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [carPlate, setCarPlate] = useState(() => `Toyota ${carModel}`);
-  const [bookingDate, setBookingDate] = useState('');
-  const [orderSuccess, setOrderSuccess] = useState(false);
+  const [orderType, setOrderType] = useState<PartOrderType>('service');
 
-  const handleOpenOrder = (part: PartSummaryDTO, type: 'service' | 'pickup' = 'service') => {
+  const handleOpenOrder = (part: PartSummaryDTO, type: PartOrderType = 'service') => {
     setOrderPart(part);
     setOrderType(type);
-    setOrderSuccess(false);
-    if (!carPlate) {
-      setCarPlate(`Toyota ${carModel}`);
-    }
-  };
-
-  const handleConfirmOrder = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customerPhone.trim()) return;
-    setOrderSuccess(true);
-    setTimeout(() => {
-      setOrderPart(null);
-      setOrderSuccess(false);
-      setCustomerName('');
-      setCustomerPhone('');
-      setBookingDate('');
-    }, 3500);
   };
 
   // Gọi API parts-service (cổng 8085) - chỉ lấy phụ tùng Đang kinh doanh
@@ -802,162 +779,13 @@ function VehiclePartsRecommendation({ carName }: { carName: string }) {
       ) : null}
 
       {/* Modal Đặt lịch thay phụ tùng chính hãng (Hẹn lắp đặt) */}
-      {orderPart && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-          onClick={() => setOrderPart(null)}
-        >
-          <div
-            className="relative w-full max-w-lg rounded-4xl border border-line bg-white p-6 sm:p-8 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setOrderPart(null)}
-              className="absolute top-6 right-6 rounded-full p-2 text-muted hover:bg-mist hover:text-ink"
-            >
-              <X size={18} />
-            </button>
-
-            {orderSuccess ? (
-              <div className="py-10 text-center">
-                <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 size={32} />
-                </div>
-                <h3 className="mt-4 text-xl font-extrabold text-ink">Yêu cầu đã được tiếp nhận!</h3>
-                <p className="mt-2 text-sm text-muted">
-                  Cố vấn dịch vụ Mekong Auto sẽ liên hệ số điện thoại{' '}
-                  <span className="font-bold text-ink">{customerPhone}</span> trong vòng 10 phút để xác
-                  nhận lịch hẹn và chuẩn bị sẵn linh kiện tại khoang dịch vụ.
-                </p>
-                <div className="mt-6">
-                  <Button variant="outline" size="sm" onClick={() => setOrderPart(null)}>
-                    Hoàn tất
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <Eyebrow tone="brand">ĐẶT LỊCH THAY PHỤ TÙNG CHÍNH HÃNG</Eyebrow>
-                <h3 className="mt-2 text-2xl font-extrabold text-ink">Thông tin đặt phụ tùng</h3>
-
-                {/* Linh kiện đã chọn */}
-                <div className="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-mist/60 p-3.5">
-                  <div className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 border border-line">
-                    <img
-                      src={getPartImageUrl(orderPart.partName)}
-                      alt={orderPart.partName.replace(/^\[(.*?)\]\s*/, '')}
-                      className="size-full object-contain select-none"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between text-xs text-muted font-mono">
-                      <span>{orderPart.partNumber}</span>
-                      <span className="font-bold text-emerald-700">Chính hãng</span>
-                    </div>
-                    <div className="mt-1 font-bold text-ink truncate">
-                      {orderPart.partName.replace(/^\[(.*?)\]\s*/, '')}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between border-t border-line/60 pt-1.5 text-xs">
-                      <span className="text-muted">Giá niêm yết:</span>
-                      <span className="font-extrabold text-ink tabular-nums">
-                        {formatVND(orderPart.retailPrice)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Chọn hình thức */}
-                <div className="mt-4 flex rounded-2xl border border-line bg-mist/40 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setOrderType('service')}
-                    className={cn(
-                      'flex-1 rounded-xl py-2 text-xs font-bold transition-all',
-                      orderType === 'service'
-                        ? 'bg-white text-ink shadow-xs'
-                        : 'text-muted hover:text-ink',
-                    )}
-                  >
-                    Mang xe đến xưởng thay
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrderType('pickup')}
-                    className={cn(
-                      'flex-1 rounded-xl py-2 text-xs font-bold transition-all',
-                      orderType === 'pickup'
-                        ? 'bg-white text-ink shadow-xs'
-                        : 'text-muted hover:text-ink',
-                    )}
-                  >
-                    Nhận tại quầy phụ tùng
-                  </button>
-                </div>
-
-                {/* Form thông tin khách */}
-                <form onSubmit={handleConfirmOrder} className="mt-5 space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-muted uppercase">Họ và tên của bạn</label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Nguyễn Văn A"
-                      className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-xs font-bold text-muted uppercase">Số điện thoại</label>
-                      <input
-                        type="tel"
-                        required
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="0912 345 678"
-                        className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-muted uppercase">Biển số / Dòng xe</label>
-                      <input
-                        type="text"
-                        value={carPlate}
-                        onChange={(e) => setCarPlate(e.target.value)}
-                        placeholder={`Ví dụ: ${carModel} 60A-123.45`}
-                        className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {orderType === 'service' && (
-                    <div>
-                      <label className="block text-xs font-bold text-muted uppercase">Ngày hẹn mong muốn</label>
-                      <input
-                        type="date"
-                        value={bookingDate}
-                        onChange={(e) => setBookingDate(e.target.value)}
-                        className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  <div className="pt-2">
-                    <Button variant="primary" full size="lg" type="submit" className="font-bold">
-                      Xác nhận đặt phụ tùng
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <PartOrderModal
+        part={orderPart}
+        initialOrderType={orderType}
+        carPlatePlaceholder={`Ví dụ: ${carModel} 60A-123.45`}
+        autoCloseDelayMs={3500}
+        onClose={() => setOrderPart(null)}
+      />
     </section>
   );
 }

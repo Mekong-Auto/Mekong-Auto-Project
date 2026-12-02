@@ -31,32 +31,45 @@ const holdUnexpectedError = new Counter('hold_unexpected_error');
 const holdLatencyMs = new Trend('hold_latency_ms', true);
 
 const BASE_URL = (__ENV.SALES_BASE_URL || 'http://host.docker.internal:8082').replace(/\/$/, '');
+const AUTH_BASE_URL = (__ENV.AUTH_BASE_URL || 'http://host.docker.internal:8080').replace(/\/$/, '');
+const STAFF_IDENTIFIER = __ENV.STAFF_IDENTIFIER || 'sales.staff01';
+const STAFF_PASSWORD = __ENV.STAFF_PASSWORD || 'MekongAuto@2026';
 const TARGET_VIN = __ENV.TARGET_VIN || 'RKLBB0BE7P0046258'; // Corolla Altis 1.8V CVT (Đỏ Ánh Kim) - IN_WAREHOUSE, PDI PASSED
 const TARGET_VARIANT_ID = Number(__ENV.TARGET_VARIANT_ID || 6);
 const TARGET_MODEL_ID = Number(__ENV.TARGET_MODEL_ID || 2);
 const HOLD_PATH = '/api/v1/sales/vin-reservations';
 const TOTAL_VUS = Number(__ENV.VUS || 20);
 
-// Staging RS256 Bearer JWT của CAR_SALES_STAFF (khớp JWKS trên mockoon-oem:3001/api/v1/oem/jwks.json)
-const DEFAULT_STAGING_TOKEN =
-  'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im1la29uZy1zdGFnaW5nLXJzMjU2LTIwMjYifQ.' +
-  'eyJpc3MiOiJodHRwOi8vbW9ja29vbi1vZW06MzAwMSIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTEwNCIsImF1ZCI6WyJtZWtvbmctc2FsZXMiXSwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjE4NjE5MjAwMDAsInJvbGVzIjpbIkNBUl9TQUxFU19TVEFGRiJdfQ.' +
-  'Hz3q7MHPLWO6cDCw89HID0DvAUKlFpdqvTFocGi9PWaeyIzL5Nn8UHa9QKuxb_Eum-0HwO96l6O9lGWxMNezwyHJ4X37gQTwowCSmhf3ZNEAAdwTFgWPeL_ZFWXAdRPLwgiY9OsfcJNAccQgCLX5a3U7hmN2pvJPlUr7mutcQC8hscV3RM5g2-nx0KhlL3Yr5z3XaHgn1JdleC_LILEH9KBzvsuz0HLMsWTLWozAsNTh7pI_McUJyp3jSYcwCus23WIv2ZNlw-gEno29oFbWpeM2V6ChsfC8VE0wplpqQ-UnDyQxqG8UEPEp84Kg71B2egcdJtinKL6uZVaRKsAsRQ';
+function resolveAuthHeader() {
+  if (__ENV.AUTH_HEADER) return __ENV.AUTH_HEADER;
+  if (__ENV.AUTH_TOKEN) return `Bearer ${__ENV.AUTH_TOKEN}`;
+  const loginRes = http.post(
+    `${AUTH_BASE_URL}/api/v1/auth/internal/login`,
+    JSON.stringify({ identifier: STAFF_IDENTIFIER, password: STAFF_PASSWORD }),
+    { headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, timeout: '10s' }
+  );
+  if (loginRes.status !== 200) {
+    fail(`Khong dang nhap duoc identity-service (${AUTH_BASE_URL}): HTTP ${loginRes.status} - ${loginRes.body}`);
+  }
+  const token = loginRes.json() && loginRes.json().data && loginRes.json().data.accessToken;
+  if (!token) {
+    fail(`Response dang nhap thieu accessToken: ${loginRes.body}`);
+  }
+  return `Bearer ${token}`;
+}
 
-const AUTH_HEADER = __ENV.AUTH_HEADER || `Bearer ${__ENV.AUTH_TOKEN || DEFAULT_STAGING_TOKEN}`;
-
-function jsonHeaders() {
+function jsonHeaders(authHeader) {
   return {
     'Content-Type': 'application/json',
     Accept: 'application/json',
-    Authorization: AUTH_HEADER,
+    Authorization: authHeader,
   };
 }
 
-function releaseActiveHoldIfAny() {
+function releaseActiveHoldIfAny(authHeader) {
   const listRes = http.get(
     `${BASE_URL}${HOLD_PATH}?vin=${TARGET_VIN}&status=PENDING_DEPOSIT&pageSize=10`,
-    { headers: jsonHeaders(), timeout: '10s' }
+    { headers: jsonHeaders(authHeader), timeout: '10s' }
   );
   if (listRes.status === 200) {
     const rows = (listRes.json() && listRes.json().data) || [];
@@ -64,7 +77,7 @@ function releaseActiveHoldIfAny() {
       http.post(
         `${BASE_URL}${HOLD_PATH}/${row.id}/cancel`,
         JSON.stringify({ reason: 'Don dep giu cho tam truoc/sau kiem thu dong thoi k6 TC_CONC_01' }),
-        { headers: jsonHeaders(), timeout: '10s' }
+        { headers: jsonHeaders(authHeader), timeout: '10s' }
       );
     }
   }
@@ -89,7 +102,8 @@ export const options = {
 };
 
 export function setup() {
-  releaseActiveHoldIfAny();
+  const authHeader = resolveAuthHeader();
+  releaseActiveHoldIfAny(authHeader);
 
   const randomPhone = '09' + String(Math.floor(10000000 + Math.random() * 89999999));
   const custRes = http.post(
@@ -101,7 +115,7 @@ export function setup() {
       preferredContactMethod: 'PHONE',
       consentMarketing: true,
     }),
-    { headers: jsonHeaders(), timeout: '10s' }
+    { headers: jsonHeaders(authHeader), timeout: '10s' }
   );
   if (custRes.status !== 201) {
     fail(`Khong tao duoc Customer trong setup(): HTTP ${custRes.status} - ${custRes.body}`);
@@ -120,7 +134,7 @@ export function setup() {
         budgetMax: 850000000,
         priority: 'HIGH',
       }),
-      { headers: jsonHeaders(), timeout: '10s' }
+      { headers: jsonHeaders(authHeader), timeout: '10s' }
     );
     if (leadRes.status !== 201) {
       fail(`Khong tao duoc Lead #${i + 1}: HTTP ${leadRes.status} - ${leadRes.body}`);
@@ -139,7 +153,7 @@ export function setup() {
         accessoriesAmount: 0,
         validUntil: '2028-12-31T23:59:59Z',
       }),
-      { headers: jsonHeaders(), timeout: '10s' }
+      { headers: jsonHeaders(authHeader), timeout: '10s' }
     );
     if (quotRes.status !== 201) {
       fail(`Khong tao duoc Quotation #${i + 1}: HTTP ${quotRes.status} - ${quotRes.body}`);
@@ -149,7 +163,7 @@ export function setup() {
     const subRes = http.post(
       `${BASE_URL}/api/v1/sales/quotations/${quotationId}/submit`,
       JSON.stringify({}),
-      { headers: jsonHeaders(), timeout: '10s' }
+      { headers: jsonHeaders(authHeader), timeout: '10s' }
     );
     if (subRes.status !== 200) {
       fail(`Khong submit duoc Quotation #${i + 1}: HTTP ${subRes.status} - ${subRes.body}`);
@@ -158,7 +172,7 @@ export function setup() {
     items.push({ leadId, quotationId });
   }
 
-  return { items };
+  return { authHeader, items };
 }
 
 export default function (data) {
@@ -171,7 +185,7 @@ export default function (data) {
   });
 
   const res = http.post(`${BASE_URL}${HOLD_PATH}`, payload, {
-    headers: jsonHeaders(),
+    headers: jsonHeaders(data.authHeader),
     timeout: '10s',
   });
 
@@ -192,8 +206,16 @@ export default function (data) {
   });
 }
 
-export function teardown() {
-  releaseActiveHoldIfAny();
+export function teardown(data) {
+  if (data && data.authHeader) {
+    releaseActiveHoldIfAny(data.authHeader);
+    if (!__ENV.AUTH_HEADER && !__ENV.AUTH_TOKEN) {
+      http.post(`${AUTH_BASE_URL}/api/v1/auth/internal/logout`, JSON.stringify({}), {
+        headers: jsonHeaders(data.authHeader),
+        timeout: '10s',
+      });
+    }
+  }
 }
 
 export function handleSummary(data) {

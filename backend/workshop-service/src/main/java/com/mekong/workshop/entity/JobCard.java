@@ -30,6 +30,9 @@ public class JobCard {
     @Column(name = "job_card_number", nullable = false, unique = true)
     private String jobCardNumber;
 
+    @Column(name = "appointment_id", unique = true)
+    private UUID appointmentId;
+
     @Column(nullable = false, length = 17)
     private String vin;
 

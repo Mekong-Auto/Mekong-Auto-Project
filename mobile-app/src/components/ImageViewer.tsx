@@ -26,6 +26,7 @@ export interface ImageViewerProps {
   images: string[];
   initialIndex?: number;
   title?: string;
+  cachePolicy?: 'memory' | 'none';
   onClose: () => void;
 }
 
@@ -44,6 +45,7 @@ export function ImageViewer({
   images,
   initialIndex = 0,
   title = 'Chi tiết hình ảnh kiểm định',
+  cachePolicy = 'memory',
   onClose,
 }: ImageViewerProps) {
   if (!visible || images.length === 0) return null;
@@ -55,12 +57,13 @@ export function ImageViewer({
       images={images}
       initialIndex={startIndex}
       title={title}
+      cachePolicy={cachePolicy}
       onClose={onClose}
     />
   );
 }
 
-function ImageViewerModal({ images, initialIndex, title, onClose }: Required<Omit<ImageViewerProps, 'visible'>>) {
+function ImageViewerModal({ images, initialIndex, title, onClose, cachePolicy }: Required<Omit<ImageViewerProps, 'visible'>>) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [isZoomed, setIsZoomed] = useState(false);
 
@@ -281,7 +284,7 @@ function ImageViewerModal({ images, initialIndex, title, onClose }: Required<Omi
                 },
               ]}
             >
-              <ViewerPhoto key={activeUri} uri={activeUri} index={currentIndex} />
+              <ViewerPhoto key={activeUri} uri={activeUri} index={currentIndex} cachePolicy={cachePolicy} />
             </Animated.View>
           </View>
 
@@ -331,7 +334,7 @@ function ImageViewerModal({ images, initialIndex, title, onClose }: Required<Omi
   );
 }
 
-function ViewerPhoto({ uri, index }: { uri: string; index: number }) {
+function ViewerPhoto({ uri, index, cachePolicy }: { uri: string; index: number; cachePolicy: 'memory' | 'none' }) {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
 
   return (
@@ -340,7 +343,7 @@ function ViewerPhoto({ uri, index }: { uri: string; index: number }) {
         style={StyleSheet.absoluteFill}
         source={uri}
         contentFit="contain"
-        cachePolicy="memory"
+        cachePolicy={cachePolicy}
         alt={`Ảnh ${index + 1}`}
         onLoad={() => setStatus('loaded')}
         onError={() => setStatus('failed')}

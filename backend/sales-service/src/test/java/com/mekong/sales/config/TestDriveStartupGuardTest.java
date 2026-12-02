@@ -10,16 +10,16 @@ class TestDriveStartupGuardTest {
     @Test void testDriveCannotStartWithoutAClient() {
         @SuppressWarnings("unchecked")
         ObjectProvider<VehicleClient> provider = mock(ObjectProvider.class);
-        assertThatCode(() -> new TestDriveStartupGuard(new SalesFeatureProperties(false, false, false, false, false, false, false, false, false, false), provider))
+        assertThatCode(() -> new TestDriveStartupGuard(new SalesFeatureProperties(false, false, false, false, false, false, false, false, false, false, false), provider))
                 .doesNotThrowAnyException();
-        assertThatThrownBy(() -> new TestDriveStartupGuard(new SalesFeatureProperties(true, false, false, false, false, false, false, false, false, false), provider))
+        assertThatThrownBy(() -> new TestDriveStartupGuard(new SalesFeatureProperties(true, false, false, false, false, false, false, false, false, false, false), provider))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("require the dev Vehicle JDBC adapter");
-        assertThatThrownBy(() -> new TestDriveStartupGuard(new SalesFeatureProperties(false, true, false, false, false, false, false, false, false, false), provider))
+        assertThatThrownBy(() -> new TestDriveStartupGuard(new SalesFeatureProperties(false, true, false, false, false, false, false, false, false, false, false), provider))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("Quotations require the dev Vehicle JDBC adapter");
-        assertThatThrownBy(() -> new TestDriveStartupGuard(new SalesFeatureProperties(false, false, false, true, false, false, false, false, false, false), provider))
+        assertThatThrownBy(() -> new TestDriveStartupGuard(new SalesFeatureProperties(false, false, false, true, false, false, false, false, false, false, false), provider))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("VIN reservations require the dev Vehicle JDBC adapter");
         when(provider.getIfAvailable()).thenReturn(mock(VehicleClient.class));
-        assertThatCode(() -> new TestDriveStartupGuard(new SalesFeatureProperties(true, false, false, false, false, false, false, false, false, false), provider))
+        assertThatCode(() -> new TestDriveStartupGuard(new SalesFeatureProperties(true, false, false, false, false, false, false, false, false, false, false), provider))
                 .doesNotThrowAnyException();
     }
 

@@ -15,12 +15,17 @@ import { ReviewPage } from '../pages/ReviewPage';
 import { GaragePage } from '../pages/GaragePage';
 import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
+import { RegisterPage } from '../pages/RegisterPage';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
+import { AccountPage } from '../pages/AccountPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 /** Toàn bộ route của Customer Portal — khớp bảng route trong FRONTEND_TEAM_CONVENTION §9. */
 export const customerRoutes: RouteObject[] = [
   { path: '/', element: <Navigate to="/customer" replace /> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/parts', element: <Navigate to="/customer/parts" replace /> },
 
   {
@@ -47,6 +52,7 @@ export const customerRoutes: RouteObject[] = [
       { path: '/customer/warranty', element: <WarrantyPage /> },
       { path: '/customer/warranty-claims', element: <WarrantyClaimsPage /> },
       { path: '/customer/reviews', element: <ReviewPage /> },
+      { path: '/customer/account', element: <AccountPage /> },
     ],
   },
 ];

@@ -3,6 +3,7 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.service.QcInspectionService;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,9 +27,10 @@ public class QcInspectionController {
 
     @PostMapping("/job-cards/{jobCardId}/qc-inspections")
     @ResponseStatus(HttpStatus.CREATED)
-    public QcInspection create(@PathVariable UUID jobCardId, @RequestBody QcInspection inspection) {
+    public QcInspection create(@PathVariable UUID jobCardId, @RequestBody QcInspection inspection,
+                              Authentication authentication) {
         inspection.setJobCardId(jobCardId);
-        return inspectionService.create(inspection);
+        return inspectionService.create(inspection, authentication);
     }
 
     @GetMapping("/job-cards/{jobCardId}/qc-inspections")

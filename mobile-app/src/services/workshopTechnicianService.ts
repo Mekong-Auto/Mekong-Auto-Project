@@ -1,12 +1,14 @@
 import type { JobTaskStatus } from '../types/database';
 import {
   isWorkshopId,
+  isWorkshopJobTask,
   isWorkshopVin,
   requestWithWorkshopAuth,
   workshopBaseUrl,
   workshopPhotoUrls,
   type WorkshopCredentials,
   type WorkshopJobCard,
+  type WorkshopJobTask,
 } from './workshopIntakeService';
 import type { TechnicianJobTask } from './workshopService';
 
@@ -18,22 +20,7 @@ type TechnicianSession = {
   auth: WorkshopCredentials;
 };
 
-type WorkshopTaskResponse = {
-  id: string;
-  jobCardId: string;
-  technicianId: string | null;
-  bayId: number | null;
-  bayNumber?: string | null;
-  taskName: string;
-  standardLaborHours: number;
-  hourlyRate: number;
-  status: JobTaskStatus;
-  startedAt?: string | null;
-  finishedAt?: string | null;
-};
-
 const taskListPath = '/services/job-cards/technician-tasks';
-const statuses: readonly JobTaskStatus[] = ['PENDING', 'DISPATCHED', 'IN_PROGRESS', 'PAUSED', 'FINISHED'];
 let session: TechnicianSession | undefined;
 
 function getSession(): TechnicianSession {
@@ -41,7 +28,7 @@ function getSession(): TechnicianSession {
   return session;
 }
 
-function isAssigned(task: WorkshopTaskResponse | null, technicianId: string): boolean {
+function isAssigned(task: WorkshopJobTask | null, technicianId: string): boolean {
   return typeof task?.technicianId === 'string' && task.technicianId.toLowerCase() === technicianId;
 }
 
@@ -49,10 +36,8 @@ function displayTime(timestamp?: string | null): string | null {
   return timestamp?.match(/(?:^|T)(\d{2}:\d{2})/)?.[1] ?? null;
 }
 
-function mapTask(task: WorkshopTaskResponse): TechnicianJobTask {
-  if (typeof task?.id !== 'string' || !isWorkshopId(task.id) ||
-      typeof task.jobCardId !== 'string' || !isWorkshopId(task.jobCardId) ||
-      typeof task.taskName !== 'string' || !statuses.includes(task.status)) {
+function mapTask(task: WorkshopJobTask): TechnicianJobTask {
+  if (!isWorkshopJobTask(task)) {
     throw new Error('Workshop trả về công việc không hợp lệ.');
   }
   return {
@@ -71,7 +56,7 @@ function mapTask(task: WorkshopTaskResponse): TechnicianJobTask {
 }
 
 async function listAssignedTasks(access: TechnicianSession): Promise<TechnicianJobTask[]> {
-  const records = await requestWithWorkshopAuth<WorkshopTaskResponse[]>({
+  const records = await requestWithWorkshopAuth<WorkshopJobTask[]>({
     url: taskListPath,
     params: { technicianId: access.technicianId },
   }, access.auth);
@@ -140,7 +125,7 @@ export const workshopTechnicianService = {
         !isWorkshopId(task.task_id) || !isWorkshopId(task.job_card_id)) {
       throw new Error('Công việc chưa được phân công cho Kỹ thuật viên đang đăng nhập.');
     }
-    const result = await requestWithWorkshopAuth<WorkshopTaskResponse>({
+    const result = await requestWithWorkshopAuth<WorkshopJobTask>({
       method: 'PATCH',
       url: `/services/job-cards/${task.job_card_id}/tasks/${task.task_id}/status`,
       params: { status },

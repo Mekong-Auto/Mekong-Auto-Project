@@ -38,19 +38,22 @@ public class JobCardResponseMapper {
     private final JobCardStatusHistoryRepository statusHistoryRepository;
     private final ServiceQuotationRepository quotationRepository;
     private final JobCardIntakePhotoRepository intakePhotoRepository;
+    private final MinioStorageService minioStorageService;
 
     public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
                                  ServiceBayRepository serviceBayRepository,
                                  WorkshopPersonnelRepository personnelRepository,
                                  JobCardStatusHistoryRepository statusHistoryRepository,
                                  ServiceQuotationRepository quotationRepository,
-                                 JobCardIntakePhotoRepository intakePhotoRepository) {
+                                 JobCardIntakePhotoRepository intakePhotoRepository,
+                                 MinioStorageService minioStorageService) {
         this.jobTaskRepository = jobTaskRepository;
         this.serviceBayRepository = serviceBayRepository;
         this.personnelRepository = personnelRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.quotationRepository = quotationRepository;
         this.intakePhotoRepository = intakePhotoRepository;
+        this.minioStorageService = minioStorageService;
     }
 
     public JobCardResponse toResponse(JobCard jobCard) {
@@ -129,7 +132,7 @@ public class JobCardResponseMapper {
                         .map(ServiceQuotation::getId)
                         .findFirst().orElse(null),
                 intakePhotoRepository.findByJobCardIdOrderByCreatedAtAsc(jobCard.getId()).stream()
-                        .map(JobCardIntakePhoto::getPhotoUrl)
+                        .map(photo -> minioStorageService.publicUrlForObject(photo.getObjectKey()))
                         .toList());
     }
 
