@@ -96,6 +96,9 @@ public class QuotationService {
 
     private static Lead eligibleLead(Optional<Lead> result) {
         Lead lead = result.orElseThrow(LeadNotFoundException::new);
+        if (lead.getAssignedSalesStaffId() == null) {
+            throw new QuotationException(422, "LEAD_UNASSIGNED");
+        }
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new QuotationException(422, "LEAD_NOT_ELIGIBLE_FOR_QUOTATION");
         }
