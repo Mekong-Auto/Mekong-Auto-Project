@@ -5,7 +5,7 @@ url: http://localhost:8084/api/v1/services/job-cards
 method: POST
 headers:
   Accept: application/json
-  Authorization: "{{basic_auth_1a38}}"
+  Authorization: "Bearer {{live_jwt_kh_nguyenvanan}}"
   Content-Type: application/json
 body:
   type: json
@@ -20,6 +20,39 @@ body:
       "initialSymptoms": "Khách tự tạo lệnh trái phép"
     }
 scripts:
+  - type: beforeRequest
+    code: |-
+      var _roleUser = 'kh.nguyenvanan';
+      var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+      var _tsKey = _cacheKey + '_ts';
+      var _cached = pm.collectionVariables.get(_cacheKey);
+      var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+      var _isFresh = false;
+      if (_cached && (Date.now() - _cachedAt) < 30000) {
+        try {
+          var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+          _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+        } catch (_e) { _isFresh = false; }
+      }
+      if (_isFresh) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      } else {
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/customer/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+        }, function (err, res) {
+          if (!err && res && res.code === 200) {
+            var tok = res.json().data.accessToken;
+            pm.collectionVariables.set(_cacheKey, tok);
+            pm.collectionVariables.set(_tsKey, String(Date.now()));
+            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          }
+        });
+      }
+    language: text/javascript
   - type: afterResponse
     code: |-
       pm.test('TC_RBAC_01.4 - Chặn CUSTOMER gọi API tạo Job Card nội bộ (HTTP 403 Forbidden)', function () {

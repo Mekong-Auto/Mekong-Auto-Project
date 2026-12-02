@@ -1,0 +1,27 @@
+$kind: http-request
+name: "11. [POSITIVE] Refresh Token Rotation cấp cặp token mới"
+description: "Đổi refreshToken cũ lấy cặp accessToken + refreshToken mới hoàn toàn."
+url: "{{gateway_base_url}}/api/v1/auth/customer/refresh"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "refreshToken": "{{cust_refresh_token}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-11 - Refresh rotation thành công và xoay refreshToken mới', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.accessToken).to.be.a('string').and.not.empty;
+          pm.expect(data.refreshToken).to.not.eql(pm.collectionVariables.get('cust_refresh_token'));
+          pm.collectionVariables.set('cust_access_token_v2', data.accessToken);
+          pm.collectionVariables.set('cust_refresh_token_v2', data.refreshToken);
+      });
+    language: text/javascript
+order: 11000

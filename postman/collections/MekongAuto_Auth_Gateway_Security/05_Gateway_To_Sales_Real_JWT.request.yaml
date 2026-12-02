@@ -1,0 +1,19 @@
+$kind: http-request
+name: "05. [E2E] Xác thực JWT thật xuyên Gateway (8080) -> Sales Service (8082)"
+description: "Dùng accessToken thật từ identity-service gọi GET /api/v1/sales/leads qua API Gateway."
+url: "{{gateway_base_url}}/api/v1/sales/leads"
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "Bearer {{staff_access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-05 - Sales Service chấp nhận JWT RS256 thật từ Identity qua Gateway (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.data).to.be.an('array');
+          pm.expect(json.meta).to.be.an('object');
+      });
+    language: text/javascript
+order: 5000

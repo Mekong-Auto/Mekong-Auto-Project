@@ -1,0 +1,16 @@
+$kind: http-request
+name: "06. [E2E] Route API Gateway (8080) -> Parts Service (8085)"
+description: "Xác nhận API Gateway chuyển tiếp chuẩn /api/v1/parts sang parts-service."
+url: "{{gateway_base_url}}/api/v1/parts"
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "Bearer {{staff_access_token}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-06 - Gateway chuyển tiếp /api/v1/parts thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 6000

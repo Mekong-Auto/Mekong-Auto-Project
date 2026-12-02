@@ -1,0 +1,15 @@
+$kind: http-request
+name: "15. [REGRESSION BUG-AUTH-01] Proxy /api/workshop trên 5173 ẩn header WWW-Authenticate"
+description: "Xác nhận Nginx của Customer Portal ẩn WWW-Authenticate để Chrome không bật popup Sign in."
+url: "{{customer_portal_url}}/api/workshop/appointments"
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('BUG-AUTH-01 Regression - Không trả header WWW-Authenticate gây popup trình duyệt', function () {
+          pm.expect(pm.response.headers.has('WWW-Authenticate')).to.eql(false);
+      });
+    language: text/javascript
+order: 15000

@@ -1,0 +1,23 @@
+$kind: http-request
+name: "04. [SECURITY] Chống giả mạo header X-User-Id / X-User-Roles qua Gateway"
+description: "Gửi kèm header giả X-User-Roles: SYSTEM_ADMIN với token của CAR_SALES_STAFF; xác nhận hệ thống bỏ qua header giả."
+url: "{{gateway_base_url}}/api/v1/auth/me"
+method: GET
+headers:
+  Accept: application/json
+  Authorization: "Bearer {{staff_access_token}}"
+  X-User-Id: "00000000-0000-0000-0000-000000000000"
+  X-User-Roles: "SYSTEM_ADMIN"
+  X-User-Permissions: "IDENTITY_MANAGE"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-04 - Header giả mạo không nâng quyền được tài khoản', function () {
+          pm.response.to.have.status(200);
+          var user = pm.response.json().data;
+          pm.expect(user.username).to.eql('sales.staff01');
+          pm.expect(user.roles).to.include('CAR_SALES_STAFF');
+          pm.expect(user.roles).to.not.include('SYSTEM_ADMIN');
+      });
+    language: text/javascript
+order: 4000
