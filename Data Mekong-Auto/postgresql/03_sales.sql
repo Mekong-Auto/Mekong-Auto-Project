@@ -263,9 +263,21 @@ CREATE TABLE IF NOT EXISTS sales_quotations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_quotations_lead_status ON sales_quotations(lead_id, approval_status);
-CREATE INDEX IF NOT EXISTS idx_sales_quotations_promotion_id
-    ON public.sales_quotations(promotion_id)
-    WHERE promotion_id IS NOT NULL;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'sales_quotations'
+          AND column_name = 'promotion_id'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_sales_quotations_promotion_id
+            ON public.sales_quotations(promotion_id)
+            WHERE promotion_id IS NOT NULL;
+    END IF;
+END
+$$;
 
 DROP TRIGGER IF EXISTS trg_sales_quotations_updated_at ON sales_quotations;
 CREATE TRIGGER trg_sales_quotations_updated_at
