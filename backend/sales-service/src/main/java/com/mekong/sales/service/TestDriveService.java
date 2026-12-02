@@ -93,6 +93,7 @@ public class TestDriveService {
     private static Lead eligibleLead(Optional<Lead> result, CurrentActor actor) {
         Lead lead = result.filter(row -> !restricted(actor) || actor.userId().equals(row.getAssignedSalesStaffId()))
                 .orElseThrow(LeadNotFoundException::new);
+        if (lead.getAssignedSalesStaffId() == null) throw new TestDriveException(422, "LEAD_UNASSIGNED");
         if (lead.getCustomerId() == null) throw new TestDriveException(422, "LEAD_WITHOUT_CUSTOMER");
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new TestDriveException(422, "LEAD_NOT_ELIGIBLE_FOR_TEST_DRIVE");

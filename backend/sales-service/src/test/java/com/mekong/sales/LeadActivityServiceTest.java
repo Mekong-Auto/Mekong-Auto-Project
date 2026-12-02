@@ -116,6 +116,26 @@ class LeadActivityServiceTest {
         verify(leads).lockById(missing);
     }
 
+    @Test void managerRecordsActivityOnUnassignedLeadWithoutAssigningOwnerAndStaffIsBlocked() {
+        UUID managerId = UUID.randomUUID();
+        Lead unassigned = new Lead();
+        unassigned.setStatus(LeadStatus.NEW);
+        unassigned.setAssignedSalesStaffId(null);
+
+        when(actors.current()).thenReturn(new CurrentActor(staff, Set.of("CAR_SALES_STAFF")));
+        when(leads.lockByIdAndOwner(leadId, staff)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.create(leadId, dto("CALL", NOW, null)))
+                .isInstanceOf(LeadNotFoundException.class);
+        verifyNoInteractions(activities);
+
+        when(actors.current()).thenReturn(new CurrentActor(managerId, Set.of("SALES_MANAGER")));
+        when(leads.lockById(leadId)).thenReturn(Optional.of(unassigned));
+        when(activities.latestOccurredAt(leadId)).thenReturn(NOW);
+        var saved = service.create(leadId, dto("CALL", NOW, NOW.plusDays(1)));
+        assertThat(saved.createdBy()).isEqualTo(managerId);
+        assertThat(unassigned.getAssignedSalesStaffId()).isNull();
+    }
+
     private CreateLeadActivityRequest dto(String type, OffsetDateTime occurred, OffsetDateTime next) {
         var node = json.createObjectNode().put("activityType", type).put("summary", "fixture summary");
         if (occurred != null) node.put("occurredAt", occurred.toString());

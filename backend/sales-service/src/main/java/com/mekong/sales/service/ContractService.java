@@ -127,6 +127,9 @@ public class ContractService {
             throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
         }
         Lead lead = leads.findById(reservation.getLeadId()).orElseThrow(LeadNotFoundException::new);
+        if (lead.getAssignedSalesStaffId() == null) {
+            throw new ContractException(422, "LEAD_UNASSIGNED");
+        }
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
         }

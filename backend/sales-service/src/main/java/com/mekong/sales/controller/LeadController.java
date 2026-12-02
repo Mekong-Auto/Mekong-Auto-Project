@@ -38,6 +38,11 @@ public class LeadController {
             @Valid @RequestBody LeadAssignmentRequest request) {
         return ApiResponse.of(service.assignment(id(id), request));
     }
+    @GetMapping("/{leadId}/assignments") @PreAuthorize(READ)
+    public ApiResponse<List<LeadAssignmentResponse>> assignments(@PathVariable("leadId") String id,
+            @Valid @ModelAttribute LeadAssignmentListRequest request) {
+        return service.listAssignments(id(id), request);
+    }
     private static UUID id(String value) {
         try { return CurrentActor.parseUserId(value); }
         catch (IllegalArgumentException exception) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }

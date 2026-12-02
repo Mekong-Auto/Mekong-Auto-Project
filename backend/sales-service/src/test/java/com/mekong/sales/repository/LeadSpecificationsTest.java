@@ -54,8 +54,26 @@ class LeadSpecificationsTest {
         when(builder.lower(any())).thenReturn(lowered);
         var request = new LeadListRequest(); request.setQ(" TEST-P3%_\\ ");
         LeadSpecifications.filter(request, null, java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)).toPredicate(root, query, builder);
-        verify(builder, times(2)).like(lowered, "%test-p3\\%\\_\\\\%", '\\');
+        verify(builder, times(4)).like(lowered, "%test-p3\\%\\_\\\\%", '\\');
         verify(customer).get("fullName"); verify(customer).get("phone"); verify(customerId).in(subquery);
+        verify(root).get("contactFullName"); verify(root).get("contactPhone");
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    void unassignedOnlyFiltersNullOrNotNullOwner() {
+        Root<Lead> root = mock(Root.class); CriteriaBuilder builder = mock(CriteriaBuilder.class);
+        Path<Object> ownerPath = mock(Path.class);
+        when(root.get("assignedSalesStaffId")).thenReturn(ownerPath);
+
+        var reqTrue = new LeadListRequest();
+        reqTrue.setUnassignedOnly("true");
+        LeadSpecifications.filter(reqTrue, null, java.time.OffsetDateTime.now()).toPredicate(root, null, builder);
+        verify(builder).isNull(ownerPath);
+
+        var reqFalse = new LeadListRequest();
+        reqFalse.setUnassignedOnly("false");
+        LeadSpecifications.filter(reqFalse, null, java.time.OffsetDateTime.now()).toPredicate(root, null, builder);
+        verify(builder).isNotNull(ownerPath);
     }
     @Test void lockedStaffQueryIncludesOwner() throws Exception {
         var method = LeadRepository.class.getMethod("lockByIdAndOwner", UUID.class, UUID.class);
