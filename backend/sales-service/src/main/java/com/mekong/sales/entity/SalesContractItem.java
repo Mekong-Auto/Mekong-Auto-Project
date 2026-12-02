@@ -45,7 +45,8 @@ public class SalesContractItem {
             int quantity,
             BigDecimal unitPrice,
             BigDecimal discountAmount,
-            BigDecimal lineTotal) {
+            BigDecimal lineTotal,
+            UUID promotionId) {
         this.contractId = Objects.requireNonNull(contractId, "contractId");
         this.itemType = Objects.requireNonNull(itemType, "itemType");
         String normalizedName = Objects.requireNonNull(itemName, "itemName").strip();
@@ -60,7 +61,7 @@ public class SalesContractItem {
         this.unitPrice = requireScale2NonNegative(unitPrice, "unitPrice");
         this.discountAmount = requireScale2NonNegative(discountAmount, "discountAmount");
         this.lineTotal = requireScale2NonNegative(lineTotal, "lineTotal");
-        this.promotionId = null;
+        this.promotionId = promotionId;
     }
 
     public static SalesContractItem snapshot(
@@ -71,7 +72,19 @@ public class SalesContractItem {
             BigDecimal unitPrice,
             BigDecimal discountAmount,
             BigDecimal lineTotal) {
-        return new SalesContractItem(contractId, itemType, itemName, quantity, unitPrice, discountAmount, lineTotal);
+        return new SalesContractItem(contractId, itemType, itemName, quantity, unitPrice, discountAmount, lineTotal, null);
+    }
+
+    public static SalesContractItem snapshot(
+            UUID contractId,
+            ContractItemType itemType,
+            String itemName,
+            int quantity,
+            BigDecimal unitPrice,
+            BigDecimal discountAmount,
+            BigDecimal lineTotal,
+            UUID promotionId) {
+        return new SalesContractItem(contractId, itemType, itemName, quantity, unitPrice, discountAmount, lineTotal, promotionId);
     }
 
     private static BigDecimal requireScale2NonNegative(BigDecimal value, String field) {

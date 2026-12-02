@@ -10,6 +10,8 @@ import com.mekong.sales.controller.VehicleHandoverController;
 import com.mekong.sales.controller.FinanceConfirmationController;
 import com.mekong.sales.controller.SalesAnalyticsController;
 import com.mekong.sales.controller.CustomerProgressController;
+import com.mekong.sales.controller.PromotionController;
+import com.mekong.sales.controller.QuotationPromotionController;
 import com.mekong.sales.controller.TestDriveLicenseImageController;
 import com.mekong.sales.exception.FeatureRealigningException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,6 +38,8 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
             Map.entry(SalesAnalyticsController.class, "P15"),
             Map.entry(CustomerProgressController.class, "P15"),
             Map.entry(TestDriveLicenseImageController.class, "P21"),
+            Map.entry(PromotionController.class, "P24"),
+            Map.entry(QuotationPromotionController.class, "P24"),
             Map.entry(ContractController.class, "P8\u2032"));
 
     private final SalesFeatureProperties properties;
@@ -62,7 +66,10 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
                             || (method.getBeanType() == SalesAnalyticsController.class && properties.analyticsEnabled())
                             || (method.getBeanType() == CustomerProgressController.class && properties.customerProgressEnabled())
                             || (method.getBeanType() == TestDriveLicenseImageController.class
-                                    && properties.testDrivesEnabled() && properties.licenseImageStorageEnabled());
+                                    && properties.testDrivesEnabled() && properties.licenseImageStorageEnabled())
+                            || (method.getBeanType() == PromotionController.class && properties.promotionsEnabled())
+                            || (method.getBeanType() == QuotationPromotionController.class
+                                    && properties.quotationsEnabled() && properties.promotionsEnabled());
                     if (phase != null && !available) throw new FeatureRealigningException(phase);
                 }
                 return true;

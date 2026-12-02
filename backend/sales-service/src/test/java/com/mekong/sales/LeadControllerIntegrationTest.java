@@ -52,6 +52,7 @@ class LeadControllerIntegrationTest {
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
+    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactionManager;
     @MockitoBean CustomerRepository customers;

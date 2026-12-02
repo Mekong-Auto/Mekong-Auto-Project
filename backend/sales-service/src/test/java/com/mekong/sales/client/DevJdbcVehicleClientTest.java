@@ -76,9 +76,10 @@ class DevJdbcVehicleClientTest {
         when(inventory.getInt(2)).thenReturn(3);
         when(inventory.getString(3)).thenReturn("Variant");
         when(inventory.getString(4)).thenReturn("Model");
-        when(inventory.getBigDecimal(5)).thenReturn(java.math.BigDecimal.TEN);
+        when(inventory.getString(5)).thenReturn("COROLLA-CROSS");
+        when(inventory.getBigDecimal(6)).thenReturn(java.math.BigDecimal.TEN);
         adapter.probe("mekong_vehicle", false, true);
-        assertThat(adapter.findVariantById(7)).contains(new VehicleVariantInfo(7, 3, "Variant", "Model", java.math.BigDecimal.TEN));
+        assertThat(adapter.findVariantById(7)).contains(new VehicleVariantInfo(7, 3, "Variant", "Model", "COROLLA-CROSS", java.math.BigDecimal.TEN));
         var queries = ArgumentCaptor.forClass(String.class);
         verify(connection, times(3)).prepareStatement(queries.capture());
         for (String sql : queries.getAllValues()) {

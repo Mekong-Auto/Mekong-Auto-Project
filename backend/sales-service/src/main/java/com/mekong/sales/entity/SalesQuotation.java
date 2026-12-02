@@ -1,5 +1,6 @@
 package com.mekong.sales.entity;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -58,6 +59,18 @@ public class SalesQuotation {
     @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
     @Column(name = "valid_until")
     private OffsetDateTime validUntil;
+    @Column(name = "promotion_id")
+    private UUID promotionId;
+    @Column(name = "promotion_code_snapshot", length = 50)
+    private String promotionCodeSnapshot;
+    @Column(name = "promotion_discount_amount", nullable = false, precision = 15, scale = 2)
+    private BigDecimal promotionDiscountAmount = new BigDecimal("0.00");
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
+    @Column(name = "promotion_applied_at")
+    private OffsetDateTime promotionAppliedAt;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "promotion_snapshot", columnDefinition = "jsonb")
+    private JsonNode promotionSnapshot;
 
     public UUID getId() { return id; }
     public UUID getLeadId() { return leadId; }
@@ -95,4 +108,14 @@ public class SalesQuotation {
     public void setRejectionReason(String value) { rejectionReason = value; }
     public OffsetDateTime getValidUntil() { return validUntil; }
     public void setValidUntil(OffsetDateTime value) { validUntil = value; }
+    public UUID getPromotionId() { return promotionId; }
+    public void setPromotionId(UUID value) { promotionId = value; }
+    public String getPromotionCodeSnapshot() { return promotionCodeSnapshot; }
+    public void setPromotionCodeSnapshot(String value) { promotionCodeSnapshot = value; }
+    public BigDecimal getPromotionDiscountAmount() { return promotionDiscountAmount; }
+    public void setPromotionDiscountAmount(BigDecimal value) { promotionDiscountAmount = value; }
+    public OffsetDateTime getPromotionAppliedAt() { return promotionAppliedAt; }
+    public void setPromotionAppliedAt(OffsetDateTime value) { promotionAppliedAt = value; }
+    public JsonNode getPromotionSnapshot() { return promotionSnapshot; }
+    public void setPromotionSnapshot(JsonNode value) { promotionSnapshot = value; }
 }

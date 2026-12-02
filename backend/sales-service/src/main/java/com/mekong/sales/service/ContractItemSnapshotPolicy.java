@@ -37,6 +37,10 @@ public final class ContractItemSnapshotPolicy {
 
         BigDecimal vehicleLineTotal = money(basePrice.subtract(discountAmount));
 
+        UUID vehiclePromotionId = quotation.getPromotionSnapshot() != null
+                ? quotation.getPromotionId()
+                : null;
+
         List<SalesContractItem> items = new ArrayList<>(3);
         items.add(SalesContractItem.snapshot(
                 contractId,
@@ -45,7 +49,8 @@ public final class ContractItemSnapshotPolicy {
                 1,
                 basePrice,
                 discountAmount,
-                vehicleLineTotal));
+                vehicleLineTotal,
+                vehiclePromotionId));
 
         if (accessoriesAmount.signum() > 0) {
             items.add(SalesContractItem.snapshot(

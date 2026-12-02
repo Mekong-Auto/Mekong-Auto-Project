@@ -15,9 +15,15 @@ public class QuotationMapper {
                 scale(quotation.getInsuranceEstimated()), scale(quotation.getTotalAmount()), quotation.isRequiresManagerApproval(), quotation.getApprovalStatus(),
                 utc(quotation.getCreatedAt()), utc(quotation.getUpdatedAt()), quotation.getQuotationCode(), quotation.getVersionNo(),
                 scale(quotation.getAccessoriesAmount()), utc(quotation.getValidUntil()), quotation.getApprovedByManagerId(),
-                utc(quotation.getApprovedAt()), quotation.getRejectionReason());
+                utc(quotation.getApprovedAt()), quotation.getRejectionReason(),
+                quotation.getPromotionId(), quotation.getPromotionCodeSnapshot(),
+                scaleNullable(quotation.getPromotionDiscountAmount()), utc(quotation.getPromotionAppliedAt()),
+                quotation.getPromotionSnapshot());
     }
     private static BigDecimal scale(BigDecimal value) { return value.setScale(2, RoundingMode.UNNECESSARY); }
+    private static BigDecimal scaleNullable(BigDecimal value) {
+        return value == null ? null : value.setScale(2, RoundingMode.UNNECESSARY);
+    }
     private static java.time.OffsetDateTime utc(java.time.OffsetDateTime value) {
         return value == null ? null : value.withOffsetSameInstant(ZoneOffset.UTC);
     }
