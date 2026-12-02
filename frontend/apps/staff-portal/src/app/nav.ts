@@ -45,7 +45,14 @@ export const NAV: NavGroup[] = [
     id: 'sales',
     label: 'Kinh doanh',
     items: [
-      { id: 'leads', label: 'Khách tiềm năng', path: '/staff/sales/leads', icon: Users, permission: 'LEAD_VIEW' },
+      {
+        id: 'leads',
+        label: 'Khách tiềm năng',
+        path: '/staff/sales/leads',
+        icon: Users,
+        permission: 'LEAD_VIEW',
+        roles: ['CAR_SALES_STAFF'],
+      },
       {
         id: 'customers',
         label: 'Hồ sơ khách hàng',
@@ -89,6 +96,14 @@ export const NAV: NavGroup[] = [
     id: 'management',
     label: 'Quản lý',
     items: [
+      {
+        id: 'lead-management',
+        label: 'Quản lý khách tiềm năng',
+        path: '/staff/sales/lead-management',
+        icon: Users,
+        permission: 'LEAD_VIEW',
+        roles: ['SALES_MANAGER'],
+      },
       { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
       {
         id: 'sales-reports',

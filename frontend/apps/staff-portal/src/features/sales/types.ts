@@ -104,6 +104,11 @@ export interface LeadStatusUpdateRequest {
   lostReason?: string;
 }
 
+export interface LeadAssignmentRequest {
+  assignedSalesStaffId: string;
+  reason?: string;
+}
+
 export interface LeadActivityResponse {
   id: string;
   leadId: string;

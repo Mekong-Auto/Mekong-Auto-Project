@@ -1,6 +1,7 @@
 import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
 import type {
   CreateLeadRequest,
+  LeadAssignmentRequest,
   LeadListFilters,
   LeadResponse,
   PatchLeadRequest,
@@ -97,6 +98,22 @@ export async function updateLeadStatus(
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về trạng thái Lead không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function assignLead(
+  leadId: string,
+  request: LeadAssignmentRequest,
+  accessToken: string,
+): Promise<LeadResponse> {
+  const payload = await patchSalesApi<LeadResponse>(
+    `leads/${encodeURIComponent(leadId)}/assignment`,
+    accessToken,
+    request,
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về Lead đã phân công không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }
