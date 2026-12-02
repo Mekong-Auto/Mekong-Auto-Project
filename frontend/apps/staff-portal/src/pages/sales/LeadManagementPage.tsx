@@ -433,6 +433,9 @@ export function LeadManagementPage({
       (!sourceFilter || lead.source === sourceFilter) &&
       (!temperatureFilter || lead.temperature === temperatureFilter),
   );
+  const visibleSelectedIds = selectedIds.filter((id) =>
+    filteredUnassignedLeads.some((lead) => lead.id === id),
+  );
   const monitoredLeads = leads.filter(
     (lead) =>
       lead.assignedSalesStaffId &&
@@ -548,7 +551,15 @@ export function LeadManagementPage({
   };
 
   const performance = team.map((member) => {
-    const assigned = leads.filter((lead) => lead.assignedSalesStaffId === member.id);
+    const assigned = leads.filter((lead) => {
+      if (lead.assignedSalesStaffId !== member.id) return false;
+      if (demoOnly) return true;
+      const createdAt = Date.parse(lead.createdAt);
+      return (
+        createdAt >= Date.parse(analyticsRange.from) &&
+        createdAt <= Date.parse(analyticsRange.to)
+      );
+    });
     const apiMetrics: StaffConversionItem | undefined = staffConversionQuery.data?.items.find(
       (item) => item.salesStaffId === member.id,
     );
@@ -742,16 +753,16 @@ export function LeadManagementPage({
                   Chưa có danh sách nhân viên Sales. Có thể nhập UUID nhân viên trong hộp thoại phân công.
                 </p>
               ) : null}
-              {canAssign && selectedIds.length ? (
+              {canAssign && visibleSelectedIds.length ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2">
                   <span className="text-[12px] font-bold text-brand-900">
-                    Đã chọn {selectedIds.length} Lead
+                    Đã chọn {visibleSelectedIds.length} Lead
                   </span>
                   <Button
                     size="sm"
                     onClick={() => {
-                      setAssignmentIds(selectedIds);
-                      setSelectedLeadId(selectedIds[0] ?? null);
+                      setAssignmentIds(visibleSelectedIds);
+                      setSelectedLeadId(visibleSelectedIds[0] ?? null);
                     }}
                   >
                     <ArrowRightLeft size={14} /> Phân công hàng loạt
@@ -1369,7 +1380,9 @@ export function LeadManagementPage({
                       <td className="px-4 py-3 text-[12px] text-muted">{bucket.closedLeads}</td>
                       <td className="px-4 py-3 text-[12px] text-muted">{bucket.handedOverLeads}</td>
                       <td className="px-4 py-3 text-[12px] font-extrabold text-ink">
-                        {bucket.conversionRate}%
+                        {bucket.conversionRate === null
+                          ? '—'
+                          : `${bucket.conversionRate}%`}
                       </td>
                     </tr>
                   ))

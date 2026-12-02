@@ -161,7 +161,7 @@ export function LeadCreateDialog({
             <p className="mt-1 text-[11.5px] text-muted">
               {initialLead
                 ? 'Cập nhật nhu cầu và lịch chăm sóc. Thông tin liên hệ Lead không được chỉnh sửa tại đây.'
-                : 'Lead được lưu độc lập; hồ sơ Customer chỉ được tạo khi chuyển đổi.'}
+                : 'Hệ thống sẽ dùng hồ sơ Customer có cùng số điện thoại hoặc tạo hồ sơ mới khi lưu Lead.'}
             </p>
           </div>
           <button
@@ -242,7 +242,7 @@ export function LeadCreateDialog({
 
             {!initialLead ? (
               <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-800">
-                Lead chưa tạo hồ sơ Customer. Hệ thống sẽ tạo Customer khi nhân viên chuyển đổi Lead.
+                Lead được liên kết với hồ sơ Customer ngay khi lưu.
               </p>
             ) : null}
           </section>

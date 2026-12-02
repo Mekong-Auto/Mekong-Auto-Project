@@ -60,7 +60,7 @@ export const NAV: NavGroup[] = [
         path: '/staff/sales/leads',
         icon: Users,
         permission: 'LEAD_VIEW',
-        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
+        roles: ['CAR_SALES_STAFF', 'GENERAL_MANAGER'],
       },
       {
         id: 'customers',

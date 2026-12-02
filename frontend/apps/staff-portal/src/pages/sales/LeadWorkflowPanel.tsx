@@ -9,7 +9,6 @@ import {
   useLeadQuotations,
   useLeadTestDrives,
 } from '../../features/sales/hooks/use-lead-workflows';
-import { useConvertLeadToCustomer } from '../../features/sales/hooks/use-leads';
 import type {
   CreateQuotationRequest,
   CreateTestDriveRequest,
@@ -294,7 +293,6 @@ export function LeadWorkflowPanel({
   );
   const testDrivesQuery = useLeadTestDrives(lead?.id ?? null, apiReady);
   const quotationsQuery = useLeadQuotations(lead?.id ?? null, apiReady);
-  const convertMutation = useConvertLeadToCustomer(lead?.id ?? null);
   if (!lead) return null;
 
   const terminal = lead.status === 'WON' || lead.status === 'LOST';
@@ -379,42 +377,16 @@ export function LeadWorkflowPanel({
           </Button>
         </div>
         {canViewCustomer ? (
-          <div className="mt-2">
-            {lead.customerId && lead.status === 'WON' ? (
+          lead.customerId ? (
+            <div className="mt-2">
               <Link
                 to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
                 className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
               >
                 <Users size={14} /> Mở hồ sơ Customer
               </Link>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-10 w-full"
-                disabled={
-                  !canWrite ||
-                  !apiReady ||
-                  !lead.customerId ||
-                  lead.status === 'LOST' ||
-                  convertMutation.isPending
-                }
-                onClick={() => convertMutation.mutate()}
-                title={lead.customerId ? undefined : 'Lead chưa liên kết với hồ sơ Customer.'}
-              >
-                <Users size={14} />
-                {convertMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
-              </Button>
-            )}
-            {convertMutation.isError ? (
-              <p
-                role="alert"
-                className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-[11px] text-red-800"
-              >
-                {errorMessage(convertMutation.error, 'Không thể chuyển Lead thành Customer.')}
-              </p>
-            ) : null}
-          </div>
+            </div>
+          ) : null
         ) : null}
       </div>
 

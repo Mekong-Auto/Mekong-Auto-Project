@@ -82,10 +82,7 @@ export interface CreateCustomerRequest {
 }
 
 export interface CreateLeadRequest {
-  fullName: string;
-  phone: string;
-  email?: string;
-  address?: string;
+  customerId: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
