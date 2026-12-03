@@ -95,6 +95,16 @@ Trên máy ảo Android 17 (API 37), nếu Expo Go báo **Local network access n
 
 Chạy `node --test scripts/workshop-intake.test.cjs` để kiểm tra hợp đồng API. Bộ test tự mở một server HTTP giả lập trên `127.0.0.1` để kiểm tra đăng nhập, tạo phiếu, gửi lại ảnh multipart và đọc lại ảnh. Để nghiệm thu trên thiết bị, dùng Workshop và MinIO thật theo các bước trên.
 
+#### Tiếp nhận theo lịch hẹn qua Basic Auth local
+
+Với bản Workshop dev hỗ trợ `POST /api/v1/services/job-cards/from-appointment/{id}`, bật `EXPO_PUBLIC_USE_WORKSHOP_APPOINTMENT_INTAKE=true` cùng `EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API=true`. Đặt `EXPO_PUBLIC_WORKSHOP_SERVICE_URL` theo cổng máy đang chạy. Ví dụ, Android emulator dùng `http://10.0.2.2:8884/api/v1` khi Docker publish cổng `8884`. Sales có thể giữ `EXPO_PUBLIC_USE_MOCK_API=true` trong lúc thử riêng xưởng.
+
+Đăng nhập bằng tài khoản Cố vấn Basic Auth của môi trường, chẳng hạn `service.advisor`. Đặt `EXPO_PUBLIC_WORKSHOP_FOREMAN_ID` thành UUID Quản đốc đang hoạt động trong DB. Seed chuẩn dùng `11111111-1111-4111-8111-111111111107` cho `foreman.qc`. Workshop lấy Cố vấn từ phiên Basic Auth và lấy VIN, khách hàng từ lịch đã chọn. Luồng tiếp nhận trực tiếp vẫn cần UUID Cố vấn trong cấu hình Basic Auth.
+
+Tra VIN `RL4BZ3CDX00000001`, chọn `APT-20260101-0001` nếu lịch đang `BOOKED` hoặc `RESCHEDULED`, rồi nhập ODO, chọn mức nhiên liệu và đính kèm ảnh. Để kiểm tra ảnh đã lưu, mở phiếu `JC-DEMO-VIOS-001` trên bản seed có ảnh. Trên điện thoại thật, dùng host Workshop và MinIO mà thiết bị truy cập được qua mạng.
+
+Trong **Phiếu đã lưu theo VIN → Xem báo giá dịch vụ**, Cố vấn có thể xem các phiên bản Workshop đã lưu, tổng tiền công, phụ tùng, thuế và mốc gửi, duyệt hoặc giữ phụ tùng nếu có. Chi tiết phụ tùng hiển thị số lượng và đơn giá lưu trên từng báo giá. Khi hạng mục được tạo từ bảng giá thao tác, màn KTV hiển thị thêm mã `operationCode` đi cùng hạng mục.
+
 ### Kiểm thử Kỹ thuật viên với Workshop dev
 
 Khi Workshop đã chạy với API danh sách công việc theo KTV, thêm vào `.env.local` và khởi động lại Expo.

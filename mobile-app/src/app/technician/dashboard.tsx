@@ -1,5 +1,5 @@
 // src/app/technician/dashboard.tsx
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
@@ -42,6 +42,10 @@ import { fuelLabel } from '../../utils/workshopDisplay';
 
 type FilterType = 'ALL' | 'WAITING' | 'IN_PROGRESS' | 'FINISHED';
 const useNativeWorkshopSocket = USE_WORKSHOP_TECH_API && !USE_MOCK_SOCKET && Platform.OS !== 'web';
+const WORKSHOP_TASKS_PER_PAGE = 12;
+const isWaiting = (status: JobTaskStatus) => status === 'DISPATCHED' || status === 'PENDING';
+const isWorking = (status: JobTaskStatus) => status === 'IN_PROGRESS' || status === 'PAUSED';
+const isDone = (status: JobTaskStatus) => status === 'FINISHED';
 
 const formatDurationClock = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -68,6 +72,12 @@ function TechnicianWorkScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('ALL');
+  const [taskPage, setTaskPage] = useState(0);
+  const [pageDetails, setPageDetails] = useState<{
+    summaries: TechnicianJobTask[];
+    details: TechnicianJobTask[];
+  }>();
+  const scrollView = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const latestTaskRequest = useRef(0);
   const statusUpdateLock = useRef(false);
 
@@ -358,20 +368,46 @@ function TechnicianWorkScreen() {
     });
   };
 
-  const isWaiting = (s: JobTaskStatus) => s === 'DISPATCHED' || s === 'PENDING';
-  const isWorking = (s: JobTaskStatus) => s === 'IN_PROGRESS' || s === 'PAUSED';
-  const isDone = (s: JobTaskStatus) => s === 'FINISHED';
-
   const countWaiting = tasks.filter((t) => isWaiting(t.status)).length;
   const countInProgress = tasks.filter((t) => isWorking(t.status)).length;
   const countFinished = tasks.filter((t) => isDone(t.status)).length;
 
-  const filteredTasks = tasks.filter((t) => {
-    if (filter === 'WAITING') return isWaiting(t.status);
-    if (filter === 'IN_PROGRESS') return isWorking(t.status);
-    if (filter === 'FINISHED') return isDone(t.status);
-    return true;
-  });
+  const filteredTasks = useMemo(() => {
+    if (filter === 'WAITING') return tasks.filter((task) => isWaiting(task.status));
+    if (filter === 'IN_PROGRESS') return tasks.filter((task) => isWorking(task.status));
+    if (filter === 'FINISHED') return tasks.filter((task) => isDone(task.status));
+    if (!USE_WORKSHOP_TECH_API) return tasks;
+    return [...tasks.filter((task) => !isDone(task.status)), ...tasks.filter((task) => isDone(task.status))];
+  }, [filter, tasks]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredTasks.length / WORKSHOP_TASKS_PER_PAGE));
+  const currentPage = Math.min(taskPage, pageCount - 1);
+  const pageTasks = useMemo(() => {
+    if (!USE_WORKSHOP_TECH_API) return filteredTasks;
+    const start = currentPage * WORKSHOP_TASKS_PER_PAGE;
+    return filteredTasks.slice(start, start + WORKSHOP_TASKS_PER_PAGE);
+  }, [currentPage, filteredTasks]);
+
+  useEffect(() => {
+    if (!USE_WORKSHOP_TECH_API || pageTasks.length === 0) return;
+    let active = true;
+    void workshopTechnicianService.getTaskDetails(pageTasks)
+      .then((details) => { if (active) setPageDetails({ summaries: pageTasks, details }); })
+      .catch(() => {
+        if (active) setPageDetails({ summaries: pageTasks, details: pageTasks });
+      });
+    return () => { active = false; };
+  }, [pageTasks]);
+
+  const visibleTasks = pageDetails?.summaries === pageTasks ? pageDetails.details : pageTasks;
+  const changeFilter = (value: FilterType) => {
+    setFilter(value);
+    setTaskPage(0);
+  };
+  const changePage = (value: number) => {
+    setTaskPage(value);
+    scrollView.current?.scrollTo({ y: 0, animated: false });
+  };
 
   const renderStatusBadge = (status: JobTaskStatus) => {
     switch (status) {
@@ -454,6 +490,7 @@ function TechnicianWorkScreen() {
       )}
 
       <ScrollView
+        ref={scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -494,7 +531,7 @@ function TechnicianWorkScreen() {
               accessibilityLabel={`${tab.label}, ${tab.count} hạng mục`}
               accessibilityState={{ selected: tab.key === filter }}
               style={[styles.filterTab, filter === tab.key && styles.filterTabActive]}
-              onPress={() => setFilter(filter === tab.key ? 'ALL' : tab.key)}
+              onPress={() => changeFilter(filter === tab.key ? 'ALL' : tab.key)}
             >
               <Text style={[styles.filterCount, filter === tab.key && styles.filterTabTextActive]}>{tab.count}</Text>
               <Text
@@ -536,14 +573,14 @@ function TechnicianWorkScreen() {
                 ? 'Chọn tất cả để xem những hạng mục còn lại.'
                 : 'Khi Quản đốc giao hạng mục cho bạn, hạng mục sẽ xuất hiện tại đây.'}</Text>
               {tasks.length > 0 && (
-                <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => setFilter('ALL')}>
+                <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => changeFilter('ALL')}>
                   <Text style={styles.actionLabel}>Xem tất cả</Text>
                 </TouchableOpacity>
               )}
             </View>
           )
         ) : (
-          filteredTasks.map((task) => {
+          visibleTasks.map((task) => {
             const isUpdating = updatingId === task.task_id;
             const isHighlighted = highlightedTaskId === task.task_id;
             const CardWrapper = isHighlighted ? Animated.View : View;
@@ -576,6 +613,7 @@ function TechnicianWorkScreen() {
                   <Text style={styles.plateText}>{task.license_plate ?? 'Chưa cấp biển'}</Text>
                   <Text selectable style={styles.vinSubText}>VIN · {task.vin ?? 'Đang cập nhật'}</Text>
                   <Text selectable style={styles.vinSubText}>Phiếu · {task.job_card_number ?? task.job_card_id}</Text>
+                  {task.operation_code && <Text selectable style={styles.vinSubText}>Mã thao tác · {task.operation_code}</Text>}
                   <Text style={styles.vinSubText}>Định mức · {task.standard_labor_hours?.toLocaleString('vi-VN') ?? '—'} giờ</Text>
                 </View>
 
@@ -757,6 +795,21 @@ function TechnicianWorkScreen() {
             );
           })
         )}
+        {USE_WORKSHOP_TECH_API && pageCount > 1 && (
+          <View style={styles.taskPagination}>
+            {currentPage > 0 && (
+              <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => changePage(currentPage - 1)}>
+                <Text style={styles.actionLabel}>Trang trước</Text>
+              </TouchableOpacity>
+            )}
+            <Text accessibilityLiveRegion="polite" style={styles.noticeText}>Trang {currentPage + 1} / {pageCount}</Text>
+            {currentPage + 1 < pageCount && (
+              <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => changePage(currentPage + 1)}>
+                <Text style={styles.actionLabel}>Trang sau</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </ScrollView>
 
       <ImageViewer
@@ -800,6 +853,7 @@ const styles = StyleSheet.create({
 
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
   textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  taskPagination: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: SPACING.md },
   actionLabel: { fontFamily: FONTS.bold, color: COLORS.brand700, fontSize: 13 },
   filterRow: {
     flexDirection: 'row', backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.lg,

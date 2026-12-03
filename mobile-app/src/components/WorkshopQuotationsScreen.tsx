@@ -1,0 +1,154 @@
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { workshopIntakeService, type WorkshopJobCard, type WorkshopServiceQuotation } from '../services/workshopIntakeService';
+import { AUTOMOTIVE, COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+
+const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 2 });
+const dateTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
+const statusLabel: Record<string, string> = {
+  DRAFT: 'Bản nháp',
+  SENT_TO_CUSTOMER: 'Đã gửi khách',
+  APPROVED: 'Khách đã duyệt',
+  PARTIALLY_APPROVED: 'Duyệt một phần',
+  REJECTED: 'Khách từ chối',
+};
+const labelForStatus = (status: string) => Object.hasOwn(statusLabel, status) ? statusLabel[status] : status;
+
+type LoadResult = { state: 'loading' } | { state: 'failed'; message: string }
+  | { state: 'loaded'; quotes: WorkshopServiceQuotation[] };
+
+function formatDate(value?: string | null) {
+  if (!value) return undefined;
+  const timestamp = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}+07:00`);
+  return Number.isFinite(timestamp) ? dateTime.format(timestamp) : undefined;
+}
+
+export function WorkshopQuotationsScreen({ card, onClose }: {
+  card: Pick<WorkshopJobCard, 'id' | 'jobCardNumber'>;
+  onClose: () => void;
+}) {
+  const [result, setResult] = useState<LoadResult>({ state: 'loading' });
+  const [request, setRequest] = useState(0);
+  const [selectedId, setSelectedId] = useState<string>();
+  const selected = result.state === 'loaded' ? result.quotes.find((quote) => quote.id === selectedId) : undefined;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void workshopIntakeService.getJobCardQuotations(card.id, controller.signal).then((quotes) => {
+      if (!controller.signal.aborted) setResult({ state: 'loaded', quotes });
+    }).catch((error) => {
+      if (!controller.signal.aborted) setResult({ state: 'failed',
+        message: error instanceof Error ? error.message : 'Không tải được báo giá Workshop.' });
+    });
+    return () => controller.abort();
+  }, [card.id, request]);
+
+  const goBack = selected ? () => setSelectedId(undefined) : onClose;
+
+  function reload() {
+    setSelectedId(undefined);
+    setResult({ state: 'loading' });
+    setRequest((current) => current + 1);
+  }
+
+  return (
+    <Modal visible animationType="slide" onRequestClose={goBack}>
+      <SafeAreaView style={styles.screen} accessibilityViewIsModal>
+        <View style={styles.header}>
+          <Pressable accessibilityRole="button" accessibilityLabel={selected ? 'Về danh sách báo giá' : 'Đóng báo giá dịch vụ'}
+            onPress={goBack} style={styles.iconButton}>
+            <Ionicons name={selected ? 'chevron-back' : 'close'} size={23} color={AUTOMOTIVE.midnight} />
+          </Pressable>
+          <View style={styles.headerText}>
+            <Text accessibilityRole="header" style={styles.title}>{selected ? 'Chi tiết báo giá' : 'Báo giá dịch vụ'}</Text>
+            <Text selectable style={styles.secondary}>{card.jobCardNumber}</Text>
+          </View>
+          {!selected && <Pressable accessibilityRole="button" accessibilityLabel="Tải lại báo giá"
+            disabled={result.state === 'loading'} onPress={reload} style={styles.iconButton}>
+            <Ionicons name="refresh" size={19} color={AUTOMOTIVE.blue} />
+          </Pressable>}
+        </View>
+        <ScrollView key={selected?.id ?? 'list'} contentContainerStyle={styles.content}>
+          {result.state === 'loading' && <ActivityIndicator accessibilityLabel="Đang tải báo giá" color={COLORS.brand600} />}
+          {result.state === 'failed' && <Text accessibilityLiveRegion="polite" style={styles.secondary}>{result.message}</Text>}
+          {result.state === 'loaded' && result.quotes.length === 0 && <Text style={styles.secondary}>Phiếu này chưa có báo giá dịch vụ.</Text>}
+          {result.state === 'loaded' && !selected && result.quotes.map((quote) => (
+            <Pressable key={quote.id} accessibilityRole="button" onPress={() => setSelectedId(quote.id)}
+              style={({ pressed }) => [styles.panel, styles.listRow, pressed && styles.pressed]}>
+              <View style={styles.headerText}>
+                <Text style={styles.subtitle}>Phiên bản {quote.quotationVersion}{quote.current ? ' · Hiện tại' : ''}</Text>
+                <Text style={styles.secondary}>{labelForStatus(quote.status)}</Text>
+              </View>
+              <Text style={styles.amount}>{money.format(quote.grandTotal)}</Text>
+              <Ionicons name="chevron-forward" size={17} color={AUTOMOTIVE.steel} />
+            </Pressable>
+          ))}
+          {selected && <QuotationDetail quote={selected} />}
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+function QuotationDetail({ quote }: { quote: WorkshopServiceQuotation }) {
+  const dates = [
+    ['Lập báo giá', formatDate(quote.createdAt)],
+    ['Gửi khách', formatDate(quote.sentAt)],
+    ['Khách duyệt', formatDate(quote.customerApprovedAt)],
+    ['Khách từ chối', formatDate(quote.customerRejectedAt)],
+    ['Giữ phụ tùng', formatDate(quote.partsReservedAt)],
+  ] as const;
+  return (
+    <>
+      <View style={styles.panel}>
+        <Text style={styles.subtitle}>Phiên bản {quote.quotationVersion} · {labelForStatus(quote.status)}</Text>
+        <DetailRow label="Tiền công" value={money.format(quote.totalLaborCost)} />
+        <DetailRow label="Phụ tùng" value={money.format(quote.totalPartsCost)} />
+        <DetailRow label="Thuế" value={money.format(quote.taxAmount)} />
+        <DetailRow label="Tổng tiền" value={money.format(quote.grandTotal)} />
+      </View>
+      {(quote.parts === null || quote.parts.length > 0) && (
+        <View style={styles.panel}>
+          <Text style={styles.subtitle}>Chi tiết phụ tùng</Text>
+          {quote.parts?.map((part, index) => (
+            <View key={`${part.partNumber}-${index}`} style={styles.partRow}>
+              <Text style={styles.subtitle}>{part.partName || part.partNumber}</Text>
+              <Text style={styles.secondary}>{part.partNumber} · {part.quantity} × {money.format(part.unitPrice)}</Text>
+            </View>
+          )) ?? <Text style={styles.secondary}>Workshop chưa có chi tiết phụ tùng cho báo giá này.</Text>}
+        </View>
+      )}
+      {(dates.some(([, time]) => time) || quote.rejectionReason) && (
+        <View style={styles.panel}>
+          <Text style={styles.subtitle}>Quá trình xử lý</Text>
+          {dates.map(([label, time]) => time ? <DetailRow key={label} label={label} value={time} /> : null)}
+          {quote.rejectionReason && <DetailRow label="Lý do từ chối" value={quote.rejectionReason} />}
+        </View>
+      )}
+    </>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return <View style={styles.detailRow}><Text style={styles.secondary}>{label}</Text><Text style={styles.amount}>{value}</Text></View>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+  header: { padding: SPACING.md, flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.white },
+  headerText: { flex: 1 },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { gap: SPACING.md, padding: SPACING.lg },
+  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
+  subtitle: { ...TYPOGRAPHY.bodyBold, color: AUTOMOTIVE.midnight },
+  secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },
+  amount: { ...TYPOGRAPHY.bodyBold, color: AUTOMOTIVE.midnight, textAlign: 'right', flexShrink: 1 },
+  panel: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
+    padding: SPACING.lg, gap: SPACING.md },
+  listRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center' },
+  detailRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACING.md },
+  partRow: { borderTopWidth: 1, borderColor: AUTOMOTIVE.border, paddingTop: SPACING.sm },
+  pressed: { backgroundColor: AUTOMOTIVE.active },
+});

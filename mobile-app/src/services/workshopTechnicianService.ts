@@ -50,6 +50,7 @@ function mapTask(task: WorkshopJobTask): TechnicianJobTask {
     bay_id: task.bayId ?? null,
     bay_number: task.bayNumber ?? undefined,
     task_name: task.taskName,
+    operation_code: typeof task.operationCode === 'string' ? task.operationCode.trim() || undefined : undefined,
     standard_labor_hours: task.standardLaborHours,
     hourly_rate: task.hourlyRate,
     status: task.status,
@@ -127,8 +128,11 @@ export const workshopTechnicianService = {
   },
 
   async getTechnicianTasks(): Promise<TechnicianJobTask[]> {
-    const access = getSession();
-    return withCardDetails(await listAssignedTasks(access), access.auth);
+    return listAssignedTasks(getSession());
+  },
+
+  async getTaskDetails(tasks: TechnicianJobTask[]): Promise<TechnicianJobTask[]> {
+    return withCardDetails(tasks, getSession().auth);
   },
 
   async updateTaskStatus(task: TechnicianJobTask, status: JobTaskStatus): Promise<TechnicianJobTask> {

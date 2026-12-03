@@ -22,7 +22,6 @@ import * as ImagePicker from 'expo-image-picker';
 
 import type { CustomerVehicle, JobTaskStatus } from '../../types/database';
 import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
-import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
 import {
   ExistingAppointmentCard,
   isWorkshopId,
@@ -33,6 +32,7 @@ import {
   type WorkshopIntakeAppointment,
   type WorkshopJobCard,
   type WorkshopVehicleDraft,
+  USE_WORKSHOP_APPOINTMENT_INTAKE,
   USE_WORKSHOP_INTAKE_API,
   WorkshopHttpError,
   workshopIntakeService,
@@ -45,6 +45,7 @@ import { StaffHeader, StaffOverview } from '../../components/StaffShell';
 import { AutomotiveBackdrop, VehicleStage } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
+import { WorkshopQuotationsScreen } from '../../components/WorkshopQuotationsScreen';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
 import { cardStatusLabel, describeAssignment, FUEL_LEVELS, fuelLabel } from '../../utils/workshopDisplay';
@@ -108,6 +109,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
   const [intakeComplete, setIntakeComplete] = useState(false);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
+  const [quotationCard, setQuotationCard] = useState<WorkshopJobCard | null>(null);
   const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
   const lookupLock = useRef(false);
   const scannerActive = useRef(false);
@@ -201,9 +203,9 @@ export default function ServiceAdvisorIntakeScreen() {
         const [recalls, history, appointment, scheduled] = await Promise.allSettled([
           intakeApi.checkRecallByVin(targetVin, true),
           USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
-          USE_WORKSHOP_INTAKE_API && !USE_IDENTITY_WORKSHOP
+          USE_WORKSHOP_INTAKE_API && !USE_WORKSHOP_APPOINTMENT_INTAKE
             ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
-          USE_IDENTITY_WORKSHOP ? workshopIntakeService.listIntakeAppointments(targetVin) : [],
+          USE_WORKSHOP_APPOINTMENT_INTAKE ? workshopIntakeService.listIntakeAppointments(targetVin) : [],
         ]);
         if (recalls.status === 'fulfilled') {
           const data = recalls.value;
@@ -410,13 +412,14 @@ export default function ServiceAdvisorIntakeScreen() {
             ...taskRows,
           ],
         },
-        actions: images.length ? [
+        actions: [
           { label: 'Đóng', variant: 'secondary' },
-          {
+          ...(images.length ? [{
             label: 'Xem ảnh đã lưu',
             onPress: () => setViewer({ images, index: 0, title: card.jobCardNumber }),
-          },
-        ] : [{ label: 'Đóng' }],
+          }] : []),
+          { label: 'Xem báo giá dịch vụ', onPress: () => setQuotationCard(card) },
+        ],
       });
     } catch (error) {
       showModal({
@@ -1172,6 +1175,9 @@ export default function ServiceAdvisorIntakeScreen() {
             />
           </SafeAreaView>
         </Modal>
+      )}
+      {quotationCard && (
+        <WorkshopQuotationsScreen key={quotationCard.id} card={quotationCard} onClose={() => setQuotationCard(null)} />
       )}
     </SafeAreaView>
   );

@@ -17,6 +17,7 @@ import {
  * (ảnh vết trầy xước intake_images, số ODO và mức nhiên liệu lúc vào xưởng)
  */
 export type TechnicianJobTask = JobTask & {
+  operation_code?: string;
   intake_images?: string[];
   mileage_at_intake?: number;
   fuel_level?: string;

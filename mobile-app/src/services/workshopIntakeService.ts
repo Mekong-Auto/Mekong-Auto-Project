@@ -6,6 +6,8 @@ import { API_BASE_URL, identitySession, requireSecureStaffUrl, USE_IDENTITY_WORK
 
 export const USE_WORKSHOP_INTAKE_API = USE_IDENTITY_WORKSHOP || (__DEV__ &&
   process.env.EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API?.toLowerCase() === 'true');
+export const USE_WORKSHOP_APPOINTMENT_INTAKE = USE_IDENTITY_WORKSHOP || (USE_WORKSHOP_INTAKE_API &&
+  process.env.EXPO_PUBLIC_USE_WORKSHOP_APPOINTMENT_INTAKE?.toLowerCase() === 'true');
 
 const VIN_PATTERN = /^[A-HJ-NPR-Z0-9]{17}$/;
 const UUID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -78,6 +80,7 @@ export type WorkshopJobTask = {
   id: string;
   jobCardId: string;
   taskName: string;
+  operationCode?: string | null;
   technicianId: string | null;
   technicianName?: string | null;
   bayId: number | null;
@@ -95,6 +98,73 @@ export function isWorkshopJobTask(task: WorkshopJobTask | null): task is Worksho
   return typeof task?.id === 'string' && isWorkshopId(task.id) &&
     typeof task.jobCardId === 'string' && isWorkshopId(task.jobCardId) &&
     typeof task.taskName === 'string' && taskStatuses.includes(task.status);
+}
+
+type WorkshopQuotationPart = {
+  partNumber: string;
+  partName?: string;
+  quantity: number;
+  unitPrice: number;
+};
+
+export type WorkshopServiceQuotation = {
+  id: string;
+  jobCardId: string;
+  status: string;
+  quotationVersion: number;
+  current: boolean;
+  totalLaborCost: number;
+  totalPartsCost: number;
+  taxAmount: number;
+  grandTotal: number;
+  createdAt?: string | null;
+  sentAt?: string | null;
+  customerApprovedAt?: string | null;
+  customerRejectedAt?: string | null;
+  partsReservedAt?: string | null;
+  rejectionReason?: string | null;
+  parts: WorkshopQuotationPart[] | null;
+};
+
+type WorkshopQuotationResponse = Omit<WorkshopServiceQuotation, 'parts'> & { partsItems?: unknown };
+
+const validCharge = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const optionalText = (value: unknown) => typeof value === 'string' ? value : undefined;
+
+function readQuotationParts(raw: unknown, totalPartsCost: number): WorkshopQuotationPart[] | null {
+  let items: unknown = raw ?? [];
+  if (typeof items === 'string') {
+    try {
+      items = JSON.parse(items);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(items) || (!items.length && totalPartsCost > 0) || items.some((item) =>
+    typeof item?.partNumber !== 'string' || !item.partNumber.trim() ||
+    !Number.isSafeInteger(item.quantity) || item.quantity <= 0 || !validCharge(item.unitPrice))) {
+    return null;
+  }
+  return items.map(({ partNumber, partName, quantity, unitPrice }) => ({
+    partNumber, partName: typeof partName === 'string' ? partName : undefined, quantity, unitPrice,
+  }));
+}
+
+function mapWorkshopQuotation(row: WorkshopQuotationResponse, jobCardId: string): WorkshopServiceQuotation {
+  if (typeof row?.id !== 'string' || !isWorkshopId(row.id) || row.jobCardId !== jobCardId ||
+      typeof row.status !== 'string' || !row.status || !Number.isSafeInteger(row.quotationVersion) ||
+      row.quotationVersion < 1 || ![row.totalLaborCost, row.totalPartsCost, row.taxAmount, row.grandTotal].every(validCharge)) {
+    throw new Error('Workshop trả về báo giá không hợp lệ cho phiếu này.');
+  }
+  return {
+    id: row.id, jobCardId, status: row.status, quotationVersion: row.quotationVersion, current: row.current === true,
+    totalLaborCost: row.totalLaborCost, totalPartsCost: row.totalPartsCost, taxAmount: row.taxAmount, grandTotal: row.grandTotal,
+    createdAt: optionalText(row.createdAt), sentAt: optionalText(row.sentAt),
+    customerApprovedAt: optionalText(row.customerApprovedAt), customerRejectedAt: optionalText(row.customerRejectedAt),
+    partsReservedAt: optionalText(row.partsReservedAt), rejectionReason: optionalText(row.rejectionReason),
+    parts: readQuotationParts(row.partsItems, row.totalPartsCost),
+  };
 }
 
 export type IntakeDraft = {
@@ -227,11 +297,9 @@ function photoMimeType(photo: IntakePhoto): keyof typeof PHOTO_EXTENSIONS {
 }
 
 async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
-  const serviceAdvisorId = (USE_IDENTITY_WORKSHOP ? identitySession.userId('SERVICE_ADVISOR')
-    : process.env.EXPO_PUBLIC_WORKSHOP_ADVISOR_ID?.trim()) ?? '';
   const foremanId = process.env.EXPO_PUBLIC_WORKSHOP_FOREMAN_ID?.trim() ?? '';
-  if (!isWorkshopId(serviceAdvisorId) || !isWorkshopId(foremanId)) {
-    throw new Error('Cấu hình UUID cố vấn và quản đốc Workshop trước khi lập phiếu.');
+  if (!isWorkshopId(foremanId)) {
+    throw new Error('Cấu hình UUID Quản đốc đang hoạt động trong Workshop trước khi lập phiếu.');
   }
 
   const notes = [
@@ -252,6 +320,11 @@ async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
     }
     if (card.jobCardNumber !== draft.jobCardNumber) throw new ExistingAppointmentCard(card);
     return card;
+  }
+  const serviceAdvisorId = (USE_IDENTITY_WORKSHOP ? identitySession.userId('SERVICE_ADVISOR')
+    : process.env.EXPO_PUBLIC_WORKSHOP_ADVISOR_ID?.trim()) ?? '';
+  if (!isWorkshopId(serviceAdvisorId)) {
+    throw new Error('Cấu hình UUID Cố vấn Workshop trước khi lập phiếu trực tiếp.');
   }
   try {
     return requireJobCard(await request<WorkshopJobCard>({
@@ -432,6 +505,15 @@ export const workshopIntakeService = {
       throw new Error('Workshop trả về hạng mục công việc không hợp lệ.');
     }
     return work;
+  },
+
+  async getJobCardQuotations(id: string, signal?: AbortSignal): Promise<WorkshopServiceQuotation[]> {
+    if (!isWorkshopId(id)) throw new Error('Mã phiếu Workshop không hợp lệ.');
+    const quotes = await request<WorkshopQuotationResponse[]>({ url: `/services/job-cards/${id}/quotations`, signal });
+    if (!Array.isArray(quotes)) throw new Error('Workshop không trả về danh sách báo giá hợp lệ.');
+    return quotes.map((quote) => mapWorkshopQuotation(quote, id)).sort((first, second) =>
+      Number(second.current) - Number(first.current) || second.quotationVersion - first.quotationVersion ||
+      (second.createdAt ?? '').localeCompare(first.createdAt ?? ''));
   },
 
   async saveReception(
