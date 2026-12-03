@@ -20,6 +20,7 @@ class P2FeatureServiceTest {
         MaintenancePackageOperationRepository packageOperations =
                 mock(MaintenancePackageOperationRepository.class);
         ServiceOperationRepository operations = mock(ServiceOperationRepository.class);
+        MaintenancePackageModelPriceRepository modelPrices = mock(MaintenancePackageModelPriceRepository.class);
         UUID packageId = UUID.randomUUID();
         UUID operationId = UUID.randomUUID();
         MaintenancePackage maintenancePackage = new MaintenancePackage();
@@ -36,7 +37,8 @@ class P2FeatureServiceTest {
         operation.setOperationCode("OIL_CHANGE");
         when(operations.findAllById(List.of(operationId))).thenReturn(List.of(operation));
         MaintenancePackageService service =
-                new MaintenancePackageService(repository, packageOperations, operations, new ObjectMapper());
+                new MaintenancePackageService(repository, packageOperations, operations, modelPrices,
+                        new ObjectMapper());
         List<MaintenancePackage> listed = service.list(10000);
         assertEquals(1, listed.size());
         assertEquals("[\"Thay dầu cũ\"]", listed.get(0).getRecommendedItems());
@@ -51,6 +53,7 @@ class P2FeatureServiceTest {
         MaintenancePackageOperationRepository packageOperations =
                 mock(MaintenancePackageOperationRepository.class);
         ServiceOperationRepository operations = mock(ServiceOperationRepository.class);
+        MaintenancePackageModelPriceRepository modelPrices = mock(MaintenancePackageModelPriceRepository.class);
         UUID packageId = UUID.randomUUID();
         MaintenancePackage maintenancePackage = new MaintenancePackage();
         maintenancePackage.setId(packageId);
@@ -73,7 +76,8 @@ class P2FeatureServiceTest {
                 .thenReturn(List.of(genericOperation, viosOperation, corollaOperation));
 
         MaintenancePackageService service =
-                new MaintenancePackageService(repository, packageOperations, operations, new ObjectMapper());
+                new MaintenancePackageService(repository, packageOperations, operations, modelPrices,
+                        new ObjectMapper());
 
         assertEquals(List.of(genericOperation, viosOperation),
                 service.list(null, " vios ").get(0).getOperations());
@@ -81,6 +85,36 @@ class P2FeatureServiceTest {
                 service.list(null, "CAMRY").get(0).getOperations());
         assertEquals(List.of(genericOperation),
                 service.list(null, null).get(0).getOperations());
+    }
+
+    @Test
+    void maintenancePackagesUseTheRequestedModelsEstimatedCost() {
+        MaintenancePackageRepository repository = mock(MaintenancePackageRepository.class);
+        MaintenancePackageOperationRepository packageOperations =
+                mock(MaintenancePackageOperationRepository.class);
+        ServiceOperationRepository operations = mock(ServiceOperationRepository.class);
+        MaintenancePackageModelPriceRepository modelPrices = mock(MaintenancePackageModelPriceRepository.class);
+        UUID packageId = UUID.randomUUID();
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setId(packageId);
+        maintenancePackage.setEstimatedCost(new BigDecimal("1000000.00"));
+        when(repository.findByActiveTrueOrderByMileageMilestoneAsc()).thenReturn(List.of(maintenancePackage));
+
+        MaintenancePackageModelPrice modelPrice = new MaintenancePackageModelPrice();
+        modelPrice.setMaintenancePackageId(packageId);
+        modelPrice.setModelCode("COROLLA-CROSS");
+        modelPrice.setEstimatedCost(new BigDecimal("1523000.00"));
+        when(modelPrices.findByMaintenancePackageIdInAndModelCodeIgnoreCase(
+                List.of(packageId), "COROLLA-CROSS")).thenReturn(List.of(modelPrice));
+        when(packageOperations.findByMaintenancePackageIdInOrderBySortOrderAscOperationIdAsc(
+                List.of(packageId))).thenReturn(List.of());
+
+        MaintenancePackageService service =
+                new MaintenancePackageService(repository, packageOperations, operations, modelPrices,
+                        new ObjectMapper());
+
+        assertEquals(new BigDecimal("1523000.00"),
+                service.list(null, " corolla-cross ").get(0).getEstimatedCost());
     }
 
     private ServiceOperation serviceOperation(UUID id, String code, String model) {

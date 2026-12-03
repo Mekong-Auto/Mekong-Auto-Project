@@ -3,9 +3,11 @@ package com.mekong.workshop.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.MaintenancePackageRequest;
 import com.mekong.workshop.entity.MaintenancePackage;
+import com.mekong.workshop.entity.MaintenancePackageModelPrice;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
+import com.mekong.workshop.repository.MaintenancePackageModelPriceRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
 import org.springframework.http.HttpStatus;
@@ -25,15 +27,18 @@ public class MaintenancePackageService {
     private final MaintenancePackageRepository repository;
     private final MaintenancePackageOperationRepository packageOperationRepository;
     private final ServiceOperationRepository operationRepository;
+    private final MaintenancePackageModelPriceRepository modelPriceRepository;
     private final ObjectMapper objectMapper;
 
     public MaintenancePackageService(MaintenancePackageRepository repository,
                                      MaintenancePackageOperationRepository packageOperationRepository,
                                      ServiceOperationRepository operationRepository,
+                                     MaintenancePackageModelPriceRepository modelPriceRepository,
                                      ObjectMapper objectMapper) {
         this.repository = repository;
         this.packageOperationRepository = packageOperationRepository;
         this.operationRepository = operationRepository;
+        this.modelPriceRepository = modelPriceRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -53,6 +58,19 @@ public class MaintenancePackageService {
         String normalizedModel = normalizeModel(model);
 
         List<UUID> packageIds = packages.stream().map(MaintenancePackage::getId).toList();
+        if (normalizedModel != null) {
+            Map<UUID, BigDecimal> modelPrices = new HashMap<>();
+            modelPriceRepository.findByMaintenancePackageIdInAndModelCodeIgnoreCase(
+                            packageIds, normalizedModel)
+                    .forEach(price -> modelPrices.put(price.getMaintenancePackageId(), price.getEstimatedCost()));
+            packages.forEach(maintenancePackage -> {
+                BigDecimal modelPrice = modelPrices.get(maintenancePackage.getId());
+                if (modelPrice != null) {
+                    maintenancePackage.setEstimatedCost(modelPrice);
+                }
+            });
+        }
+
         List<MaintenancePackageOperation> links =
                 packageOperationRepository.findByMaintenancePackageIdInOrderBySortOrderAscOperationIdAsc(
                         packageIds);
