@@ -1,6 +1,7 @@
 package com.mekong.parts.service;
 
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.backorder.PartBackorderCancelRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO;
@@ -41,4 +42,10 @@ public interface PartBackorderService {
      * Cập nhật số lượng tồn kho (quantity_on_hand), tính lại giá vốn bình quân gia quyền và ghi nhận stock transaction.
      */
     PartBackorderReceiveResponseDTO receiveBackorder(UUID poId, PartBackorderReceiveRequestDTO request);
+
+    /**
+     * Hủy đơn đặt hàng bù (Backorder) khi phụ tùng chưa được giao về kho (trạng thái DRAFT hoặc ORDERED_FACTORY).
+     * Hỗ trợ Idempotent khi đơn đã ở trạng thái CANCELLED. Từ chối nếu đơn đã IN_TRANSIT hoặc RECEIVED.
+     */
+    PartBackorderResponseDTO cancelBackorder(UUID poId, PartBackorderCancelRequestDTO request);
 }
