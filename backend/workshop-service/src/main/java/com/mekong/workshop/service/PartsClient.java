@@ -5,6 +5,7 @@ import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsBackorderRequest;
 import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
 
 import java.util.List;
 import java.util.UUID;
@@ -22,4 +23,6 @@ public interface PartsClient {
     List<PartsBackorderResponse> getBackorders(UUID jobCardId);
 
     PartsBackorderResponse getBackorder(UUID poId);
+
+    PartsCatalogItemDTO getPartCatalogItem(String partNumber);
 }

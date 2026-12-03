@@ -6,6 +6,7 @@ import com.mekong.workshop.dto.PartsReservationItemDTO;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsBackorderItemRequest;
 import com.mekong.workshop.dto.PartsBackorderRequest;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,29 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 class RestPartsClientTest {
+
+    @Test
+    void getsPartCatalogItemByPartNumberFromWrappedPartsResponse() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://parts.test/api/v1/parts/code/PT-000001"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":{"partNumber":"PT-000001","partName":"Engine oil",
+                                "retailPrice":125000.00,"status":"ACTIVE"}}
+                                """));
+
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+        PartsCatalogItemDTO item = client.getPartCatalogItem("PT-000001");
+
+        assertEquals("PT-000001", item.partNumber());
+        assertEquals("Engine oil", item.partName());
+        assertEquals(0, new java.math.BigDecimal("125000.00").compareTo(item.retailPrice()));
+        assertEquals("ACTIVE", item.status());
+        server.verify();
+    }
 
     @Test
     void createsBackorderFromWrappedPartsResponse() {

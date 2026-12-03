@@ -4,6 +4,7 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.GenerateQuotationRequest;
 import com.mekong.workshop.dto.QuotationPart;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
 import com.mekong.workshop.dto.PartsReservationItemDTO;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -11,18 +12,22 @@ import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.entity.JobCardStatusHistory;
+import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.Authentication;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Comparator;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
 
@@ -118,6 +123,40 @@ public class ServiceQuotationService {
         return quotation;
     }
 
+    public List<ServiceQuotationSummaryDTO> listForStaff(
+            String status, UUID jobCardId, String vin,
+            LocalDateTime fromTime, LocalDateTime toTime, Authentication authentication) {
+        Set<String> staffRoles = Set.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC");
+        boolean authorized = authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> staffRoles.contains(authority.getAuthority()));
+        if (!authorized) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_LIST_FORBIDDEN",
+                    "Chỉ Cố vấn dịch vụ hoặc Quản đốc được xem danh sách báo giá.");
+        }
+        if (fromTime != null && toTime != null && fromTime.isAfter(toTime)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "Thời gian bắt đầu không được sau thời gian kết thúc.");
+        }
+
+        String normalizedStatus = status == null || status.isBlank()
+                ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (normalizedStatus != null && !Set.of(
+                "DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED", "APPROVED", "REJECTED")
+                .contains(normalizedStatus)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_QUOTATION_STATUS",
+                    "Trạng thái báo giá không hợp lệ.");
+        }
+        String normalizedVin = vin == null || vin.isBlank()
+                ? "%" : "%" + vin.trim().toUpperCase(java.util.Locale.ROOT) + "%";
+        return quotationRepository.findStaffSummaries(
+                normalizedStatus != null, normalizedStatus,
+                jobCardId != null, jobCardId,
+                normalizedVin,
+                fromTime != null, fromTime,
+                toTime != null, toTime);
+    }
+
     @org.springframework.transaction.annotation.Transactional
     public ServiceQuotation approve(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
@@ -146,13 +185,16 @@ public class ServiceQuotationService {
             reserved = true;
         }
         quotation.setStatus("APPROVED");
-        quotation.setCustomerApprovedAt(LocalDateTime.now(VIETNAM_ZONE));
+        LocalDateTime approvedAt = LocalDateTime.now(VIETNAM_ZONE);
+        quotation.setCustomerApprovedAt(approvedAt);
+        quotation.setPartsReservedAt(reserved ? approvedAt : null);
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
-        markAsCurrent(quotation);
         try {
-            return quotationRepository.save(quotation);
+            markAsCurrent(quotation);
+            return quotationRepository.saveAndFlush(quotation);
         } catch (RuntimeException exception) {
             if (reserved) {
+                quotation.setPartsReservedAt(null);
                 try {
                     partsClient.releaseParts(quotation.getJobCardId(), new com.mekong.workshop.dto.PartsReleaseRequest(
                             quotation.getId(), quotation.getQuotationVersion(), "APPROVAL_ROLLBACK",
@@ -167,6 +209,7 @@ public class ServiceQuotationService {
         }
     }
 
+    @Transactional
     public ServiceQuotation send(UUID quotationId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
@@ -175,6 +218,7 @@ public class ServiceQuotationService {
                     "Chỉ báo giá ở trạng thái DRAFT mới được gửi cho khách hàng.");
         }
         quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setSentAt(LocalDateTime.now(VIETNAM_ZONE));
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         markAsCurrent(quotation);
         return quotationRepository.save(quotation);
@@ -190,21 +234,54 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
                     "Danh sách phụ tùng là bắt buộc.");
         }
-        BigDecimal partsCost = request.getParts().stream()
+        List<QuotationPart> catalogPricedParts = request.getParts().stream()
+                .map(this::priceFromCatalog)
+                .toList();
+        BigDecimal partsCost = catalogPricedParts.stream()
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
+        ServiceQuotation quotation = generate(jobCardId, partsCost,
+                request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
         try {
-            ServiceQuotation quotation = generate(jobCardId, partsCost,
-                    request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
-            quotation.setPartsItems(objectMapper.writeValueAsString(request.getParts()));
+            quotation.setPartsItems(objectMapper.writeValueAsString(catalogPricedParts));
             return quotationRepository.save(quotation);
-        } catch (ResponseStatusException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
-                    "Danh sách phụ tùng không hợp lệ.", exception);
+        } catch (JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "QUOTATION_SERIALIZATION_FAILED",
+                    "Không thể lưu danh sách phụ tùng vào báo giá.", exception);
         }
+    }
+
+    private QuotationPart priceFromCatalog(QuotationPart requestedPart) {
+        if (requestedPart == null || requestedPart.getPartNumber() == null
+                || requestedPart.getPartNumber().isBlank()
+                || requestedPart.getQuantity() == null || requestedPart.getQuantity() <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+        }
+        String requestedPartNumber = requestedPart.getPartNumber().trim();
+        PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(requestedPartNumber);
+        if (catalogItem == null
+                || catalogItem.partNumber() == null
+                || !catalogItem.partNumber().equalsIgnoreCase(requestedPartNumber)
+                || catalogItem.partName() == null
+                || catalogItem.retailPrice() == null
+                || catalogItem.retailPrice().signum() < 0
+                || catalogItem.status() == null) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_CATALOG_INVALID_RESPONSE",
+                    "Parts service trả về thông tin phụ tùng không hợp lệ.");
+        }
+        if (!"ACTIVE".equalsIgnoreCase(catalogItem.status())) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PART_NOT_ACTIVE",
+                    "Phụ tùng " + catalogItem.partNumber() + " đã ngừng kinh doanh.");
+        }
+
+        QuotationPart pricedPart = new QuotationPart();
+        pricedPart.setPartNumber(catalogItem.partNumber());
+        pricedPart.setPartName(catalogItem.partName());
+        pricedPart.setQuantity(requestedPart.getQuantity());
+        pricedPart.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
+        return pricedPart;
     }
 
     private BigDecimal partTotal(QuotationPart part) {

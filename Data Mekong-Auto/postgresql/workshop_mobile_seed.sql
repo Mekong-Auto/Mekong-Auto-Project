@@ -6,7 +6,7 @@ INSERT INTO public.customer_vehicles
 VALUES
     ('RL4BZ3CDX00000001', '51A-TEST01', '11111111-1111-4111-8111-111111111201',
      'Toyota', 'Vios', '1.5G CVT', 'Bạc', 2026, 15000,
-     CURRENT_DATE + INTERVAL '3 years', 100000, CURRENT_DATE - INTERVAL '30 days', 'VIOS')
+     CURRENT_DATE + INTERVAL '3 years', 100000, CURRENT_DATE - INTERVAL '30 days', 'COROLLA-ALTIS')
 ON CONFLICT (vin) DO UPDATE SET
     license_plate = EXCLUDED.license_plate,
     customer_id = EXCLUDED.customer_id,

@@ -39,6 +39,9 @@ public class JobTask {
     @Column(name = "task_name", nullable = false, length = 128)
     private String taskName;
 
+    @Column(name = "operation_code", length = 64)
+    private String operationCode;
+
     @Column(name = "standard_labor_hours", nullable = false)
     private BigDecimal standardLaborHours;
 
