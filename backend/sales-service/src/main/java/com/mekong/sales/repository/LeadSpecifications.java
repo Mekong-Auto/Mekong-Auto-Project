@@ -16,8 +16,15 @@ public final class LeadSpecifications {
     public static Specification<Lead> filter(LeadListRequest request, UUID forcedOwner, OffsetDateTime cutoff) {
         return (root, query, builder) -> {
             var predicates = new ArrayList<Predicate>();
-            UUID owner = forcedOwner == null ? request.getAssignedSalesStaffId() : forcedOwner;
-            if (owner != null) predicates.add(builder.equal(root.get("assignedSalesStaffId"), owner));
+            if (forcedOwner != null) {
+                predicates.add(builder.equal(root.get("assignedSalesStaffId"), forcedOwner));
+            } else if (Boolean.TRUE.equals(request.getUnassignedOnly())) {
+                predicates.add(builder.isNull(root.get("assignedSalesStaffId")));
+            } else if (Boolean.FALSE.equals(request.getUnassignedOnly()) && request.getAssignedSalesStaffId() == null) {
+                predicates.add(builder.isNotNull(root.get("assignedSalesStaffId")));
+            } else if (request.getAssignedSalesStaffId() != null) {
+                predicates.add(builder.equal(root.get("assignedSalesStaffId"), request.getAssignedSalesStaffId()));
+            }
             if (request.getStatus() != null) predicates.add(builder.equal(root.get("status"), request.getStatus()));
             if (request.getPriority() != null) predicates.add(builder.equal(root.get("priority"), request.getPriority()));
             if (request.getSource() != null) predicates.add(builder.equal(root.get("source"), request.getSource()));
@@ -35,7 +42,10 @@ public final class LeadSpecifications {
                 customers.select(customer.get("customerId")).where(builder.or(
                         builder.like(builder.lower(customer.get("fullName")), pattern, '\\'),
                         builder.like(builder.lower(customer.get("phone")), pattern, '\\')));
-                predicates.add(root.get("customerId").in(customers));
+                predicates.add(builder.or(
+                        root.get("customerId").in(customers),
+                        builder.like(builder.lower(root.get("contactFullName")), pattern, '\\'),
+                        builder.like(builder.lower(root.get("contactPhone")), pattern, '\\')));
             }
             return builder.and(predicates.toArray(Predicate[]::new));
         };

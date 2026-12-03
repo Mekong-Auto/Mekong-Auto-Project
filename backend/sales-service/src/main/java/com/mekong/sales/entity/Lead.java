@@ -20,8 +20,14 @@ public class Lead {
     private UUID leadId;
     @Column(name = "customer_id", updatable = false)
     private UUID customerId;
-    @Column(name = "assigned_sales_staff_id", nullable = false)
+    @Column(name = "assigned_sales_staff_id")
     private UUID assignedSalesStaffId;
+    @Column(name = "contact_full_name", length = 160)
+    private String contactFullName;
+    @Column(name = "contact_phone", length = 20)
+    private String contactPhone;
+    @Column(name = "contact_email", length = 128)
+    private String contactEmail;
     @Enumerated(EnumType.STRING) @Column(name = "source", nullable = false, length = 32)
     private LeadSource source;
     @Column(name = "interested_model_id", nullable = false)
@@ -78,6 +84,12 @@ public class Lead {
     public void setCustomerId(UUID value) { customerId = value; }
     public UUID getAssignedSalesStaffId() { return assignedSalesStaffId; }
     public void setAssignedSalesStaffId(UUID value) { assignedSalesStaffId = value; }
+    public String getContactFullName() { return contactFullName; }
+    public void setContactFullName(String value) { contactFullName = value; }
+    public String getContactPhone() { return contactPhone; }
+    public void setContactPhone(String value) { contactPhone = value; }
+    public String getContactEmail() { return contactEmail; }
+    public void setContactEmail(String value) { contactEmail = value; }
     public LeadSource getSource() { return source; }
     public void setSource(LeadSource value) { source = value; }
     public Integer getInterestedModelId() { return interestedModelId; }

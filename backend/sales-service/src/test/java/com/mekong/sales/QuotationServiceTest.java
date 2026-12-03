@@ -398,6 +398,50 @@ class QuotationServiceTest {
         assertThat(validPatch.getDiscountAmount()).isEqualByComparingTo("0");
     }
 
+    @Test void createRejectsUnassignedLeadBeforeSideEffectsAndAllowsAssignedLeadWithoutCustomer() {
+        Lead unassigned = new Lead();
+        org.springframework.test.util.ReflectionTestUtils.setField(unassigned, "leadId", leadId);
+        unassigned.setStatus(LeadStatus.NEW);
+        unassigned.setAssignedSalesStaffId(null);
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
+        when(leads.findById(leadId)).thenReturn(Optional.of(unassigned));
+
+        var req = new CreateQuotationRequest();
+        req.setLeadId(leadId.toString());
+        req.setVariantId(com.fasterxml.jackson.databind.node.IntNode.valueOf(1));
+        req.setBasePrice(new BigDecimal("100.00"));
+        req.setDiscountAmount(new BigDecimal("0.00"));
+        req.setRegistrationFeeEstimated(new BigDecimal("0.00"));
+        req.setInsuranceEstimated(new BigDecimal("0.00"));
+        req.setAccessoriesAmount(new BigDecimal("0.00"));
+
+        assertThatThrownBy(() -> service.create(req))
+                .isInstanceOfSatisfying(QuotationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(422);
+                    assertThat(e.getCode()).isEqualTo("LEAD_UNASSIGNED");
+                });
+        verifyNoInteractions(vehicle, quotations);
+
+        // Once assigned, quotation creation succeeds even when customerId is null
+        Lead assignedNoCustomer = new Lead();
+        org.springframework.test.util.ReflectionTestUtils.setField(assignedNoCustomer, "leadId", leadId);
+        assignedNoCustomer.setStatus(LeadStatus.NEW);
+        assignedNoCustomer.setCustomerId(null);
+        assignedNoCustomer.setAssignedSalesStaffId(owner);
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        when(leads.findByLeadIdAndAssignedSalesStaffId(leadId, owner)).thenReturn(Optional.of(assignedNoCustomer));
+        when(leads.lockByIdAndOwner(leadId, owner)).thenReturn(Optional.of(assignedNoCustomer));
+        when(quotations.saveAndFlush(any(SalesQuotation.class))).thenAnswer(inv -> {
+            SalesQuotation q = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(q, "id", UUID.randomUUID());
+            return q;
+        });
+
+        var created = service.create(req);
+        assertThat(created.leadId()).isEqualTo(leadId);
+        assertThat(created.salesStaffId()).isEqualTo(owner);
+    }
+
     private Promotion activePromotion(UUID promoId, String code, BigDecimal value) {
         Promotion p = new Promotion();
         org.springframework.test.util.ReflectionTestUtils.setField(p, "id", promoId);

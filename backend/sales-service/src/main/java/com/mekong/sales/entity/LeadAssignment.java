@@ -2,6 +2,7 @@ package com.mekong.sales.entity;
 
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -23,7 +24,7 @@ public class LeadAssignment {
     @Column(name = "reason", length = 500, updatable = false)
     private String reason;
     @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
-    @Column(name = "assigned_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "assigned_at", nullable = false, updatable = false)
     private OffsetDateTime assignedAt;
 
     protected LeadAssignment() { }
@@ -36,9 +37,17 @@ public class LeadAssignment {
         this.reason = reason;
     }
 
+    public LeadAssignment(UUID leadId, UUID fromSalesStaffId, UUID toSalesStaffId,
+            UUID assignedByManagerId, String reason, OffsetDateTime assignedAt) {
+        this(leadId, fromSalesStaffId, toSalesStaffId, assignedByManagerId, reason);
+        this.assignedAt = Objects.requireNonNull(assignedAt, "assignedAt must not be null");
+    }
+
+    public UUID getAssignmentId() { return assignmentId; }
     public UUID getLeadId() { return leadId; }
     public UUID getFromSalesStaffId() { return fromSalesStaffId; }
     public UUID getToSalesStaffId() { return toSalesStaffId; }
     public UUID getAssignedByManagerId() { return assignedByManagerId; }
     public String getReason() { return reason; }
+    public OffsetDateTime getAssignedAt() { return assignedAt; }
 }

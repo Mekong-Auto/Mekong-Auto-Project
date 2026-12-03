@@ -541,6 +541,18 @@ class ContractServiceTest {
         assertThat(setNullVehicle.getLineTotal()).isEqualByComparingTo("94.99");
     }
 
+    @Test void createRejectsUnassignedLeadWith422LeadUnassigned() {
+        var unassignedLead = new Lead();
+        unassignedLead.setStatus(LeadStatus.NEW);
+        unassignedLead.setCustomerId(customerId);
+        unassignedLead.setAssignedSalesStaffId(null);
+        when(leads.findById(l)).thenReturn(Optional.of(unassignedLead));
+
+        assertCode("LEAD_UNASSIGNED", 422);
+        verify(contracts, never()).saveAndFlush(any());
+        verifyNoInteractions(items);
+    }
+
     private void assertCode(String code, int status) {
         assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(ContractException.class,
                 error -> {
