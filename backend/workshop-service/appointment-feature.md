@@ -84,7 +84,7 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 
 | Method | Endpoint | Quyền |
 |---|---|---|
-| GET | `/api/v1/services/maintenance-packages?mileageMilestone=` | Authenticated |
+| GET | `/api/v1/services/maintenance-packages?mileageMilestone=&model=` | Authenticated |
 | POST | `/api/v1/services/maintenance-packages` | `SERVICE_ADVISOR` |
 | GET | `/api/v1/services/service-operations?model=&category=` | Authenticated |
 | GET | `/api/v1/services/maintenance-reminders` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
@@ -838,7 +838,7 @@ Migration `010_workshop_quotation_version.sql` thêm `service_quotations.quotati
 ### W3 - Gói bảo dưỡng
 
 ```http
-GET /api/v1/services/maintenance-packages?mileageMilestone=10000
+GET /api/v1/services/maintenance-packages?mileageMilestone=10000&model=COROLLA-CROSS
 ```
 
 ```json
@@ -847,7 +847,7 @@ GET /api/v1/services/maintenance-packages?mileageMilestone=10000
     "code": "MAINT-10000",
     "name": "Bảo dưỡng 10.000 km",
     "mileageMilestone": 10000,
-    "estimatedCost": 1200000,
+    "estimatedCost": 1275000,
     "recommendedItems": "[\"Thay dầu động cơ\",\"Thay lọc dầu\"]",
     "active": true,
     "operations": [
@@ -867,11 +867,13 @@ GET /api/v1/services/maintenance-packages?mileageMilestone=10000
 
 `recommendedItems` được giữ nguyên để tương thích client cũ. Danh mục thao tác chuẩn có thể tra cứu độc lập:
 
+Khi truyền `model`, `estimatedCost` được thay bằng giá riêng của model, tính từ tổng tiền công thao tác và snapshot giá phụ tùng mẫu trong Parts catalog. Không truyền `model` thì `estimatedCost` là trung bình của ba giá model mẫu. Các SKU mẫu có `fitment_verified=false`; không dùng làm giá/fitment production.
+
 ```http
-GET /api/v1/services/service-operations?model=VIOS&category=ENGINE
+GET /api/v1/services/service-operations?model=COROLLA-CROSS
 ```
 
-Kết quả gồm các thao tác dùng chung và thao tác dành riêng cho `VIOS`; bỏ query parameter để lấy tất cả thao tác đang active.
+`model` nhận mã chuẩn `COROLLA-CROSS`, `COROLLA-ALTIS` hoặc `HILUX-REVO`. Khi có model, kết quả gồm thao tác dùng chung và thao tác riêng của model đó; thao tác của model khác bị loại. Bỏ `model` chỉ trả thao tác dùng chung. Migration `020_workshop_seed_vehicle_models.sql` thêm hai thao tác mẫu cho mỗi model; giờ công và đơn giá theo giờ trong seed chỉ mang tính minh họa, cần được nghiệp vụ duyệt trước khi áp dụng giá thực tế.
 
 ```json
 {
@@ -1050,4 +1052,4 @@ hoặc utilization lịch sử từng bay vẫn nằm ngoài phạm vi hiện t�
 7. Rebuild/redeploy Workshop rồi chạy HTTP + PostgreSQL + MinIO + Mobile/WebSocket smoke trên đúng image source đã kiểm thử. Container hiện healthy nhưng là image cũ hơn source mới nhất.
 8. Finance/payment, hóa đơn lưu bền vững và gửi email/SMS recall chưa nằm trong triển khai hiện tại.
 
-Các migration Workshop sau nền tảng `008_workshop_vehicle_job_card_timeline.sql` gồm `009_workshop_job_card_cancellation.sql`, `010_workshop_quotation_version.sql`, `011_workshop_p2_features.sql`, `012_workshop_intake_photos.sql`, `013_workshop_recall_remedy.sql`, `014_workshop_personnel_auth.sql`, `015_workshop_history_indexes.sql`, `017_workshop_staff_intake.sql`, `018_workshop_quotation_timestamps.sql` và `019_workshop_service_operations.sql`. Migration 015 thêm index cho lịch sử Job Card theo VIN/trạng thái, quotation duyệt và task theo Job Card; migration 018 thêm mốc gửi/giữ phụ tùng và backfill `sent_at`; migration 019 tạo danh mục thao tác chuẩn, liên kết gói bảo dưỡng và seed dữ liệu mẫu, đồng thời thêm `operation_code` cho task. Compose quét migration Workshop theo số thứ tự trước khi chạy seed dev; seed Mobile/history được chạy kể cả khi đã có đủ 50 xe.
+Các migration Workshop sau nền tảng `008_workshop_vehicle_job_card_timeline.sql` gồm `009_workshop_job_card_cancellation.sql`, `010_workshop_quotation_version.sql`, `011_workshop_p2_features.sql`, `012_workshop_intake_photos.sql`, `013_workshop_recall_remedy.sql`, `014_workshop_personnel_auth.sql`, `015_workshop_history_indexes.sql`, `017_workshop_staff_intake.sql`, `018_workshop_quotation_timestamps.sql`, `019_workshop_service_operations.sql` và `020_workshop_seed_vehicle_models.sql`. Migration 015 thêm index cho lịch sử Job Card theo VIN/trạng thái, quotation duyệt và task theo Job Card; migration 018 thêm mốc gửi/giữ phụ tùng và backfill `sent_at`; migration 019 tạo danh mục thao tác chuẩn, liên kết gói bảo dưỡng và seed dữ liệu mẫu, đồng thời thêm `operation_code` cho task; migration 020 seed thao tác theo model, liên kết các mốc bảo dưỡng và lưu giá mẫu riêng theo model từ giờ công + giá phụ tùng snapshot. Compose quét migration Workshop theo số thứ tự trước khi chạy seed dev; seed Mobile/history được chạy kể cả khi đã có đủ 50 xe.
