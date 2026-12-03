@@ -386,6 +386,8 @@ public class JobCardService {
                     approvedQuotation.getQuotationVersion(),
                     "JOB_CARD_CANCELLED",
                     reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim()));
+            approvedQuotation.setPartsReservedAt(null);
+            serviceQuotationRepository.saveAndFlush(approvedQuotation);
         }
         jobCard.setStatus("CANCELLED");
         jobCard.setCancelledReason(reason == null || reason.isBlank()
