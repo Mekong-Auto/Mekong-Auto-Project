@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.PartsBackorderRequest;
 import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
@@ -74,6 +75,16 @@ public class RestPartsClient implements PartsClient {
         }
     }
 
+    @Override
+    public PartsCatalogItemDTO getPartCatalogItem(String partNumber) {
+        JsonNode data = getForData("/api/v1/parts/code/{partNumber}", partNumber, "catalog lookup");
+        try {
+            return objectMapper.treeToValue(data, PartsCatalogItemDTO.class);
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse("catalog lookup", exception);
+        }
+    }
+
     private void post(UUID jobCardId, String operation, Object body) {
         try {
             restClient.post()
@@ -114,6 +125,10 @@ public class RestPartsClient implements PartsClient {
     }
 
     private JsonNode getForData(String uri, UUID pathId) {
+        return getForData(uri, pathId, "backorder");
+    }
+
+    private JsonNode getForData(String uri, Object pathId, String operation) {
         try {
             JsonNode root = restClient.get()
                     .uri(uri, pathId)
@@ -121,7 +136,7 @@ public class RestPartsClient implements PartsClient {
                     .body(JsonNode.class);
             return dataNode(root);
         } catch (RestClientResponseException exception) {
-            throw mapHttpException(exception, "backorder");
+            throw mapHttpException(exception, operation);
         } catch (ResourceAccessException exception) {
             throw unavailable(exception);
         }
@@ -161,8 +176,12 @@ public class RestPartsClient implements PartsClient {
     }
 
     private ResponseStatusException invalidResponse(JsonProcessingException exception) {
+        return invalidResponse("backorder", exception);
+    }
+
+    private ResponseStatusException invalidResponse(String operation, JsonProcessingException exception) {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "Parts service returned an invalid backorder response", exception);
+                "Parts service returned an invalid " + operation + " response", exception);
     }
 
     private BusinessException conflict(String operation, String responseBody) {

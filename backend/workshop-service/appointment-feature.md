@@ -289,7 +289,7 @@ Khi tạo task, client có thể gửi `operationCode`; Workshop lấy tên, `st
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
 | `POST` | `/job-cards/{jobCardId}/quotations?partsCost={amount}&taxRate={rate}` | Tạo báo giá từ tổng chi phí phụ tùng | `200` |
-| `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết | `200` |
+| `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết, lấy giá từ Parts catalog | `200` |
 | `GET` | `/job-cards/{jobCardId}/quotations` | Lấy báo giá của Job Card | `200` |
 | `GET` | `/quotations?status={status}&jobCardId={id}&vin={vin}&from={datetime}&to={datetime}` | Danh sách báo giá cho Cố vấn/Quản đốc; filter tùy chọn, mới nhất trước, không phân trang | `200` |
 | `GET` | `/quotations/{quotationId}` | Lấy một báo giá, có kiểm tra ownership Customer | `200` |
@@ -297,6 +297,8 @@ Khi tạo task, client có thể gửi `operationCode`; Workshop lấy tên, `st
 | `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
 | `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
 | `GET` | `/vehicles/mine` | Danh sách xe của Customer đang đăng nhập | `200` |
+
+Với endpoint `/quotations/details`, Workshop tra từng `partNumber` qua Parts `GET /api/v1/parts/code/{partNumber}`. `retailPrice`, tên và mã chuẩn từ catalog được lưu vào snapshot báo giá; `unitPrice` và `partName` FE gửi chỉ để tương thích request, không được dùng để tính tiền. Phụ tùng không tồn tại hoặc đã `DISCONTINUED` sẽ bị từ chối; lỗi/kết nối Parts không có fallback về giá FE. Endpoint cũ nhận tổng `partsCost` vẫn được giữ cho tương thích, nhưng không có mã phụ tùng để đối chiếu catalog; luồng có phụ tùng nên dùng `/quotations/details`.
 
 **Thứ tự ổn định (stable sort)**: `/vehicles/mine` trả về sắp xếp theo `deliveredAt DESC, vin ASC` để khách không bị "nhảy xe" giữa các lần tải. FE coi phần tử đầu tiên là xe mặc định khi localStorage/URL không có VIN.
 
@@ -671,6 +673,8 @@ POST /api/v1/services/job-cards/{jobCardId}/quotations/details
   "taxRate": 0.10
 }
 ```
+
+`unitPrice` trong request được giữ để tương thích client, nhưng Workshop thay bằng `retailPrice` vừa lấy từ Parts trước khi tính `totalPartsCost` và lưu `partsItems`.
 
 ### Tạo QC Inspection
 

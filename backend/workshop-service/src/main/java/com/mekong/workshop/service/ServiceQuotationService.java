@@ -4,6 +4,7 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.GenerateQuotationRequest;
 import com.mekong.workshop.dto.QuotationPart;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
 import com.mekong.workshop.dto.PartsReservationItemDTO;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Comparator;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
 
@@ -232,21 +234,54 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
                     "Danh sách phụ tùng là bắt buộc.");
         }
-        BigDecimal partsCost = request.getParts().stream()
+        List<QuotationPart> catalogPricedParts = request.getParts().stream()
+                .map(this::priceFromCatalog)
+                .toList();
+        BigDecimal partsCost = catalogPricedParts.stream()
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
+        ServiceQuotation quotation = generate(jobCardId, partsCost,
+                request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
         try {
-            ServiceQuotation quotation = generate(jobCardId, partsCost,
-                    request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
-            quotation.setPartsItems(objectMapper.writeValueAsString(request.getParts()));
+            quotation.setPartsItems(objectMapper.writeValueAsString(catalogPricedParts));
             return quotationRepository.save(quotation);
-        } catch (ResponseStatusException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
-                    "Danh sách phụ tùng không hợp lệ.", exception);
+        } catch (JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "QUOTATION_SERIALIZATION_FAILED",
+                    "Không thể lưu danh sách phụ tùng vào báo giá.", exception);
         }
+    }
+
+    private QuotationPart priceFromCatalog(QuotationPart requestedPart) {
+        if (requestedPart == null || requestedPart.getPartNumber() == null
+                || requestedPart.getPartNumber().isBlank()
+                || requestedPart.getQuantity() == null || requestedPart.getQuantity() <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+        }
+        String requestedPartNumber = requestedPart.getPartNumber().trim();
+        PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(requestedPartNumber);
+        if (catalogItem == null
+                || catalogItem.partNumber() == null
+                || !catalogItem.partNumber().equalsIgnoreCase(requestedPartNumber)
+                || catalogItem.partName() == null
+                || catalogItem.retailPrice() == null
+                || catalogItem.retailPrice().signum() < 0
+                || catalogItem.status() == null) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_CATALOG_INVALID_RESPONSE",
+                    "Parts service trả về thông tin phụ tùng không hợp lệ.");
+        }
+        if (!"ACTIVE".equalsIgnoreCase(catalogItem.status())) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PART_NOT_ACTIVE",
+                    "Phụ tùng " + catalogItem.partNumber() + " đã ngừng kinh doanh.");
+        }
+
+        QuotationPart pricedPart = new QuotationPart();
+        pricedPart.setPartNumber(catalogItem.partNumber());
+        pricedPart.setPartName(catalogItem.partName());
+        pricedPart.setQuantity(requestedPart.getQuantity());
+        pricedPart.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
+        return pricedPart;
     }
 
     private BigDecimal partTotal(QuotationPart part) {
