@@ -86,6 +86,7 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 |---|---|---|
 | GET | `/api/v1/services/maintenance-packages?mileageMilestone=` | Authenticated |
 | POST | `/api/v1/services/maintenance-packages` | `SERVICE_ADVISOR` |
+| GET | `/api/v1/services/service-operations?model=&category=` | Authenticated |
 | GET | `/api/v1/services/maintenance-reminders` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | GET | `/api/v1/services/maintenance-reminders/mine` | `CUSTOMER` |
 | POST/GET | `/api/v1/services/job-cards/{id}/csat` | POST `CUSTOMER`; GET customer/staff |
@@ -281,18 +282,23 @@ curl.exe -i -u service.advisor:password -X POST "http://localhost:8084/api/v1/se
 | `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/complete` | Hoàn thành công việc | `200` |
 | `PATCH` | `/job-cards/{jobCardId}/tasks/{taskId}/assignment?technicianId={id}&bayId={bay}` | Gán kỹ thuật viên và khoang sửa chữa | `200` |
 
+Khi tạo task, client có thể gửi `operationCode`; Workshop lấy tên, `standardLaborHours` và `defaultHourlyRate` từ danh mục đang active, rồi lưu các giá trị đó cùng `operationCode` trên task. Các giá trị là snapshot, không tự thay đổi khi danh mục được cập nhật. Nếu không gửi `operationCode`, các trường task hiện có vẫn được chấp nhận.
+
 ### Service Quotations
 
 | Method | Endpoint | Mô tả | Thành công |
 | --- | --- | --- | --- |
 | `POST` | `/job-cards/{jobCardId}/quotations?partsCost={amount}&taxRate={rate}` | Tạo báo giá từ tổng chi phí phụ tùng | `200` |
-| `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết | `200` |
+| `POST` | `/job-cards/{jobCardId}/quotations/details` | Tạo báo giá từ danh sách phụ tùng chi tiết, lấy giá từ Parts catalog | `200` |
 | `GET` | `/job-cards/{jobCardId}/quotations` | Lấy báo giá của Job Card | `200` |
+| `GET` | `/quotations?status={status}&jobCardId={id}&vin={vin}&from={datetime}&to={datetime}` | Danh sách báo giá cho Cố vấn/Quản đốc; filter tùy chọn, mới nhất trước, không phân trang | `200` |
 | `GET` | `/quotations/{quotationId}` | Lấy một báo giá, có kiểm tra ownership Customer | `200` |
 | `PATCH` | `/quotations/{quotationId}/send` | Cố vấn gửi báo giá; chỉ chuyển `DRAFT` sang `SENT_TO_CUSTOMER` | `200` |
 | `PATCH` | `/quotations/{quotationId}/approve` | Khách duyệt báo giá | `200` |
 | `PATCH` | `/quotations/{quotationId}/reject?reason={reason}` | Khách từ chối báo giá | `200` |
 | `GET` | `/vehicles/mine` | Danh sách xe của Customer đang đăng nhập | `200` |
+
+Với endpoint `/quotations/details`, Workshop tra từng `partNumber` qua Parts `GET /api/v1/parts/code/{partNumber}`. `retailPrice`, tên và mã chuẩn từ catalog được lưu vào snapshot báo giá; `unitPrice` và `partName` FE gửi chỉ để tương thích request, không được dùng để tính tiền. Phụ tùng không tồn tại hoặc đã `DISCONTINUED` sẽ bị từ chối; lỗi/kết nối Parts không có fallback về giá FE. Endpoint cũ nhận tổng `partsCost` vẫn được giữ cho tương thích, nhưng không có mã phụ tùng để đối chiếu catalog; luồng có phụ tùng nên dùng `/quotations/details`.
 
 **Thứ tự ổn định (stable sort)**: `/vehicles/mine` trả về sắp xếp theo `deliveredAt DESC, vin ASC` để khách không bị "nhảy xe" giữa các lần tải. FE coi phần tử đầu tiên là xe mặc định khi localStorage/URL không có VIN.
 
@@ -314,6 +320,8 @@ Khi approve một quotation có phụ tùng, Workshop gọi Parts reserve trư�
 ```
 
 Parts trả `409` khi không đủ tồn; Workshop giữ nguyên quotation ở trạng thái chưa duyệt và trả lỗi kèm thông tin shortage. Nếu sửa quotation đã duyệt, Workshop giữ nguyên `quotationId`, tăng `quotationVersion`, đặt phiên bản mới về `DRAFT`; khi approve lại, Parts thay thế reservation nguyên tử theo contract. Quotation có tổng chi phí phụ tùng lớn hơn 0 nhưng không có `partsItems` chi tiết sẽ không được duyệt. Parts URL mặc định là `http://localhost:8085`, có thể override bằng `PARTS_SERVICE_URL`; theo README Parts không yêu cầu Authorization header. Lỗi kết nối trả `503`, lỗi HTTP upstream khác trả `502`.
+
+`GET /quotations` chỉ cho `SERVICE_ADVISOR` và `FOREMAN_QC`; `status`, `jobCardId`, `vin`, `from`, `to` đều tùy chọn, trong đó khoảng ngày lọc theo `createdAt`. Response là mảng DTO có thông tin Job Card/VIN/khách hàng, trạng thái/phiên bản, tổng tiền và các mốc thời gian; endpoint hiện chưa phân trang và trả `Cache-Control: no-store`. `sentAt` được ghi khi gửi báo giá; `partsReservedAt` chỉ được ghi sau khi Parts reserve thành công và được xóa sau khi Parts xác nhận release thành công. Nếu lưu trạng thái duyệt thất bại sau reserve, Workshop gọi release bù. Hai timestamp dùng cột PostgreSQL `TIMESTAMP(3)` và JSON ISO-8601 có offset `+07:00`.
 
 ### Backorders
 
@@ -666,6 +674,8 @@ POST /api/v1/services/job-cards/{jobCardId}/quotations/details
 }
 ```
 
+`unitPrice` trong request được giữ để tương thích client, nhưng Workshop thay bằng `retailPrice` vừa lấy từ Parts trước khi tính `totalPartsCost` và lưu `partsItems`.
+
 ### Tạo QC Inspection
 
 ```http
@@ -751,9 +761,12 @@ mvn -f backend\pom.xml -pl workshop-service -am clean test
 
 Tại lần xác minh ngày **2026-12-01**, lệnh `mvn -f backend\pom.xml -pl workshop-service -am test` chạy thành công với **126 tests, 0 failures, 0 errors, 0 skipped**. Bộ test gồm các luồng ownership, state machine task/QC, tranh chấp tài nguyên, upload/cleanup MinIO, Parts reserve/release/backorder, CSAT, recall, maintenance, dashboard và ánh xạ lỗi upstream.
 
+Lần xác minh ngày **2026-12-03** sau P2-08: cùng lệnh Maven chạy thành công với **151 tests, 0 failures, 0 errors, 0 skipped**.
+
 ### Customer Portal response additions
 
-- Quotation trả `quotationVersion`, `createdAt`, `updatedAt`, `customerRejectedAt`, `isCurrent`.
+- Quotation trả `quotationVersion`, `createdAt`, `updatedAt`, `sentAt`, `partsReservedAt`,
+  `customerRejectedAt`, `isCurrent`.
 - Job Card trả `currentQuotationId`, `advisorPhone`, bay/technician và timestamp ISO-8601 có offset.
 - Task trả `technicianName` và `bayNumber`; vehicle profile/history trả thông tin model, giao xe,
   số km dịch vụ, loại dịch vụ và đại lý.
@@ -836,10 +849,29 @@ GET /api/v1/services/maintenance-packages?mileageMilestone=10000
     "mileageMilestone": 10000,
     "estimatedCost": 1200000,
     "recommendedItems": "[\"Thay dầu động cơ\",\"Thay lọc dầu\"]",
-    "active": true
+    "active": true,
+    "operations": [
+      {
+        "operationCode": "OIL_CHANGE",
+        "name": "Thay dầu động cơ",
+        "category": "ENGINE",
+        "standardLaborHours": 0.5,
+        "defaultHourlyRate": 350000,
+        "model": null,
+        "active": true
+      }
+    ]
   }
 ]
 ```
+
+`recommendedItems` được giữ nguyên để tương thích client cũ. Danh mục thao tác chuẩn có thể tra cứu độc lập:
+
+```http
+GET /api/v1/services/service-operations?model=VIOS&category=ENGINE
+```
+
+Kết quả gồm các thao tác dùng chung và thao tác dành riêng cho `VIOS`; bỏ query parameter để lấy tất cả thao tác đang active.
 
 ```json
 {
@@ -1018,4 +1050,4 @@ hoặc utilization lịch sử từng bay vẫn nằm ngoài phạm vi hiện t�
 7. Rebuild/redeploy Workshop rồi chạy HTTP + PostgreSQL + MinIO + Mobile/WebSocket smoke trên đúng image source đã kiểm thử. Container hiện healthy nhưng là image cũ hơn source mới nhất.
 8. Finance/payment, hóa đơn lưu bền vững và gửi email/SMS recall chưa nằm trong triển khai hiện tại.
 
-Các migration Workshop sau nền tảng `008_workshop_vehicle_job_card_timeline.sql` gồm `009_workshop_job_card_cancellation.sql`, `010_workshop_quotation_version.sql`, `011_workshop_p2_features.sql`, `012_workshop_intake_photos.sql`, `013_workshop_recall_remedy.sql`, `014_workshop_personnel_auth.sql` và `015_workshop_history_indexes.sql`. Migration 015 thêm index cho lịch sử Job Card theo VIN/trạng thái, quotation duyệt và task theo Job Card. Compose quét migration Workshop theo số thứ tự trước khi chạy seed dev; seed Mobile/history được chạy kể cả khi đã có đủ 50 xe.
+Các migration Workshop sau nền tảng `008_workshop_vehicle_job_card_timeline.sql` gồm `009_workshop_job_card_cancellation.sql`, `010_workshop_quotation_version.sql`, `011_workshop_p2_features.sql`, `012_workshop_intake_photos.sql`, `013_workshop_recall_remedy.sql`, `014_workshop_personnel_auth.sql`, `015_workshop_history_indexes.sql`, `017_workshop_staff_intake.sql`, `018_workshop_quotation_timestamps.sql` và `019_workshop_service_operations.sql`. Migration 015 thêm index cho lịch sử Job Card theo VIN/trạng thái, quotation duyệt và task theo Job Card; migration 018 thêm mốc gửi/giữ phụ tùng và backfill `sent_at`; migration 019 tạo danh mục thao tác chuẩn, liên kết gói bảo dưỡng và seed dữ liệu mẫu, đồng thời thêm `operation_code` cho task. Compose quét migration Workshop theo số thứ tự trước khi chạy seed dev; seed Mobile/history được chạy kể cả khi đã có đủ 50 xe.

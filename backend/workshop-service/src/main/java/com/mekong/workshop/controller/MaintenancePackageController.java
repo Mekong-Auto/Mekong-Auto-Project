@@ -12,8 +12,11 @@ import java.util.List;
 public class MaintenancePackageController {
     private final MaintenancePackageService service;
     public MaintenancePackageController(MaintenancePackageService service) { this.service = service; }
-    @GetMapping public List<MaintenancePackage> list(@RequestParam(required = false) Integer mileageMilestone) {
-        return service.list(mileageMilestone);
+    @GetMapping
+    public List<MaintenancePackage> list(
+            @RequestParam(name = "mileageMilestone", required = false) Integer mileageMilestone,
+            @RequestParam(name = "model", required = false) String model) {
+        return service.list(mileageMilestone, model);
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public MaintenancePackage create(@RequestBody MaintenancePackageRequest request) { return service.create(request); }

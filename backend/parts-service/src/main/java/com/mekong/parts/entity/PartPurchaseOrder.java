@@ -49,6 +49,12 @@ public class PartPurchaseOrder {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    @Column(name = "cancel_reason", length = 500)
+    private String cancelReason;
+
     @OneToMany(mappedBy = "purchaseOrder", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<PartPOItem> items = new ArrayList<>();
 
@@ -129,6 +135,22 @@ public class PartPurchaseOrder {
         this.createdAt = createdAt;
     }
 
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public void setCancelledAt(LocalDateTime cancelledAt) {
+        this.cancelledAt = cancelledAt;
+    }
+
+    public String getCancelReason() {
+        return cancelReason;
+    }
+
+    public void setCancelReason(String cancelReason) {
+        this.cancelReason = cancelReason;
+    }
+
     public List<PartPOItem> getItems() {
         return items;
     }
@@ -156,6 +178,8 @@ public class PartPurchaseOrder {
         private PartPurchaseOrderStatus orderStatus;
         private LocalDate expectedDeliveryDate;
         private LocalDateTime createdAt;
+        private LocalDateTime cancelledAt;
+        private String cancelReason;
         private List<PartPOItem> items = new ArrayList<>();
 
         public Builder poId(UUID poId) {
@@ -188,13 +212,26 @@ public class PartPurchaseOrder {
             return this;
         }
 
+        public Builder cancelledAt(LocalDateTime cancelledAt) {
+            this.cancelledAt = cancelledAt;
+            return this;
+        }
+
+        public Builder cancelReason(String cancelReason) {
+            this.cancelReason = cancelReason;
+            return this;
+        }
+
         public Builder items(List<PartPOItem> items) {
             this.items = items;
             return this;
         }
 
         public PartPurchaseOrder build() {
-            return new PartPurchaseOrder(poId, poNumber, createdBy, orderStatus, expectedDeliveryDate, createdAt, items);
+            PartPurchaseOrder po = new PartPurchaseOrder(poId, poNumber, createdBy, orderStatus, expectedDeliveryDate, createdAt, items);
+            po.setCancelledAt(cancelledAt);
+            po.setCancelReason(cancelReason);
+            return po;
         }
     }
 }

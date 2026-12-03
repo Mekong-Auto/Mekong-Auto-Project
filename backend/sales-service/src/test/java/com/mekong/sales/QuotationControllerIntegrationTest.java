@@ -134,6 +134,7 @@ class QuotationControllerIntegrationTest {
         when(actor.current()).thenReturn(new com.mekong.sales.security.CurrentActor(UUID.fromString(USER), Set.of("CAR_SALES_STAFF")));
         var lead = new Lead();
         lead.setStatus(LeadStatus.NEW);
+        lead.setAssignedSalesStaffId(UUID.fromString(USER));
         when(leads.findByLeadIdAndAssignedSalesStaffId(ID, UUID.fromString(USER))).thenReturn(Optional.of(lead));
         @SuppressWarnings("unchecked")
         org.springframework.beans.factory.ObjectProvider<com.mekong.sales.client.VehicleClient> provider =

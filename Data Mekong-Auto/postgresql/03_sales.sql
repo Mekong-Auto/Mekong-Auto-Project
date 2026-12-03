@@ -59,7 +59,10 @@ CREATE TABLE IF NOT EXISTS leads (
     lead_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lead_code VARCHAR(40) UNIQUE NULL, -- Mã định danh hiển thị (VD: LEAD-2026-0001)
     customer_id UUID NULL REFERENCES customers(customer_id) ON DELETE SET NULL,
-    assigned_sales_staff_id UUID NOT NULL, -- Tham chiếu mekong_identity.users(user_id)
+    assigned_sales_staff_id UUID NULL, -- Tham chiếu mekong_identity.users(user_id); NULL khi vào kho chưa phân công
+    contact_full_name VARCHAR(160) NULL,
+    contact_phone VARCHAR(20) NULL,
+    contact_email VARCHAR(128) NULL,
     source VARCHAR(32) NOT NULL
         CHECK (source IN ('WEB_PORTAL', 'SHOWROOM_DIRECT', 'HOTLINE', 'FACEBOOK', 'EVENT', 'SHOWROOM', 'WEBSITE', 'PHONE', 'REFERRAL', 'OTHER')),
     interested_model_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_models(model_id): 1=Corolla Cross, 2=Corolla Altis, 3=Hilux

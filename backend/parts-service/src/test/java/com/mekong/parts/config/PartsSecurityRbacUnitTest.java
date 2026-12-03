@@ -216,4 +216,28 @@ class PartsSecurityRbacUnitTest {
                         .content("{\"requestId\":\"req-1\",\"warehouseStaffId\":\"" + UUID.randomUUID() + "\",\"items\":[{\"partId\":\"" + UUID.randomUUID() + "\",\"quantity\":1,\"expectedUnitPrice\":" + new BigDecimal("20000") + "}]}"))
                 .andExpect(status().isCreated());
     }
+
+    @Test
+    @DisplayName("WAREHOUSE_STAFF & SERVICE_ADVISOR được hủy Backorder; TECHNICIAN & CUSTOMER bị chặn 403")
+    void backorderCancelRbacAuthorization() throws Exception {
+        UUID poId = UUID.randomUUID();
+        when(partBackorderService.cancelBackorder(any(), any()))
+                .thenReturn(com.mekong.parts.dto.backorder.PartBackorderResponseDTO.builder().poId(poId).build());
+
+        mockMvc.perform(post("/api/v1/parts/backorders/" + poId + "/cancel")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WAREHOUSE_STAFF"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/parts/backorders/" + poId + "/cancel")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/parts/backorders/" + poId + "/cancel")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/parts/backorders/" + poId + "/cancel")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isForbidden());
+    }
 }

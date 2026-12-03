@@ -7,5 +7,6 @@ public enum PartPurchaseOrderStatus {
     DRAFT,
     ORDERED_FACTORY,
     IN_TRANSIT,
-    RECEIVED
+    RECEIVED,
+    CANCELLED
 }

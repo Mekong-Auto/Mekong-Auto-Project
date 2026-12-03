@@ -145,7 +145,8 @@ public class SecurityConfig {
                                 "/api/v1/sales/leads/*/assignment").hasRole("SALES_MANAGER")
                         .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/leads").equals(request.getRequestURI())
-                                && request.getParameterMap().containsKey("assignedSalesStaffId"))
+                                && (request.getParameterMap().containsKey("assignedSalesStaffId")
+                                || request.getParameterMap().containsKey("unassignedOnly")))
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/leads", "/api/v1/sales/leads/**")

@@ -33,6 +33,7 @@ public class SalesAnalyticsRepository {
             FROM public.leads l
             WHERE l.created_at >= :from
               AND l.created_at < :to
+              AND l.assigned_sales_staff_id IS NOT NULL
             """;
 
     private static final String LEAD_CLASSIFICATION_SQL = """
@@ -76,6 +77,7 @@ public class SalesAnalyticsRepository {
                 FROM public.leads l
                 WHERE l.created_at >= :from
                   AND l.created_at < :to
+                  AND l.assigned_sales_staff_id IS NOT NULL
                 GROUP BY l.assigned_sales_staff_id
                 ORDER BY %s
                 LIMIT :limit OFFSET :offset
@@ -122,6 +124,9 @@ public class SalesAnalyticsRepository {
     }
 
     private static StaffConversionRow toStaffConversionRow(Object[] row) {
+        if (row[0] == null) {
+            throw new IllegalStateException("Unexpected null sales_staff_id in staff conversion analytics");
+        }
         UUID staffId = row[0] instanceof UUID uuid ? uuid : UUID.fromString(String.valueOf(row[0]));
         long total = ((Number) row[1]).longValue();
         long closed = ((Number) row[2]).longValue();

@@ -1,8 +1,10 @@
 package com.mekong.parts.controller;
 
 import com.mekong.parts.common.exception.GlobalExceptionHandler;
+import com.mekong.parts.common.exception.PartBackorderConflictException;
 import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.backorder.PartBackorderCancelRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemResponseDTO;
@@ -403,5 +405,41 @@ class PartBackorderControllerUnitTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success", is(false)))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("DRAFT")));
+    }
+
+    @Test
+    @DisplayName("POST /backorders/{poId}/cancel - Hủy thành công trả về 200 OK")
+    void cancelBackorder_Success() throws Exception {
+        PartBackorderResponseDTO responseDTO = PartBackorderResponseDTO.builder()
+                .poId(samplePoId)
+                .poNumber("BO-20261203-001")
+                .orderStatus(PartPurchaseOrderStatus.CANCELLED)
+                .targetJobCardId(sampleJobCardId)
+                .cancelReason("Khách hủy lệnh")
+                .cancelledAt(LocalDateTime.now())
+                .build();
+
+        when(backorderService.cancelBackorder(eq(samplePoId), any(PartBackorderCancelRequestDTO.class)))
+                .thenReturn(responseDTO);
+
+        mockMvc.perform(post("/api/v1/parts/backorders/{poId}/cancel", samplePoId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cancelReason\":\"Khách hủy lệnh\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.orderStatus", is("CANCELLED")))
+                .andExpect(jsonPath("$.data.cancelReason", is("Khách hủy lệnh")));
+    }
+
+    @Test
+    @DisplayName("POST /backorders/{poId}/cancel - Trả về 409 Conflict khi đơn đang IN_TRANSIT")
+    void cancelBackorder_InTransit_Returns409() throws Exception {
+        when(backorderService.cancelBackorder(eq(samplePoId), any()))
+                .thenThrow(new PartBackorderConflictException("Không thể hủy đơn Backorder đang ở trạng thái IN_TRANSIT"));
+
+        mockMvc.perform(post("/api/v1/parts/backorders/{poId}/cancel", samplePoId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("IN_TRANSIT")));
     }
 }

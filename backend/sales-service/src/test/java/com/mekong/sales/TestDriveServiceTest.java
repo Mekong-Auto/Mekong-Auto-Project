@@ -256,6 +256,17 @@ class TestDriveServiceTest {
         verifyNoInteractions(storage);
     }
 
+    @Test void unassignedLeadRejectsManagerWithLeadUnassignedAndHidesFromStaff() {
+        lead.setAssignedSalesStaffId(null);
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
+        assertCode(() -> service.create(request()), "LEAD_UNASSIGNED");
+        verifyNoInteractions(vehicles, appointments);
+
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        assertThatThrownBy(() -> service.create(request())).isInstanceOf(LeadNotFoundException.class);
+        verifyNoInteractions(vehicles, appointments);
+    }
+
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, String code) {
         assertThatThrownBy(action).isInstanceOfSatisfying(TestDriveException.class, e -> assertThat(e.getCode()).isEqualTo(code));
     }

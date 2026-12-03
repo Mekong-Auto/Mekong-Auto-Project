@@ -23,12 +23,24 @@ public class LeadListRequest {
     private boolean assignedProvided;
     private String q;
     private boolean overdue;
+    private Boolean unassignedOnly;
     public boolean isOverdue() { return overdue; }
     public void setOverdue(String value) {
         if (!"true".equals(value) && !"false".equals(value)) {
             throw new IllegalArgumentException("overdue must be true or false");
         }
         overdue = "true".equals(value);
+    }
+    public Boolean getUnassignedOnly() { return unassignedOnly; }
+    public void setUnassignedOnly(String value) {
+        if (!"true".equals(value) && !"false".equals(value)) {
+            throw new IllegalArgumentException("unassignedOnly must be true or false");
+        }
+        unassignedOnly = Boolean.valueOf(value);
+    }
+    @AssertTrue(message = "unassignedOnly=true cannot be combined with assignedSalesStaffId")
+    public boolean isAssignmentFilterValid() {
+        return !Boolean.TRUE.equals(unassignedOnly) || assignedSalesStaffId == null;
     }
     public int getPage() { return page; }
     public void setPage(int value) { page = value; }
