@@ -17,11 +17,104 @@ class P2FeatureServiceTest {
     @Test
     void maintenancePackagesCanFilterAndCreate() {
         MaintenancePackageRepository repository = mock(MaintenancePackageRepository.class);
-        when(repository.findByActiveTrueAndMileageMilestone(10000)).thenReturn(List.of(new MaintenancePackage()));
-        MaintenancePackageService service = new MaintenancePackageService(repository, new ObjectMapper());
-        assertEquals(1, service.list(10000).size());
+        MaintenancePackageOperationRepository packageOperations =
+                mock(MaintenancePackageOperationRepository.class);
+        ServiceOperationRepository operations = mock(ServiceOperationRepository.class);
+        UUID packageId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setId(packageId);
+        maintenancePackage.setRecommendedItems("[\"Thay dầu cũ\"]");
+        when(repository.findByActiveTrueAndMileageMilestone(10000)).thenReturn(List.of(maintenancePackage));
+        MaintenancePackageOperation link = new MaintenancePackageOperation();
+        link.setMaintenancePackageId(packageId);
+        link.setOperationId(operationId);
+        when(packageOperations.findByMaintenancePackageIdInOrderBySortOrderAscOperationIdAsc(
+                List.of(packageId))).thenReturn(List.of(link));
+        ServiceOperation operation = new ServiceOperation();
+        operation.setId(operationId);
+        operation.setOperationCode("OIL_CHANGE");
+        when(operations.findAllById(List.of(operationId))).thenReturn(List.of(operation));
+        MaintenancePackageService service =
+                new MaintenancePackageService(repository, packageOperations, operations, new ObjectMapper());
+        List<MaintenancePackage> listed = service.list(10000);
+        assertEquals(1, listed.size());
+        assertEquals("[\"Thay dầu cũ\"]", listed.get(0).getRecommendedItems());
+        assertEquals(List.of(operation), listed.get(0).getOperations());
         service.create(new MaintenancePackageRequest("X", "X", 5000, null, null, List.of("oil"), null));
         verify(repository).save(any(MaintenancePackage.class));
+    }
+
+    @Test
+    void maintenancePackagesOnlyIncludeGenericOrMatchingModelOperations() {
+        MaintenancePackageRepository repository = mock(MaintenancePackageRepository.class);
+        MaintenancePackageOperationRepository packageOperations =
+                mock(MaintenancePackageOperationRepository.class);
+        ServiceOperationRepository operations = mock(ServiceOperationRepository.class);
+        UUID packageId = UUID.randomUUID();
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setId(packageId);
+        when(repository.findByActiveTrueOrderByMileageMilestoneAsc())
+                .thenReturn(List.of(maintenancePackage));
+
+        ServiceOperation genericOperation = serviceOperation(UUID.randomUUID(), "OIL_CHANGE", null);
+        ServiceOperation viosOperation =
+                serviceOperation(UUID.randomUUID(), "VIOS_AIR_CONDITIONING_INSPECTION", "VIOS");
+        ServiceOperation corollaOperation =
+                serviceOperation(UUID.randomUUID(), "COROLLA_INSPECTION", "COROLLA");
+        List<MaintenancePackageOperation> links = List.of(
+                packageOperation(packageId, genericOperation.getId()),
+                packageOperation(packageId, viosOperation.getId()),
+                packageOperation(packageId, corollaOperation.getId()));
+        when(packageOperations.findByMaintenancePackageIdInOrderBySortOrderAscOperationIdAsc(
+                List.of(packageId))).thenReturn(links);
+        when(operations.findAllById(List.of(
+                genericOperation.getId(), viosOperation.getId(), corollaOperation.getId())))
+                .thenReturn(List.of(genericOperation, viosOperation, corollaOperation));
+
+        MaintenancePackageService service =
+                new MaintenancePackageService(repository, packageOperations, operations, new ObjectMapper());
+
+        assertEquals(List.of(genericOperation, viosOperation),
+                service.list(null, " vios ").get(0).getOperations());
+        assertEquals(List.of(genericOperation),
+                service.list(null, "CAMRY").get(0).getOperations());
+        assertEquals(List.of(genericOperation),
+                service.list(null, null).get(0).getOperations());
+    }
+
+    private ServiceOperation serviceOperation(UUID id, String code, String model) {
+        ServiceOperation operation = new ServiceOperation();
+        operation.setId(id);
+        operation.setOperationCode(code);
+        operation.setModel(model);
+        return operation;
+    }
+
+    private MaintenancePackageOperation packageOperation(UUID packageId, UUID operationId) {
+        MaintenancePackageOperation link = new MaintenancePackageOperation();
+        link.setMaintenancePackageId(packageId);
+        link.setOperationId(operationId);
+        return link;
+    }
+
+    @Test
+    void serviceOperationFiltersAreNormalized() {
+        ServiceOperationRepository repository = mock(ServiceOperationRepository.class);
+
+        new ServiceOperationService(repository).list(" vios ", " engine ");
+
+        verify(repository).findActiveOperationsForModelAndCategory("VIOS", "ENGINE");
+    }
+
+    @Test
+    void serviceOperationListWithoutModelOnlyReturnsGenericOperations() {
+        ServiceOperationRepository repository = mock(ServiceOperationRepository.class);
+
+        new ServiceOperationService(repository).list(null, null);
+
+        verify(repository).findActiveGenericOperations();
+        verify(repository, never()).findActiveOperationsForModel(anyString());
     }
 
     @Test

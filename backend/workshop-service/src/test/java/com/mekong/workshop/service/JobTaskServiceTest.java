@@ -5,7 +5,9 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -39,10 +41,11 @@ class JobTaskServiceTest {
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final ServiceBayRepository serviceBayRepository = mock(ServiceBayRepository.class);
     private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
+    private final ServiceOperationRepository operationRepository = mock(ServiceOperationRepository.class);
     private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
     private final JobTaskService jobTaskService =
             new JobTaskService(jobTaskRepository, quotationRepository, serviceBayRepository, personnelRepository,
-                    messagingTemplate);
+                    operationRepository, messagingTemplate);
 
     private UUID taskId;
     private UUID jobCardId;
@@ -273,6 +276,46 @@ class JobTaskServiceTest {
         assertEquals("PENDING", created.getStatus());
         assertEquals(null, created.getTechnicianId());
         assertEquals(null, created.getBayId());
+    }
+
+    @Test
+    void taskCreationUsesOperationCatalogValuesAsSnapshot() {
+        ServiceOperation operation = new ServiceOperation();
+        operation.setId(UUID.randomUUID());
+        operation.setOperationCode("OIL_CHANGE");
+        operation.setName("Thay dầu động cơ");
+        operation.setStandardLaborHours(new java.math.BigDecimal("0.50"));
+        operation.setDefaultHourlyRate(new java.math.BigDecimal("350000.00"));
+        JobTask requested = new JobTask();
+        requested.setOperationCode(" oil_change ");
+        requested.setTaskName("Client supplied name");
+        requested.setStandardLaborHours(new java.math.BigDecimal("9.00"));
+        requested.setHourlyRate(new java.math.BigDecimal("1.00"));
+        when(operationRepository.findByOperationCodeAndActiveTrue("OIL_CHANGE"))
+                .thenReturn(Optional.of(operation));
+        when(jobTaskRepository.save(requested)).thenReturn(requested);
+
+        JobTask created = jobTaskService.create(jobCardId, requested);
+
+        assertEquals("OIL_CHANGE", created.getOperationCode());
+        assertEquals("Thay dầu động cơ", created.getTaskName());
+        assertEquals(new java.math.BigDecimal("0.50"), created.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), created.getHourlyRate());
+        verify(jobTaskRepository).save(requested);
+    }
+
+    @Test
+    void taskCreationRejectsUnknownOrInactiveOperationCode() {
+        JobTask requested = new JobTask();
+        requested.setOperationCode("UNKNOWN_OPERATION");
+        when(operationRepository.findByOperationCodeAndActiveTrue("UNKNOWN_OPERATION"))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> jobTaskService.create(jobCardId, requested));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verify(jobTaskRepository, never()).save(any());
     }
 
     @Test

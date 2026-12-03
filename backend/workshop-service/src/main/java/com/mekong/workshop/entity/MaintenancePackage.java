@@ -13,6 +13,8 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -39,4 +41,7 @@ public class MaintenancePackage {
     private boolean active = true;
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
+
+    @jakarta.persistence.Transient
+    private List<ServiceOperation> operations = new ArrayList<>();
 }
