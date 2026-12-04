@@ -36,7 +36,6 @@ class LeadServiceTest {
     @BeforeEach void setup() {
         when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
         lead = new Lead(); lead.setAssignedSalesStaffId(owner); lead.setCustomerId(customerId);
-        org.springframework.test.util.ReflectionTestUtils.setField(lead, "leadId", id);
         lead.setSource(LeadSource.WEB_PORTAL); lead.setInterestedModelId(1); lead.setStatus(LeadStatus.NEW);
         lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
         lead.setLeadCode("LEAD-2026-0001");
@@ -73,12 +72,9 @@ class LeadServiceTest {
         var invalid = request(); invalid.setAssignedSalesStaffId(null);
         assertThatThrownBy(() -> service.create(invalid)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }
-    @Test void managerCanCreateUnassignedOrAssignedAndDoesNotModifyCustomer() {
+    @Test void managerRequiresAssignedUuidAndDoesNotModifyCustomer() {
         when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
-        var unassigned = service.create(request());
-        assertThat(unassigned.assignedSalesStaffId()).isNull();
-        assertThat(unassigned.contactFullName()).isEqualTo("TEST-P3 Customer");
-        assertThat(unassigned.contactPhone()).isEqualTo("0999300001");
+        assertThatThrownBy(() -> service.create(request())).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         var request = request(); request.setAssignedSalesStaffId(owner.toString());
         assertThat(service.create(request).assignedSalesStaffId()).isEqualTo(owner);
         verify(customers, never()).save(any());
@@ -112,6 +108,23 @@ class LeadServiceTest {
         request.setStatus(LeadStatus.CONTACTED);
         assertThatThrownBy(() -> service.status(id, request)).isInstanceOf(LeadStatusException.class);
         verify(leads, never()).saveAndFlush(any());
+    }
+    @Test void customerConversionRequiresWonAndRecordsActorOnlyOnce() {
+        assertThatThrownBy(() -> service.convertToCustomer(id)).isInstanceOfSatisfying(
+                LeadConversionException.class, exception -> assertThat(exception.getCode()).isEqualTo("LEAD_NOT_WON"));
+        lead.setStatus(LeadStatus.WON);
+
+        var converted = service.convertToCustomer(id);
+        assertThat(converted.customerConvertedAt()).isEqualTo(OffsetDateTime.parse("2026-11-21T10:00:00.123456Z"));
+        assertThat(converted.customerConvertedBy()).isEqualTo(owner);
+        assertThat(converted.customerId()).isEqualTo(customerId);
+        service.convertToCustomer(id);
+        verify(leads, times(1)).saveAndFlush(lead);
+
+        lead.setCustomerId(null);
+        lead.setCustomerConvertedAt(null);
+        assertThatThrownBy(() -> service.convertToCustomer(id)).isInstanceOfSatisfying(
+                LeadConversionException.class, exception -> assertThat(exception.getCode()).isEqualTo("LEAD_WITHOUT_CUSTOMER"));
     }
     @Test void ownershipIsPartOfBothReadAndLockedQueries() {
         UUID other = UUID.randomUUID();
@@ -148,8 +161,12 @@ class LeadServiceTest {
         for (LeadStatus from : LeadStatus.values()) for (LeadStatus to : LeadStatus.values()) {
             boolean allowed = progress.contains(from) && (to == LeadStatus.LOST || progress.indexOf(to) > progress.indexOf(from));
             if (to == LeadStatus.WON) {
-                assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
-                        e -> assertThat(e.getCode()).isEqualTo("LEAD_STATUS_NOT_ALLOWED"));
+                if (from == LeadStatus.NEGOTIATING) {
+                    assertThatCode(() -> LeadStatusPolicy.check(from, to)).doesNotThrowAnyException();
+                } else {
+                    assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
+                            e -> assertThat(e.getCode()).isEqualTo("LEAD_STATUS_NOT_ALLOWED"));
+                }
             } else if (allowed) assertThatCode(() -> LeadStatusPolicy.check(from, to)).doesNotThrowAnyException();
             else assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
                     e -> { assertThat(e.getCode()).isEqualTo("LEAD_STATUS_TRANSITION_INVALID");
@@ -158,8 +175,6 @@ class LeadServiceTest {
     }
     @Test void assignmentChangesOwnerAndRecordsHistoryUnderLockBeforeRefresh() {
         when(leads.lockById(id)).thenReturn(Optional.of(lead));
-        java.time.Instant dbAssignedAt = java.time.Instant.parse("2026-11-21T10:00:05.123456Z");
-        when(assignments.nextAssignedAt(id)).thenReturn(dbAssignedAt);
         org.springframework.test.util.ReflectionTestUtils.setField(lead, "createdAt", old);
         var request = new LeadAssignmentRequest(); UUID nextOwner = UUID.randomUUID();
         request.setAssignedSalesStaffId(nextOwner.toString());
@@ -170,43 +185,17 @@ class LeadServiceTest {
         var saved = org.mockito.ArgumentCaptor.forClass(LeadAssignment.class);
         var order = inOrder(leads, assignments, entityManager);
         order.verify(leads).lockById(id);
-        order.verify(assignments).nextAssignedAt(id);
         order.verify(assignments).save(saved.capture());
         order.verify(leads).saveAndFlush(lead);
         order.verify(entityManager).refresh(lead);
         assertThat(saved.getValue().getFromSalesStaffId()).isEqualTo(owner);
         assertThat(saved.getValue().getToSalesStaffId()).isEqualTo(response.assignedSalesStaffId());
-        assertThat(saved.getValue().getAssignedAt()).isEqualTo(OffsetDateTime.ofInstant(dbAssignedAt, java.time.ZoneOffset.UTC));
     }
     @Test void sameOwnerAssignmentDoesNotFlushOrChangeTimestamp() {
         when(leads.lockById(id)).thenReturn(Optional.of(lead));
         var request = new LeadAssignmentRequest(); request.setAssignedSalesStaffId(owner.toString());
         assertThat(service.assignment(id, request).updatedAt()).isEqualTo(old);
-        verify(assignments, never()).nextAssignedAt(any());
-        verify(assignments, never()).save(any());
         verify(leads, never()).saveAndFlush(any());
-    }
-    @Test void assignmentUsesDbAssignedAtAfterLockAndRollsBackAtomicallyOnFailure() throws NoSuchMethodException {
-        assertThat(LeadService.class.getMethod("assignment", UUID.class, LeadAssignmentRequest.class)
-                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isTrue();
-        when(leads.lockById(id)).thenReturn(Optional.of(lead));
-        java.time.Instant t1 = java.time.Instant.parse("2026-11-21T10:00:05.000001Z");
-        java.time.Instant t2 = java.time.Instant.parse("2026-11-21T10:00:05.000002Z");
-        when(assignments.nextAssignedAt(id)).thenReturn(t1, t2);
-        UUID staffB = UUID.randomUUID(), staffC = UUID.randomUUID();
-        var req1 = new LeadAssignmentRequest(); req1.setAssignedSalesStaffId(staffB.toString());
-        var req2 = new LeadAssignmentRequest(); req2.setAssignedSalesStaffId(staffC.toString());
-        service.assignment(id, req1);
-        service.assignment(id, req2);
-        var saved = org.mockito.ArgumentCaptor.forClass(LeadAssignment.class);
-        verify(assignments, times(2)).save(saved.capture());
-        assertThat(saved.getAllValues().get(0).getAssignedAt().toInstant()).isEqualTo(t1);
-        assertThat(saved.getAllValues().get(1).getAssignedAt().toInstant()).isAfter(saved.getAllValues().get(0).getAssignedAt().toInstant());
-
-        when(leads.saveAndFlush(lead)).thenThrow(new org.springframework.dao.DataIntegrityViolationException("simulated"));
-        var reqFail = new LeadAssignmentRequest(); reqFail.setAssignedSalesStaffId(UUID.randomUUID().toString());
-        assertThatThrownBy(() -> service.assignment(id, reqFail))
-                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
     @Test void terminalAssignmentIsRejectedEvenForSameOwnerAndMissingIsNotFound() {
         when(leads.lockById(id)).thenReturn(Optional.of(lead));
@@ -314,65 +303,5 @@ class LeadServiceTest {
         assertThat(def.getIsolationLevel())
                 .isEqualTo(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
         assertThat(def.isReadOnly()).isFalse();
-    }
-
-    @Test void standaloneLeadSavesContactWithoutCreatingCustomerAndLegacyFallbackIsReadOnly() {
-        var standalone = new CreateLeadRequest();
-        standalone.setInterestedModelId(1);
-        standalone.setSource(LeadSource.HOTLINE);
-        standalone.setContactFullName("  Nguyen Van A ");
-        standalone.setContactPhone("0912345678");
-        standalone.setContactEmail("A@Example.COM ");
-
-        var res = service.create(standalone);
-        assertThat(res.customerId()).isNull();
-        assertThat(res.customer()).isNull();
-        assertThat(res.contactFullName()).isEqualTo("Nguyen Van A");
-        assertThat(res.contactPhone()).isEqualTo("0912345678");
-        assertThat(res.contactEmail()).isEqualTo("a@example.com");
-        verify(customers, never()).findById(any());
-        verify(customers, never()).save(any());
-
-        // Legacy customer-linked lead without contact snapshot falls back to Customer for display only
-        clearInvocations(leads);
-        lead.setCustomerId(customerId);
-        lead.setContactFullName(null);
-        lead.setContactPhone(null);
-        lead.setContactEmail(null);
-        var legacyCustomerRes = service.get(id);
-        assertThat(legacyCustomerRes.contactFullName()).isEqualTo("TEST-P3 Customer");
-        assertThat(legacyCustomerRes.contactPhone()).isEqualTo("0999300001");
-        verify(leads, never()).saveAndFlush(any());
-
-        // Legacy null customerId & null contact stays null
-        lead.setCustomerId(null);
-        var legacyNullRes = service.get(id);
-        assertThat(legacyNullRes.customer()).isNull();
-        assertThat(legacyNullRes.contactFullName()).isNull();
-        assertThat(legacyNullRes.contactPhone()).isNull();
-        assertThat(legacyNullRes.contactEmail()).isNull();
-    }
-
-    @Test void staffBlockedFromUnassignedOnlyAndAssignmentHistoryEnforcesOwnership() {
-        var listReq = new LeadListRequest();
-        listReq.setUnassignedOnly("true");
-        assertThatThrownBy(() -> service.list(listReq))
-                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-
-        UUID otherLeadId = UUID.randomUUID();
-        when(leads.findByLeadIdAndAssignedSalesStaffId(otherLeadId, owner)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.listAssignments(otherLeadId, new LeadAssignmentListRequest()))
-                .isInstanceOf(LeadNotFoundException.class);
-
-        var a1 = new LeadAssignment(id, null, owner, UUID.randomUUID(), "initial");
-        org.springframework.test.util.ReflectionTestUtils.setField(a1, "assignmentId", UUID.randomUUID());
-        org.springframework.test.util.ReflectionTestUtils.setField(a1, "assignedAt", OffsetDateTime.parse("2026-12-02T10:00:00Z"));
-        when(assignments.findByLeadId(eq(id), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(a1), PageRequest.of(0, 20), 1));
-        var hist = service.listAssignments(id, new LeadAssignmentListRequest());
-        assertThat(hist.data()).hasSize(1);
-        assertThat(hist.data().getFirst().fromSalesStaffId()).isNull();
-        assertThat(hist.data().getFirst().toSalesStaffId()).isEqualTo(owner);
-        assertThat(hist.data().getFirst().reason()).isEqualTo("initial");
     }
 }

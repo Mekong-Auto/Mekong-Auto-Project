@@ -27,6 +27,10 @@ spring:
     hibernate:
       ddl-auto: validate
 
+identity:
+  service:
+      base-url: ${IDENTITY_SERVICE_BASE_URL:http://identity-service:8081}
+
 # Prevent framework diagnostics from printing Customer payloads, queries or bind values.
 logging:
   level:
