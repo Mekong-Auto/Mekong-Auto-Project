@@ -16,6 +16,11 @@ import type {
   PatchLeadRequest,
 } from '../types';
 
+export interface LeadAssignee {
+  id: string;
+  name: string;
+}
+
 export function useLeads(filters: LeadListFilters, enabled = true) {
   const { session, user } = useAuth();
 
@@ -115,6 +120,7 @@ export function useUpdateLeadStatus(leadId: string | null) {
     },
   });
 }
+
 export function useConvertLeadToCustomer(leadId: string | null) {
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
@@ -137,5 +143,20 @@ export function useConvertLeadToCustomer(leadId: string | null) {
         }),
       ]);
     },
+  });
+}
+
+export function useLeadAssignees(enabled = true) {
+  const { user } = useAuth();
+
+  return useQuery<LeadAssignee[]>({
+    queryKey: ['sales', 'lead-assignees', user?.id],
+    enabled,
+    queryFn: async () => {
+      const staffId = user?.id;
+      if (!staffId) return [];
+      return [{ id: staffId, name: 'Nhân viên hiện tại' }];
+    },
+    staleTime: 5 * 60 * 1000,
   });
 }
