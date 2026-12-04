@@ -15,6 +15,7 @@ import type {
   LeadActivityType,
   LeadResponse,
 } from '../../features/sales/types';
+import { LeadCustomerConversionDialog } from './LeadCustomerConversionDialog';
 
 function toLocalDateTimeInput(value: Date): string {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -286,8 +287,9 @@ export function LeadWorkflowPanel({
   onStartActivity: (type: LeadActivityType) => void;
   onEdit: () => void;
 }) {
-  const { session } = useAuth();
+  const { session, user } = useAuth();
   const [dialog, setDialog] = useState<'test-drive' | 'quotation' | null>(null);
+  const [conversionDialogOpen, setConversionDialogOpen] = useState(false);
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
@@ -296,15 +298,25 @@ export function LeadWorkflowPanel({
   if (!lead) return null;
 
   const terminal = lead.status === 'WON' || lead.status === 'LOST';
-  const canCreate = canWrite && apiReady && Boolean(lead.customerId) && !terminal;
-  const canSchedule = canWrite && apiReady && !terminal;
-  const phone = lead.customer?.phone?.replace(/\s/g, '');
+  const canUseActiveLeadActions = canWrite && apiReady && !terminal;
+  const canConvertLead =
+    canWrite &&
+    apiReady &&
+    (user?.roles.includes('SALES_MANAGER') === true || lead.assignedSalesStaffId === user?.id);
+  const canConvert = canConvertLead && lead.status !== 'LOST';
+  const customerConvertedAt = lead.customerConvertedAt;
+  const convertedCustomerId = customerConvertedAt ? lead.customerId : null;
+  const showCustomerAction =
+    (canConvertLead && lead.status !== 'LOST') || (canViewCustomer && Boolean(convertedCustomerId));
+  const contactName = lead.customer?.fullName ?? lead.contactFullName;
+  const contactPhone = lead.customer?.phone ?? lead.contactPhone;
+  const phone = contactPhone?.replace(/\s/g, '');
   const statusLabels: Record<LeadResponse['status'], string> = {
     NEW: 'Mới',
     CONTACTED: 'Đang chăm sóc',
     TEST_DRIVEN: 'Đã lái thử',
     NEGOTIATING: 'Thương lượng',
-    WON: 'Sales thắng',
+    WON: 'Thành công',
     LOST: 'Không tiềm năng',
   };
   return (
@@ -313,7 +325,7 @@ export function LeadWorkflowPanel({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-extrabold text-ink">
-              {lead.customer?.fullName ?? 'Chưa có thông tin khách hàng'}
+              {contactName ?? 'Chưa có thông tin khách hàng'}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[10px] text-muted">{lead.leadCode}</span>
@@ -326,8 +338,8 @@ export function LeadWorkflowPanel({
               </Badge>
               {lead.temperature === 'HOT' ? <Badge tone="danger">HOT</Badge> : null}
             </div>
-            {lead.customer?.phone ? (
-              <p className="mt-1.5 text-[11px] font-semibold text-muted">{lead.customer.phone}</p>
+            {contactPhone ? (
+              <p className="mt-1.5 text-[11px] font-semibold text-muted">{contactPhone}</p>
             ) : null}
           </div>
           {demoMode || canWrite ? (
@@ -353,7 +365,7 @@ export function LeadWorkflowPanel({
             size="sm"
             variant="outline"
             className="h-12"
-            disabled={!canSchedule}
+            disabled={!canUseActiveLeadActions}
             onClick={() => onStartActivity('FOLLOW_UP')}
           >
             <CalendarPlus size={14} /> Đặt lịch
@@ -362,7 +374,7 @@ export function LeadWorkflowPanel({
             size="sm"
             variant="outline"
             className="h-12"
-            disabled={!canCreate}
+            disabled={!canUseActiveLeadActions}
             onClick={() => setDialog('test-drive')}
           >
             <Car size={14} /> Lái thử
@@ -370,23 +382,48 @@ export function LeadWorkflowPanel({
           <Button
             size="sm"
             className="h-12"
-            disabled={!canCreate}
+            disabled={!canUseActiveLeadActions}
             onClick={() => setDialog('quotation')}
           >
             <FilePlus2 size={14} /> Báo giá
           </Button>
         </div>
-        {canViewCustomer ? (
-          lead.customerId ? (
-            <div className="mt-2">
-              <Link
-                to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
-              >
-                <Users size={14} /> Mở hồ sơ Customer
-              </Link>
-            </div>
-          ) : null
+        {showCustomerAction ? (
+          <div className="mt-2">
+            {convertedCustomerId ? (
+              <div className="space-y-2">
+                {customerConvertedAt ? (
+                  <p className="text-center text-[10.5px] font-semibold text-emerald-700">
+                    Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
+                  </p>
+                ) : null}
+                {canViewCustomer && convertedCustomerId ? (
+                  <Link
+                    to={`/staff/sales/customers/${encodeURIComponent(convertedCustomerId)}`}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
+                  >
+                    <Users size={14} /> Mở hồ sơ Customer
+                  </Link>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  className="mt-2 h-10 w-full"
+                  disabled={!canConvert}
+                  onClick={() => setConversionDialogOpen(true)}
+                >
+                  <Users size={14} />
+                  Chuyển Lead thành Customer
+                </Button>
+                <p className="mt-1 text-center text-[10px] text-muted">
+                  Hệ thống sẽ kiểm tra số điện thoại và email để liên kết Customer phù hợp hoặc xác
+                  nhận tạo hồ sơ mới.
+                </p>
+              </>
+            )}
+          </div>
         ) : null}
       </div>
 
@@ -508,6 +545,11 @@ export function LeadWorkflowPanel({
       {dialog === 'quotation' ? (
         <QuotationDialog lead={lead} onClose={() => setDialog(null)} />
       ) : null}
+      <LeadCustomerConversionDialog
+        lead={lead}
+        open={conversionDialogOpen}
+        onClose={() => setConversionDialogOpen(false)}
+      />
     </Card>
   );
 }

@@ -38,6 +38,9 @@ export function useCreateLeadActivity(leadId: string | null) {
         }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'customer-linked-leads', user?.id],
+        }),
       ]);
     },
   });
