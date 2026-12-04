@@ -74,9 +74,7 @@ export async function patchCustomer(
     request,
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
-    throw new SalesApiError(
-      'Sales API trả về hồ sơ khách hàng đã cập nhật không đúng cấu trúc mong đợi.',
-    );
+    throw new SalesApiError('Sales API trả về hồ sơ khách hàng đã cập nhật không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }

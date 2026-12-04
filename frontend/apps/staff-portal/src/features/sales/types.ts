@@ -50,9 +50,6 @@ export interface LeadResponse {
   createdBy: string;
   customerConvertedAt: string | null;
   customerConvertedBy: string | null;
-  contactFullName?: string | null;
-  contactPhone?: string | null;
-  contactEmail?: string | null;
 }
 
 export interface PaginationMeta {
@@ -96,12 +93,12 @@ export interface PatchCustomerRequest {
 
 export interface CreateLeadRequest {
   customerId: string;
-  assignedSalesStaffId?: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
   budgetMin?: number;
   budgetMax?: number;
+  assignedSalesStaffId?: string;
 }
 
 export interface PatchLeadRequest {

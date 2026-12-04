@@ -8,8 +8,9 @@ import { demoCustomers } from '../../features/sales/data/demo-customers';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { useCreateLeadActivity } from '../../features/sales/hooks/use-lead-activities';
-import { useLeadMetrics } from '../../features/sales/hooks/use-leads';
+import { useLeadAssignees, useLeadMetrics } from '../../features/sales/hooks/use-leads';
 import { useCustomer, usePatchCustomer } from '../../features/sales/hooks/use-customers';
+import { leadAssigneeLabel } from '../../features/sales/lead-assignee-label';
 import {
   listContractHandovers,
   listCustomerContracts,
@@ -45,7 +46,7 @@ const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   CONTACTED: 'Đang chăm sóc',
   TEST_DRIVEN: 'Đã lái thử',
   NEGOTIATING: 'Thương lượng',
-  WON: 'Đã mua xe',
+  WON: 'Thành công',
   LOST: 'Đã đóng',
 };
 
@@ -363,6 +364,7 @@ export function CustomerProfilePage({
     { ...CUSTOMER_PROFILE_LEADS, customerId },
     !demoOnly && Boolean(customerId),
   );
+  const leadAssigneesQuery = useLeadAssignees(managerView && !demoOnly);
   const customerLeads = demoOnly
     ? demoLeads.filter((lead) => lead.customerId === customerId)
     : (customerLeadsQuery.data?.items ?? []);
@@ -637,7 +639,7 @@ export function CustomerProfilePage({
                         <p className="mt-1 text-[11px] text-muted">
                           Nguồn {lead.source} · Tạo {formatDate(lead.createdAt)}
                           {managerView
-                            ? ` · NV phụ trách ${lead.assignedSalesStaffId?.slice(0, 8) ?? 'Chưa phân công'}`
+                            ? ` · NV phụ trách ${leadAssigneeLabel(lead.assignedSalesStaffId, leadAssigneesQuery.data)}`
                             : ''}
                         </p>
                         <p className="mt-1 text-[11px] text-muted">

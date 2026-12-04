@@ -1,4 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import { AlertCircle, ArrowDown, ArrowUp, Database, RefreshCw, Users, Wifi } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
@@ -13,7 +15,9 @@ import {
   type Column,
 } from '@mekong/ui';
 import { useCustomers } from '../../features/sales/hooks/use-customers';
-import { useLeadMetrics } from '../../features/sales/hooks/use-leads';
+import { useLeadAssignees, useLeadMetrics } from '../../features/sales/hooks/use-leads';
+import { leadAssigneeLabel } from '../../features/sales/lead-assignee-label';
+import { listAllLeads } from '../../features/sales/services/leads';
 import { demoCustomers } from '../../features/sales/data/demo-customers';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { SalesApiError } from '../../features/sales/services/sales-api';
@@ -46,7 +50,7 @@ const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   CONTACTED: 'Đang chăm sóc',
   TEST_DRIVEN: 'Đã lái thử',
   NEGOTIATING: 'Thương lượng',
-  WON: 'Đã mua xe',
+  WON: 'Thành công',
   LOST: 'Đã đóng',
 };
 
@@ -117,10 +121,6 @@ function formatShortDate(value: string): string {
   return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' }).format(date);
 }
 
-function getLeadStaffLabel(staffId: string | null): string {
-  return staffId ? `NV · ${staffId.slice(0, 8)}` : 'Chưa phân công';
-}
-
 function preferredContactLabel(method: PreferredContactMethod | null): string {
   return method ? CONTACT_METHOD_LABELS[method] : 'Chưa thiết lập';
 }
@@ -134,15 +134,36 @@ export function CustomersPage({
   managerView?: boolean;
   canManage?: boolean;
 }) {
+  const { session, user } = useAuth();
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [demoMode, setDemoMode] = useState(demoOnly);
   const deferredQuery = useDeferredValue(filters.q);
   const customersQuery = useCustomers({ ...filters, q: deferredQuery }, !demoMode);
-  const leadsQuery = useLeadMetrics(CUSTOMER_LEAD_FILTERS, !demoMode);
   const demoResult = useMemo(() => filterDemoCustomers(filters), [filters]);
   const rows = demoMode ? demoResult.items : (customersQuery.data?.items ?? []);
   const total = demoMode ? demoResult.total : (customersQuery.data?.meta.total ?? 0);
   const totalPages = demoMode ? demoResult.totalPages : (customersQuery.data?.meta.totalPages ?? 0);
+  const leadsQuery = useLeadMetrics(CUSTOMER_LEAD_FILTERS, !demoMode);
+  const leadAssigneesQuery = useLeadAssignees(managerView && !demoMode);
+  const customerLeadQueries = useQueries({
+    queries: demoMode
+      ? []
+      : rows.map((customer) => ({
+          queryKey: ['sales', 'customer-linked-leads', user?.id, customer.id],
+          queryFn: () => {
+            if (!session?.accessToken) {
+              throw new Error('Phiên đăng nhập không có access token.');
+            }
+            return listAllLeads(
+              { ...CUSTOMER_LEAD_FILTERS, customerId: customer.id },
+              session.accessToken,
+            );
+          },
+        })),
+  });
+  const customerLeadQueryById = new Map(
+    rows.map((customer, index) => [customer.id, customerLeadQueries[index]]),
+  );
   const leads = demoMode ? demoLeads : (leadsQuery.data?.items ?? EMPTY_LEADS);
   const leadMetricsUnavailable = !demoMode && (leadsQuery.isPending || leadsQuery.isError);
   const leadsByCustomer = useMemo(() => {
@@ -261,7 +282,20 @@ export function CustomersPage({
       key: 'sales-follow-up',
       header: managerView ? 'PHỤ TRÁCH · TIẾN ĐỘ' : 'TIẾN ĐỘ CHĂM SÓC',
       render: (customer) => {
-        const customerLeads = leadsByCustomer.get(customer.id) ?? [];
+        const linkedLeadsQuery = customerLeadQueryById.get(customer.id);
+        if (!demoMode && linkedLeadsQuery?.isPending) {
+          return <span className="text-[11px] text-muted">Đang tải tiến độ Lead…</span>;
+        }
+        if (!demoMode && linkedLeadsQuery?.isError) {
+          return (
+            <span className="text-[11px] text-red-700" role="alert">
+              Không tải được tiến độ Lead
+            </span>
+          );
+        }
+        const customerLeads = demoMode
+          ? (leadsByCustomer.get(customer.id) ?? [])
+          : (linkedLeadsQuery?.data?.items ?? []);
         const lead = getLatestLead(customerLeads);
         if (!lead) {
           return <span className="text-[11px] text-muted">Chưa có Lead liên kết</span>;
@@ -275,7 +309,7 @@ export function CustomersPage({
           <div className="min-w-36 space-y-1">
             {managerView ? (
               <p className="text-[11px] font-semibold text-ink">
-                {getLeadStaffLabel(lead.assignedSalesStaffId)}
+                {leadAssigneeLabel(lead.assignedSalesStaffId, leadAssigneesQuery.data)}
               </p>
             ) : null}
             <Badge tone={LEAD_STATUS_TONES[lead.status]}>{LEAD_STATUS_LABELS[lead.status]}</Badge>
