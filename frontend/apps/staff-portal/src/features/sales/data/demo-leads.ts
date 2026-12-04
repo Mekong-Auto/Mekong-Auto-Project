@@ -1,3 +1,4 @@
+
 import type { LeadResponse } from '../types';
 
 const createdAt = new Date().toISOString();
@@ -6,7 +7,12 @@ export const demoLeads: LeadResponse[] = [
   {
     id: 'demo-lead-1201',
     customerId: 'demo-customer-1',
-    customer: { id: 'demo-customer-1', fullName: 'Trần Minh Khoa', phone: '0903 112 445', email: 'khoa@example.test' },
+    customer: {
+      id: 'demo-customer-1',
+      fullName: 'Trần Minh Khoa',
+      phone: '0903 112 445',
+      email: 'khoa@example.test',
+    },
     assignedSalesStaffId: 'demo-sales-1',
     interestedModelId: 12,
     source: 'WEBSITE',
@@ -29,7 +35,12 @@ export const demoLeads: LeadResponse[] = [
   {
     id: 'demo-lead-1202',
     customerId: 'demo-customer-2',
-    customer: { id: 'demo-customer-2', fullName: 'Lê Thu Trang', phone: '0918 220 119', email: null },
+    customer: {
+      id: 'demo-customer-2',
+      fullName: 'Lê Thu Trang',
+      phone: '0918 220 119',
+      email: null,
+    },
     assignedSalesStaffId: 'demo-sales-1',
     interestedModelId: 8,
     source: 'SHOWROOM',
@@ -52,7 +63,12 @@ export const demoLeads: LeadResponse[] = [
   {
     id: 'demo-lead-1203',
     customerId: 'demo-customer-3',
-    customer: { id: 'demo-customer-3', fullName: 'Phạm Đức Anh', phone: '0977 441 902', email: null },
+    customer: {
+      id: 'demo-customer-3',
+      fullName: 'Phạm Đức Anh',
+      phone: '0977 441 902',
+      email: null,
+    },
     assignedSalesStaffId: 'demo-sales-2',
     interestedModelId: 21,
     source: 'FACEBOOK',
@@ -75,7 +91,12 @@ export const demoLeads: LeadResponse[] = [
   {
     id: 'demo-lead-1204',
     customerId: 'demo-customer-4',
-    customer: { id: 'demo-customer-4', fullName: 'Nguyễn Bảo Châu', phone: '0932 876 001', email: null },
+    customer: {
+      id: 'demo-customer-4',
+      fullName: 'Nguyễn Bảo Châu',
+      phone: '0932 876 001',
+      email: null,
+    },
     assignedSalesStaffId: 'demo-sales-1',
     interestedModelId: 12,
     source: 'REFERRAL',
@@ -98,7 +119,12 @@ export const demoLeads: LeadResponse[] = [
   {
     id: 'demo-lead-1205',
     customerId: 'demo-customer-5',
-    customer: { id: 'demo-customer-5', fullName: 'Võ Hoàng Nam', phone: '0909 334 778', email: null },
+    customer: {
+      id: 'demo-customer-5',
+      fullName: 'Võ Hoàng Nam',
+      phone: '0909 334 778',
+      email: null,
+    },
     assignedSalesStaffId: 'demo-sales-1',
     interestedModelId: 8,
     source: 'EVENT',

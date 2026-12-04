@@ -233,6 +233,7 @@ export type CustomerSort = 'createdAt,desc' | 'createdAt,asc' | 'fullName,asc' |
 export interface CustomerResponse {
   id: string;
   userId: string | null;
+  salesStaffId: string | null;
   identityNumber: string | null;
   fullName: string;
   phone: string;
