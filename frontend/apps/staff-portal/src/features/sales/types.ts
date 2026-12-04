@@ -88,6 +88,7 @@ export interface CreateLeadRequest {
   priority?: LeadPriority;
   budgetMin?: number;
   budgetMax?: number;
+  assignedSalesStaffId?: string;
 }
 
 export interface PatchLeadRequest {

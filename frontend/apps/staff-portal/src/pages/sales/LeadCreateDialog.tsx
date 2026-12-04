@@ -1,11 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { Button } from '@mekong/ui';
-import type {
-  LeadPriority,
-  LeadResponse,
-  LeadSource,
-} from '../../features/sales/types';
+import type { LeadPriority, LeadResponse, LeadSource } from '../../features/sales/types';
 
 export interface LeadCreateValues {
   fullName: string;
@@ -18,6 +14,7 @@ export interface LeadCreateValues {
   budgetMin: number | null;
   budgetMax: number | null;
   nextFollowUpDate: string | null;
+  assignedSalesStaffId?: string;
 }
 
 export interface LeadUpdateValues {
@@ -52,12 +49,14 @@ function dateTimeLocal(value: string | null): string {
 export function LeadCreateDialog({
   demoMode,
   initialLead,
+  assigneeOptions,
   onClose,
   onCreate,
   onUpdate,
 }: {
   demoMode: boolean;
   initialLead?: LeadResponse;
+  assigneeOptions?: { id: string; name: string }[];
   onClose: () => void;
   onCreate?: (values: LeadCreateValues) => Promise<void>;
   onUpdate?: (values: LeadUpdateValues) => Promise<void>;
@@ -83,6 +82,13 @@ export function LeadCreateDialog({
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedAssigneeId, setSelectedAssigneeId] = useState('');
+  const [manualAssigneeId, setManualAssigneeId] = useState('');
+  const normalizedManualAssigneeId = manualAssigneeId.trim();
+  const assigneeId = normalizedManualAssigneeId || selectedAssigneeId;
+  const manualAssigneeIdIsValid =
+    !normalizedManualAssigneeId ||
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(normalizedManualAssigneeId);
 
   const update = <K extends keyof LeadCreateValues>(key: K, value: LeadCreateValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -101,6 +107,10 @@ export function LeadCreateDialog({
       setError('Ngân sách tối thiểu không được lớn hơn ngân sách tối đa.');
       return;
     }
+    if (assigneeOptions && (!assigneeId || !manualAssigneeIdIsValid)) {
+      setError('Chọn nhân viên hoặc nhập UUID hợp lệ của nhân viên Sales.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -116,7 +126,10 @@ export function LeadCreateDialog({
         });
       } else {
         if (!onCreate) throw new Error('Không có thao tác tạo Lead.');
-        await onCreate(values);
+        await onCreate({
+          ...values,
+          ...(assigneeOptions ? { assignedSalesStaffId: assigneeId } : {}),
+        });
       }
       onClose();
     } catch (createError) {
@@ -131,7 +144,11 @@ export function LeadCreateDialog({
   };
 
   const requestClose = () => {
-    if (dirty && !saving && !window.confirm('Bạn có thay đổi chưa lưu. Đóng form và bỏ các thay đổi này?')) {
+    if (
+      dirty &&
+      !saving &&
+      !window.confirm('Bạn có thay đổi chưa lưu. Đóng form và bỏ các thay đổi này?')
+    ) {
       return;
     }
     if (!saving) onClose();
@@ -178,7 +195,8 @@ export function LeadCreateDialog({
         {demoMode ? (
           <div className="mx-5 mt-4 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] text-amber-900">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
-            Tạo Lead trong phiên minh họa chỉ thêm vào bộ nhớ trình duyệt hiện tại, không gửi Backend và sẽ mất khi tải lại.
+            Tạo Lead trong phiên minh họa chỉ thêm vào bộ nhớ trình duyệt hiện tại, không gửi
+            Backend và sẽ mất khi tải lại.
           </div>
         ) : null}
 
@@ -246,6 +264,51 @@ export function LeadCreateDialog({
               </p>
             ) : null}
           </section>
+
+          {assigneeOptions ? (
+            <section className="border-t border-line pt-4">
+              <h3 className="text-[12px] font-extrabold text-ink">Nhân viên phụ trách</h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="text-[11px] font-bold text-ink">
+                  Chọn từ nhân viên đã biết
+                  <select
+                    value={selectedAssigneeId}
+                    onChange={(event) => {
+                      setSelectedAssigneeId(event.target.value);
+                      setManualAssigneeId('');
+                      setError(null);
+                    }}
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">Chọn nhân viên</option>
+                    {assigneeOptions.map((assignee) => (
+                      <option key={assignee.id} value={assignee.id}>
+                        {assignee.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[11px] font-bold text-ink">
+                  Hoặc nhập UUID nhân viên Sales
+                  <input
+                    value={manualAssigneeId}
+                    onChange={(event) => {
+                      setManualAssigneeId(event.target.value);
+                      if (event.target.value) setSelectedAssigneeId('');
+                      setError(null);
+                    }}
+                    placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    aria-invalid={!manualAssigneeIdIsValid}
+                    className={FIELD_CLASS}
+                  />
+                </label>
+              </div>
+              <p className="mt-2 text-[10.5px] text-muted">
+                Danh sách lấy từ Lead và analytics hiện có. UUID nhập tay chỉ kiểm tra định dạng;
+                hãy xác nhận người nhận có role Sales.
+              </p>
+            </section>
+          ) : null}
 
           {initialLead ? (
             <section className="border-t border-line pt-4">
@@ -349,7 +412,10 @@ export function LeadCreateDialog({
           </section>
 
           {error ? (
-            <div className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[11.5px] text-red-800" role="alert">
+            <div
+              className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[11.5px] text-red-800"
+              role="alert"
+            >
               <AlertCircle size={15} className="mt-0.5 shrink-0" />
               <p>{error}</p>
             </div>
@@ -359,7 +425,12 @@ export function LeadCreateDialog({
             <Button type="button" variant="outline" onClick={requestClose} disabled={saving}>
               Hủy
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button
+              type="submit"
+              disabled={
+                saving || Boolean(assigneeOptions && (!assigneeId || !manualAssigneeIdIsValid))
+              }
+            >
               {saving ? 'Đang lưu…' : initialLead ? 'Lưu thay đổi' : 'Tạo Lead'}
             </Button>
           </footer>

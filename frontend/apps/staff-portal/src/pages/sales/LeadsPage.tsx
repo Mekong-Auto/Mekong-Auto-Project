@@ -27,7 +27,7 @@ import {
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { SalesApiError } from '../../features/sales/services/leads';
-import { createCustomer, listCustomers } from '../../features/sales/services/customers';
+import { findOrCreateCustomerForLead } from '../../features/sales/services/customers';
 import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from './LeadCreateDialog';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
 import type {
@@ -714,9 +714,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       ? user.permissions.includes('LEAD_VIEW') &&
         user.roles.some(
           (role) =>
-            role === 'CAR_SALES_STAFF' ||
-            role === 'SALES_MANAGER' ||
-            role === 'GENERAL_MANAGER',
+            role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER',
         )
       : false);
   const canCreateLead = demoMode || user?.roles.includes('CAR_SALES_STAFF') === true;
@@ -781,22 +779,15 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     }
 
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token hợp lệ.');
-    const phone = values.phone.replace(/\s/g, '');
-    const existingCustomers = await listCustomers(
-      { page: 1, pageSize: 100, q: phone, sort: 'createdAt,desc' },
+    const customer = await findOrCreateCustomerForLead(
+      {
+        fullName: values.fullName.trim(),
+        phone: values.phone,
+        ...(values.email.trim() ? { email: values.email.trim() } : {}),
+        ...(values.address.trim() ? { address: values.address.trim() } : {}),
+      },
       session.accessToken,
     );
-    const customer =
-      existingCustomers.items.find((item) => item.phone.replace(/\s/g, '') === phone) ??
-      (await createCustomer(
-        {
-          fullName: values.fullName.trim(),
-          phone,
-          ...(values.email.trim() ? { email: values.email.trim() } : {}),
-          ...(values.address.trim() ? { address: values.address.trim() } : {}),
-        },
-        session.accessToken,
-      ));
     const request: CreateLeadRequest = {
       customerId: customer.id,
       interestedModelId: values.interestedModelId,
@@ -862,9 +853,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       return;
     }
     await patchLeadMutation.mutateAsync({
-      ...(values.interestedModelId !== null
-        ? { interestedModelId: values.interestedModelId }
-        : {}),
+      ...(values.interestedModelId !== null ? { interestedModelId: values.interestedModelId } : {}),
       source: values.source,
       priority: values.priority,
       budgetMin: values.budgetMin,
