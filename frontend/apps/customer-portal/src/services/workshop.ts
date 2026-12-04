@@ -175,6 +175,20 @@ function lastMatchingIndex(
   return -1;
 }
 
+function mapQuoteHistory(quotes: QuotationApi[]): NonNullable<JobCard['quoteHistory']> {
+  return quotes
+    .map((quote) => ({
+      version: quote.quotationVersion ?? 0,
+      status: quote.status,
+      labor: quote.totalLaborCost ?? 0,
+      parts: quote.totalPartsCost ?? 0,
+      tax: quote.taxAmount ?? 0,
+      total: quote.grandTotal ?? 0,
+      approvedAt: asUtc(quote.customerApprovedAt),
+    }))
+    .sort((a, b) => a.version - b.version);
+}
+
 function mapQuote(
   quotes: QuotationApi[],
   currentQuotationId?: string,
@@ -305,7 +319,8 @@ function toJobCardView(
 ): JobCard {
   const profile = vehicle ? mapVehicle(vehicle, job.intakeOdometer, [job]) : null;
   const status = stageFromStatus(job.status);
-  const quote = mapQuote(quotes, job.currentQuotationId);
+  const visibleQuotes = quotes.filter((quote) => quote.status !== 'DRAFT');
+  const quote = mapQuote(visibleQuotes, job.currentQuotationId);
   const updatedAt =
     asUtc(job.statusHistory?.at(-1)?.changedAt ?? job.endTime ?? job.startTime ?? job.createdAt) ??
     '';
@@ -329,8 +344,9 @@ function toJobCardView(
     stages: buildStages(status, job),
     tasks: mapTasks(tasks),
     quote,
-    hasQuote: quotes.length > 0,
+    hasQuote: visibleQuotes.length > 0,
     quoteStatus: quote.status,
+    quoteHistory: visibleQuotes.length > 0 ? mapQuoteHistory(visibleQuotes) : undefined,
     cancelledReason: job.cancelledReason,
     source,
   };

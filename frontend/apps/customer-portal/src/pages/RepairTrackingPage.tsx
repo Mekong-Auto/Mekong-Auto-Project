@@ -184,6 +184,16 @@ export function RepairTrackingPage() {
     ? quoteBadge[jobCard.quote.status]
     : undefined;
 
+  const approvedBase = [...(jobCard.quoteHistory ?? [])]
+    .filter((round) => round.status === 'APPROVED')
+    .sort((a, b) => b.version - a.version)[0];
+  const showFollowUp =
+    Boolean(approvedBase) &&
+    Boolean(jobCard.hasQuote) &&
+    !jobCard.quote.approved &&
+    (jobCard.quote.status === 'SENT_TO_CUSTOMER' || jobCard.quote.status === 'PARTIALLY_APPROVED');
+  const followUpDelta = approvedBase ? jobCard.quote.total - approvedBase.total : 0;
+
   const currentIndex = Math.max(
     0,
     jobCard.stages.findIndex((stage) => stage.key === jobCard.currentStage),
@@ -394,6 +404,22 @@ export function RepairTrackingPage() {
                   </dd>
                 </div>
               </dl>
+            ) : null}
+
+            {showFollowUp && approvedBase ? (
+              <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
+                <p className="font-bold">
+                  Bạn đã duyệt báo giá gốc v{approvedBase.version} ({formatVND(approvedBase.total)}).
+                </p>
+                <p className="mt-1">
+                  Vòng mới đang chờ duyệt là bản phát sinh/điều chỉnh — chênh lệch so với bản gốc:{' '}
+                  <span className="font-bold tabular-nums">
+                    {followUpDelta >= 0 ? '+' : '−'}
+                    {formatVND(Math.abs(followUpDelta))}
+                  </span>
+                  . Bản gốc giữ nguyên; duyệt vòng này để xưởng thực hiện phần thay đổi.
+                </p>
+              </div>
             ) : null}
 
             {jobCard.quote.approvedAt ? (

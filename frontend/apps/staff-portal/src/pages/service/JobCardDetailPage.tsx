@@ -7,22 +7,28 @@ import {
   ClipboardList,
   FileText,
   Image as ImageIcon,
+  Pencil,
   Send,
   Wrench,
 } from 'lucide-react';
 import {
+  assignStaffJobTask,
   createStaffJobTask,
   describeWorkshopError,
   getStaffJobCard,
+  getStaffServiceBays,
   getStaffVehicle,
   getStaffVehicleServiceHistory,
   listStaffJobTasks,
   listStaffQuotations,
+  listStaffServiceOperations,
+  listStaffTechnicians,
   sendStaffQuotation,
   updateStaffJobCardStatus,
   type StaffQuotation,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, Drawer, EmptyState, Field, Input, PageHeader } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, Drawer, EmptyState, Field, Input, PageHeader, Select } from '@mekong/ui';
+import { useAuth } from '@mekong/auth';
 import { Can } from '../../app/guards';
 import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
@@ -42,11 +48,21 @@ export function JobCardDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
+  const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editingQuotation, setEditingQuotation] = useState<StaffQuotation | null>(null);
   const [selectedQuotationId, setSelectedQuotationId] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [taskError, setTaskError] = useState('');
-  const [taskForm, setTaskForm] = useState({ taskName: '', standardLaborHours: '', hourlyRate: '' });
+  const [taskForm, setTaskForm] = useState({
+    operationCode: '',
+    taskName: '',
+    standardLaborHours: '',
+    hourlyRate: '',
+  });
+  const [vehicleAssign, setVehicleAssign] = useState({ technicianId: '', bayId: '' });
 
   const jobQuery = useQuery({
     queryKey: ['staff-job-card', id],
@@ -76,17 +92,39 @@ export function JobCardDetailPage() {
     enabled: Boolean(vin),
     retry: false,
   });
+  const model = vehicleQuery.data?.model ?? undefined;
+  const operationsQuery = useQuery({
+    queryKey: ['staff-service-operations', model ?? 'ALL'],
+    queryFn: () => listStaffServiceOperations(model ? { model } : {}),
+    enabled: Boolean(id),
+  });
+  const techniciansQuery = useQuery({
+    queryKey: ['staff-technicians'],
+    queryFn: () => listStaffTechnicians(),
+    enabled: canAssign,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const baysQuery = useQuery({
+    queryKey: ['staff-service-bays'],
+    queryFn: () => getStaffServiceBays(),
+    enabled: canAssign,
+    retry: false,
+    staleTime: 60_000,
+  });
 
   const tasks = tasksQuery.data ?? [];
-  const quotations = useMemo(
-    () => [...(quotationsQuery.data ?? [])].sort((a, b) => b.quotationVersion - a.quotationVersion),
-    [quotationsQuery.data],
-  );
+  const quotations = useMemo(() => {
+    const sorted = [...(quotationsQuery.data ?? [])].sort((a, b) => b.quotationVersion - a.quotationVersion);
+    // Bản nháp chỉ cố vấn thấy; quản đốc/KTV chỉ thấy báo giá đã gửi khách.
+    return canQuote ? sorted : sorted.filter((item) => item.status !== 'DRAFT');
+  }, [quotationsQuery.data, canQuote]);
   const currentQuotation = quotations.find((item) => item.current) ?? null;
   const selectedQuotation = quotations.find((item) => item.id === selectedQuotationId) ?? null;
   const labor = laborOfTasks(tasks);
   const finishedCount = tasks.filter((task) => task.status === 'FINISHED').length;
   const defaultRate = tasks[0]?.hourlyRate ?? 200000;
+  const assignableTasks = tasks.filter((task) => task.status === 'PENDING' || task.status === 'DISPATCHED');
 
   const notify = (message: string) => {
     setFlash(message);
@@ -115,15 +153,62 @@ export function JobCardDetailPage() {
     },
   });
 
+  const invalidateAssignments = () => {
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-card', id] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-technicians'] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-service-bays'] });
+  };
+
+  const assignTaskMutation = useMutation({
+    mutationFn: (input: { taskId: string; technicianId?: string; bayId?: number }) =>
+      assignStaffJobTask(id, input.taskId, {
+        ...(input.technicianId ? { technicianId: input.technicianId } : {}),
+        ...(input.bayId ? { bayId: input.bayId } : {}),
+      }),
+    onSuccess: (task) => {
+      invalidateAssignments();
+      notify(`Đã phân công "${task.taskName}" cho ${task.technicianName ?? 'KTV'}${task.bayNumber ? ` · ${task.bayNumber}` : ''}.`);
+    },
+    onError: (error) => {
+      notify(describeWorkshopError(error, 'Không phân công được hạng mục. Kiểm tra KTV/khoang đang bận.'));
+    },
+  });
+
+  // Phân công cấp xe: 1 KTV chính + 1 khoang chính áp cho mọi hạng mục chưa bắt đầu.
+  const assignVehicleMutation = useMutation({
+    mutationFn: async (input: { technicianId: string; bayId?: number }) => {
+      const targets = assignableTasks;
+      let done = 0;
+      for (const task of targets) {
+        await assignStaffJobTask(id, task.id, {
+          technicianId: input.technicianId,
+          ...(input.bayId ? { bayId: input.bayId } : {}),
+        });
+        done += 1;
+      }
+      return { done, total: targets.length };
+    },
+    onSuccess: ({ done, total }) => {
+      invalidateAssignments();
+      notify(`Đã phân công ${done}/${total} hạng mục chưa bắt đầu cho cùng KTV/khoang.`);
+    },
+    onError: (error) => {
+      invalidateAssignments();
+      notify(describeWorkshopError(error, 'Phân công xe bị dừng giữa chừng — kiểm tra KTV/khoang rồi thử lại.'));
+    },
+  });
+
   const taskMutation = useMutation({
     mutationFn: () =>
       createStaffJobTask(id, {
         taskName: taskForm.taskName.trim(),
         standardLaborHours: Number(taskForm.standardLaborHours),
         hourlyRate: Number(taskForm.hourlyRate),
+        ...(taskForm.operationCode ? { operationCode: taskForm.operationCode } : {}),
       }),
     onSuccess: () => {
-      setTaskForm({ taskName: '', standardLaborHours: '', hourlyRate: '' });
+      setTaskForm({ operationCode: '', taskName: '', standardLaborHours: '', hourlyRate: '' });
       setTaskError('');
       void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
       notify('Đã ghi nhận hạng mục — có thể tạo báo giá từ hạng mục này.');
@@ -325,6 +410,68 @@ export function JobCardDetailPage() {
               sub={`${finishedCount}/${tasks.length} hoàn thành · nguồn tính tiền công`}
               action={<Badge tone="neutral">{formatVND(labor)}</Badge>}
             />
+            {canAssign && assignableTasks.length > 0 ? (
+              <div className="border-b border-line bg-mist/50 px-4 py-3">
+                <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">
+                  Phân công xe · 1 khoang · 1 KTV chính
+                </p>
+                <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <Field label="KTV chính">
+                    <Select
+                      className="w-52"
+                      value={vehicleAssign.technicianId}
+                      disabled={assignVehicleMutation.isPending}
+                      onChange={(event) =>
+                        setVehicleAssign((current) => ({ ...current, technicianId: event.target.value }))
+                      }
+                    >
+                      <option value="">Chọn kỹ thuật viên…</option>
+                      {(techniciansQuery.data ?? []).map((technician) => (
+                        <option key={technician.id} value={technician.id}>
+                          {technician.fullName}
+                          {technician.status === 'BUSY' ? ' (đang bận)' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Khoang chính">
+                    <Select
+                      className="w-40"
+                      value={vehicleAssign.bayId}
+                      disabled={assignVehicleMutation.isPending}
+                      onChange={(event) => setVehicleAssign((current) => ({ ...current, bayId: event.target.value }))}
+                    >
+                      <option value="">Chọn khoang…</option>
+                      {(baysQuery.data ?? [])
+                        .filter((bay) => bay.active)
+                        .map((bay) => (
+                          <option key={bay.id} value={bay.id}>
+                            {bay.bayNumber}
+                            {bay.status === 'BUSY' ? ' (đang bận)' : ''}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                  <Button
+                    disabled={!vehicleAssign.technicianId || assignVehicleMutation.isPending}
+                    onClick={() =>
+                      assignVehicleMutation.mutate({
+                        technicianId: vehicleAssign.technicianId,
+                        ...(vehicleAssign.bayId ? { bayId: Number(vehicleAssign.bayId) } : {}),
+                      })
+                    }
+                  >
+                    <Wrench size={12} />{' '}
+                    {assignVehicleMutation.isPending
+                      ? 'Đang phân công…'
+                      : `Áp dụng cho ${assignableTasks.length} hạng mục`}
+                  </Button>
+                </div>
+                <p className="mt-1.5 text-[10.5px] text-muted">
+                  Áp cho hạng mục chưa bắt đầu. Hạng mục cần người/khoang riêng (chia việc) thì đổi từng dòng bên dưới.
+                </p>
+              </div>
+            ) : null}
             {tasks.length === 0 ? (
               <p className="px-4 py-5 text-center text-[11.5px] text-amber-700">
                 Chưa có hạng mục. Quản đốc cần ghi nhận kết quả kiểm tra xe trước khi cố vấn báo giá.
@@ -332,22 +479,76 @@ export function JobCardDetailPage() {
             ) : (
               <div className="divide-y divide-line/70">
                 {tasks.map((task) => (
-                  <div key={task.id} className="flex items-center gap-3 px-4 py-3">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-mist text-muted">
-                      <Wrench size={13} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12.5px] font-bold text-ink">{task.taskName}</p>
-                      <p className="text-[11px] text-muted">
-                        {task.technicianName ?? 'Chưa gán KTV'}
-                        {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.standardLaborHours} h ×{' '}
-                        {formatVND(task.hourlyRate)}
-                      </p>
+                  <div key={task.id} className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-mist text-muted">
+                        <Wrench size={13} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[12.5px] font-bold text-ink">{task.taskName}</p>
+                        <p className="text-[11px] text-muted">
+                          {task.technicianName ?? 'Chưa gán KTV'}
+                          {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.standardLaborHours} h ×{' '}
+                          {formatVND(task.hourlyRate)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[11.5px] font-bold tabular-nums text-ink">
+                        {formatVND(task.standardLaborHours * task.hourlyRate)}
+                      </span>
+                      <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
                     </div>
-                    <span className="shrink-0 text-[11.5px] font-bold tabular-nums text-ink">
-                      {formatVND(task.standardLaborHours * task.hourlyRate)}
-                    </span>
-                    <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
+                    {canAssign && (task.status === 'PENDING' || task.status === 'DISPATCHED') ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 pl-10">
+                        <Select
+                          className="w-52"
+                          value={task.technicianId ?? ''}
+                          disabled={assignTaskMutation.isPending}
+                          onChange={(event) =>
+                            event.target.value &&
+                            assignTaskMutation.mutate({
+                              taskId: task.id,
+                              technicianId: event.target.value,
+                              ...(task.bayId ? { bayId: task.bayId } : {}),
+                            })
+                          }
+                        >
+                          <option value="">Chọn kỹ thuật viên…</option>
+                          {(techniciansQuery.data ?? []).map((technician) => (
+                            <option key={technician.id} value={technician.id}>
+                              {technician.fullName}
+                              {technician.status === 'BUSY' && technician.id !== task.technicianId ? ' (đang bận)' : ''}
+                            </option>
+                          ))}
+                        </Select>
+                        <Select
+                          className="w-40"
+                          value={task.bayId != null ? String(task.bayId) : ''}
+                          disabled={assignTaskMutation.isPending || !task.technicianId}
+                          onChange={(event) =>
+                            event.target.value &&
+                            task.technicianId &&
+                            assignTaskMutation.mutate({
+                              taskId: task.id,
+                              technicianId: task.technicianId,
+                              bayId: Number(event.target.value),
+                            })
+                          }
+                        >
+                          <option value="">Chọn khoang…</option>
+                          {(baysQuery.data ?? [])
+                            .filter((bay) => bay.active)
+                            .map((bay) => (
+                              <option key={bay.id} value={bay.id}>
+                                {bay.bayNumber}
+                                {bay.status === 'BUSY' && bay.id !== task.bayId ? ' (đang bận)' : ''}
+                              </option>
+                            ))}
+                        </Select>
+                        {techniciansQuery.isError || baysQuery.isError ? (
+                          <span className="text-[10.5px] text-red-600">Không tải được KTV/khoang.</span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -360,8 +561,36 @@ export function JobCardDetailPage() {
 
           <Can permission="JOB_CARD_ASSIGN">
             <Card>
-              <CardHead title="Ghi nhận hạng mục" sub="Quản đốc ghi kết quả kiểm tra xe — cố vấn chỉ báo giá từ các hạng mục này" />
-              <div className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_110px_150px_auto]">
+              <CardHead title="Ghi nhận hạng mục" sub="Chọn từ danh mục thao tác để đúng giờ công/đơn giá; hạng mục phát sinh thì tự nhập" />
+              <div className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_110px_150px_auto]">
+                <Field label="Danh mục thao tác">
+                  <Select
+                    value={taskForm.operationCode}
+                    onChange={(event) => {
+                      const code = event.target.value;
+                      const operation = (operationsQuery.data ?? []).find((item) => item.operationCode === code);
+                      setTaskForm((current) =>
+                        operation
+                          ? {
+                              ...current,
+                              operationCode: code,
+                              taskName: operation.name,
+                              standardLaborHours: String(operation.standardLaborHours),
+                              hourlyRate: String(operation.defaultHourlyRate),
+                            }
+                          : { ...current, operationCode: '' },
+                      );
+                    }}
+                  >
+                    <option value="">— Tự nhập hạng mục —</option>
+                    {(operationsQuery.data ?? []).map((operation) => (
+                      <option key={operation.operationCode} value={operation.operationCode}>
+                        {operation.operationCode} · {operation.name}
+                        {operation.model ? ` (${operation.model})` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
                 <Field label="Hạng mục">
                   <Input
                     value={taskForm.taskName}
@@ -391,6 +620,13 @@ export function JobCardDetailPage() {
                   </Button>
                 </div>
               </div>
+              <p className="px-4 pb-3 text-[10.5px] text-muted">
+                {taskForm.operationCode
+                  ? 'Hạng mục theo danh mục: BE tự dùng tên/giờ/giá của thao tác khi lưu.'
+                  : model
+                    ? `Đang gợi ý thao tác chung + thao tác riêng của ${model}.`
+                    : 'Chưa xác định được dòng xe — chỉ hiện thao tác chung.'}
+              </p>
               {taskError ? (
                 <p className="mx-4 mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
                   {taskError}
@@ -406,9 +642,21 @@ export function JobCardDetailPage() {
               action={
                 currentQuotation?.status === 'DRAFT' ? (
                   <Can permission="QUOTE_CREATE">
-                    <Button size="sm" onClick={() => sendMutation.mutate(currentQuotation)} disabled={sendMutation.isPending}>
-                      <Send size={12} /> {sendMutation.isPending ? 'Đang gửi…' : 'Gửi khách'}
-                    </Button>
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setEditingQuotation(currentQuotation);
+                          setComposerOpen(true);
+                        }}
+                      >
+                        <Pencil size={12} /> Sửa
+                      </Button>
+                      <Button size="sm" onClick={() => sendMutation.mutate(currentQuotation)} disabled={sendMutation.isPending}>
+                        <Send size={12} /> {sendMutation.isPending ? 'Đang gửi…' : 'Gửi khách'}
+                      </Button>
+                    </div>
                   </Can>
                 ) : null
               }
@@ -433,9 +681,12 @@ export function JobCardDetailPage() {
                           <span className="rounded-full bg-mist px-1.5 py-0.5 text-[9.5px] font-bold text-muted">hiện hành</span>
                         ) : null}
                         <Badge tone={statusOf(quotation.status).tone}>{statusOf(quotation.status).label}</Badge>
+                        {quotation.partsReservedAt ? <Badge tone="success">Đã giữ phụ tùng</Badge> : null}
                       </div>
                       <p className="mt-0.5 text-[10.5px] text-muted">
-                        Tạo {quotation.createdAt ? formatDateTime(quotation.createdAt) : '—'} · {quotationPartsOf(quotation).length} phụ tùng
+                        Tạo {quotation.createdAt ? formatDateTime(quotation.createdAt) : '—'} ·{' '}
+                        {quotation.sentAt ? `gửi ${formatDateTime(quotation.sentAt)}` : 'chưa gửi'} ·{' '}
+                        {quotationPartsOf(quotation).length} phụ tùng
                       </p>
                     </div>
                     <span className="shrink-0 text-[12px] font-extrabold tabular-nums text-ink">
@@ -493,7 +744,7 @@ export function JobCardDetailPage() {
               </p>
               <p className="flex items-start gap-1.5">
                 <FileText size={12} className="mt-0.5 shrink-0" />
-                Báo giá lấy tiền công từ hạng mục + phụ tùng nhập tay; bản mới tự thay bản cũ.
+                Báo giá lấy tiền công từ hạng mục + phụ tùng theo mã (giá từ Parts catalog); bản mới tự thay bản cũ.
               </p>
               <p className="flex items-start gap-1.5">
                 <Send size={12} className="mt-0.5 shrink-0" />
@@ -506,12 +757,23 @@ export function JobCardDetailPage() {
 
       <QuotationComposer
         open={composerOpen}
-        onClose={() => setComposerOpen(false)}
+        onClose={() => {
+          setComposerOpen(false);
+          setEditingQuotation(null);
+        }}
         jobCardOptions={[{ id: job.id, label: `${job.jobCardNumber} · ${job.vin}` }]}
         initialJobCardId={job.id}
+        initialQuotation={editingQuotation}
+        hasApprovedQuotation={quotationsQuery.data?.some((item) => item.status === 'APPROVED') ?? false}
         onCreated={(quotation) => {
           refreshQuotations();
-          notify(`Đã tạo báo giá v${quotation.quotationVersion} (${formatCompact(quotation.grandTotal)}). Gửi khách khi đã kiểm tra xong.`);
+          const edited = Boolean(editingQuotation);
+          setEditingQuotation(null);
+          notify(
+            edited
+              ? `Đã lưu báo giá v${quotation.quotationVersion} (${formatCompact(quotation.grandTotal)}). Bản nháp cũ đã thay thế.`
+              : `Đã tạo báo giá v${quotation.quotationVersion} (${formatCompact(quotation.grandTotal)}). Gửi khách khi đã kiểm tra xong.`,
+          );
         }}
       />
 
@@ -523,13 +785,26 @@ export function JobCardDetailPage() {
         footer={
           selectedQuotation?.status === 'DRAFT' ? (
             <Can permission="QUOTE_CREATE">
-              <Button
-                className="w-full"
-                onClick={() => sendMutation.mutate(selectedQuotation)}
-                disabled={sendMutation.isPending}
-              >
-                <Send size={15} /> {sendMutation.isPending ? 'Đang gửi…' : 'Gửi khách duyệt'}
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setEditingQuotation(selectedQuotation);
+                    setSelectedQuotationId(null);
+                    setComposerOpen(true);
+                  }}
+                >
+                  <Pencil size={15} /> Chỉnh sửa nháp
+                </Button>
+                <Button
+                  className="flex-1"
+                  onClick={() => sendMutation.mutate(selectedQuotation)}
+                  disabled={sendMutation.isPending}
+                >
+                  <Send size={15} /> {sendMutation.isPending ? 'Đang gửi…' : 'Gửi khách duyệt'}
+                </Button>
+              </div>
             </Can>
           ) : null
         }

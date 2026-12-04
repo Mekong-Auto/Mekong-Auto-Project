@@ -119,6 +119,16 @@ export interface JobCard {
   /** Có báo giá từ workshop-service hay chưa. */
   hasQuote?: boolean;
   quoteStatus?: string;
+  /** Lịch sử các vòng báo giá (bản gốc + phát sinh/điều chỉnh), sắp theo phiên bản. */
+  quoteHistory?: Array<{
+    version: number;
+    status: string;
+    labor: number;
+    parts: number;
+    tax: number;
+    total: number;
+    approvedAt?: string;
+  }>;
   cancelledReason?: string;
   /** Nguồn dữ liệu: API thật hay dữ liệu demo. */
   source?: 'api' | 'demo';

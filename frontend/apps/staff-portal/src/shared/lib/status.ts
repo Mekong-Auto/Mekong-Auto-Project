@@ -78,6 +78,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   // Maintenance reminder
   DUE_SOON: { label: 'Sắp đến hạn', tone: 'warn' },
   OVERDUE: { label: 'Quá hạn', tone: 'danger' },
+  UPCOMING: { label: 'Sắp tới', tone: 'neutral' },
 
   // Warranty claim
   SUBMITTED: { label: 'Đã gửi hãng', tone: 'brand' },

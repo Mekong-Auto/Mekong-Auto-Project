@@ -1,9 +1,17 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, CircleDollarSign, Handshake, ShieldCheck } from 'lucide-react';
-import { jobCards, jobTotal } from '../../data/mock';
-import type { JobCard } from '../../data/types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, CircleDollarSign, FileText, Handshake, Lock, ShieldCheck } from 'lucide-react';
+import {
+  checkoutStaffJobCard,
+  describeWorkshopError,
+  getStaffVehicle,
+  handoverStaffJobCard,
+  listStaffJobCards,
+  listStaffQuotations,
+  updateStaffJobCardStatus,
+} from '@mekong/api-client';
 import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
-import { formatCompact, formatTime, formatVND } from '@mekong/ui';
+import { formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { cn } from '@mekong/ui';
 
@@ -17,25 +25,107 @@ const CHECKLIST = [
   'Khách ký biên bản giao xe',
 ];
 
-const STATUS_ORDER: Record<string, number> = { PAYMENT_PENDING: 0, COMPLETED: 1, CLOSED: 2 };
+const VISIBLE_STATUSES = ['QC_PASSED', 'PAYMENT_PENDING', 'COMPLETED', 'CLOSED'];
+const STATUS_ORDER: Record<string, number> = { QC_PASSED: 0, PAYMENT_PENDING: 1, COMPLETED: 2, CLOSED: 3 };
 
-const SEED_JOBS = jobCards
-  .filter((job) => ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(job.status))
-  .sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9));
+function VehicleLabel({ vin }: { vin: string }) {
+  const vehicleQuery = useQuery({
+    queryKey: ['staff-vehicle', vin],
+    queryFn: () => getStaffVehicle(vin),
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  return <>{vehicleQuery.data?.model ?? 'Xe'}</>;
+}
 
 export function HandoverPage() {
-  const [jobs, setJobs] = useState<JobCard[]>(SEED_JOBS);
-  const [selectedId, setSelectedId] = useState<string | null>(SEED_JOBS.find((job) => job.status === 'PAYMENT_PENDING')?.id ?? SEED_JOBS[0]?.id ?? null);
-  const [payments, setPayments] = useState<Record<string, PaymentState>>(() =>
-    Object.fromEntries(SEED_JOBS.map((job) => [job.id, job.status === 'PAYMENT_PENDING' ? 'PENDING' : 'CONFIRMED'])),
-  );
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Finance chưa có API xác nhận thu tiền — đây là trạng thái mô phỏng trong phiên làm việc.
+  const [payments, setPayments] = useState<Record<string, PaymentState>>({});
+  const [invoices, setInvoices] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, string[]>>({});
   const [flash, setFlash] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const selected = useMemo(() => jobs.find((job) => job.id === selectedId) ?? null, [jobs, selectedId]);
+  const jobsQuery = useQuery({
+    queryKey: ['staff-job-cards'],
+    queryFn: () => listStaffJobCards(),
+    staleTime: 15_000,
+  });
+  const jobs = useMemo(
+    () =>
+      (jobsQuery.data ?? [])
+        .filter((job) => VISIBLE_STATUSES.includes(job.status))
+        .sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)),
+    [jobsQuery.data],
+  );
+  const selected = jobs.find((job) => job.id === selectedId) ?? jobs[0] ?? null;
+  const effectiveId = selected?.id ?? '';
+
+  const quotationsQuery = useQuery({
+    queryKey: ['staff-quotations', effectiveId],
+    queryFn: () => listStaffQuotations(effectiveId),
+    enabled: Boolean(effectiveId),
+  });
+  const currentQuotation = useMemo(() => {
+    const list = quotationsQuery.data ?? [];
+    return list.find((item) => item.current) ?? list[list.length - 1] ?? null;
+  }, [quotationsQuery.data]);
+
   const checked = selected ? (checks[selected.id] ?? []) : [];
   const payment = selected ? (payments[selected.id] ?? 'PENDING') : 'PENDING';
-  const canHandover = Boolean(selected && payment === 'CONFIRMED' && checked.length === CHECKLIST.length && selected.status === 'PAYMENT_PENDING');
+  const canHandover = Boolean(
+    selected && payment === 'CONFIRMED' && checked.length === CHECKLIST.length && selected.status === 'PAYMENT_PENDING',
+  );
+
+  const notify = (message: string) => {
+    setFlash(message);
+    setError(null);
+    setTimeout(() => setFlash(null), 4000);
+  };
+
+  const invalidateJobs = () => {
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-service-bays'] });
+  };
+
+  const checkoutMutation = useMutation({
+    mutationFn: (jobCardId: string) => checkoutStaffJobCard(jobCardId),
+    onSuccess: (invoice, jobCardId) => {
+      setInvoices((current) => ({ ...current, [jobCardId]: invoice.invoiceNumber }));
+      invalidateJobs();
+      notify(`Đã lập hóa đơn ${invoice.invoiceNumber} · ${formatVND(invoice.totalAmount)} — Job Card sang PAYMENT_PENDING.`);
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không lập được hóa đơn quyết toán.'));
+      setFlash(null);
+    },
+  });
+
+  const handoverMutation = useMutation({
+    mutationFn: (jobCardId: string) => handoverStaffJobCard(jobCardId),
+    onSuccess: (job) => {
+      invalidateJobs();
+      notify(`${job.jobCardNumber} đã bàn giao — trạng thái COMPLETED.`);
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không bàn giao được. Kiểm tra lại trạng thái Job Card.'));
+      setFlash(null);
+    },
+  });
+
+  const closeMutation = useMutation({
+    mutationFn: (jobCardId: string) => updateStaffJobCardStatus(jobCardId, 'CLOSED'),
+    onSuccess: (job) => {
+      invalidateJobs();
+      notify(`${job.jobCardNumber} đã đóng hồ sơ.`);
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không đóng được Job Card.'));
+      setFlash(null);
+    },
+  });
 
   const toggleCheck = (id: string, item: string) =>
     setChecks((current) => {
@@ -43,16 +133,9 @@ export function HandoverPage() {
       return { ...current, [id]: list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item] };
     });
 
-  const confirmPayment = (job: JobCard) => {
-    setPayments((current) => ({ ...current, [job.id]: 'CONFIRMED' }));
-    setFlash(`Đã ghi nhận thanh toán ${formatVND(jobTotal(job))} cho ${job.id} (mô phỏng thu quỹ).`);
-    setTimeout(() => setFlash(null), 3500);
-  };
-
-  const handover = (job: JobCard) => {
-    setJobs((current) => current.map((item) => (item.id === job.id ? { ...item, status: 'COMPLETED' } : item)));
-    setFlash(`${job.id} đã bàn giao — trạng thái chuyển COMPLETED và ghi lịch sử.`);
-    setTimeout(() => setFlash(null), 4000);
+  const confirmPayment = (jobId: string) => {
+    setPayments((current) => ({ ...current, [jobId]: 'CONFIRMED' }));
+    notify('Đã ghi nhận đủ tiền (mô phỏng) — có thể bàn giao xe.');
   };
 
   const waitingPayment = jobs.filter((job) => job.status === 'PAYMENT_PENDING' && payments[job.id] !== 'CONFIRMED').length;
@@ -65,7 +148,7 @@ export function HandoverPage() {
       <PageHeader
         eyebrow="Xưởng dịch vụ · Cố vấn dịch vụ"
         title="Quyết toán & giao xe"
-        sub="Chỉ bàn giao khi đã thu đủ tiền và hoàn tất checklist giao xe."
+        sub="QC đạt → lập hóa đơn → thu tiền → bàn giao → đóng hồ sơ. Mọi bước đều ghi xuống workshop-service."
         actions={
           <>
             <Badge tone="danger" className="px-3 py-1.5 text-[11px]">
@@ -83,40 +166,57 @@ export function HandoverPage() {
           <CheckCircle2 size={15} /> {flash}
         </div>
       ) : null}
+      {error ? (
+        <div className="fade-in rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] font-semibold text-red-700">
+          {error}
+        </div>
+      ) : null}
 
       <div className="grid gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="self-start">
-          <CardHead title="Xe chờ quyết toán" sub={`${jobs.length} lệnh`} />
+          <CardHead title="Xe chờ quyết toán" sub={`${jobs.length} lệnh · dữ liệu thật`} />
           <div className="flex max-h-[640px] flex-col gap-1.5 overflow-y-auto p-2">
-            {jobs.map((job) => {
-              const pay = payments[job.id] ?? 'PENDING';
-              return (
-                <button
-                  key={job.id}
-                  type="button"
-                  onClick={() => setSelectedId(job.id)}
-                  className={cn(
-                    'rounded-xl border p-3 text-left transition-colors',
-                    job.id === selectedId ? 'border-ink bg-mist/60' : 'border-line hover:border-ink/20',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10.5px] text-muted">{job.id}</span>
-                    <Badge tone={statusOf(job.status).tone}>{statusOf(job.status).label}</Badge>
-                  </div>
-                  <p className="mt-1 text-[12.5px] font-extrabold text-ink">{job.model}</p>
-                  <p className="text-[11px] text-muted">
-                    {job.plate} · {job.customer}
-                  </p>
-                  <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
-                    <span className="font-bold text-ink tabular-nums">{formatCompact(jobTotal(job))}</span>
-                    <span className={pay === 'CONFIRMED' ? 'font-bold text-emerald-700' : 'font-bold text-red-600'}>
-                      {pay === 'CONFIRMED' ? 'Đã thu tiền' : 'Chờ thu tiền'}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+            {jobsQuery.isPending ? (
+              <p className="px-3 py-8 text-center text-[11.5px] text-muted">Đang tải…</p>
+            ) : jobs.length === 0 ? (
+              <p className="px-3 py-8 text-center text-[11.5px] text-muted">
+                Chưa có Job Card nào QC đạt. Hoàn tất QC trước khi quyết toán.
+              </p>
+            ) : (
+              jobs.map((job) => {
+                const pay = payments[job.id] ?? 'PENDING';
+                return (
+                  <button
+                    key={job.id}
+                    type="button"
+                    onClick={() => setSelectedId(job.id)}
+                    className={cn(
+                      'rounded-xl border p-3 text-left transition-colors',
+                      job.id === effectiveId ? 'border-ink bg-mist/60' : 'border-line hover:border-ink/20',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10.5px] text-muted">{job.jobCardNumber}</span>
+                      <Badge tone={statusOf(job.status).tone}>{statusOf(job.status).label}</Badge>
+                    </div>
+                    <p className="mt-1 text-[12.5px] font-extrabold text-ink">
+                      <VehicleLabel vin={job.vin} />
+                    </p>
+                    <p className="text-[11px] text-muted">{job.vin}</p>
+                    {job.status === 'PAYMENT_PENDING' ? (
+                      <p
+                        className={cn(
+                          'mt-1.5 text-[10.5px] font-bold',
+                          pay === 'CONFIRMED' ? 'text-emerald-700' : 'text-red-600',
+                        )}
+                      >
+                        {pay === 'CONFIRMED' ? 'Đã thu tiền' : 'Chờ thu tiền'}
+                      </p>
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
           </div>
         </Card>
 
@@ -125,30 +225,61 @@ export function HandoverPage() {
             <>
               <Card>
                 <CardHead
-                  title={`${selected.id} · ${selected.model}`}
-                  sub={`${selected.plate} · ${selected.customer} · hứa trả ${formatTime(selected.promise)}`}
+                  title={`${selected.jobCardNumber} · ${selected.vin}`}
+                  sub={`${selected.bayNumber ?? 'Không khoang'} · hứa trả ${selected.promisedAt ? formatDateTime(selected.promisedAt) : '—'}`}
                   action={<Badge tone={statusOf(selected.status).tone}>{statusOf(selected.status).label}</Badge>}
                 />
                 <div className="flex flex-col gap-2 px-4 py-3 text-[12px]">
-                  <div className="flex justify-between">
-                    <span className="text-muted">Công lao động</span>
-                    <span className="font-semibold tabular-nums">{formatVND(selected.labor)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted">Phụ tùng</span>
-                    <span className="font-semibold tabular-nums">{formatVND(jobTotal(selected) - selected.labor)}</span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between border-t border-line pt-2">
-                    <span className="font-extrabold text-ink">Tổng quyết toán</span>
-                    <span className="text-[17px] font-extrabold text-ink tabular-nums">{formatVND(jobTotal(selected))}</span>
-                  </div>
+                  {currentQuotation ? (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-muted">Công lao động</span>
+                        <span className="font-semibold tabular-nums">{formatVND(currentQuotation.totalLaborCost)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted">Phụ tùng</span>
+                        <span className="font-semibold tabular-nums">{formatVND(currentQuotation.totalPartsCost)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted">Thuế</span>
+                        <span className="font-semibold tabular-nums">{formatVND(currentQuotation.taxAmount)}</span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between border-t border-line pt-2">
+                        <span className="font-extrabold text-ink">Tổng quyết toán</span>
+                        <span className="text-[17px] font-extrabold text-ink tabular-nums">
+                          {formatVND(currentQuotation.grandTotal)}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-muted">
+                        Báo giá v{currentQuotation.quotationVersion} · {currentQuotation.status}
+                        {invoices[selected.id] ? ` · Hóa đơn ${invoices[selected.id]}` : ''}
+                      </p>
+                    </>
+                  ) : quotationsQuery.isPending ? (
+                    <p className="text-[11.5px] text-muted">Đang tải báo giá…</p>
+                  ) : (
+                    <p className="text-[11.5px] text-red-600">Job Card chưa có báo giá — không thể lập hóa đơn.</p>
+                  )}
                 </div>
+                {selected.status === 'QC_PASSED' ? (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
+                    <Button
+                      onClick={() => checkoutMutation.mutate(selected.id)}
+                      disabled={checkoutMutation.isPending}
+                    >
+                      <FileText size={14} /> Lập hóa đơn quyết toán
+                    </Button>
+                    <span className="text-[10.5px] text-muted">
+                      BE yêu cầu báo giá APPROVED và QC mới nhất PASSED.
+                    </span>
+                  </div>
+                ) : null}
               </Card>
 
               <Card>
                 <CardHead
                   title="Thanh toán"
-                  sub="Xác nhận thu tiền thuộc kế toán; trang này chỉ hiển thị trạng thái."
+                  sub="Kế toán/finance-service xác nhận thu tiền (BE-P3-14) — ở đây ghi nhận mô phỏng để mở bước bàn giao."
                   action={
                     <Badge tone={payment === 'CONFIRMED' ? 'success' : 'danger'}>
                       {payment === 'CONFIRMED' ? 'Đã thu tiền' : 'Chờ thu tiền'}
@@ -158,14 +289,14 @@ export function HandoverPage() {
                 <div className="flex flex-wrap items-center gap-2 px-4 py-3">
                   <Button
                     variant="outline"
-                    disabled={payment === 'CONFIRMED' || selected.status !== 'PAYMENT_PENDING'}
-                    onClick={() => confirmPayment(selected)}
+                    disabled={payment === 'CONFIRMED' || selected.status === 'COMPLETED' || selected.status === 'CLOSED'}
+                    onClick={() => confirmPayment(selected.id)}
                   >
-                    <CircleDollarSign size={14} /> Ghi nhận đã thu tiền
+                    <CircleDollarSign size={14} /> Ghi nhận đã thu tiền (mô phỏng)
                   </Button>
-                  <span className="text-[10.5px] text-muted">
-                    Mô phỏng — finance-service chưa có API xác nhận thanh toán.
-                  </span>
+                  {payment === 'CONFIRMED' ? (
+                    <span className="text-[10.5px] font-semibold text-emerald-700">Đủ điều kiện bàn giao</span>
+                  ) : null}
                 </div>
               </Card>
 
@@ -182,7 +313,9 @@ export function HandoverPage() {
                         disabled={selected.status !== 'PAYMENT_PENDING'}
                         className={cn(
                           'flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-[11.5px] font-semibold transition-colors disabled:opacity-60',
-                          active ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-line bg-white text-muted hover:border-ink/20',
+                          active
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : 'border-line bg-white text-muted hover:border-ink/20',
                         )}
                       >
                         <span
@@ -200,17 +333,40 @@ export function HandoverPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
                   <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-                    <ShieldCheck size={12} /> Handover chỉ áp dụng cho Job Card đang PAYMENT_PENDING.
+                    <ShieldCheck size={12} /> Bàn giao chỉ mở khi Job Card PAYMENT_PENDING và đã xác nhận đủ tiền.
                   </p>
-                  <Button disabled={!canHandover} onClick={() => handover(selected)}>
+                  <Button
+                    disabled={!canHandover || handoverMutation.isPending}
+                    onClick={() => handoverMutation.mutate(selected.id)}
+                  >
                     <Handshake size={15} /> Xác nhận bàn giao
                   </Button>
                 </div>
               </Card>
+
+              {selected.status === 'COMPLETED' ? (
+                <Card>
+                  <CardHead title="Đóng hồ sơ" sub="Chỉ áp dụng cho Job Card đã bàn giao (COMPLETED)." />
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
+                      <Lock size={12} /> Đóng phiếu khi đã đủ chứng từ, không còn chỉnh sửa.
+                    </p>
+                    <Button
+                      variant="outline"
+                      disabled={closeMutation.isPending}
+                      onClick={() => closeMutation.mutate(selected.id)}
+                    >
+                      Đóng Job Card
+                    </Button>
+                  </div>
+                </Card>
+              ) : null}
             </>
           ) : (
             <Card>
-              <p className="px-4 py-12 text-center text-[12px] text-muted">Chọn một lệnh để quyết toán.</p>
+              <p className="px-4 py-12 text-center text-[12px] text-muted">
+                Chọn một lệnh để quyết toán. Danh sách chỉ gồm lệnh từ bước QC đạt trở đi.
+              </p>
             </Card>
           )}
         </div>

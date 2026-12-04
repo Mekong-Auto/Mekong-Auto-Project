@@ -5,6 +5,11 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   SLOT_FULL: 'Khung giờ này đã đủ chỗ. Chọn khung giờ khác hoặc liên hệ khách để dời lịch.',
   WORKSHOP_NOT_READY: 'Xưởng chưa có khoang hoạt động nên chưa nhận lịch. Kiểm tra lại cấu hình khoang.',
   QUOTATION_INVALID_STATE: 'Báo giá đã đổi trạng thái ở nơi khác. Tải lại trang rồi thực hiện lại.',
+  QUOTATION_PARTS_REQUIRED: 'Báo giá cần ít nhất một phụ tùng hoặc một hạng mục công việc.',
+  QUOTATION_PARTS_INVALID: 'Phụ tùng trong báo giá thiếu mã hoặc số lượng không hợp lệ.',
+  QUOTATION_REJECT_REASON_REQUIRED: 'Vui lòng nhập lý do từ chối báo giá.',
+  PART_NOT_ACTIVE: 'Phụ tùng đã ngừng kinh doanh, bỏ khỏi báo giá hoặc chọn mã khác.',
+  PARTS_CATALOG_INVALID_RESPONSE: 'Không đọc được dữ liệu phụ tùng từ kho. Thử lại sau ít phút.',
   QUOTATION_REJECTED: 'Báo giá đã bị khách từ chối, cần tạo bản mới trước khi tiếp tục.',
   PARTS_UNAVAILABLE: 'Phụ tùng trong báo giá đang thiếu. Kiểm tra tồn kho trước khi duyệt.',
   PARTS_RESERVATION_CONFLICT: 'Phụ tùng vừa bị thay đổi bởi giao dịch khác. Tải lại trang rồi thử lại.',
@@ -13,6 +18,8 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   VEHICLE_NOT_FOUND: 'Không tìm thấy VIN này trong hồ sơ xe của xưởng.',
   JOB_CARD_CANCELLED: 'Lệnh sửa chữa đã hủy nên không thể thao tác tiếp.',
   CSAT_ALREADY_EXISTS: 'Lệnh sửa chữa này đã được khách đánh giá.',
+  DATA_CONFLICT:
+    'Không lưu được báo giá do xung đột dữ liệu phía máy chủ (lỗi hệ thống, không phải thao tác của bạn). Báo bộ phận kỹ thuật.',
 };
 
 export function getWorkshopErrorCode(error: unknown): string | undefined {

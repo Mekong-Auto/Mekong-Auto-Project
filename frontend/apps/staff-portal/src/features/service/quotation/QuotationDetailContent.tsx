@@ -8,8 +8,13 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
   const parts = quotationPartsOf(quotation);
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <Badge tone={statusOf(quotation.status).tone}>{statusOf(quotation.status).label}</Badge>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Badge tone={statusOf(quotation.status).tone}>{statusOf(quotation.status).label}</Badge>
+          {quotation.partsReservedAt ? (
+            <Badge tone="success">Đã giữ phụ tùng</Badge>
+          ) : null}
+        </div>
         {quotation.current ? <span className="text-[10.5px] font-bold text-muted">Bản hiện hành</span> : null}
       </div>
 
@@ -65,6 +70,7 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
 
       <div className="flex flex-col gap-1.5 text-[11px] text-muted">
         <p>Tạo: {quotation.createdAt ? formatDateTime(quotation.createdAt) : '—'}</p>
+        <p>Gửi khách: {quotation.sentAt ? formatDateTime(quotation.sentAt) : 'Chưa gửi'}</p>
         {quotation.customerApprovedAt ? (
           <p className="text-emerald-700">Khách duyệt: {formatDateTime(quotation.customerApprovedAt)}</p>
         ) : null}
@@ -74,11 +80,14 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
             {quotation.rejectionReason ? ` — ${quotation.rejectionReason}` : ''}
           </p>
         ) : null}
+        {quotation.partsReservedAt ? (
+          <p className="text-emerald-700">Giữ phụ tùng: {formatDateTime(quotation.partsReservedAt)}</p>
+        ) : null}
       </div>
 
       <p className="rounded-xl bg-mist p-3 text-[10.5px] leading-relaxed text-muted">
-        Thời điểm gửi khách chưa được BE lưu nên không hiển thị. Khách duyệt trên cổng khách hàng sẽ kích hoạt giữ
-        phụ tùng ở Parts service.
+        Khách duyệt trên cổng khách hàng sẽ kích hoạt giữ phụ tùng ở Parts service; badge “Đã giữ phụ tùng” xuất hiện
+        khi bước đó thành công.
       </p>
     </div>
   );

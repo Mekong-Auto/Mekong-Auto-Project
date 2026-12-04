@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
+import { useAuth } from '@mekong/auth';
 import { describeWorkshopError, getStaffVehicle, listStaffJobCards, type StaffJobCard } from '@mekong/api-client';
 import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, Segmented, buttonClass } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
@@ -35,6 +36,9 @@ function VehicleCell({ vin }: { vin: string }) {
 
 export function JobCardsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // Tiếp nhận xe (tạo Job Card) là việc của cố vấn dịch vụ — không phải quyền xem Job Card.
+  const canIntake = user?.permissions.includes('APPOINTMENT_MANAGE') ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
 
@@ -74,9 +78,11 @@ export function JobCardsPage() {
             <Link to="/staff/service/kanban" className={buttonClass('outline')}>
               <ClipboardList size={15} /> Bảng điều phối
             </Link>
-            <Link to="/staff/service/reception" className={buttonClass('primary')}>
-              <Plus size={15} /> Tiếp nhận xe
-            </Link>
+            {canIntake ? (
+              <Link to="/staff/service/reception" className={buttonClass('primary')}>
+                <Plus size={15} /> Tiếp nhận xe
+              </Link>
+            ) : null}
           </>
         }
       />
@@ -116,11 +122,13 @@ export function JobCardsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             title="Chưa có lệnh sửa chữa"
-            sub="Tạo Job Card từ màn Tiếp nhận xe để bắt đầu."
+            sub={canIntake ? 'Tạo Job Card từ màn Tiếp nhận xe để bắt đầu.' : 'Chưa có lệnh sửa chữa nào trong hệ thống.'}
             action={
-              <Link to="/staff/service/reception">
-                <Button>Tiếp nhận xe</Button>
-              </Link>
+              canIntake ? (
+                <Link to="/staff/service/reception">
+                  <Button>Tiếp nhận xe</Button>
+                </Link>
+              ) : undefined
             }
           />
         ) : (

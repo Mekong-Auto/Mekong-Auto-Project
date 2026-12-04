@@ -29,7 +29,7 @@ import {
   formatDate,
   formatTime,
 } from '@mekong/ui';
-import { staff } from '../../data/mock';
+import { RECEPTION_ADVISORS, RECEPTION_FOREMEN } from './reception-personnel';
 import { statusOf } from '../../shared/lib/status';
 import { cn } from '@mekong/ui';
 
@@ -64,10 +64,11 @@ export function ReceptionPage() {
   const [searchParams] = useSearchParams();
   const deepLinkId = searchParams.get('appointmentId');
 
-  const advisors = useMemo(() => staff.filter((item) => item.role === 'SERVICE_ADVISOR' && item.backendId), []);
-  const foremen = useMemo(() => staff.filter((item) => item.role === 'FOREMAN_QC' && item.backendId), []);
-  const defaultAdvisorId = (advisors.find((item) => item.id === user?.id) ?? advisors[0])?.backendId ?? '';
-  const defaultForemanId = foremen[0]?.backendId ?? '';
+  // BE chưa có API nhân sự cố vấn/quản đốc — xem reception-personnel.ts (BE-P3-12).
+  const advisors = RECEPTION_ADVISORS;
+  const foremen = RECEPTION_FOREMEN;
+  const defaultAdvisorId = advisors[0]?.id ?? '';
+  const defaultForemanId = foremen[0]?.id ?? '';
 
   const appointmentsQuery = useQuery({
     queryKey: ['staff-appointments'],
@@ -491,7 +492,7 @@ export function ReceptionPage() {
                       onChange={(event) => setForm({ ...form, advisorId: event.target.value })}
                     >
                       {advisors.map((item) => (
-                        <option key={item.id} value={item.backendId}>
+                        <option key={item.id} value={item.id}>
                           {item.name}
                         </option>
                       ))}
@@ -503,7 +504,7 @@ export function ReceptionPage() {
                       onChange={(event) => setForm({ ...form, foremanId: event.target.value })}
                     >
                       {foremen.map((item) => (
-                        <option key={item.id} value={item.backendId}>
+                        <option key={item.id} value={item.id}>
                           {item.name}
                         </option>
                       ))}
