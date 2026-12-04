@@ -32,6 +32,9 @@ export interface LeadResponse {
     phone: string;
     email: string | null;
   } | null;
+  contactFullName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
   assignedSalesStaffId: string | null;
   interestedModelId: number | null;
   source: LeadSource;
