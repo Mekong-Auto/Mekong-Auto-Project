@@ -261,9 +261,17 @@ export function ServiceBookingPage() {
 
                     {serviceType === 'maintenance' ? (
                       <div className="mt-6 rounded-2xl bg-mist p-4">
-                        <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
-                          Chọn mốc bảo dưỡng
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
+                            Chọn mốc bảo dưỡng
+                          </p>
+                          <Link
+                            to="/customer/service-prices"
+                            className="text-[12px] font-bold text-brand-600 hover:text-brand-700 hover:underline"
+                          >
+                            Xem bảng giá dịch vụ
+                          </Link>
+                        </div>
                         <div className="mt-3 grid gap-2 sm:grid-cols-2">
                           {maintenancePackages.map((item) => (
                             <button

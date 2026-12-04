@@ -7,8 +7,8 @@ Mọi mục dưới đây FE đã khảo sát code BE hiện tại; mục nào g
 
 - **Cập nhật 2026-12-01 (cuối đợt P2):** FE đã chạy thật cả hai màn — `JobCardsPage`, `JobCardDetailPage` (tình trạng tiếp nhận, xe & khách, lịch sử dịch vụ, hạng mục, tạo/gửi báo giá) và `QuotationsPage` (tạm gom báo giá từ ≤25 Job Card đang mở vì chưa có `GET /quotations`).
 - API client đã có: `GET /job-cards/{jobCardId}/quotations`, `GET /job-cards/{jobCardId}/tasks`, `POST /job-cards/{id}/tasks`, `POST /job-cards/{id}/quotations/details`, `PATCH /quotations/{id}/send`, `GET /vehicles/{vin}/service-history`; type `StaffQuotation` khớp entity `ServiceQuotation`.
-- Thiếu (chi tiết ở dưới): danh sách báo giá toàn cục cho staff, `sent_at`, `parts_reserved_at`, tên khách/quản đốc trong `JobCardResponse`, quyền kỹ thuật viên ghi hạng mục, danh mục thao tác có giờ công chuẩn.
-- Số migration tiếp theo còn trống: **018** (đã kiểm 2026-12-01, file mới nhất là `017_workshop_staff_intake.sql`).
+- **BE đã giao 2026-12-01 (`32bc02c`, `af47690`, `39cad3a`, `5ab3153`):** `GET /quotations` + `sentAt` + `partsReservedAt` (migration 018); giá/tên phụ tùng lấy từ Parts catalog khi tạo báo giá; `service_operations` + `GET /service-operations` + gói bảo dưỡng trả `operations[]`/lọc model/giá theo model (019/020); `POST /tasks` nhận `operationCode`.
+- **Còn mở:** reject bắt buộc lý do, seed báo giá `DRAFT`, tên khách/quản đốc trong `JobCardResponse`, quyền kỹ thuật viên ghi hạng mục.
 
 ## Việc BE cần làm
 
@@ -24,7 +24,7 @@ Mọi mục dưới đây FE đã khảo sát code BE hiện tại; mục nào g
 | 6 | BE-P2-08 | Bảng danh mục thao tác (chờ người dùng chốt bảng giá) |
 | 7 | BE-P2-05 | Seed cuối để test tổng thể |
 
-### BE-P2-01 — `GET /quotations` list cho staff (chặn màn Báo giá)
+### BE-P2-01 — `GET /quotations` list cho staff (✅ đã giao `32bc02c`)
 
 - **Hiện tại:** chỉ có `GET /job-cards/{id}/quotations` và `GET /quotations/{id}` → màn danh sách không bỏ mock được.
 - **Đề nghị:** `GET /api/v1/services/quotations` trả **mảng** (giữ kiểu trả về các API workshop hiện tại), filter:
@@ -35,14 +35,14 @@ Mọi mục dưới đây FE đã khảo sát code BE hiện tại; mục nào g
 - **Security:** GET cho `SERVICE_ADVISOR`, `FOREMAN_QC`; **không** cấp cho `CUSTOMER`.
 - **Chi tiết triển khai:** trả mảng, sắp xếp `created_at DESC`; thêm `requestMatchers(GET, "/api/v1/services/quotations")` trong `SecurityConfig` và kiểm role ở service như các controller khác (URL-level một mình chưa đủ theo pattern hiện tại).
 
-### BE-P2-02 — Lưu thời điểm gửi khách (`sent_at`)
+### BE-P2-02 — Lưu thời điểm gửi khách (`sent_at`) (✅ đã giao `32bc02c`, migration 018)
 
 - `PATCH /quotations/{id}/send` hiện chỉ đổi `status = SENT_TO_CUSTOMER`, **không lưu thời điểm gửi** → FE phải hiện "—" ở cột Ngày gửi.
 - **Đề nghị:** migration mới `018_workshop_quotation_sent_at.sql` thêm `service_quotations.sent_at TIMESTAMP(3)`; set `sent_at = now()` khi send; backfill `sent_at = updated_at` cho bản đã `SENT_TO_CUSTOMER`/`APPROVED`/`REJECTED` đang có dữ liệu demo (bản `DRAFT` để NULL).
 - Trả `sentAt` trong `ServiceQuotation` JSON (cùng kiểu serializer giờ VN như các field khác).
 - Có thể gộp chung file 018 với cột `parts_reserved_at` của BE-P2-03.
 
-### BE-P2-03 — Trạng thái giữ phụ tùng sau duyệt
+### BE-P2-03 — Trạng thái giữ phụ tùng sau duyệt (✅ đã giao `32bc02c`)
 
 - `approve()` gọi `parts-service` reserve nhưng kết quả không lưu lại → FE không biết đã giữ phụ tùng hay chưa (P2-4).
 - **Chốt 2026-12-01:** thêm cột `parts_reserved_at TIMESTAMP(3)` (cùng migration 018), set khi reserve thành công, reset `NULL` khi rollback hoặc khi `releaseParts` (huỷ Job Card / tạo bản mới sau duyệt nếu có).
@@ -79,7 +79,7 @@ Mọi mục dưới đây FE đã khảo sát code BE hiện tại; mục nào g
 - Ghi chú: sau khi `PATCH /quotations/{id}/send`, FE đang tự gọi `PATCH /job-cards/{id}/status?status=QUOTED` khi lệnh còn `INTAKE`. Nếu BE muốn tự chuyển trạng thái khi gửi báo giá thì báo lại để FE bỏ lời gọi này (xem câu hỏi mở #1).
 - Khi có field mới, FE bỏ N+1: hiện `JobCardsPage` gọi `GET /vehicles/{vin}` cho từng dòng để hiện model/biển số.
 
-### BE-P2-08 — Danh mục thao tác có giờ công chuẩn (nguồn dữ liệu cho báo giá)
+### BE-P2-08 — Danh mục thao tác có giờ công chuẩn (nguồn dữ liệu cho báo giá) (✅ đã giao `39cad3a`, migration 019/020)
 
 - **Hiện trạng:** mỗi `job_task` phải nhập tay `taskName + standardLaborHours + hourlyRate`; BE không có bảng thao tác/giờ công chuẩn. Cố vấn không có nguồn hợp lệ để điền → dễ sai giá và lệch giữa các cố vấn.
 - **Đề nghị:**
@@ -106,6 +106,8 @@ Mọi mục dưới đây FE đã khảo sát code BE hiện tại; mục nào g
 | BE-P2-07 | Bỏ N+1 `GET /vehicles/{vin}` trong `JobCardsPage` |
 | BE-P2-08 | Form hạng mục thành select thao tác + autofill giờ công/đơn giá |
 | BE-P2-05 | FE smoke lại danh sách/drawer với seed mới |
+| `af47690` (catalog repricing) | Composer: bỏ nhập đơn giá tay hoặc ghi rõ "giá theo catalog"; xử lý `PART_NOT_ACTIVE` (422), `PARTS_CATALOG_INVALID_RESPONSE` (502), `QUOTATION_PARTS_INVALID`/`QUOTATION_PARTS_REQUIRED` (400) |
+| Đã giao 2026-12-01 | `QuotationsPage` có thể bỏ tạm gom 25 Job Card; hiện ngay `sentAt`/`partsReservedAt`; task gửi thêm `operationCode` để BE tự điền giờ/giá |
 
 ## Ngoài phạm vi đợt này (không chặn FE)
 
@@ -127,8 +129,27 @@ Mọi mục dưới đây FE đã khảo sát code BE hiện tại; mục nào g
 
 ## Checklist nghiệm thu P2 (BE)
 
-- [ ] `GET /quotations` trả list kèm thông tin Job Card/VIN/khách, lọc được theo trạng thái và khoảng ngày.
-- [ ] `send` lưu `sent_at`; bản ghi cũ được backfill.
-- [ ] `approve` lưu `parts_reserved_at` khi reserve thành công; rollback reset về NULL.
-- [ ] `reject` thiếu `reason` trả 400 `QUOTATION_REJECT_REASON_REQUIRED`.
-- [ ] Seed có Job Card nhiều task + báo giá đủ trạng thái; `mvn -pl workshop-service -am test` xanh.
+Cập nhật 2026-12-01 sau khi BE merge `32bc02c`, `af47690`, `39cad3a`, `5ab3153` (merge `14038d3`):
+
+- [x] `GET /quotations` trả list kèm Job Card/VIN/khách, lọc trạng thái/jobCard/vin/from/to; sắp `created_at DESC`; security advisor/foreman.
+- [x] `send` lưu `sent_at`; migration 018 backfill bản đã gửi/duyệt/từ chối.
+- [x] `approve` lưu `parts_reserved_at` khi reserve thành công; rollback và huỷ Job Card reset NULL.
+- [ ] `reject` thiếu `reason` trả 400 `QUOTATION_REJECT_REASON_REQUIRED` — **chưa làm**, hiện vẫn fallback "Rejected by customer".
+- [x] Danh mục thao tác `service_operations` + `GET /service-operations?model=&category=`; `POST /tasks` nhận `operationCode` tự điền tên/giờ/giá; gói bảo dưỡng trả `operations[]`, lọc theo model, giá theo model (019/020).
+- [x] `POST /job-cards/{id}/quotations/details` lấy giá/tên phụ tùng từ Parts catalog (`af47690`) — đổi hành vi, xem mục Ảnh hưởng FE.
+- [ ] Seed đủ 4 trạng thái báo giá: có APPROVED/REJECTED/SENT_TO_CUSTOMER, **thiếu DRAFT**.
+- [ ] `JobCardResponse` thêm tên khách/quản đốc/model/biển số (BE-P2-07) — chưa làm.
+- [ ] Kỹ thuật viên `POST /job-cards/{id}/tasks` (BE-P2-06) — chưa làm, vẫn chỉ advisor/foreman.
+- [x] `mvn -pl workshop-service -am test`: **158 test pass** (2026-12-01, FE kiểm tra).
+
+### Smoke runtime 2026-12-03 (FE chạy thật trên Docker)
+
+Đã rebuild `workshop-service` từ code mới, áp migration 018–020 tay vào `mekong_workshop` (compose `database-init` chết ở seed identity do drift `ck_users_department` — lỗi ngoài workshop), rồi gọi API Basic `advisor:password`:
+
+- `GET /quotations`: 200, 7 dòng, đủ key DTO; `sentAt` có dữ liệu sau backfill; `customerName` = `null` (BE-P2-07 chưa làm); không có dòng `DRAFT`.
+- Lọc `status/jobCardId/vin/from/to` chạy đúng; `status=BOGUS` → 400 `INVALID_QUOTATION_STATUS`; `from > to` → 400 `INVALID_DATE_RANGE`. **Lưu ý FE:** `from/to` là `LocalDateTime`, phải gửi `2026-12-01T00:00:00`, gửi `2026-12-01` bị 400 `INVALID_REQUEST`.
+- `GET /service-operations`: 6 thao tác chung; `?model=COROLLA-CROSS` → 8 (thêm 2 thao tác riêng model); `?category=BRAKE` → 1.
+- `GET /maintenance-packages?model=COROLLA-CROSS`: trả `operations[]`; `estimatedCost` đổi theo model (MAINT-5000: 843.333,33 → **860.000**; MAINT-40000: 2.777.666,67 → **2.573.000**).
+- `POST /quotations/details` với `partNumber` không tồn tại → 404 `RESOURCE_NOT_FOUND` (Parts service 404); thiếu `quantity` → 400 `QUOTATION_PARTS_INVALID`. Cả hai fail trước khi tạo bản ghi (đã đối chiếu count bảng giữ nguyên 7).
+- Quyền: `customer` và `tech.staff01` gọi `GET /quotations` đều 403 `FORBIDDEN` (chặn ở URL, không tới `QUOTATION_LIST_FORBIDDEN`); `tech.staff01` `POST /tasks` vẫn 403 — xác nhận BE-P2-06 còn mở.
+- `GET /job-cards` (22), `GET /job-cards/{id}`, `GET /job-cards/{id}/tasks`, `GET /vehicles/{vin}/service-history` vẫn 200 như FE đang dùng.

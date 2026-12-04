@@ -12,11 +12,15 @@ export function PublicLayout() {
 
   return (
     <div className="flex min-h-screen flex-col bg-white">
-      <Navbar />
+      <div className="print-hide">
+        <Navbar />
+      </div>
       <main className="flex-1">
         <Outlet />
       </main>
-      <Footer />
+      <div className="print-hide">
+        <Footer />
+      </div>
     </div>
   );
 }

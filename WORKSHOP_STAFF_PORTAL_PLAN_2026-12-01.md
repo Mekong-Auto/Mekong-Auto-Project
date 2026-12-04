@@ -45,9 +45,9 @@
 | P1-1…P1-3 | ✅ FE xong | danh sách/lọc (client-side; BE chưa có query `from/to/status`), đặt lịch 30 phút, đổi giờ, huỷ |
 | P1-4 | ✅ | BE đã có `ARRIVED` + `checked_in_at`, tự set khi tạo Job Card từ lịch hẹn |
 | P1-5 | ✅ FE xong | Tiếp nhận → `POST /job-cards/from-appointment/{id}` + nút "Mở Job Card" |
-| P2-1 | ⏳ BE-P2-01 | FE tạm gom báo giá từ ≤25 Job Card mở |
-| P2-2, P2-3, P2-5 | ✅ FE xong | composer phụ tùng, gửi khách, version, tự `INTAKE→QUOTED`, phân vai quản đốc ghi hạng mục |
-| P2-4 | 🔶 một phần | Trạng thái duyệt hiển thị; `sentAt` + badge giữ phụ tùng chờ BE-P2-02/03 |
+| P2-1 | ✅ BE đã có, FE chưa nối | BE giao `GET /quotations` (`32bc02c`); FE vẫn gom tạm ≤25 Job Card → việc P2-FE-1 |
+| P2-2, P2-3, P2-5 | ✅ FE xong | composer phụ tùng, gửi khách, version, tự `INTAKE→QUOTED`, phân vai quản đốc ghi hạng mục; BE đã trả `sentAt`/`partsReservedAt` |
+| P2-4 | 🔶 chờ nối | Dữ liệu BE đủ; FE cần hiện "Ngày gửi" + badge giữ phụ tùng (P2-FE-2) |
 | P3-1, P5-1, P6-1 | 🔜 FE làm ngay được | API client đã có `listStaffMaintenanceReminders`, `listStaffWarrantyClaims`, `listStaffRecallCampaigns` |
 | P4-1, P4-3 | 🔜 FE | cần thêm hàm checkout/handover vào api-client; thu tiền vẫn mô phỏng (P4-2) |
 | P7 | 🔶 | loading/empty/error đã có ở các màn real; E2E mới phủ P1, chưa phủ P2 |
@@ -134,11 +134,12 @@
 
 | ID | Việc | Điều kiện | Ghi chú |
 |---|---|---|---|
-| P2-FE-1 | `QuotationsPage` gọi `GET /quotations` thật, bỏ tạm gom 25 Job Card | BE-P2-01 | xoá ghi chú cuối trang |
-| P2-FE-2 | Hiện "Ngày gửi" + badge "Đã giữ phụ tùng" | BE-P2-02, BE-P2-03 | danh sách + drawer |
-| P2-FE-3 | Bỏ N+1 `GET /vehicles/{vin}` mỗi dòng, dùng `customerName/vehicleModel/foremanName` | BE-P2-07 | `JobCardsPage` |
-| P2-FE-4 | Form hạng mục: chọn thao tác từ danh mục, autofill giờ công/đơn giá | BE-P2-08 | vẫn cho sửa tay |
-| P2-FE-5 | Prefill tên hạng mục theo gói bảo dưỡng (`recommendedItems`) | Không — làm ngay được | gợi ý nhanh cho lệnh `PERIODIC_MAINTENANCE` |
+| P2-FE-1 | `QuotationsPage` gọi `GET /quotations` thật, bỏ tạm gom 25 Job Card | ✅ BE đã có | lưu ý DTO dùng `isCurrent`; xoá ghi chú cuối trang |
+| P2-FE-2 | Hiện "Ngày gửi" + badge "Đã giữ phụ tùng" | ✅ BE đã có | danh sách + drawer |
+| P2-FE-3 | Bỏ N+1 `GET /vehicles/{vin}` mỗi dòng, dùng `customerName/vehicleModel/foremanName` | BE-P2-07 (chưa) | `JobCardsPage` |
+| P2-FE-4 | Form hạng mục: chọn thao tác từ danh mục, autofill giờ công/đơn giá | ✅ BE đã có | gửi `operationCode`; vẫn cho sửa tay |
+| P2-FE-5 | Prefill hạng mục theo gói bảo dưỡng (`operations[]` + `model`) | ✅ BE đã có | gợi ý nhanh cho lệnh `PERIODIC_MAINTENANCE` |
+| P2-FE-8 | Composer báo giá: bỏ nhập đơn giá tay (BE lấy giá Parts catalog), map lỗi mới `PART_NOT_ACTIVE`/`QUOTATION_PARTS_INVALID` | ✅ BE đã có | preview FE có thể lệch giá đến khi lưu |
 | P2-FE-6 | E2E ghi thật: tạo hạng mục → tạo báo giá → gửi khách | Không | kèm manifest cleanup vì đụng seed demo |
 | P2-FE-7 | Cập nhật timeline/lọc/empty state nếu BE thêm `INSPECTING` | BE-P2-06 | phải cùng release với BE |
 
@@ -213,7 +214,8 @@ DRAFT ──send──> SENT_TO_CUSTOMER ──approve──> APPROVED (giữ ph
 - Công thức: `labor = Σ(standardLaborHours × hourlyRate)`; `tax = (labor + parts) × taxRate`; `grandTotal = labor + parts + tax` (HALF_UP, 2 chữ số).
 - Mỗi lần tạo mới: version +1, mọi bản cũ `current=false`, bản mới `current=true`, `DRAFT`.
 - Gửi khách chỉ từ `DRAFT`; duyệt được từ `DRAFT/SENT_TO_CUSTOMER/PARTIALLY_APPROVED`; có phụ tùng thì bắt buộc danh sách phụ tùng chi tiết.
-- Duyệt → gọi parts-service `reserveParts` (idempotent theo quotation+version); nếu lưu DB lỗi thì release bù.
+- Duyệt → gọi parts-service `reserveParts` (idempotent theo quotation+version); nếu lưu DB lỗi thì release bù; lưu `parts_reserved_at`, huỷ Job Card thì reset.
+- Tạo báo giá có phụ tùng: BE tra Parts catalog theo `partNumber` và **ghi đè** tên + đơn giá client gửi (`af47690`); phụ tùng không ACTIVE → 422 `PART_NOT_ACTIVE`, catalog lỗi → 502.
 - Hủy Job Card sau khi duyệt → `releaseParts`.
 - Từ chối trước khi duyệt nên không có reservation.
 - FE staff: sau khi gửi, tự gọi `PATCH /job-cards/{id}/status?status=QUOTED` nếu lệnh còn `INTAKE` (chờ BE xác nhận có tự chuyển hay không); nút duyệt hộ bị ẩn — chỉ Customer Portal duyệt.
@@ -327,18 +329,17 @@ Trước đợt 3, chốt nốt các việc P2 còn lại: P2-FE-5/P2-FE-6 làm 
 
 | Ưu tiên | Việc | Vì sao chặn |
 |---|---|---|
-| 1 | `GET /quotations` list cho staff (BE-P2-01) | Màn Báo giá vẫn phải gom tạm ≤25 Job Card |
-| 2 | `sent_at` + `parts_reserved_at` (BE-P2-02/03) | Không hiện được ngày gửi / badge giữ phụ tùng |
-| 3 | Tên khách/quản đốc + model/biển số trong `JobCardResponse` (BE-P2-07) | Danh sách phải gọi N+1 `GET /vehicles/{vin}` |
-| 4 | Danh mục thao tác + giờ công chuẩn (BE-P2-08) | Hạng mục/báo giá phải nhập tay hoàn toàn |
-| 5 | Cho `TECHNICIAN` ghi hạng mục (BE-P2-06) | KTV kiểm tra xe chưa tự ghi được |
-| 6 | `reject` bắt buộc lý do (BE-P2-04) | Hiện lý do optional |
-| 7 | Lọc/ngày/phân trang cho `GET /appointments`, `GET /warranty-claims` | Danh sách lớn phải lọc client-side |
-| 8 | identity-service map role `WARRANTY_SPECIALIST` (P0-3) | Dev dùng Basic advisor, RBAC thật chưa test |
-| 9 | `reminded_at` + sửa/ngừng gói bảo dưỡng (P3-2/3) | Nút "Nhắc khách" còn mô phỏng |
-| 10 | finance-service xác nhận thu tiền (P4-2) | Không mở khoá bàn giao thật |
-| 11 | Upload minh chứng + state machine/field bảo hành (P5-3/4) | Hồ sơ bảo hành chưa lên thật đủ |
-| 12 | Email/SMS mời khách, hoàn thành VIN, đặt phụ tùng thu hồi (P6-2/4/5) | Triệu hồi chỉ đánh dấu DB |
+| 1 | Tên khách/quản đốc + model/biển số trong `JobCardResponse` (BE-P2-07) | Danh sách phải gọi N+1 `GET /vehicles/{vin}` |
+| 2 | `reject` bắt buộc lý do (BE-P2-04) | Hiện lý do optional |
+| 3 | Cho `TECHNICIAN` ghi hạng mục (BE-P2-06) | KTV kiểm tra xe chưa tự ghi được |
+| 4 | Lọc/ngày/phân trang cho `GET /appointments`, `GET /warranty-claims` | Danh sách lớn phải lọc client-side |
+| 5 | identity-service map role `WARRANTY_SPECIALIST` (P0-3) | Dev dùng Basic advisor, RBAC thật chưa test |
+| 6 | `reminded_at` + sửa/ngừng gói bảo dưỡng (P3-2/3) | Nút "Nhắc khách" còn mô phỏng |
+| 7 | finance-service xác nhận thu tiền (P4-2) | Không mở khoá bàn giao thật |
+| 8 | Upload minh chứng + state machine/field bảo hành (P5-3/4) | Hồ sơ bảo hành chưa lên thật đủ |
+| 9 | Email/SMS mời khách, hoàn thành VIN, đặt phụ tùng thu hồi (P6-2/4/5) | Triệu hồi chỉ đánh dấu DB |
+
+Đã gỡ khỏi danh sách chặn (BE giao 2026-12-01): `GET /quotations` (P2-01), `sent_at` (P2-02), `parts_reserved_at` (P2-03), danh mục thao tác/giờ công (P2-08).
 
 ---
 
@@ -358,5 +359,7 @@ Trước đợt 3, chốt nốt các việc P2 còn lại: P2-FE-5/P2-FE-6 làm 
 | 2026-12-01 | P2 nghiệm thu (FE) | `tsc --noEmit` + eslint sạch; Playwright smoke 2 vai trò: danh sách 19 lệnh, chi tiết có/không hạng mục, composer tính đúng công 1.050.000 + thuế 10%, danh sách + drawer báo giá 7 dòng thật; console không lỗi. Chưa bấm ghi dữ liệu thật (tạo/gửi) để tránh bẩn DB demo. |
 | 2026-12-01 | P2 phân vai (FE) | Form **Ghi nhận hạng mục** chuyển sang quyền `JOB_CARD_ASSIGN` (quản đốc) — cố vấn chỉ xem và báo giá, không tự ghi phát hiện; Playwright xác nhận quản đốc thấy form, cố vấn không. Kỹ thuật viên chưa ghi được vì BE chặn `POST /tasks` (BE-P2-06). |
 | 2026-12-01 | Rà soát tài liệu (BE + FE) | Đối chiếu [WORKSHOP_BE_TASKS_P2_2026-12-01.md](WORKSHOP_BE_TASKS_P2_2026-12-01.md) với code BE: chặn quyền `POST /tasks` chỉ ở URL (`JobTaskService.create` không kiểm), migration 018 còn trống, lỗi theo `GlobalExceptionHandler` (`status/code/message/timestamp`), `ARRIVED` tự set khi tạo Job Card, `validateTransition` chuỗi `INTAKE → QUOTED`. Bổ sung cho BE: thứ tự ưu tiên, chi tiết triển khai, ảnh hưởng FE, câu hỏi mở. Cập nhật tài liệu này: bối cảnh thật, trạng thái P0–P2, việc FE còn lại (P2-FE-1…7), đề xuất đợt kế P3, bảng chặn BE mới. |
+| 2026-12-01 | BE P2 đợt 1 (kiểm tra) | BE merge `14038d3`: `GET /quotations` (`32bc02c`, DTO có `sentAt/partsReservedAt/customerName`, sort `created_at DESC`, quyền advisor/foreman), `sent_at` + `parts_reserved_at` (migration 018), catalog repricing khi tạo báo giá (`af47690`), `service_operations` + `GET /service-operations` + gói bảo dưỡng trả `operations[]`/giá theo model + `operationCode` cho task (019/020). `mvn -pl workshop-service -am test`: 158/158 pass. Còn mở: reject lý do bắt buộc, seed DRAFT, `JobCardResponse` fields, KTV ghi task. FE giờ nối được P2-FE-1/2/4/5 + P2-FE-8. |
+| 2026-12-03 | Smoke runtime BE P2 (thật) | Rebuild `workshop-service` từ code mới + áp migration 018–020 tay (compose `database-init` chết ở seed identity, drift `ck_users_department`). Kết quả: `GET /quotations` 7 dòng, filter/`isCurrent`/`sentAt` OK, chưa có DRAFT, `customerName` null; `service-operations` lọc model/category OK; gói bảo dưỡng có `operations[]` + giá theo model; parts repricing chặn đúng (`QUOTATION_PARTS_INVALID`, 404 part lạ); customer/KTV 403. Chi tiết ở [WORKSHOP_BE_TASKS_P2_2026-12-01.md](WORKSHOP_BE_TASKS_P2_2026-12-01.md). Phát hiện FE: `QuotationComposer` vẫn cho nhập `unitPrice` tay nhưng BE bỏ qua và tính lại theo catalog → cần P2-FE-8. |
 
 Ghi chú: P0-1 DoD “gọi được 1 endpoint thật” đã smoke được khi workshop-service chạy Docker (8084): proxy dev trả 200 cho `GET /api/staff-workshop/appointments`. Proxy dev cần bỏ header `Origin` để POST/PATCH không bị workshop-service từ chối CORS.

@@ -6,6 +6,7 @@ import { VehicleCatalogPage } from '../pages/VehicleCatalogPage';
 import { VehicleDetailPage } from '../pages/VehicleDetailPage';
 import { TestDrivePage } from '../pages/TestDrivePage';
 import { ServiceBookingPage } from '../pages/ServiceBookingPage';
+import { ServicePricePage } from '../pages/ServicePricePage';
 import { VinLookupPage } from '../pages/VinLookupPage';
 import { PartsCatalogPage } from '../pages/PartsCatalogPage';
 import { RepairTrackingPage } from '../pages/RepairTrackingPage';
@@ -32,6 +33,7 @@ export const customerRoutes: RouteObject[] = [
       { path: '/customer/vehicles/:modelCode', element: <VehicleDetailPage /> },
       { path: '/customer/test-drives', element: <TestDrivePage /> },
       { path: '/customer/service-bookings', element: <ServiceBookingPage /> },
+      { path: '/customer/service-prices', element: <ServicePricePage /> },
       { path: '/customer/vin-lookup', element: <VinLookupPage /> },
       { path: '/customer/parts', element: <PartsCatalogPage /> },
       { path: '*', element: <NotFoundPage /> },
