@@ -23,6 +23,8 @@ export const demoLeads: LeadResponse[] = [
     priority: 'HIGH',
     lostReason: null,
     createdBy: 'demo-sales-1',
+    customerConvertedAt: null,
+    customerConvertedBy: null,
   },
   {
     id: 'demo-lead-1202',
@@ -44,6 +46,8 @@ export const demoLeads: LeadResponse[] = [
     priority: 'NORMAL',
     lostReason: null,
     createdBy: 'demo-sales-1',
+    customerConvertedAt: null,
+    customerConvertedBy: null,
   },
   {
     id: 'demo-lead-1203',
@@ -65,6 +69,8 @@ export const demoLeads: LeadResponse[] = [
     priority: 'NORMAL',
     lostReason: null,
     createdBy: 'demo-sales-2',
+    customerConvertedAt: null,
+    customerConvertedBy: null,
   },
   {
     id: 'demo-lead-1204',
@@ -86,6 +92,8 @@ export const demoLeads: LeadResponse[] = [
     priority: 'HIGH',
     lostReason: null,
     createdBy: 'demo-sales-1',
+    customerConvertedAt: createdAt,
+    customerConvertedBy: 'demo-sales-1',
   },
   {
     id: 'demo-lead-1205',
@@ -107,5 +115,7 @@ export const demoLeads: LeadResponse[] = [
     priority: 'LOW',
     lostReason: null,
     createdBy: 'demo-sales-1',
+    customerConvertedAt: null,
+    customerConvertedBy: null,
   },
 ];
