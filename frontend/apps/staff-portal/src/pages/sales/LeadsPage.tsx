@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '@mekong/auth';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowDown,
@@ -58,7 +59,7 @@ const STATUS_LABELS: Record<LeadStatus, string> = {
   CONTACTED: 'Đang chăm sóc',
   TEST_DRIVEN: 'Đã lái thử',
   NEGOTIATING: 'Thương lượng',
-  WON: 'Sales thắng',
+  WON: 'Đã mua xe',
   LOST: 'Không tiềm năng',
 };
 
@@ -88,12 +89,14 @@ const NEXT_LEAD_STATUS: Partial<Record<LeadStatus, LeadStatus>> = {
   NEW: 'CONTACTED',
   CONTACTED: 'TEST_DRIVEN',
   TEST_DRIVEN: 'NEGOTIATING',
+  NEGOTIATING: 'WON',
 };
 
 const NEXT_STATUS_ACTION: Partial<Record<LeadStatus, string>> = {
   NEW: 'Bắt đầu chăm sóc',
   CONTACTED: 'Đánh dấu đã lái thử',
   TEST_DRIVEN: 'Bắt đầu thương lượng',
+  NEGOTIATING: 'Đánh dấu đã mua xe',
 };
 
 const TEMPERATURE_TONES = {
@@ -133,7 +136,7 @@ const BOARD_COLUMNS: {
   {
     id: 'closed',
     title: 'Kết quả Sales',
-    description: 'Sales thắng hoặc không tiềm năng',
+    description: 'Đã mua xe hoặc không tiềm năng',
     statuses: ['WON', 'LOST'],
     tone: 'border-t-emerald-500',
   },
@@ -647,7 +650,11 @@ function LeadActivityPanel({
 
 export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const { session, user } = useAuth();
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => ({
+    ...INITIAL_FILTERS,
+    ...(searchParams.get('customerId') ? { customerId: searchParams.get('customerId') ?? undefined } : {}),
+  }));
   const demoMode = demoOnly;
   const [demoRecords, setDemoRecords] = useState(demoLeads);
   const [followUpToday, setFollowUpToday] = useState(false);
@@ -767,6 +774,8 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         priority: values.priority,
         lostReason: null,
         createdBy: user?.id ?? 'demo-user',
+        customerConvertedAt: null,
+        customerConvertedBy: null,
       };
       setDemoRecords((current) => [lead, ...current]);
       setSelectedLeadId(lead.id);

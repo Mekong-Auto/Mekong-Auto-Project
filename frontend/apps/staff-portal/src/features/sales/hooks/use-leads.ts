@@ -123,19 +123,31 @@ export function useConvertLeadToCustomer(leadId: string | null) {
 
   return useMutation({
     mutationFn: () => {
+<<<<<<< Updated upstream
       if (!session?.accessToken || !leadId)
         throw new Error('Cần chọn khách tiềm năng và đăng nhập.');
       return convertLeadToCustomer(leadId, session.accessToken);
     },
     onSuccess: async (lead) => {
+=======
+      if (!session?.accessToken || !leadId) {
+        throw new Error('Cần chọn Lead và đăng nhập để chuyển đổi thành Customer.');
+      }
+      return convertLeadToCustomer(leadId, session.accessToken);
+    },
+    onSuccess: async () => {
+>>>>>>> Stashed changes
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'customers', user?.id] }),
+<<<<<<< Updated upstream
         queryClient.invalidateQueries({
           queryKey: ['sales', 'customer', user?.id, lead.customerId],
         }),
+=======
+>>>>>>> Stashed changes
       ]);
     },
   });

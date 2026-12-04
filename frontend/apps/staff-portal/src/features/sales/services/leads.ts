@@ -26,6 +26,7 @@ export async function listLeads(
     sort: filters.sort,
   });
   if (filters.q.trim()) params.set('q', filters.q.trim());
+  if (filters.customerId) params.set('customerId', filters.customerId);
   if (filters.status) params.set('status', filters.status);
   if (filters.source) params.set('source', filters.source);
   if (filters.priority) params.set('priority', filters.priority);
@@ -107,6 +108,23 @@ export async function updateLeadStatus(
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về trạng thái Lead không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function convertLeadToCustomer(
+  leadId: string,
+  accessToken: string,
+): Promise<LeadResponse> {
+  const payload = await postSalesApi<LeadResponse>(
+    `leads/${encodeURIComponent(leadId)}/convert-to-customer`,
+    accessToken,
+    {},
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError(
+      'Sales API trả về kết quả chuyển đổi Lead không đúng cấu trúc mong đợi.',
+    );
   }
   return payload.data;
 }

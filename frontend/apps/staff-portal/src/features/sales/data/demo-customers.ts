@@ -6,7 +6,6 @@ export const demoCustomers: CustomerResponse[] = [
   {
     id: 'demo-customer-1',
     userId: null,
-    salesStaffId: null,
     identityNumber: '079000000101',
     fullName: 'Trần Minh Khoa',
     phone: '0903 112 445',
@@ -20,7 +19,6 @@ export const demoCustomers: CustomerResponse[] = [
   {
     id: 'demo-customer-2',
     userId: null,
-    salesStaffId: null,
     identityNumber: null,
     fullName: 'Lê Thu Trang',
     phone: '0918 220 119',
@@ -34,7 +32,6 @@ export const demoCustomers: CustomerResponse[] = [
   {
     id: 'demo-customer-3',
     userId: null,
-    salesStaffId: null,
     identityNumber: '079000000103',
     fullName: 'Phạm Đức Anh',
     phone: '0977 441 902',
@@ -48,7 +45,6 @@ export const demoCustomers: CustomerResponse[] = [
   {
     id: 'demo-customer-4',
     userId: null,
-    salesStaffId: null,
     identityNumber: null,
     fullName: 'Nguyễn Bảo Châu',
     phone: '0932 876 001',
@@ -62,7 +58,6 @@ export const demoCustomers: CustomerResponse[] = [
   {
     id: 'demo-customer-5',
     userId: null,
-    salesStaffId: null,
     identityNumber: null,
     fullName: 'Võ Hoàng Nam',
     phone: '0909 334 778',

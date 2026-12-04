@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -15,8 +16,21 @@ import {
 import { Badge, Button, Card, PageHeader, SearchInput, StatCard } from '@mekong/ui';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
+<<<<<<< Updated upstream
 import { useLeadActivities } from '../../features/sales/hooks/use-lead-activities';
 import { useLeadMetrics } from '../../features/sales/hooks/use-leads';
+=======
+import {
+  useCreateLeadActivity,
+  useLeadActivities,
+} from '../../features/sales/hooks/use-lead-activities';
+import {
+  useConvertLeadToCustomer,
+  useCreateLead,
+  useLeadMetrics,
+} from '../../features/sales/hooks/use-leads';
+import { findOrCreateCustomerForLead } from '../../features/sales/services/customers';
+>>>>>>> Stashed changes
 import { assignLead } from '../../features/sales/services/leads';
 import {
   getLeadClassification,
@@ -37,7 +51,7 @@ const STATUS_LABELS: Record<LeadStatus, string> = {
   CONTACTED: 'Đang chăm sóc',
   TEST_DRIVEN: 'Đã lái thử',
   NEGOTIATING: 'Thương lượng',
-  WON: 'Sales thắng',
+  WON: 'Đã mua xe',
   LOST: 'Không tiềm năng',
 };
 
@@ -338,10 +352,20 @@ export function LeadManagementPage({
   demoOnly?: boolean;
   readOnly?: boolean;
 }) {
+  const [searchParams] = useSearchParams();
+  const customerIdFilter = searchParams.get('customerId');
   const { session, user } = useAuth();
   const canAssign = !readOnly;
   const queryClient = useQueryClient();
+<<<<<<< Updated upstream
   const leadsQuery = useLeadMetrics(MANAGER_LEAD_FILTERS, !demoOnly);
+=======
+  const leadsQuery = useLeadMetrics(
+    { ...MANAGER_LEAD_FILTERS, ...(customerIdFilter ? { customerId: customerIdFilter } : {}) },
+    !demoOnly,
+  );
+  const createLeadMutation = useCreateLead();
+>>>>>>> Stashed changes
   const [analyticsRange] = useState(() => {
     const to = new Date();
     const from = new Date(to.getTime() - 365 * 24 * 60 * 60 * 1000);
@@ -396,6 +420,13 @@ export function LeadManagementPage({
 
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId) ?? null;
   const activityQuery = useLeadActivities(selectedLead?.id ?? null, !demoOnly);
+<<<<<<< Updated upstream
+=======
+  const conversionMutation = useConvertLeadToCustomer(
+    demoOnly ? null : (selectedLead?.id ?? null),
+  );
+  const createActivityMutation = useCreateLeadActivity(selectedLead?.id ?? null);
+>>>>>>> Stashed changes
   const selectedActivities = useMemo(
     () =>
       (demoOnly
@@ -962,6 +993,34 @@ export function LeadManagementPage({
                       <ArrowRightLeft size={14} />{' '}
                       {selectedLead.assignedSalesStaffId ? 'Điều chuyển Lead' : 'Phân công Lead'}
                     </Button>
+                  ) : null}
+                  {selectedLead.status === 'WON' && selectedLead.customerId ? (
+                    selectedLead.customerConvertedAt ? (
+                      <Link
+                        to={`/staff/sales/customers/${encodeURIComponent(selectedLead.customerId)}`}
+                        className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11px] font-bold text-brand-800"
+                      >
+                        Xem hồ sơ Customer đã chuyển đổi
+                      </Link>
+                    ) : canAssign && !demoOnly ? (
+                      <div className="space-y-2">
+                        <Button
+                          size="sm"
+                          className="w-full"
+                          disabled={conversionMutation.isPending}
+                          onClick={() => conversionMutation.mutate()}
+                        >
+                          {conversionMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
+                        </Button>
+                        {conversionMutation.isError ? (
+                          <p className="text-[10.5px] text-red-700" role="alert">
+                            {conversionMutation.error instanceof Error
+                              ? conversionMutation.error.message
+                              : 'Không thể chuyển Lead thành Customer.'}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null
                   ) : null}
                 </div>
                 <div className="p-4">

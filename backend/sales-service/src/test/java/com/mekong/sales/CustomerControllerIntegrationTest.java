@@ -67,7 +67,11 @@ class CustomerControllerIntegrationTest {
     void setup() {
         when(jdbc.queryForObject("SELECT 1", Integer.class)).thenReturn(1);
         when(repository.findById(id)).thenReturn(Optional.of(customer()));
+        when(repository.findByIdWithLead(id)).thenReturn(Optional.of(customer()));
+        when(repository.findByIdAndAssignedStaff(id, UUID.fromString(USER))).thenReturn(Optional.of(customer()));
         when(repository.lockById(id)).thenAnswer(invocation -> Optional.of(customer()));
+        when(repository.lockByIdWithLead(id)).thenAnswer(invocation -> Optional.of(customer()));
+        when(repository.lockByIdAndAssignedStaff(id, UUID.fromString(USER))).thenAnswer(invocation -> Optional.of(customer()));
         when(repository.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Customer>>any(),
                 any(org.springframework.data.domain.Pageable.class)))
                 .thenAnswer(invocation -> new org.springframework.data.domain.PageImpl<>(List.of(customer()), invocation.getArgument(1), 1));
@@ -131,7 +135,7 @@ class CustomerControllerIntegrationTest {
     }
 
     @Test
-    void completeRoleMatrixForAllFourEndpoints() throws Exception {
+    void completeRoleMatrixForAllCustomerEndpoints() throws Exception {
         for (String role : com.mekong.sales.security.CurrentActor.ALLOWED_ROLES) {
             boolean read = !List.of("SYSTEM_ADMIN", "CUSTOMER").contains(role);
             boolean write = List.of("CAR_SALES_STAFF", "SALES_MANAGER").contains(role);
@@ -141,6 +145,8 @@ class CustomerControllerIntegrationTest {
                     .content("{\"fullName\":\"TEST-P2 Matrix\",\"phone\":\"0900000012\"}"))
                     .andExpect(status().is(write ? 201 : 403));
             mvc.perform(auth(patch("/api/v1/sales/customers/" + id), role).contentType("application/json").content("{}"))
+                    .andExpect(status().is(write ? 200 : 403));
+            mvc.perform(auth(get("/api/v1/sales/customers/resolve?phone=0900000010"), role))
                     .andExpect(status().is(write ? 200 : 403));
         }
         mvc.perform(get("/api/v1/sales/customers")).andExpect(status().isUnauthorized());

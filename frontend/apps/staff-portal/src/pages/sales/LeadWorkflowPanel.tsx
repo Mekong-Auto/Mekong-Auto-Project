@@ -287,11 +287,12 @@ export function LeadWorkflowPanel({
   onStartActivity: (type: LeadActivityType) => void;
   onEdit: () => void;
 }) {
-  const { session } = useAuth();
+  const { session, user } = useAuth();
   const [dialog, setDialog] = useState<'test-drive' | 'quotation' | null>(null);
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
+  const conversionMutation = useConvertLeadToCustomer(lead?.id ?? null);
   const testDrivesQuery = useLeadTestDrives(lead?.id ?? null, apiReady);
   const quotationsQuery = useLeadQuotations(lead?.id ?? null, apiReady);
   const convertMutation = useConvertLeadToCustomer(lead?.id ?? null);
@@ -300,13 +301,21 @@ export function LeadWorkflowPanel({
   const terminal = lead.status === 'WON' || lead.status === 'LOST';
   const canCreate = canWrite && apiReady && Boolean(lead.customerId) && !terminal;
   const canSchedule = canWrite && apiReady && !terminal;
+  const canConvert =
+    canWrite &&
+    apiReady &&
+    lead.status === 'WON' &&
+    Boolean(lead.customerId) &&
+    (user?.roles.includes('SALES_MANAGER') === true || lead.assignedSalesStaffId === user?.id);
+  const customerConvertedAt =
+    lead.customerConvertedAt ?? conversionMutation.data?.customerConvertedAt ?? null;
   const phone = lead.customer?.phone?.replace(/\s/g, '');
   const statusLabels: Record<LeadResponse['status'], string> = {
     NEW: 'Mới',
     CONTACTED: 'Đang chăm sóc',
     TEST_DRIVEN: 'Đã lái thử',
     NEGOTIATING: 'Thương lượng',
-    WON: 'Sales thắng',
+    WON: 'Đã mua xe',
     LOST: 'Không tiềm năng',
   };
   return (
@@ -379,6 +388,7 @@ export function LeadWorkflowPanel({
           </Button>
         </div>
         {canViewCustomer ? (
+<<<<<<< Updated upstream
           <div className="mt-2">
             {lead.customerId && lead.status === 'WON' ? (
               <Link
@@ -415,6 +425,50 @@ export function LeadWorkflowPanel({
               </p>
             ) : null}
           </div>
+=======
+          lead.customerId ? (
+            <div className="mt-2">
+              {customerConvertedAt ? (
+                <div className="space-y-2">
+                  <p className="text-center text-[10.5px] font-semibold text-emerald-700">
+                    Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
+                  </p>
+                  <Link
+                    to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
+                  >
+                    <Users size={14} /> Xem hồ sơ Customer
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    className="mt-2 h-10 w-full"
+                    disabled={!canConvert || conversionMutation.isPending}
+                    onClick={() => conversionMutation.mutate()}
+                  >
+                    <Users size={14} />
+                    {conversionMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
+                  </Button>
+                  {lead.status !== 'WON' ? (
+                    <p className="mt-1 text-center text-[10px] text-muted">
+                      Chỉ chuyển đổi khi Lead ở trạng thái Đã mua xe.
+                    </p>
+                  ) : null}
+                  {conversionMutation.isError ? (
+                    <p className="mt-1 text-center text-[10.5px] text-red-700" role="alert">
+                      {errorMessage(
+                        conversionMutation.error,
+                        'Không thể chuyển Lead thành Customer.',
+                      )}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null
+>>>>>>> Stashed changes
         ) : null}
       </div>
 

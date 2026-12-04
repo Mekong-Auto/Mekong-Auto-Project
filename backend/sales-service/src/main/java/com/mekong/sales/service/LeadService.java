@@ -168,6 +168,21 @@ public class LeadService {
         return response(save(lead));
     }
     @Transactional
+    public LeadResponse convertToCustomer(UUID id) {
+        Lead lead = find(id, true);
+        if (lead.getStatus() != LeadStatus.WON) {
+            throw new LeadConversionException("LEAD_NOT_WON");
+        }
+        if (lead.getCustomerId() == null) {
+            throw new LeadConversionException("LEAD_WITHOUT_CUSTOMER");
+        }
+        if (lead.getCustomerConvertedAt() != null) return response(lead);
+
+        lead.setCustomerConvertedAt(OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC));
+        lead.setCustomerConvertedBy(actors.current().userId());
+        return response(save(lead));
+    }
+    @Transactional
     public LeadResponse assignment(UUID id, LeadAssignmentRequest request) {
         Lead lead = leads.lockById(id).orElseThrow(LeadNotFoundException::new);
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {

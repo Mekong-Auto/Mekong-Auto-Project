@@ -48,6 +48,8 @@ export interface LeadResponse {
   priority: LeadPriority;
   lostReason: string | null;
   createdBy: string;
+  customerConvertedAt: string | null;
+  customerConvertedBy: string | null;
 }
 
 export interface PaginationMeta {
@@ -67,6 +69,7 @@ export interface LeadListFilters {
   page: number;
   pageSize: number;
   q: string;
+  customerId?: string;
   status: LeadStatus | '';
   source: LeadSource | '';
   priority: LeadPriority | '';
@@ -79,6 +82,13 @@ export interface CreateCustomerRequest {
   phone: string;
   email?: string;
   address?: string;
+}
+
+export interface PatchCustomerRequest {
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  address?: string | null;
 }
 
 export interface CreateLeadRequest {
@@ -197,7 +207,6 @@ export type CustomerSort = 'createdAt,desc' | 'createdAt,asc' | 'fullName,asc' |
 export interface CustomerResponse {
   id: string;
   userId: string | null;
-  salesStaffId: string | null;
   identityNumber: string | null;
   fullName: string;
   phone: string;
@@ -207,6 +216,32 @@ export interface CustomerResponse {
   consentMarketing: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+}
+
+export interface CustomerContractResponse {
+  id: string;
+  contractNumber: string;
+  leadId: string;
+  customerId: string;
+  salesStaffId: string;
+  vin: string;
+  totalPrice: number | string;
+  paidAmount: number | string;
+  contractStatus: string;
+  paymentMethodExpected: string;
+  signedAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerHandoverResponse {
+  id: string;
+  contractId: string;
+  vin: string;
+  salesStaffId: string;
+  status: string;
+  handoverDate: string | null;
+  odometerReading: number | null;
+  createdAt: string | null;
 }
 
 export interface CustomerListFilters {
