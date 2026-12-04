@@ -1,11 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { Button } from '@mekong/ui';
-import type {
-  LeadPriority,
-  LeadResponse,
-  LeadSource,
-} from '../../features/sales/types';
+import type { LeadPriority, LeadResponse, LeadSource } from '../../features/sales/types';
 
 export interface LeadCreateValues {
   fullName: string;
@@ -18,6 +14,7 @@ export interface LeadCreateValues {
   budgetMin: number | null;
   budgetMax: number | null;
   nextFollowUpDate: string | null;
+  assignedSalesStaffId?: string;
 }
 
 export interface LeadUpdateValues {
@@ -55,17 +52,19 @@ export function LeadCreateDialog({
   onClose,
   onCreate,
   onUpdate,
+  assigneeOptions,
 }: {
   demoMode: boolean;
   initialLead?: LeadResponse;
   onClose: () => void;
   onCreate?: (values: LeadCreateValues) => Promise<void>;
   onUpdate?: (values: LeadUpdateValues) => Promise<void>;
+  assigneeOptions?: { id: string; name: string }[];
 }) {
   const [values, setValues] = useState<LeadCreateValues>({
-    fullName: initialLead?.customer?.fullName ?? '',
-    phone: initialLead?.customer?.phone ?? '',
-    email: initialLead?.customer?.email ?? '',
+    fullName: initialLead?.customer?.fullName ?? initialLead?.contactFullName ?? '',
+    phone: initialLead?.customer?.phone ?? initialLead?.contactPhone ?? '',
+    email: initialLead?.customer?.email ?? initialLead?.contactEmail ?? '',
     address: '',
     interestedModelId: initialLead?.interestedModelId ?? 0,
     source: initialLead?.source ?? 'SHOWROOM',
@@ -79,6 +78,7 @@ export function LeadCreateDialog({
         ? null
         : Number(initialLead.budgetMax),
     nextFollowUpDate: initialLead?.nextFollowUpDate ?? null,
+    assignedSalesStaffId: initialLead?.assignedSalesStaffId ?? '',
   });
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -99,6 +99,14 @@ export function LeadCreateDialog({
       values.budgetMin > values.budgetMax
     ) {
       setError('Ngân sách tối thiểu không được lớn hơn ngân sách tối đa.');
+      return;
+    }
+    if (assigneeOptions && !values.assignedSalesStaffId) {
+      setError(
+        assigneeOptions.length
+          ? 'Chọn nhân viên phụ trách Lead.'
+          : 'Chưa có nhân viên trong danh sách để phân công Lead.',
+      );
       return;
     }
 
@@ -131,7 +139,11 @@ export function LeadCreateDialog({
   };
 
   const requestClose = () => {
-    if (dirty && !saving && !window.confirm('Bạn có thay đổi chưa lưu. Đóng form và bỏ các thay đổi này?')) {
+    if (
+      dirty &&
+      !saving &&
+      !window.confirm('Bạn có thay đổi chưa lưu. Đóng form và bỏ các thay đổi này?')
+    ) {
       return;
     }
     if (!saving) onClose();
@@ -161,7 +173,7 @@ export function LeadCreateDialog({
             <p className="mt-1 text-[11.5px] text-muted">
               {initialLead
                 ? 'Cập nhật nhu cầu và lịch chăm sóc. Thông tin liên hệ Lead không được chỉnh sửa tại đây.'
-                : 'Lead được lưu độc lập; hồ sơ Customer chỉ được tạo khi chuyển đổi.'}
+                : 'Hệ thống sẽ dùng hồ sơ Customer có cùng số điện thoại hoặc tạo hồ sơ mới khi lưu Lead.'}
             </p>
           </div>
           <button
@@ -178,7 +190,8 @@ export function LeadCreateDialog({
         {demoMode ? (
           <div className="mx-5 mt-4 flex gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] text-amber-900">
             <AlertCircle size={15} className="mt-0.5 shrink-0" />
-            Tạo Lead trong phiên minh họa chỉ thêm vào bộ nhớ trình duyệt hiện tại, không gửi Backend và sẽ mất khi tải lại.
+            Tạo Lead trong phiên minh họa chỉ thêm vào bộ nhớ trình duyệt hiện tại, không gửi
+            Backend và sẽ mất khi tải lại.
           </div>
         ) : null}
 
@@ -242,8 +255,31 @@ export function LeadCreateDialog({
 
             {!initialLead ? (
               <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-800">
-                Lead chưa tạo hồ sơ Customer. Hệ thống sẽ tạo Customer khi nhân viên chuyển đổi Lead.
+                Lead được liên kết với hồ sơ Customer ngay khi lưu.
               </p>
+            ) : null}
+            {!initialLead && assigneeOptions ? (
+              <label className="mt-3 block text-[11px] font-bold text-ink">
+                Nhân viên phụ trách <span className="text-red-600">*</span>
+                <select
+                  required
+                  value={values.assignedSalesStaffId ?? ''}
+                  onChange={(event) => update('assignedSalesStaffId', event.target.value)}
+                  className={FIELD_CLASS}
+                >
+                  <option value="">Chọn nhân viên</option>
+                  {assigneeOptions.map((assignee) => (
+                    <option key={assignee.id} value={assignee.id}>
+                      {assignee.name}
+                    </option>
+                  ))}
+                </select>
+                {!assigneeOptions.length ? (
+                  <span className="mt-1 block font-normal text-amber-700">
+                    Chưa có nhân viên trong danh sách để phân công.
+                  </span>
+                ) : null}
+              </label>
             ) : null}
           </section>
 
@@ -349,7 +385,10 @@ export function LeadCreateDialog({
           </section>
 
           {error ? (
-            <div className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[11.5px] text-red-800" role="alert">
+            <div
+              className="flex gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[11.5px] text-red-800"
+              role="alert"
+            >
               <AlertCircle size={15} className="mt-0.5 shrink-0" />
               <p>{error}</p>
             </div>

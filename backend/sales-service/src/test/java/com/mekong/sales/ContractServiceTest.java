@@ -508,6 +508,51 @@ class ContractServiceTest {
         assertThat(tx.rollbacks).isEqualTo(rollbacksBefore + 2);
     }
 
+    @Test void createAttachesPromotionIdToVehicleItemWithoutDoubleDiscountAndHandlesSetNull() throws Exception {
+        UUID promoId = UUID.randomUUID();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("TMV-2026");
+        quotation.setPromotionDiscountAmount(new BigDecimal("5.01"));
+        quotation.setPromotionAppliedAt(now.minusHours(1));
+        quotation.setPromotionSnapshot(json.readTree("{\"schemaVersion\":1}"));
+
+        @SuppressWarnings("unchecked")
+        var itemsCaptor = org.mockito.ArgumentCaptor.forClass((Class<List<SalesContractItem>>) (Class<?>) List.class);
+        var response = service.create(request);
+        verify(items).saveAllAndFlush(itemsCaptor.capture());
+
+        assertThat(response.totalPrice()).isEqualByComparingTo("96.00");
+        var savedVehicle = itemsCaptor.getValue().stream()
+                .filter(i -> i.getItemType() == ContractItemType.VEHICLE)
+                .findFirst().orElseThrow();
+        assertThat(savedVehicle.getPromotionId()).isEqualTo(promoId);
+        assertThat(savedVehicle.getDiscountAmount()).isEqualByComparingTo("5.01");
+        assertThat(savedVehicle.getLineTotal()).isEqualByComparingTo("94.99");
+
+        quotation.setPromotionId(null);
+        clearInvocations(items);
+        service.create(request);
+        verify(items).saveAllAndFlush(itemsCaptor.capture());
+        var setNullVehicle = itemsCaptor.getValue().stream()
+                .filter(i -> i.getItemType() == ContractItemType.VEHICLE)
+                .findFirst().orElseThrow();
+        assertThat(setNullVehicle.getPromotionId()).isNull();
+        assertThat(setNullVehicle.getLineTotal()).isEqualByComparingTo("94.99");
+    }
+
+    @Test void createRejectsUnassignedLeadWith422LeadUnassigned() {
+        var unassignedLead = new Lead();
+        unassignedLead.setStatus(LeadStatus.NEW);
+        unassignedLead.setCustomerId(customerId);
+        unassignedLead.setAssignedSalesStaffId(null);
+        when(leads.findById(l)).thenReturn(Optional.of(unassignedLead));
+
+        assertCode("LEAD_UNASSIGNED", 422);
+        verify(contracts, never()).saveAndFlush(any());
+        verifyNoInteractions(items);
+    }
+
     private void assertCode(String code, int status) {
         assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(ContractException.class,
                 error -> {

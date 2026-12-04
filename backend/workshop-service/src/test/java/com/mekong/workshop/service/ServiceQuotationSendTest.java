@@ -1,6 +1,9 @@
 package com.mekong.workshop.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.dto.GenerateQuotationRequest;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
@@ -11,13 +14,21 @@ import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsReservationItemDTO;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 class ServiceQuotationSendTest {
@@ -40,7 +51,20 @@ class ServiceQuotationSendTest {
         ServiceQuotation sent = service.send(quotationId);
 
         assertEquals("SENT_TO_CUSTOMER", sent.getStatus());
+        assertNotNull(sent.getSentAt());
         verify(quotationRepository).save(quotation);
+    }
+
+    @Test
+    void quotationTimestampsSerializeWithVietnamOffset() throws Exception {
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setSentAt(LocalDateTime.of(2026, 12, 1, 10, 0, 12));
+        quotation.setPartsReservedAt(LocalDateTime.of(2026, 12, 1, 10, 5, 12));
+
+        String json = new ObjectMapper().writeValueAsString(quotation);
+
+        assertTrue(json.contains("\"sentAt\":\"2026-12-01T10:00:12+07:00\""));
+        assertTrue(json.contains("\"partsReservedAt\":\"2026-12-01T10:05:12+07:00\""));
     }
 
     @Test
@@ -65,17 +89,75 @@ class ServiceQuotationSendTest {
         UUID jobCardId = UUID.randomUUID();
         ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
         when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
-        when(quotationRepository.save(quotation)).thenReturn(quotation);
+        when(quotationRepository.saveAndFlush(quotation)).thenReturn(quotation);
 
         ServiceQuotation approved = service.approve(quotationId, null);
 
         assertEquals("APPROVED", approved.getStatus());
+        assertNotNull(approved.getPartsReservedAt());
         org.mockito.InOrder order = inOrder(partsClient, quotationRepository);
         order.verify(partsClient).reserveParts(jobCardId, new PartsReservationRequest(
                 quotationId, 2,
                 java.util.List.of(new PartsReservationItemDTO("OIL-5W30", 4)),
                 "Quotation approved"));
-        order.verify(quotationRepository).save(quotation);
+        order.verify(quotationRepository).saveAndFlush(quotation);
+    }
+
+    @Test
+    void approvalWithoutPartsDoesNotSetPartsReservationTimestamp() {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
+        quotation.setPartsItems("[]");
+        quotation.setTotalPartsCost(java.math.BigDecimal.ZERO);
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.saveAndFlush(quotation)).thenReturn(quotation);
+
+        ServiceQuotation approved = service.approve(quotationId, null);
+
+        assertNull(approved.getPartsReservedAt());
+        verify(partsClient, never()).reserveParts(any(), any());
+    }
+
+    @Test
+    void reservationIsReleasedWhenPersistingApprovalFails() {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        doThrow(new IllegalStateException("database failure"))
+                .when(quotationRepository).saveAndFlush(quotation);
+
+        assertThrows(IllegalStateException.class, () -> service.approve(quotationId, null));
+
+        assertNull(quotation.getPartsReservedAt());
+        verify(partsClient).releaseParts(
+                eq(jobCardId),
+                argThat(request -> request.quotationId().equals(quotationId)
+                        && "APPROVAL_ROLLBACK".equals(request.reason())));
+    }
+
+    @Test
+    void reservationIsReleasedWhenSynchronizingCurrentQuotationFails() {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
+        ServiceQuotation previous = new ServiceQuotation();
+        previous.setId(UUID.randomUUID());
+        previous.setJobCardId(jobCardId);
+        previous.setCurrent(true);
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(previous));
+        doThrow(new IllegalStateException("database failure"))
+                .when(quotationRepository).saveAll(anyList());
+
+        assertThrows(IllegalStateException.class, () -> service.approve(quotationId, null));
+
+        assertNull(quotation.getPartsReservedAt());
+        verify(partsClient).releaseParts(
+                eq(jobCardId),
+                argThat(request -> request.quotationId().equals(quotationId)
+                        && "APPROVAL_ROLLBACK".equals(request.reason())));
     }
 
     @Test
@@ -118,6 +200,110 @@ class ServiceQuotationSendTest {
         assertEquals(2, revision.getQuotationVersion());
         assertEquals("DRAFT", revision.getStatus());
         assertEquals(null, revision.getCustomerApprovedAt());
+    }
+
+    @Test
+    void staffCanListQuotationsUsingNormalizedFilters() {
+        UUID jobCardId = UUID.randomUUID();
+        LocalDateTime from = LocalDateTime.of(2026, 12, 1, 0, 0);
+        LocalDateTime to = LocalDateTime.of(2026, 12, 2, 0, 0);
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "advisor", null, List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+
+        service.listForStaff(" approved ", jobCardId, " vin-123 ", from, to, authentication);
+
+        verify(quotationRepository).findStaffSummaries(
+                true, "APPROVED", true, jobCardId, "%VIN-123%", true, from, true, to);
+    }
+
+    @Test
+    void staffCanListQuotationsWithoutVinFilter() {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "advisor", null, List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+
+        service.listForStaff(null, null, null, null, null, authentication);
+
+        verify(quotationRepository).findStaffSummaries(
+                false, null, false, null, "%", false, null, false, null);
+    }
+
+    @Test
+    void customerCannotListAllQuotations() {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "customer", null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.listForStaff(null, null, null, null, null, authentication));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+        verifyNoInteractions(quotationRepository);
+    }
+
+    @Test
+    void quotationUsesPartsCatalogPriceInsteadOfClientUnitPrice() throws Exception {
+        ServiceQuotationRepository quotations = mock(ServiceQuotationRepository.class);
+        JobTaskRepository tasks = mock(JobTaskRepository.class);
+        JobCardRepository cards = mock(JobCardRepository.class);
+        PartsClient parts = mock(PartsClient.class);
+        UUID jobCardId = UUID.randomUUID();
+        when(cards.existsById(jobCardId)).thenReturn(true);
+        when(tasks.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotations.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotations.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
+        when(quotations.save(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(parts.getPartCatalogItem("PT-000001"))
+                .thenReturn(new PartsCatalogItemDTO(
+                        "PT-000001", "Catalog oil filter", new BigDecimal("125000.00"), "ACTIVE"));
+
+        QuotationPart requestedPart = new QuotationPart();
+        requestedPart.setPartNumber(" PT-000001 ");
+        requestedPart.setPartName("Forged name");
+        requestedPart.setQuantity(2);
+        requestedPart.setUnitPrice(new BigDecimal("0.01"));
+        GenerateQuotationRequest request = new GenerateQuotationRequest();
+        request.setParts(List.of(requestedPart));
+        request.setTaxRate(BigDecimal.ZERO);
+
+        ServiceQuotationService quotationService = new ServiceQuotationService(
+                quotations, tasks, cards, new ObjectMapper(), parts, mock(JobCardStatusHistoryRepository.class));
+        ServiceQuotation quotation = quotationService.generate(jobCardId, request);
+
+        assertEquals(new BigDecimal("250000.00"), quotation.getTotalPartsCost());
+        var savedParts = new ObjectMapper().readTree(quotation.getPartsItems()).get(0);
+        assertEquals("PT-000001", savedParts.get("partNumber").asText());
+        assertEquals("Catalog oil filter", savedParts.get("partName").asText());
+        assertEquals(0, new BigDecimal("125000.00").compareTo(savedParts.get("unitPrice").decimalValue()));
+        assertEquals(new BigDecimal("0.01"), requestedPart.getUnitPrice());
+        verify(parts).getPartCatalogItem("PT-000001");
+    }
+
+    @Test
+    void quotationRejectsDiscontinuedCatalogParts() {
+        JobCardRepository cards = mock(JobCardRepository.class);
+        PartsClient parts = mock(PartsClient.class);
+        ServiceQuotationRepository quotations = mock(ServiceQuotationRepository.class);
+        UUID jobCardId = UUID.randomUUID();
+        when(cards.existsById(jobCardId)).thenReturn(true);
+        when(parts.getPartCatalogItem("PT-000001"))
+                .thenReturn(new PartsCatalogItemDTO(
+                        "PT-000001", "Discontinued part", new BigDecimal("100.00"), "DISCONTINUED"));
+
+        QuotationPart part = new QuotationPart();
+        part.setPartNumber("PT-000001");
+        part.setQuantity(1);
+        GenerateQuotationRequest request = new GenerateQuotationRequest();
+        request.setParts(List.of(part));
+        ServiceQuotationService quotationService = new ServiceQuotationService(
+                quotations, mock(JobTaskRepository.class), cards, new ObjectMapper(),
+                parts, mock(JobCardStatusHistoryRepository.class));
+
+        BusinessException exception = assertThrows(
+                BusinessException.class, () -> quotationService.generate(jobCardId, request));
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, exception.getStatus());
+        assertEquals("PART_NOT_ACTIVE", exception.getCode());
+        verify(quotations, never()).save(any());
     }
 
     private ServiceQuotation quotationWithParts(UUID quotationId, UUID jobCardId) {

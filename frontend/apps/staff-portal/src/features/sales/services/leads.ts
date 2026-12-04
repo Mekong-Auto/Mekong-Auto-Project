@@ -68,7 +68,6 @@ export async function getLead(leadId: string, accessToken: string): Promise<Lead
   }
   return payload.data;
 }
-
 export async function createLead(
   request: CreateLeadRequest,
   accessToken: string,
@@ -141,21 +140,6 @@ export async function assignLead(
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về Lead đã phân công không đúng cấu trúc mong đợi.');
-  }
-  return payload.data;
-}
-
-export async function convertLeadToCustomer(
-  leadId: string,
-  accessToken: string,
-): Promise<LeadResponse> {
-  const payload = await postSalesApi<LeadResponse>(
-    `leads/${encodeURIComponent(leadId)}/convert`,
-    accessToken,
-    {},
-  );
-  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
-    throw new SalesApiError('Sales API trả về Lead đã chuyển đổi không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }

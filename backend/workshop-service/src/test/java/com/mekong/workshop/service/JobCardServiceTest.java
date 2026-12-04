@@ -438,6 +438,7 @@ class JobCardServiceTest {
         quotation.setId(quotationId);
         quotation.setQuotationVersion(3);
         quotation.setPartsItems("[{\"partNumber\":\"PT-000001\",\"quantity\":2}]");
+        quotation.setPartsReservedAt(java.time.LocalDateTime.of(2026, 12, 1, 10, 0));
         when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
         when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
                 .thenReturn(List.of(quotation));
@@ -449,6 +450,29 @@ class JobCardServiceTest {
         order.verify(partsClient).releaseParts(jobCardId, new PartsReleaseRequest(
                 quotationId, 3, "JOB_CARD_CANCELLED", "Customer cancelled"));
         order.verify(jobCardRepository).save(jobCard);
+        assertEquals(null, quotation.getPartsReservedAt());
+        verify(serviceQuotationRepository).saveAndFlush(quotation);
+    }
+
+    @Test
+    void cancelKeepsReservationTimestampAndJobCardWhenPartsReleaseFails() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        ServiceQuotation quotation = approvedQuotation(jobCardId);
+        quotation.setPartsItems("[{\"partNumber\":\"PT-000001\",\"quantity\":2}]");
+        quotation.setPartsReservedAt(java.time.LocalDateTime.of(2026, 12, 1, 10, 0));
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+                .thenReturn(List.of(quotation));
+        org.mockito.Mockito.doThrow(new IllegalStateException("Parts unavailable"))
+                .when(partsClient).releaseParts(eq(jobCardId), any(PartsReleaseRequest.class));
+
+        assertThrows(IllegalStateException.class,
+                () -> jobCardService.cancel(jobCardId, "Customer cancelled", "advisor"));
+
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 1, 10, 0), quotation.getPartsReservedAt());
+        verify(serviceQuotationRepository, never()).saveAndFlush(quotation);
+        verify(jobCardRepository, never()).save(jobCard);
     }
 
     @Test

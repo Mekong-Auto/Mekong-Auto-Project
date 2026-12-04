@@ -65,7 +65,6 @@ public class LeadService {
         CurrentActor actor = actors.current();
         UUID owner;
         if (actor.roles().contains("SALES_MANAGER")) {
-            if (request.getAssignedSalesStaffId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
             owner = request.getAssignedSalesStaffId();
         } else {
             if (request.isAssignedProvided()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -93,14 +92,26 @@ public class LeadService {
 
     private LeadResponse insert(CreateLeadRequest request, CurrentActor actor, UUID owner, BigDecimal minimum,
             BigDecimal maximum, int utcYear, AtomicReference<LeadCodeGenerator.Code> attemptedCode) {
-        Customer customer = customers.findById(request.getCustomerId()).orElseThrow(CustomerNotFoundException::new);
+        Customer customer = request.getCustomerId() == null
+                ? null
+                : customers.findById(request.getCustomerId()).orElseThrow(CustomerNotFoundException::new);
         int previousSuffix = attemptedCode.get() == null ? 0 : attemptedCode.get().suffix();
         LeadCodeGenerator.Code code = codes.next(utcYear, previousSuffix);
         attemptedCode.set(code);
 
         Lead lead = new Lead();
         lead.setLeadCode(code.value());
-        lead.setCustomerId(customer.getCustomerId()); lead.setAssignedSalesStaffId(owner);
+        lead.setCustomerId(customer == null ? null : customer.getCustomerId());
+        lead.setAssignedSalesStaffId(owner);
+        if (customer != null) {
+            lead.setContactFullName(customer.getFullName());
+            lead.setContactPhone(customer.getPhone());
+            lead.setContactEmail(customer.getEmail());
+        } else {
+            lead.setContactFullName(request.getContactFullName());
+            lead.setContactPhone(request.getContactPhone());
+            lead.setContactEmail(request.getContactEmail());
+        }
         lead.setInterestedModelId(request.getInterestedModelId()); lead.setSource(request.getSource());
         lead.setStatus(LeadStatus.NEW); lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
         lead.setCreatedBy(actor.userId());
@@ -114,7 +125,9 @@ public class LeadService {
     public ApiResponse<List<LeadResponse>> list(LeadListRequest request) {
         CurrentActor actor = actors.current();
         UUID forcedOwner = restricted(actor) ? actor.userId() : null;
-        if (forcedOwner != null && request.isAssignedProvided()) throw new AccessDeniedException("Owner filter is not allowed");
+        if (forcedOwner != null && (request.isAssignedProvided() || request.getUnassignedOnly() != null)) {
+            throw new AccessDeniedException("Owner filter is not allowed");
+        }
         OffsetDateTime cutoff = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
         var page = leads.findAll(LeadSpecifications.filter(request, forcedOwner, cutoff), request.pageable());
         // One batch query for all Customer summaries, including nullable legacy customer_id. No per-row lookups.
@@ -154,6 +167,20 @@ public class LeadService {
         if (request.hasField("nextFollowUpDate") && !sameInstant(lead.getNextFollowUpDate(), request.getNextFollowUpDate())) {
             lead.setNextFollowUpDate(request.getNextFollowUpDate()); changed = true;
         }
+        if (request.hasField("contactFullName") || request.hasField("contactPhone") || request.hasField("contactEmail")) {
+            if (lead.getCustomerId() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot patch contact fields on customer-linked lead");
+            }
+            if (request.hasField("contactFullName") && !Objects.equals(lead.getContactFullName(), request.getContactFullName())) {
+                lead.setContactFullName(request.getContactFullName()); changed = true;
+            }
+            if (request.hasField("contactPhone") && !Objects.equals(lead.getContactPhone(), request.getContactPhone())) {
+                lead.setContactPhone(request.getContactPhone()); changed = true;
+            }
+            if (request.hasField("contactEmail") && !Objects.equals(lead.getContactEmail(), request.getContactEmail())) {
+                lead.setContactEmail(request.getContactEmail()); changed = true;
+            }
+        }
         return response(changed ? save(lead) : lead);
     }
     @Transactional
@@ -167,6 +194,21 @@ public class LeadService {
         if (request.getStatus() == LeadStatus.LOST) lead.setLostReason(request.getLostReason());
         return response(save(lead));
     }
+    public ApiResponse<List<LeadAssignmentResponse>> listAssignments(UUID id, LeadAssignmentListRequest request) {
+        Lead lead = find(id, false);
+        var page = assignments.findByLeadId(lead.getLeadId(), request.pageable());
+        var data = page.getContent().stream().map(a -> new LeadAssignmentResponse(
+                a.getAssignmentId(),
+                a.getLeadId(),
+                a.getFromSalesStaffId(),
+                a.getToSalesStaffId(),
+                a.getAssignedByManagerId(),
+                a.getReason(),
+                a.getAssignedAt() == null ? null : a.getAssignedAt().withOffsetSameInstant(ZoneOffset.UTC))).toList();
+        return new ApiResponse<>(data, null,
+                new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
+    }
+
     @Transactional
     public LeadResponse convertToCustomer(UUID id) {
         Lead lead = find(id, true);
@@ -191,8 +233,11 @@ public class LeadService {
         UUID previous = lead.getAssignedSalesStaffId();
         UUID next = request.getAssignedSalesStaffId();
         if (Objects.equals(previous, next)) return response(lead);
+        OffsetDateTime assignedAt = Objects.requireNonNull(
+                assignments.nextAssignedAt(id), "assignedAt must not be null")
+                .atOffset(ZoneOffset.UTC);
         lead.setAssignedSalesStaffId(next);
-        assignments.save(new LeadAssignment(id, previous, next, actors.current().userId(), request.getReason()));
+        assignments.save(new LeadAssignment(id, previous, next, actors.current().userId(), request.getReason(), assignedAt));
         return response(save(lead));
     }
     private Lead find(UUID id, boolean lock) {

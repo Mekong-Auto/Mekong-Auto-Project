@@ -1,11 +1,13 @@
 package com.mekong.workshop.repository;
 
+import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import com.mekong.workshop.entity.ServiceQuotation;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,6 +17,36 @@ public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotati
     List<ServiceQuotation> findByJobCardIdAndStatus(UUID jobCardId, String status);
 
     List<ServiceQuotation> findByJobCardIdInAndStatus(List<UUID> jobCardIds, String status);
+
+    @Query("""
+            SELECT new com.mekong.workshop.dto.ServiceQuotationSummaryDTO(
+                quotation.id, card.id, card.jobCardNumber, card.vin, vehicle.customerName,
+                quotation.status, quotation.quotationVersion, quotation.current,
+                quotation.totalLaborCost, quotation.totalPartsCost, quotation.taxAmount,
+                quotation.grandTotal, quotation.createdAt, quotation.sentAt,
+                quotation.customerApprovedAt, quotation.customerRejectedAt,
+                quotation.partsReservedAt, quotation.rejectionReason)
+            FROM ServiceQuotation quotation
+            JOIN JobCard card ON card.id = quotation.jobCardId
+            LEFT JOIN CustomerVehicle vehicle ON vehicle.vin = card.vin
+            WHERE (:filterByStatus = false OR quotation.status = :status)
+              AND (:filterByJobCard = false OR card.id = :jobCardId)
+              AND UPPER(card.vin) LIKE UPPER(:vin)
+              AND (:filterByFromTime = false OR quotation.createdAt >= :fromTime)
+              AND (:filterByToTime = false OR quotation.createdAt <= :toTime)
+            ORDER BY CASE WHEN quotation.createdAt IS NULL THEN 1 ELSE 0 END,
+                     quotation.createdAt DESC, quotation.id DESC
+            """)
+    List<ServiceQuotationSummaryDTO> findStaffSummaries(
+            @Param("filterByStatus") boolean filterByStatus,
+            @Param("status") String status,
+            @Param("filterByJobCard") boolean filterByJobCard,
+            @Param("jobCardId") UUID jobCardId,
+            @Param("vin") String vin,
+            @Param("filterByFromTime") boolean filterByFromTime,
+            @Param("fromTime") LocalDateTime fromTime,
+            @Param("filterByToTime") boolean filterByToTime,
+            @Param("toTime") LocalDateTime toTime);
 
     @Query(value = """
             SELECT COALESCE(SUM(latest.grand_total), 0)

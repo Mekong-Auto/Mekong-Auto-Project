@@ -2,6 +2,7 @@ package com.mekong.parts.controller;
 
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
+import com.mekong.parts.dto.backorder.PartBackorderCancelRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderReceiveRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderReceiveResponseDTO;
@@ -96,5 +97,18 @@ public class PartBackorderController {
             @Valid @RequestBody PartBackorderReceiveRequestDTO request) {
         PartBackorderReceiveResponseDTO response = backorderService.receiveBackorder(poId, request);
         return ResponseEntity.ok(ApiResponse.ok("Nhận hàng vào kho thành công", response));
+    }
+
+    /**
+     * POST /api/v1/parts/backorders/{poId}/cancel
+     * Hủy đơn đặt hàng bù (Backorder) trước khi hàng về kho (cho phép hủy ở trạng thái DRAFT hoặc ORDERED_FACTORY).
+     * Idempotent nếu đơn đã ở trạng thái CANCELLED; từ chối (409) nếu đơn đang IN_TRANSIT hoặc đã RECEIVED.
+     */
+    @PostMapping("/backorders/{poId}/cancel")
+    public ResponseEntity<ApiResponse<PartBackorderResponseDTO>> cancelBackorder(
+            @PathVariable("poId") UUID poId,
+            @Valid @RequestBody(required = false) PartBackorderCancelRequestDTO request) {
+        PartBackorderResponseDTO response = backorderService.cancelBackorder(poId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Hủy đơn đặt hàng bù (Backorder) thành công", response));
     }
 }

@@ -21,12 +21,17 @@
             ],
             "url": {
               "raw": "{{base_url}}/health",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "health"
-              ]
+              ],
+              "query": []
             }
           }
         }
@@ -43,19 +48,19 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "pm.test('Status code is 200 OK', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
                   "var jsonData = pm.response.json();",
-                  "pm.test(\"Lấy dữ liệu phụ tùng thành công\", function () {",
+                  "pm.test('Lấy dữ liệu phụ tùng thành công', function () {",
                   "    pm.expect(jsonData.success).to.be.true;",
-                  "    pm.expect(jsonData.data.items).to.be.an(\"array\");",
+                  "    pm.expect(jsonData.data.content).to.be.an('array');",
                   "});",
-                  "if (jsonData.data && jsonData.data.items && jsonData.data.items.length > 0) {",
-                  "    var firstPart = jsonData.data.items[0];",
-                  "    pm.environment.set(\"partId\", firstPart.partId);",
-                  "    pm.environment.set(\"partNumber\", firstPart.partNumber);",
-                  "    console.log('Auto-saved partId:', firstPart.partId, 'partNumber:', firstPart.partNumber);",
+                  "if (jsonData.data && jsonData.data.content && jsonData.data.content.length > 0) {",
+                  "    var p = jsonData.data.content[0];",
+                  "    pm.environment.set('partId', p.partId);",
+                  "    pm.environment.set('partNumber', p.partNumber);",
+                  "    console.log('Catalog auto-set: partId=' + p.partId + ', partNumber=' + p.partNumber);",
                   "}"
                 ]
               }
@@ -71,10 +76,15 @@
             ],
             "url": {
               "raw": "{{base_url}}?keyword=&status=ACTIVE&page=0&size=20&sort=partNumber,asc",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
-              "path": [],
+              "path": [
+                "api",
+                "v1",
+                "parts"
+              ],
               "query": [
                 {
                   "key": "keyword",
@@ -112,12 +122,17 @@
             ],
             "url": {
               "raw": "{{base_url}}/{{partId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -133,13 +148,18 @@
             ],
             "url": {
               "raw": "{{base_url}}/code/{{partNumber}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "code",
                 "{{partNumber}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -159,16 +179,46 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"partNumber\": \"TEST-SKU-999\",\n  \"partName\": \"Phụ tùng thử nghiệm Postman\",\n  \"unit\": \"Cái\",\n  \"unitCost\": 100000.00,\n  \"retailPrice\": 150000.00,\n  \"warrantyMonths\": 12,\n  \"minSafetyStock\": 5\n}"
+              "raw": "{\n  \"partNumber\": \"{{tempNewSku}}\",\n  \"partName\": \"Phụ tùng thử nghiệm Postman\",\n  \"unit\": \"Cái\",\n  \"unitCost\": 100000,\n  \"retailPrice\": 150000,\n  \"warrantyMonths\": 12,\n  \"minSafetyStock\": 5\n}"
             },
             "url": {
               "raw": "{{base_url}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
-              "path": []
+              "path": [
+                "api",
+                "v1",
+                "parts"
+              ],
+              "query": []
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var randomSku = 'SKU-TEST-' + Math.floor(Math.random() * 900000 + 100000);",
+                  "pm.environment.set('tempNewSku', randomSku);",
+                  "console.log('Generated tempNewSku:', randomSku);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "2.5 Cập nhật phụ tùng",
@@ -190,12 +240,17 @@
             },
             "url": {
               "raw": "{{base_url}}/{{partId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -211,12 +266,17 @@
             ],
             "url": {
               "raw": "{{base_url}}/{{partId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -240,13 +300,18 @@
             },
             "url": {
               "raw": "{{base_url}}/{{partId}}/status",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "status"
-              ]
+              ],
+              "query": []
             }
           }
         }
@@ -267,10 +332,14 @@
             ],
             "url": {
               "raw": "{{base_url}}/inventory?page=0&size=20",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "inventory"
               ],
               "query": [
@@ -298,10 +367,14 @@
             ],
             "url": {
               "raw": "{{base_url}}/inventory/low-stock?page=0&size=20",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "inventory",
                 "low-stock"
               ],
@@ -317,6 +390,65 @@
               ]
             }
           }
+        },
+        {
+          "name": "3.3 Đề xuất đặt hàng tồn kho tối thiểu (Reorder Suggestions)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/inventory/reorder-suggestions?onlySuggested=false&page=0&size=20",
+              "protocol": "http",
+              "host": [
+                "localhost:8085"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parts",
+                "inventory",
+                "reorder-suggestions"
+              ],
+              "query": [
+                {
+                  "key": "onlySuggested",
+                  "value": "false"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Lấy danh sách đề xuất đặt hàng tự động dựa trên tồn kho tối thiểu và hàng đang về (Read-only, không tạo đơn hay thay đổi tồn kho)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Danh sách đề xuất đặt hàng hợp lệ', function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.success).to.be.true;",
+                  "    pm.expect(jsonData.data.content).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -343,14 +475,19 @@
             },
             "url": {
               "raw": "{{base_url}}/{{partId}}/stock-in/preview",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "stock-in",
                 "preview"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -374,13 +511,18 @@
             },
             "url": {
               "raw": "{{base_url}}/{{partId}}/stock-in",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "stock-in"
-              ]
+              ],
+              "query": []
             }
           }
         }
@@ -401,13 +543,18 @@
             ],
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -423,14 +570,19 @@
             ],
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/preview",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "preview"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -454,14 +606,19 @@
             },
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/preview",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "preview"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -485,14 +642,19 @@
             },
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/reserve",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "reserve"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -516,14 +678,19 @@
             },
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/release",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "release"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -547,14 +714,19 @@
             },
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/issue",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "issue"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -578,15 +750,20 @@
             },
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/backorder-holds/release",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "backorder-holds",
                 "release"
-              ]
+              ],
+              "query": []
             }
           }
         }
@@ -615,14 +792,19 @@
             },
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/backorders",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "backorders"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -638,14 +820,19 @@
             ],
             "url": {
               "raw": "{{base_url}}/job-cards/{{jobCardId}}/backorders",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "job-cards",
                 "{{jobCardId}}",
                 "backorders"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -661,10 +848,14 @@
             ],
             "url": {
               "raw": "{{base_url}}/backorders?page=0&size=20",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "backorders"
               ],
               "query": [
@@ -692,13 +883,18 @@
             ],
             "url": {
               "raw": "{{base_url}}/backorders/{{poId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "backorders",
                 "{{poId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -722,14 +918,55 @@
             },
             "url": {
               "raw": "{{base_url}}/backorders/{{poId}}/receive",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "backorders",
                 "{{poId}}",
                 "receive"
-              ]
+              ],
+              "query": []
+            }
+          }
+        },
+        {
+          "name": "6.5b Hủy đơn đặt hàng bù (Backorder Cancel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cancelReason\": \"Khách hàng hủy lệnh sửa chữa\",\n  \"cancelledBy\": \"{{warehouseStaffId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/backorders/{{poId}}/cancel",
+              "protocol": "http",
+              "host": [
+                "localhost:8085"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "parts",
+                "backorders",
+                "{{poId}}",
+                "cancel"
+              ],
+              "query": []
             }
           }
         },
@@ -749,18 +986,41 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"expectedDeliveryDate\": \"2026-12-15T00:00:00Z\",\n  \"notes\": \"Nhập hàng định kỳ\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantityOrdered\": 50,\n      \"unitCost\": 100000.00\n    }\n  ]\n}"
+              "raw": "{\n  \"requestId\": \"{{$guid}}\",\n  \"createdBy\": \"{{warehouseStaffId}}\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"partNumber\": \"{{partNumber}}\",\n      \"partName\": \"Bộ má phanh trước\",\n      \"quantity\": 10,\n      \"unitCost\": 1200000\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{base_url}}/purchase-orders",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "purchase-orders"
-              ]
+              ],
+              "query": []
             }
-          }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.poId) {",
+                  "    pm.environment.set('poId', jsonData.data.poId);",
+                  "    console.log('Saved poId:', jsonData.data.poId);",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "6.7 Danh sách đơn mua hàng OEM",
@@ -774,10 +1034,14 @@
             ],
             "url": {
               "raw": "{{base_url}}/purchase-orders?page=0&size=20",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "purchase-orders"
               ],
               "query": [
@@ -805,13 +1069,18 @@
             ],
             "url": {
               "raw": "{{base_url}}/purchase-orders/{{poId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "purchase-orders",
                 "{{poId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -835,14 +1104,19 @@
             },
             "url": {
               "raw": "{{base_url}}/purchase-orders/{{poId}}/receive",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "purchase-orders",
                 "{{poId}}",
                 "receive"
-              ]
+              ],
+              "query": []
             }
           }
         }
@@ -871,13 +1145,18 @@
             },
             "url": {
               "raw": "{{base_url}}/{{partId}}/substitutes",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "substitutes"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -893,13 +1172,18 @@
             ],
             "url": {
               "raw": "{{base_url}}/{{partId}}/substitutes",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "substitutes"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -915,14 +1199,19 @@
             ],
             "url": {
               "raw": "{{base_url}}/code/{{partNumber}}/substitutes",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "code",
                 "{{partNumber}}",
                 "substitutes"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -946,14 +1235,19 @@
             },
             "url": {
               "raw": "{{base_url}}/{{partId}}/substitutes/{{substitutePartId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "substitutes",
                 "{{substitutePartId}}"
-              ]
+              ],
+              "query": []
             }
           }
         },
@@ -969,10 +1263,14 @@
             ],
             "url": {
               "raw": "{{base_url}}/{{partId}}/substitutes/{{substitutePartId}}?bidirectional=true",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "{{partId}}",
                 "substitutes",
                 "{{substitutePartId}}"
@@ -1011,13 +1309,18 @@
             },
             "url": {
               "raw": "{{base_url}}/counter-sales/preview",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "counter-sales",
                 "preview"
-              ]
+              ],
+              "query": []
             }
           },
           "event": [
@@ -1026,15 +1329,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "pm.test('Status code is 200 OK', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
                   "var jsonData = pm.response.json();",
-                  "pm.test(\"Preview giỏ hàng trả về tổng tiền và trạng thái khả dụng\", function () {",
+                  "pm.test('Preview giỏ hàng trả về tổng tiền và trạng thái khả dụng', function () {",
                   "    pm.expect(jsonData.success).to.be.true;",
-                  "    pm.expect(jsonData.data).to.have.property(\"totalAmount\");",
-                  "    pm.expect(jsonData.data).to.have.property(\"allAvailable\");",
-                  "});"
+                  "    pm.expect(jsonData.data).to.have.property('totalAmount');",
+                  "    pm.expect(jsonData.data).to.have.property('allAvailable');",
+                  "});",
+                  "if (jsonData.data && jsonData.data.items && jsonData.data.items.length > 0) {",
+                  "    var unitPrice = jsonData.data.items[0].unitPrice;",
+                  "    pm.environment.set('posItemPrice', unitPrice);",
+                  "    console.log('Saved posItemPrice from Preview:', unitPrice);",
+                  "}"
                 ]
               }
             }
@@ -1056,16 +1364,21 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requestId\": \"{{posRequestId}}\",\n  \"warehouseStaffId\": \"{{warehouseStaffId}}\",\n  \"customerId\": \"{{customerId}}\",\n  \"customerName\": \"Khách mua lẻ\",\n  \"customerPhone\": \"0988111222\",\n  \"notes\": \"Bán lẻ tại quầy - Giao dịch gốc\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 2,\n      \"expectedUnitPrice\": 250000.00\n    }\n  ]\n}"
+              "raw": "{\n  \"requestId\": \"{{posRequestId}}\",\n  \"warehouseStaffId\": \"{{warehouseStaffId}}\",\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 2,\n      \"expectedUnitPrice\": {{posItemPrice}}\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{base_url}}/counter-sales",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "counter-sales"
-              ]
+              ],
+              "query": []
             }
           },
           "event": [
@@ -1074,9 +1387,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Sinh requestId một lần duy nhất cho giao dịch mới và lưu vào biến môi trường",
-                  "const newRequestId = pm.variables.replaceIn('{{$guid}}');",
-                  "pm.environment.set(\"posRequestId\", newRequestId);",
+                  "function uuidv4() {",
+                  "  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {",
+                  "    var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);",
+                  "    return v.toString(16);",
+                  "  });",
+                  "}",
+                  "var newRequestId = uuidv4();",
+                  "pm.environment.set('posRequestId', newRequestId);",
                   "console.log('Khởi tạo posRequestId mới:', newRequestId);"
                 ]
               }
@@ -1121,16 +1439,21 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requestId\": \"{{posRequestId}}\",\n  \"warehouseStaffId\": \"{{warehouseStaffId}}\",\n  \"customerId\": \"{{customerId}}\",\n  \"customerName\": \"Khách mua lẻ\",\n  \"customerPhone\": \"0988111222\",\n  \"notes\": \"Bán lẻ tại quầy - Giao dịch gốc\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 2,\n      \"expectedUnitPrice\": 250000.00\n    }\n  ]\n}"
+              "raw": "{\n  \"requestId\": \"{{posRequestId}}\",\n  \"warehouseStaffId\": \"{{warehouseStaffId}}\",\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 2,\n      \"expectedUnitPrice\": {{posItemPrice}}\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{base_url}}/counter-sales",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "counter-sales"
-              ]
+              ],
+              "query": []
             }
           },
           "event": [
@@ -1170,16 +1493,21 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"requestId\": \"{{posRequestId}}\",\n  \"warehouseStaffId\": \"{{warehouseStaffId}}\",\n  \"customerId\": \"{{customerId}}\",\n  \"customerName\": \"Khách mua lẻ\",\n  \"customerPhone\": \"0988111222\",\n  \"notes\": \"Bán lẻ tại quầy - Payload khác gây xung đột\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 3,\n      \"expectedUnitPrice\": 250000.00\n    }\n  ]\n}"
+              "raw": "{\n  \"requestId\": \"{{posRequestId}}\",\n  \"warehouseStaffId\": \"{{warehouseStaffId}}\",\n  \"customerId\": \"{{customerId}}\",\n  \"items\": [\n    {\n      \"partId\": \"{{partId}}\",\n      \"quantity\": 3,\n      \"expectedUnitPrice\": {{posItemPrice}}\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{base_url}}/counter-sales",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "counter-sales"
-              ]
+              ],
+              "query": []
             }
           },
           "event": [
@@ -1213,13 +1541,18 @@
             ],
             "url": {
               "raw": "{{base_url}}/counter-sales/{{saleId}}",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "counter-sales",
                 "{{saleId}}"
-              ]
+              ],
+              "query": []
             }
           },
           "event": [
@@ -1253,10 +1586,14 @@
             ],
             "url": {
               "raw": "{{base_url}}/counter-sales?page=0&size=20",
+              "protocol": "http",
               "host": [
-                "{{base_url}}"
+                "localhost:8085"
               ],
               "path": [
+                "api",
+                "v1",
+                "parts",
                 "counter-sales"
               ],
               "query": [
@@ -1277,13 +1614,13 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "pm.test('Status code is 200 OK', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
                   "var jsonData = pm.response.json();",
-                  "pm.test(\"Danh sách lịch sử có chứa dữ liệu phân trang\", function () {",
+                  "pm.test('Danh sách lịch sử có chứa dữ liệu phân trang', function () {",
                   "    pm.expect(jsonData.success).to.be.true;",
-                  "    pm.expect(jsonData.data.items).to.be.an(\"array\");",
+                  "    pm.expect(jsonData.data.content).to.be.an('array');",
                   "});"
                 ]
               }

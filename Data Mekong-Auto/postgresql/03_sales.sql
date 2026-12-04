@@ -59,7 +59,10 @@ CREATE TABLE IF NOT EXISTS leads (
     lead_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lead_code VARCHAR(40) UNIQUE NULL, -- Mã định danh hiển thị (VD: LEAD-2026-0001)
     customer_id UUID NULL REFERENCES customers(customer_id) ON DELETE SET NULL,
-    assigned_sales_staff_id UUID NOT NULL, -- Tham chiếu mekong_identity.users(user_id)
+    assigned_sales_staff_id UUID NULL, -- Tham chiếu mekong_identity.users(user_id); NULL khi vào kho chưa phân công
+    contact_full_name VARCHAR(160) NULL,
+    contact_phone VARCHAR(20) NULL,
+    contact_email VARCHAR(128) NULL,
     source VARCHAR(32) NOT NULL
         CHECK (source IN ('WEB_PORTAL', 'SHOWROOM_DIRECT', 'HOTLINE', 'FACEBOOK', 'EVENT', 'SHOWROOM', 'WEBSITE', 'PHONE', 'REFERRAL', 'OTHER')),
     interested_model_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_models(model_id): 1=Corolla Cross, 2=Corolla Altis, 3=Hilux
@@ -198,11 +201,88 @@ CREATE TABLE IF NOT EXISTS sales_quotations (
     valid_until TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    promotion_id UUID NULL,
+    promotion_code_snapshot VARCHAR(50) NULL,
+    promotion_discount_amount NUMERIC(15,2) NOT NULL DEFAULT 0.00,
+    promotion_applied_at TIMESTAMPTZ NULL,
+    promotion_snapshot JSONB NULL,
     CONSTRAINT chk_no_self_approval_quotation
-        CHECK (approved_by_manager_id IS NULL OR approved_by_manager_id <> sales_staff_id)
+        CHECK (approved_by_manager_id IS NULL OR approved_by_manager_id <> sales_staff_id),
+    CONSTRAINT fk_sales_quotations_promotion
+        FOREIGN KEY (promotion_id) REFERENCES public.promotions(promotion_id) ON DELETE SET NULL,
+    CONSTRAINT chk_sales_quotations_promo_discount_non_negative
+        CHECK (promotion_discount_amount >= 0),
+    CONSTRAINT chk_sales_quotations_promo_discount_le_total
+        CHECK (promotion_discount_amount <= discount_amount),
+    CONSTRAINT chk_sales_quotations_promo_discount_le_base
+        CHECK (promotion_discount_amount <= base_price),
+    CONSTRAINT chk_sales_quotations_promo_snapshot_consistency
+        CHECK (
+            COALESCE(
+                (
+                    promotion_snapshot IS NULL
+                    AND promotion_id IS NULL
+                    AND promotion_code_snapshot IS NULL
+                    AND promotion_applied_at IS NULL
+                    AND promotion_discount_amount = 0.00
+                )
+                OR
+                (
+                    promotion_snapshot IS NOT NULL
+                    AND jsonb_typeof(promotion_snapshot) = 'object'
+                    AND promotion_code_snapshot IS NOT NULL
+                    AND length(btrim(promotion_code_snapshot)) BETWEEN 1 AND 50
+                    AND promotion_applied_at IS NOT NULL
+                    AND promotion_discount_amount = discount_amount
+                    AND promotion_discount_amount <= base_price
+                    AND jsonb_typeof(promotion_snapshot->'schemaVersion') = 'number'
+                    AND (promotion_snapshot->>'schemaVersion') = '1'
+                    AND jsonb_typeof(promotion_snapshot->'promotionId') = 'string'
+                    AND (promotion_snapshot->>'promotionId') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                    AND (promotion_id IS NULL OR promotion_id = (promotion_snapshot->>'promotionId')::uuid)
+                    AND jsonb_typeof(promotion_snapshot->'promotionCode') = 'string'
+                    AND (promotion_snapshot->>'promotionCode') = promotion_code_snapshot
+                    AND jsonb_typeof(promotion_snapshot->'promotionName') = 'string'
+                    AND length(btrim(promotion_snapshot->>'promotionName')) BETWEEN 1 AND 160
+                    AND jsonb_typeof(promotion_snapshot->'discountType') = 'string'
+                    AND (promotion_snapshot->>'discountType') IN ('AMOUNT', 'PERCENT')
+                    AND jsonb_typeof(promotion_snapshot->'discountValue') = 'number'
+                    AND jsonb_typeof(promotion_snapshot->'termsApplied') = 'object'
+                    AND jsonb_typeof(promotion_snapshot->'variantId') = 'number'
+                    AND (promotion_snapshot->>'variantId') ~ '^[1-9][0-9]*$'
+                    AND (promotion_snapshot->>'variantId')::integer = variant_id
+                    AND jsonb_typeof(promotion_snapshot->'modelCode') = 'string'
+                    AND length(btrim(promotion_snapshot->>'modelCode')) > 0
+                    AND jsonb_typeof(promotion_snapshot->'basePrice') = 'number'
+                    AND (promotion_snapshot->>'basePrice')::numeric(15,2) = base_price
+                    AND (promotion_snapshot->>'basePrice')::numeric = base_price
+                    AND jsonb_typeof(promotion_snapshot->'discountAmount') = 'number'
+                    AND (promotion_snapshot->>'discountAmount')::numeric(15,2) = promotion_discount_amount
+                    AND (promotion_snapshot->>'discountAmount')::numeric = promotion_discount_amount
+                    AND jsonb_typeof(promotion_snapshot->'appliedAt') = 'string'
+                    AND length(btrim(promotion_snapshot->>'appliedAt')) > 0
+                ),
+                FALSE
+            )
+        )
 );
 
 CREATE INDEX IF NOT EXISTS idx_quotations_lead_status ON sales_quotations(lead_id, approval_status);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'sales_quotations'
+          AND column_name = 'promotion_id'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_sales_quotations_promotion_id
+            ON public.sales_quotations(promotion_id)
+            WHERE promotion_id IS NOT NULL;
+    END IF;
+END
+$$;
 
 DROP TRIGGER IF EXISTS trg_sales_quotations_updated_at ON sales_quotations;
 CREATE TRIGGER trg_sales_quotations_updated_at
@@ -530,7 +610,7 @@ VALUES
     ('60000001-0000-4000-8000-000000000001', 'TMV-HEV-2026', 'Ưu đãi Toyota Hybrid Xanh 2026',
      'Tặng gói phụ kiện chính hãng và giảm trực tiếp 15 triệu tiền mặt cho dòng xe Toyota Hybrid (Corolla Cross HEV & Corolla Altis HEV)', 'AMOUNT', 15000000.00,
      '2026-01-01 00:00:00+07', '2026-12-31 23:59:59+07',
-     '{"max_discount": 15000000, "applicable_models": ["COROLLA-CROSS", "COROLLA-ALTIS"]}'::jsonb, 'ACTIVE',
+     '{"max_discount": 15000000, "applicable_models": ["COROLLA-CROSS", "COROLLA-ALTIS"]}'::jsonb, 'PAUSED',
      '11111111-1111-4111-8111-111111111103')
 ON CONFLICT (promotion_code) DO NOTHING;
 

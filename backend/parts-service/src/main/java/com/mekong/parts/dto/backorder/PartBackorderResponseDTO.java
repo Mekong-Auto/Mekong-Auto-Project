@@ -19,6 +19,8 @@ public class PartBackorderResponseDTO {
     private LocalDate expectedDeliveryDate;
     private UUID createdBy;
     private LocalDateTime createdAt;
+    private LocalDateTime cancelledAt;
+    private String cancelReason;
     private UUID targetJobCardId;
     private Integer totalItems;
     private Integer totalQuantityOrdered;
@@ -97,6 +99,22 @@ public class PartBackorderResponseDTO {
         this.createdAt = createdAt;
     }
 
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public void setCancelledAt(LocalDateTime cancelledAt) {
+        this.cancelledAt = cancelledAt;
+    }
+
+    public String getCancelReason() {
+        return cancelReason;
+    }
+
+    public void setCancelReason(String cancelReason) {
+        this.cancelReason = cancelReason;
+    }
+
     public UUID getTargetJobCardId() {
         return targetJobCardId;
     }
@@ -144,6 +162,8 @@ public class PartBackorderResponseDTO {
         private LocalDate expectedDeliveryDate;
         private UUID createdBy;
         private LocalDateTime createdAt;
+        private LocalDateTime cancelledAt;
+        private String cancelReason;
         private UUID targetJobCardId;
         private Integer totalItems;
         private Integer totalQuantityOrdered;
@@ -180,6 +200,16 @@ public class PartBackorderResponseDTO {
             return this;
         }
 
+        public Builder cancelledAt(LocalDateTime cancelledAt) {
+            this.cancelledAt = cancelledAt;
+            return this;
+        }
+
+        public Builder cancelReason(String cancelReason) {
+            this.cancelReason = cancelReason;
+            return this;
+        }
+
         public Builder targetJobCardId(UUID targetJobCardId) {
             this.targetJobCardId = targetJobCardId;
             return this;
@@ -206,8 +236,11 @@ public class PartBackorderResponseDTO {
         }
 
         public PartBackorderResponseDTO build() {
-            return new PartBackorderResponseDTO(poId, poNumber, orderStatus, expectedDeliveryDate,
+            PartBackorderResponseDTO dto = new PartBackorderResponseDTO(poId, poNumber, orderStatus, expectedDeliveryDate,
                     createdBy, createdAt, targetJobCardId, totalItems, totalQuantityOrdered, totalQuantityReceived, items);
+            dto.setCancelledAt(cancelledAt);
+            dto.setCancelReason(cancelReason);
+            return dto;
         }
     }
 }

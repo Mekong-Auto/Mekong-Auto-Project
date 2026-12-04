@@ -28,6 +28,7 @@ import {
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { SalesApiError } from '../../features/sales/services/leads';
+import { createCustomer, listCustomers } from '../../features/sales/services/customers';
 import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from './LeadCreateDialog';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
 import type {
@@ -221,7 +222,7 @@ function filterDemoLeads(
   const matching = records.filter((lead) => {
     const matchesText =
       !query ||
-      [lead.customer?.fullName, lead.customer?.phone]
+      [lead.customer?.fullName ?? lead.contactFullName, lead.customer?.phone ?? lead.contactPhone]
         .join(' ')
         .toLocaleLowerCase('vi')
         .includes(query);
@@ -653,7 +654,9 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => ({
     ...INITIAL_FILTERS,
-    ...(searchParams.get('customerId') ? { customerId: searchParams.get('customerId') ?? undefined } : {}),
+    ...(searchParams.get('customerId')
+      ? { customerId: searchParams.get('customerId') ?? undefined }
+      : {}),
   }));
   const demoMode = demoOnly;
   const [demoRecords, setDemoRecords] = useState(demoLeads);
@@ -718,7 +721,10 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     demoMode ||
     (user
       ? user.permissions.includes('LEAD_VIEW') &&
-        user.roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER')
+        user.roles.some(
+          (role) =>
+            role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER',
+        )
       : false);
   const canCreateLead = demoMode || user?.roles.includes('CAR_SALES_STAFF') === true;
   const pageHotLeads = allMetricLeads.filter((lead) => lead.temperature === 'HOT').length;
@@ -784,11 +790,24 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     }
 
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token hợp lệ.');
+    const phone = values.phone.replace(/\s/g, '');
+    const existingCustomers = await listCustomers(
+      { page: 1, pageSize: 100, q: phone, sort: 'createdAt,desc' },
+      session.accessToken,
+    );
+    const customer =
+      existingCustomers.items.find((item) => item.phone.replace(/\s/g, '') === phone) ??
+      (await createCustomer(
+        {
+          fullName: values.fullName.trim(),
+          phone,
+          ...(values.email.trim() ? { email: values.email.trim() } : {}),
+          ...(values.address.trim() ? { address: values.address.trim() } : {}),
+        },
+        session.accessToken,
+      ));
     const request: CreateLeadRequest = {
-      fullName: values.fullName.trim(),
-      phone: values.phone.replace(/\s/g, ''),
-      ...(values.email.trim() ? { email: values.email.trim() } : {}),
-      ...(values.address.trim() ? { address: values.address.trim() } : {}),
+      customerId: customer.id,
       interestedModelId: values.interestedModelId,
       source: values.source,
       priority: values.priority,
@@ -852,9 +871,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       return;
     }
     await patchLeadMutation.mutateAsync({
-      ...(values.interestedModelId !== null
-        ? { interestedModelId: values.interestedModelId }
-        : {}),
+      ...(values.interestedModelId !== null ? { interestedModelId: values.interestedModelId } : {}),
       source: values.source,
       priority: values.priority,
       budgetMin: values.budgetMin,
@@ -1106,7 +1123,9 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <p className="line-clamp-2 text-[12px] font-extrabold leading-snug text-ink">
-                                    {lead.customer?.fullName ?? 'Chưa có thông tin khách'}
+                                    {lead.customer?.fullName ??
+                                      lead.contactFullName ??
+                                      'Chưa có thông tin khách'}
                                   </p>
                                   {lead.temperature === 'HOT' ? (
                                     <Badge tone={TEMPERATURE_TONES[lead.temperature]}>
@@ -1115,7 +1134,9 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                                   ) : null}
                                 </div>
                                 <p className="mt-1 truncate text-[10.5px] text-muted">
-                                  {lead.customer?.phone ?? 'Chưa có số điện thoại'}
+                                  {lead.customer?.phone ??
+                                    lead.contactPhone ??
+                                    'Chưa có số điện thoại'}
                                 </p>
                                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                                   <Badge tone={STATUS_TONES[lead.status]}>

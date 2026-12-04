@@ -7,4 +7,4 @@ public record SalesFeatureProperties(boolean testDrivesEnabled, boolean quotatio
         boolean vinReservationsEnabled, boolean registrationExpensesEnabled, boolean bankLoanDossiersEnabled,
         boolean vehicleHandoversEnabled, boolean financeConfirmationsEnabled,
         boolean analyticsEnabled, boolean customerProgressEnabled,
-        boolean licenseImageStorageEnabled) { }
+        boolean licenseImageStorageEnabled, boolean promotionsEnabled) { }

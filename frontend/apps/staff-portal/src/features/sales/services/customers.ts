@@ -35,8 +35,14 @@ export async function listCustomers(
   return { items: payload.data, meta: payload.meta };
 }
 
-export async function getCustomer(customerId: string, accessToken: string): Promise<CustomerResponse> {
-  const payload = await getSalesApi<CustomerResponse>(`customers/${encodeURIComponent(customerId)}`, accessToken);
+export async function getCustomer(
+  customerId: string,
+  accessToken: string,
+): Promise<CustomerResponse> {
+  const payload = await getSalesApi<CustomerResponse>(
+    `customers/${encodeURIComponent(customerId)}`,
+    accessToken,
+  );
   if (!payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
     throw new SalesApiError('Sales API trả về hồ sơ khách hàng không đúng cấu trúc mong đợi.');
   }
@@ -50,12 +56,12 @@ export async function createCustomer(
 ): Promise<CustomerResponse> {
   const payload = await postSalesApi<CustomerResponse>('customers', accessToken, request);
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
-    throw new SalesApiError('Sales API trả về hồ sơ khách hàng vừa tạo không đúng cấu trúc mong đợi.');
+    throw new SalesApiError(
+      'Sales API trả về hồ sơ khách hàng vừa tạo không đúng cấu trúc mong đợi.',
+    );
   }
   return payload.data;
 }
-<<<<<<< Updated upstream
-=======
 
 export async function patchCustomer(
   customerId: string,
@@ -68,7 +74,9 @@ export async function patchCustomer(
     request,
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
-    throw new SalesApiError('Sales API trả về hồ sơ khách hàng đã cập nhật không đúng cấu trúc mong đợi.');
+    throw new SalesApiError(
+      'Sales API trả về hồ sơ khách hàng đã cập nhật không đúng cấu trúc mong đợi.',
+    );
   }
   return payload.data;
 }
@@ -103,4 +111,3 @@ export async function findOrCreateCustomerForLead(
 
   return createCustomer({ ...request, phone }, accessToken);
 }
->>>>>>> Stashed changes

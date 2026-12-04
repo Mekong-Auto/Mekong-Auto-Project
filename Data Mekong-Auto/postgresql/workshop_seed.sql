@@ -1,4 +1,4 @@
--- Workshop seed data for Toyota Vios, Fortuner, and Hilux.
+-- Workshop sample VINs use canonical Toyota model codes.
 -- Uses existing workshop tables only.
 INSERT INTO public.customer_vehicles
     (vin, license_plate, customer_id, brand, model, variant, color, production_year,
@@ -6,13 +6,13 @@ INSERT INTO public.customer_vehicles
 VALUES
     ('RL4BZ3CDX00000001', '51A-TEST01', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Vios',
      '1.5G CVT', 'Bạc', 2026, 15000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '30 days', 'VIOS'),
+     CURRENT_DATE - INTERVAL '30 days', 'COROLLA-ALTIS'),
     ('RL4BZ3CDX00000002', '51A-TEST02', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Fortuner',
      '2.4G 4x2', 'Trắng', 2026, 10000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '45 days', 'FORTUNER'),
+     CURRENT_DATE - INTERVAL '45 days', 'COROLLA-CROSS'),
     ('RL4BZ3CDX00000003', '51A-TEST03', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Hilux',
      '2.4E 4x2', 'Xám', 2026, 12000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '60 days', 'HILUX')
+     CURRENT_DATE - INTERVAL '60 days', 'HILUX-REVO')
 ON CONFLICT (vin) DO UPDATE SET
     license_plate = EXCLUDED.license_plate,
     customer_id = EXCLUDED.customer_id,
@@ -30,9 +30,9 @@ ON CONFLICT (vin) DO UPDATE SET
         WHEN 'RL4BZ3CDX00000003' THEN 60
         ELSE 0 END) || ' days')::interval,
     model_code = CASE customer_vehicles.vin
-        WHEN 'RL4BZ3CDX00000001' THEN 'VIOS'
-        WHEN 'RL4BZ3CDX00000002' THEN 'FORTUNER'
-        WHEN 'RL4BZ3CDX00000003' THEN 'HILUX'
+        WHEN 'RL4BZ3CDX00000001' THEN 'COROLLA-ALTIS'
+        WHEN 'RL4BZ3CDX00000002' THEN 'COROLLA-CROSS'
+        WHEN 'RL4BZ3CDX00000003' THEN 'HILUX-REVO'
         ELSE customer_vehicles.model_code
     END;
 
@@ -71,11 +71,11 @@ SELECT
     100000,
     CURRENT_DATE - ((seed_number % 24) || ' days')::interval,
     CASE (seed_number - 4) % 5
-        WHEN 0 THEN 'VIOS'
-        WHEN 1 THEN 'FORTUNER'
-        WHEN 2 THEN 'HILUX'
-        WHEN 3 THEN 'CAMRY'
-        ELSE 'INNOVA-CROSS'
+        WHEN 0 THEN 'COROLLA-ALTIS'
+        WHEN 1 THEN 'COROLLA-CROSS'
+        WHEN 2 THEN 'HILUX-REVO'
+        WHEN 3 THEN 'COROLLA-ALTIS'
+        ELSE 'COROLLA-CROSS'
     END
 FROM generate_series(4, 50) AS g(seed_number)
 ON CONFLICT (vin) DO UPDATE SET
@@ -90,7 +90,7 @@ ON CONFLICT (vin) DO UPDATE SET
     warranty_end_date = COALESCE(customer_vehicles.warranty_end_date, EXCLUDED.warranty_end_date),
     warranty_km_limit = COALESCE(customer_vehicles.warranty_km_limit, EXCLUDED.warranty_km_limit),
     delivered_at = COALESCE(customer_vehicles.delivered_at, EXCLUDED.delivered_at),
-    model_code = COALESCE(customer_vehicles.model_code, EXCLUDED.model_code);
+    model_code = EXCLUDED.model_code;
 
 INSERT INTO public.service_appointments
     (appointment_id, vin, customer_id, service_advisor_id, scheduled_time, mileage_milestone, appointment_type, status,

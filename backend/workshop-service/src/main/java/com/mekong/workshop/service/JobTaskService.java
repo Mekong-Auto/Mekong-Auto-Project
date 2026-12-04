@@ -8,7 +8,9 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.entity.ServiceOperation;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
@@ -47,23 +49,38 @@ public class JobTaskService {
     private final ServiceQuotationRepository quotationRepository;
     private final ServiceBayRepository serviceBayRepository;
     private final WorkshopPersonnelRepository personnelRepository;
+    private final ServiceOperationRepository operationRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           ServiceQuotationRepository quotationRepository,
                           ServiceBayRepository serviceBayRepository,
                           WorkshopPersonnelRepository personnelRepository,
+                          ServiceOperationRepository operationRepository,
                           SimpMessagingTemplate messagingTemplate) {
         this.jobTaskRepository = jobTaskRepository;
         this.quotationRepository = quotationRepository;
         this.serviceBayRepository = serviceBayRepository;
         this.personnelRepository = personnelRepository;
+        this.operationRepository = operationRepository;
         this.messagingTemplate = messagingTemplate;
     }
 
 
     @Transactional
     public JobTask create(UUID jobCardId, JobTask task) {
+        if (task.getOperationCode() != null && !task.getOperationCode().isBlank()) {
+            String operationCode = task.getOperationCode().trim().toUpperCase(Locale.ROOT);
+            ServiceOperation operation = operationRepository.findByOperationCodeAndActiveTrue(operationCode)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Mã thao tác dịch vụ không hợp lệ hoặc đã ngừng hoạt động."));
+            task.setOperationCode(operation.getOperationCode());
+            task.setTaskName(operation.getName());
+            task.setStandardLaborHours(operation.getStandardLaborHours());
+            task.setHourlyRate(operation.getDefaultHourlyRate());
+        } else {
+            task.setOperationCode(null);
+        }
         task.setJobCardId(jobCardId);
         task.setStatus("PENDING");
         task.setTechnicianId(null);

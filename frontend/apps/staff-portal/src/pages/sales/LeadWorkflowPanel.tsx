@@ -295,7 +295,6 @@ export function LeadWorkflowPanel({
   const conversionMutation = useConvertLeadToCustomer(lead?.id ?? null);
   const testDrivesQuery = useLeadTestDrives(lead?.id ?? null, apiReady);
   const quotationsQuery = useLeadQuotations(lead?.id ?? null, apiReady);
-  const convertMutation = useConvertLeadToCustomer(lead?.id ?? null);
   if (!lead) return null;
 
   const terminal = lead.status === 'WON' || lead.status === 'LOST';
@@ -309,7 +308,9 @@ export function LeadWorkflowPanel({
     (user?.roles.includes('SALES_MANAGER') === true || lead.assignedSalesStaffId === user?.id);
   const customerConvertedAt =
     lead.customerConvertedAt ?? conversionMutation.data?.customerConvertedAt ?? null;
-  const phone = lead.customer?.phone?.replace(/\s/g, '');
+  const contactName = lead.customer?.fullName ?? lead.contactFullName;
+  const contactPhone = lead.customer?.phone ?? lead.contactPhone;
+  const phone = contactPhone?.replace(/\s/g, '');
   const statusLabels: Record<LeadResponse['status'], string> = {
     NEW: 'Mới',
     CONTACTED: 'Đang chăm sóc',
@@ -324,7 +325,7 @@ export function LeadWorkflowPanel({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-extrabold text-ink">
-              {lead.customer?.fullName ?? 'Chưa có thông tin khách hàng'}
+              {contactName ?? 'Chưa có thông tin khách hàng'}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[10px] text-muted">{lead.leadCode}</span>
@@ -337,8 +338,8 @@ export function LeadWorkflowPanel({
               </Badge>
               {lead.temperature === 'HOT' ? <Badge tone="danger">HOT</Badge> : null}
             </div>
-            {lead.customer?.phone ? (
-              <p className="mt-1.5 text-[11px] font-semibold text-muted">{lead.customer.phone}</p>
+            {contactPhone ? (
+              <p className="mt-1.5 text-[11px] font-semibold text-muted">{contactPhone}</p>
             ) : null}
           </div>
           {demoMode || canWrite ? (
@@ -387,88 +388,47 @@ export function LeadWorkflowPanel({
             <FilePlus2 size={14} /> Báo giá
           </Button>
         </div>
-        {canViewCustomer ? (
-<<<<<<< Updated upstream
+        {canViewCustomer && lead.customerId ? (
           <div className="mt-2">
-            {lead.customerId && lead.status === 'WON' ? (
-              <Link
-                to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
-              >
-                <Users size={14} /> Mở hồ sơ Customer
-              </Link>
+            {customerConvertedAt ? (
+              <div className="space-y-2">
+                <p className="text-center text-[10.5px] font-semibold text-emerald-700">
+                  Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
+                </p>
+                <Link
+                  to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
+                >
+                  <Users size={14} /> Xem hồ sơ Customer
+                </Link>
+              </div>
             ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-10 w-full"
-                disabled={
-                  !canWrite ||
-                  !apiReady ||
-                  !lead.customerId ||
-                  lead.status === 'LOST' ||
-                  convertMutation.isPending
-                }
-                onClick={() => convertMutation.mutate()}
-                title={lead.customerId ? undefined : 'Lead chưa liên kết với hồ sơ Customer.'}
-              >
-                <Users size={14} />
-                {convertMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
-              </Button>
-            )}
-            {convertMutation.isError ? (
-              <p
-                role="alert"
-                className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-[11px] text-red-800"
-              >
-                {errorMessage(convertMutation.error, 'Không thể chuyển Lead thành Customer.')}
-              </p>
-            ) : null}
-          </div>
-=======
-          lead.customerId ? (
-            <div className="mt-2">
-              {customerConvertedAt ? (
-                <div className="space-y-2">
-                  <p className="text-center text-[10.5px] font-semibold text-emerald-700">
-                    Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
+              <>
+                <Button
+                  size="sm"
+                  className="mt-2 h-10 w-full"
+                  disabled={!canConvert || conversionMutation.isPending}
+                  onClick={() => conversionMutation.mutate()}
+                >
+                  <Users size={14} />
+                  {conversionMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
+                </Button>
+                {lead.status !== 'WON' ? (
+                  <p className="mt-1 text-center text-[10px] text-muted">
+                    Chỉ chuyển đổi khi Lead ở trạng thái Đã mua xe.
                   </p>
-                  <Link
-                    to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
-                  >
-                    <Users size={14} /> Xem hồ sơ Customer
-                  </Link>
-                </div>
-              ) : (
-                <>
-                  <Button
-                    size="sm"
-                    className="mt-2 h-10 w-full"
-                    disabled={!canConvert || conversionMutation.isPending}
-                    onClick={() => conversionMutation.mutate()}
-                  >
-                    <Users size={14} />
-                    {conversionMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
-                  </Button>
-                  {lead.status !== 'WON' ? (
-                    <p className="mt-1 text-center text-[10px] text-muted">
-                      Chỉ chuyển đổi khi Lead ở trạng thái Đã mua xe.
-                    </p>
-                  ) : null}
-                  {conversionMutation.isError ? (
-                    <p className="mt-1 text-center text-[10.5px] text-red-700" role="alert">
-                      {errorMessage(
-                        conversionMutation.error,
-                        'Không thể chuyển Lead thành Customer.',
-                      )}
-                    </p>
-                  ) : null}
-                </>
-              )}
-            </div>
-          ) : null
->>>>>>> Stashed changes
+                ) : null}
+                {conversionMutation.isError ? (
+                  <p className="mt-1 text-center text-[10.5px] text-red-700" role="alert">
+                    {errorMessage(
+                      conversionMutation.error,
+                      'Không thể chuyển Lead thành Customer.',
+                    )}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
         ) : null}
       </div>
 

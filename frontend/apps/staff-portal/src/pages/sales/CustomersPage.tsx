@@ -127,23 +127,6 @@ function preferredContactLabel(method: PreferredContactMethod | null): string {
 
 export function CustomersPage({
   demoOnly = false,
-<<<<<<< Updated upstream
-  managerMode = false,
-}: {
-  demoOnly?: boolean;
-  managerMode?: boolean;
-}) {
-  const [filters, setFilters] = useState(() =>
-    managerMode ? { ...INITIAL_FILTERS, pageSize: 20 } : INITIAL_FILTERS,
-  );
-  const [demoMode, setDemoMode] = useState(demoOnly && !managerMode);
-  const deferredQuery = useDeferredValue(filters.q);
-  const canLoadDatabase = !demoOnly || !managerMode;
-  const customersQuery = useCustomers(
-    { ...filters, q: deferredQuery },
-    !demoMode && canLoadDatabase,
-  );
-=======
   managerView = false,
   canManage = false,
 }: {
@@ -156,7 +139,6 @@ export function CustomersPage({
   const deferredQuery = useDeferredValue(filters.q);
   const customersQuery = useCustomers({ ...filters, q: deferredQuery }, !demoMode);
   const leadsQuery = useLeadMetrics(CUSTOMER_LEAD_FILTERS, !demoMode);
->>>>>>> Stashed changes
   const demoResult = useMemo(() => filterDemoCustomers(filters), [filters]);
   const rows = demoMode ? demoResult.items : (customersQuery.data?.items ?? []);
   const total = demoMode ? demoResult.total : (customersQuery.data?.meta.total ?? 0);
@@ -243,7 +225,7 @@ export function CustomersPage({
             </Link>
           )}
           <p className="mt-0.5 font-mono text-[10px] text-muted">Mã …{customer.id.slice(-4)}</p>
-          </div>
+        </div>
       ),
     },
     {
@@ -332,38 +314,17 @@ export function CustomersPage({
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-<<<<<<< Updated upstream
-        eyebrow={managerMode ? 'Quản lý · Kinh doanh' : 'Kinh doanh · CRM'}
-        title="Hồ sơ khách hàng"
-        sub={
-          managerMode
-            ? 'Danh sách hồ sơ Customer từ CSDL Sales, có thể tìm kiếm và duyệt theo trang.'
-            : 'Tra cứu thông tin khách hàng, kênh liên hệ ưu tiên và trạng thái đồng ý nhận thông tin.'
-=======
         eyebrow="Kinh doanh · CRM"
         title={managerView ? 'Quản lý khách hàng' : 'Khách hàng của tôi'}
         sub={
           managerView
             ? 'Theo dõi hồ sơ khách hàng, nhân viên phụ trách và tiến độ chăm sóc của đội nhóm.'
             : 'Tra cứu hồ sơ khách hàng được giao và lịch chăm sóc liên quan đến các Lead của bạn.'
->>>>>>> Stashed changes
         }
         actions={
           <>
-            <Badge
-              tone={
-                managerMode && demoOnly
-                  ? 'warn'
-                  : demoMode
-                    ? 'warn'
-                    : customersQuery.isSuccess
-                      ? 'success'
-                      : 'neutral'
-              }
-            >
-              {managerMode && demoOnly ? (
-                'CẦN KẾT NỐI SALES API'
-              ) : demoMode ? (
+            <Badge tone={demoMode ? 'warn' : customersQuery.isSuccess ? 'success' : 'neutral'}>
+              {demoMode ? (
                 <>
                   <Database size={12} /> DỮ LIỆU MINH HỌA
                 </>
@@ -375,7 +336,7 @@ export function CustomersPage({
                 'CHƯA KẾT NỐI'
               )}
             </Badge>
-            {!demoOnly && !managerMode ? (
+            {!demoOnly ? (
               <>
                 <Button
                   variant="outline"
@@ -399,17 +360,6 @@ export function CustomersPage({
                 ) : null}
               </>
             ) : null}
-<<<<<<< Updated upstream
-            {managerMode && !demoOnly ? (
-              <Button
-                variant="outline"
-                onClick={() => void customersQuery.refetch()}
-                disabled={customersQuery.isFetching}
-              >
-                <RefreshCw size={14} className={customersQuery.isFetching ? 'animate-spin' : undefined} />
-                Làm mới dữ liệu
-              </Button>
-=======
             {managerView ? (
               <Link
                 to="/staff/sales/leads"
@@ -417,21 +367,10 @@ export function CustomersPage({
               >
                 <Users size={14} /> {canManage ? 'Phân công qua Lead' : 'Xem danh sách Lead'}
               </Link>
->>>>>>> Stashed changes
             ) : null}
           </>
         }
       />
-
-      {managerMode && demoOnly ? (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900" role="status">
-          <Database size={15} className="mt-0.5 shrink-0" />
-          <p>
-            Phiên đăng nhập mẫu không có quyền truy vấn CSDL Customer. Để tránh nhầm 5 hồ sơ minh họa với dữ liệu thật,
-            danh sách mẫu đã được ẩn. Đăng nhập bằng tài khoản kết nối Sales API để tải toàn bộ hồ sơ từ CSDL.
-          </p>
-        </div>
-      ) : null}
 
       {demoMode ? (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
@@ -573,28 +512,11 @@ export function CustomersPage({
         </div>
       ) : null}
 
-<<<<<<< Updated upstream
-      {managerMode && demoOnly ? null : (
-        <Card>
-          <div className="flex flex-col gap-3 border-b border-line p-4">
-          <CardHead
-            title="Danh sách khách hàng"
-            sub={
-              managerMode
-                ? customersQuery.isPending
-                  ? 'Đang tải hồ sơ từ Sales API…'
-                  : customersQuery.isError
-                    ? 'Không tải được dữ liệu CSDL Customer.'
-                    : `${total} hồ sơ từ CSDL Customer · Mặc định hiển thị 20 hồ sơ mỗi trang.`
-                : 'Tìm theo tên, số điện thoại hoặc email.'
-            }
-=======
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-4">
           <CardHead
             title={managerView ? 'Danh sách khách hàng đội nhóm' : 'Danh sách khách hàng được giao'}
             sub="Tìm theo tên, số điện thoại hoặc email. Trạng thái chăm sóc hiển thị theo Lead cập nhật gần nhất."
->>>>>>> Stashed changes
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SearchInput
@@ -674,7 +596,7 @@ export function CustomersPage({
                   onChange={(event) => updateFilter('pageSize', Number(event.target.value))}
                   className="h-8 rounded-lg border border-line bg-white px-2 text-ink"
                 >
-                  {(managerMode ? [20, 50, 100] : [10, 20, 50]).map((pageSize) => (
+                  {[10, 20, 50].map((pageSize) => (
                     <option key={pageSize} value={pageSize}>
                       {pageSize}
                     </option>
@@ -707,8 +629,7 @@ export function CustomersPage({
             </div>
           </>
         ) : null}
-        </Card>
-      )}
+      </Card>
     </div>
   );
 }

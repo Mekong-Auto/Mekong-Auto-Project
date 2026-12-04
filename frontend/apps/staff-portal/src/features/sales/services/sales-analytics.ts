@@ -6,7 +6,7 @@ export interface StaffConversionItem {
   totalLeads: number;
   closedLeads: number;
   handedOverLeads: number;
-  conversionRate: number | string;
+  conversionRate: number | string | null;
 }
 
 export interface StaffConversionResult {
@@ -19,7 +19,7 @@ export interface LeadClassificationBucket {
   totalLeads: number;
   closedLeads: number;
   handedOverLeads: number;
-  conversionRate: number | string;
+  conversionRate: number | string | null;
 }
 
 export interface LeadClassificationAnalytics {
@@ -28,7 +28,7 @@ export interface LeadClassificationAnalytics {
   totalLeads: number;
   totalClosedLeads: number;
   totalHandedOverLeads: number;
-  overallConversionRate: number | string;
+  overallConversionRate: number | string | null;
   classifications: LeadClassificationBucket[];
 }
 
