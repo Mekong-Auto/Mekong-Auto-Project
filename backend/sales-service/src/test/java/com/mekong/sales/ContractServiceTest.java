@@ -52,6 +52,7 @@ class ContractServiceTest {
     private final UUID reservationId = UUID.randomUUID();
     private VinReservation reservation;
     private final CreateContractRequest request = new CreateContractRequest();
+    private Lead lead;
 
     @BeforeEach void setup() {
         when(actors.current()).thenAnswer(invocation -> {
@@ -75,7 +76,7 @@ class ContractServiceTest {
         quotation.setRegistrationFeeEstimated(new BigDecimal("2.00"));
         quotation.setInsuranceEstimated(new BigDecimal("1.01"));
         quotation.setTotalAmount(new BigDecimal("98.00"));
-        var lead = new Lead();
+        lead = new Lead();
         lead.setStatus(LeadStatus.NEW);
         lead.setCustomerId(customerId);
         lead.setAssignedSalesStaffId(b);
@@ -84,6 +85,7 @@ class ContractServiceTest {
             return Optional.of(quotation);
         });
         when(leads.findById(l)).thenReturn(Optional.of(lead));
+        when(leads.lockById(l)).thenReturn(Optional.of(lead));
         when(numbers.next(2026, 0)).thenReturn(new ContractNumberGenerator.Number(2026, 201, "HDMB-2026-0201"));
         when(numbers.next(2026, 201)).thenReturn(new ContractNumberGenerator.Number(2026, 202, "HDMB-2026-0202"));
         when(numbers.next(eq(2026), intThat(i -> i >= 202))).thenAnswer(invocation -> {
@@ -363,6 +365,7 @@ class ContractServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(reservation, "expiresAt", now.minusDays(1));
         for (ContractStatus status : List.of(ContractStatus.DRAFT, ContractStatus.DEPOSITED,
                 ContractStatus.DISBURSED, ContractStatus.FULLY_PAID)) {
+            lead.setStatus(LeadStatus.NEW);
             var contract = new SalesContract("HDMB-2026-0200", reservation, customerId,
                     ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("100.00"));
             org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
@@ -382,6 +385,7 @@ class ContractServiceTest {
         clearInvocations(locks, contracts, handovers, reservations, jdbc, em);
         var managerContract = new SalesContract("HDMB-2026-0201", reservation, customerId,
                 ContractPaymentMethod.CASH, new BigDecimal("100.00"));
+        lead.setStatus(LeadStatus.NEW);
         org.springframework.test.util.ReflectionTestUtils.setField(managerContract, "id", contractId);
         when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
         when(contracts.lockById(contractId)).thenReturn(Optional.of(managerContract));
@@ -390,7 +394,7 @@ class ContractServiceTest {
         when(contracts.saveAndFlush(managerContract)).thenReturn(managerContract);
 
         service.sign(contractId);
-        var order = inOrder(locks, contracts, handovers, reservations, jdbc, em);
+        var order = inOrder(locks, contracts, handovers, reservations, jdbc, em, leads);
         order.verify(locks).configureTimeout();
         order.verify(contracts).lockById(contractId);
         order.verify(handovers).lockByContractId(contractId);
@@ -399,7 +403,8 @@ class ContractServiceTest {
                 org.mockito.ArgumentMatchers.<RowMapper<OffsetDateTime>>any());
         order.verify(contracts).saveAndFlush(managerContract);
         order.verify(em).refresh(managerContract);
-        verifyNoInteractions(leads);
+        order.verify(leads).lockById(l);
+        order.verify(leads).saveAndFlush(lead);
     }
 
     @Test void signBlocksCancelledHandoverCompletedUnconfirmedDepositAndMismatch() {

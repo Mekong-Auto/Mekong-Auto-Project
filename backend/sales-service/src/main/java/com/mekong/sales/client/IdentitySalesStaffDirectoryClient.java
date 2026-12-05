@@ -1,5 +1,6 @@
 package com.mekong.sales.client;
 
+import com.mekong.sales.config.SalesSecurityProperties;
 import com.mekong.sales.dto.response.LeadAssigneeResponse;
 import java.util.List;
 import java.util.UUID;
@@ -23,17 +24,21 @@ public class IdentitySalesStaffDirectoryClient implements SalesStaffDirectory {
             new ParameterizedTypeReference<>() {};
 
     private final RestClient restClient;
+    private final SalesSecurityProperties securityProperties;
 
-    public IdentitySalesStaffDirectoryClient(@Qualifier("identityDirectoryRestClient") RestClient restClient) {
+    public IdentitySalesStaffDirectoryClient(@Qualifier("identityDirectoryRestClient") RestClient restClient,
+            SalesSecurityProperties securityProperties) {
         this.restClient = restClient;
+        this.securityProperties = securityProperties;
     }
 
     @Override
     public List<LeadAssigneeResponse> findActiveSalesStaff() {
         try {
+            String token = accessToken();
             SalesStaffDirectoryResponse response = restClient.get()
                     .uri("/api/v1/auth/internal/sales-staff")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                     .retrieve()
                     .body(RESPONSE_TYPE);
             if (response == null || response.data() == null) {
@@ -60,6 +65,7 @@ public class IdentitySalesStaffDirectoryClient implements SalesStaffDirectory {
 
     @Override
     public boolean isActiveSalesStaff(UUID userId) {
+        if (securityProperties.devAuthEnabled()) return userId != null;
         return findActiveSalesStaff().stream().anyMatch(staff -> staff.id().equals(userId));
     }
 

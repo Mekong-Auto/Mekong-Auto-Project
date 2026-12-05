@@ -108,6 +108,29 @@ class LeadServiceTest {
     }
 
     @Test
+    void createsLegacyCustomerLinkedLeadUsingCustomerProfileContact() {
+        var customer = new Customer();
+        org.springframework.test.util.ReflectionTestUtils.setField(customer, "customerId", customerId);
+        customer.setFullName("Existing customer");
+        customer.setPhone("0987654321");
+        customer.setEmail("existing@example.com");
+        customer.setAddress("Existing address");
+        when(customerService.findForLead(customerId)).thenReturn(customer);
+        var request = createRequest();
+        request.setCustomerId(customerId.toString());
+
+        var response = service.create(request);
+
+        assertThat(response.customerId()).isEqualTo(customerId);
+        var saved = org.mockito.ArgumentCaptor.forClass(Lead.class);
+        verify(leads).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getContactFullName()).isEqualTo("Existing customer");
+        assertThat(saved.getValue().getContactPhone()).isEqualTo("0987654321");
+        assertThat(saved.getValue().getContactEmail()).isEqualTo("existing@example.com");
+        assertThat(saved.getValue().getContactAddress()).isEqualTo("Existing address");
+    }
+
+    @Test
     void managerMustProvideAnActiveSalesStaffAssignee() {
         when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
         var request = createRequest();
@@ -120,6 +143,7 @@ class LeadServiceTest {
 
     @Test
     void convertsLeadToSelectedCustomerAndRecordsConversionOnce() {
+        lead.setStatus(LeadStatus.WON);
         lead.setCustomerId(null);
         var customer = new Customer();
         org.springframework.test.util.ReflectionTestUtils.setField(customer, "customerId", customerId);

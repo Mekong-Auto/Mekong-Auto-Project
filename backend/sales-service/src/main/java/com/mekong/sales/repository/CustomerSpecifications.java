@@ -27,7 +27,9 @@ public final class CustomerSpecifications {
             var lead = assignedLeads.from(Lead.class);
             assignedLeads.select(lead.get("customerId"))
                     .where(builder.equal(lead.get("assignedSalesStaffId"), salesStaffId));
-            return root.get("customerId").in(assignedLeads);
+            return builder.or(
+                    builder.equal(root.get("salesStaffId"), salesStaffId),
+                    root.get("customerId").in(assignedLeads));
         };
     }
 

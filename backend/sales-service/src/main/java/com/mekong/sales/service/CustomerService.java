@@ -48,9 +48,20 @@ public class CustomerService {
     @Transactional
     public CustomerResponse create(CreateCustomerRequest request) {
         checkUnique(request.getPhone(), request.getIdentityNumber());
+        CurrentActor actor = actors.current();
         Customer customer = new Customer();
         mapper.apply(request, customer);
+        if (isStaffOnly(actor)) customer.setSalesStaffId(actor.userId());
         return mapper.response(save(customer));
+    }
+
+    public Customer findForLead(UUID id) {
+        CurrentActor actor = actors.current();
+        if (isStaffOnly(actor)) {
+            return repository.findByIdAndAssignedStaff(id, actor.userId())
+                    .orElseThrow(CustomerNotFoundException::new);
+        }
+        return repository.findById(id).orElseThrow(CustomerNotFoundException::new);
     }
 
     public LeadCustomerConversionPreview findLeadCustomerMatches(
@@ -83,7 +94,8 @@ public class CustomerService {
     }
 
     @Transactional
-    public Customer createFromLeadContact(String fullName, String phone, String email, String address) {
+    public Customer createFromLeadContact(String fullName, String phone, String email, String address,
+            UUID assignedSalesStaffId) {
         String normalizedPhone = normalizePhone(phone);
         if (fullName == null || fullName.isBlank() || normalizedPhone == null) {
             throw new LeadConversionException("LEAD_CONTACT_INCOMPLETE");
@@ -103,6 +115,7 @@ public class CustomerService {
         checkUnique(normalizedPhone, null);
         Customer customer = new Customer();
         mapper.apply(request, customer);
+        customer.setSalesStaffId(assignedSalesStaffId);
         return save(customer);
     }
 
@@ -113,7 +126,10 @@ public class CustomerService {
 
     private boolean canViewCustomer(Customer customer, CurrentActor actor) {
         UUID id = customer.getCustomerId();
-        if (isStaffOnly(actor)) return repository.existsAssignedLead(id, actor.userId());
+        if (isStaffOnly(actor)) {
+            return Objects.equals(customer.getSalesStaffId(), actor.userId())
+                    || repository.existsAssignedLead(id, actor.userId());
+        }
         return true;
     }
 
@@ -143,8 +159,8 @@ public class CustomerService {
         }
         UUID customerId = repository.findByPhone(normalizedPhone)
                 .or(() -> repository.findByNormalizedPhone(normalizedPhone))
+                .filter(customer -> !isStaffOnly(actor) || canViewCustomer(customer, actor))
                 .map(Customer::getCustomerId)
-                .filter(id -> !isStaffOnly(actor) || repository.existsAssignedLead(id, actor.userId()))
                 .orElse(null);
         return new CustomerLookupResponse(customerId);
     }
@@ -180,9 +196,6 @@ public class CustomerService {
         if (isStaffOnly(actor)) {
             return repository.findByIdAndAssignedStaff(id, actor.userId()).orElseThrow(CustomerNotFoundException::new);
         }
-        if (isSalesManagerOnly(actor)) {
-            return repository.findByIdWithLead(id).orElseThrow(CustomerNotFoundException::new);
-        }
         return find(id);
     }
 
@@ -190,20 +203,12 @@ public class CustomerService {
         if (isStaffOnly(actor)) {
             return repository.lockByIdAndAssignedStaff(id, actor.userId()).orElseThrow(CustomerNotFoundException::new);
         }
-        if (isSalesManagerOnly(actor)) {
-            return repository.lockByIdWithLead(id).orElseThrow(CustomerNotFoundException::new);
-        }
         return repository.lockById(id).orElseThrow(CustomerNotFoundException::new);
     }
 
     private static Specification<Customer> visibility(CurrentActor actor) {
         if (isStaffOnly(actor)) return CustomerSpecifications.assignedTo(actor.userId());
-        if (isSalesManagerOnly(actor)) return CustomerSpecifications.linkedToLead();
         return (root, query, builder) -> builder.conjunction();
-    }
-
-    private static boolean isSalesManagerOnly(CurrentActor actor) {
-        return actor.roles().contains("SALES_MANAGER") && !actor.roles().contains("GENERAL_MANAGER");
     }
 
     private static boolean isStaffOnly(CurrentActor actor) {

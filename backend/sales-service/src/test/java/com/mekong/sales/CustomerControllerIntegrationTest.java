@@ -56,6 +56,7 @@ class CustomerControllerIntegrationTest {
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;
+    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactionManager;
     @MockitoBean CustomerRepository repository;
     @MockitoBean com.mekong.sales.repository.LeadRepository leads;
@@ -67,10 +68,8 @@ class CustomerControllerIntegrationTest {
     void setup() {
         when(jdbc.queryForObject("SELECT 1", Integer.class)).thenReturn(1);
         when(repository.findById(id)).thenReturn(Optional.of(customer()));
-        when(repository.findByIdWithLead(id)).thenReturn(Optional.of(customer()));
         when(repository.findByIdAndAssignedStaff(id, UUID.fromString(USER))).thenReturn(Optional.of(customer()));
         when(repository.lockById(id)).thenAnswer(invocation -> Optional.of(customer()));
-        when(repository.lockByIdWithLead(id)).thenAnswer(invocation -> Optional.of(customer()));
         when(repository.lockByIdAndAssignedStaff(id, UUID.fromString(USER))).thenAnswer(invocation -> Optional.of(customer()));
         when(repository.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Customer>>any(),
                 any(org.springframework.data.domain.Pageable.class)))

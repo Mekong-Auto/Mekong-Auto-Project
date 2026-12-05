@@ -53,6 +53,7 @@ class LeadControllerIntegrationTest {
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;
+    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactionManager;
     @MockitoBean CustomerRepository customers;
     @MockitoBean LeadRepository leads;
@@ -74,6 +75,9 @@ class LeadControllerIntegrationTest {
         var customer = new Customer(); customer.setFullName("TEST-P3 Customer"); customer.setPhone("0999300001");
         org.springframework.test.util.ReflectionTestUtils.setField(customer, "customerId", CUSTOMER);
         when(customers.findById(CUSTOMER)).thenReturn(Optional.of(customer));
+        when(customers.findByIdAndAssignedStaff(CUSTOMER, A)).thenReturn(Optional.of(customer));
+        when(customers.existsAssignedLead(CUSTOMER, A)).thenReturn(true);
+        when(leadAssignments.nextAssignedAt(ID)).thenReturn(FIXED_CLOCK.instant());
         when(leads.findByLeadIdAndAssignedSalesStaffId(any(UUID.class), any(UUID.class)))
                 .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0)))
                         .filter(l -> i.getArgument(1).equals(l.getAssignedSalesStaffId())));
@@ -111,6 +115,9 @@ class LeadControllerIntegrationTest {
         return "{\"customerId\":\"" + CUSTOMER + "\",\"interestedModelId\":1,\"source\":\"EVENT\""
                 + (role.equals("SALES_MANAGER") ? ",\"assignedSalesStaffId\":\"" + B + "\"" : "") + "}";
     }
+    private String conversionBody() {
+        return "{\"customerId\":\"" + CUSTOMER + "\",\"createNew\":false}";
+    }
     @Test void sixRoleMatrixAcrossFiveEndpointsAndAnonymous() throws Exception {
         for (String role : com.mekong.sales.security.CurrentActor.ALLOWED_ROLES) {
             boolean read = List.of("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER").contains(role);
@@ -144,6 +151,7 @@ class LeadControllerIntegrationTest {
             mvc.perform(auth(get("/api/v1/sales/leads?assignedSalesStaffId="+A), role, A)).andExpect(status().isOk());
         }
         when(customers.findById(CUSTOMER)).thenReturn(Optional.empty());
+        when(customers.findByIdAndAssignedStaff(CUSTOMER, A)).thenReturn(Optional.empty());
         mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A).contentType("application/json").content(createBody("CAR_SALES_STAFF")))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CUSTOMER_NOT_FOUND"));
     }
@@ -157,23 +165,29 @@ class LeadControllerIntegrationTest {
         assertThat(json.size()).isEqualTo(6); assertThat(json.get("details").size()).isEqualTo(2);
         mvc.perform(auth(patch("/api/v1/sales/leads/"+ID+"/status"), "SALES_MANAGER", A)
                 .contentType("application/json").content("{\"status\":\"WON\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("WON"));
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("LEAD_STATUS_REQUIRES_SIGNED_CONTRACT"));
     }
     @Test void conversionRequiresWonAndOnlyAllowsAssignedStaffOrManager() throws Exception {
         lead.setStatus(LeadStatus.NEW);
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A))
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(conversionBody()))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LEAD_NOT_WON"));
         lead.setStatus(LeadStatus.WON);
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", B))
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", B)
+                        .contentType("application/json").content(conversionBody()))
                 .andExpect(status().isNotFound());
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "GENERAL_MANAGER", A))
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "GENERAL_MANAGER", A)
+                        .contentType("application/json").content(conversionBody()))
                 .andExpect(status().isForbidden());
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A))
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(conversionBody()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.customerId").value(CUSTOMER.toString()))
                 .andExpect(jsonPath("$.data.customerConvertedAt").isNotEmpty())
                 .andExpect(jsonPath("$.data.customerConvertedBy").value(A.toString()));
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "SALES_MANAGER", B))
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "SALES_MANAGER", B)
+                        .contentType("application/json").content(conversionBody()))
                 .andExpect(status().isOk());
     }
     @Test void invalidCreatePatchAndQueryAre400() throws Exception {

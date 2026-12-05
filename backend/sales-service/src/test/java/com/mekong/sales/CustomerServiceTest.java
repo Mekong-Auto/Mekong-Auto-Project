@@ -54,6 +54,23 @@ class CustomerServiceTest {
     }
 
     @Test
+    void directCustomerCreatedByStaffIsOwnedByThatStaff() {
+        UUID staffId = UUID.randomUUID();
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
+        var request = new CreateCustomerRequest();
+        request.setFullName("TEST-P2 Staff customer");
+        request.setPhone("0900000012");
+        when(repository.existsByPhone("0900000012")).thenReturn(false);
+        when(repository.saveAndFlush(any(Customer.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.create(request);
+
+        var saved = ArgumentCaptor.forClass(Customer.class);
+        verify(repository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getSalesStaffId()).isEqualTo(staffId);
+    }
+
+    @Test
     void duplicatePhoneOrIdentityIsConflict() {
         var request = new CreateCustomerRequest();
         request.setFullName("TEST-P2 Duplicate"); request.setPhone("0900000002"); request.setIdentityNumber("TEST-P2-ID-02");
@@ -117,23 +134,35 @@ class CustomerServiceTest {
     }
 
     @Test
-    void salesManagerCanOnlyReadAndUpdateCustomersLinkedToSalesLeads() {
+    void salesManagerCanReadAndUpdateStandaloneCustomers() {
         UUID customerId = UUID.randomUUID();
         when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
         Customer customer = new Customer();
-        customer.setFullName("TEST-P2 Lead Customer");
+        customer.setFullName("TEST-P2 Standalone Customer");
         customer.setPhone("0900000010");
-        when(repository.findByIdWithLead(customerId)).thenReturn(Optional.of(customer));
-        when(repository.lockByIdWithLead(customerId)).thenReturn(Optional.of(customer));
+        when(repository.findById(customerId)).thenReturn(Optional.of(customer));
+        when(repository.lockById(customerId)).thenReturn(Optional.of(customer));
         when(repository.saveAndFlush(customer)).thenReturn(customer);
 
-        assertThat(service.get(customerId).getFullName()).isEqualTo("TEST-P2 Lead Customer");
+        assertThat(service.get(customerId).getFullName()).isEqualTo("TEST-P2 Standalone Customer");
         service.patch(customerId, new PatchCustomerRequest());
 
-        verify(repository).findByIdWithLead(customerId);
-        verify(repository).lockByIdWithLead(customerId);
-        verify(repository, never()).findById(customerId);
-        verify(repository, never()).lockById(customerId);
+        verify(repository).findById(customerId);
+        verify(repository).lockById(customerId);
+    }
+
+    @Test
+    void staffCanReadCustomerCreatedByThemWithoutALead() {
+        UUID staffId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
+        Customer customer = new Customer();
+        customer.setSalesStaffId(staffId);
+        when(repository.findByIdAndAssignedStaff(customerId, staffId)).thenReturn(Optional.of(customer));
+
+        assertThat(service.findForLead(customerId)).isSameAs(customer);
+        assertThat(service.get(customerId)).isNotNull();
+        verify(repository, times(2)).findByIdAndAssignedStaff(customerId, staffId);
     }
 
     @Test

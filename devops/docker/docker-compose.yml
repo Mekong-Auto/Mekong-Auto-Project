@@ -490,8 +490,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      vehicle-service:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
       interval: 15s
@@ -537,9 +535,10 @@ services:
       - mekong-net
 
   # ===========================================================================
-  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE
+  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
   # ===========================================================================
   vehicle-service:
+    profiles: ["pending"]
     build:
       context: ../../backend
       dockerfile: vehicle-service/Dockerfile
@@ -554,18 +553,11 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
-      - VEHICLE_CORS_ALLOWED_ORIGINS=${VEHICLE_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000}
     depends_on:
       postgres:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/health > /dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      start_period: 35s
-      retries: 5
     networks:
       - mekong-net
 
