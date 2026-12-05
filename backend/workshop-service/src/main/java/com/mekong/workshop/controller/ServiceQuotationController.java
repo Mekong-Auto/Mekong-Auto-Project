@@ -1,0 +1,66 @@
+package com.mekong.workshop.controller;
+
+import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.dto.GenerateQuotationRequest;
+import com.mekong.workshop.service.ServiceQuotationService;
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.RequestBody;
+
+@RestController
+@RequestMapping("/api/v1/services")
+public class ServiceQuotationController {
+
+    private final ServiceQuotationService quotationService;
+
+    public ServiceQuotationController(ServiceQuotationService quotationService) {
+        this.quotationService = quotationService;
+    }
+
+    @PostMapping("/job-cards/{jobCardId}/quotations")
+    public ServiceQuotation generate(@PathVariable UUID jobCardId,
+                                     @RequestParam(defaultValue = "0") BigDecimal partsCost,
+                                     @RequestParam(defaultValue = "0.10") BigDecimal taxRate) {
+        return quotationService.generate(jobCardId, partsCost, taxRate);
+    }
+
+    @PostMapping("/job-cards/{jobCardId}/quotations/details")
+    public ServiceQuotation generateWithParts(@PathVariable UUID jobCardId,
+                                              @RequestBody GenerateQuotationRequest request) {
+        return quotationService.generate(jobCardId, request);
+    }
+
+    @PatchMapping("/quotations/{quotationId}/send")
+    public ServiceQuotation send(@PathVariable UUID quotationId) {
+        return quotationService.send(quotationId);
+    }
+
+    @GetMapping("/job-cards/{jobCardId}/quotations")
+    public List<ServiceQuotation> getByJobCard(@PathVariable UUID jobCardId, Authentication authentication) {
+        return quotationService.getByJobCard(jobCardId, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @PatchMapping("/quotations/{quotationId}/approve")
+    public ServiceQuotation approve(@PathVariable UUID quotationId, Authentication authentication) {
+        return quotationService.approve(quotationId, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @PatchMapping("/quotations/{quotationId}/reject")
+    public ServiceQuotation reject(@PathVariable UUID quotationId,
+                                   @RequestParam(required = false) String reason,
+                                   Authentication authentication) {
+        return quotationService.reject(
+                quotationId, reason, WorkshopCustomerIdentity.customerId(authentication));
+    }
+}

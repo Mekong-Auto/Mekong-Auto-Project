@@ -1,0 +1,113 @@
+package com.mekong.workshop.service;
+
+import com.mekong.workshop.dto.VehicleProfileDTO;
+import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
+import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.ServiceQuotationRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class VehicleService {
+
+    private static final List<String> SERVICE_HISTORY_STATUSES = List.of("COMPLETED", "CLOSED");
+
+    private final CustomerVehicleRepository customerVehicleRepository;
+    private final JobCardRepository jobCardRepository;
+    private final ServiceQuotationRepository quotationRepository;
+    private final JobTaskRepository jobTaskRepository;
+
+    public VehicleService(CustomerVehicleRepository customerVehicleRepository,
+                          JobCardRepository jobCardRepository,
+                          ServiceQuotationRepository quotationRepository,
+                          JobTaskRepository jobTaskRepository) {
+        this.customerVehicleRepository = customerVehicleRepository;
+        this.jobCardRepository = jobCardRepository;
+        this.quotationRepository = quotationRepository;
+        this.jobTaskRepository = jobTaskRepository;
+    }
+
+    public VehicleProfileDTO getVehicle(String vin, UUID customerId) {
+        CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
+        return new VehicleProfileDTO(
+                vehicle.getVin(),
+                vehicle.getBrand(),
+                vehicle.getModel(),
+                vehicle.getVariant(),
+                vehicle.getLicensePlate(),
+                vehicle.getProductionYear(),
+                vehicle.getColor(),
+                vehicle.getCurrentMileage(),
+                vehicle.getWarrantyEndDate(),
+                vehicle.getWarrantyKmLimit());
+    }
+
+    public List<VehicleServiceHistoryDTO> getServiceHistory(String vin, UUID customerId) {
+        CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
+        List<JobCard> completedCards = jobCardRepository.findByVinAndStatusIn(
+                vehicle.getVin(), SERVICE_HISTORY_STATUSES);
+        if (completedCards.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> jobCardIds = completedCards.stream().map(JobCard::getId).toList();
+        List<ServiceQuotation> approvedQuotations =
+                quotationRepository.findByJobCardIdInAndStatus(jobCardIds, "APPROVED");
+
+        return completedCards.stream()
+                .map(jobCard -> toHistoryItem(jobCard, approvedQuotations))
+                .filter(item -> item != null)
+                .sorted(Comparator.comparing(
+                        VehicleServiceHistoryDTO::completedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    private VehicleServiceHistoryDTO toHistoryItem(
+            JobCard jobCard, List<ServiceQuotation> approvedQuotations) {
+        ServiceQuotation approvedQuotation = approvedQuotations.stream()
+                .filter(quotation -> jobCard.getId().equals(quotation.getJobCardId()))
+                .max(Comparator.comparing(
+                        ServiceQuotation::getCustomerApprovedAt,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+        if (approvedQuotation == null) {
+            return null;
+        }
+
+        List<String> services = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .map(task -> task.getTaskName())
+                .filter(taskName -> taskName != null && !taskName.isBlank())
+                .toList();
+        return new VehicleServiceHistoryDTO(
+                jobCard.getId(),
+                jobCard.getJobCardNumber(),
+                jobCard.getStatus(),
+                jobCard.getEndTime(),
+                approvedQuotation.getGrandTotal(),
+                services);
+    }
+
+    private CustomerVehicle findOwnedVehicle(String vin, UUID customerId) {
+        String normalizedVin = vin == null ? "" : vin.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!normalizedVin.matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "VIN must be a valid 17-character VIN");
+        }
+        CustomerVehicle vehicle = customerVehicleRepository.findById(normalizedVin)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found"));
+        if (customerId != null && !customerId.equals(vehicle.getCustomerId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicle not found");
+        }
+        return vehicle;
+    }
+}

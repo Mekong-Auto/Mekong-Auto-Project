@@ -1,0 +1,8 @@
+$kind: http-request
+name: http://localhost:8085/api/v1/parts
+description: ""
+url: http://localhost:8085/api/v1/parts?sort=fakeColumn,asc
+method: GET
+queryParams:
+  sort: fakeColumn,asc
+order: 10000

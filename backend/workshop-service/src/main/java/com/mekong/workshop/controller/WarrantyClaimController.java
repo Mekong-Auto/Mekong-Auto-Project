@@ -1,0 +1,47 @@
+package com.mekong.workshop.controller;
+
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.service.WarrantyClaimService;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/v1/services/warranty-claims")
+public class WarrantyClaimController {
+
+    private final WarrantyClaimService warrantyClaimService;
+
+    public WarrantyClaimController(WarrantyClaimService warrantyClaimService) {
+        this.warrantyClaimService = warrantyClaimService;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public WarrantyClaim create(@RequestBody WarrantyClaim claim, Authentication authentication) {
+        return warrantyClaimService.create(claim, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @GetMapping
+    public List<WarrantyClaim> getAll(
+            @RequestParam(required = false) String vin, Authentication authentication) {
+        return warrantyClaimService.getVisibleClaims(
+                vin, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @PatchMapping("/{id}/status")
+    public WarrantyClaim updateStatus(@PathVariable Long id, @RequestParam String status) {
+        return warrantyClaimService.updateStatus(id, status);
+    }
+}
