@@ -3,17 +3,19 @@ import { useAuth } from '@mekong/auth';
 import {
   createLead,
   convertLeadToCustomer,
+  getLeadCustomerMatches,
   getLead,
   listAllLeads,
+  listLeadAssignees,
   listLeads,
   patchLead,
   updateLeadStatus,
 } from '../services/leads';
-import { getSalesApi } from '../services/sales-api';
 import type {
   CreateLeadRequest,
   LeadListFilters,
   LeadStatusUpdateRequest,
+  LeadCustomerConversionRequest,
   PatchLeadRequest,
 } from '../types';
 
@@ -34,6 +36,20 @@ export function useLeads(filters: LeadListFilters, enabled = true) {
     },
   });
 }
+
+export function useLeadAssignees(enabled = true) {
+  const { session, user } = useAuth();
+
+  return useQuery({
+    queryKey: ['sales', 'lead-assignees', user?.id],
+    enabled: Boolean(enabled && session?.accessToken),
+    queryFn: () => {
+      if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token.');
+      return listLeadAssignees(session.accessToken);
+    },
+  });
+}
+
 export function usePatchLead(leadId: string | null) {
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
@@ -49,6 +65,9 @@ export function usePatchLead(leadId: string | null) {
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'customer-linked-leads', user?.id],
+        }),
       ]);
     },
   });
@@ -117,28 +136,36 @@ export function useUpdateLeadStatus(leadId: string | null) {
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'customer-linked-leads', user?.id],
+        }),
       ]);
     },
   });
 }
-
 export function useConvertLeadToCustomer(leadId: string | null) {
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => {
+    mutationFn: (request: LeadCustomerConversionRequest) => {
       if (!session?.accessToken || !leadId) {
         throw new Error('Cần chọn Lead và đăng nhập để chuyển đổi thành Customer.');
       }
-      return convertLeadToCustomer(leadId, session.accessToken);
+      return convertLeadToCustomer(leadId, request, session.accessToken);
     },
     onSuccess: async (lead) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'customer-linked-leads', user?.id],
+        }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'customers', user?.id] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'lead-customer-matches', user?.id, leadId],
+        }),
         queryClient.invalidateQueries({
           queryKey: ['sales', 'customer', user?.id, lead.customerId],
         }),
@@ -147,17 +174,17 @@ export function useConvertLeadToCustomer(leadId: string | null) {
   });
 }
 
-export function useLeadAssignees(enabled = true) {
+export function useLeadCustomerMatches(leadId: string | null, enabled = true) {
   const { session, user } = useAuth();
 
-  return useQuery<LeadAssignee[]>({
-    queryKey: ['sales', 'lead-assignees', user?.id],
-    enabled,
-    queryFn: async () => {
-      if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token.');
-      const payload = await getSalesApi<LeadAssignee[]>('leads/assignees', session.accessToken);
-      return Array.isArray(payload.data) ? payload.data : [];
+  return useQuery({
+    queryKey: ['sales', 'lead-customer-matches', user?.id, leadId],
+    enabled: Boolean(enabled && session?.accessToken && leadId),
+    queryFn: () => {
+      if (!session?.accessToken || !leadId) {
+        throw new Error('Cần chọn Lead và đăng nhập để kiểm tra Customer trùng lặp.');
+      }
+      return getLeadCustomerMatches(leadId, session.accessToken);
     },
-    staleTime: 5 * 60 * 1000,
   });
 }

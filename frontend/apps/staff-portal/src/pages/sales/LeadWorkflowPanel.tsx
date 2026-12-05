@@ -9,13 +9,13 @@ import {
   useLeadQuotations,
   useLeadTestDrives,
 } from '../../features/sales/hooks/use-lead-workflows';
-import { useConvertLeadToCustomer } from '../../features/sales/hooks/use-leads';
 import type {
   CreateQuotationRequest,
   CreateTestDriveRequest,
   LeadActivityType,
   LeadResponse,
 } from '../../features/sales/types';
+import { LeadCustomerConversionDialog } from './LeadCustomerConversionDialog';
 
 function toLocalDateTimeInput(value: Date): string {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -289,25 +289,25 @@ export function LeadWorkflowPanel({
 }) {
   const { session, user } = useAuth();
   const [dialog, setDialog] = useState<'test-drive' | 'quotation' | null>(null);
+  const [conversionDialogOpen, setConversionDialogOpen] = useState(false);
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
-  const conversionMutation = useConvertLeadToCustomer(lead?.id ?? null);
   const testDrivesQuery = useLeadTestDrives(lead?.id ?? null, apiReady);
   const quotationsQuery = useLeadQuotations(lead?.id ?? null, apiReady);
   if (!lead) return null;
 
   const terminal = lead.status === 'WON' || lead.status === 'LOST';
-  const canCreate = canWrite && apiReady && Boolean(lead.customerId) && !terminal;
-  const canSchedule = canWrite && apiReady && !terminal;
-  const canConvert =
+  const canUseActiveLeadActions = canWrite && apiReady && !terminal;
+  const canConvertLead =
     canWrite &&
     apiReady &&
-    lead.status === 'WON' &&
-    Boolean(lead.customerId) &&
     (user?.roles.includes('SALES_MANAGER') === true || lead.assignedSalesStaffId === user?.id);
-  const customerConvertedAt =
-    lead.customerConvertedAt ?? conversionMutation.data?.customerConvertedAt ?? null;
+  const canConvert = canConvertLead && lead.status !== 'LOST';
+  const customerConvertedAt = lead.customerConvertedAt;
+  const convertedCustomerId = customerConvertedAt ? lead.customerId : null;
+  const showCustomerAction =
+    (canConvertLead && lead.status !== 'LOST') || (canViewCustomer && Boolean(convertedCustomerId));
   const contactName = lead.customer?.fullName ?? lead.contactFullName;
   const contactPhone = lead.customer?.phone ?? lead.contactPhone;
   const phone = contactPhone?.replace(/\s/g, '');
@@ -316,7 +316,7 @@ export function LeadWorkflowPanel({
     CONTACTED: 'Đang chăm sóc',
     TEST_DRIVEN: 'Đã lái thử',
     NEGOTIATING: 'Thương lượng',
-    WON: 'Đã mua xe',
+    WON: 'Thành công',
     LOST: 'Không tiềm năng',
   };
   return (
@@ -365,7 +365,7 @@ export function LeadWorkflowPanel({
             size="sm"
             variant="outline"
             className="h-12"
-            disabled={!canSchedule}
+            disabled={!canUseActiveLeadActions}
             onClick={() => onStartActivity('FOLLOW_UP')}
           >
             <CalendarPlus size={14} /> Đặt lịch
@@ -374,7 +374,7 @@ export function LeadWorkflowPanel({
             size="sm"
             variant="outline"
             className="h-12"
-            disabled={!canCreate}
+            disabled={!canUseActiveLeadActions}
             onClick={() => setDialog('test-drive')}
           >
             <Car size={14} /> Lái thử
@@ -382,50 +382,45 @@ export function LeadWorkflowPanel({
           <Button
             size="sm"
             className="h-12"
-            disabled={!canCreate}
+            disabled={!canUseActiveLeadActions}
             onClick={() => setDialog('quotation')}
           >
             <FilePlus2 size={14} /> Báo giá
           </Button>
         </div>
-        {canViewCustomer && lead.customerId ? (
+        {showCustomerAction ? (
           <div className="mt-2">
-            {customerConvertedAt ? (
+            {convertedCustomerId ? (
               <div className="space-y-2">
-                <p className="text-center text-[10.5px] font-semibold text-emerald-700">
-                  Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
-                </p>
-                <Link
-                  to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
-                >
-                  <Users size={14} /> Xem hồ sơ Customer
-                </Link>
+                {customerConvertedAt ? (
+                  <p className="text-center text-[10.5px] font-semibold text-emerald-700">
+                    Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
+                  </p>
+                ) : null}
+                {canViewCustomer && convertedCustomerId ? (
+                  <Link
+                    to={`/staff/sales/customers/${encodeURIComponent(convertedCustomerId)}`}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
+                  >
+                    <Users size={14} /> Mở hồ sơ Customer
+                  </Link>
+                ) : null}
               </div>
             ) : (
               <>
                 <Button
                   size="sm"
                   className="mt-2 h-10 w-full"
-                  disabled={!canConvert || conversionMutation.isPending}
-                  onClick={() => conversionMutation.mutate()}
+                  disabled={!canConvert}
+                  onClick={() => setConversionDialogOpen(true)}
                 >
                   <Users size={14} />
-                  {conversionMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
+                  Chuyển Lead thành Customer
                 </Button>
-                {lead.status !== 'WON' ? (
-                  <p className="mt-1 text-center text-[10px] text-muted">
-                    Chỉ chuyển đổi khi Lead ở trạng thái Đã mua xe.
-                  </p>
-                ) : null}
-                {conversionMutation.isError ? (
-                  <p className="mt-1 text-center text-[10.5px] text-red-700" role="alert">
-                    {errorMessage(
-                      conversionMutation.error,
-                      'Không thể chuyển Lead thành Customer.',
-                    )}
-                  </p>
-                ) : null}
+                <p className="mt-1 text-center text-[10px] text-muted">
+                  Hệ thống sẽ kiểm tra số điện thoại và email để liên kết Customer phù hợp hoặc xác
+                  nhận tạo hồ sơ mới.
+                </p>
               </>
             )}
           </div>
@@ -550,6 +545,12 @@ export function LeadWorkflowPanel({
       {dialog === 'quotation' ? (
         <QuotationDialog lead={lead} onClose={() => setDialog(null)} />
       ) : null}
+      <LeadCustomerConversionDialog
+        key={lead.id}
+        lead={lead}
+        open={conversionDialogOpen}
+        onClose={() => setConversionDialogOpen(false)}
+      />
     </Card>
   );
 }

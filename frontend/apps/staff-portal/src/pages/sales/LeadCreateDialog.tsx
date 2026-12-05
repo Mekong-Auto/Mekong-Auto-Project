@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, X } from 'lucide-react';
 import { Button } from '@mekong/ui';
 import type { LeadPriority, LeadResponse, LeadSource } from '../../features/sales/types';
+import { getVehicleModels } from '../../features/sales/services/vehicle-models';
 
 export interface LeadCreateValues {
   fullName: string;
@@ -38,6 +40,7 @@ const SOURCES: { value: LeadSource; label: string }[] = [
 
 const FIELD_CLASS =
   'mt-1.5 h-10 w-full rounded-xl border border-line bg-white px-3 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
+const MAX_BUDGET_AMOUNT = 9_999_999_999_999.99;
 
 function dateTimeLocal(value: string | null): string {
   if (!value) return '';
@@ -48,24 +51,28 @@ function dateTimeLocal(value: string | null): string {
 
 export function LeadCreateDialog({
   demoMode,
+  accessToken,
   initialLead,
   onClose,
   onCreate,
   onUpdate,
   assigneeOptions,
+  assigneeNotice,
 }: {
   demoMode: boolean;
+  accessToken?: string;
   initialLead?: LeadResponse;
   onClose: () => void;
   onCreate?: (values: LeadCreateValues) => Promise<void>;
   onUpdate?: (values: LeadUpdateValues) => Promise<void>;
   assigneeOptions?: { id: string; name: string }[];
+  assigneeNotice?: string;
 }) {
   const [values, setValues] = useState<LeadCreateValues>({
     fullName: initialLead?.customer?.fullName ?? initialLead?.contactFullName ?? '',
     phone: initialLead?.customer?.phone ?? initialLead?.contactPhone ?? '',
     email: initialLead?.customer?.email ?? initialLead?.contactEmail ?? '',
-    address: '',
+    address: initialLead?.contactAddress ?? '',
     interestedModelId: initialLead?.interestedModelId ?? 0,
     source: initialLead?.source ?? 'SHOWROOM',
     priority: initialLead?.priority ?? 'NORMAL',
@@ -83,6 +90,12 @@ export function LeadCreateDialog({
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const vehicleModelsQuery = useQuery({
+    queryKey: ['vehicle-catalog', 'models'],
+    queryFn: ({ signal }) => getVehicleModels(accessToken ?? '', signal),
+    enabled: !demoMode,
+  });
+  const vehicleModels = vehicleModelsQuery.data ?? [];
 
   const update = <K extends keyof LeadCreateValues>(key: K, value: LeadCreateValues[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -93,6 +106,22 @@ export function LeadCreateDialog({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+    if (!initialLead && !values.email.trim()) {
+      setError('Email là thông tin bắt buộc.');
+      return;
+    }
+    if (!initialLead && !values.address.trim()) {
+      setError('Địa chỉ là thông tin bắt buộc.');
+      return;
+    }
+    if (
+      [values.budgetMin, values.budgetMax].some(
+        (amount) => amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > MAX_BUDGET_AMOUNT),
+      )
+    ) {
+      setError('Mỗi mức ngân sách phải từ 0 đến 9.999.999.999.999,99 VNĐ.');
+      return;
+    }
     if (
       values.budgetMin !== null &&
       values.budgetMax !== null &&
@@ -101,11 +130,16 @@ export function LeadCreateDialog({
       setError('Ngân sách tối thiểu không được lớn hơn ngân sách tối đa.');
       return;
     }
-    if (assigneeOptions && !values.assignedSalesStaffId) {
+    if (
+      assigneeOptions &&
+      (!values.assignedSalesStaffId ||
+        !assigneeOptions.some((assignee) => assignee.id === values.assignedSalesStaffId))
+    ) {
       setError(
-        assigneeOptions.length
-          ? 'Chọn nhân viên phụ trách Lead.'
-          : 'Chưa có nhân viên trong danh sách để phân công Lead.',
+        assigneeNotice ??
+          (assigneeOptions.length
+            ? 'Chọn nhân viên Sales đang hoạt động để phụ trách Lead.'
+            : 'Chưa có nhân viên Sales đang hoạt động để phân công Lead.'),
       );
       return;
     }
@@ -173,7 +207,7 @@ export function LeadCreateDialog({
             <p className="mt-1 text-[11.5px] text-muted">
               {initialLead
                 ? 'Cập nhật nhu cầu và lịch chăm sóc. Thông tin liên hệ Lead không được chỉnh sửa tại đây.'
-                : 'Hệ thống sẽ dùng hồ sơ Customer có cùng số điện thoại hoặc tạo hồ sơ mới khi lưu Lead.'}
+                : 'Lead được lưu độc lập. Có thể tạo Customer khi cần lái thử, báo giá hoặc lập hợp đồng; thành công được ghi nhận sau khi ký hợp đồng và xác nhận tiền cọc.'}
             </p>
           </div>
           <button
@@ -229,9 +263,10 @@ export function LeadCreateDialog({
                 </div>
               </label>
               <label className="text-[11px] font-bold text-ink">
-                Email <span className="font-normal text-muted">(không bắt buộc)</span>
+                Email {!initialLead ? <span className="text-red-600">*</span> : null}
                 <input
                   type="email"
+                  required={!initialLead}
                   maxLength={128}
                   value={values.email}
                   onChange={(event) => update('email', event.target.value)}
@@ -241,8 +276,10 @@ export function LeadCreateDialog({
                 />
               </label>
               <label className="text-[11px] font-bold text-ink">
-                Địa chỉ <span className="font-normal text-muted">(không bắt buộc)</span>
+                Địa chỉ {!initialLead ? <span className="text-red-600">*</span> : null}
                 <input
+                  type="text"
+                  required={!initialLead}
                   maxLength={500}
                   value={values.address}
                   onChange={(event) => update('address', event.target.value)}
@@ -255,7 +292,7 @@ export function LeadCreateDialog({
 
             {!initialLead ? (
               <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-800">
-                Lead được liên kết với hồ sơ Customer ngay khi lưu.
+                Chỉ thông tin liên hệ và nhu cầu mua xe được lưu ở giai đoạn Lead.
               </p>
             ) : null}
             {!initialLead && assigneeOptions ? (
@@ -275,8 +312,11 @@ export function LeadCreateDialog({
                   ))}
                 </select>
                 {!assigneeOptions.length ? (
-                  <span className="mt-1 block font-normal text-amber-700">
-                    Chưa có nhân viên trong danh sách để phân công.
+                  <span
+                    className="mt-1 block font-normal text-amber-700"
+                    role={assigneeNotice ? 'alert' : undefined}
+                  >
+                    {assigneeNotice ?? 'Chưa có nhân viên Sales đang hoạt động để phân công.'}
                   </span>
                 ) : null}
               </label>
@@ -308,24 +348,73 @@ export function LeadCreateDialog({
               <div>
                 <h3 className="text-[12px] font-extrabold text-ink">Nhu cầu mua xe</h3>
                 <p className="mt-1 text-[10.5px] text-muted">
-                  Danh mục xe chưa được nối; nhập mã dòng xe theo dữ liệu Sales.
+                  {demoMode
+                    ? 'Phiên minh họa không kết nối danh mục xe.'
+                    : 'Chọn dòng xe từ danh mục đang hoạt động trong CSDL.'}
                 </p>
               </div>
             </div>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="text-[11px] font-bold text-ink">
                 Mã dòng xe <span className="text-red-600">*</span>
-                <input
-                  type="number"
-                  required={!initialLead}
-                  min={initialLead ? 0 : 1}
-                  step={1}
-                  value={values.interestedModelId || ''}
-                  onChange={(event) =>
-                    update('interestedModelId', event.target.value ? Number(event.target.value) : 0)
-                  }
-                  className={FIELD_CLASS}
-                />
+                {demoMode ? (
+                  <input
+                    type="number"
+                    required={!initialLead}
+                    min={initialLead ? 0 : 1}
+                    step={1}
+                    value={values.interestedModelId || ''}
+                    onChange={(event) =>
+                      update('interestedModelId', event.target.value ? Number(event.target.value) : 0)
+                    }
+                    className={FIELD_CLASS}
+                  />
+                ) : (
+                  <select
+                    required={!initialLead}
+                    value={values.interestedModelId || ''}
+                    onChange={(event) =>
+                      update('interestedModelId', event.target.value ? Number(event.target.value) : 0)
+                    }
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">Chọn dòng xe</option>
+                    {initialLead?.interestedModelId &&
+                    !vehicleModels.some((model) => model.id === initialLead.interestedModelId) ? (
+                      <option value={initialLead.interestedModelId}>
+                        Mã #{initialLead.interestedModelId} (không còn trong danh mục hoạt động)
+                      </option>
+                    ) : null}
+                    {vehicleModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.modelCode} — {model.modelName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!demoMode && vehicleModelsQuery.isPending ? (
+                  <span className="mt-1 block font-normal text-muted">Đang tải danh mục dòng xe…</span>
+                ) : null}
+                {!demoMode && vehicleModelsQuery.isError ? (
+                  <span className="mt-1 block font-normal text-red-700" role="alert">
+                    {vehicleModelsQuery.error.message}{' '}
+                    <button
+                      type="button"
+                      className="font-bold underline"
+                      onClick={() => void vehicleModelsQuery.refetch()}
+                    >
+                      Thử lại
+                    </button>
+                  </span>
+                ) : null}
+                {!demoMode &&
+                vehicleModelsQuery.isSuccess &&
+                vehicleModels.length === 0 &&
+                !initialLead ? (
+                  <span className="mt-1 block font-normal text-amber-700" role="alert">
+                    Danh mục CSDL hiện chưa có dòng xe đang hoạt động.
+                  </span>
+                ) : null}
               </label>
               <label className="text-[11px] font-bold text-ink">
                 Nguồn Lead <span className="text-red-600">*</span>

@@ -2,11 +2,14 @@ import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales
 import type {
   CreateLeadRequest,
   LeadAssignmentRequest,
+  LeadAssignee,
   LeadListFilters,
   LeadResponse,
   PatchLeadRequest,
   LeadStatusUpdateRequest,
   PaginationMeta,
+  LeadCustomerConversionPreview,
+  LeadCustomerConversionRequest,
 } from '../types';
 
 export { SalesApiError } from './sales-api';
@@ -14,6 +17,19 @@ export { SalesApiError } from './sales-api';
 export interface LeadListResult {
   items: LeadResponse[];
   meta: PaginationMeta;
+}
+
+export async function listLeadAssignees(accessToken: string): Promise<LeadAssignee[]> {
+  const payload = await getSalesApi<LeadAssignee[]>('leads/assignees', accessToken);
+  if (
+    !Array.isArray(payload.data) ||
+    payload.data.some(
+      (staff) => !staff || typeof staff.id !== 'string' || typeof staff.name !== 'string',
+    )
+  ) {
+    throw new SalesApiError('Sales API trả về danh sách nhân viên Sales không đúng cấu trúc.');
+  }
+  return payload.data;
 }
 
 export async function listLeads(
@@ -113,17 +129,47 @@ export async function updateLeadStatus(
 
 export async function convertLeadToCustomer(
   leadId: string,
+  request: LeadCustomerConversionRequest,
   accessToken: string,
 ): Promise<LeadResponse> {
   const payload = await postSalesApi<LeadResponse>(
     `leads/${encodeURIComponent(leadId)}/convert-to-customer`,
     accessToken,
-    {},
+    request,
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError(
       'Sales API trả về kết quả chuyển đổi Lead không đúng cấu trúc mong đợi.',
     );
+  }
+  return payload.data;
+}
+
+export async function getLeadCustomerMatches(
+  leadId: string,
+  accessToken: string,
+): Promise<LeadCustomerConversionPreview> {
+  const payload = await getSalesApi<LeadCustomerConversionPreview>(
+    `leads/${encodeURIComponent(leadId)}/customer-matches`,
+    accessToken,
+  );
+  const matches = payload.data?.matches;
+  if (
+    !payload.data ||
+    !Array.isArray(matches) ||
+    typeof payload.data.matchesRequireManager !== 'boolean' ||
+    matches.some(
+      (match) =>
+        !match ||
+        typeof match.id !== 'string' ||
+        typeof match.fullName !== 'string' ||
+        typeof match.phone !== 'string' ||
+        !(typeof match.email === 'string' || match.email === null) ||
+        !Array.isArray(match.matchedBy) ||
+        match.matchedBy.some((value) => typeof value !== 'string'),
+    )
+  ) {
+    throw new SalesApiError('Sales API trả về danh sách Customer trùng khớp không đúng cấu trúc.');
   }
   return payload.data;
 }

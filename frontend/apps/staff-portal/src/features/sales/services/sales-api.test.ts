@@ -74,14 +74,16 @@ describe('Sales API client', () => {
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeResponse(200, { data: convertedLead })));
 
-    await expect(convertLeadToCustomer('lead-1', 'token')).resolves.toEqual(convertedLead);
+    await expect(convertLeadToCustomer('lead-1', { createNew: true }, 'token')).resolves.toEqual(
+      convertedLead,
+    );
 
     const [requestedUrl, requestInit] = vi.mocked(fetch).mock.calls[0];
     expect(String(requestedUrl)).toBe(
       'http://localhost:8082/api/v1/sales/leads/lead-1/convert-to-customer',
     );
     expect(requestInit?.method).toBe('POST');
-    expect(JSON.parse(String(requestInit?.body))).toEqual({});
+    expect(JSON.parse(String(requestInit?.body))).toEqual({ createNew: true });
   });
 
   it.each([

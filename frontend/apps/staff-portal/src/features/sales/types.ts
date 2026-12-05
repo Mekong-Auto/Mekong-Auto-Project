@@ -53,6 +53,7 @@ export interface LeadResponse {
   createdBy: string;
   customerConvertedAt: string | null;
   customerConvertedBy: string | null;
+  contactAddress?: string | null;
 }
 
 export interface PaginationMeta {
@@ -95,13 +96,37 @@ export interface PatchCustomerRequest {
 }
 
 export interface CreateLeadRequest {
-  customerId: string;
+  contactFullName: string;
+  contactPhone: string;
+  contactEmail: string;
+  contactAddress: string;
+  assignedSalesStaffId?: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
   budgetMin?: number;
   budgetMax?: number;
-  assignedSalesStaffId?: string;
+}
+
+export interface LeadCustomerMatch {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  matchedBy: string[];
+}
+
+export interface LeadCustomerConversionPreview {
+  matches: LeadCustomerMatch[];
+  matchesRequireManager: boolean;
+}
+
+export type LeadCustomerConversionRequest =
+  { customerId: string; createNew: false } | { customerId?: never; createNew: true };
+
+export interface LeadAssignee {
+  id: string;
+  name: string;
 }
 
 export interface PatchLeadRequest {
@@ -208,6 +233,7 @@ export type CustomerSort = 'createdAt,desc' | 'createdAt,asc' | 'fullName,asc' |
 export interface CustomerResponse {
   id: string;
   userId: string | null;
+  salesStaffId: string | null;
   identityNumber: string | null;
   fullName: string;
   phone: string;

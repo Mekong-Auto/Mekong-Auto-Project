@@ -211,19 +211,19 @@ Kanban có bốn nhóm:
 - `TEST_DRIVEN` và `NEGOTIATING` — Đang cân nhắc.
 - `WON` và `LOST` — Kết quả.
 
-Thẻ vẫn hiển thị đúng trạng thái backend, mã Lead, khách hàng, nguồn, dòng xe quan tâm, ngân sách, mã nhân viên phụ trách và lịch follow-up có ngày giờ. `WON` được hiển thị là `Sales thắng`, không đồng nghĩa Lead đã chuyển thành Customer. `LOST` hiển thị là `Không tiềm năng`. Các thẻ được chọn để xem hồ sơ, lịch hẹn/báo giá liên quan và nhật ký hoạt động ở khung bên cạnh; nếu màn hình hẹp, bảng có thể cuộn ngang.
+Thẻ vẫn hiển thị đúng trạng thái backend, mã Lead, khách hàng, nguồn, dòng xe quan tâm, ngân sách, mã nhân viên phụ trách và lịch follow-up có ngày giờ. `WON` được hiển thị là `Thành công` và chỉ được ghi nhận sau khi hợp đồng hợp lệ đã ký cùng khoản đặt cọc được xác nhận; đây là kết quả Sales, không đồng nghĩa với chuyển đổi Customer. `LOST` hiển thị là `Không tiềm năng`. Các thẻ được chọn để xem hồ sơ, lịch hẹn/báo giá liên quan và nhật ký hoạt động ở khung bên cạnh; nếu màn hình hẹp, bảng có thể cuộn ngang.
 
-Trang hỗ trợ tìm kiếm, lọc trạng thái/nguồn/mức ưu tiên/quá hạn/chăm sóc hôm nay, sắp xếp và phân trang. Bộ lọc hôm nay được áp dụng trên toàn bộ Lead đã tải, theo múi giờ máy người dùng; KPI tổng hợp theo bộ lọc hiện tại. Không có KPI chuyển đổi vì Backend chưa có endpoint chuyển đổi Lead thành Customer. Không dùng kéo-thả để đổi trạng thái.
+Trang hỗ trợ tìm kiếm, lọc trạng thái/nguồn/mức ưu tiên/quá hạn/chăm sóc hôm nay, sắp xếp và phân trang. Bộ lọc hôm nay được áp dụng trên toàn bộ Lead đã tải, theo múi giờ máy người dùng; KPI tổng hợp theo bộ lọc hiện tại. Kanban không hiển thị KPI chuyển đổi riêng. Không dùng kéo-thả để đổi trạng thái.
 
 ### 7.3. Tạo Lead
 
-Request Backend:
+Request tạo Lead:
 
-- Bắt buộc: `customerId`, `interestedModelId`, `source`.
+- Bắt buộc: `contactFullName`, `contactPhone`, `contactEmail`, `contactAddress`, `interestedModelId`, `source`.
 - Tuỳ chọn: `budgetMin`, `budgetMax`, `priority`.
 - `assignedSalesStaffId` chỉ gửi theo luồng Manager; Staff không được gửi field này vì Backend tự gán owner.
 
-Staff Portal tạo hồ sơ Customer trước (nếu chưa tồn tại), sau đó gửi `POST /api/v1/sales/leads`. Trước khi tạo, giao diện tìm hồ sơ theo số điện thoại và cho chọn Customer đã có. Backend cũng áp dụng ràng buộc số điện thoại duy nhất. Nếu tạo Customer thành công nhưng tạo Lead thất bại, giao diện báo rõ trạng thái tạo một phần để tránh gửi lại Customer.
+Staff Portal gửi `POST /api/v1/sales/leads` để tạo Lead độc lập. Tạo Lead không tạo hoặc liên kết hồ sơ Customer; trường `customerId` không được chấp nhận trong request tạo.
 
 Contract hiện tại khai báo:
 
@@ -234,13 +234,15 @@ Contract hiện tại khai báo:
 ### 7.4. Chức năng
 
 - Trang Kanban hỗ trợ xem/chọn Lead; xem thông tin nhu cầu, mở hồ sơ Customer, sửa mã dòng xe/nguồn/ưu tiên/ngân sách/lịch chăm sóc bằng `PATCH /api/v1/sales/leads/{leadId}`.
-- Nhân viên `CAR_SALES_STAFF` có thể tạo Lead. Sales Manager chưa có thao tác tạo trong UI vì Backend bắt buộc `assignedSalesStaffId`, trong khi frontend chưa có API/danh mục nhân viên để chọn người phụ trách.
+- Nhân viên `CAR_SALES_STAFF` có thể tạo Lead; Sales Manager có thể tạo và phân công Lead qua danh mục nhân viên từ `GET /api/v1/sales/leads/assignees`.
 - Có thể đánh dấu `LOST` bằng `PATCH /api/v1/sales/leads/{leadId}/status`; giao diện yêu cầu lý do trước khi gửi.
-- Có thể chuyển từng bước `NEW` → `CONTACTED` → `TEST_DRIVEN` → `NEGOTIATING` qua status API. Chỉ chọn `TEST_DRIVEN` sau khi khách hoàn tất lái thử; Backend chưa cho phép đánh dấu `WON`.
-- Panel hồ sơ có thao tác gọi điện, đặt lịch chăm sóc, lái thử và tạo báo giá. Đặt lịch chăm sóc mở form hoạt động `FOLLOW_UP`, yêu cầu ngày giờ và gắn với nhân viên đang đăng nhập. API lưu thời điểm follow-up nhưng chưa có dịch vụ nhắc việc tự động. Nút `Ghi hoạt động` cho phép ghi cuộc gọi, ghi chú hoặc tương tác khác vào timeline.
-- Từ Lead có thể tạo và xem lịch lái thử (`POST/GET /api/v1/sales/test-drives`) và báo giá nháp (`POST/GET /api/v1/sales/quotations`). API lái thử yêu cầu VIN và URL ảnh GPLX, chưa có API tải ảnh hoặc nhận địa điểm; API báo giá yêu cầu mã phiên bản và giá, trong khi danh mục phiên bản chưa có API cho Staff Portal.
-- Nút `Chuyển thành Customer` gọi `POST /api/v1/sales/leads/{leadId}/convert`: trong một giao dịch, backend chuyển Lead sang `WON` và lưu `sales_staff_id` trên hồ sơ Customer đã liên kết, theo nhân viên đang phụ trách Lead. Customer API trả thêm `salesStaffId`; cột được thêm bằng migration `Data Mekong-Auto/postgresql/migrations/019_sales_customer_sales_staff.sql`. Lead legacy chưa có `customerId` không thể chuyển đổi vì không có hồ sơ Customer để liên kết. `WON` là kết quả Sales, không xác nhận hợp đồng hay việc giao xe.
-- Danh mục xe và danh mục nhân viên chưa được nối. Form Lead cần nhập mã dòng xe; báo giá cần nhập mã phiên bản; nhân viên phụ trách hiện được biểu diễn bằng ID backend.
+- Có thể chuyển từng bước `NEW` → `CONTACTED` → `TEST_DRIVEN` → `NEGOTIATING` qua status API. Chỉ chọn `TEST_DRIVEN` sau khi khách hoàn tất lái thử; không thể đánh dấu `WON` thủ công.
+- Panel hồ sơ có thao tác gọi điện, đặt lịch chăm sóc, lái thử và tạo báo giá. Đặt lịch chăm sóc mở form hoạt động `FOLLOW_UP`, yêu cầu ngày giờ và gắn với nhân viên đang đăng nhập; có thể dùng khi Lead còn đang hoạt động. API lưu thời điểm follow-up nhưng chưa có dịch vụ nhắc việc tự động. Nút `Ghi hoạt động` cho phép ghi cuộc gọi, ghi chú hoặc tương tác khác vào timeline.
+- Báo giá nháp (`POST/GET /api/v1/sales/quotations`) và lịch lái thử (`POST/GET /api/v1/sales/test-drives`) có thể tạo cho Lead đang hoạt động mà chưa cần chuyển thành Customer; Lead `WON` hoặc `LOST` bị chặn. Lịch lái thử yêu cầu VIN và URL ảnh GPLX; hiện chưa có API tải ảnh hoặc nhận địa điểm. Báo giá yêu cầu mã phiên bản và giá, trong khi danh mục phiên bản chưa có API cho Staff Portal.
+- Chuyển Lead thành Customer là thao tác riêng, không đổi trạng thái Sales của Lead. Giao diện gọi `GET /api/v1/sales/leads/{leadId}/customer-matches` để tìm hồ sơ theo số điện thoại và email đã chuẩn hóa. Nếu có kết quả, nhân viên chọn Customer cần liên kết; nếu không có kết quả, nhân viên xác nhận tạo hồ sơ mới bằng `POST /api/v1/sales/leads/{leadId}/convert-to-customer` với `{ "createNew": true }`. Khi liên kết hồ sơ có sẵn, request dùng `{ "customerId": "...", "createNew": false }`. Backend kiểm tra lại lựa chọn trước khi lưu `customerId`, `customerConvertedAt` và `customerConvertedBy`; không khớp tên đơn thuần để xác định trùng lặp. Nếu hồ sơ trùng khớp nằm ngoài quyền xem của nhân viên, hệ thống chặn tạo Customer mới và yêu cầu quản lý xử lý để tránh trùng lặp.
+- `assignedSalesStaffId` trên Lead là nguồn phân công. Màn quản lý Lead, danh sách/hồ sơ Customer dùng chung danh mục `leads/assignees` để hiển thị cùng tên nhân viên; Customer không có trường phân công riêng. Customer tải tiến độ qua Lead được lọc theo `customerId` lưu trong quan hệ, không suy luận liên kết theo tên/số điện thoại; Customer hiển thị Lead được cập nhật gần nhất.
+- Form Lead tải danh mục dòng xe đang hoạt động từ `GET /api/v1/vehicles/models` (Vehicle Service, bảng `mekong_vehicle.public.vehicle_models`) và gửi `model_id` làm `interestedModelId`. Giao diện yêu cầu email và địa chỉ khi tạo Lead; địa chỉ chỉ được sao chép vào Customer khi người dùng chuyển đổi Lead tường minh. Nếu Vehicle API chưa sẵn sàng, giao diện dùng ba dòng xe Toyota chuẩn (Corolla Cross, Corolla Altis, Hilux).
+- Báo giá cần mã phiên bản; danh mục phiên bản chưa có API cho Staff Portal.
 
 ### 7.5. Lead Activity
 
