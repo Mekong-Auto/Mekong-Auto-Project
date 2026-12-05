@@ -2,14 +2,14 @@ import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales
 import type {
   CreateLeadRequest,
   LeadAssignmentRequest,
+  LeadAssignee,
   LeadListFilters,
   LeadResponse,
   PatchLeadRequest,
   LeadStatusUpdateRequest,
   PaginationMeta,
-  LeadCustomerConversionRequest,
   LeadCustomerConversionPreview,
-  LeadAssignmentResponse,
+  LeadCustomerConversionRequest,
 } from '../types';
 
 export { SalesApiError } from './sales-api';
@@ -17,6 +17,19 @@ export { SalesApiError } from './sales-api';
 export interface LeadListResult {
   items: LeadResponse[];
   meta: PaginationMeta;
+}
+
+export async function listLeadAssignees(accessToken: string): Promise<LeadAssignee[]> {
+  const payload = await getSalesApi<LeadAssignee[]>('leads/assignees', accessToken);
+  if (
+    !Array.isArray(payload.data) ||
+    payload.data.some(
+      (staff) => !staff || typeof staff.id !== 'string' || typeof staff.name !== 'string',
+    )
+  ) {
+    throw new SalesApiError('Sales API trả về danh sách nhân viên Sales không đúng cấu trúc.');
+  }
+  return payload.data;
 }
 
 export async function listLeads(
@@ -116,8 +129,8 @@ export async function updateLeadStatus(
 
 export async function convertLeadToCustomer(
   leadId: string,
-  accessToken: string,
   request: LeadCustomerConversionRequest,
+  accessToken: string,
 ): Promise<LeadResponse> {
   const payload = await postSalesApi<LeadResponse>(
     `leads/${encodeURIComponent(leadId)}/convert-to-customer`,
@@ -132,39 +145,33 @@ export async function convertLeadToCustomer(
   return payload.data;
 }
 
-export async function listLeadAssignees(
+export async function getLeadCustomerMatches(
+  leadId: string,
   accessToken: string,
-): Promise<{ id: string; name: string }[]> {
-  const payload = await getSalesApi<{ id: string; name: string }[]>('leads/assignees', accessToken);
-  if (!Array.isArray(payload.data))
-    throw new SalesApiError('Không tải được danh bạ nhân viên Sales.');
-  return payload.data;
-}
-
-export async function getLeadCustomerMatches(leadId: string, accessToken: string) {
+): Promise<LeadCustomerConversionPreview> {
   const payload = await getSalesApi<LeadCustomerConversionPreview>(
     `leads/${encodeURIComponent(leadId)}/customer-matches`,
     accessToken,
   );
+  const matches = payload.data?.matches;
   if (
     !payload.data ||
-    !Array.isArray(payload.data.matches) ||
-    typeof payload.data.matchesRequireManager !== 'boolean'
+    !Array.isArray(matches) ||
+    typeof payload.data.matchesRequireManager !== 'boolean' ||
+    matches.some(
+      (match) =>
+        !match ||
+        typeof match.id !== 'string' ||
+        typeof match.fullName !== 'string' ||
+        typeof match.phone !== 'string' ||
+        !(typeof match.email === 'string' || match.email === null) ||
+        !Array.isArray(match.matchedBy) ||
+        match.matchedBy.some((value) => typeof value !== 'string'),
+    )
   ) {
-    throw new SalesApiError('Không tải được danh sách Customer phù hợp.');
+    throw new SalesApiError('Sales API trả về danh sách Customer trùng khớp không đúng cấu trúc.');
   }
   return payload.data;
-}
-
-export async function listLeadAssignments(leadId: string, accessToken: string, page = 1) {
-  const payload = await getSalesApi<LeadAssignmentResponse[]>(
-    `leads/${encodeURIComponent(leadId)}/assignments`,
-    accessToken,
-    new URLSearchParams({ page: String(page), pageSize: '20' }),
-  );
-  if (!Array.isArray(payload.data) || !payload.meta)
-    throw new SalesApiError('Không tải được lịch sử phân công.');
-  return { items: payload.data, meta: payload.meta as PaginationMeta };
 }
 
 export async function assignLead(

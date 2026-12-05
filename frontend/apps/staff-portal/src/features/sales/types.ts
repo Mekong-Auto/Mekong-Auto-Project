@@ -35,7 +35,6 @@ export interface LeadResponse {
   contactFullName: string | null;
   contactPhone: string | null;
   contactEmail: string | null;
-  contactAddress?: string | null;
   assignedSalesStaffId: string | null;
   interestedModelId: number | null;
   source: LeadSource;
@@ -54,6 +53,7 @@ export interface LeadResponse {
   createdBy: string;
   customerConvertedAt: string | null;
   customerConvertedBy: string | null;
+  contactAddress?: string | null;
 }
 
 export interface PaginationMeta {
@@ -100,12 +100,33 @@ export interface CreateLeadRequest {
   contactPhone: string;
   contactEmail: string;
   contactAddress: string;
+  assignedSalesStaffId?: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
   budgetMin?: number;
   budgetMax?: number;
-  assignedSalesStaffId?: string;
+}
+
+export interface LeadCustomerMatch {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  matchedBy: string[];
+}
+
+export interface LeadCustomerConversionPreview {
+  matches: LeadCustomerMatch[];
+  matchesRequireManager: boolean;
+}
+
+export type LeadCustomerConversionRequest =
+  { customerId: string; createNew: false } | { customerId?: never; createNew: true };
+
+export interface LeadAssignee {
+  id: string;
+  name: string;
 }
 
 export interface PatchLeadRequest {
@@ -125,30 +146,6 @@ export interface LeadStatusUpdateRequest {
 export interface LeadAssignmentRequest {
   assignedSalesStaffId: string;
   reason?: string;
-}
-
-export type LeadCustomerConversionRequest =
-  { customerId: string; createNew?: false } | { createNew: true; customerId?: never };
-
-export interface LeadCustomerConversionPreview {
-  matches: {
-    id: string;
-    fullName: string;
-    phone: string;
-    email: string | null;
-    matchedBy: string[];
-  }[];
-  matchesRequireManager: boolean;
-}
-
-export interface LeadAssignmentResponse {
-  id: string;
-  leadId: string;
-  fromSalesStaffId: string | null;
-  toSalesStaffId: string;
-  assignedByManagerId: string;
-  reason: string | null;
-  assignedAt: string;
 }
 
 export interface LeadActivityResponse {
@@ -178,7 +175,7 @@ export type TestDriveStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 export interface TestDriveResponse {
   id: string;
   leadId: string;
-  customerId: string | null;
+  customerId: string;
   salesStaffId: string;
   vin: string;
   appointmentDate: string;
@@ -236,6 +233,7 @@ export type CustomerSort = 'createdAt,desc' | 'createdAt,asc' | 'fullName,asc' |
 export interface CustomerResponse {
   id: string;
   userId: string | null;
+  salesStaffId: string | null;
   identityNumber: string | null;
   fullName: string;
   phone: string;
