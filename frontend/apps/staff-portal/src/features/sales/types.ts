@@ -35,6 +35,7 @@ export interface LeadResponse {
   contactFullName: string | null;
   contactPhone: string | null;
   contactEmail: string | null;
+  contactAddress?: string | null;
   assignedSalesStaffId: string | null;
   interestedModelId: number | null;
   source: LeadSource;
@@ -95,7 +96,10 @@ export interface PatchCustomerRequest {
 }
 
 export interface CreateLeadRequest {
-  customerId: string;
+  contactFullName: string;
+  contactPhone: string;
+  contactEmail: string;
+  contactAddress: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
@@ -121,6 +125,30 @@ export interface LeadStatusUpdateRequest {
 export interface LeadAssignmentRequest {
   assignedSalesStaffId: string;
   reason?: string;
+}
+
+export type LeadCustomerConversionRequest =
+  { customerId: string; createNew?: false } | { createNew: true; customerId?: never };
+
+export interface LeadCustomerConversionPreview {
+  matches: {
+    id: string;
+    fullName: string;
+    phone: string;
+    email: string | null;
+    matchedBy: string[];
+  }[];
+  matchesRequireManager: boolean;
+}
+
+export interface LeadAssignmentResponse {
+  id: string;
+  leadId: string;
+  fromSalesStaffId: string | null;
+  toSalesStaffId: string;
+  assignedByManagerId: string;
+  reason: string | null;
+  assignedAt: string;
 }
 
 export interface LeadActivityResponse {
@@ -150,7 +178,7 @@ export type TestDriveStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 export interface TestDriveResponse {
   id: string;
   leadId: string;
-  customerId: string;
+  customerId: string | null;
   salesStaffId: string;
   vin: string;
   appointmentDate: string;

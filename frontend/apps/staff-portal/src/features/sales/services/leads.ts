@@ -7,6 +7,9 @@ import type {
   PatchLeadRequest,
   LeadStatusUpdateRequest,
   PaginationMeta,
+  LeadCustomerConversionRequest,
+  LeadCustomerConversionPreview,
+  LeadAssignmentResponse,
 } from '../types';
 
 export { SalesApiError } from './sales-api';
@@ -114,11 +117,12 @@ export async function updateLeadStatus(
 export async function convertLeadToCustomer(
   leadId: string,
   accessToken: string,
+  request: LeadCustomerConversionRequest,
 ): Promise<LeadResponse> {
   const payload = await postSalesApi<LeadResponse>(
     `leads/${encodeURIComponent(leadId)}/convert-to-customer`,
     accessToken,
-    {},
+    request,
   );
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError(
@@ -126,6 +130,41 @@ export async function convertLeadToCustomer(
     );
   }
   return payload.data;
+}
+
+export async function listLeadAssignees(
+  accessToken: string,
+): Promise<{ id: string; name: string }[]> {
+  const payload = await getSalesApi<{ id: string; name: string }[]>('leads/assignees', accessToken);
+  if (!Array.isArray(payload.data))
+    throw new SalesApiError('Không tải được danh bạ nhân viên Sales.');
+  return payload.data;
+}
+
+export async function getLeadCustomerMatches(leadId: string, accessToken: string) {
+  const payload = await getSalesApi<LeadCustomerConversionPreview>(
+    `leads/${encodeURIComponent(leadId)}/customer-matches`,
+    accessToken,
+  );
+  if (
+    !payload.data ||
+    !Array.isArray(payload.data.matches) ||
+    typeof payload.data.matchesRequireManager !== 'boolean'
+  ) {
+    throw new SalesApiError('Không tải được danh sách Customer phù hợp.');
+  }
+  return payload.data;
+}
+
+export async function listLeadAssignments(leadId: string, accessToken: string, page = 1) {
+  const payload = await getSalesApi<LeadAssignmentResponse[]>(
+    `leads/${encodeURIComponent(leadId)}/assignments`,
+    accessToken,
+    new URLSearchParams({ page: String(page), pageSize: '20' }),
+  );
+  if (!Array.isArray(payload.data) || !payload.meta)
+    throw new SalesApiError('Không tải được lịch sử phân công.');
+  return { items: payload.data, meta: payload.meta as PaginationMeta };
 }
 
 export async function assignLead(

@@ -65,7 +65,7 @@ export function LeadCreateDialog({
     fullName: initialLead?.customer?.fullName ?? initialLead?.contactFullName ?? '',
     phone: initialLead?.customer?.phone ?? initialLead?.contactPhone ?? '',
     email: initialLead?.customer?.email ?? initialLead?.contactEmail ?? '',
-    address: '',
+    address: initialLead?.contactAddress ?? '',
     interestedModelId: initialLead?.interestedModelId ?? 0,
     source: initialLead?.source ?? 'SHOWROOM',
     priority: initialLead?.priority ?? 'NORMAL',
@@ -101,15 +101,6 @@ export function LeadCreateDialog({
       setError('Ngân sách tối thiểu không được lớn hơn ngân sách tối đa.');
       return;
     }
-    if (assigneeOptions && !values.assignedSalesStaffId) {
-      setError(
-        assigneeOptions.length
-          ? 'Chọn nhân viên phụ trách Lead.'
-          : 'Chưa có nhân viên trong danh sách để phân công Lead.',
-      );
-      return;
-    }
-
     setSaving(true);
     try {
       if (initialLead) {
@@ -173,7 +164,7 @@ export function LeadCreateDialog({
             <p className="mt-1 text-[11.5px] text-muted">
               {initialLead
                 ? 'Cập nhật nhu cầu và lịch chăm sóc. Thông tin liên hệ Lead không được chỉnh sửa tại đây.'
-                : 'Hệ thống sẽ dùng hồ sơ Customer có cùng số điện thoại hoặc tạo hồ sơ mới khi lưu Lead.'}
+                : 'Lưu thông tin liên hệ của Lead. Bạn có thể chọn hoặc tạo Customer ở bước chuyển đổi sau.'}
             </p>
           </div>
           <button
@@ -229,9 +220,10 @@ export function LeadCreateDialog({
                 </div>
               </label>
               <label className="text-[11px] font-bold text-ink">
-                Email <span className="font-normal text-muted">(không bắt buộc)</span>
+                Email <span className="text-red-600">*</span>
                 <input
                   type="email"
+                  required={!initialLead}
                   maxLength={128}
                   value={values.email}
                   onChange={(event) => update('email', event.target.value)}
@@ -241,9 +233,10 @@ export function LeadCreateDialog({
                 />
               </label>
               <label className="text-[11px] font-bold text-ink">
-                Địa chỉ <span className="font-normal text-muted">(không bắt buộc)</span>
+                Địa chỉ <span className="text-red-600">*</span>
                 <input
                   maxLength={500}
+                  required={!initialLead}
                   value={values.address}
                   onChange={(event) => update('address', event.target.value)}
                   readOnly={Boolean(initialLead)}
@@ -255,19 +248,18 @@ export function LeadCreateDialog({
 
             {!initialLead ? (
               <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-800">
-                Lead được liên kết với hồ sơ Customer ngay khi lưu.
+                Tạo Lead độc lập; chưa tạo hoặc liên kết hồ sơ Customer.
               </p>
             ) : null}
             {!initialLead && assigneeOptions ? (
               <label className="mt-3 block text-[11px] font-bold text-ink">
-                Nhân viên phụ trách <span className="text-red-600">*</span>
+                Nhân viên phụ trách (có thể để trống)
                 <select
-                  required
                   value={values.assignedSalesStaffId ?? ''}
                   onChange={(event) => update('assignedSalesStaffId', event.target.value)}
                   className={FIELD_CLASS}
                 >
-                  <option value="">Chọn nhân viên</option>
+                  <option value="">Chưa phân công</option>
                   {assigneeOptions.map((assignee) => (
                     <option key={assignee.id} value={assignee.id}>
                       {assignee.name}

@@ -28,11 +28,10 @@ import {
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { SalesApiError } from '../../features/sales/services/leads';
-import { createCustomer, listCustomers } from '../../features/sales/services/customers';
+import { leadCreateRequest } from '../../features/sales/lead-create-request';
 import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from './LeadCreateDialog';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
 import type {
-  CreateLeadRequest,
   CreateLeadActivityRequest,
   LeadActivityResponse,
   LeadActivityType,
@@ -90,14 +89,12 @@ const NEXT_LEAD_STATUS: Partial<Record<LeadStatus, LeadStatus>> = {
   NEW: 'CONTACTED',
   CONTACTED: 'TEST_DRIVEN',
   TEST_DRIVEN: 'NEGOTIATING',
-  NEGOTIATING: 'WON',
 };
 
 const NEXT_STATUS_ACTION: Partial<Record<LeadStatus, string>> = {
   NEW: 'Bắt đầu chăm sóc',
   CONTACTED: 'Đánh dấu đã lái thử',
   TEST_DRIVEN: 'Bắt đầu thương lượng',
-  NEGOTIATING: 'Đánh dấu đã mua xe',
 };
 
 const TEMPERATURE_TONES = {
@@ -427,6 +424,11 @@ function LeadActivityPanel({
           </div>
           {canChangeStatus && !['WON', 'LOST'].includes(lead.status) ? (
             <div>
+              {lead.status === 'NEGOTIATING' ? (
+                <p className="mb-2 text-xs text-muted">
+                  Lead chuyển sang Đã mua xe khi hợp đồng được ghi nhận ký.
+                </p>
+              ) : null}
               {NEXT_LEAD_STATUS[lead.status] ? (
                 <Button
                   size="sm"
@@ -651,7 +653,7 @@ function LeadActivityPanel({
 
 export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const { session, user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => ({
     ...INITIAL_FILTERS,
     ...(searchParams.get('customerId')
@@ -758,16 +760,12 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       const lead: LeadResponse = {
         id: leadId,
         customerId: null,
-        customer: {
-          id: null,
-          fullName: values.fullName.trim(),
-          phone: values.phone.trim(),
-          email: values.email.trim() || null,
-        },
+        customer: null,
         contactFullName: values.fullName.trim(),
         contactPhone: values.phone.trim(),
         contactEmail: values.email.trim() || null,
-        assignedSalesStaffId: null,
+        contactAddress: values.address.trim(),
+        assignedSalesStaffId: user?.id ?? null,
         interestedModelId: values.interestedModelId,
         source: values.source,
         status: 'NEW',
@@ -788,38 +786,32 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       };
       setDemoRecords((current) => [lead, ...current]);
       setSelectedLeadId(lead.id);
-      setFilters((current) => ({ ...current, page: 1, status: '' }));
+      setFilters((current) => ({
+        ...INITIAL_FILTERS,
+        pageSize: current.pageSize,
+        sort: 'createdAt,desc',
+      }));
+      setFollowUpToday(false);
       return;
     }
 
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token hợp lệ.');
-    const phone = values.phone.replace(/\s/g, '');
-    const existingCustomers = await listCustomers(
-      { page: 1, pageSize: 100, q: phone, sort: 'createdAt,desc' },
-      session.accessToken,
-    );
-    const customer =
-      existingCustomers.items.find((item) => item.phone.replace(/\s/g, '') === phone) ??
-      (await createCustomer(
-        {
-          fullName: values.fullName.trim(),
-          phone,
-          ...(values.email.trim() ? { email: values.email.trim() } : {}),
-          ...(values.address.trim() ? { address: values.address.trim() } : {}),
-        },
-        session.accessToken,
-      ));
-    const request: CreateLeadRequest = {
-      customerId: customer.id,
-      interestedModelId: values.interestedModelId,
-      source: values.source,
-      priority: values.priority,
-      ...(values.budgetMin !== null ? { budgetMin: values.budgetMin } : {}),
-      ...(values.budgetMax !== null ? { budgetMax: values.budgetMax } : {}),
-    };
+    const request = leadCreateRequest(values);
     const lead = await createLeadMutation.mutateAsync(request);
     setSelectedLeadId(lead.id);
-    setFilters((current) => ({ ...current, page: 1, status: '' }));
+    setFilters((current) => ({
+      ...INITIAL_FILTERS,
+      pageSize: current.pageSize,
+      sort: 'createdAt,desc',
+    }));
+    setFollowUpToday(false);
+    setSearchParams(
+      (current) => {
+        current.delete('customerId');
+        return current;
+      },
+      { replace: true },
+    );
   };
 
   const handleMarkLost = (reason: string, onSuccess: () => void) => {

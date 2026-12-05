@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
+import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
-import { Link } from 'react-router-dom';
 import { Badge, Button, Card } from '@mekong/ui';
 import {
   useCreateLeadQuotation,
@@ -9,7 +8,8 @@ import {
   useLeadQuotations,
   useLeadTestDrives,
 } from '../../features/sales/hooks/use-lead-workflows';
-import { useConvertLeadToCustomer } from '../../features/sales/hooks/use-leads';
+import { LeadCustomerConversion } from './LeadCustomerConversion';
+import { LeadAssignmentHistory } from './LeadAssignmentHistory';
 import type {
   CreateQuotationRequest,
   CreateTestDriveRequest,
@@ -292,22 +292,13 @@ export function LeadWorkflowPanel({
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
-  const conversionMutation = useConvertLeadToCustomer(lead?.id ?? null);
   const testDrivesQuery = useLeadTestDrives(lead?.id ?? null, apiReady);
   const quotationsQuery = useLeadQuotations(lead?.id ?? null, apiReady);
   if (!lead) return null;
 
   const terminal = lead.status === 'WON' || lead.status === 'LOST';
-  const canCreate = canWrite && apiReady && Boolean(lead.customerId) && !terminal;
-  const canSchedule = canWrite && apiReady && !terminal;
-  const canConvert =
-    canWrite &&
-    apiReady &&
-    lead.status === 'WON' &&
-    Boolean(lead.customerId) &&
-    (user?.roles.includes('SALES_MANAGER') === true || lead.assignedSalesStaffId === user?.id);
-  const customerConvertedAt =
-    lead.customerConvertedAt ?? conversionMutation.data?.customerConvertedAt ?? null;
+  const canCreate = canWrite && apiReady && Boolean(lead.assignedSalesStaffId) && !terminal;
+  const canSchedule = canWrite && apiReady && Boolean(lead.assignedSalesStaffId) && !terminal;
   const contactName = lead.customer?.fullName ?? lead.contactFullName;
   const contactPhone = lead.customer?.phone ?? lead.contactPhone;
   const phone = contactPhone?.replace(/\s/g, '');
@@ -388,48 +379,18 @@ export function LeadWorkflowPanel({
             <FilePlus2 size={14} /> Báo giá
           </Button>
         </div>
-        {canViewCustomer && lead.customerId ? (
-          <div className="mt-2">
-            {customerConvertedAt ? (
-              <div className="space-y-2">
-                <p className="text-center text-[10.5px] font-semibold text-emerald-700">
-                  Đã chuyển thành Customer · {formatDateTime(customerConvertedAt)}
-                </p>
-                <Link
-                  to={`/staff/sales/customers/${encodeURIComponent(lead.customerId)}`}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11.5px] font-bold text-brand-800 transition hover:bg-brand-100"
-                >
-                  <Users size={14} /> Xem hồ sơ Customer
-                </Link>
-              </div>
-            ) : (
-              <>
-                <Button
-                  size="sm"
-                  className="mt-2 h-10 w-full"
-                  disabled={!canConvert || conversionMutation.isPending}
-                  onClick={() => conversionMutation.mutate()}
-                >
-                  <Users size={14} />
-                  {conversionMutation.isPending ? 'Đang chuyển đổi…' : 'Chuyển thành Customer'}
-                </Button>
-                {lead.status !== 'WON' ? (
-                  <p className="mt-1 text-center text-[10px] text-muted">
-                    Chỉ chuyển đổi khi Lead ở trạng thái Đã mua xe.
-                  </p>
-                ) : null}
-                {conversionMutation.isError ? (
-                  <p className="mt-1 text-center text-[10.5px] text-red-700" role="alert">
-                    {errorMessage(
-                      conversionMutation.error,
-                      'Không thể chuyển Lead thành Customer.',
-                    )}
-                  </p>
-                ) : null}
-              </>
-            )}
-          </div>
+        {canViewCustomer && apiReady ? (
+          <LeadCustomerConversion
+            key={lead.id}
+            lead={lead}
+            canConvert={
+              canWrite &&
+              (user?.roles.includes('SALES_MANAGER') === true ||
+                lead.assignedSalesStaffId === user?.id)
+            }
+          />
         ) : null}
+        {apiReady ? <LeadAssignmentHistory key={`history-${lead.id}`} leadId={lead.id} /> : null}
       </div>
 
       {!demoMode && apiReady ? (

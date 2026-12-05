@@ -8,12 +8,16 @@ import {
   listLeads,
   patchLead,
   updateLeadStatus,
+  listLeadAssignees,
+  getLeadCustomerMatches,
+  listLeadAssignments,
 } from '../services/leads';
 import type {
   CreateLeadRequest,
   LeadListFilters,
   LeadStatusUpdateRequest,
   PatchLeadRequest,
+  LeadCustomerConversionRequest,
 } from '../types';
 
 export interface LeadAssignee {
@@ -126,11 +130,11 @@ export function useConvertLeadToCustomer(leadId: string | null) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => {
+    mutationFn: (request: LeadCustomerConversionRequest) => {
       if (!session?.accessToken || !leadId) {
         throw new Error('Cần chọn Lead và đăng nhập để chuyển đổi thành Customer.');
       }
-      return convertLeadToCustomer(leadId, session.accessToken);
+      return convertLeadToCustomer(leadId, session.accessToken, request);
     },
     onSuccess: async (lead) => {
       await Promise.all([
@@ -138,6 +142,9 @@ export function useConvertLeadToCustomer(leadId: string | null) {
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead', user?.id, leadId] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'customers', user?.id] }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'customer-matches', user?.id, leadId],
+        }),
         queryClient.invalidateQueries({
           queryKey: ['sales', 'customer', user?.id, lead.customerId],
         }),
@@ -147,16 +154,36 @@ export function useConvertLeadToCustomer(leadId: string | null) {
 }
 
 export function useLeadAssignees(enabled = true) {
-  const { user } = useAuth();
+  const { session, user } = useAuth();
 
   return useQuery<LeadAssignee[]>({
     queryKey: ['sales', 'lead-assignees', user?.id],
-    enabled,
+    enabled: Boolean(enabled && session?.accessToken && !session.accessToken.startsWith('demo.')),
     queryFn: async () => {
-      const staffId = user?.id;
-      if (!staffId) return [];
-      return [{ id: staffId, name: 'Nhân viên hiện tại' }];
+      if (!session?.accessToken) throw new Error('Cần đăng nhập để tải danh bạ.');
+      return listLeadAssignees(session.accessToken);
     },
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useLeadCustomerMatches(leadId: string, enabled: boolean) {
+  const { session, user } = useAuth();
+  return useQuery({
+    queryKey: ['sales', 'customer-matches', user?.id, leadId],
+    enabled: Boolean(enabled && session?.accessToken && !session.accessToken.startsWith('demo.')),
+    queryFn: () => getLeadCustomerMatches(leadId, session!.accessToken),
+    retry: false,
+  });
+}
+
+export function useLeadAssignments(leadId: string | null, page = 1, enabled = true) {
+  const { session, user } = useAuth();
+  return useQuery({
+    queryKey: ['sales', 'lead-assignments', user?.id, leadId, page],
+    enabled: Boolean(
+      enabled && leadId && session?.accessToken && !session.accessToken.startsWith('demo.'),
+    ),
+    queryFn: () => listLeadAssignments(leadId!, session!.accessToken, page),
   });
 }

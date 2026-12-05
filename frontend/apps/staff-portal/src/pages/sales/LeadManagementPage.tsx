@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -22,11 +22,13 @@ import {
   useLeadActivities,
 } from '../../features/sales/hooks/use-lead-activities';
 import {
-  useConvertLeadToCustomer,
+  useLeadAssignees,
   useCreateLead,
   useLeadMetrics,
 } from '../../features/sales/hooks/use-leads';
-import { findOrCreateCustomerForLead } from '../../features/sales/services/customers';
+import { leadCreateRequest } from '../../features/sales/lead-create-request';
+import { LeadCustomerConversion } from './LeadCustomerConversion';
+import { LeadAssignmentHistory } from './LeadAssignmentHistory';
 import { assignLead } from '../../features/sales/services/leads';
 import {
   getLeadClassification,
@@ -202,18 +204,14 @@ function AssignmentDialog({
   onAssign: (staffId: string, reason: string) => Promise<void>;
 }) {
   const [staffId, setStaffId] = useState('');
-  const [manualStaffId, setManualStaffId] = useState('');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const normalizedManualStaffId = manualStaffId.trim();
-  const manualStaffIdIsValid =
-    !normalizedManualStaffId ||
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(normalizedManualStaffId);
-  const selectedStaffId = normalizedManualStaffId || staffId;
+  const selectedStaffId = staffId;
+  const selectionValid = team.some((member) => member.id === staffId);
 
   const submitAssignment = async () => {
-    if (!selectedStaffId || !manualStaffIdIsValid || submitting) return;
+    if (!selectedStaffId || !selectionValid || submitting) return;
     setSubmitting(true);
     setError('');
     try {
@@ -264,7 +262,6 @@ function AssignmentDialog({
               value={staffId}
               onChange={(event) => {
                 setStaffId(event.target.value);
-                setManualStaffId('');
               }}
               className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[13px] font-medium outline-none focus:border-brand-500"
             >
@@ -276,24 +273,6 @@ function AssignmentDialog({
               ))}
             </select>
           </label>
-          <label className="block text-[12px] font-bold text-ink">
-            Hoặc nhập UUID nhân viên Sales
-            <input
-              value={manualStaffId}
-              onChange={(event) => {
-                setManualStaffId(event.target.value);
-                if (event.target.value) setStaffId('');
-              }}
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              aria-invalid={!manualStaffIdIsValid}
-              className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 font-mono text-[12px] font-medium outline-none focus:border-brand-500"
-            />
-            {!manualStaffIdIsValid ? (
-              <span className="mt-1 block text-[10.5px] font-medium text-red-700" role="alert">
-                Nhập UUID hợp lệ của nhân viên Sales.
-              </span>
-            ) : null}
-          </label>
           {team.length ? (
             <div className="grid gap-2 sm:grid-cols-2">
               {team.map((member) => (
@@ -302,7 +281,6 @@ function AssignmentDialog({
                   type="button"
                   onClick={() => {
                     setStaffId(member.id);
-                    setManualStaffId('');
                   }}
                   className={`rounded-xl border p-3 text-left transition ${
                     staffId === member.id
@@ -319,7 +297,7 @@ function AssignmentDialog({
             </div>
           ) : (
             <p className="rounded-lg bg-amber-50 p-3 text-[11px] text-amber-900">
-              Chưa có nhân viên Sales trong danh sách; có thể nhập UUID ở trên.
+              Chưa có nhân viên Sales đang hoạt động để phân công.
             </p>
           )}
           {teamNotice ? (
@@ -345,10 +323,7 @@ function AssignmentDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Hủy
             </Button>
-            <Button
-              type="submit"
-              disabled={!selectedStaffId || !manualStaffIdIsValid || submitting}
-            >
+            <Button type="submit" disabled={!selectedStaffId || !selectionValid || submitting}>
               <Check size={14} /> {submitting ? 'Đang phân công…' : 'Xác nhận phân công'}
             </Button>
           </div>
@@ -365,7 +340,7 @@ export function LeadManagementPage({
   demoOnly?: boolean;
   readOnly?: boolean;
 }) {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const customerIdFilter = searchParams.get('customerId');
   const { session, user } = useAuth();
   const canAssign = !readOnly;
@@ -438,7 +413,7 @@ export function LeadManagementPage({
 
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId) ?? null;
   const activityQuery = useLeadActivities(selectedLead?.id ?? null, !demoOnly);
-  const conversionMutation = useConvertLeadToCustomer(demoOnly ? null : (selectedLead?.id ?? null));
+  const assigneesQuery = useLeadAssignees(!demoOnly);
   const createActivityMutation = useCreateLeadActivity(selectedLead?.id ?? null);
   const selectedActivities = useMemo(
     () =>
@@ -453,14 +428,7 @@ export function LeadManagementPage({
     [activityQuery.data?.items, demoOnly, selectedLead?.id],
   );
 
-  const team: { id: string; name: string }[] = useMemo(() => {
-    if (demoOnly) return TEAM;
-    const staffIds = new Set([
-      ...leads.flatMap((lead) => (lead.assignedSalesStaffId ? [lead.assignedSalesStaffId] : [])),
-      ...(staffConversionQuery.data?.items ?? []).map((item) => item.salesStaffId),
-    ]);
-    return [...staffIds].map((id) => ({ id, name: `Nhân viên · ${id.slice(0, 8)}` }));
-  }, [demoOnly, leads, staffConversionQuery.data?.items]);
+  const team = demoOnly ? TEAM : (assigneesQuery.data ?? []);
 
   const matchesSearch = (lead: LeadResponse) => {
     const searchText =
@@ -569,6 +537,7 @@ export function LeadManagementPage({
             ...current,
           ]);
         }
+        await queryClient.invalidateQueries({ queryKey: ['sales', 'lead-assignments', user?.id] });
         await queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] });
         await queryClient.invalidateQueries({
           queryKey: ['sales', 'manager-staff-conversion', user?.id],
@@ -583,6 +552,7 @@ export function LeadManagementPage({
         throw error;
       }
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-assignments', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
         queryClient.invalidateQueries({
           queryKey: ['sales', 'manager-staff-conversion', user?.id],
@@ -596,26 +566,20 @@ export function LeadManagementPage({
 
   const createLead = async (values: LeadCreateValues) => {
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token.');
-    const assignedSalesStaffId = values.assignedSalesStaffId?.trim();
-    if (!assignedSalesStaffId) throw new Error('Cần chọn nhân viên phụ trách Lead.');
-    const customer = await findOrCreateCustomerForLead(
-      {
-        fullName: values.fullName.trim(),
-        phone: values.phone,
-        ...(values.email.trim() ? { email: values.email.trim() } : {}),
-        ...(values.address.trim() ? { address: values.address.trim() } : {}),
+    const lead = await createLeadMutation.mutateAsync(leadCreateRequest(values));
+    setSearchParams(
+      (current) => {
+        current.delete('customerId');
+        return current;
       },
-      session.accessToken,
+      { replace: true },
     );
-    const lead = await createLeadMutation.mutateAsync({
-      customerId: customer.id,
-      interestedModelId: values.interestedModelId,
-      source: values.source,
-      priority: values.priority,
-      assignedSalesStaffId,
-      ...(values.budgetMin !== null ? { budgetMin: values.budgetMin } : {}),
-      ...(values.budgetMax !== null ? { budgetMax: values.budgetMax } : {}),
-    });
+    setQuery('');
+    setSourceFilter('');
+    setTemperatureFilter('');
+    setStatusFilter('');
+    setOwnerFilter('');
+    setAttentionOnly(false);
     setSelectedLeadId(lead.id);
     setSelectedIds([]);
   };
@@ -753,6 +717,12 @@ export function LeadManagementPage({
         }
       />
 
+      {!demoOnly && assigneesQuery.isError ? (
+        <div role="alert" className="rounded border border-red-200 p-3">
+          <p>{assigneesQuery.error.message}</p>
+          <Button onClick={() => void assigneesQuery.refetch()}>Tải lại danh bạ</Button>
+        </div>
+      ) : null}
       {demoOnly ? (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
           <AlertCircle size={16} className="mt-0.5 shrink-0" />
@@ -1098,35 +1068,12 @@ export function LeadManagementPage({
                       {selectedLead.assignedSalesStaffId ? 'Điều chuyển Lead' : 'Phân công Lead'}
                     </Button>
                   ) : null}
-                  {selectedLead.status === 'WON' && selectedLead.customerId ? (
-                    selectedLead.customerConvertedAt ? (
-                      <Link
-                        to={`/staff/sales/customers/${encodeURIComponent(selectedLead.customerId)}`}
-                        className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11px] font-bold text-brand-800"
-                      >
-                        Xem hồ sơ Customer đã chuyển đổi
-                      </Link>
-                    ) : canAssign && !demoOnly ? (
-                      <div className="space-y-2">
-                        <Button
-                          size="sm"
-                          className="w-full"
-                          disabled={conversionMutation.isPending}
-                          onClick={() => conversionMutation.mutate()}
-                        >
-                          {conversionMutation.isPending
-                            ? 'Đang chuyển đổi…'
-                            : 'Chuyển thành Customer'}
-                        </Button>
-                        {conversionMutation.isError ? (
-                          <p className="text-[10.5px] text-red-700" role="alert">
-                            {conversionMutation.error instanceof Error
-                              ? conversionMutation.error.message
-                              : 'Không thể chuyển Lead thành Customer.'}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : null
+                  {!demoOnly ? (
+                    <LeadCustomerConversion
+                      key={selectedLead.id}
+                      lead={selectedLead}
+                      canConvert={canAssign}
+                    />
                   ) : null}
                 </div>
                 <div className="p-4">
@@ -1402,7 +1349,9 @@ export function LeadManagementPage({
                         {staffLabel(lead.assignedSalesStaffId, team)}
                       </td>
                       <td className="px-3 py-3 text-[10px] text-muted">
-                        {latestAssignment ? formatDate(latestAssignment.at) : 'Chưa có dữ liệu'}
+                        {demoOnly && latestAssignment
+                          ? formatDate(latestAssignment.at)
+                          : 'Xem lịch sử Lead'}
                       </td>
                       <td className="px-3 py-3 text-[10px] text-muted">
                         {lead.lastContactDate
@@ -1663,10 +1612,16 @@ export function LeadManagementPage({
             <p className="mt-0.5 text-[11px] text-muted">
               {demoOnly
                 ? 'Các thao tác trong phiên minh họa hiện tại.'
-                : 'Các thao tác phân công trong phiên này; backend chưa có API đọc lịch sử đầy đủ.'}
+                : 'Lịch sử được lưu trên hệ thống theo từng Lead.'}
             </p>
           </div>
-          {selectedAssignmentHistory.length ? (
+          {!demoOnly ? (
+            selectedLead ? (
+              <LeadAssignmentHistory key={selectedLead.id} leadId={selectedLead.id} team={team} />
+            ) : (
+              <p className="p-4">Chọn Lead để xem lịch sử phân công.</p>
+            )
+          ) : selectedAssignmentHistory.length ? (
             <ul className="divide-y divide-line">
               {selectedAssignmentHistory.map((entry, index) => (
                 <li
@@ -1701,7 +1656,9 @@ export function LeadManagementPage({
           teamNotice={
             demoOnly
               ? undefined
-              : 'Danh sách hiện chỉ gồm nhân viên có ID trong Lead hoặc analytics. Có thể nhập UUID khác nếu nhân viên chưa xuất hiện trong danh sách.'
+              : assigneesQuery.isError
+                ? 'Không tải được danh bạ. Đóng hộp thoại và thử tải lại.'
+                : 'Danh sách nhân viên Sales đang hoạt động.'
           }
           onClose={() => setAssignmentIds(null)}
           onAssign={assignLeads}
