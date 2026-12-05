@@ -546,6 +546,7 @@ export function LeadWorkflowPanel({
         <QuotationDialog lead={lead} onClose={() => setDialog(null)} />
       ) : null}
       <LeadCustomerConversionDialog
+        key={lead.id}
         lead={lead}
         open={conversionDialogOpen}
         onClose={() => setConversionDialogOpen(false)}

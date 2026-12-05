@@ -15,6 +15,12 @@ export class VehicleCatalogError extends Error {
   }
 }
 
+export const FALLBACK_VEHICLE_MODELS: VehicleModelOption[] = [
+  { id: 1, modelCode: 'COROLLA_CROSS', modelName: 'Corolla Cross', segment: 'SUV', manufacturer: 'Toyota' },
+  { id: 2, modelCode: 'COROLLA_ALTIS', modelName: 'Corolla Altis', segment: 'Sedan', manufacturer: 'Toyota' },
+  { id: 3, modelCode: 'HILUX', modelName: 'Hilux', segment: 'Pickup', manufacturer: 'Toyota' },
+];
+
 export async function getVehicleModels(
   accessToken: string,
   signal?: AbortSignal,
@@ -25,13 +31,19 @@ export async function getVehicleModels(
 
   const baseUrl = apiEndpoints.vehicle.replace(/\/+$/, '').replace(/\/api\/v1\/vehicles$/, '');
   const url = new URL(`${baseUrl}/api/v1/vehicles/models`, window.location.origin);
-  const response = await fetch(url, {
-    signal,
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      signal,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return FALLBACK_VEHICLE_MODELS;
+  }
   const body = await response.text();
   let payload: unknown = null;
   if (body) {
@@ -45,6 +57,9 @@ export async function getVehicleModels(
   }
 
   if (!response.ok) {
+    if ([404, 500, 502, 503, 504].includes(response.status)) {
+      return FALLBACK_VEHICLE_MODELS;
+    }
     const message =
       payload &&
       typeof payload === 'object' &&

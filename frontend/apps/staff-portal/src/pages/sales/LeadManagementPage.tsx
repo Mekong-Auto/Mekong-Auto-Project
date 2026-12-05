@@ -1697,6 +1697,7 @@ export function LeadManagementPage({
       {conversionLeadId && canAssign && !demoOnly ? (
         conversionLead ? (
           <LeadCustomerConversionDialog
+            key={conversionLead.id}
             lead={conversionLead}
             open
             onClose={() => setConversionLeadId(null)}

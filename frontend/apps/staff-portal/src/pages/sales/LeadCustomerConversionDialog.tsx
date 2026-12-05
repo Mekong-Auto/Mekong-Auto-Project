@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@mekong/ui';
 import {
   useConvertLeadToCustomer,
@@ -24,6 +24,10 @@ export function LeadCustomerConversionDialog({
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const matchesQuery = useLeadCustomerMatches(lead.id, open);
   const conversionMutation = useConvertLeadToCustomer(lead.id);
+  useEffect(() => {
+    setSelectedCustomerId('');
+    conversionMutation.reset();
+  }, [lead.id, open]);
   if (!open) return null;
 
   const matches = matchesQuery.data?.matches ?? [];
