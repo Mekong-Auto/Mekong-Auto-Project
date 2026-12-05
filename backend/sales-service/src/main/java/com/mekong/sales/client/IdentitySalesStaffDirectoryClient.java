@@ -5,6 +5,7 @@ import com.mekong.sales.dto.response.LeadAssigneeResponse;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,15 +26,22 @@ public class IdentitySalesStaffDirectoryClient implements SalesStaffDirectory {
 
     private final RestClient restClient;
     private final SalesSecurityProperties securityProperties;
+    private final List<UUID> devStaffIds;
 
     public IdentitySalesStaffDirectoryClient(@Qualifier("identityDirectoryRestClient") RestClient restClient,
-            SalesSecurityProperties securityProperties) {
+            SalesSecurityProperties securityProperties,
+            @Value("${sales.security.dev-staff-ids:}") List<UUID> devStaffIds) {
         this.restClient = restClient;
         this.securityProperties = securityProperties;
+        this.devStaffIds = List.copyOf(devStaffIds);
     }
 
     @Override
     public List<LeadAssigneeResponse> findActiveSalesStaff() {
+        if (securityProperties.devAuthEnabled()) {
+            return devStaffIds.stream().map(id -> new LeadAssigneeResponse(
+                    id, "Sales dev · " + id.toString())).toList();
+        }
         try {
             String token = accessToken();
             SalesStaffDirectoryResponse response = restClient.get()
@@ -65,7 +73,7 @@ public class IdentitySalesStaffDirectoryClient implements SalesStaffDirectory {
 
     @Override
     public boolean isActiveSalesStaff(UUID userId) {
-        if (securityProperties.devAuthEnabled()) return userId != null;
+        if (securityProperties.devAuthEnabled()) return userId != null && devStaffIds.contains(userId);
         return findActiveSalesStaff().stream().anyMatch(staff -> staff.id().equals(userId));
     }
 
