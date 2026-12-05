@@ -10,8 +10,7 @@ public final class LeadStatusPolicy {
     private LeadStatusPolicy() { }
     public static void check(LeadStatus from, LeadStatus to) {
         if (to == LeadStatus.WON) {
-            if (from == LeadStatus.NEGOTIATING) return;
-            throw new LeadStatusException("LEAD_STATUS_NOT_ALLOWED", from, to);
+            throw new LeadStatusException("LEAD_STATUS_REQUIRES_SIGNED_CONTRACT", from, to);
         }
         if (PROGRESS.contains(from) && (to == LeadStatus.LOST || PROGRESS.indexOf(to) > PROGRESS.indexOf(from))) return;
         throw new LeadStatusException("LEAD_STATUS_TRANSITION_INVALID", from, to);

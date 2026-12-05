@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS leads (
     contact_full_name VARCHAR(160) NULL,
     contact_phone VARCHAR(20) NULL,
     contact_email VARCHAR(128) NULL,
+    contact_address VARCHAR(500) NULL,
     source VARCHAR(32) NOT NULL
         CHECK (source IN ('WEB_PORTAL', 'SHOWROOM_DIRECT', 'HOTLINE', 'FACEBOOK', 'EVENT', 'SHOWROOM', 'WEBSITE', 'PHONE', 'REFERRAL', 'OTHER')),
     interested_model_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_models(model_id): 1=Corolla Cross, 2=Corolla Altis, 3=Hilux
@@ -137,7 +138,7 @@ CREATE INDEX IF NOT EXISTS idx_lead_activities_lead_time ON lead_activities(lead
 CREATE TABLE IF NOT EXISTS test_drive_appointments (
     appointment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lead_id UUID NOT NULL REFERENCES leads(lead_id) ON DELETE RESTRICT,
-    customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
+    customer_id UUID NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
     vehicle_inventory_id VARCHAR(17) NOT NULL
         CHECK (vehicle_inventory_id ~ '^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$'), -- Số VIN thực tế của Toyota
     sales_staff_id UUID NOT NULL, -- Nhân viên đi cùng

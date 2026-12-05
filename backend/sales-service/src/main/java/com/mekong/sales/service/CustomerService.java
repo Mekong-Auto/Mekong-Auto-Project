@@ -5,6 +5,7 @@ import com.mekong.sales.dto.response.*;
 import com.mekong.sales.entity.Customer;
 import com.mekong.sales.exception.CustomerConflictException;
 import com.mekong.sales.exception.CustomerNotFoundException;
+import com.mekong.sales.exception.LeadConversionException;
 import com.mekong.sales.mapper.CustomerMapper;
 import com.mekong.sales.repository.CustomerRepository;
 import com.mekong.sales.repository.CustomerSpecifications;
@@ -15,7 +16,11 @@ import org.hibernate.exception.ConstraintViolationException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.UUID;
+import java.util.Locale;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -46,6 +51,86 @@ public class CustomerService {
         Customer customer = new Customer();
         mapper.apply(request, customer);
         return mapper.response(save(customer));
+    }
+
+    public LeadCustomerConversionPreview findLeadCustomerMatches(
+            String phone, String email, UUID linkedCustomerId) {
+        CurrentActor actor = actors.current();
+        Map<UUID, CustomerMatch> candidates = new LinkedHashMap<>();
+        String normalizedPhone = normalizePhone(phone);
+        String normalizedEmail = normalizeEmail(email);
+        if (normalizedPhone != null) {
+            repository.findAllByNormalizedPhone(normalizedPhone)
+                    .forEach(customer -> addMatch(candidates, customer, "PHONE"));
+        }
+        if (normalizedEmail != null) {
+            repository.findAllByNormalizedEmail(normalizedEmail)
+                    .forEach(customer -> addMatch(candidates, customer, "EMAIL"));
+        }
+        if (linkedCustomerId != null) {
+            repository.findById(linkedCustomerId)
+                    .ifPresent(customer -> addMatch(candidates, customer, "LEAD_LINK"));
+        }
+        boolean matchesRequireManager = candidates.values().stream()
+                .anyMatch(candidate -> !canViewCustomer(candidate.customer(), actor));
+        if (matchesRequireManager) return new LeadCustomerConversionPreview(List.of(), true);
+        List<LeadCustomerMatchResponse> matches = candidates.values().stream()
+                .map(candidate -> new LeadCustomerMatchResponse(candidate.customer().getCustomerId(),
+                        candidate.customer().getFullName(), candidate.customer().getPhone(),
+                        candidate.customer().getEmail(), List.copyOf(candidate.matchedBy())))
+                .toList();
+        return new LeadCustomerConversionPreview(matches, false);
+    }
+
+    @Transactional
+    public Customer createFromLeadContact(String fullName, String phone, String email, String address) {
+        String normalizedPhone = normalizePhone(phone);
+        if (fullName == null || fullName.isBlank() || normalizedPhone == null) {
+            throw new LeadConversionException("LEAD_CONTACT_INCOMPLETE");
+        }
+        LeadCustomerConversionPreview preview = findLeadCustomerMatches(normalizedPhone, email, null);
+        if (preview.matchesRequireManager()) {
+            throw new LeadConversionException("CUSTOMER_MATCH_REQUIRES_MANAGER");
+        }
+        if (!preview.matches().isEmpty()) {
+            throw new LeadConversionException("CUSTOMER_MATCH_REQUIRES_SELECTION");
+        }
+        CreateCustomerRequest request = new CreateCustomerRequest();
+        request.setFullName(fullName.strip());
+        request.setPhone(normalizedPhone);
+        request.setEmail(email);
+        request.setAddress(address);
+        checkUnique(normalizedPhone, null);
+        Customer customer = new Customer();
+        mapper.apply(request, customer);
+        return save(customer);
+    }
+
+    private static void addMatch(Map<UUID, CustomerMatch> candidates, Customer customer, String matchedBy) {
+        candidates.computeIfAbsent(customer.getCustomerId(), ignored -> new CustomerMatch(customer))
+                .matchedBy().add(matchedBy);
+    }
+
+    private boolean canViewCustomer(Customer customer, CurrentActor actor) {
+        UUID id = customer.getCustomerId();
+        if (isStaffOnly(actor)) return repository.existsAssignedLead(id, actor.userId());
+        return true;
+    }
+
+    private static String normalizePhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        return phone.replaceAll("\\s", "");
+    }
+
+    private static String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) return null;
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private record CustomerMatch(Customer customer, LinkedHashSet<String> matchedBy) {
+        private CustomerMatch(Customer customer) {
+            this(customer, new LinkedHashSet<>());
+        }
     }
 
     public CustomerResponse get(UUID id) { return mapper.response(findVisible(id, actors.current())); }

@@ -18,7 +18,7 @@ public class Lead {
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "lead_id", nullable = false, updatable = false)
     private UUID leadId;
-    @Column(name = "customer_id", updatable = false)
+    @Column(name = "customer_id")
     private UUID customerId;
     @Column(name = "assigned_sales_staff_id")
     private UUID assignedSalesStaffId;
@@ -28,6 +28,8 @@ public class Lead {
     private String contactPhone;
     @Column(name = "contact_email", length = 128)
     private String contactEmail;
+    @Column(name = "contact_address", length = 500)
+    private String contactAddress;
     @Enumerated(EnumType.STRING) @Column(name = "source", nullable = false, length = 32)
     private LeadSource source;
     @Column(name = "interested_model_id", nullable = false)
@@ -99,6 +101,8 @@ public class Lead {
     public void setContactPhone(String value) { contactPhone = value; }
     public String getContactEmail() { return contactEmail; }
     public void setContactEmail(String value) { contactEmail = value; }
+    public String getContactAddress() { return contactAddress; }
+    public void setContactAddress(String value) { contactAddress = value; }
     public LeadSource getSource() { return source; }
     public void setSource(LeadSource value) { source = value; }
     public Integer getInterestedModelId() { return interestedModelId; }

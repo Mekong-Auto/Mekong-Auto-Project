@@ -3,6 +3,7 @@ package com.mekong.sales.repository;
 import com.mekong.sales.entity.Customer;
 import java.util.UUID;
 import java.util.Optional;
+import java.util.List;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -21,6 +22,20 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSp
             limit 1
             """, nativeQuery = true)
     Optional<Customer> findByNormalizedPhone(@Param("phone") String phone);
+
+    @Query(value = """
+            select * from public.customers
+            where regexp_replace(phone, '[[:space:]]', '', 'g') = :phone
+            order by created_at asc
+            """, nativeQuery = true)
+    List<Customer> findAllByNormalizedPhone(@Param("phone") String phone);
+
+    @Query("""
+            select c from Customer c
+            where lower(trim(c.email)) = :email
+            order by c.createdAt asc
+            """)
+    List<Customer> findAllByNormalizedEmail(@Param("email") String email);
 
     @Query("""
             select c from Customer c

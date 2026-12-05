@@ -361,6 +361,8 @@ class ContractServiceTest {
 
         reservation.confirmDeposit(UUID.randomUUID());
         org.springframework.test.util.ReflectionTestUtils.setField(reservation, "expiresAt", now.minusDays(1));
+        var signingLead = new Lead();
+        when(leads.lockById(l)).thenReturn(Optional.of(signingLead));
         for (ContractStatus status : List.of(ContractStatus.DRAFT, ContractStatus.DEPOSITED,
                 ContractStatus.DISBURSED, ContractStatus.FULLY_PAID)) {
             var contract = new SalesContract("HDMB-2026-0200", reservation, customerId,
@@ -373,7 +375,9 @@ class ContractServiceTest {
             when(contracts.saveAndFlush(contract)).thenReturn(contract);
             when(items.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
 
+            signingLead.setStatus(LeadStatus.NEGOTIATING);
             var signed = service.sign(contractId);
+            assertThat(signingLead.getStatus()).isEqualTo(LeadStatus.WON);
             assertThat(signed.signedAt()).isEqualTo(now);
             assertThat(signed.contractStatus()).isEqualTo(status);
             assertThat(signed.paidAmount()).isEqualByComparingTo("0.00");
@@ -389,6 +393,8 @@ class ContractServiceTest {
         when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
         when(contracts.saveAndFlush(managerContract)).thenReturn(managerContract);
 
+        signingLead.setStatus(LeadStatus.NEGOTIATING);
+        clearInvocations(leads);
         service.sign(contractId);
         var order = inOrder(locks, contracts, handovers, reservations, jdbc, em);
         order.verify(locks).configureTimeout();
@@ -399,7 +405,8 @@ class ContractServiceTest {
                 org.mockito.ArgumentMatchers.<RowMapper<OffsetDateTime>>any());
         order.verify(contracts).saveAndFlush(managerContract);
         order.verify(em).refresh(managerContract);
-        verifyNoInteractions(leads);
+        verify(leads).lockById(l);
+        verify(leads).saveAndFlush(signingLead);
     }
 
     @Test void signBlocksCancelledHandoverCompletedUnconfirmedDepositAndMismatch() {
@@ -450,6 +457,9 @@ class ContractServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(signedContract, "id", contractId);
         org.springframework.test.util.ReflectionTestUtils.setField(signedContract, "contractStatus", ContractStatus.FULLY_PAID);
         signedContract.sign(firstSignedAt);
+        var signingLead = new Lead();
+        signingLead.setStatus(LeadStatus.WON);
+        when(leads.lockById(l)).thenReturn(Optional.of(signingLead));
         when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(signedContract));
         when(items.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
 
@@ -461,6 +471,7 @@ class ContractServiceTest {
         assertThat(second.signedAt()).isEqualTo(firstSignedAt);
         verifyNoInteractions(handovers, reservations, jdbc);
         verify(contracts, never()).saveAndFlush(any());
+        verify(leads, never()).saveAndFlush(any());
         verify(em, never()).refresh(any());
     }
 
