@@ -113,23 +113,6 @@ class LeadServiceTest {
         assertThatThrownBy(() -> service.status(id, request)).isInstanceOf(LeadStatusException.class);
         verify(leads, never()).saveAndFlush(any());
     }
-    @Test void customerConversionRequiresWonAndRecordsActorOnlyOnce() {
-        assertThatThrownBy(() -> service.convertToCustomer(id)).isInstanceOfSatisfying(
-                LeadConversionException.class, exception -> assertThat(exception.getCode()).isEqualTo("LEAD_NOT_WON"));
-        lead.setStatus(LeadStatus.WON);
-
-        var converted = service.convertToCustomer(id);
-        assertThat(converted.customerConvertedAt()).isEqualTo(OffsetDateTime.parse("2026-11-21T10:00:00.123456Z"));
-        assertThat(converted.customerConvertedBy()).isEqualTo(owner);
-        assertThat(converted.customerId()).isEqualTo(customerId);
-        service.convertToCustomer(id);
-        verify(leads, times(1)).saveAndFlush(lead);
-
-        lead.setCustomerId(null);
-        lead.setCustomerConvertedAt(null);
-        assertThatThrownBy(() -> service.convertToCustomer(id)).isInstanceOfSatisfying(
-                LeadConversionException.class, exception -> assertThat(exception.getCode()).isEqualTo("LEAD_WITHOUT_CUSTOMER"));
-    }
     @Test void ownershipIsPartOfBothReadAndLockedQueries() {
         UUID other = UUID.randomUUID();
         assertThatThrownBy(() -> service.get(other)).isInstanceOf(LeadNotFoundException.class);
@@ -165,12 +148,8 @@ class LeadServiceTest {
         for (LeadStatus from : LeadStatus.values()) for (LeadStatus to : LeadStatus.values()) {
             boolean allowed = progress.contains(from) && (to == LeadStatus.LOST || progress.indexOf(to) > progress.indexOf(from));
             if (to == LeadStatus.WON) {
-                if (from == LeadStatus.NEGOTIATING) {
-                    assertThatCode(() -> LeadStatusPolicy.check(from, to)).doesNotThrowAnyException();
-                } else {
-                    assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
-                            e -> assertThat(e.getCode()).isEqualTo("LEAD_STATUS_NOT_ALLOWED"));
-                }
+                assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("LEAD_STATUS_NOT_ALLOWED"));
             } else if (allowed) assertThatCode(() -> LeadStatusPolicy.check(from, to)).doesNotThrowAnyException();
             else assertThatThrownBy(() -> LeadStatusPolicy.check(from, to)).isInstanceOfSatisfying(LeadStatusException.class,
                     e -> { assertThat(e.getCode()).isEqualTo("LEAD_STATUS_TRANSITION_INVALID");

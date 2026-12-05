@@ -65,11 +65,6 @@ public class Lead {
     private String lostReason;
     @Column(name = "created_by", updatable = false)
     private UUID createdBy;
-    @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
-    @Column(name = "customer_converted_at", columnDefinition = "TIMESTAMPTZ")
-    private OffsetDateTime customerConvertedAt;
-    @Column(name = "customer_converted_by")
-    private UUID customerConvertedBy;
 
     public String getLeadCode() { return leadCode; }
     public void setLeadCode(String value) { leadCode = value; }
@@ -83,10 +78,6 @@ public class Lead {
     public void setLostReason(String value) { lostReason = value; }
     public UUID getCreatedBy() { return createdBy; }
     public void setCreatedBy(UUID value) { createdBy = value; }
-    public OffsetDateTime getCustomerConvertedAt() { return customerConvertedAt; }
-    public void setCustomerConvertedAt(OffsetDateTime value) { customerConvertedAt = value; }
-    public UUID getCustomerConvertedBy() { return customerConvertedBy; }
-    public void setCustomerConvertedBy(UUID value) { customerConvertedBy = value; }
 
     public UUID getLeadId() { return leadId; }
     public UUID getCustomerId() { return customerId; }

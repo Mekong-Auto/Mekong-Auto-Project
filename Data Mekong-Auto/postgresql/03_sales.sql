@@ -78,8 +78,6 @@ CREATE TABLE IF NOT EXISTS leads (
         CHECK (ai_classification IN ('HOT', 'WARM', 'COLD')),
     last_contact_date TIMESTAMPTZ NULL,
     next_follow_up_date TIMESTAMPTZ NULL, -- Quá hạn sẽ cho phép SALES_MANAGER điều chuyển
-    customer_converted_at TIMESTAMPTZ NULL,
-    customer_converted_by UUID NULL,
     lost_reason VARCHAR(500) NULL,
     created_by UUID NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,

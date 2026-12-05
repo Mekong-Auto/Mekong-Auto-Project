@@ -33,10 +33,6 @@ public class LeadController {
     public ApiResponse<LeadResponse> status(@PathVariable("leadId") String id, @Valid @RequestBody LeadStatusRequest request) {
         return ApiResponse.of(service.status(id(id), request));
     }
-    @PostMapping("/{leadId}/convert-to-customer") @PreAuthorize(WRITE)
-    public ApiResponse<LeadResponse> convertToCustomer(@PathVariable("leadId") String id) {
-        return ApiResponse.of(service.convertToCustomer(id(id)));
-    }
     @PatchMapping("/{leadId}/assignment") @PreAuthorize("hasRole('SALES_MANAGER')")
     public ApiResponse<LeadResponse> assignment(@PathVariable("leadId") String id,
             @Valid @RequestBody LeadAssignmentRequest request) {

@@ -160,24 +160,7 @@ class LeadControllerIntegrationTest {
         assertThat(json.size()).isEqualTo(6); assertThat(json.get("details").size()).isEqualTo(2);
         mvc.perform(auth(patch("/api/v1/sales/leads/"+ID+"/status"), "SALES_MANAGER", A)
                 .contentType("application/json").content("{\"status\":\"WON\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("WON"));
-    }
-    @Test void conversionRequiresWonAndOnlyAllowsAssignedStaffOrManager() throws Exception {
-        lead.setStatus(LeadStatus.NEW);
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A))
-                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LEAD_NOT_WON"));
-        lead.setStatus(LeadStatus.WON);
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", B))
-                .andExpect(status().isNotFound());
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "GENERAL_MANAGER", A))
-                .andExpect(status().isForbidden());
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.customerId").value(CUSTOMER.toString()))
-                .andExpect(jsonPath("$.data.customerConvertedAt").isNotEmpty())
-                .andExpect(jsonPath("$.data.customerConvertedBy").value(A.toString()));
-        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "SALES_MANAGER", B))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LEAD_STATUS_NOT_ALLOWED"));
     }
     @Test void invalidCreatePatchAndQueryAre400() throws Exception {
         String base = createBody("CAR_SALES_STAFF");

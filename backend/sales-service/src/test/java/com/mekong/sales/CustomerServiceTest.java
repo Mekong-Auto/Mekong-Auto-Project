@@ -7,13 +7,9 @@ import com.mekong.sales.exception.CustomerConflictException;
 import com.mekong.sales.exception.CustomerNotFoundException;
 import com.mekong.sales.mapper.CustomerMapper;
 import com.mekong.sales.repository.CustomerRepository;
-import com.mekong.sales.security.CurrentActor;
-import com.mekong.sales.security.CurrentActorProvider;
 import com.mekong.sales.service.CustomerService;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,13 +20,7 @@ import static org.mockito.Mockito.*;
 class CustomerServiceTest {
     private final CustomerRepository repository = mock(CustomerRepository.class);
     private final jakarta.persistence.EntityManager entityManager = mock(jakarta.persistence.EntityManager.class);
-    private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
-    private final CustomerService service = new CustomerService(repository, new CustomerMapper(), entityManager, actors);
-
-    @BeforeEach
-    void setUp() {
-        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("GENERAL_MANAGER")));
-    }
+    private final CustomerService service = new CustomerService(repository, new CustomerMapper(), entityManager);
 
     @Test
     void createNormalizesOptionalValuesAndLowercasesEmail() {
@@ -93,73 +83,6 @@ class CustomerServiceTest {
         verifyNoInteractions(entityManager);
         UUID missing = UUID.randomUUID(); when(repository.findById(missing)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get(missing)).isInstanceOf(CustomerNotFoundException.class);
-    }
-
-    @Test
-    void staffCanOnlyReadAndUpdateCustomersLinkedToTheirAssignedLeads() {
-        UUID staffId = UUID.randomUUID();
-        UUID customerId = UUID.randomUUID();
-        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
-        Customer customer = new Customer();
-        customer.setFullName("TEST-P2 Assigned");
-        customer.setPhone("0900000008");
-        when(repository.findByIdAndAssignedStaff(customerId, staffId)).thenReturn(Optional.of(customer));
-        when(repository.lockByIdAndAssignedStaff(customerId, staffId)).thenReturn(Optional.of(customer));
-        when(repository.saveAndFlush(customer)).thenReturn(customer);
-
-        assertThat(service.get(customerId).getFullName()).isEqualTo("TEST-P2 Assigned");
-        service.patch(customerId, new PatchCustomerRequest());
-
-        verify(repository).findByIdAndAssignedStaff(customerId, staffId);
-        verify(repository).lockByIdAndAssignedStaff(customerId, staffId);
-        verify(repository, never()).findById(customerId);
-        verify(repository, never()).lockById(customerId);
-    }
-
-    @Test
-    void salesManagerCanOnlyReadAndUpdateCustomersLinkedToSalesLeads() {
-        UUID customerId = UUID.randomUUID();
-        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
-        Customer customer = new Customer();
-        customer.setFullName("TEST-P2 Lead Customer");
-        customer.setPhone("0900000010");
-        when(repository.findByIdWithLead(customerId)).thenReturn(Optional.of(customer));
-        when(repository.lockByIdWithLead(customerId)).thenReturn(Optional.of(customer));
-        when(repository.saveAndFlush(customer)).thenReturn(customer);
-
-        assertThat(service.get(customerId).getFullName()).isEqualTo("TEST-P2 Lead Customer");
-        service.patch(customerId, new PatchCustomerRequest());
-
-        verify(repository).findByIdWithLead(customerId);
-        verify(repository).lockByIdWithLead(customerId);
-        verify(repository, never()).findById(customerId);
-        verify(repository, never()).lockById(customerId);
-    }
-
-    @Test
-    void resolveReturnsOnlyTheMatchingCustomerIdForNormalizedPhone() {
-        UUID customerId = UUID.randomUUID();
-        Customer customer = mock(Customer.class);
-        when(customer.getCustomerId()).thenReturn(customerId);
-        when(repository.findByNormalizedPhone("0900000009")).thenReturn(Optional.of(customer));
-        when(repository.findByPhone("0900000009")).thenReturn(Optional.empty());
-
-        assertThat(service.resolve("0900 000 009").customerId()).isEqualTo(customerId);
-    }
-
-    @Test
-    void staffCannotResolveCustomerIdsOutsideTheirAssignedLeadScope() {
-        UUID staffId = UUID.randomUUID();
-        UUID customerId = UUID.randomUUID();
-        Customer customer = mock(Customer.class);
-        when(customer.getCustomerId()).thenReturn(customerId);
-        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
-        when(repository.findByPhone("0900000011")).thenReturn(Optional.of(customer));
-        when(repository.existsAssignedLead(customerId, staffId)).thenReturn(false, true);
-
-        assertThat(service.resolve("0900 000 011").customerId()).isNull();
-        assertThat(service.resolve("0900 000 011").customerId()).isEqualTo(customerId);
-        verify(repository, times(2)).existsAssignedLead(customerId, staffId);
     }
 
     @Test

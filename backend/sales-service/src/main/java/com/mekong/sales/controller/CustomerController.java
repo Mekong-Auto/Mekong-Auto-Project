@@ -32,13 +32,6 @@ public class CustomerController {
         return service.list(request);
     }
 
-    @GetMapping("/resolve")
-    @PreAuthorize(WRITE)
-    public ApiResponse<CustomerLookupResponse> resolve(
-            @RequestParam("phone") @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 32) String phone) {
-        return ApiResponse.of(service.resolve(phone));
-    }
-
     @GetMapping("/{customerId}")
     @PreAuthorize(READ)
     public ApiResponse<CustomerResponse> get(@PathVariable("customerId") String id) {

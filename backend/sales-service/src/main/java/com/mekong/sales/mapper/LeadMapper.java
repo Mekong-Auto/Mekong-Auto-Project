@@ -24,8 +24,7 @@ public class LeadMapper {
         return new LeadResponse(lead.getLeadId(), lead.getCustomerId(), summary, lead.getAssignedSalesStaffId(),
                 lead.getInterestedModelId(), lead.getSource(), lead.getStatus(), lead.getAiScore(), lead.getAiClassification(),
                 utc(lead.getLastContactDate()), utc(lead.getNextFollowUpDate()), utc(lead.getCreatedAt()), utc(lead.getUpdatedAt()),
-                lead.getLeadCode(), lead.getBudgetMin(), lead.getBudgetMax(), lead.getPriority(), lead.getLostReason(),
-                lead.getCreatedBy(), utc(lead.getCustomerConvertedAt()), lead.getCustomerConvertedBy(),
+                lead.getLeadCode(), lead.getBudgetMin(), lead.getBudgetMax(), lead.getPriority(), lead.getLostReason(), lead.getCreatedBy(),
                 contactFullName, contactPhone, contactEmail);
     }
     private static OffsetDateTime utc(OffsetDateTime value) {

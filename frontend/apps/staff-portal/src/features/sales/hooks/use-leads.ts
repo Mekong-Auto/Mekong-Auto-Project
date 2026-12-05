@@ -9,6 +9,7 @@ import {
   patchLead,
   updateLeadStatus,
 } from '../services/leads';
+import { getSalesApi } from '../services/sales-api';
 import type {
   CreateLeadRequest,
   LeadListFilters,
@@ -147,15 +148,15 @@ export function useConvertLeadToCustomer(leadId: string | null) {
 }
 
 export function useLeadAssignees(enabled = true) {
-  const { user } = useAuth();
+  const { session, user } = useAuth();
 
   return useQuery<LeadAssignee[]>({
     queryKey: ['sales', 'lead-assignees', user?.id],
     enabled,
     queryFn: async () => {
-      const staffId = user?.id;
-      if (!staffId) return [];
-      return [{ id: staffId, name: 'Nhân viên hiện tại' }];
+      if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token.');
+      const payload = await getSalesApi<LeadAssignee[]>('leads/assignees', session.accessToken);
+      return Array.isArray(payload.data) ? payload.data : [];
     },
     staleTime: 5 * 60 * 1000,
   });
