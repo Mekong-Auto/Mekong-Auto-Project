@@ -168,12 +168,13 @@ class LeadControllerIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("LEAD_STATUS_REQUIRES_SIGNED_CONTRACT"));
     }
-    @Test void conversionRequiresWonAndOnlyAllowsAssignedStaffOrManager() throws Exception {
-        lead.setStatus(LeadStatus.NEW);
+    @Test void conversionAllowsNewLeadAndOnlyRejectsLostOrUnauthorizedAccess() throws Exception {
+        lead.setStatus(LeadStatus.LOST);
         mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A)
                         .contentType("application/json").content(conversionBody()))
-                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LEAD_NOT_WON"));
-        lead.setStatus(LeadStatus.WON);
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("LEAD_NOT_ELIGIBLE_FOR_CUSTOMER"));
+        lead.setStatus(LeadStatus.NEW);
         mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", B)
                         .contentType("application/json").content(conversionBody()))
                 .andExpect(status().isNotFound());

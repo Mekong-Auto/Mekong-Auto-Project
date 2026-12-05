@@ -264,8 +264,8 @@ public class LeadService {
     }
 
     private static void ensureEligibleForCustomer(Lead lead) {
-        if (lead.getStatus() != LeadStatus.WON) {
-            throw new LeadConversionException("LEAD_NOT_WON");
+        if (lead.getStatus() == LeadStatus.LOST) {
+            throw new LeadConversionException("LEAD_NOT_ELIGIBLE_FOR_CUSTOMER");
         }
     }
 

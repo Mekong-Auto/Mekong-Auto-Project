@@ -65,7 +65,6 @@ public class TestDriveLicenseImageService {
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new TestDriveException(422, "LEAD_NOT_ELIGIBLE_FOR_TEST_DRIVE");
         }
-        if (lead.getCustomerId() == null) throw new TestDriveException(422, "LEAD_WITHOUT_CUSTOMER");
 
         ValidatedLicenseImage validated = validationPolicy.validate(file);
         LicenseImageStorage storage = requireStorage();

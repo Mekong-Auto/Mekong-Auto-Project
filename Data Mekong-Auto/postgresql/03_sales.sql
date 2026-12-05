@@ -47,7 +47,19 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_customers_full_name ON customers(full_name);
-CREATE INDEX IF NOT EXISTS idx_customers_sales_staff_id ON customers(sales_staff_id);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'customers'
+          AND column_name = 'sales_staff_id'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_sales_staff_id ON customers(sales_staff_id);
+    END IF;
+END
+$$;
 
 DROP TRIGGER IF EXISTS trg_customers_updated_at ON customers;
 CREATE TRIGGER trg_customers_updated_at

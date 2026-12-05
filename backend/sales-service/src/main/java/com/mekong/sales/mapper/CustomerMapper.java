@@ -44,7 +44,7 @@ public class CustomerMapper {
     }
 
     public CustomerResponse response(Customer customer) {
-        return new CustomerResponse(customer.getCustomerId(), customer.getUserId(), customer.getIdentityNumber(),
+        return new CustomerResponse(customer.getCustomerId(), customer.getUserId(), customer.getSalesStaffId(), customer.getIdentityNumber(),
                 customer.getFullName(), customer.getPhone(), customer.getEmail(), customer.getAddress(),
                 customer.getPreferredContactMethod(), customer.isConsentMarketing(), utc(customer.getCreatedAt()), utc(customer.getUpdatedAt()));
     }
