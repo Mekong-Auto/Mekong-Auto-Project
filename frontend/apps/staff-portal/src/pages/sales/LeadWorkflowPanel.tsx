@@ -1,3 +1,4 @@
+import { LeadAssignmentHistory } from './LeadAssignmentHistory';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
@@ -426,6 +427,8 @@ export function LeadWorkflowPanel({
           </div>
         ) : null}
       </div>
+
+      {apiReady ? <LeadAssignmentHistory key={lead.id} leadId={lead.id} /> : null}
 
       {!demoMode && apiReady ? (
         <section className="border-b border-line p-4">

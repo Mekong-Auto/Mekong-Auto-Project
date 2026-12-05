@@ -7,6 +7,7 @@ import {
   getLead,
   listAllLeads,
   listLeadAssignees,
+  listLeadAssignments,
   listLeads,
   patchLead,
   updateLeadStatus,
@@ -186,5 +187,16 @@ export function useLeadCustomerMatches(leadId: string | null, enabled = true) {
       }
       return getLeadCustomerMatches(leadId, session.accessToken);
     },
+  });
+}
+
+export function useLeadAssignments(leadId: string | null, page = 1, enabled = true) {
+  const { session, user } = useAuth();
+  return useQuery({
+    queryKey: ['sales', 'lead-assignments', user?.id, leadId, page],
+    enabled: Boolean(
+      enabled && leadId && session?.accessToken && !session.accessToken.startsWith('demo.'),
+    ),
+    queryFn: () => listLeadAssignments(leadId!, session!.accessToken, page),
   });
 }

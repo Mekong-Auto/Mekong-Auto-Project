@@ -32,6 +32,7 @@ $$ LANGUAGE plpgsql;
 CREATE TABLE IF NOT EXISTS customers (
     customer_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID UNIQUE NULL, -- Tham chiếu sang mekong_identity.users(user_id) (Customer Portal)
+    sales_staff_id UUID NULL,
     identity_number VARCHAR(32) UNIQUE NULL, -- Số CCCD cá nhân hoặc Mã số thuế doanh nghiệp
     full_name VARCHAR(160) NOT NULL,
     phone VARCHAR(20) NOT NULL UNIQUE,
@@ -46,6 +47,19 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_customers_full_name ON customers(full_name);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'customers'
+          AND column_name = 'sales_staff_id'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_sales_staff_id ON customers(sales_staff_id);
+    END IF;
+END
+$$;
 
 DROP TRIGGER IF EXISTS trg_customers_updated_at ON customers;
 CREATE TRIGGER trg_customers_updated_at

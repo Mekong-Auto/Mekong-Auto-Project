@@ -26,7 +26,7 @@ public class LeadMapper {
         String contactAddress = lead.getContactAddress() != null
                 ? lead.getContactAddress()
                 : (convertedCustomer != null ? convertedCustomer.getAddress() : null);
-        return new LeadResponse(lead.getLeadId(), converted ? lead.getCustomerId() : null, summary, lead.getAssignedSalesStaffId(),
+        return new LeadResponse(lead.getLeadId(), lead.getCustomerId(), summary, lead.getAssignedSalesStaffId(),
                 lead.getInterestedModelId(), lead.getSource(), lead.getStatus(), lead.getAiScore(), lead.getAiClassification(),
                 utc(lead.getLastContactDate()), utc(lead.getNextFollowUpDate()), utc(lead.getCreatedAt()), utc(lead.getUpdatedAt()),
                 lead.getLeadCode(), lead.getBudgetMin(), lead.getBudgetMax(), lead.getPriority(), lead.getLostReason(),

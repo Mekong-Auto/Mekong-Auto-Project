@@ -122,7 +122,7 @@ export interface LeadCustomerConversionPreview {
 }
 
 export type LeadCustomerConversionRequest =
-  { customerId: string; createNew: false } | { customerId?: never; createNew: true };
+  { customerId: string; createNew?: false } | { customerId?: never; createNew: true };
 
 export interface LeadAssignee {
   id: string;
@@ -276,4 +276,14 @@ export interface CustomerListFilters {
   pageSize: number;
   q: string;
   sort: CustomerSort;
+}
+
+export interface LeadAssignmentResponse {
+  id: string;
+  leadId: string;
+  fromSalesStaffId: string | null;
+  toSalesStaffId: string;
+  assignedByManagerId: string;
+  reason: string | null;
+  assignedAt: string;
 }

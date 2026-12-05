@@ -8,7 +8,6 @@ import java.math.BigDecimal;
 import com.mekong.sales.security.CurrentActor;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -17,6 +16,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class CreateLeadRequest {
+    private UUID customerId;
     private UUID assignedSalesStaffId;
     private boolean assignedProvided;
     private Integer interestedModelId;
@@ -32,6 +32,10 @@ public class CreateLeadRequest {
     public BigDecimal getBudgetMin() { return budgetMin; }
     public BigDecimal getBudgetMax() { return budgetMax; }
     public LeadPriority getPriority() { return priority; }
+    public UUID getCustomerId() { return customerId; }
+    public void setCustomerId(String value) {
+        customerId = value == null ? null : CurrentActor.parseUserId(value);
+    }
 
     @Size(max = 160)
     public String getContactFullName() { return contactFullName; }
@@ -46,7 +50,6 @@ public class CreateLeadRequest {
         contactPhone = value == null ? null : checked(value.strip());
     }
 
-    @NotBlank
     @Email
     @Size(max = 128)
     public String getContactEmail() { return contactEmail; }
@@ -55,17 +58,16 @@ public class CreateLeadRequest {
         contactEmail = normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
     }
 
-    @NotBlank
     @Size(max = 500)
     public String getContactAddress() { return contactAddress; }
     public void setContactAddress(String value) {
         contactAddress = optional(value);
     }
 
-    @AssertTrue(message = "contactFullName and contactPhone are required")
-    public boolean isStandaloneContactPresent() {
-        return contactFullName != null && !contactFullName.isBlank()
-                && contactPhone != null && !contactPhone.isBlank();
+    @AssertTrue(message = "customerId or contactFullName and contactPhone are required")
+    public boolean isContactPresent() {
+        return customerId != null || (contactFullName != null && !contactFullName.isBlank()
+                && contactPhone != null && !contactPhone.isBlank());
     }
 
     private static String checked(String value) {

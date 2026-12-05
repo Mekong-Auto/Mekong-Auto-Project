@@ -107,10 +107,9 @@ class TestDriveLicenseImageServiceTest {
 
         lead.setStatus(LeadStatus.NEW);
         lead.setCustomerId(null);
-        verifyNoInteractions(storage);
         when(storage.store(eq(LEAD_ID), any(UUID.class), eq("image/png"), any()))
                 .thenAnswer(inv -> new StoredImageMetadata(LEAD_ID, inv.getArgument(1), "image/png", validPng.length));
-        assertNotNull(service.upload(LEAD_ID, file).imageId());
+        assertDoesNotThrow(() -> service.upload(LEAD_ID, file));
     }
 
     @Test

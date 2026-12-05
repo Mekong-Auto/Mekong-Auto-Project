@@ -82,7 +82,7 @@ describe('Sales API client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeResponse(200, { data: convertedLead })));
 
     await expect(
-      convertLeadToCustomer('lead-1', 'token', { customerId: 'customer-1' }),
+      convertLeadToCustomer('lead-1', { customerId: 'customer-1' }, 'token'),
     ).resolves.toEqual(convertedLead);
 
     const [requestedUrl, requestInit] = vi.mocked(fetch).mock.calls[0];
@@ -133,7 +133,7 @@ describe('Sales API client', () => {
       'fetch',
       vi.fn().mockResolvedValue(makeResponse(200, { data: { id: 'lead-1' } })),
     );
-    await convertLeadToCustomer('lead-1', 'token', { createNew: true });
+    await convertLeadToCustomer('lead-1', { createNew: true }, 'token');
     expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({
       createNew: true,
     });

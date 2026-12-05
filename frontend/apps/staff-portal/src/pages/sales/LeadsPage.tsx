@@ -435,7 +435,8 @@ function LeadActivityPanel({
             <div>
               {lead.status === 'NEGOTIATING' ? (
                 <p className="mb-2 rounded-lg bg-emerald-50 px-3 py-2 text-[10.5px] leading-relaxed text-emerald-800">
-                  Thành công được ghi nhận tự động sau khi hợp đồng được ký và tiền đặt cọc được xác nhận.
+                  Thành công được ghi nhận tự động sau khi hợp đồng được ký và tiền đặt cọc được xác
+                  nhận.
                 </p>
               ) : null}
               {NEXT_LEAD_STATUS[lead.status] ? (
@@ -508,7 +509,8 @@ function LeadActivityPanel({
                     </label>
                   ) : null}
                   <p className="text-[10px] leading-relaxed text-muted">
-                    Khách hoãn mua chưa xác định thời gian? Giữ Lead ở giai đoạn hiện tại và đặt lịch chăm sóc, không đóng thất bại.
+                    Khách hoãn mua chưa xác định thời gian? Giữ Lead ở giai đoạn hiện tại và đặt
+                    lịch chăm sóc, không đóng thất bại.
                   </p>
                   {statusError ? (
                     <p className="text-[10.5px] text-red-700" role="alert">
@@ -699,7 +701,7 @@ function LeadActivityPanel({
 
 export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const { session, user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => ({
     ...INITIAL_FILTERS,
     ...(searchParams.get('customerId')
@@ -731,23 +733,24 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       : (leadsQuery.data?.items ?? []);
   const hasLeadFilters = Boolean(
     filters.customerId ||
-      filters.status ||
-      filters.source ||
-      filters.priority ||
-      filters.overdue ||
-      filters.q.trim(),
+    filters.status ||
+    filters.source ||
+    filters.priority ||
+    filters.overdue ||
+    filters.q.trim(),
   );
   const showCreatedLeadFallback = Boolean(
     !demoMode &&
-      createdLeadFallback &&
-      filters.page === 1 &&
-      !hasLeadFilters &&
-      !followUpToday &&
-      !pageRows.some((lead) => lead.id === createdLeadFallback.id),
+    createdLeadFallback &&
+    filters.page === 1 &&
+    !hasLeadFilters &&
+    !followUpToday &&
+    !pageRows.some((lead) => lead.id === createdLeadFallback.id),
   );
-  const rows = showCreatedLeadFallback && createdLeadFallback
-    ? [createdLeadFallback, ...pageRows].slice(0, filters.pageSize)
-    : pageRows;
+  const rows =
+    showCreatedLeadFallback && createdLeadFallback
+      ? [createdLeadFallback, ...pageRows].slice(0, filters.pageSize)
+      : pageRows;
   const total = followUpToday
     ? metricLeads.length
     : demoMode
@@ -864,6 +867,13 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       setSelectedLeadId(lead.id);
       setFollowUpToday(false);
       setFilters({ ...INITIAL_FILTERS, sort: 'createdAt,desc' });
+      setSearchParams(
+        (current) => {
+          current.delete('customerId');
+          return current;
+        },
+        { replace: true },
+      );
       return;
     }
 
@@ -884,6 +894,13 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
     setSelectedLeadId(lead.id);
     setFollowUpToday(false);
     setFilters({ ...INITIAL_FILTERS, sort: 'createdAt,desc' });
+    setSearchParams(
+      (current) => {
+        current.delete('customerId');
+        return current;
+      },
+      { replace: true },
+    );
   };
 
   const handleMarkLost = (reason: string, onSuccess: () => void) => {

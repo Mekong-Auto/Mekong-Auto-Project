@@ -1,3 +1,4 @@
+import { LeadAssignmentHistory } from './LeadAssignmentHistory';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
@@ -334,7 +335,7 @@ export function LeadManagementPage({
   demoOnly?: boolean;
   readOnly?: boolean;
 }) {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const customerIdFilter = searchParams.get('customerId');
   const { session, user } = useAuth();
   const canAssign = !readOnly;
@@ -492,6 +493,7 @@ export function LeadManagementPage({
 
   const invalidateAssignmentViews = async () => {
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['sales', 'lead-assignments', user?.id] }),
       queryClient.invalidateQueries({ queryKey: ['sales', 'leads', user?.id] }),
       queryClient.invalidateQueries({ queryKey: ['sales', 'lead-metrics', user?.id] }),
       queryClient.invalidateQueries({ queryKey: ['sales', 'customers', user?.id] }),
@@ -574,7 +576,7 @@ export function LeadManagementPage({
   const createLead = async (values: LeadCreateValues) => {
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token.');
     const assignedSalesStaffId = values.assignedSalesStaffId?.trim();
-    if (!assignedSalesStaffId) throw new Error('Cần chọn nhân viên phụ trách Lead.');
+
     const lead = await createLeadMutation.mutateAsync({
       contactFullName: values.fullName.trim(),
       contactPhone: values.phone.replace(/\s/g, ''),
@@ -583,10 +585,17 @@ export function LeadManagementPage({
       interestedModelId: values.interestedModelId,
       source: values.source,
       priority: values.priority,
-      assignedSalesStaffId,
+      ...(assignedSalesStaffId ? { assignedSalesStaffId } : {}),
       ...(values.budgetMin !== null ? { budgetMin: values.budgetMin } : {}),
       ...(values.budgetMax !== null ? { budgetMax: values.budgetMax } : {}),
     });
+    setSearchParams(
+      (current) => {
+        current.delete('customerId');
+        return current;
+      },
+      { replace: true },
+    );
     setSelectedLeadId(lead.id);
     setSelectedIds([]);
   };
@@ -1369,7 +1378,9 @@ export function LeadManagementPage({
                         {leadAssigneeLabel(lead.assignedSalesStaffId, team)}
                       </td>
                       <td className="px-3 py-3 text-[10px] text-muted">
-                        {latestAssignment ? formatDate(latestAssignment.at) : 'Chưa có dữ liệu'}
+                        {demoOnly && latestAssignment
+                          ? formatDate(latestAssignment.at)
+                          : 'Xem lịch sử Lead'}
                       </td>
                       <td className="px-3 py-3 text-[10px] text-muted">
                         {lead.lastContactDate
@@ -1403,6 +1414,13 @@ export function LeadManagementPage({
                             variant="outline"
                             disabled={isTerminal(lead)}
                             onClick={() => {
+                              setSearchParams(
+                                (current) => {
+                                  current.delete('customerId');
+                                  return current;
+                                },
+                                { replace: true },
+                              );
                               setSelectedLeadId(lead.id);
                               setAssignmentIds([lead.id]);
                             }}
@@ -1630,10 +1648,16 @@ export function LeadManagementPage({
             <p className="mt-0.5 text-[11px] text-muted">
               {demoOnly
                 ? 'Các thao tác trong phiên minh họa hiện tại.'
-                : 'Các thao tác phân công trong phiên này; backend chưa có API đọc lịch sử đầy đủ.'}
+                : 'Lịch sử được lưu trên hệ thống theo từng Lead.'}
             </p>
           </div>
-          {selectedAssignmentHistory.length ? (
+          {!demoOnly ? (
+            selectedLead ? (
+              <LeadAssignmentHistory key={selectedLead.id} leadId={selectedLead.id} team={team} />
+            ) : (
+              <p className="p-4">Chọn Lead để xem lịch sử phân công.</p>
+            )
+          ) : selectedAssignmentHistory.length ? (
             <ul className="divide-y divide-line">
               {selectedAssignmentHistory.map((entry, index) => (
                 <li

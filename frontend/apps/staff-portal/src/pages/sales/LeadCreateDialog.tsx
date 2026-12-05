@@ -116,7 +116,8 @@ export function LeadCreateDialog({
     }
     if (
       [values.budgetMin, values.budgetMax].some(
-        (amount) => amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > MAX_BUDGET_AMOUNT),
+        (amount) =>
+          amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > MAX_BUDGET_AMOUNT),
       )
     ) {
       setError('Mỗi mức ngân sách phải từ 0 đến 9.999.999.999.999,99 VNĐ.');
@@ -132,8 +133,8 @@ export function LeadCreateDialog({
     }
     if (
       assigneeOptions &&
-      (!values.assignedSalesStaffId ||
-        !assigneeOptions.some((assignee) => assignee.id === values.assignedSalesStaffId))
+      values.assignedSalesStaffId &&
+      !assigneeOptions.some((assignee) => assignee.id === values.assignedSalesStaffId)
     ) {
       setError(
         assigneeNotice ??
@@ -297,14 +298,13 @@ export function LeadCreateDialog({
             ) : null}
             {!initialLead && assigneeOptions ? (
               <label className="mt-3 block text-[11px] font-bold text-ink">
-                Nhân viên phụ trách <span className="text-red-600">*</span>
+                Nhân viên phụ trách (có thể để trống)
                 <select
-                  required
                   value={values.assignedSalesStaffId ?? ''}
                   onChange={(event) => update('assignedSalesStaffId', event.target.value)}
                   className={FIELD_CLASS}
                 >
-                  <option value="">Chọn nhân viên</option>
+                  <option value="">Chưa phân công</option>
                   {assigneeOptions.map((assignee) => (
                     <option key={assignee.id} value={assignee.id}>
                       {assignee.name}
@@ -365,7 +365,10 @@ export function LeadCreateDialog({
                     step={1}
                     value={values.interestedModelId || ''}
                     onChange={(event) =>
-                      update('interestedModelId', event.target.value ? Number(event.target.value) : 0)
+                      update(
+                        'interestedModelId',
+                        event.target.value ? Number(event.target.value) : 0,
+                      )
                     }
                     className={FIELD_CLASS}
                   />
@@ -374,7 +377,10 @@ export function LeadCreateDialog({
                     required={!initialLead}
                     value={values.interestedModelId || ''}
                     onChange={(event) =>
-                      update('interestedModelId', event.target.value ? Number(event.target.value) : 0)
+                      update(
+                        'interestedModelId',
+                        event.target.value ? Number(event.target.value) : 0,
+                      )
                     }
                     className={FIELD_CLASS}
                   >
@@ -393,7 +399,9 @@ export function LeadCreateDialog({
                   </select>
                 )}
                 {!demoMode && vehicleModelsQuery.isPending ? (
-                  <span className="mt-1 block font-normal text-muted">Đang tải danh mục dòng xe…</span>
+                  <span className="mt-1 block font-normal text-muted">
+                    Đang tải danh mục dòng xe…
+                  </span>
                 ) : null}
                 {!demoMode && vehicleModelsQuery.isError ? (
                   <span className="mt-1 block font-normal text-red-700" role="alert">

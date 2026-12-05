@@ -2,6 +2,7 @@ import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales
 import type {
   CreateLeadRequest,
   LeadAssignmentRequest,
+  LeadAssignmentResponse,
   LeadAssignee,
   LeadListFilters,
   LeadResponse,
@@ -188,4 +189,15 @@ export async function assignLead(
     throw new SalesApiError('Sales API trả về Lead đã phân công không đúng cấu trúc mong đợi.');
   }
   return payload.data;
+}
+
+export async function listLeadAssignments(leadId: string, accessToken: string, page = 1) {
+  const payload = await getSalesApi<LeadAssignmentResponse[]>(
+    `leads/${encodeURIComponent(leadId)}/assignments`,
+    accessToken,
+    new URLSearchParams({ page: String(page), pageSize: '20' }),
+  );
+  if (!Array.isArray(payload.data) || !payload.meta)
+    throw new SalesApiError('Không tải được lịch sử phân công.');
+  return { items: payload.data, meta: payload.meta as PaginationMeta };
 }

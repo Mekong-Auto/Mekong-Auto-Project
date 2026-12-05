@@ -11,7 +11,9 @@ import { LeadsPage } from './LeadsPage';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { useLeadAssignees } from '../../features/sales/hooks/use-leads';
 
-vi.mock('@mekong/api-client', () => ({ apiEndpoints: { sales: 'http://localhost:8082' } }));
+vi.mock('@mekong/api-client', () => ({
+  apiEndpoints: { sales: 'http://localhost:8082', vehicle: 'http://localhost:8083' },
+}));
 vi.mock('@mekong/auth', () => ({
   useAuth: () => ({
     session: { accessToken: 'test-token' },
@@ -68,15 +70,29 @@ describe('Lead UI integration with Sales APIs', () => {
         saved = true;
         return response(newLead, 201);
       }
-      if (url.pathname.endsWith('/leads'))
-        return response([saved ? newLead : existingLead], 200, meta);
+      if (url.pathname.endsWith('/vehicles/models'))
+        return response([
+          {
+            id: 1,
+            modelCode: 'TEST',
+            modelName: 'Test model',
+            segment: 'SUV',
+            manufacturer: 'Test',
+          },
+        ]);
+      if (url.pathname.endsWith('/leads')) {
+        const record = saved ? newLead : existingLead;
+        const matches =
+          !url.searchParams.get('status') || url.searchParams.get('status') === record.status;
+        return response(matches ? [record] : [], 200, { ...meta, total: matches ? 1 : 0 });
+      }
       if (/\/leads\/(lead-1|new-lead)$/.test(url.pathname))
         return response(saved ? newLead : existingLead);
       return response([], 200, { ...meta, total: 0, totalPages: 0 });
     });
     vi.stubGlobal('fetch', fetchMock);
     mount(<LeadsPage />, '/staff/sales/leads?customerId=old-customer');
-    await screen.findByText('Lead chuyển sang Đã mua xe khi hợp đồng được ghi nhận ký.');
+    await screen.findByText(/Thành công được ghi nhận tự động/);
     expect(screen.queryByText('Đánh dấu đã mua xe')).toBeNull();
     fireEvent.click(screen.getByText('Thêm Lead'));
     const dialog = screen.getByRole('dialog', { name: 'Thêm khách tiềm năng' });
@@ -92,7 +108,10 @@ describe('Lead UI integration with Sales APIs', () => {
     fireEvent.change(dialog.querySelector('input[autocomplete=street-address]')!, {
       target: { value: 'Test address' },
     });
-    fireEvent.change(dialog.querySelector('input[type=number]')!, { target: { value: '1' } });
+    await waitFor(() =>
+      expect(dialog.querySelector('select')?.textContent).toContain('Test model'),
+    );
+    fireEvent.change(dialog.querySelector('select')!, { target: { value: '1' } });
     fireEvent.submit(dialog.querySelector('form')!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -263,9 +282,24 @@ describe('Lead UI integration with Sales APIs', () => {
   });
 
   it('allows Manager to create an unassigned Lead and requires email and address', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        response([
+          {
+            id: 1,
+            modelCode: 'TEST',
+            modelName: 'Test model',
+            segment: 'SUV',
+            manufacturer: 'Test',
+          },
+        ]),
+      ),
+    );
     const onCreate = vi.fn().mockResolvedValue(undefined);
     mount(
       <LeadCreateDialog
+        accessToken="test-token"
         demoMode={false}
         onClose={() => {}}
         onCreate={onCreate}
@@ -283,7 +317,11 @@ describe('Lead UI integration with Sales APIs', () => {
     fireEvent.change(inputs[1], { target: { value: '0912345678' } });
     fireEvent.change(email, { target: { value: 'lead@example.com' } });
     fireEvent.change(address, { target: { value: 'Test address' } });
-    fireEvent.change(document.querySelector('input[type=number]')!, { target: { value: '1' } });
+    await screen.findByText('TEST — Test model');
+    const modelSelect = [...document.querySelectorAll('select')].find((select) =>
+      select.textContent?.includes('Chọn dòng xe'),
+    )!;
+    fireEvent.change(modelSelect, { target: { value: '1' } });
     fireEvent.submit(document.querySelector('form')!);
     await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
     expect(onCreate.mock.calls[0][0].assignedSalesStaffId).toBe('');

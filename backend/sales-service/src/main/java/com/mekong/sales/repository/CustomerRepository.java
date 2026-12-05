@@ -40,11 +40,11 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSp
     @Query("""
             select c from Customer c
             where c.customerId = :id
-              and exists (
+              and (c.salesStaffId = :owner or exists (
                   select l.leadId from Lead l
                   where l.customerId = c.customerId
                     and l.assignedSalesStaffId = :owner
-              )
+              ))
             """)
     Optional<Customer> findByIdAndAssignedStaff(@Param("id") UUID id, @Param("owner") UUID owner);
 
@@ -63,11 +63,11 @@ public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSp
     @Query("""
             select c from Customer c
             where c.customerId = :id
-              and exists (
+              and (c.salesStaffId = :owner or exists (
                   select l.leadId from Lead l
                   where l.customerId = c.customerId
                     and l.assignedSalesStaffId = :owner
-              )
+              ))
             """)
     Optional<Customer> lockByIdAndAssignedStaff(@Param("id") UUID id, @Param("owner") UUID owner);
 

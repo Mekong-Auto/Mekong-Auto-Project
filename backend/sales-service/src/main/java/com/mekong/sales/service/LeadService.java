@@ -71,10 +71,13 @@ public class LeadService {
         UUID owner;
         if (actor.roles().contains("SALES_MANAGER")) {
             owner = request.getAssignedSalesStaffId();
+            if (owner == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         } else {
             if (request.isAssignedProvided()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
             owner = actor.userId();
         }
+        Customer linkedCustomer = request.getCustomerId() == null
+                ? null : customerService.findForLead(request.getCustomerId());
         validateSalesStaff(owner);
         BigDecimal minimum = normalizeBudget(request.getBudgetMin());
         BigDecimal maximum = normalizeBudget(request.getBudgetMax());
@@ -85,7 +88,8 @@ public class LeadService {
         for (int attempt = 0; attempt < 5; attempt++) {
             var attemptedCode = new AtomicReference<>(previous);
             try {
-                return createAttempt.execute(status -> insert(request, actor, owner, minimum, maximum, utcYear, attemptedCode));
+                return createAttempt.execute(status -> insert(
+                        request, actor, owner, linkedCustomer, minimum, maximum, utcYear, attemptedCode));
             } catch (RuntimeException exception) {
                 if (!"leads_lead_code_key".equals(uniqueConstraint(exception))) {
                     throw exception;
@@ -96,20 +100,20 @@ public class LeadService {
         throw new LeadCodeGenerationException();
     }
 
-    private LeadResponse insert(CreateLeadRequest request, CurrentActor actor, UUID owner, BigDecimal minimum,
-            BigDecimal maximum, int utcYear, AtomicReference<LeadCodeGenerator.Code> attemptedCode) {
+    private LeadResponse insert(CreateLeadRequest request, CurrentActor actor, UUID owner, Customer linkedCustomer,
+            BigDecimal minimum, BigDecimal maximum, int utcYear, AtomicReference<LeadCodeGenerator.Code> attemptedCode) {
         int previousSuffix = attemptedCode.get() == null ? 0 : attemptedCode.get().suffix();
         LeadCodeGenerator.Code code = codes.next(utcYear, previousSuffix);
         attemptedCode.set(code);
 
         Lead lead = new Lead();
         lead.setLeadCode(code.value());
-        lead.setCustomerId(null);
+        lead.setCustomerId(linkedCustomer == null ? null : linkedCustomer.getCustomerId());
         lead.setAssignedSalesStaffId(owner);
-        lead.setContactFullName(request.getContactFullName());
-        lead.setContactPhone(request.getContactPhone());
-        lead.setContactEmail(request.getContactEmail());
-        lead.setContactAddress(request.getContactAddress());
+        lead.setContactFullName(linkedCustomer == null ? request.getContactFullName() : linkedCustomer.getFullName());
+        lead.setContactPhone(linkedCustomer == null ? request.getContactPhone() : linkedCustomer.getPhone());
+        lead.setContactEmail(linkedCustomer == null ? request.getContactEmail() : linkedCustomer.getEmail());
+        lead.setContactAddress(linkedCustomer == null ? request.getContactAddress() : linkedCustomer.getAddress());
         lead.setInterestedModelId(request.getInterestedModelId()); lead.setSource(request.getSource());
         lead.setStatus(LeadStatus.NEW); lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
         lead.setCreatedBy(actor.userId());
@@ -249,7 +253,7 @@ public class LeadService {
             }
             Customer customer = customerService.createFromLeadContact(
                     lead.getContactFullName(), lead.getContactPhone(), lead.getContactEmail(),
-                    lead.getContactAddress());
+                    lead.getContactAddress(), lead.getAssignedSalesStaffId());
             customerId = customer.getCustomerId();
         }
 
