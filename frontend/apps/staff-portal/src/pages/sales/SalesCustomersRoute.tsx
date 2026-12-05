@@ -11,10 +11,17 @@ export function SalesCustomersRoute() {
   const { customerId } = useParams();
   const isDemo = session?.accessToken.startsWith('demo.') ?? false;
   const hasCustomerRole = user?.roles.some((role) => CUSTOMER_ROLES.includes(role)) ?? false;
+  const managerView =
+    user?.roles.includes('SALES_MANAGER') === true ||
+    user?.roles.includes('GENERAL_MANAGER') === true;
+  const canManage = user?.roles.includes('SALES_MANAGER') === true;
 
   if (!hasCustomerRole || !user?.permissions.includes('LEAD_VIEW')) {
     return <Forbidden permission="LEAD_VIEW" />;
   }
-  if (customerId) return <CustomerProfilePage customerId={customerId} demoOnly={isDemo} />;
-  return <CustomersPage demoOnly={isDemo} />;
+  if (customerId)
+    return (
+      <CustomerProfilePage customerId={customerId} demoOnly={isDemo} managerView={managerView} />
+    );
+  return <CustomersPage demoOnly={isDemo} managerView={managerView} canManage={canManage} />;
 }

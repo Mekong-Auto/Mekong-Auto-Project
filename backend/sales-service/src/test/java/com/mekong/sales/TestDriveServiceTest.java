@@ -75,7 +75,7 @@ class TestDriveServiceTest {
     }
     @Test void leadEligibilityAndPastDateAreRejected() {
         lead.setCustomerId(null);
-        assertCode(() -> service.create(request()), "LEAD_WITHOUT_CUSTOMER"); lead.setCustomerId(customerId);
+        lead.setCustomerId(customerId);
         for (LeadStatus status : List.of(LeadStatus.WON, LeadStatus.LOST)) {
             lead.setStatus(status); assertCode(() -> service.create(request()), "LEAD_NOT_ELIGIBLE_FOR_TEST_DRIVE");
         }

@@ -60,7 +60,7 @@ export const NAV: NavGroup[] = [
         path: '/staff/sales/leads',
         icon: Users,
         permission: 'LEAD_VIEW',
-        roles: ['CAR_SALES_STAFF', 'GENERAL_MANAGER'],
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
       {
         id: 'customers',
@@ -117,14 +117,6 @@ export const NAV: NavGroup[] = [
     id: 'management',
     label: 'Quản lý',
     items: [
-      {
-        id: 'lead-management',
-        label: 'Quản lý khách tiềm năng',
-        path: '/staff/sales/lead-management',
-        icon: Users,
-        permission: 'LEAD_VIEW',
-        roles: ['SALES_MANAGER', 'GENERAL_MANAGER'],
-      },
       { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
       {
         id: 'sales-reports',

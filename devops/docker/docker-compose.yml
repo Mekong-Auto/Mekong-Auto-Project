@@ -334,6 +334,7 @@ services:
       - SALES_DB_URL=jdbc:postgresql://postgres:5432/mekong_sales
       - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
       - SALES_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - IDENTITY_SERVICE_BASE_URL=http://identity-service:8081
       - SALES_CORS_ALLOWED_ORIGINS=${SALES_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
       - SALES_SECURITY_DEV_AUTH_ENABLED=false
       # Mặc định trỏ JWKS sang identity-service để xác thực JWT thật từ hệ thống đăng nhập
@@ -535,7 +536,6 @@ services:
 
   # ===========================================================================
   # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
-  # Khi Dev hoàn thiện & có Dockerfile cho dịch vụ nào, chỉ cần xóa mục profiles
   # ===========================================================================
   vehicle-service:
     profiles: ["pending"]

@@ -46,6 +46,15 @@ class LeadDtoTest {
         assertThatThrownBy(() -> json.readValue("{\"customerId\":\"1-1-1-1-1\"}", CreateLeadRequest.class))
                 .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
     }
+    @Test void legacyCustomerIdReplacesStandaloneContactRequirements() throws Exception {
+        var request = json.readValue("{\"customerId\":\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\","
+                + "\"interestedModelId\":1,\"source\":\"EVENT\"}", CreateLeadRequest.class);
+        assertThat(request.getCustomerId()).isEqualTo(java.util.UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"));
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            assertThat(factory.getValidator().validate(request))
+                    .noneMatch(violation -> violation.getPropertyPath().toString().equals("contactPresent"));
+        }
+    }
     @Test void scoreRespectsDatabaseRangeAndPrecision() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator(); var lead = new Lead();
