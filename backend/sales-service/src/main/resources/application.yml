@@ -1,0 +1,95 @@
+server:
+  port: ${SALES_PORT:8082}
+
+spring:
+  application:
+    name: sales-service
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    log-request-details: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  datasource:
+    url: ${SALES_DB_URL}
+    username: ${SALES_DB_USERNAME}
+    password: ${SALES_DB_PASSWORD}
+    hikari:
+      connection-timeout: 5000
+  jpa:
+    show-sql: false
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+identity:
+  service:
+      base-url: ${IDENTITY_SERVICE_BASE_URL:http://identity-service:8081}
+
+# Prevent framework diagnostics from printing Customer payloads, queries or bind values.
+logging:
+  level:
+    org.springframework.web: "OFF"
+    org.springframework.jdbc.core: "OFF"
+    com.zaxxer.hikari.pool: "OFF"
+    org.postgresql: "OFF"
+    org.hibernate.SQL: "OFF"
+    org.hibernate.orm.jdbc: "OFF"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+
+sales:
+  features:
+    test-drives-enabled: false
+    quotations-enabled: false
+    contracts-enabled: false
+    vin-reservations-enabled: false
+    registration-expenses-enabled: false
+    bank-loan-dossiers-enabled: false
+    vehicle-handovers-enabled: false
+    finance-confirmations-enabled: false
+    analytics-enabled: false
+    customer-progress-enabled: false
+    license-image-storage-enabled: ${SALES_LICENSE_IMAGE_STORAGE_ENABLED:false}
+    promotions-enabled: false
+  license-storage:
+    endpoint: ${SALES_LICENSE_STORAGE_ENDPOINT:}
+    bucket: ${SALES_LICENSE_STORAGE_BUCKET:mekong-sales-private}
+    access-key: ${SALES_LICENSE_STORAGE_ACCESS_KEY:}
+    secret-key: ${SALES_LICENSE_STORAGE_SECRET_KEY:}
+    public-origin: ${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:}
+    max-file-bytes: ${SALES_LICENSE_STORAGE_MAX_FILE_BYTES:5242880}
+    max-pixel-width: ${SALES_LICENSE_STORAGE_MAX_PIXEL_WIDTH:8000}
+    max-pixel-height: ${SALES_LICENSE_STORAGE_MAX_PIXEL_HEIGHT:8000}
+    max-total-pixels: ${SALES_LICENSE_STORAGE_MAX_TOTAL_PIXELS:25000000}
+    connect-timeout-ms: ${SALES_LICENSE_STORAGE_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${SALES_LICENSE_STORAGE_READ_TIMEOUT_MS:5000}
+  vin-reservation:
+    hold-minutes: 2880
+    max-extension-minutes: 4320
+    max-total-hold-days: 14
+    lock-timeout-seconds: 5
+    expiry-job-enabled: false
+    expiry-interval-ms: 60000
+  vehicle:
+    dev-jdbc-enabled: false
+    dev-jdbc-database: mekong_vehicle
+  lead-activity:
+    max-future-skew: 5m
+  quotation:
+    staff-discount-limit-percent: ${SALES_QUOTATION_STAFF_DISCOUNT_LIMIT_PERCENT:0}
+  test-drive:
+    slot-minutes: ${SALES_TEST_DRIVE_SLOT_MINUTES:60}
+    lock-timeout-seconds: ${SALES_TEST_DRIVE_LOCK_TIMEOUT_SECONDS:5}
+  cors:
+    allowed-origins: ${SALES_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  security:
+    dev-auth-enabled: ${SALES_SECURITY_DEV_AUTH_ENABLED:false}
+    issuer: ${SALES_JWT_ISSUER:}
+    jwk-set-uri: ${SALES_JWT_JWK_SET_URI:}
+    audience: ${SALES_JWT_AUDIENCE:}
+    roles-claim: ${SALES_JWT_ROLES_CLAIM:roles}

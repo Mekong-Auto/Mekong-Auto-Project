@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -38,6 +39,9 @@ public class JobTask {
     @Column(name = "task_name", nullable = false, length = 128)
     private String taskName;
 
+    @Column(name = "operation_code", length = 64)
+    private String operationCode;
+
     @Column(name = "standard_labor_hours", nullable = false)
     private BigDecimal standardLaborHours;
 
@@ -52,4 +56,10 @@ public class JobTask {
 
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
+
+    @Transient
+    private String technicianName;
+
+    @Transient
+    private String bayNumber;
 }

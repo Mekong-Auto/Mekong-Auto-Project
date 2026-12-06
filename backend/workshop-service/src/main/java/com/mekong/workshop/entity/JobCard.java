@@ -12,6 +12,8 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
 
 @Entity
 @Table(name = "job_cards")
@@ -27,6 +29,9 @@ public class JobCard {
 
     @Column(name = "job_card_number", nullable = false, unique = true)
     private String jobCardNumber;
+
+    @Column(name = "appointment_id", unique = true)
+    private UUID appointmentId;
 
     @Column(nullable = false, length = 17)
     private String vin;
@@ -59,17 +64,21 @@ public class JobCard {
     private String status;
 
     @Column(name = "start_time")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime startTime;
 
     @Column(name = "end_time")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime endTime;
 
     @Column(name = "promised_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime promisedAt;
 
     @Column(name = "cancelled_reason", length = 1000)
     private String cancelledReason;
 
     @Column(name = "created_at", nullable = false)
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime createdAt;
 }

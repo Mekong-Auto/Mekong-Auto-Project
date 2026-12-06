@@ -43,3 +43,11 @@ Thumbs.db
 # Ảnh gốc dung lượng lớn (đã xử lý thành WebP trong apps/customer-portal/public/images/catalog)
 **/images_version2/
 
+# DevOps & QA - Chặn file sao lưu CSDL, biến bí mật cục bộ, kết quả chạy tạm k6 và bộ mẫu mặc định của Postman
+devops/docker/.db-backup/
+devops/backups/
+devops/docker/.env
+qa-reports/evd_02_k6_summary.json
+postman/collections/Performance Test Sample Collection/
+
+

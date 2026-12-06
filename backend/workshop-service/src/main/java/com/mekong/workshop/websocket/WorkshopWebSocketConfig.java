@@ -24,6 +24,11 @@ public class WorkshopWebSocketConfig implements WebSocketMessageBrokerConfigurer
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        registry.addEndpoint("/ws/service-progress")
+                .setAllowedOriginPatterns("*");
+        registry.addEndpoint("/ws/service-progress")
+                .setAllowedOriginPatterns("*")
+                .withSockJS();
         registry.addEndpoint("/ws-workshop")
                 .setAllowedOriginPatterns("*")
                 .withSockJS();

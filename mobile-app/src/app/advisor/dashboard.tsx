@@ -1,5 +1,5 @@
 // src/app/advisor/dashboard.tsx
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,28 +8,43 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
-  ImageSourcePropType,
   ActivityIndicator,
   Modal,
   RefreshControl,
   Linking,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Redirect, useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
-import { CustomerVehicle, RecallAlert } from '../../types/database';
-import { workshopService } from '../../services/workshopService';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../../theme/tokens';
+import type { CustomerVehicle, JobTaskStatus } from '../../types/database';
+import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
+import {
+  isWorkshopId,
+  isWorkshopVin,
+  newIntakeCardNumber,
+  type IntakeRecall,
+  type IntakeUploadProgress,
+  type WorkshopJobCard,
+  type WorkshopVehicleDraft,
+  USE_WORKSHOP_INTAKE_API,
+  WorkshopHttpError,
+  workshopIntakeService,
+} from '../../services/workshopIntakeService';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
+import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { AutomotiveBackdrop, VehicleStage } from '../../components/AutomotiveSurface';
+import { VehicleThumbnail } from '../../components/VehicleThumbnail';
+import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
+import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
-const FALLBACK_CAR_IMAGE = require('../../../assets/images/car.png');
-
-type VehicleBodyType = 'PICKUP' | 'SUV' | 'SEDAN';
+import { cardStatusLabel, describeAssignment, FUEL_LEVELS, fuelLabel } from '../../utils/workshopDisplay';
 
 type ExtendedVehicle = CustomerVehicle & {
   color?: string;
@@ -37,82 +52,15 @@ type ExtendedVehicle = CustomerVehicle & {
   imageUrl?: string | null;
 };
 
-const MODEL_CATALOG_URLS: Record<VehicleBodyType, string> = {
-  PICKUP:
-    'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=800&q=80',
-  SUV:
-    'https://images.unsplash.com/photo-1568844293986-8d0400bd4745?auto=format&fit=crop&w=800&q=80',
-  SEDAN:
-    'https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=800&q=80',
-};
-
-const normalizeModelText = (val?: string): string => {
-  if (!val) return '';
-  return val
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'd')
-    .toLowerCase();
-};
-
-const detectVehicleBodyType = (modelText?: string): VehicleBodyType => {
-  const norm = normalizeModelText(modelText);
-  if (
-    norm.includes('pickup') ||
-    norm.includes('hilux') ||
-    norm.includes('raptor') ||
-    norm.includes('ban tai') ||
-    norm.includes('4x4')
-  ) {
-    return 'PICKUP';
-  }
-  if (
-    norm.includes('cross') ||
-    norm.includes('suv') ||
-    norm.includes('hev') ||
-    norm.includes('hybrid')
-  ) {
-    return 'SUV';
-  }
-  return 'SEDAN';
-};
-
-const getBodyTypeLabelVi = (bodyType: VehicleBodyType): string => {
-  switch (bodyType) {
-    case 'PICKUP':
-      return 'Bán tải 4x4';
-    case 'SUV':
-      return 'SUV / Crossover';
-    default:
-      return 'Sedan Hạng D';
-  }
-};
-
-const resolveVehicleImageSource = (
-  vehicle: ExtendedVehicle,
-  forceLocalFallback: boolean
-): ImageSourcePropType => {
-  if (forceLocalFallback) {
-    return FALLBACK_CAR_IMAGE;
-  }
-  const remoteUrl = (vehicle.image_url ?? vehicle.imageUrl ?? '').trim();
-  if (remoteUrl.length > 0) {
-    return { uri: remoteUrl };
-  }
-  const bodyType = detectVehicleBodyType(vehicle.model);
-  if (bodyType === 'PICKUP') return { uri: MODEL_CATALOG_URLS.PICKUP };
-  if (bodyType === 'SUV') return { uri: MODEL_CATALOG_URLS.SUV };
-  return FALLBACK_CAR_IMAGE;
-};
-
-const FUEL_LEVELS = [
-  { label: '1/4', percent: 25 },
-  { label: '1/2', percent: 50 },
-  { label: '3/4', percent: 75 },
-  { label: 'Đầy bình', percent: 100 },
-];
 const MILESTONES = [5000, 10000, 20000, 40000];
+const TASK_STATUS: Record<JobTaskStatus, string> = {
+  PENDING: 'Chờ xử lý',
+  DISPATCHED: 'Đã điều phối',
+  IN_PROGRESS: 'Đang thực hiện',
+  PAUSED: 'Tạm dừng',
+  FINISHED: 'Hoàn thành',
+};
+const webVinScanner: BarcodeSettings = { barcodeTypes: ['qr'] };
 
 const BODY_ZONES = [
   { id: 'FRONT', label: 'Cản trước', icon: 'car-outline' as const },
@@ -127,24 +75,36 @@ export default function ServiceAdvisorIntakeScreen() {
   const { showModal } = useLuxuryModal();
   const [permission, requestPermission] = useCameraPermissions();
 
-  const [vinInput, setVinInput] = useState('VN1MEKONG20260001');
+  const [vinInput, setVinInput] = useState(USE_WORKSHOP_INTAKE_API ? '' : WORKSHOP_SAMPLE_VINS.recall);
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
-  const [recallAlert, setRecallAlert] = useState<RecallAlert | null>(null);
-  const [imgFallback, setImgFallback] = useState(false);
+  const [missingVin, setMissingVin] = useState<string | null>(null);
+  const [creatingVehicle, setCreatingVehicle] = useState(false);
+  const [recallAlerts, setRecallAlerts] = useState<IntakeRecall[]>([]);
+  const [recallError, setRecallError] = useState(false);
 
   const [intakeOdometer, setIntakeOdometer] = useState('');
   const [selectedMilestone, setSelectedMilestone] = useState<number>(10000);
   const [fuelLevel, setFuelLevel] = useState('1/2');
   const [selectedZones, setSelectedZones] = useState<string[]>(['Cản trước']);
   const [initialSymptoms, setInitialSymptoms] = useState('');
-  const [intakeImages, setIntakeImages] = useState<string[]>([]);
-  const [imageZoneLabels, setImageZoneLabels] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<{ asset: ImagePicker.ImagePickerAsset; zone: string }[]>([]);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  const [viewerVisible, setViewerVisible] = useState(false);
-  const [viewerIndex, setViewerIndex] = useState(0);
+  const [customerId, setCustomerId] = useState('');
+  const [savedCards, setSavedCards] = useState<WorkshopJobCard[]>([]);
+  const [savedCardsError, setSavedCardsError] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
+  const [intakeComplete, setIntakeComplete] = useState(false);
+  const [openingCardId, setOpeningCardId] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
+  const lookupLock = useRef(false);
+  const scannerActive = useRef(false);
+  const submitLock = useRef(false);
+  const pickerLock = useRef(false);
+  const draftCardNumber = useRef<string | null>(null);
+  const formLocked = submitting || uploadProgress !== null;
 
   const currentFuelPercent =
     FUEL_LEVELS.find((f) => f.label === fuelLevel)?.percent ?? 50;
@@ -183,65 +143,129 @@ export default function ServiceAdvisorIntakeScreen() {
   };
 
   const handleLookupVin = useCallback(
-    async (vinToSearch?: string) => {
+    async (vinToSearch?: string, createdVehicle?: CustomerVehicle) => {
+      if (lookupLock.current || submitLock.current || pickerLock.current || uploadProgress) return;
       const targetVin = (vinToSearch ?? vinInput).trim().toUpperCase();
-      if (targetVin.length < 5) {
+      if (USE_WORKSHOP_INTAKE_API ? !isWorkshopVin(targetVin) : targetVin.length !== 17) {
         showModal({
           type: 'error',
           title: 'Mã VIN chưa hợp lệ',
-          message: 'Vui lòng nhập hoặc quét mã số khung (VIN) hợp lệ trước khi tra cứu!',
+          message: USE_WORKSHOP_INTAKE_API
+            ? 'Nhập hoặc quét VIN 17 ký tự. VIN Workshop không chứa I, O hoặc Q.'
+            : 'Nhập đủ 17 ký tự hoặc chọn VIN mẫu trên màn hình.',
         });
         return;
       }
 
+      lookupLock.current = true;
       setLoading(true);
-      setImgFallback(false);
+      setMissingVin((current) => current === targetVin ? current : null);
+      setRecallError(false);
+      setSavedCardsError(false);
       try {
-        const [vehicleData, recallData] = await Promise.all([
-          workshopService.getVehicleByVin(targetVin),
-          workshopService.checkRecallByVin(targetVin),
-        ]);
-
+        const intakeApi = USE_WORKSHOP_INTAKE_API ? workshopIntakeService : workshopService;
+        const vehicleData = createdVehicle ?? await intakeApi.getVehicleByVin(targetVin);
+        const changedVehicle = vehicle?.vin !== vehicleData.vin;
+        setMissingVin(null);
         setVehicle(vehicleData);
-        setRecallAlert(recallData);
-        setIntakeOdometer(String(vehicleData.current_mileage + 150));
-
-        if (recallData && !recallData.is_serviced) {
-          setInitialSymptoms(
-            `[TRIỆU HỒI ${recallData.campaign_code}] ${recallData.title}. Kiểm tra bảo dưỡng định kỳ.`
-          );
-        } else {
+        if (changedVehicle) {
+          draftCardNumber.current = null;
+          setRecallAlerts([]);
+          const initialOdometer = USE_WORKSHOP_INTAKE_API
+            ? createdVehicle ? String(createdVehicle.current_mileage) : ''
+            : String(vehicleData.current_mileage + 150);
+          setIntakeOdometer(initialOdometer);
           setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
+          setPhotos([]);
+          setFuelLevel('1/2');
+          setSelectedMilestone(10000);
+          setSelectedZones(['Cản trước']);
+          setCustomerId(vehicleData.customer_id ?? '');
+          setSavedCards([]);
+        }
+
+        const [recalls, history, appointment] = await Promise.allSettled([
+          intakeApi.checkRecallByVin(targetVin),
+          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
+          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
+        ]);
+        if (recalls.status === 'fulfilled') {
+          const data = recalls.value;
+          const alerts = Array.isArray(data) ? data : data ? [data] : [];
+          setRecallAlerts(alerts.filter((alert) => !alert.is_serviced));
+          if (!USE_WORKSHOP_INTAKE_API && changedVehicle && alerts[0] && !alerts[0].is_serviced) {
+            setInitialSymptoms(
+              `[TRIỆU HỒI ${alerts[0].campaign_code}] ${alerts[0].title}. Kiểm tra bảo dưỡng định kỳ.`
+            );
+          }
+        } else {
+          setRecallAlerts([]);
+          setRecallError(true);
+        }
+        const cards = history.status === 'fulfilled' ? history.value : [];
+        setSavedCards(cards);
+        setSavedCardsError(history.status === 'rejected');
+        if (USE_WORKSHOP_INTAKE_API) {
+          const candidates = new Set(cards.map((card) => card.customerId).filter(Boolean));
+          if (appointment.status === 'fulfilled' && appointment.value) candidates.add(appointment.value);
+          if (candidates.size === 1) {
+            const candidate = [...candidates][0] ?? '';
+            setCustomerId((current) => current || candidate);
+          }
         }
       } catch (err: unknown) {
         setVehicle(null);
-        setRecallAlert(null);
+        setRecallAlerts([]);
+        setSavedCards([]);
+        if (USE_WORKSHOP_INTAKE_API && err instanceof WorkshopHttpError && err.status === 404) {
+          setMissingVin(targetVin);
+          return;
+        }
+        setMissingVin(null);
         const errorMessage =
           err instanceof Error
             ? err.message
             : 'Lỗi khi tra cứu hồ sơ VIN trong hệ thống.';
         showModal({
           type: 'error',
-          title: 'Không tìm thấy hồ sơ VIN',
+          title: 'Tra cứu VIN thất bại',
           message: errorMessage,
         });
       } finally {
+        lookupLock.current = false;
         setLoading(false);
       }
     },
-    [vinInput, showModal]
+    [vinInput, vehicle, uploadProgress, showModal]
   );
 
+  const handleCreateVehicle = async (draft: WorkshopVehicleDraft) => {
+    if (lookupLock.current || submitLock.current || pickerLock.current) return;
+    lookupLock.current = true;
+    setCreatingVehicle(true);
+    let created: CustomerVehicle;
+    try {
+      created = await workshopIntakeService.createVehicle(draft);
+    } finally {
+      lookupLock.current = false;
+      setCreatingVehicle(false);
+    }
+    setVinInput(created.vin);
+    await handleLookupVin(created.vin, created);
+  };
+
   const { refreshing, onRefresh } = useRefresh(async () => {
-    if (vinInput.trim().length >= 5) {
+    if (vinInput.trim().length === 17) {
       await handleLookupVin(vinInput);
     }
   });
 
   const handleOpenScanner = async () => {
-    if (!permission?.granted) {
-      const res = await requestPermission();
-      if (!res.granted) {
+    if (scannerActive.current) return;
+    scannerActive.current = true;
+    try {
+      if (!permission?.granted && !(await requestPermission()).granted) {
+        scannerActive.current = false;
         showModal({
           type: 'error',
           title: 'Cần cấp quyền Camera',
@@ -249,56 +273,141 @@ export default function ServiceAdvisorIntakeScreen() {
         });
         return;
       }
-    }
-    setIsScanning(true);
-  };
-
-  const handleTakePhoto = async () => {
-    const camPerm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!camPerm.granted) {
+      setIsScanning(true);
+    } catch {
+      scannerActive.current = false;
       showModal({
         type: 'error',
-        title: 'Cần cấp quyền Camera',
-        message: 'Vui lòng cấp quyền Camera để chụp ảnh hiện trạng thân vỏ xe.',
+        title: 'Không mở được Camera',
+        message: 'Kiểm tra quyền Camera hoặc nhập số VIN để tiếp tục.',
       });
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
-      allowsEditing: true,
-    });
-    if (!result.canceled && result.assets[0]?.uri) {
-      setIntakeImages((prev) => [...prev, result.assets[0].uri]);
-      setImageZoneLabels((prev) => [...prev, activeZoneLabel]);
     }
   };
 
-  const handlePickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.7,
-      allowsMultipleSelection: true,
-    });
-    if (!result.canceled && result.assets.length > 0) {
-      const uris = result.assets.map((a) => a.uri);
-      const zoneTags = uris.map(() => activeZoneLabel);
-      setIntakeImages((prev) => [...prev, ...uris]);
-      setImageZoneLabels((prev) => [...prev, ...zoneTags]);
+  const closeScanner = () => {
+    scannerActive.current = false;
+    setIsScanning(false);
+  };
+
+  const handlePickPhoto = async (camera: boolean) => {
+    if (submitLock.current || lookupLock.current || pickerLock.current || intakeComplete) return;
+    pickerLock.current = true;
+    setPickingPhoto(true);
+    const quality = USE_WORKSHOP_INTAKE_API ? 0.5 : 0.7;
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        showModal({
+          type: 'error',
+          title: 'Cần cấp quyền Camera',
+          message: 'Vui lòng cấp quyền Camera để chụp ảnh hiện trạng thân vỏ xe.',
+        });
+        return;
+      }
+      const result = camera
+        ? await ImagePicker.launchCameraAsync({ quality, allowsEditing: true })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality,
+            allowsMultipleSelection: true,
+          });
+      if (!result.canceled) {
+        const selected = result.assets.map((asset) => ({ asset, zone: activeZoneLabel }));
+        setPhotos((current) => [...current, ...selected]);
+      }
+    } catch {
+      showModal({
+        type: 'error',
+        title: 'Không lấy được ảnh hiện trạng',
+        message: 'Kiểm tra quyền truy cập ảnh hoặc thử chọn ảnh khác.',
+      });
+    } finally {
+      pickerLock.current = false;
+      setPickingPhoto(false);
     }
   };
 
   const handleRemoveImage = (index: number) => {
-    setIntakeImages((prev) => prev.filter((_, idx) => idx !== index));
-    setImageZoneLabels((prev) => prev.filter((_, idx) => idx !== index));
+    if (submitLock.current || intakeComplete || index < (uploadProgress?.nextPhoto ?? 0)) return;
+    setPhotos((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleOpenImageViewer = (index: number) => {
-    setViewerIndex(index);
-    setViewerVisible(true);
+    setViewer({
+      images: photos.map(({ asset }) => asset.uri),
+      index,
+      title: `Ảnh hiện trạng xe ${vehicle?.license_plate ?? ''}`,
+    });
+  };
+
+  const resetIntake = () => {
+    draftCardNumber.current = null;
+    setVehicle(null);
+    setRecallAlerts([]);
+    setRecallError(false);
+    setPhotos([]);
+    setInitialSymptoms('');
+    setSavedCards([]);
+    setUploadProgress(null);
+    setIntakeComplete(false);
+    if (USE_WORKSHOP_INTAKE_API) setVinInput('');
+  };
+
+  const openSavedCard = async (id: string) => {
+    if (openingCardId) return;
+    setOpeningCardId(id);
+    try {
+      const [card, tasks] = await Promise.all([
+        workshopIntakeService.getJobCard(id),
+        workshopIntakeService.getJobCardTasks(id).catch(() => null),
+      ]);
+      const images = card.intakePhotos ?? [];
+      const taskRows = tasks?.map((task) => {
+        const technician = task.technicianName?.trim() || (task.technicianId ? 'Đã giao KTV' : 'Chưa giao KTV');
+        const bay = task.bayNumber?.trim() || (task.bayId != null ? `Khoang #${task.bayId}` : 'Chưa có khoang');
+        return { label: task.taskName, value: `${TASK_STATUS[task.status]} · ${technician} · ${bay}` };
+      }) ?? [];
+      showModal({
+        type: 'success',
+        title: 'Phiếu tiếp nhận đã lưu',
+        message: describeAssignment(tasks),
+        receipt: {
+          code: card.jobCardNumber,
+          badgeText: cardStatusLabel(card.status),
+          timestamp: card.createdAt && Number.isFinite(Date.parse(card.createdAt))
+            ? new Date(card.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+            : undefined,
+          primaryLabel: 'Số khung (VIN)',
+          primaryValue: card.vin,
+          rows: [
+            { label: 'ODO lúc tiếp nhận', value: card.intakeOdometer == null ? '—' : `${card.intakeOdometer.toLocaleString('vi-VN')} km` },
+            { label: 'Nhiên liệu', value: fuelLabel(card.fuelLevel) },
+            { label: 'Ghi chú tiếp nhận', value: card.initialSymptoms || '—' },
+            { label: 'Ảnh trên Workshop', value: String(images.length) },
+            ...taskRows,
+          ],
+        },
+        actions: images.length ? [
+          { label: 'Đóng', variant: 'secondary' },
+          {
+            label: 'Xem ảnh đã lưu',
+            onPress: () => setViewer({ images, index: 0, title: card.jobCardNumber }),
+          },
+        ] : [{ label: 'Đóng' }],
+      });
+    } catch (error) {
+      showModal({
+        type: 'error',
+        title: 'Không mở được phiếu',
+        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setOpeningCardId(null);
+    }
   };
 
   const handleSubmitIntake = async () => {
-    if (!vehicle) {
+    if (submitLock.current || lookupLock.current || pickerLock.current || intakeComplete) return;
+    if (!vehicle || vinInput.trim().toUpperCase() !== vehicle.vin) {
       showModal({
         type: 'error',
         title: 'Thiếu thông tin phương tiện',
@@ -307,11 +416,11 @@ export default function ServiceAdvisorIntakeScreen() {
       return;
     }
     const odoNumber = Number(intakeOdometer);
-    if (!intakeOdometer || isNaN(odoNumber) || odoNumber < vehicle.current_mileage) {
+    if (!/^\d+$/.test(intakeOdometer.trim()) || odoNumber > 2147483647 || odoNumber < vehicle.current_mileage) {
       showModal({
         type: 'error',
         title: 'Số ODO không hợp lệ',
-        message: `Số km thực tế vào xưởng phải lớn hơn hoặc bằng mốc gần nhất trong lịch sử (${vehicle.current_mileage.toLocaleString('vi-VN')} km).`,
+        message: `Nhập số km nguyên, từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
       });
       return;
     }
@@ -324,22 +433,48 @@ export default function ServiceAdvisorIntakeScreen() {
       return;
     }
 
-    const zonePrefix =
-      selectedZones.length > 0 ? `[Vị trí kiểm tra: ${selectedZones.join(', ')}] ` : '';
-    const finalSymptoms = initialSymptoms.startsWith('[Vị trí')
-      ? initialSymptoms
-      : `${zonePrefix}${initialSymptoms}`;
+    if (USE_WORKSHOP_INTAKE_API && (!isWorkshopId(customerId) || !photos.length)) {
+      showModal({
+        type: 'error',
+        title: 'Thiếu dữ liệu tiếp nhận',
+        message: 'Kiểm tra UUID khách hàng và đính kèm ít nhất một ảnh JPG, PNG hoặc WebP.',
+      });
+      return;
+    }
 
+    submitLock.current = true;
     setSubmitting(true);
+    let savedProgress = uploadProgress;
     try {
+      if (USE_WORKSHOP_INTAKE_API) {
+        const card = await workshopIntakeService.saveReception({
+          jobCardNumber: draftCardNumber.current ??= newIntakeCardNumber(),
+          vin: vehicle.vin,
+          customerId,
+          odometer: odoNumber,
+          fuelLevel: FUEL_LEVELS.find((level) => level.label === fuelLevel)?.value ?? 'HALF',
+          milestone: selectedMilestone,
+          zones: [...new Set([...selectedZones, ...photos.map((photo) => photo.zone)])],
+          symptoms: initialSymptoms.trim(),
+        }, photos.map((photo) => photo.asset), uploadProgress, (progress) => {
+          savedProgress = progress;
+          setUploadProgress(progress);
+          setSavedCards((cards) => [progress.card, ...cards.filter((item) => item.id !== progress.card.id)]);
+        });
+        setIntakeComplete(true);
+        await openSavedCard(card.id);
+        return;
+      }
+
+      const zonePrefix = selectedZones.length ? `[Vị trí kiểm tra: ${selectedZones.join(', ')}] ` : '';
       const response = await workshopService.createReception({
         vin: vehicle.vin,
         customer_id: vehicle.customer_id,
         intake_odometer: odoNumber,
         mileage_at_intake: odoNumber,
         fuel_level: fuelLevel,
-        intake_images: intakeImages,
-        initial_symptoms: finalSymptoms,
+        intake_images: photos.map((photo) => photo.asset.uri),
+        initial_symptoms: `${zonePrefix}${initialSymptoms}`,
         status: 'INTAKE',
       });
 
@@ -347,10 +482,10 @@ export default function ServiceAdvisorIntakeScreen() {
         type: 'success',
         title: 'Tiếp nhận thành công',
         message:
-          'Lệnh sửa chữa (Job Card) đã được khởi tạo và điều phối xuống khoang kỹ thuật.',
+          'Phiếu được tạo trong chế độ demo.',
         receipt: {
           code: response.job_card_number,
-          badgeText: 'INTAKE • BAY-03',
+          badgeText: 'Phiếu demo',
           primaryLabel: 'Biển số & Chủ sở hữu',
           primaryValue: `${vehicle.license_plate} • ${vehicle.customer_name}`,
           rows: [
@@ -366,7 +501,7 @@ export default function ServiceAdvisorIntakeScreen() {
             },
             {
               label: 'Vùng kiểm tra & Ảnh',
-              value: `${selectedZones.length} vùng • ${intakeImages.length} ảnh`,
+              value: `${selectedZones.length} vùng • ${photos.length} ảnh`,
               highlight: true,
             },
           ],
@@ -375,23 +510,21 @@ export default function ServiceAdvisorIntakeScreen() {
           {
             label: 'Tiếp nhận xe mới',
             variant: 'primary',
-            onPress: () => {
-              setVehicle(null);
-              setRecallAlert(null);
-              setIntakeImages([]);
-              setImageZoneLabels([]);
-              setInitialSymptoms('');
-            },
+            onPress: resetIntake,
           },
         ],
       });
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Vui lòng thử lại.';
       showModal({
         type: 'error',
-        title: 'Lỗi khởi tạo Job Card',
-        message: 'Không thể tạo lệnh sửa chữa lúc này. Vui lòng thử lại.',
+        title: savedProgress ? 'Phiếu đã lưu, ảnh chưa gửi hết' : 'Chưa xác nhận được phiếu',
+        message: savedProgress
+          ? `${savedProgress.card.jobCardNumber} • ${message} Dùng nút Gửi lại ảnh để tiếp tục trên cùng phiếu.`
+          : message,
       });
     } finally {
+      submitLock.current = false;
       setSubmitting(false);
     }
   };
@@ -400,36 +533,39 @@ export default function ServiceAdvisorIntakeScreen() {
     showModal({
       type: 'confirm',
       title: 'Đăng xuất ca làm việc?',
-      message: 'Bạn có chắc chắn muốn thoát khỏi phiên làm việc của Cố vấn dịch vụ?',
+      message: uploadProgress && !intakeComplete
+        ? 'Phiếu đã được lưu. Ảnh còn chờ gửi trong phiên này sẽ bị bỏ khi đăng xuất.'
+        : 'Bạn có chắc chắn muốn thoát khỏi phiên làm việc của Cố vấn dịch vụ?',
       actions: [
         { label: 'Ở lại', variant: 'secondary' },
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => router.replace('/?step=login' as Href),
+          onPress: () => {
+            workshopIntakeService.signOut();
+            router.replace({ pathname: '/', params: { step: 'login' } });
+          },
         },
       ],
     });
   };
 
+  if (USE_WORKSHOP_INTAKE_API && !workshopIntakeService.hasSession()) {
+    return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
+  }
+
+  const hasProfile = !!vehicle && vehicle.vin === vinInput.trim().toUpperCase();
+  const activeStep = !hasProfile ? 1 : intakeComplete || intakeOdometer.trim() ? 3 : 2;
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <View style={{ flex: 1, marginRight: 10 }}>
-          <Text style={styles.brandText}>
-            MekongAuto <Text style={styles.brandAccent}>3S</Text>
-          </Text>
-          <Text style={styles.roleBadge}>SERVICE ADVISOR • TIẾP NHẬN XƯỞNG</Text>
-        </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleConfirmLogout}>
-          <Ionicons name="log-out-outline" size={15} color={COLORS.text} />
-          <Text style={styles.logoutText}>Đăng xuất</Text>
-        </TouchableOpacity>
-      </View>
+      <AutomotiveBackdrop />
+      <StaffHeader onLogout={handleConfirmLogout} disabled={submitting || pickingPhoto || creatingVehicle} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -441,55 +577,36 @@ export default function ServiceAdvisorIntakeScreen() {
           />
         }
       >
+        <StaffOverview
+          title="Tiếp nhận xe"
+          context="Cố vấn dịch vụ"
+          status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Chế độ demo'}
+        />
         <View style={styles.stepperBar}>
-          {[
-            { step: 1, label: 'Định danh VIN', done: true },
-            { step: 2, label: 'Hồ sơ xe', done: !!vehicle },
-            { step: 3, label: 'Lập Job Card', done: !!vehicle && intakeImages.length > 0 },
-          ].map((item, idx) => (
-            <React.Fragment key={item.step}>
-              <View style={styles.stepItem}>
-                <View
-                  style={[
-                    styles.stepCircle,
-                    item.done && styles.stepCircleActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.stepNumber,
-                      item.done && styles.stepNumberActive,
-                    ]}
-                  >
-                    {item.step}
-                  </Text>
+          {['Tra VIN', 'Hồ sơ xe', 'Lập phiếu'].map((label, index) => {
+            const step = index + 1;
+            const done = hasProfile && (step < activeStep || intakeComplete);
+            const active = step === activeStep;
+            return (
+              <React.Fragment key={label}>
+                {index > 0 && <View style={[styles.stepConnector, step <= activeStep && styles.stepConnectorActive]} />}
+                <View style={styles.stepItem} accessible accessibilityLabel={`Bước ${step}, ${label}${done ? ', đã xong' : active ? ', hiện tại' : ''}`}>
+                  <View style={[styles.stepCircle, (active || done) && styles.stepCircleActive]}>
+                    {done
+                      ? <Ionicons name="checkmark" size={13} color={COLORS.white} />
+                      : <Text style={[styles.stepNumber, active && styles.stepNumberActive]}>{step}</Text>}
+                  </View>
+                  <Text style={[styles.stepLabel, active && styles.stepLabelActive]}>{label}</Text>
                 </View>
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    item.done && styles.stepLabelActive,
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </View>
-              {idx < 2 && (
-                <View
-                  style={[
-                    styles.stepConnector,
-                    !!vehicle && styles.stepConnectorActive,
-                  ]}
-                />
-              )}
-            </React.Fragment>
-          ))}
+              </React.Fragment>
+            );
+          })}
         </View>
 
         <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
-            <View>
-              <Text style={styles.eyebrow}>BƯỚC 1 · TRA CỨU SỐ KHUNG</Text>
-              <Text style={styles.sectionTitle}>Định danh phương tiện (VIN)</Text>
+            <View style={styles.cardHeading}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Tra cứu xe theo VIN</Text>
             </View>
             <View style={styles.vinCountBadge}>
               <Text style={styles.vinCountText}>{vinInput.length}/17</Text>
@@ -498,71 +615,108 @@ export default function ServiceAdvisorIntakeScreen() {
 
           <View style={styles.vinRow}>
             <View style={styles.vinInputWrap}>
-              <Ionicons name="barcode-outline" size={18} color={COLORS.brand600} />
               <TextInput
                 style={styles.vinInput}
-                placeholder="Nhập hoặc quét mã VIN..."
+                placeholder="Nhập 17 ký tự VIN"
                 placeholderTextColor={COLORS.placeholder}
                 value={vinInput}
-                onChangeText={setVinInput}
+                onChangeText={(value) => {
+                  setVinInput(value);
+                  setMissingVin(null);
+                }}
+                accessibilityLabel="Số VIN"
+                autoCorrect={false}
+                editable={!formLocked && !loading && !pickingPhoto && !creatingVehicle}
                 autoCapitalize="characters"
                 maxLength={17}
               />
             </View>
-            <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
-              <Ionicons name="scan-outline" size={16} color={COLORS.white} />
+            <TouchableOpacity
+              style={styles.scanBtn}
+              onPress={handleOpenScanner}
+              disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+              accessibilityRole="button"
+              accessibilityLabel="Quét số VIN"
+            >
+              <Ionicons name="scan-outline" size={16} color={COLORS.brand700} />
               <Text style={styles.scanBtnText}>Quét</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.quickVinRow}>
-            <Text style={styles.quickLabel}>Mẫu thử:</Text>
-            <TouchableOpacity
-              style={[
-                styles.chip,
-                vinInput === 'VN1MEKONG20260001' && styles.chipActiveWarn,
-              ]}
-              onPress={() => {
-                setVinInput('VN1MEKONG20260001');
-                handleLookupVin('VN1MEKONG20260001');
-              }}
-            >
-              <Ionicons name="warning-outline" size={12} color={COLORS.warning} />
-              <Text style={styles.chipText}>VIN Có Triệu Hồi</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.chip,
-                vinInput === 'VN1MEKONG20260002' && styles.chipActiveNormal,
-              ]}
-              onPress={() => {
-                setVinInput('VN1MEKONG20260002');
-                handleLookupVin('VN1MEKONG20260002');
-              }}
-            >
-              <Ionicons name="shield-checkmark-outline" size={12} color={COLORS.success} />
-              <Text style={styles.chipText}>VIN Thường</Text>
-            </TouchableOpacity>
-          </View>
+          {!USE_WORKSHOP_INTAKE_API && (
+            <>
+              <Text style={styles.quickLabel}>VIN mẫu</Text>
+              <View style={styles.quickVinRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    vinInput === WORKSHOP_SAMPLE_VINS.recall && styles.chipActiveWarn,
+                  ]}
+                  disabled={formLocked || loading || pickingPhoto}
+                  onPress={() => {
+                    setVinInput(WORKSHOP_SAMPLE_VINS.recall);
+                    void handleLookupVin(WORKSHOP_SAMPLE_VINS.recall);
+                  }}
+                >
+                  <Ionicons name="warning-outline" size={12} color={COLORS.warning} />
+                  <Text style={styles.chipText}>Vios • 0001</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    vinInput === WORKSHOP_SAMPLE_VINS.standard && styles.chipActiveNormal,
+                  ]}
+                  disabled={formLocked || loading || pickingPhoto}
+                  onPress={() => {
+                    setVinInput(WORKSHOP_SAMPLE_VINS.standard);
+                    void handleLookupVin(WORKSHOP_SAMPLE_VINS.standard);
+                  }}
+                >
+                  <Ionicons name="shield-checkmark-outline" size={12} color={COLORS.success} />
+                  <Text style={styles.chipText}>Fortuner • 0002</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
 
           <TouchableOpacity
             style={styles.lookupBtn}
             onPress={() => handleLookupVin()}
-            disabled={loading}
+            disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+            accessibilityRole="button"
+            accessibilityLabel="Tra cứu hồ sơ VIN"
+            accessibilityState={{ busy: loading }}
           >
             {loading ? (
               <ActivityIndicator color={COLORS.white} />
             ) : (
               <>
                 <Ionicons name="search" size={16} color={COLORS.white} />
-                <Text style={styles.lookupBtnText}>Tra cứu Hồ sơ & Chiến dịch Triệu hồi</Text>
+                <Text style={styles.lookupBtnText}>Tra cứu hồ sơ VIN</Text>
               </>
             )}
           </TouchableOpacity>
         </View>
 
-        {recallAlert && !recallAlert.is_serviced && (
-          <View style={styles.recallBanner}>
+        {missingVin && (
+          <WorkshopVehicleForm
+            key={missingVin}
+            vin={missingVin}
+            busy={loading || creatingVehicle}
+            onCreate={handleCreateVehicle}
+            onCancel={() => setMissingVin(null)}
+          />
+        )}
+
+        {recallError && (
+          <View style={styles.recallBanner} accessibilityLiveRegion="polite">
+            <Text style={styles.recallDesc}>
+              Chưa kiểm tra được triệu hồi. Hồ sơ VIN vẫn có thể sử dụng. Tra cứu lại để thử kiểm tra.
+            </Text>
+          </View>
+        )}
+        {recallAlerts.map((recallAlert, index) => (
+          <View key={`${recallAlert.campaign_code}-${index}`} style={styles.recallBanner}>
             <View style={styles.recallHeaderRow}>
               <Ionicons name="warning" size={16} color={COLORS.warning} />
               <Text style={styles.recallTitle}>
@@ -570,21 +724,21 @@ export default function ServiceAdvisorIntakeScreen() {
               </Text>
             </View>
             <Text style={styles.recallName}>{recallAlert.title}</Text>
-            <Text style={styles.recallDesc}>{recallAlert.description}</Text>
-            <View style={styles.recallAutoTagWrap}>
+            {!!recallAlert.description && <Text style={styles.recallDesc}>{recallAlert.description}</Text>}
+            {!USE_WORKSHOP_INTAKE_API && <View style={styles.recallAutoTagWrap}>
               <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
               <Text style={styles.recallAutoTag}>
                 Đã tự động gắn hạng mục triệu hồi miễn phí vào Lệnh sửa chữa
               </Text>
-            </View>
+            </View>}
           </View>
-        )}
+        ))}
 
         {vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <View style={styles.digitalTwinShowcase}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.eyebrow}>BƯỚC 2 · VEHICLE DIGITAL TWIN</Text>
+            <VehicleStage style={styles.digitalTwinShowcase}>
+              <View style={styles.vehicleIdentity}>
+                <Text style={styles.eyebrow}>Hồ sơ xe</Text>
                 <Text style={styles.vehicleModelTitle}>{vehicle.model}</Text>
                 <View style={styles.plateBadgeWrap}>
                   <Text style={styles.plateBadgeText}>{vehicle.license_plate}</Text>
@@ -592,11 +746,11 @@ export default function ServiceAdvisorIntakeScreen() {
                 </View>
               </View>
               <View style={styles.carThumbContainer}>
-                <Image
-                  source={resolveVehicleImageSource(vehicle, imgFallback)}
-                  onError={() => setImgFallback(true)}
+                <VehicleThumbnail
+                  imageUrl={vehicle.image_url ?? vehicle.imageUrl}
+                  modelName={vehicle.model}
+                  color={vehicle.color}
                   style={styles.digitalTwinCarImg}
-                  resizeMode="contain"
                 />
                 <View style={styles.bodyTypeTag}>
                   <Text style={styles.bodyTypeTagText}>
@@ -604,12 +758,12 @@ export default function ServiceAdvisorIntakeScreen() {
                   </Text>
                 </View>
               </View>
-            </View>
+            </VehicleStage>
 
             <View style={styles.infoGrid}>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>Chủ sở hữu</Text>
-                <Text style={styles.infoValue}>{vehicle.customer_name}</Text>
+                <Text style={styles.infoValue}>{vehicle.customer_name ?? 'Chưa có tên trong hồ sơ VIN'}</Text>
               </View>
               <View style={styles.infoItem}>
                 <Text style={styles.infoLabel}>ODO lịch sử</Text>
@@ -619,13 +773,14 @@ export default function ServiceAdvisorIntakeScreen() {
               </View>
             </View>
 
-            <View style={styles.customerContactRow}>
+            {!!vehicle.customer_phone && <View style={styles.customerContactRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.infoLabel}>Số điện thoại liên hệ</Text>
                 <Text style={styles.phoneText}>{vehicle.customer_phone}</Text>
               </View>
               <TouchableOpacity
                 style={styles.quickActionCircle}
+                accessibilityRole="button" accessibilityLabel="Gọi khách hàng"
                 onPress={() => handleCallCustomer(vehicle.customer_phone)}
               >
                 <Ionicons name="call" size={16} color={COLORS.white} />
@@ -633,27 +788,79 @@ export default function ServiceAdvisorIntakeScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.quickActionOutline}
+                accessibilityRole="button" accessibilityLabel="Nhắn tin cho khách hàng"
                 onPress={() => handleSmsCustomer(vehicle.customer_phone)}
               >
                 <Ionicons name="chatbubble-ellipses-outline" size={16} color={COLORS.text} />
               </TouchableOpacity>
-            </View>
+            </View>}
           </View>
         )}
 
-        {vehicle && (
+        {USE_WORKSHOP_INTAKE_API && vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.eyebrow}>BƯỚC 3 · LẬP LỆNH SỬA CHỮA</Text>
-            <Text style={styles.sectionTitle}>Checklist Tiếp nhận & Lập Job Card</Text>
+            <Text style={styles.sectionTitle}>Phiếu đã lưu theo VIN</Text>
+            {savedCardsError && (
+              <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
+                Chưa tải được danh sách phiếu. Tra cứu VIN lại để thử tiếp.
+              </Text>
+            )}
+            {!savedCardsError && !loading && savedCards.length === 0 && (
+              <Text style={styles.infoLabel}>Chưa có phiếu nào cho VIN này.</Text>
+            )}
+            {savedCards.slice(0, 5).map((card) => (
+              <TouchableOpacity
+                key={card.id}
+                style={[styles.photoBtnOutline, styles.savedCardButton]}
+                onPress={() => void openSavedCard(card.id)}
+                disabled={submitting || openingCardId !== null}
+                accessibilityRole="button"
+              >
+                <Text style={styles.photoBtnOutlineText}>{card.jobCardNumber}</Text>
+                {openingCardId === card.id
+                  ? <ActivityIndicator color={COLORS.brand600} />
+                  : <Ionicons name="chevron-forward" size={16} color={COLORS.text} />}
+              </TouchableOpacity>
+            ))}
+            {intakeComplete && (
+              <TouchableOpacity style={styles.submitBtn} onPress={resetIntake} accessibilityRole="button">
+                <Text style={styles.submitBtnText}>Tiếp nhận xe mới</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
 
+        {vehicle && !intakeComplete && (
+          <View style={[styles.card, SHADOWS.card]}>
+            <Text style={styles.sectionTitle}>Lập phiếu tiếp nhận</Text>
+
+            {USE_WORKSHOP_INTAKE_API && (
+              <>
+                <Text style={styles.fieldLabel}>Mã khách hàng (UUID) *</Text>
+                <TextInput
+                  accessibilityLabel="UUID khách hàng"
+                  style={styles.inputBox}
+                  value={customerId}
+                  onChangeText={setCustomerId}
+                  editable={!formLocked && !loading}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder="Nhập UUID từ hồ sơ khách hàng"
+                  placeholderTextColor={COLORS.placeholder}
+                />
+                <Text style={styles.infoLabel}>Đối chiếu UUID với hồ sơ khách trước khi lập phiếu.</Text>
+              </>
+            )}
             <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
             <View style={styles.odoInputWrap}>
               <Ionicons name="speedometer-outline" size={18} color={COLORS.brand600} />
               <TextInput
                 style={styles.odoInput}
+                accessibilityLabel="Số ODO lúc tiếp nhận, kilômét"
                 keyboardType="numeric"
                 value={intakeOdometer}
                 onChangeText={setIntakeOdometer}
+                editable={!formLocked}
                 placeholder="VD: 10000"
                 placeholderTextColor={COLORS.placeholder}
               />
@@ -665,10 +872,12 @@ export default function ServiceAdvisorIntakeScreen() {
               {MILESTONES.map((km) => (
                 <TouchableOpacity
                   key={km}
+                  accessibilityRole="button" accessibilityState={{ selected: selectedMilestone === km, disabled: formLocked }}
                   style={[
                     styles.optionPill,
                     selectedMilestone === km && styles.optionPillActive,
                   ]}
+                  disabled={formLocked}
                   onPress={() => setSelectedMilestone(km)}
                 >
                   <Text
@@ -688,7 +897,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 Mức nhiên liệu hiện tại *
               </Text>
               <Text style={styles.fuelPercentBadge}>
-                ⛽ {fuelLevel} ({currentFuelPercent}%)
+                {currentFuelPercent}%
               </Text>
             </View>
 
@@ -713,10 +922,12 @@ export default function ServiceAdvisorIntakeScreen() {
               {FUEL_LEVELS.map((item) => (
                 <TouchableOpacity
                   key={item.label}
+                  accessibilityRole="button" accessibilityState={{ selected: fuelLevel === item.label, disabled: formLocked }}
                   style={[
                     styles.optionPill,
                     fuelLevel === item.label && styles.optionPillActive,
                   ]}
+                  disabled={formLocked}
                   onPress={() => setFuelLevel(item.label)}
                 >
                   <Text
@@ -732,7 +943,7 @@ export default function ServiceAdvisorIntakeScreen() {
             </View>
 
             <View style={styles.photoHeaderRow}>
-              <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>
+              <Text style={[styles.fieldLabel, styles.photoHeaderLabel]}>
                 Vùng kiểm tra thân vỏ & Ảnh hiện trạng
               </Text>
               <Text style={styles.photoCountTag}>
@@ -746,10 +957,12 @@ export default function ServiceAdvisorIntakeScreen() {
                 return (
                   <TouchableOpacity
                     key={z.id}
+                    accessibilityRole="checkbox" accessibilityState={{ checked: isZoneSelected, disabled: formLocked }}
                     style={[
                       styles.zoneChip,
                       isZoneSelected && styles.zoneChipActive,
                     ]}
+                    disabled={formLocked}
                     onPress={() => handleToggleZone(z.label)}
                   >
                     <Ionicons
@@ -771,44 +984,54 @@ export default function ServiceAdvisorIntakeScreen() {
             </View>
 
             <View style={styles.photoActionRow}>
-              <TouchableOpacity style={styles.photoBtn} onPress={handleTakePhoto}>
+              <TouchableOpacity
+                style={styles.photoBtn}
+                onPress={() => void handlePickPhoto(true)}
+                disabled={submitting || loading || pickingPhoto}
+              >
                 <Ionicons name="camera-outline" size={16} color={COLORS.white} />
                 <Text style={styles.photoBtnText}>Chụp ({activeZoneLabel})</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.photoBtnOutline} onPress={handlePickImage}>
+              <TouchableOpacity
+                style={styles.photoBtnOutline}
+                onPress={() => void handlePickPhoto(false)}
+                disabled={submitting || loading || pickingPhoto}
+              >
                 <Ionicons name="images-outline" size={16} color={COLORS.text} />
                 <Text style={styles.photoBtnOutlineText}>Chọn từ thư viện</Text>
               </TouchableOpacity>
             </View>
 
-            {intakeImages.length > 0 && (
+            {photos.length > 0 && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.imageScroll}
               >
-                {intakeImages.map((uri, idx) => (
-                  <View key={`${uri}-${idx}`} style={styles.thumbWrapper}>
+                {photos.map(({ asset, zone }, idx) => (
+                  <View key={`${asset.uri}-${idx}`} style={styles.thumbWrapper}>
                     <TouchableOpacity
                       activeOpacity={0.85}
                       onPress={() => handleOpenImageViewer(idx)}
                     >
-                      <Image source={{ uri }} style={styles.thumbImage} />
+                      <Image source={{ uri: asset.uri }} style={styles.thumbImage} />
                       <View style={styles.zoneTagOnThumb}>
                         <Text style={styles.zoneTagOnThumbText}>
-                          {imageZoneLabels[idx] || 'Thân vỏ'}
+                          {zone}
                         </Text>
                       </View>
                       <View style={styles.zoomBadge}>
                         <Text style={styles.zoomBadgeText}>🔍 Phóng to</Text>
                       </View>
                     </TouchableOpacity>
-                    <TouchableOpacity
+                    {idx >= (uploadProgress?.nextPhoto ?? 0) && <TouchableOpacity
                       style={styles.removeImgBtn}
                       onPress={() => handleRemoveImage(idx)}
+                      disabled={submitting}
+                      accessibilityLabel={`Xóa ảnh ${idx + 1}`}
                     >
                       <Text style={styles.removeImgText}>✕</Text>
-                    </TouchableOpacity>
+                    </TouchableOpacity>}
                   </View>
                 ))}
               </ScrollView>
@@ -823,20 +1046,29 @@ export default function ServiceAdvisorIntakeScreen() {
               numberOfLines={3}
               value={initialSymptoms}
               onChangeText={setInitialSymptoms}
+              editable={!formLocked}
               placeholder="Ghi nhận vết xước, tiếng kêu lạ hoặc yêu cầu bảo dưỡng..."
               placeholderTextColor={COLORS.placeholder}
             />
 
+            {uploadProgress && (
+              <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
+                {uploadProgress.card.jobCardNumber} • Đã gửi {uploadProgress.nextPhoto}/{photos.length} ảnh
+              </Text>
+            )}
             <TouchableOpacity
               style={styles.submitBtn}
               onPress={handleSubmitIntake}
-              disabled={submitting}
+              disabled={submitting || loading || pickingPhoto}
+              accessibilityRole="button"
             >
               {submitting ? (
                 <ActivityIndicator color={COLORS.white} />
               ) : (
                 <>
-                  <Text style={styles.submitBtnText}>Lập Lệnh Sửa Chữa (Job Card)</Text>
+                  <Text style={styles.submitBtnText}>
+                    {uploadProgress ? 'Gửi lại ảnh' : 'Lập Lệnh Sửa Chữa (Job Card)'}
+                  </Text>
                   <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
                 </>
               )}
@@ -846,102 +1078,68 @@ export default function ServiceAdvisorIntakeScreen() {
       </ScrollView>
 
       <ImageViewer
-        visible={viewerVisible}
-        images={intakeImages}
-        initialIndex={viewerIndex}
-        title={`Ảnh hiện trạng xe ${vehicle?.license_plate ?? ''}`}
-        onClose={() => setViewerVisible(false)}
+        visible={viewer !== null}
+        images={viewer?.images ?? []}
+        initialIndex={viewer?.index ?? 0}
+        title={viewer?.title ?? ''}
+        onClose={() => setViewer(null)}
       />
 
-      <Modal visible={isScanning} animationType="slide">
-        <SafeAreaView style={styles.scannerContainer}>
-          <View style={styles.scannerHeader}>
-            <Text style={styles.scannerTitle}>Đưa mã vạch / QR số VIN vào khung</Text>
-            <TouchableOpacity onPress={() => setIsScanning(false)}>
-              <Text style={styles.closeScannerText}>Đóng ✕</Text>
-            </TouchableOpacity>
-          </View>
-          <CameraView
-            style={styles.cameraPreview}
-            onBarcodeScanned={({ data }) => {
-              if (data) {
-                setIsScanning(false);
-                setVinInput(data.toUpperCase());
-                handleLookupVin(data);
-              }
-            }}
-          />
-        </SafeAreaView>
-      </Modal>
+      {isScanning && (
+        <Modal visible animationType="slide" onRequestClose={closeScanner}>
+          <SafeAreaView style={styles.scannerContainer}>
+            <View style={styles.scannerHeader}>
+              <Text style={styles.scannerTitle}>Đưa mã vạch / QR số VIN vào khung</Text>
+              <TouchableOpacity
+                style={styles.closeScanner}
+                onPress={closeScanner}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng quét VIN"
+              >
+                <Text style={styles.closeScannerText}>Đóng ✕</Text>
+              </TouchableOpacity>
+            </View>
+            <CameraView
+              style={styles.cameraPreview}
+              barcodeScannerSettings={Platform.OS === 'web' ? webVinScanner : undefined}
+              onBarcodeScanned={({ data }) => {
+                if (!scannerActive.current || !data.trim()) return;
+                closeScanner();
+                const vin = data.trim().toUpperCase();
+                setVinInput(vin);
+                void handleLookupVin(vin);
+              }}
+            />
+          </SafeAreaView>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.bg },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: 13,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
-  },
-  brandText: {
-    fontFamily: FONTS.bold,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: COLORS.text,
-  },
-  brandAccent: { color: COLORS.brand600 },
-  roleBadge: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-    color: COLORS.brand600,
-    marginTop: 2,
-  },
-  logoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  logoutText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-
-  scrollContent: { padding: SPACING.lg, paddingBottom: 40 },
+  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+  scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
 
   stepperBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
+    backgroundColor: AUTOMOTIVE.glass,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: SPACING.md,
     paddingVertical: 10,
     marginBottom: SPACING.md,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   stepItem: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   stepCircle: {
+    flexShrink: 0,
     width: 20,
     height: 20,
     borderRadius: 10,
@@ -953,23 +1151,22 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.brand600,
   },
   stepNumber: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     color: COLORS.muted,
   },
   stepNumberActive: {
     color: COLORS.white,
   },
   stepLabel: {
+    flexShrink: 1,
     fontFamily: FONTS.semibold,
     fontSize: 11,
-    fontWeight: '600',
     color: COLORS.muted,
   },
   stepLabelActive: {
     color: COLORS.text,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
   },
   stepConnector: {
     flex: 1,
@@ -982,20 +1179,20 @@ const styles = StyleSheet.create({
   },
 
   heroCard: {
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.white,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card,
+    borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -1003,6 +1200,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     marginBottom: SPACING.sm,
   },
+  cardHeading: { flex: 1 },
   vinCountBadge: {
     backgroundColor: COLORS.white,
     paddingHorizontal: 9,
@@ -1012,76 +1210,85 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   vinCountText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   eyebrow: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
-    fontWeight: '800',
     letterSpacing: 1.3,
     color: COLORS.muted,
     marginBottom: 4,
   },
   sectionTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 17,
     lineHeight: 23,
-    fontWeight: '800',
     letterSpacing: -0.3,
     color: COLORS.text,
     marginBottom: SPACING.sm,
   },
 
-  vinRow: { flexDirection: 'row', gap: 10 },
+  vinRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
   vinInputWrap: {
-    flex: 1,
+    flexBasis: 170,
+    minWidth: 0,
+    flexGrow: 1,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 50,
+    minHeight: 50,
     backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
   },
   vinInput: {
     flex: 1,
-    fontFamily: FONTS.semibold,
+    minWidth: 0,
+    fontFamily: FONTS.bold,
     fontSize: 14,
-    fontWeight: '700',
     letterSpacing: 0.5,
     color: COLORS.text,
   },
   scanBtn: {
+    minWidth: 64,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.pill,
+    minHeight: 48,
+    backgroundColor: COLORS.brand50,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.md,
   },
   scanBtnText: {
-    fontFamily: FONTS.semibold,
-    color: COLORS.white,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
+    color: COLORS.brand700,
     fontSize: 13,
   },
 
   quickVinRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
-    marginTop: 12,
   },
-  quickLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  quickLabel: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.xs,
+  },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    minHeight: 44,
     backgroundColor: COLORS.white,
     paddingHorizontal: 11,
     paddingVertical: 7,
@@ -1098,28 +1305,29 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.successSoft,
   },
   chipText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
     color: COLORS.text,
-    fontWeight: '700',
   },
 
   lookupBtn: {
     marginTop: 14,
-    height: 50,
-    backgroundColor: COLORS.brand600,
-    borderRadius: RADIUS.pill,
+    minHeight: 50,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 8,
+    paddingHorizontal: SPACING.md,
     ...SHADOWS.card,
   },
   lookupBtnText: {
-    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 14,
-    fontWeight: '700',
   },
 
   recallBanner: {
@@ -1132,17 +1340,15 @@ const styles = StyleSheet.create({
   },
   recallHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   recallTitle: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.warning,
-    fontWeight: '800',
     fontSize: 11,
     letterSpacing: 0.4,
     flexShrink: 1,
   },
   recallName: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.text,
-    fontWeight: '800',
     fontSize: 15,
     marginTop: 6,
   },
@@ -1160,39 +1366,36 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   recallAutoTag: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.success,
-    fontWeight: '700',
     fontSize: 12,
   },
 
   digitalTwinShowcase: {
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
+    gap: SPACING.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.lg,
-    padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: COLORS.line,
   },
+  vehicleIdentity: { flex: 1 },
   vehicleModelTitle: {
-    fontFamily: FONTS.bold,
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.text,
+    fontFamily: FONTS.extraBold,
+    fontSize: 23,
+    lineHeight: 30,
+    color: AUTOMOTIVE.midnight,
     marginTop: 2,
   },
   plateBadgeWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
     marginTop: 8,
   },
   plateBadgeText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 12,
-    fontWeight: '800',
     color: COLORS.white,
     backgroundColor: COLORS.brand600,
     paddingHorizontal: 9,
@@ -1200,9 +1403,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   yearBadgeText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.muted,
     backgroundColor: COLORS.white,
     paddingHorizontal: 8,
@@ -1213,52 +1415,46 @@ const styles = StyleSheet.create({
   },
   carThumbContainer: {
     alignItems: 'center',
-    marginLeft: 8,
+    width: '42%',
+    maxWidth: 210,
   },
   digitalTwinCarImg: {
-    width: 124,
-    height: 76,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    width: '100%',
+    aspectRatio: 1.8,
+    minHeight: 38,
   },
   bodyTypeTag: {
     marginTop: 4,
-    backgroundColor: COLORS.ink,
+    backgroundColor: AUTOMOTIVE.glass,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: SPACING.xs,
     borderRadius: RADIUS.pill,
   },
   bodyTypeTagText: {
     fontFamily: FONTS.bold,
-    fontSize: 9,
-    fontWeight: '800',
-    color: COLORS.white,
+    fontSize: 11,
+    color: AUTOMOTIVE.midnight,
   },
 
   infoGrid: { flexDirection: 'row', gap: 10 },
   infoItem: {
     flex: 1,
-    backgroundColor: COLORS.mist,
+    backgroundColor: AUTOMOTIVE.canvas,
     padding: 12,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTOMOTIVE.border,
   },
   infoLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 18,
     color: COLORS.muted,
     marginBottom: 4,
   },
   infoValue: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 14,
-    fontWeight: '700',
     color: COLORS.text,
   },
   customerContactRow: {
@@ -1273,9 +1469,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   phoneText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 15,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   quickActionCircle: {
@@ -1290,7 +1485,6 @@ const styles = StyleSheet.create({
   quickActionCircleText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.white,
   },
   quickActionOutline: {
@@ -1305,9 +1499,8 @@ const styles = StyleSheet.create({
   },
 
   fieldLabel: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 13,
-    fontWeight: '700',
     color: COLORS.text,
     marginTop: 16,
     marginBottom: 8,
@@ -1327,13 +1520,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.bold,
     fontSize: 15,
-    fontWeight: '700',
     color: COLORS.text,
   },
   odoUnit: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
     color: COLORS.muted,
   },
   inputBox: {
@@ -1357,9 +1548,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   fuelPercentBadge: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 12,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   fuelGaugeTrack: {
@@ -1377,8 +1567,10 @@ const styles = StyleSheet.create({
   optionRow: { flexDirection: 'row', gap: 8 },
   optionPill: {
     flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 10,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.line,
     alignItems: 'center',
@@ -1388,22 +1580,28 @@ const styles = StyleSheet.create({
   optionPillText: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
-    fontWeight: '600',
     color: COLORS.muted,
   },
-  optionPillTextActive: { color: COLORS.white, fontWeight: '700' },
+  optionPillTextActive: { color: COLORS.white, fontFamily: FONTS.bold },
 
   photoHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    columnGap: SPACING.sm,
+    rowGap: SPACING.xs,
     marginTop: 16,
     marginBottom: 8,
   },
+  photoHeaderLabel: {
+    maxWidth: '100%',
+    marginTop: 0,
+    marginBottom: 0,
+  },
   photoCountTag: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 11,
-    fontWeight: '800',
     color: COLORS.brand600,
   },
   zoneWrapRow: {
@@ -1428,9 +1626,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.brand600,
   },
   zoneChipText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 11,
-    fontWeight: '700',
     color: COLORS.muted,
   },
   zoneChipTextActive: {
@@ -1449,9 +1646,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoBtnText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontWeight: '700',
     fontSize: 12,
   },
   photoBtnOutline: {
@@ -1466,10 +1662,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   photoBtnOutlineText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.text,
-    fontWeight: '700',
     fontSize: 12,
+  },
+  savedCardButton: {
+    flex: 0,
+    minHeight: 46,
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    justifyContent: 'space-between',
   },
 
   imageScroll: { marginTop: 12 },
@@ -1491,10 +1693,9 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   zoneTagOnThumbText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
     fontSize: 8,
-    fontWeight: '800',
   },
   zoomBadge: {
     position: 'absolute',
@@ -1506,10 +1707,9 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   zoomBadgeText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 9,
-    fontWeight: '700',
   },
   removeImgBtn: {
     position: 'absolute',
@@ -1522,13 +1722,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  removeImgText: { color: COLORS.white, fontSize: 11, fontWeight: 'bold' },
+  removeImgText: { color: COLORS.white, fontSize: 11, fontFamily: FONTS.bold },
 
   submitBtn: {
     marginTop: 22,
-    height: 54,
-    backgroundColor: COLORS.ink,
-    borderRadius: RADIUS.pill,
+    minHeight: 52,
+    backgroundColor: COLORS.brand700,
+    borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1536,30 +1736,36 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   submitBtnText: {
-    fontFamily: FONTS.semibold,
+    flexShrink: 1,
+    textAlign: 'center',
+    fontFamily: FONTS.bold,
     color: COLORS.white,
     fontSize: 15,
-    fontWeight: '700',
   },
 
   scannerContainer: { flex: 1, backgroundColor: '#000' },
   scannerHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 20,
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
     backgroundColor: COLORS.ink,
   },
   scannerTitle: {
-    fontFamily: FONTS.semibold,
+    flex: 1,
+    fontFamily: FONTS.bold,
     color: COLORS.white,
-    fontWeight: '700',
-    fontSize: 14,
+    fontSize: 16,
+  },
+  closeScanner: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.md,
   },
   closeScannerText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     color: COLORS.errorBright,
-    fontWeight: '700',
     fontSize: 14,
   },
   cameraPreview: { flex: 1 },

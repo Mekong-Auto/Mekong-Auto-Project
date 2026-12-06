@@ -1,0 +1,3 @@
+identity:
+  security:
+    dev-otp-echo: ${IDENTITY_DEV_OTP_ECHO:true}

@@ -5,11 +5,30 @@ server:
 
 workshop:
   demo:
-    customer-id: ${WORKSHOP_DEMO_CUSTOMER_ID:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}
+    customer-id: ${WORKSHOP_DEMO_CUSTOMER_ID:11111111-1111-4111-8111-111111111201}
+  security:
+    issuer: ${WORKSHOP_JWT_ISSUER:}
+    jwk-set-uri: ${WORKSHOP_JWT_JWK_SET_URI:}
+    audience: ${WORKSHOP_JWT_AUDIENCE:mekong-workshop}
+    roles-claim: ${WORKSHOP_JWT_ROLES_CLAIM:roles}
   oem:
     base-url: ${OEM_MOCK_URL:http://localhost:3001}
+  parts:
+    base-url: ${PARTS_SERVICE_URL:http://localhost:8085}
+  storage:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket: ${MINIO_BUCKET:mekong-workshop}
+    public-url: ${MINIO_PUBLIC_URL:http://localhost:9000}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 55MB
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
   datasource:
     url: jdbc:postgresql://localhost:5432/mekong_workshop
     username: postgres
@@ -18,7 +37,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: true
     properties:
       hibernate:

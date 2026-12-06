@@ -3,17 +3,21 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardStatusHistory;
+import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
+import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,13 +28,19 @@ import static org.mockito.Mockito.when;
 
 class JobCardResponseMapperTest {
 
+    private static final ZoneOffset VIETNAM_OFFSET = ZoneOffset.ofHours(7);
+
     private final JobTaskRepository taskRepository = mock(JobTaskRepository.class);
     private final ServiceBayRepository bayRepository = mock(ServiceBayRepository.class);
     private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
     private final JobCardStatusHistoryRepository historyRepository =
             mock(JobCardStatusHistoryRepository.class);
+    private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
+    private final JobCardIntakePhotoRepository intakePhotoRepository = mock(JobCardIntakePhotoRepository.class);
+    private final MinioStorageService minioStorageService = mock(MinioStorageService.class);
     private final JobCardResponseMapper mapper = new JobCardResponseMapper(
-            taskRepository, bayRepository, personnelRepository, historyRepository);
+            taskRepository, bayRepository, personnelRepository, historyRepository,
+            quotationRepository, intakePhotoRepository, minioStorageService);
 
     @Test
     void mapsPromisedTimeBayPersonnelNamesAndStatusHistory() {
@@ -62,11 +72,12 @@ class JobCardResponseMapperTest {
 
         JobCardResponse response = mapper.toResponse(jobCard);
 
-        assertEquals(promisedAt, response.promisedAt());
+        assertEquals(promisedAt.atOffset(VIETNAM_OFFSET), response.promisedAt());
         assertEquals("BAY-07", response.bayNumber());
         assertEquals("Advisor Demo", response.advisorName());
         assertEquals(List.of("Technician Demo"), response.technicianNames());
         assertEquals("INTAKE", response.statusHistory().get(0).status());
+        assertEquals(promisedAt.minusHours(1).atOffset(VIETNAM_OFFSET), response.statusHistory().get(0).changedAt());
         assertEquals("advisor", response.statusHistory().get(0).changedBy());
     }
 
@@ -96,5 +107,26 @@ class JobCardResponseMapperTest {
         when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of());
 
         assertEquals("BAY-07", mapper.toResponse(jobCard).bayNumber());
+    }
+
+    @Test
+    void mapsIntakePhotoUrlUsingCurrentPublicOriginAndObjectKey() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        JobCardIntakePhoto photo = new JobCardIntakePhoto(
+                jobCardId, "job-cards/" + jobCardId + "/intake/photo.png",
+                "http://minio:9000/stale/photo.png", "image/png");
+        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
+        when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of());
+        when(intakePhotoRepository.findByJobCardIdOrderByCreatedAtAsc(jobCardId)).thenReturn(List.of(photo));
+        when(minioStorageService.publicUrlForObject(photo.getObjectKey()))
+                .thenReturn("http://192.168.1.15:9000/mekong-workshop/" + photo.getObjectKey());
+
+        JobCardResponse response = mapper.toResponse(jobCard);
+
+        assertEquals(List.of("http://192.168.1.15:9000/mekong-workshop/" + photo.getObjectKey()),
+                response.intakePhotos());
     }
 }

@@ -33,7 +33,8 @@ class ResourceAvailabilityServiceTest {
         task.setBayId((short) 1);
         task.setStatus("IN_PROGRESS");
         when(serviceBayRepository.findAll()).thenReturn(List.of(busy, inactive));
-        when(jobTaskRepository.findAll()).thenReturn(List.of(task));
+        when(jobTaskRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
+                .thenReturn(List.of(task));
 
         List<ServiceBayAvailabilityDTO> result = service.getServiceBays();
 
@@ -49,7 +50,8 @@ class ResourceAvailabilityServiceTest {
         task.setTechnicianId(busyId);
         task.setStatus("PAUSED");
         when(personnelRepository.findAll()).thenReturn(List.of(busy, advisor));
-        when(jobTaskRepository.findAll()).thenReturn(List.of(task));
+        when(jobTaskRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
+                .thenReturn(List.of(task));
 
         List<TechnicianAvailabilityDTO> result = service.getTechnicians();
 

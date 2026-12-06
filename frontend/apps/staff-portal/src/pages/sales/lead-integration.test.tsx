@@ -1,0 +1,329 @@
+/** @vitest-environment jsdom */
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { LeadCustomerConversion } from './LeadCustomerConversion';
+import { LeadAssignmentHistory } from './LeadAssignmentHistory';
+import { LeadCreateDialog } from './LeadCreateDialog';
+import { LeadsPage } from './LeadsPage';
+import { demoLeads } from '../../features/sales/data/demo-leads';
+import { useLeadAssignees } from '../../features/sales/hooks/use-leads';
+
+vi.mock('@mekong/api-client', () => ({
+  apiEndpoints: { sales: 'http://localhost:8082', vehicle: 'http://localhost:8083' },
+}));
+vi.mock('@mekong/auth', () => ({
+  useAuth: () => ({
+    session: { accessToken: 'test-token' },
+    user: {
+      id: 'staff-1',
+      roles: ['CAR_SALES_STAFF'],
+      permissions: ['LEAD_VIEW', 'LEAD_CREATE', 'CUSTOMER_VIEW'],
+    },
+  }),
+}));
+
+const lead = {
+  ...demoLeads[0],
+  id: 'lead-1',
+  status: 'NEW' as const,
+  customerId: null,
+  customer: null,
+  customerConvertedAt: null,
+};
+const response = (data: unknown, status = 200, meta?: unknown) => ({
+  ok: status < 400,
+  status,
+  text: async () => JSON.stringify(status >= 400 ? data : { data, meta }),
+});
+function mount(element: React.ReactNode, initialEntry = '/') {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+  });
+  return render(
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <QueryClientProvider client={client}>{element}</QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Lead UI integration with Sales APIs', () => {
+  it('creates a Lead from the Staff page without writing Customer and clears the Customer filter', async () => {
+    let saved = false;
+    const existingLead = { ...lead, status: 'NEGOTIATING', assignedSalesStaffId: 'staff-1' };
+    const newLead = {
+      ...lead,
+      id: 'new-lead',
+      contactFullName: 'Lead mới',
+      assignedSalesStaffId: 'staff-1',
+    };
+    const meta = { page: 1, pageSize: 20, total: 1, totalPages: 1 };
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (init?.method === 'POST') {
+        saved = true;
+        return response(newLead, 201);
+      }
+      if (url.pathname.endsWith('/vehicles/models'))
+        return response([
+          {
+            id: 1,
+            modelCode: 'TEST',
+            modelName: 'Test model',
+            segment: 'SUV',
+            manufacturer: 'Test',
+          },
+        ]);
+      if (url.pathname.endsWith('/leads')) {
+        const record = saved ? newLead : existingLead;
+        const matches =
+          !url.searchParams.get('status') || url.searchParams.get('status') === record.status;
+        return response(matches ? [record] : [], 200, { ...meta, total: matches ? 1 : 0 });
+      }
+      if (/\/leads\/(lead-1|new-lead)$/.test(url.pathname))
+        return response(saved ? newLead : existingLead);
+      return response([], 200, { ...meta, total: 0, totalPages: 0 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    mount(<LeadsPage />, '/staff/sales/leads?customerId=old-customer');
+    await screen.findByText(/Thành công được ghi nhận tự động/);
+    expect(screen.queryByText('Đánh dấu đã mua xe')).toBeNull();
+    fireEvent.click(screen.getByText('Thêm Lead'));
+    const dialog = screen.getByRole('dialog', { name: 'Thêm khách tiềm năng' });
+    fireEvent.change(dialog.querySelector('input[autocomplete=name]')!, {
+      target: { value: 'Lead mới' },
+    });
+    fireEvent.change(dialog.querySelector('input[autocomplete=tel]')!, {
+      target: { value: '0912345678' },
+    });
+    fireEvent.change(dialog.querySelector('input[type=email]')!, {
+      target: { value: 'lead@example.com' },
+    });
+    fireEvent.change(dialog.querySelector('input[autocomplete=street-address]')!, {
+      target: { value: 'Test address' },
+    });
+    await waitFor(() =>
+      expect(dialog.querySelector('select')?.textContent).toContain('Test model'),
+    );
+    fireEvent.change(dialog.querySelector('select')!, { target: { value: '1' } });
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(writes).toHaveLength(1);
+    expect(new URL(String(writes[0][0])).pathname).toBe('/api/v1/sales/leads');
+    expect(JSON.parse(String(writes[0][1]?.body))).toMatchObject({
+      contactFullName: 'Lead mới',
+      contactPhone: '0912345678',
+      contactEmail: 'lead@example.com',
+      contactAddress: 'Test address',
+    });
+    expect(JSON.parse(String(writes[0][1]?.body))).not.toHaveProperty('customerId');
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) => {
+          const url = new URL(String(input));
+          return url.pathname.endsWith('/leads') && !url.searchParams.has('customerId');
+        }),
+      ).toBe(true),
+    );
+  });
+  it('requires an explicit existing Customer selection and converts a NEW Lead', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response({
+          matches: [
+            {
+              id: 'customer-1',
+              fullName: 'Customer cũ',
+              phone: '0912345678',
+              email: null,
+              matchedBy: ['PHONE'],
+            },
+          ],
+          matchesRequireManager: false,
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          ...lead,
+          customerId: 'customer-1',
+          customerConvertedAt: '2026-12-05T01:00:00Z',
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    mount(<LeadCustomerConversion lead={lead} canConvert />);
+    fireEvent.click(screen.getByText('Chuyển thành Customer'));
+    await screen.findByText(/Customer cũ/);
+    expect((screen.getByText('Xác nhận chuyển đổi') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('radio'));
+    fireEvent.click(screen.getByText('Xác nhận chuyển đổi'));
+    await screen.findByText('Xem hồ sơ Customer đã chuyển đổi');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ customerId: 'customer-1' });
+  });
+
+  it('offers create-new only when no Customer matches and sends createNew=true', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response({ matches: [], matchesRequireManager: false }))
+      .mockResolvedValueOnce(
+        response({
+          ...lead,
+          customerId: 'customer-new',
+          customerConvertedAt: '2026-12-05T01:00:00Z',
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    mount(<LeadCustomerConversion lead={lead} canConvert />);
+    fireEvent.click(screen.getByText('Chuyển thành Customer'));
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.click(screen.getByText('Xác nhận chuyển đổi'));
+    await screen.findByText('Xem hồ sơ Customer đã chuyển đổi');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ createNew: true });
+  });
+
+  it('blocks conversion when hidden matches require a Manager', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(response({ matches: [], matchesRequireManager: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    mount(<LeadCustomerConversion lead={lead} canConvert />);
+    fireEvent.click(screen.getByText('Chuyển thành Customer'));
+    await screen.findByText(/Có hồ sơ cần quản lý/);
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect((screen.getByText('Xác nhận chuyển đổi') as HTMLButtonElement).disabled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays a preview error and retries without submitting a write', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response({ message: 'Tạm thời không khả dụng' }, 503))
+      .mockResolvedValueOnce(response({ matches: [], matchesRequireManager: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    mount(<LeadCustomerConversion lead={lead} canConvert />);
+    fireEvent.click(screen.getByText('Chuyển thành Customer'));
+    await screen.findByText('Tạm thời không khả dụng');
+    expect((screen.getByText('Xác nhận chuyển đổi') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('Thử lại'));
+    await screen.findByRole('radio');
+    expect(fetchMock.mock.calls.every(([, init]) => !init.method)).toBe(true);
+  });
+
+  it('does not offer conversion for LOST Leads or a read-only actor', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const view = mount(<LeadCustomerConversion lead={{ ...lead, status: 'LOST' }} canConvert />);
+    expect(screen.queryByText('Chuyển thành Customer')).toBeNull();
+    view.unmount();
+    mount(<LeadCustomerConversion lead={lead} canConvert={false} />);
+    expect(screen.queryByText('Chuyển thành Customer')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reads persisted assignment history with 1-based pagination', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response(
+          [
+            {
+              id: 'assignment-1',
+              leadId: 'lead-1',
+              fromSalesStaffId: null,
+              toSalesStaffId: 'staff-1',
+              reason: 'Giao Lead mới',
+              assignedAt: '2026-12-05T01:00:00Z',
+            },
+          ],
+          200,
+          { page: 1, pageSize: 20, total: 21, totalPages: 2 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        response([], 200, { page: 2, pageSize: 20, total: 21, totalPages: 2 }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    mount(
+      <LeadAssignmentHistory leadId="lead-1" team={[{ id: 'staff-1', name: 'Nhân viên A' }]} />,
+    );
+    await screen.findByText('Giao Lead mới');
+    expect(screen.getByText(/Chưa phân công → Nhân viên A/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Sau'));
+    await screen.findByText('Trang 2 / 2');
+    expect(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('page')).toBe('2');
+  });
+
+  it('loads all active staff from the directory, including a member with zero Leads', async () => {
+    function Directory() {
+      const query = useLeadAssignees();
+      return (
+        <>
+          {query.data?.map((staff) => (
+            <span key={staff.id}>{staff.name}</span>
+          ))}
+        </>
+      );
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(response([{ id: 'zero-leads', name: 'Nhân viên mới' }]));
+    vi.stubGlobal('fetch', fetchMock);
+    mount(<Directory />);
+    await screen.findByText('Nhân viên mới');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/leads/assignees');
+    expect(screen.queryByText('Nhân viên hiện tại')).toBeNull();
+  });
+
+  it('allows Manager to create an unassigned Lead and requires email and address', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        response([
+          {
+            id: 1,
+            modelCode: 'TEST',
+            modelName: 'Test model',
+            segment: 'SUV',
+            manufacturer: 'Test',
+          },
+        ]),
+      ),
+    );
+    const onCreate = vi.fn().mockResolvedValue(undefined);
+    mount(
+      <LeadCreateDialog
+        accessToken="test-token"
+        demoMode={false}
+        onClose={() => {}}
+        onCreate={onCreate}
+        assigneeOptions={[]}
+      />,
+    );
+    const inputs = [...document.querySelectorAll('input')];
+    const email = document.querySelector('input[type=email]') as HTMLInputElement;
+    const address = document.querySelector(
+      'input[autocomplete=street-address]',
+    ) as HTMLInputElement;
+    expect(email.required).toBe(true);
+    expect(address.required).toBe(true);
+    fireEvent.change(inputs[0], { target: { value: 'Test Lead' } });
+    fireEvent.change(inputs[1], { target: { value: '0912345678' } });
+    fireEvent.change(email, { target: { value: 'lead@example.com' } });
+    fireEvent.change(address, { target: { value: 'Test address' } });
+    await screen.findByText('TEST — Test model');
+    const modelSelect = [...document.querySelectorAll('select')].find((select) =>
+      select.textContent?.includes('Chọn dòng xe'),
+    )!;
+    fireEvent.change(modelSelect, { target: { value: '1' } });
+    fireEvent.submit(document.querySelector('form')!);
+    await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+    expect(onCreate.mock.calls[0][0].assignedSalesStaffId).toBe('');
+  });
+});

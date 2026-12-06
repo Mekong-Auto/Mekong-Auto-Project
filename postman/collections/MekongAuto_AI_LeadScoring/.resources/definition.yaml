@@ -1,0 +1,5 @@
+$kind: collection
+description: Bộ kiểm thử API AI Lead Scoring (TC_AI_01 & Hồi quy BUG_AI_01..03) trên cổng 8000.
+variables:
+  ai_base_url: http://localhost:8000
+  ai_prob_baseline: ""

@@ -1,0 +1,140 @@
+name: Docker & DevOps CI - Compose Validate & Image Build
+
+on:
+  push:
+    paths:
+      - 'devops/**'
+      - 'ai-service/Dockerfile'
+      - 'ai-service/.dockerignore'
+      - 'ai-service/requirements.txt'
+      - 'backend/.dockerignore'
+      - 'backend/pom.xml'
+      - 'backend/**/pom.xml'
+      - 'backend/api-gateway/Dockerfile'
+      - 'backend/identity-service/Dockerfile'
+      - 'backend/parts-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile.dockerignore'
+      - 'backend/workshop-service/Dockerfile'
+      - 'frontend/.dockerignore'
+      - 'frontend/Dockerfile'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/apps/customer-portal/nginx.conf'
+      - 'frontend/apps/staff-portal/nginx.conf'
+      - '.github/workflows/docker-ci.yml'
+  pull_request:
+    paths:
+      - 'devops/**'
+      - 'ai-service/Dockerfile'
+      - 'ai-service/.dockerignore'
+      - 'ai-service/requirements.txt'
+      - 'backend/.dockerignore'
+      - 'backend/pom.xml'
+      - 'backend/**/pom.xml'
+      - 'backend/api-gateway/Dockerfile'
+      - 'backend/identity-service/Dockerfile'
+      - 'backend/parts-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile'
+      - 'backend/sales-service/Dockerfile.dockerignore'
+      - 'backend/workshop-service/Dockerfile'
+      - 'frontend/.dockerignore'
+      - 'frontend/Dockerfile'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/apps/customer-portal/nginx.conf'
+      - 'frontend/apps/staff-portal/nginx.conf'
+      - '.github/workflows/docker-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-config:
+    name: Validate Docker Compose & Mockoon OEM
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml (Default, Frontend & Pending Profiles)
+        run: |
+          docker compose -f devops/docker/docker-compose.yml config -q
+          docker compose -f devops/docker/docker-compose.yml --profile frontend config -q
+          docker compose -f devops/docker/docker-compose.yml --profile pending config -q
+
+      - name: Validate Mockoon OEM JSON & 17-char VIN Standard
+        run: |
+          python3 -c "
+          import json
+          data = json.load(open('devops/mockoon/oem-factory-mock.json', encoding='utf-8'))
+          routes = {r['endpoint']: r for r in data['routes']}
+          assert 'recalls' in routes and 'incoming-vehicles' in routes, 'Missing required OEM routes'
+          recalls = json.loads(routes['recalls']['responses'][0]['body'])
+          assert len(recalls['affectedVins']) == 50, 'Expected 50 recall VINs'
+          assert all(len(v) == 17 for v in recalls['affectedVins']), 'Invalid recall VIN length'
+          incoming = json.loads(routes['incoming-vehicles']['responses'][0]['body'])
+          assert all(len(v['vin']) == 17 for v in incoming), 'Invalid incoming VIN length'
+          print('Mockoon OEM validation PASSED (50 recall VINs + incoming VINs all 17 chars)')
+          "
+
+  build-images:
+    name: Build Docker Images (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    needs: validate-config
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: ai-service
+            context: ./ai-service
+            dockerfile: ./ai-service/Dockerfile
+            build_args: ""
+          - service: api-gateway
+            context: ./backend
+            dockerfile: ./backend/api-gateway/Dockerfile
+            build_args: ""
+          - service: identity-service
+            context: ./backend
+            dockerfile: ./backend/identity-service/Dockerfile
+            build_args: ""
+          - service: parts-service
+            context: ./backend
+            dockerfile: ./backend/parts-service/Dockerfile
+            build_args: ""
+          - service: sales-service
+            context: ./backend
+            dockerfile: ./backend/sales-service/Dockerfile
+            build_args: ""
+          - service: workshop-service
+            context: ./backend
+            dockerfile: ./backend/workshop-service/Dockerfile
+            build_args: ""
+          - service: customer-portal
+            context: ./frontend
+            dockerfile: ./frontend/Dockerfile
+            build_args: "PORTAL_APP=customer-portal"
+          - service: staff-portal
+            context: ./frontend
+            dockerfile: ./frontend/Dockerfile
+            build_args: "PORTAL_APP=staff-portal"
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.service }} Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.build_args }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }},ignore-error=true

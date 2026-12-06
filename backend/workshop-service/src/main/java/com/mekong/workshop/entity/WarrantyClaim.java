@@ -1,5 +1,7 @@
 package com.mekong.workshop.entity;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mekong.workshop.config.VietnamLocalDateTimeSerializer;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -36,6 +38,7 @@ public class WarrantyClaim {
     private String status;
 
     @Column(name = "claim_date")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime claimDate;
 
     @Column(name = "evidence_images", columnDefinition = "jsonb", nullable = false)

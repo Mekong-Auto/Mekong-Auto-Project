@@ -10,6 +10,8 @@ import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.entity.MaintenancePackage;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,8 +34,11 @@ class VehicleServiceTest {
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final JobTaskRepository taskRepository = mock(JobTaskRepository.class);
+    private final MaintenancePackageRepository maintenancePackageRepository =
+            mock(MaintenancePackageRepository.class);
     private final VehicleService service = new VehicleService(
-            vehicleRepository, jobCardRepository, quotationRepository, taskRepository);
+            vehicleRepository, jobCardRepository, quotationRepository, taskRepository,
+            maintenancePackageRepository);
 
     @Test
     void returnsVehicleProfileForOwner() {
@@ -49,6 +54,9 @@ class VehicleServiceTest {
         assertEquals("Blue", profile.color());
         assertEquals(60000, profile.warrantyKmLimit());
         assertEquals(vehicle.getWarrantyEndDate(), profile.warrantyEndDate());
+        assertEquals(customerId, profile.customerId());
+        assertEquals("Nguyễn Văn An", profile.customerName());
+        assertEquals("0908111222", profile.customerPhone());
     }
 
     @Test
@@ -83,8 +91,9 @@ class VehicleServiceTest {
         when(quotationRepository.findByJobCardIdInAndStatus(List.of(jobCardId), "APPROVED"))
                 .thenReturn(List.of(approved));
         JobTask task = new JobTask();
+        task.setJobCardId(jobCardId);
         task.setTaskName("Brake service");
-        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task));
+        when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of(task));
 
         List<VehicleServiceHistoryDTO> history = service.getServiceHistory(VIN, customerId);
 
@@ -92,6 +101,8 @@ class VehicleServiceTest {
         assertEquals(new BigDecimal("165.00"), history.get(0).totalAmount());
         assertEquals(List.of("Brake service"), history.get(0).services());
         assertEquals("COMPLETED", history.get(0).status());
+        verify(taskRepository).findByJobCardIdIn(List.of(jobCardId));
+        verify(taskRepository, never()).findByJobCardId(jobCardId);
     }
 
     @Test
@@ -110,10 +121,97 @@ class VehicleServiceTest {
         verifyNoInteractions(taskRepository);
     }
 
+    @Test
+    void serviceHistoryLoadsTasksForMultipleCompletedCardsInOneBatch() {
+        UUID customerId = UUID.randomUUID();
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        JobCard first = completedCard(firstId, "JC-HISTORY-01");
+        JobCard second = completedCard(secondId, "JC-HISTORY-02");
+        second.setEndTime(first.getEndTime().minusDays(1));
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle(customerId)));
+        when(jobCardRepository.findByVinAndStatusIn(VIN, List.of("COMPLETED", "CLOSED")))
+                .thenReturn(List.of(first, second));
+        ServiceQuotation firstQuote = approvedQuote(firstId, new BigDecimal("100.00"));
+        ServiceQuotation secondQuote = approvedQuote(secondId, new BigDecimal("200.00"));
+        when(quotationRepository.findByJobCardIdInAndStatus(List.of(firstId, secondId), "APPROVED"))
+                .thenReturn(List.of(firstQuote, secondQuote));
+        JobTask firstTask = task(firstId, "First service");
+        JobTask secondTask = task(secondId, "Second service");
+        when(taskRepository.findByJobCardIdIn(List.of(firstId, secondId)))
+                .thenReturn(List.of(firstTask, secondTask));
+
+        List<VehicleServiceHistoryDTO> history = service.getServiceHistory(VIN, customerId);
+
+        assertEquals(2, history.size());
+        assertEquals(List.of("First service"), history.get(0).services());
+        assertEquals(List.of("Second service"), history.get(1).services());
+        verify(taskRepository).findByJobCardIdIn(List.of(firstId, secondId));
+        verify(taskRepository, never()).findByJobCardId(any());
+    }
+
+    @Test
+    void createsNewCustomerVehicleAndNormalizesVin() {
+        CustomerVehicle vehicle = vehicle(UUID.randomUUID());
+        vehicle.setVin("rl4bz3cdx00000050");
+        when(vehicleRepository.existsById("RL4BZ3CDX00000050")).thenReturn(false);
+        when(vehicleRepository.save(any(CustomerVehicle.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        CustomerVehicle saved = service.create(vehicle);
+
+        assertEquals("RL4BZ3CDX00000050", saved.getVin());
+        verify(vehicleRepository).save(saved);
+    }
+
+    @Test
+    void rejectsDuplicateCustomerVehicleVin() {
+        CustomerVehicle vehicle = vehicle(UUID.randomUUID());
+        when(vehicleRepository.existsById(VIN)).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> service.create(vehicle));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+    }
+
+    @Test
+    void nextServiceKmUsesRoundedFiveThousandFallback() {
+        UUID customerId = UUID.randomUUID();
+        when(maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc())
+                .thenReturn(List.of());
+
+        for (int[] mileageAndExpected : new int[][]{
+                {0, 5000}, {6000, 10000}, {12000, 15000}, {15000, 20000}
+        }) {
+            CustomerVehicle vehicle = vehicle(customerId);
+            vehicle.setCurrentMileage(mileageAndExpected[0]);
+            when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+
+            assertEquals(mileageAndExpected[1], service.getVehicle(VIN, customerId).nextServiceKm());
+        }
+    }
+
+    @Test
+    void nextServiceKmUsesNextActiveMaintenanceMilestone() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setCurrentMileage(6000);
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setMileageMilestone(10000);
+        maintenancePackage.setActive(true);
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(maintenancePackageRepository.findByActiveTrueOrderByMileageMilestoneAsc())
+                .thenReturn(List.of(maintenancePackage));
+
+        assertEquals(10000, service.getVehicle(VIN, customerId).nextServiceKm());
+    }
+
     private CustomerVehicle vehicle(UUID customerId) {
         CustomerVehicle vehicle = new CustomerVehicle();
         vehicle.setVin(VIN);
         vehicle.setCustomerId(customerId);
+        vehicle.setCustomerName("Nguyễn Văn An");
+        vehicle.setCustomerPhone("0908111222");
         vehicle.setBrand("Toyota");
         vehicle.setModel("Vios");
         vehicle.setVariant("Sedan");
@@ -124,5 +222,32 @@ class VehicleServiceTest {
         vehicle.setWarrantyEndDate(LocalDate.now().plusYears(2));
         vehicle.setWarrantyKmLimit(60000);
         return vehicle;
+    }
+
+    private JobCard completedCard(UUID id, String jobCardNumber) {
+        JobCard card = new JobCard();
+        card.setId(id);
+        card.setVin(VIN);
+        card.setJobCardNumber(jobCardNumber);
+        card.setStatus("COMPLETED");
+        card.setEndTime(LocalDateTime.now());
+        return card;
+    }
+
+    private ServiceQuotation approvedQuote(UUID jobCardId, BigDecimal amount) {
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setId(UUID.randomUUID());
+        quotation.setJobCardId(jobCardId);
+        quotation.setStatus("APPROVED");
+        quotation.setCustomerApprovedAt(LocalDateTime.now());
+        quotation.setGrandTotal(amount);
+        return quotation;
+    }
+
+    private JobTask task(UUID jobCardId, String name) {
+        JobTask task = new JobTask();
+        task.setJobCardId(jobCardId);
+        task.setTaskName(name);
+        return task;
     }
 }

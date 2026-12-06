@@ -1,5 +1,6 @@
 package com.mekong.parts.repository;
 
+import com.mekong.parts.dto.PartCommercialStatus;
 import com.mekong.parts.entity.Part;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -32,6 +33,11 @@ public interface PartRepository extends JpaRepository<Part, UUID> {
     Optional<Part> findByPartNumber(String partNumber);
 
     /**
+     * Tìm danh sách phụ tùng theo danh sách mã part_number (hỗ trợ batch lookup).
+     */
+    java.util.List<Part> findByPartNumberIn(java.util.Collection<String> partNumbers);
+
+    /**
      * Kiểm tra sự tồn tại của mã phụ tùng.
      */
     boolean existsByPartNumber(String partNumber);
@@ -51,4 +57,15 @@ public interface PartRepository extends JpaRepository<Part, UUID> {
      */
     @Query("SELECT p FROM Part p WHERE LOWER(p.partNumber) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.partName) LIKE LOWER(CONCAT('%', :keyword, '%'))")
     Page<Part> searchByKeyword(@Param("keyword") String keyword, Pageable pageable);
+
+    /**
+     * Lọc danh mục phụ tùng theo trạng thái thương mại (ACTIVE / DISCONTINUED) có phân trang ở tầng CSDL.
+     */
+    Page<Part> findAllByStatus(PartCommercialStatus status, Pageable pageable);
+
+    /**
+     * Tìm kiếm kết hợp từ khóa (mã HOẶC tên) và trạng thái thương mại có phân trang ở tầng CSDL.
+     */
+    @Query("SELECT p FROM Part p WHERE (LOWER(p.partNumber) LIKE LOWER(CONCAT('%', :keyword, '%')) OR LOWER(p.partName) LIKE LOWER(CONCAT('%', :keyword, '%'))) AND p.status = :status")
+    Page<Part> searchByKeywordAndStatus(@Param("keyword") String keyword, @Param("status") PartCommercialStatus status, Pageable pageable);
 }

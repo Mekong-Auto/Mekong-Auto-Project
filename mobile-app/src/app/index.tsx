@@ -1,124 +1,167 @@
 // src/app/index.tsx
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Animated,
-  Image,
   KeyboardAvoidingView,
   PanResponder,
   Platform,
+  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { Image } from 'expo-image';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, SPACING } from '../theme/tokens';
+import { MekongBrand } from '../components/StaffShell';
 import { useLuxuryModal } from '../components/LuxuryModal';
+import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
+import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
 
-const CAR_IMAGE = require('../../assets/images/car.png');
+const HERO_IMAGE = require('../../assets/images/brand/hilux-midnight.webp');
 
-type Step = 'splash' | 'onboarding' | 'login';
+type Step = 'welcome' | 'login';
+
+const AUTH = {
+  background: '#080f20',
+  panel: 'rgba(23, 43, 70, 0.65)',
+  input: 'rgba(4, 14, 30, 0.55)',
+  line: 'rgba(172, 199, 240, 0.25)',
+  rim: 'rgba(192, 212, 247, 0.48)',
+  muted: '#bfcde2',
+  accent: '#adceff',
+  silver: '#d8e7f5',
+  silverEdge: '#edf5ff',
+  selected: '#244875',
+};
+const nativeGlass = Platform.OS === 'ios' && isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
+const webBlur = Platform.OS === 'web' ? ({ backdropFilter: 'blur(22px)' } as ViewStyle) : undefined;
 
 const THUMB_SIZE = 44;
-const TRACK_PADDING = 6;
+const TRACK_PADDING = 5;
+const SWIPE_MARKERS = [0, 1, 2, 3];
 const SWIPE_THRESHOLD = 0.8;
+const technicianUsername = USE_WORKSHOP_TECH_API ? 'technician' : 'tech';
 
-function SwipeToStart({ label, onComplete }: { label: string; onComplete: () => void }) {
+function workshopRole(username: string) {
+  if (USE_WORKSHOP_INTAKE_API && username === 'advisor') return 'advisor';
+  if (USE_WORKSHOP_TECH_API && (username === 'technician' || username === 'tech')) return 'technician';
+  return undefined;
+}
+
+function StartControl({ onComplete }: { onComplete: () => void }) {
   const [trackWidth, setTrackWidth] = useState(0);
-  const translateX = useRef(new Animated.Value(0)).current;
-  const completedRef = useRef(false);
-
+  const [translateX] = useState(() => new Animated.Value(0));
   const maxX = Math.max(trackWidth - THUMB_SIZE - TRACK_PADDING * 2, 0);
-  const maxXRef = useRef(0);
-  maxXRef.current = maxX;
-  const onCompleteRef = useRef(onComplete);
-  onCompleteRef.current = onComplete;
 
-  const springBack = () =>
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-      bounciness: 6,
-    }).start();
+  const panResponder = useMemo(() => {
+    const springBack = () =>
+      Animated.spring(translateX, {
+        toValue: 0,
+        useNativeDriver: true,
+        bounciness: 6,
+      }).start();
 
-  const panResponder = useRef(
-    PanResponder.create({
+    return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_, g) => {
-        if (completedRef.current) return;
-        translateX.setValue(Math.min(Math.max(g.dx, 0), maxXRef.current));
+      onPanResponderMove: (_, gesture) => {
+        translateX.setValue(Math.min(Math.max(gesture.dx, 0), maxX));
       },
-      onPanResponderRelease: (_, g) => {
-        if (completedRef.current) return;
-        const max = maxXRef.current;
-        if (max > 0 && g.dx >= max * SWIPE_THRESHOLD) {
-          completedRef.current = true;
+      onPanResponderRelease: (_, gesture) => {
+        if (Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) {
+          onComplete();
+        } else if (maxX > 0 && gesture.dx >= maxX * SWIPE_THRESHOLD) {
           Animated.timing(translateX, {
-            toValue: max,
+            toValue: maxX,
             duration: 120,
             useNativeDriver: true,
-          }).start(() => onCompleteRef.current());
+          }).start(({ finished }) => {
+            if (finished) onComplete();
+          });
         } else {
           springBack();
         }
       },
-      onPanResponderTerminate: () => {
-        if (!completedRef.current) springBack();
-      },
-    })
-  ).current;
+      onPanResponderTerminate: springBack,
+    });
+  }, [maxX, onComplete, translateX]);
 
-  const labelOpacity = translateX.interpolate({
+  const cueOpacity = translateX.interpolate({
     inputRange: [0, maxX || 1],
-    outputRange: [1, 0],
+    outputRange: [0.85, 0],
     extrapolate: 'clamp',
   });
 
   return (
-    <View style={styles.swipeTrack} onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}>
-      <Animated.Text style={[styles.swipeLabel, { opacity: labelOpacity }]} pointerEvents="none">
-        {label}
-      </Animated.Text>
-
-      <View style={styles.swipeCheck} pointerEvents="none">
-        <Ionicons name="checkmark" size={18} color={COLORS.text} />
-      </View>
-
-      <Animated.View
-        style={[styles.swipeThumb, { transform: [{ translateX }] }]}
-        {...panResponder.panHandlers}
+    <View onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Đăng nhập nhân viên"
+        accessibilityHint="Chạm hoặc vuốt sang phải để mở màn hình đăng nhập"
+        onPress={onComplete}
+        style={({ pressed }) => [styles.swipeTrack, pressed && styles.swipePressed]}
       >
-        <Ionicons name="car-sport-outline" size={20} color={COLORS.white} />
-      </Animated.View>
+        <View pointerEvents="none" style={[styles.trackMaterial, webBlur]} />
+        <Animated.View style={[styles.swipeCue, { opacity: cueOpacity }]} pointerEvents="none">
+          {SWIPE_MARKERS.map((marker) => (
+            <Ionicons key={marker} name="chevron-forward" size={12} color={AUTH.silver} />
+          ))}
+        </Animated.View>
+        <View pointerEvents="none" style={styles.swipeTarget}>
+          <Ionicons name="checkmark" size={18} color={AUTH.silverEdge} />
+        </View>
+      </Pressable>
+
+      <View style={styles.swipeThumbPosition} pointerEvents="box-none">
+        <Animated.View
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.swipeThumb, { transform: [{ translateX }] }]}
+          {...panResponder.panHandlers}
+        >
+          <Ionicons name="car-sport-outline" size={22} color={AUTH.background} />
+        </Animated.View>
+      </View>
     </View>
   );
 }
 
-export default function LuxuryAuthScreen() {
+export default function AuthRoute() {
   const params = useLocalSearchParams<{ step?: string }>();
-  const [step, setStep] = useState<Step>(
-    params.step === 'login' ? 'login' : 'splash'
-  );
+  const initialStep = params.step === 'login' ? 'login' : 'welcome';
+  return <StaffAuthScreen key={initialStep} initialStep={initialStep} />;
+}
+
+function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
+  const [step, setStep] = useState<Step>(initialStep);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const router = useRouter();
   const { showModal } = useLuxuryModal();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 360 || height < 700;
 
-  useEffect(() => {
-    if (params.step === 'login') {
-      setStep('login');
-    }
-  }, [params.step]);
+  const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+  const cleanUsername = username.trim().toLowerCase();
+  const knownUser = ['advisor', 'tech', technicianUsername, 'sales'].includes(cleanUsername);
+  const loginHint = !knownUser ? 'Chọn vai trò hoặc nhập tài khoản của bạn.'
+    : workshopRole(cleanUsername) ? 'Dùng mật khẩu Workshop của tài khoản này.' : 'Tài khoản demo dùng mật khẩu 123.';
+  const openLogin = useCallback(() => setStep('login'), []);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
+    if (signingIn) return;
     const cleanUser = username.trim().toLowerCase();
     if (!cleanUser || !password.trim()) {
       showModal({
@@ -129,7 +172,27 @@ export default function LuxuryAuthScreen() {
       return;
     }
 
-    if (cleanUser === 'advisor' && password === '123') {
+    const role = workshopRole(cleanUser);
+    if (role) {
+      setSigningIn(true);
+      try {
+        if (role === 'advisor') {
+          await workshopIntakeService.signIn(cleanUser, password);
+          router.replace('/advisor/dashboard');
+        } else {
+          await workshopTechnicianService.signIn(technicianUsername, password);
+          router.replace('/technician/dashboard');
+        }
+      } catch (error) {
+        showModal({
+          type: 'error',
+          title: 'Không thể đăng nhập Workshop',
+          message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+        });
+      } finally {
+        setSigningIn(false);
+      }
+    } else if (cleanUser === 'advisor' && password === '123') {
       router.replace('/advisor/dashboard' as Href);
     } else if (cleanUser === 'tech' && password === '123') {
       router.replace('/technician/dashboard' as Href);
@@ -140,202 +203,214 @@ export default function LuxuryAuthScreen() {
         type: 'error',
         title: 'Xác thực không thành công',
         message:
-          'Sai tài khoản hoặc mật khẩu! Gợi ý tài khoản chạy thử:\n• Cố vấn dịch vụ: advisor / 123\n• Kỹ thuật viên: tech / 123\n• Tư vấn bán hàng: sales / 123',
+          `Kiểm tra lại tài khoản và mật khẩu.\n• Cố vấn: advisor (${USE_WORKSHOP_INTAKE_API ? 'mật khẩu Workshop' : 'demo 123'})\n• Kỹ thuật viên: ${technicianUsername} (${USE_WORKSHOP_TECH_API ? 'mật khẩu Workshop' : 'demo 123'})\n• Bán hàng: sales (demo 123)`,
       });
     }
   };
 
-  // --- MÀN HÌNH 1: SPLASH SCREEN ---
-  if (step === 'splash') {
+  if (step === 'welcome') {
     return (
-      <SafeAreaView style={styles.splashContainer}>
+      <View style={styles.container}>
         <StatusBar barStyle="light-content" />
-        <TouchableOpacity
-          style={styles.splashContent}
-          activeOpacity={0.8}
-          onPress={() => setStep('onboarding')}
-        >
-          <View style={styles.splashIconWrap}>
-            <MaterialCommunityIcons name="steering" size={40} color={COLORS.white} />
-          </View>
-          <Text style={styles.splashText}>MekongAuto</Text>
-          <Text style={styles.splashSub}>Đại lý ô tô 3S · Đồng Nai</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
-    );
-  }
-
-  // --- MÀN HÌNH 2: ONBOARDING ---
-  if (step === 'onboarding') {
-    return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" />
-        <View style={styles.onboardingTop}>
-          <View style={styles.brandRow}>
-            <View style={styles.brandMark}>
-              <MaterialCommunityIcons name="steering" size={15} color={COLORS.white} />
-            </View>
-            <Text style={styles.brandText}>MekongAuto 3S</Text>
-          </View>
-          <Text style={styles.heroTitle}>
-            Khám phá chuẩn mực{'\n'}Dịch vụ Xe Sang 3S
-          </Text>
-          <Text style={styles.heroSub}>
-            Một quy trình 3S trọn vẹn — từ tiếp nhận, khoang sửa chữa đến bàn giao, tất cả được
-            ghi nhận liền mạch theo số VIN.
-          </Text>
-        </View>
-
-        <View style={styles.carWrap}>
-          <Image source={CAR_IMAGE} style={styles.carImage} resizeMode="contain" />
-        </View>
-
-        <SwipeToStart label="Vuốt để bắt đầu" onComplete={() => setStep('login')} />
-      </SafeAreaView>
-    );
-  }
-
-  // --- MÀN HÌNH 3: LOGIN ---
-  return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.loginScroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <TouchableOpacity style={styles.skipBtn} onPress={() => setStep('onboarding')}>
-            <Ionicons name="chevron-back" size={16} color={COLORS.muted} />
-            <Text style={styles.skipText}>Quay lại</Text>
-          </TouchableOpacity>
-
-          <View style={styles.loginCard}>
-            <View style={styles.brandRow}>
-              <View style={styles.brandMark}>
-                <MaterialCommunityIcons name="steering" size={15} color={COLORS.white} />
+        <View style={styles.welcomeFrame}>
+          <Image source={HERO_IMAGE} style={styles.fullPhoto} contentFit="cover" accessible={false} />
+          <View style={styles.heroShade} pointerEvents="none" />
+          <SafeAreaView style={styles.fill}>
+            <ScrollView style={styles.fill} contentContainerStyle={styles.welcomeScroll}
+              showsVerticalScrollIndicator={false}>
+              <View style={styles.welcomeBrand}><MekongBrand width={143} tintColor={COLORS.white} /></View>
+              <View style={styles.heroContent}>
+                <Text accessibilityRole="header" accessibilityLabel="Vận hành đại lý 3S"
+                  style={[styles.heroTitle, compact && styles.heroTitleCompact]}>
+                  {'Vận hành\n'}<Text style={styles.heroTitleAccent}>đại lý 3S</Text>
+                </Text>
+                <Text style={styles.heroSub}>Tiếp nhận xe, theo dõi công việc tại xưởng và tư vấn bán hàng.</Text>
               </View>
-              <Text style={styles.brandText}>MekongAuto 3S</Text>
-            </View>
+              <View style={styles.welcomeActions}>
+                <StartControl onComplete={openLogin} />
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </View>
+      </View>
+    );
+  }
 
-            <Text style={styles.welcome}>Chào mừng trở lại!</Text>
-            <Text style={styles.subtitle}>
-              Đăng nhập bằng tài khoản nội bộ để điều phối công việc đại lý 3S.
-            </Text>
-
-            <Text style={styles.label}>Mã nhân viên / Tài khoản</Text>
-            <View style={styles.inputBox}>
-              <TextInput
-                style={styles.input}
-                placeholder="Nhập advisor, tech hoặc sales"
-                placeholderTextColor={COLORS.placeholder}
-                value={username}
-                onChangeText={setUsername}
-                autoCapitalize="none"
-              />
-            </View>
-
-            <Text style={[styles.label, { marginTop: 18 }]}>Mật khẩu</Text>
-            <View style={styles.inputBox}>
-              <TextInput
-                style={styles.input}
-                placeholder="Mật khẩu (mặc định: 123)"
-                placeholderTextColor={COLORS.placeholder}
-                secureTextEntry={!showPassword}
-                value={password}
-                onChangeText={setPassword}
-                autoCapitalize="none"
-              />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} hitSlop={10}>
-                <Ionicons
-                  name={showPassword ? 'eye-outline' : 'eye-off-outline'}
-                  size={18}
-                  color={COLORS.muted}
-                />
+  return (
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <View style={styles.loginPhoto}>
+          <Image source={HERO_IMAGE} style={styles.fullPhoto} contentFit="cover"
+            contentPosition={{ top: '100%' }} blurRadius={nativeGlass ? 0 : 9} accessible={false} />
+          <View style={styles.loginShade} />
+        </View>
+      </View>
+      <SafeAreaView style={styles.fill}>
+        <KeyboardAvoidingView
+          style={styles.fill}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={styles.loginScroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.loginNav}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Quay lại" style={styles.skipBtn}
+                onPress={() => setStep('welcome')}>
+                <Ionicons name="arrow-back" size={21} color={COLORS.white} />
               </TouchableOpacity>
+              <MekongBrand width={126} tintColor={COLORS.white} />
             </View>
 
-            <TouchableOpacity
-              style={styles.forgotBtn}
-              onPress={() =>
-                showModal({
-                  type: 'confirm',
-                  title: 'Cấp lại mật khẩu nội bộ',
-                  message:
-                    'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
-                  actions: [{ label: 'Đã hiểu', variant: 'primary' }],
-                })
-              }
-            >
-              <Text style={styles.forgotText}>Quên mật khẩu?</Text>
-            </TouchableOpacity>
+            <Text accessibilityRole="header" accessibilityLabel="Đăng nhập nhân viên"
+              style={[styles.loginHeading, compact && styles.loginHeadingCompact]}>
+              {'Đăng nhập\n'}<Text style={styles.heroTitleAccent}>nhân viên</Text>
+            </Text>
+            <View style={styles.loginCard}>
+              {nativeGlass && (
+                <GlassView style={styles.glassMaterial} glassEffectStyle="regular" colorScheme="dark"
+                  pointerEvents="none" />
+              )}
+              <View style={[styles.glassMaterial, styles.glassTint, webBlur]} pointerEvents="none" />
+              <Text style={styles.subtitle}>Chọn vai trò</Text>
+              <View style={styles.quickRoleRow}>
+                {[
+                  { user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline' as const },
+                  { user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
+                  { user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline' as const },
+                ].map((item) => {
+                  const isSelected = username === item.user;
+                  return (
+                    <TouchableOpacity
+                      key={item.user}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      style={[
+                        styles.quickRoleChip,
+                        isSelected && styles.quickRoleChipActive,
+                      ]}
+                      onPress={() => {
+                        setUsername(item.user);
+                        setPassword(workshopRole(item.user) ? '' : '123');
+                      }}
+                    >
+                      <Ionicons
+                        name={item.icon}
+                        size={19}
+                        color={isSelected ? AUTH.accent : AUTH.muted}
+                      />
+                      <Text
+                        style={[
+                          styles.quickRoleChipText,
+                          isSelected && styles.quickRoleChipTextActive,
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-            <TouchableOpacity style={styles.signInBtn} activeOpacity={0.85} onPress={handleLogin}>
-              <Text style={styles.signInText}>Đăng nhập</Text>
-              <Ionicons name="arrow-forward" size={17} color={COLORS.white} />
-            </TouchableOpacity>
+              <View style={styles.fieldGroup}>
+                <View style={[styles.inputBox, focusedField === 'username' && styles.inputFocused]}>
+                  <Ionicons accessible={false} name="person-outline" size={20} color={AUTH.accent} />
+                  <View style={styles.fieldText}>
+                    <Text style={styles.label}>Mã nhân viên / Tài khoản</Text>
+                    <TextInput
+                      style={styles.input}
+                      accessibilityLabel="Tài khoản"
+                      autoComplete="username"
+                      placeholder="Nhập tên tài khoản"
+                      autoCorrect={false}
+                      onFocus={() => setFocusedField('username')}
+                      onBlur={() => setFocusedField(null)}
+                      placeholderTextColor={AUTH.muted}
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                    />
+                  </View>
+                </View>
 
-            <View style={styles.orRow}>
-              <View style={styles.orLine} />
-              <Text style={styles.orText}>Chọn nhanh vai trò Demo</Text>
-              <View style={styles.orLine} />
-            </View>
-
-            <View style={styles.quickRoleRow}>
-              {[
-                { user: 'advisor', label: 'Cố vấn DV', icon: 'clipboard-outline' as const },
-                { user: 'tech', label: 'Kỹ thuật viên', icon: 'construct-outline' as const },
-                { user: 'sales', label: 'Tư vấn Sales', icon: 'car-sport-outline' as const },
-              ].map((item) => {
-                const isSelected = username === item.user;
-                return (
+                <View style={styles.inputDivider} />
+                <View style={[styles.inputBox, focusedField === 'password' && styles.inputFocused]}>
+                  <Ionicons accessible={false} name="lock-closed-outline" size={20} color={AUTH.accent} />
+                  <View style={styles.fieldText}>
+                    <Text style={styles.label}>Mật khẩu</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Nhập mật khẩu"
+                      onFocus={() => setFocusedField('password')}
+                      onBlur={() => setFocusedField(null)}
+                      returnKeyType="go"
+                      placeholderTextColor={AUTH.muted}
+                      accessibilityLabel="Mật khẩu"
+                      autoComplete="current-password"
+                      onSubmitEditing={handleLogin}
+                      secureTextEntry={!showPassword}
+                      value={password}
+                      onChangeText={setPassword}
+                      autoCapitalize="none"
+                    />
+                  </View>
                   <TouchableOpacity
-                    key={item.user}
-                    style={[
-                      styles.quickRoleChip,
-                      isSelected && styles.quickRoleChipActive,
-                    ]}
-                    onPress={() => {
-                      setUsername(item.user);
-                      setPassword('123');
-                    }}
+                    onPress={() => setShowPassword(!showPassword)}
+                    style={styles.passwordToggle}
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                   >
                     <Ionicons
-                      name={item.icon}
-                      size={13}
-                      color={isSelected ? COLORS.white : COLORS.brand600}
+                      name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+                      size={18}
+                      color={AUTH.muted}
                     />
-                    <Text
-                      style={[
-                        styles.quickRoleChipText,
-                        isSelected && styles.quickRoleChipTextActive,
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
+                </View>
+              </View>
 
-            <View style={styles.socialRow}>
-              <TouchableOpacity style={styles.socialBtn}>
-                <Ionicons name="logo-apple" size={18} color={COLORS.text} />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.socialBtn}>
-                <Ionicons name="logo-google" size={17} color={COLORS.text} />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.socialBtn}>
-                <FontAwesome5 name="facebook-f" size={16} color={COLORS.text} />
+              <View style={styles.formHelp}>
+                <Text style={styles.loginHint} accessibilityLiveRegion="polite">{loginHint}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.forgotBtn}
+                  onPress={() =>
+                    showModal({
+                      type: 'confirm',
+                      title: 'Cấp lại mật khẩu nội bộ',
+                      message:
+                          USE_WORKSHOP_INTAKE_API || USE_WORKSHOP_TECH_API
+                            ? 'Liên hệ người phụ trách Workshop để lấy mật khẩu tài khoản Workshop. Tài khoản demo dùng mật khẩu 123.'
+                            : 'Vui lòng liên hệ Quản trị hệ thống (IT Admin) của đại lý Mekong Auto 3S hoặc dùng tài khoản demo: advisor / tech / sales (Mật khẩu: 123).',
+                      actions: [{ label: 'Đã hiểu', variant: 'primary' }],
+                    })
+                  }
+                >
+                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.signInBtn, signingIn && styles.signInBusy]}
+                activeOpacity={0.85}
+                onPress={handleLogin}
+                accessibilityRole="button"
+                accessibilityLabel={signingIn ? 'Đang xác thực' : 'Đăng nhập'}
+                accessibilityState={{ disabled: signingIn, busy: signingIn }}
+                disabled={signingIn}
+              >
+                <Text style={styles.signInText}>{signingIn ? 'Đang xác thực…' : 'Đăng nhập'}</Text>
+                <Ionicons name="arrow-forward" size={20} color={AUTH.background} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.signUpRow}>
               <Text style={styles.signUpHint}>Chưa được cấp quyền nhân sự? </Text>
               <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.contactBtn}
                 onPress={() =>
                   showModal({
                     type: 'confirm',
@@ -349,321 +424,260 @@ export default function LuxuryAuthScreen() {
                 <Text style={styles.signUpLink}>Liên hệ Quản trị</Text>
               </TouchableOpacity>
             </View>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  fill: { flex: 1 },
+  container: { flex: 1, backgroundColor: AUTH.background },
+  welcomeFrame: {
     flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  splashContainer: {
-    flex: 1,
-    backgroundColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  splashContent: {
-    alignItems: 'center',
-    gap: 12,
-  },
-  splashIconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    backgroundColor: COLORS.brand600,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  splashText: {
-    fontFamily: FONTS.bold,
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    color: COLORS.white,
-  },
-  splashSub: {
-    fontFamily: FONTS.regular,
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-    color: 'rgba(255,255,255,0.55)',
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  brandMark: {
-    width: 26,
-    height: 26,
-    borderRadius: 9,
-    backgroundColor: COLORS.ink,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  brandText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-    color: COLORS.text,
-  },
-  onboardingTop: {
-    paddingHorizontal: SPACING.xxl,
-    paddingTop: SPACING.md,
-  },
-  heroTitle: {
-    marginTop: 18,
-    fontSize: 32,
-    lineHeight: 40,
-    fontFamily: FONTS.bold,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-    color: COLORS.text,
-  },
-  heroSub: {
-    marginTop: 10,
-    fontSize: 13,
-    lineHeight: 20,
-    fontFamily: FONTS.regular,
-    color: COLORS.muted,
-    maxWidth: 320,
-  },
-  carWrap: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
     overflow: 'hidden',
   },
-  carImage: {
-    width: '118%',
-    aspectRatio: 436 / 232,
-    marginRight: -48,
+  fullPhoto: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  heroShade: {
+    ...StyleSheet.absoluteFill,
+    backgroundImage: 'linear-gradient(to bottom, rgba(5,12,27,0.12) 0%, rgba(8,18,38,0.1) 40%, transparent 58%, rgba(8,15,32,0.12) 74%, #080f20 100%)',
   },
-  swipeTrack: {
-    height: THUMB_SIZE + TRACK_PADDING * 2 + 20,
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.round,
-    marginHorizontal: SPACING.xl,
-    marginBottom: SPACING.lg,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    ...SHADOWS.card,
+  welcomeScroll: {
+    flexGrow: 1,
+    paddingHorizontal: 26,
+    paddingTop: 24,
+    paddingBottom: 23,
   },
-  swipeLabel: {
-    textAlign: 'center',
+  welcomeBrand: { alignSelf: 'flex-start', paddingVertical: 4 },
+  heroContent: { marginTop: 43, maxWidth: 460 },
+  heroTitle: {
+    fontSize: 57,
+    lineHeight: 61,
+    letterSpacing: -2.8,
     fontFamily: FONTS.semibold,
-    fontSize: 14,
-    color: COLORS.text,
-    fontWeight: '700',
+    color: COLORS.white,
   },
-  swipeThumb: {
+  heroTitleCompact: { fontSize: 47, lineHeight: 51, letterSpacing: -2 },
+  heroTitleAccent: { color: AUTH.accent },
+  heroSub: {
+    marginTop: SPACING.lg,
+    maxWidth: 305,
+    fontSize: 15,
+    lineHeight: 23,
+    fontFamily: FONTS.medium,
+    color: '#d2def0',
+  },
+  welcomeActions: { marginTop: 'auto', paddingTop: 120, width: 166, alignSelf: 'center' },
+  swipeTrack: {
+    minHeight: THUMB_SIZE + TRACK_PADDING * 2 + 2,
+    borderRadius: 30,
+    borderWidth: 1,
+    borderColor: AUTH.line,
+    borderTopColor: AUTH.rim,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  trackMaterial: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(141, 164, 192, 0.25)' },
+  swipePressed: { borderColor: AUTH.silverEdge, opacity: 0.86 },
+  swipeCue: {
+    ...StyleSheet.absoluteFill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeTarget: {
+    position: 'absolute',
+    right: TRACK_PADDING - 1,
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
+    borderRadius: THUMB_SIZE / 2,
+    borderWidth: 1,
+    borderColor: AUTH.rim,
+    backgroundColor: 'rgba(189, 205, 223, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeThumbPosition: {
     position: 'absolute',
     left: TRACK_PADDING,
-    top: TRACK_PADDING + 10,
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: THUMB_SIZE / 2,
-    backgroundColor: COLORS.brand600,
-    alignItems: 'center',
+    top: 0,
+    bottom: 0,
     justifyContent: 'center',
-    ...SHADOWS.floating,
   },
-  swipeCheck: {
-    position: 'absolute',
-    right: TRACK_PADDING,
-    top: TRACK_PADDING + 10,
+  swipeThumb: {
     width: THUMB_SIZE,
     height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
-    backgroundColor: COLORS.pillSurface,
+    backgroundColor: AUTH.silver,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: AUTH.silverEdge,
+  },
+  loginPhoto: {
+    height: '67%',
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
+    overflow: 'hidden',
+  },
+  loginShade: {
+    ...StyleSheet.absoluteFill,
+    backgroundImage: 'linear-gradient(to bottom, #080f20 0%, rgba(8,15,32,0.43) 33%, rgba(8,15,32,0.55) 62%, #080f20 100%)',
   },
   loginScroll: {
     flexGrow: 1,
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.xxl,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 18,
   },
-  skipBtn: {
-    alignSelf: 'flex-start',
+  loginNav: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: SPACING.md,
-    paddingVertical: 4,
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    marginBottom: 25,
   },
-  skipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.muted,
-  },
-  loginCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card,
+  skipBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    padding: SPACING.xxl,
-    ...SHADOWS.card,
+    borderColor: AUTH.line,
+    backgroundColor: 'rgba(20, 39, 66, 0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  welcome: {
-    marginTop: 18,
-    fontFamily: FONTS.bold,
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    color: COLORS.text,
+  loginHeading: {
+    fontFamily: FONTS.semibold,
+    fontSize: 47,
+    lineHeight: 50,
+    letterSpacing: -1.9,
+    color: COLORS.white,
+    marginHorizontal: 4,
+    marginBottom: 21,
   },
+  loginHeadingCompact: { fontSize: 39, lineHeight: 43, marginBottom: 16 },
+  loginCard: {
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: AUTH.line,
+    borderTopColor: AUTH.rim,
+    padding: 15,
+    overflow: 'hidden',
+  },
+  glassMaterial: { ...StyleSheet.absoluteFill, borderRadius: 25 },
+  glassTint: { backgroundColor: AUTH.panel },
   subtitle: {
-    marginTop: 6,
-    marginBottom: 22,
-    fontFamily: FONTS.regular,
+    marginBottom: 8,
+    marginLeft: 3,
+    fontFamily: FONTS.bold,
     fontSize: 13,
     lineHeight: 19,
-    color: COLORS.muted,
+    color: COLORS.white,
   },
-  label: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: 8,
+  quickRoleRow: {
+    flexDirection: 'row',
+    gap: 3,
+    marginBottom: 17,
+    padding: 3,
+    backgroundColor: AUTH.input,
+    borderWidth: 1,
+    borderColor: AUTH.line,
+    borderRadius: 17,
+  },
+  quickRoleChip: {
+    flex: 1,
+    minHeight: 59,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 3,
+    paddingVertical: 5,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  quickRoleChipActive: { backgroundColor: AUTH.selected, borderColor: '#6396e1' },
+  quickRoleChipText: { fontFamily: FONTS.bold, fontSize: 12, textAlign: 'center', color: AUTH.muted },
+  quickRoleChipTextActive: { color: COLORS.white },
+  fieldGroup: {
+    backgroundColor: AUTH.input,
+    borderWidth: 1,
+    borderColor: AUTH.line,
+    borderRadius: 17,
+    overflow: 'hidden',
   },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.lg,
+    minHeight: 65,
+    paddingLeft: 12,
+    paddingRight: 4,
+    gap: 9,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    paddingHorizontal: SPACING.lg,
-    height: 52,
+    borderColor: 'transparent',
+    borderRadius: 14,
   },
+  inputFocused: { borderColor: AUTH.accent, backgroundColor: 'rgba(41, 87, 158, 0.35)' },
+  inputDivider: { height: 1, backgroundColor: AUTH.line, marginHorizontal: 12 },
+  fieldText: { flex: 1, minWidth: 0, paddingVertical: 6 },
+  label: { fontFamily: FONTS.semibold, fontSize: 12, color: '#e2ebfb' },
   input: {
-    flex: 1,
-    fontFamily: FONTS.regular,
-    fontSize: 14,
-    color: COLORS.text,
-  },
-  forgotBtn: {
-    alignSelf: 'flex-end',
-    marginTop: 10,
-    marginBottom: SPACING.lg,
-  },
-  forgotText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    color: COLORS.muted,
-    fontWeight: '600',
-  },
-  signInBtn: {
-    height: 54,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.ink,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    ...SHADOWS.card,
-  },
-  signInText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.medium,
+    fontSize: 16,
+    lineHeight: 22,
+    minHeight: 29,
+    paddingVertical: 1,
     color: COLORS.white,
-    fontSize: 14,
-    fontWeight: '700',
   },
-  orRow: {
+  passwordToggle: { width: 44, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+  formHelp: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    marginVertical: SPACING.lg,
-  },
-  orLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: COLORS.line,
-  },
-  orText: {
-    marginHorizontal: 10,
-    fontFamily: FONTS.regular,
-    fontSize: 11,
-    color: COLORS.muted,
-  },
-  quickRoleRow: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 6,
-    marginBottom: SPACING.lg,
+    paddingLeft: 3,
+    paddingTop: 4,
   },
-  quickRoleChip: {
-    flex: 1,
+  loginHint: { flexGrow: 1, flexBasis: 117, fontFamily: FONTS.medium, color: AUTH.muted, fontSize: 12, lineHeight: 17 },
+  forgotBtn: { minHeight: 44, justifyContent: 'center', marginLeft: 'auto' },
+  forgotText: { fontFamily: FONTS.bold, fontSize: 12, color: AUTH.accent },
+  signInBtn: {
+    minHeight: 55,
+    marginTop: 4,
+    paddingHorizontal: 16,
+    paddingVertical: SPACING.sm,
+    borderRadius: 15,
+    backgroundColor: AUTH.silver,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: COLORS.mist,
-    paddingHorizontal: 8,
-    paddingVertical: 10,
-    borderRadius: RADIUS.pill,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: AUTH.silverEdge,
   },
-  quickRoleChipActive: {
-    backgroundColor: COLORS.brand600,
-    borderColor: COLORS.brand600,
-  },
-  quickRoleChipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  quickRoleChipTextActive: {
-    color: COLORS.white,
-  },
-  socialRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 14,
-  },
-  socialBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  signInBusy: { opacity: 0.72 },
+  signInText: { flexShrink: 1, fontFamily: FONTS.extraBold, color: AUTH.background, fontSize: 15 },
   signUpRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: SPACING.xl,
-    paddingTop: SPACING.lg,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.line,
+    columnGap: 4,
+    marginTop: 10,
   },
-  signUpHint: {
-    fontFamily: FONTS.regular,
-    fontSize: 12,
-    color: COLORS.muted,
-  },
-  signUpLink: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.brand600,
-  },
+  signUpHint: { fontFamily: FONTS.medium, fontSize: 12, color: AUTH.muted, textAlign: 'center' },
+  contactBtn: { minHeight: 44, justifyContent: 'center' },
+  signUpLink: { fontFamily: FONTS.bold, fontSize: 12, color: AUTH.accent },
 });

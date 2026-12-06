@@ -611,21 +611,100 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
        -d '{"quantity": -5, "unitCost": -100.00}'
      ```
 
+9. **API 8: Tra cứu danh sách phụ tùng theo Lệnh sửa chữa (Job Card Parts Lookup):**
+   - *Mục đích:* Lấy toàn bộ các dòng phụ tùng được yêu cầu cho Lệnh sửa chữa xưởng: mã SKU, tên, số lượng yêu cầu, số lượng đã cấp phát, đơn giá và trạng thái (`APPROVED`, `RESERVED`, `ISSUED`, v.v.).
+     ```bash
+     # Tra cứu phụ tùng của một Job Card (thay UUID bằng mã lệnh sửa chữa thực tế):
+     curl -s "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555"
+     ```
+   *Kết quả mong đợi: HTTP 200 OK, trả về mảng danh sách phụ tùng kèm tên và SKU (hoặc mảng rỗng nếu Job Card chưa đăng ký phụ tùng).*
+
+10. **API 9: Xem trước khả năng cấp phát phụ tùng (Stock Outbound Preview):**
+    - *Mục đích:* Đối chiếu nhu cầu phụ tùng của Job Card với tồn kho thực tế, phân loại chi tiết từng dòng (`SUFFICIENT_STOCK`, `INSUFFICIENT_STOCK`, `ALREADY_COMPLETED`, `NOT_ALLOWED_STATUS`) và tính số lượng thiếu `shortageQuantity` mà hoàn toàn KHÔNG cập nhật kho hay ghi database.
+      ```bash
+      # Cách 1: Gọi qua GET
+      curl -s "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/preview"
+
+      # Cách 2: Gọi qua POST
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/preview"
+      ```
+    *Kết quả mong đợi: HTTP 200 OK, trả về tổng quan `allSufficient`, `canProceedToIssue`, số dòng đủ/thiếu hàng và chi tiết từng dòng.*
+
+11. **API 10: Giữ chỗ phụ tùng cho Lệnh sửa chữa (Job Card Parts Reservation - All-or-Nothing & Atomic Replacement):**
+    - *Mục đích:* Khi khách duyệt báo giá, Workshop gửi yêu cầu giữ chỗ phụ tùng sang Parts Service. Hệ thống khóa bi quan `PESSIMISTIC_WRITE` theo thứ tự canonical chống deadlock, kiểm tra tồn kho khả dụng All-or-Nothing (nếu thiếu 1 món trả 409 từ chối tất cả kèm danh sách thiếu; nếu đủ thì tăng `quantity_reserved` trong `part_inventory`, giữ nguyên `quantity_on_hand`, tạo phiếu giữ chỗ trong `part_reservations` và `part_reservation_items`).
+    - *Thay thế nguyên tử khi đổi báo giá (Atomic Replacement - V03D):* Khi Workshop tăng `quotationVersion`, hệ thống tự động tính chênh lệch delta theo từng phụ tùng, kiểm tra khả dụng, nếu đủ thì cập nhật inventory, chuyển phiên bản cũ sang `CANCELLED` và kích hoạt phiên bản mới `ACTIVE` trong cùng 1 transaction nguyên tử. Nếu thiếu bất kỳ món nào, tự động rollback toàn bộ và giữ nguyên phiên bản cũ. Chống lại version cũ đến muộn (409) và từ chối thay thế nếu đã phát sinh xuất kho một phần (`quantity_issued > 0`).
+    - *Ví dụ Request:*
+      ```bash
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/reserve" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "quotationId": "b1a2c3d4-0000-0000-0000-000000000001",
+          "quotationVersion": 2,
+          "items": [
+            { "partNumber": "OIL-5W30", "quantity": 4 },
+            { "partNumber": "FILTER-OIL-01", "quantity": 1 }
+          ],
+          "notes": "Khách duyệt báo giá lần 2 (thay thế nguyên tử V1)"
+        }'
+      ```
+    *Kết quả mong đợi:*
+    - *Thành công:* HTTP 201 Created (hoặc 200 OK khi idempotent retry), trả về `reservationId`, danh sách items và tồn kho sau giữ.
+    - *Thiếu hàng (All-or-Nothing):* HTTP 409 Conflict, trả về danh sách `shortages` chi tiết.
+
+12. **API 11: Giải phóng giữ chỗ phụ tùng (Job Card Parts Release):**
+    - *Mục đích:* Khi khách hàng từ chối báo giá, hủy Job Card hoặc sửa báo giá, Workshop gửi yêu cầu giải phóng sang Parts Service. Hệ thống khóa bi quan theo thứ tự canonical, giảm `quantity_reserved` đúng bằng lượng chưa xuất thực tế (`quantity_reserved - quantity_issued`), giữ nguyên `quantity_on_hand`, không ghi transaction xuất/nhập kho. Hỗ trợ Idempotency (gọi lặp lại không trừ kho lần hai) và bảo vệ an toàn version.
+    - *Ví dụ Request:*
+      ```bash
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/release" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "quotationId": "b1a2c3d4-0000-0000-0000-000000000001",
+          "quotationVersion": 1,
+          "reason": "CUSTOMER_REJECTED",
+          "notes": "Khách từ chối gói bảo dưỡng"
+        }'
+      ```
+    *Kết quả mong đợi:* HTTP 200 OK, trả về số lượng giải phóng `totalQuantityReleased` và tồn kho sau giải phóng.
+
+13. **API 12: Xuất kho phụ tùng thực tế cho Lệnh sửa chữa (Physical Stock Outbound Issue - V04):**
+    - *Mục đích:* Xuất linh kiện thực tế từ kho cho kỹ thuật viên xưởng. Hệ thống khóa bi quan `PESSIMISTIC_WRITE` trên reservation và inventory theo thứ tự định danh (`partId` tăng dần) chống deadlock, trừ tồn thực tế `quantity_on_hand` và tồn giữ chỗ `quantity_reserved`, tăng lũy kế `quantity_issued` trong phiếu giữ chỗ, ghi nhận nhật ký biến động kho `part_stock_transactions` (`OUTBOUND_WORKSHOP`, số lượng âm `-quantity`, số dư `balanceQuantity`), tự động chuyển reservation sang `FULFILLED` khi xuất đủ toàn bộ hoặc giữ `ACTIVE` khi xuất một phần.
+    - *Cơ chế Idempotency bền vững:* Nhận `requestId` trong request body, lưu vào bảng `part_outbound_issues` với ràng buộc `UNIQUE (request_id)`. Nếu gửi lại cùng `requestId` & cùng payload $\rightarrow$ trả về kết quả cũ 200 OK không trừ kho lần hai; nếu khác payload $\rightarrow$ trả về HTTP 409 Conflict (Payload Mismatch).
+    - *Ví dụ Request:*
+      ```bash
+      curl -s -X POST "http://localhost:8085/api/v1/parts/job-cards/11111111-2222-3333-4444-555555555555/issue" \
+        -H "Content-Type: application/json" \
+        -d '{
+          "requestId": "a0000000-0000-0000-0000-000000000001",
+          "quotationId": "b1a2c3d4-0000-0000-0000-000000000001",
+          "quotationVersion": 1,
+          "items": [
+            { "partNumber": "OIL-5W30", "quantity": 4 },
+            { "partNumber": "FILTER-OIL-01", "quantity": 1 }
+          ],
+          "notes": "Xuất vật tư cho thợ thực hiện lệnh sửa chữa",
+          "performedBy": "c0000000-0000-0000-0000-000000000099"
+        }'
+      ```
+    *Kết quả mong đợi:*
+    - *Thành công:* HTTP 200 OK, trả về `issueId`, `reservationStatus` (`ACTIVE` hoặc `FULFILLED`), số lượng xuất `totalQuantityIssued`, danh sách chi tiết từng phụ tùng kèm tồn kho sau xuất và ID giao dịch kho `stockTransactionId`.
+    - *Xuất vượt lượng giữ chỗ / Không phải trạng thái ACTIVE / Payload Mismatch:* HTTP 409 Conflict.
+
 > [!NOTE]
 > Các con số cụ thể trong tài liệu như **6.000 phụ tùng**, **188 LOW_STOCK**, **5.812 IN_STOCK**, **0 OUT_OF_STOCK** là kết quả thống kê dựa trên bộ dữ liệu mẫu khởi tạo `mekong_parts_6000sp.sql`. Đây là số liệu tham chiếu kiểm thử cho tập dữ liệu seed hiện tại, không phải là ràng buộc cứng của hệ thống. Nếu database chạy trên môi trường dữ liệu khác, các con số này sẽ phản ánh chính xác theo dữ liệu thực tế của database đó.
 
 > [!TIP]
-> **Về chức năng Nhập kho (Stock Inbound):**
-> Nghiệp vụ nhập kho đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`. Mọi thao tác đều thực thi trong một `@Transactional` duy nhất và tự động rollback nếu xảy ra bất kỳ lỗi nào.
+> **Về chức năng Nhập kho & Xuất kho (Stock Inbound / Outbound):**
+> - **Stock Inbound:** Đã hoàn thiện toàn diện với cơ chế khóa bi quan `PESSIMISTIC_WRITE` (`FOR NO KEY UPDATE`), tính toán giá vốn bình quân gia quyền theo chuẩn kế toán `StockCostCalculator`, kiểm tra chống nhập trùng số chứng từ `referenceNumber`, và lưu vết giao dịch nguyên tử trong bảng `part_stock_transactions`.
+> - **Stock Outbound:** Đã hoàn thiện toàn bộ vòng đời cấp phát: tra cứu phụ tùng, xem trước cấp phát (Preview), giữ chỗ All-or-Nothing (Reserve), giải phóng tồn kho (Release), thay thế giữ chỗ nguyên tử (Atomic Replacement), và xuất kho vật lý thực tế (Physical Issue) với cơ chế chống deadlock và bảo vệ dữ liệu tuyệt đối.
 
 ### Bước 9: Chạy Unit Tests và Integration Tests
-- **Chạy riêng 74 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
+- **Chạy riêng 140 Unit Tests (Không cần database bên ngoài, chạy độc lập và an toàn):**
   ```bash
   mvn -f backend/pom.xml -pl parts-service -am clean test
   ```
-  *Kết quả mong đợi: 74 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 140 tests PASS (Surefire), 0 failures, 0 errors, 0 skipped.*
 
-- **Chạy toàn bộ 101 bài Test (gồm 74 Unit Tests + 27 Integration Tests kết nối PostgreSQL 17 thật):**
+- **Chạy toàn bộ 209 bài Test (gồm 140 Unit Tests + 69 Integration Tests kết nối PostgreSQL 17 thật):**
   - macOS / Linux:
     ```bash
     SPRING_DATASOURCE_PASSWORD='MekongAuto2026!Secure' mvn -f backend/pom.xml -pl parts-service -am clean verify
@@ -635,7 +714,7 @@ Mở terminal mới (hoặc Postman / trình duyệt) để nghiệm thu các AP
     $env:SPRING_DATASOURCE_PASSWORD="MekongAuto2026!Secure"
     mvn -f backend/pom.xml -pl parts-service -am clean verify
     ```
-  *Kết quả mong đợi: 107 tests PASS (74 Surefire + 33 Failsafe), 0 failures, 0 errors, 0 skipped.*
+  *Kết quả mong đợi: 209 tests PASS (140 Surefire + 69 Failsafe), 0 failures, 0 errors, 0 skipped.*
 
 ### Bước 10: Dừng service và xử lý lỗi thường gặp (Troubleshooting)
 - **Dừng Spring Boot:** Nhấn tổ hợp phím `Ctrl + C` tại cửa sổ terminal đang chạy.

@@ -1,0 +1,23 @@
+$kind: http-request
+name: "08. [SECURITY] Chặn tài khoản Nhân viên đăng nhập Cổng Khách hàng (403)"
+description: "sales.staff01 thử gọi /api/v1/auth/customer/login phải bị từ chối 403 Forbidden."
+url: "{{gateway_base_url}}/api/v1/auth/customer/login"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "sales.staff01",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-08 - Chặn nhân viên vào cổng khách hàng (HTTP 403)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 8000

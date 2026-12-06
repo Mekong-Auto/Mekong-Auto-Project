@@ -1,0 +1,22 @@
+# Loại trừ thư mục biên dịch sẵn trên máy cá nhân (tránh nặng và xung đột Windows/Linux)
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Loại trừ tài liệu, lịch sử Git, log và cấu hình IDE
+.git/
+.gitignore
+*.md
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Loại trừ file mock Node.js cục bộ (không dùng trong build Java)
+**/node_modules/
+parts-service/server.js
+parts-service/overrides.json

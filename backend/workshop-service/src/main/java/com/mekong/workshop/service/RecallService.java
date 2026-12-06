@@ -10,14 +10,25 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.UUID;
+import com.mekong.workshop.entity.RecallCampaignEntity;
+import com.mekong.workshop.repository.RecallCampaignRepository;
+import com.mekong.workshop.repository.RecallCampaignVinRepository;
 
 @Service
 public class RecallService {
 
     private final RestClient oemRestClient;
+    private final RecallCampaignRepository campaignRepository;
+    private final RecallCampaignVinRepository vinRepository;
 
-    public RecallService(RestClient workshopOemRestClient) {
+    public RecallService(RestClient workshopOemRestClient, RecallCampaignRepository campaignRepository,
+                         RecallCampaignVinRepository vinRepository) {
         this.oemRestClient = workshopOemRestClient;
+        this.campaignRepository = campaignRepository;
+        this.vinRepository = vinRepository;
     }
 
     public RecallCheckResponse checkByVin(String vin) {
@@ -27,33 +38,49 @@ public class RecallService {
         }
 
         String normalizedVin = vin.trim().toUpperCase(java.util.Locale.ROOT);
-        OemRecallCampaign campaign;
+        List<RecallCampaign> campaigns = new ArrayList<>();
+        OemRecallCampaign campaign = null;
+        boolean oemUnavailable = false;
         try {
             campaign = oemRestClient.get()
                     .uri("/api/v1/oem/recalls")
                     .retrieve()
                     .body(OemRecallCampaign.class);
         } catch (RestClientException exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY, "Unable to retrieve recall campaigns from OEM", exception);
+            // Internal campaign data remains useful when the OEM is unavailable.
+            oemUnavailable = true;
         }
 
-        if (campaign == null || campaign.campaignId() == null || campaign.campaignId().isBlank()
+        if (campaign != null && (campaign.campaignId() == null || campaign.campaignId().isBlank()
                 || campaign.campaignName() == null || campaign.campaignName().isBlank()
                 || campaign.affectedVins() == null || campaign.requiredPartCode() == null
                 || campaign.requiredPartCode().isBlank() || campaign.laborHours() == null
-                || campaign.laborHours().signum() < 0) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY, "OEM returned an invalid recall campaign response");
+                || campaign.laborHours().signum() < 0)) {
+            campaign = null;
+            oemUnavailable = true;
         }
-
-        boolean affected = campaign.affectedVins().stream()
+        if (campaign != null) {
+            boolean affected = campaign.affectedVins().stream()
                 .filter(affectedVin -> affectedVin != null)
                 .anyMatch(affectedVin -> normalizedVin.equalsIgnoreCase(affectedVin.trim()));
-        List<RecallCampaign> campaigns = affected
-                ? List.of(new RecallCampaign(campaign.campaignId(), campaign.campaignName(),
-                        campaign.requiredPartCode(), campaign.laborHours()))
-                : List.of();
-        return new RecallCheckResponse(normalizedVin, affected, campaigns);
+            if (affected) campaigns.add(new RecallCampaign(campaign.campaignId(), campaign.campaignName(),
+                    campaign.requiredPartCode(), campaign.laborHours(), null, null, "NOT_STARTED"));
+        }
+        Map<UUID, RecallCampaignEntity> active = campaignRepository.findByStatus("ACTIVE").stream()
+                .collect(java.util.stream.Collectors.toMap(RecallCampaignEntity::getId, value -> value));
+        vinRepository.findByVinAndResolvedFalseAndCampaignIdIn(normalizedVin, active.keySet().stream().toList())
+                .forEach(link -> {
+                    RecallCampaignEntity internal = active.get(link.getCampaignId());
+                    if (internal != null) campaigns.add(new RecallCampaign(internal.getCampaignCode(),
+                            internal.getTitle(), internal.getRequiredPartCode(), internal.getLaborHours(),
+                            internal.getIssuedAt() == null ? internal.getCreatedAt() : internal.getIssuedAt(),
+                            internal.getRemedyType(),
+                            link.getCompletionStatus() == null ? "NOT_STARTED" : link.getCompletionStatus()));
+                });
+        if (campaigns.isEmpty() && oemUnavailable) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Unable to retrieve recall campaigns");
+        }
+        return new RecallCheckResponse(normalizedVin, !campaigns.isEmpty(), campaigns);
     }
 }

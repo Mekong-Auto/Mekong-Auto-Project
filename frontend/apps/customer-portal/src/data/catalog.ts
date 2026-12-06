@@ -11,6 +11,8 @@ export interface ColorOption {
   name: string;
   hex: string;
   image: string;
+  /** Phụ phí màu đặc biệt so với giá niêm yết của phiên bản (VND). */
+  priceDelta?: number;
 }
 
 export interface Spec {
@@ -67,59 +69,88 @@ const g = (file: string, alt: string, group: GalleryGroup): GalleryItem => ({
 
 /* ------------------------------------------------------------------ màu xe */
 
-const color = (code: string, name: string, hex: string, file: string): ColorOption => ({
+/**
+ * Màu xe theo bảng giá niêm yết của hãng: mã màu chính hãng nằm trong `code`,
+ * phụ phí màu đặc biệt (Trắng ngọc trai 089, Đỏ 3U5, Xám 1L5) nằm trong `priceDelta`.
+ */
+const color = (
+  code: string,
+  name: string,
+  hex: string,
+  file: string,
+  priceDelta?: number,
+): ColorOption => ({
   code,
   name,
   hex,
   image: img(`cutout-${file}.webp`),
+  priceDelta,
 });
 
-// 2.5HV: 4 màu, dùng trọn bộ ảnh cắt đồng nhất 2022101016842-1..4
+// 2.5HV 2024: 4 màu — ảnh cắt tương ứng 2022101016842-1..4
 const camry2024Colors = [
-  color('WHITE', 'Trắng ngọc trai', '#eef0f2', 'camry2024-white'),
-  color('BLACK', 'Đen', '#15171b', 'camry2024-darkgray'),
-  color('DARKGRAY', 'Xám đậm', '#3c4147', 'camry2024-black'),
-  color('RED', 'Đỏ', '#a8121c', 'camry2024-red'),
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'camry2024-089', 8_000_000),
+  color('218', 'Đen 218', '#15171b', 'camry2024-218'),
+  color('222', 'Đen 222', '#0c0e11', 'camry2024-222'),
+  color('3T3', 'Đỏ', '#9e1119', 'camry2024-3t3'),
 ];
 
+// 2.0Q 2025
 const camry2025Colors = [
-  color('WHITE', 'Trắng ngọc trai', '#eef0f2', 'camry2025-white'),
-  color('BLACK', 'Đen', '#15171b', 'camry2025-black'),
-  color('SILVER', 'Bạc', '#b9bdc2', 'camry2025-silver'),
-  color('GRAY', 'Xám', '#7c8288', 'camry2025-gray'),
-  color('RED', 'Đỏ', '#a8121c', 'camry2025-red'),
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'camry2025-089', 12_000_000),
+  color('218', 'Đen', '#15171b', 'camry2025-218'),
+  color('1L5', 'Xám ánh kim', '#565d65', 'camry2025-1l5', 12_000_000),
+  color('1H5', 'Xám ánh bạc', '#a9aeb4', 'camry2025-1h5'),
+  color('3U5', 'Đỏ', '#b0161f', 'camry2025-3u5', 12_000_000),
 ];
 
+// HEV Luxury / HEV Premium 2026
+const camry2026Colors = [
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'camry2026-089', 12_000_000),
+  color('218', 'Đen', '#15171b', 'camry2026-218'),
+  color('1L5', 'Xám ánh kim', '#565d65', 'camry2026-1l5', 12_000_000),
+  color('1H5', 'Xám ánh bạc', '#a9aeb4', 'camry2026-1h5'),
+  color('3U5', 'Đỏ', '#b0161f', 'camry2026-3u5', 12_000_000),
+];
+
+// Corolla Cross 2023 (1.8G / 1.8V)
 const cross2023Colors = [
-  color('WHITE', 'Trắng', '#f0f1f2', 'cross2023-white'),
-  color('BLACK', 'Đen', '#15171b', 'cross2023-black'),
-  color('RED', 'Đỏ', '#a5121b', 'cross2023-red'),
-  color('SILVER', 'Bạc', '#b9bdc2', 'cross2023-silver'),
-  color('BLUE', 'Xanh dương', '#1e4fd8', 'cross2023-blue'),
-  color('BRONZE', 'Nâu đồng', '#5a4034', 'cross2023-bronze'),
+  color('1K3', 'Xám', '#9aa6b2', 'cross2023-1k3'),
+  color('218', 'Đen', '#15171b', 'cross2023-218'),
+  color('4X7', 'Nâu', '#5a4034', 'cross2023-4x7'),
+  color('8X2', 'Xanh', '#1e4fd8', 'cross2023-8x2'),
+  color('1K0', 'Bạc', '#c3c7cb', 'cross2023-1k0'),
+  color('3R3', 'Đỏ', '#a5121b', 'cross2023-3r3'),
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'cross2023-089', 8_000_000),
 ];
 
+// Corolla Cross 2026 (1.8V xăng / 1.8HEV)
 const cross2026Colors = [
-  color('RED', 'Đỏ', '#a5121b', 'cross2026-red'),
-  color('WHITE', 'Trắng', '#f0f1f2', 'cross2026-white'),
-  color('BLACK', 'Đen', '#15171b', 'cross2026-black'),
-  color('DARKGRAY', 'Xám đậm', '#3c4147', 'cross2026-darkgray'),
+  color('1H5', 'Xám ánh bạc', '#8d9298', 'cross2026-1h5'),
+  color('3U5', 'Đỏ', '#b0161f', 'cross2026-3u5', 8_000_000),
+  color('218', 'Đen', '#15171b', 'cross2026-218'),
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'cross2026-089', 8_000_000),
+  color('1K3', 'Xám', '#4b5560', 'cross2026-1k3'),
 ];
 
+// Hilux Adventure 2024
 const hiluxAdvColors = [
-  color('WHITE', 'Trắng', '#f0f1f2', 'hiluxadv-white'),
-  color('BLACK', 'Đen', '#15171b', 'hiluxadv-black'),
-  color('SILVER', 'Bạc', '#b9bdc2', 'hiluxadv-silver'),
-  color('DARKGRAY', 'Xám đậm', '#3c4147', 'hiluxadv-darkgray'),
-  color('ORANGE', 'Cam', '#c0561f', 'hiluxadv-orange'),
-  color('RED', 'Đỏ', '#a5121b', 'hiluxadv-red'),
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'hiluxadv-089', 8_000_000),
+  color('1L0', 'Bạc', '#b9bdc2', 'hiluxadv-1l0'),
+  color('218', 'Đen', '#15171b', 'hiluxadv-218'),
+  color('1G3', 'Xám', '#3c4147', 'hiluxadv-1g3'),
+  color('8X2', 'Xanh', '#1e4fd8', 'hiluxadv-8x2'),
+  color('4R8', 'Cam ánh kim', '#c0561f', 'hiluxadv-4r8'),
+  color('3U5', 'Đỏ', '#b0161f', 'hiluxadv-3u5'),
 ];
 
+// Hilux 2026 (Standard / Pro / Trailhunter)
 const hilux2026Colors = [
-  color('WHITE', 'Trắng', '#f0f1f2', 'hilux2026-white'),
-  color('BLACK', 'Đen', '#15171b', 'hilux2026-black'),
-  color('GOLD', 'Vàng', '#c79a3b', 'hilux2026-gold'),
-  color('DARKGRAY', 'Xám đậm', '#3c4147', 'hilux2026-darkgray'),
+  color('089', 'Trắng ngọc trai', '#eef0f2', 'hilux2026-089', 8_000_000),
+  color('218', 'Đen', '#15171b', 'hilux2026-218'),
+  color('1L0', 'Bạc', '#b9bdc2', 'hilux2026-1l0'),
+  color('5C7', 'Vàng', '#c79a3b', 'hilux2026-5c7'),
+  color('1M2', 'Xám', '#5f656b', 'hilux2026-1m2'),
 ];
 
 /* ----------------------------------------------- gallery theo từng phiên bản */
@@ -256,7 +287,7 @@ export const vehicleModels: VehicleModelDetail[] = [
           id: 'camry-2-0q',
           name: '2.0Q',
           year: 2025,
-          price: 1_105_000_000,
+          price: 1_220_000_000,
           highlights: ['Động cơ 2.0L', 'Toyota Safety Sense', 'Màn hình 12,3 inch'],
           colors: camry2025Colors,
           gallery: camry2025Gallery,
@@ -265,7 +296,7 @@ export const vehicleModels: VehicleModelDetail[] = [
           id: 'camry-2-5hv',
           name: '2.5HV',
           year: 2024,
-          price: 1_405_000_000,
+          price: 1_495_000_000,
           highlights: ['Hybrid 2.5L', 'Cửa sổ trời', 'Ghế da thông hơi'],
           colors: camry2024Colors,
           gallery: camry2024Gallery,
@@ -274,18 +305,18 @@ export const vehicleModels: VehicleModelDetail[] = [
           id: 'camry-hev-luxury',
           name: 'HEV Luxury',
           year: 2026,
-          price: 1_475_000_000,
+          price: 1_530_000_000,
           highlights: ['Hybrid thế hệ 5', 'Camera 360', 'Ghế da thông hơi'],
-          colors: camry2025Colors,
+          colors: camry2026Colors,
           gallery: camryLuxuryGallery,
         },
         {
           id: 'camry-hev-premium',
           name: 'HEV Premium',
           year: 2026,
-          price: 1_585_000_000,
+          price: 1_460_000_000,
           highlights: ['HUD 10 inch', 'Âm thanh 9 loa JBL', 'Cửa sổ trời toàn cảnh'],
-          colors: camry2025Colors,
+          colors: camry2026Colors,
           gallery: camryPremiumGallery,
         },
       ],
@@ -346,16 +377,16 @@ export const vehicleModels: VehicleModelDetail[] = [
           id: 'cross-1-8v-2023',
           name: '1.8V',
           year: 2023,
-          price: 855_000_000,
+          price: 860_000_000,
           highlights: ['Động cơ 1.8L', 'Toyota Safety Sense', 'Màn hình 9 inch'],
           colors: cross2023Colors,
           gallery: cross2023VGallery,
         },
         {
           id: 'cross-1-8v-2026',
-          name: '1.8V',
+          name: '1.8V (Xăng)',
           year: 2026,
-          price: 875_000_000,
+          price: 820_000_000,
           highlights: ['Động cơ 1.8L', 'Toyota Safety Sense', 'Đèn LED tự động'],
           colors: cross2026Colors,
           gallery: cross2026VGallery,
@@ -364,7 +395,7 @@ export const vehicleModels: VehicleModelDetail[] = [
           id: 'cross-1-8hev-2026',
           name: '1.8 HEV',
           year: 2026,
-          price: 1_005_000_000,
+          price: 865_000_000,
           highlights: ['Hybrid 1.8L', 'Cửa sổ trời', 'Ghế da thông hơi'],
           colors: cross2026Colors,
           gallery: cross2026HevGallery,
@@ -416,36 +447,36 @@ export const vehicleModels: VehicleModelDetail[] = [
       trims: [
         {
           id: 'hilux-standard-2026',
-          name: '2.8 4x2 MT Standard',
+          name: 'Standard 2.8 4x2 MT',
           year: 2026,
-          price: 880_000_000,
+          price: 632_000_000,
           highlights: ['Số sàn 6 cấp', 'Tải 1 tấn', 'Đèn halogen'],
           colors: hilux2026Colors,
           gallery: hiluxStandardGallery,
         },
         {
           id: 'hilux-pro-2026',
-          name: '2.8 4x2 AT Pro',
+          name: 'Pro 2.8 4x2 AT',
           year: 2026,
-          price: 950_000_000,
+          price: 706_000_000,
           highlights: ['Máy dầu 2.8L', 'Số tự động 6 cấp', 'Tải 1 tấn'],
           colors: hilux2026Colors,
           gallery: hiluxProGallery,
         },
         {
           id: 'hilux-adventure-2024',
-          name: '4x4 Adventure',
+          name: 'Adventure 2.8 4x4',
           year: 2024,
-          price: 1_190_000_000,
+          price: 999_000_000,
           highlights: ['Dẫn động 4 bánh', 'Phuộc nâng cấp', 'Lốp địa hình'],
           colors: hiluxAdvColors,
           gallery: hilux2024Gallery,
         },
         {
           id: 'hilux-trailhunter-2026',
-          name: 'Trailhunter 4x4',
+          name: 'Trailhunter 2.8 4x4',
           year: 2026,
-          price: 1_350_000_000,
+          price: 903_000_000,
           highlights: ['Gói off-road', 'Khóa vi sai sau', 'Camera 360'],
           colors: hilux2026Colors,
           gallery: hiluxTrailhunterGallery,

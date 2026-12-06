@@ -1,8 +1,9 @@
 // src/services/axiosClient.ts
-import axios, {
-  AxiosError,
-  AxiosInstance,
-  InternalAxiosRequestConfig,
+import {
+  create,
+  type AxiosError,
+  type AxiosInstance,
+  type InternalAxiosRequestConfig,
 } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
@@ -138,7 +139,7 @@ export const registerAuthSessionCallbacks = (
 // ============================================================================
 // KHỞI TẠO AXIOS INSTANCE & INTERCEPTORS
 // ============================================================================
-export const axiosClient: AxiosInstance = axios.create({
+export const axiosClient: AxiosInstance = create({
   baseURL: API_BASE_URL,
   timeout: 12000,
   headers: {
@@ -146,6 +147,13 @@ export const axiosClient: AxiosInstance = axios.create({
     Accept: 'application/json',
   },
 });
+
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
 
 // 1. Request Interceptor: Tự động gắn Authorization: Bearer <JWT>
 axiosClient.interceptors.request.use(
@@ -162,7 +170,8 @@ axiosClient.interceptors.request.use(
 // 2. Response Interceptor: Bắt lỗi 401 (Hết phiên) & Lỗi mất kết nối mạng/Timeout
 axiosClient.interceptors.response.use(
   (response) => response,
-  async (error: AxiosError<{ message?: string; error?: string }>) => {
+  async (error: AxiosError<{ message?: string; error?: string; code?: string }>) => {
+    if (error.code === 'ERR_CANCELED') return Promise.reject(error);
     // Trường hợp 1: Không nhận được phản hồi từ Server (Mất mạng, sai IP LAN, hoặc Timeout)
     if (!error.response) {
       const friendlyNetMsg =
@@ -189,7 +198,7 @@ axiosClient.interceptors.response.use(
           isHandling401 = false;
         }, 1500);
       }
-      return Promise.reject(new Error('Phiên đăng nhập đã hết hạn (401).'));
+      return Promise.reject(new ApiRequestError('Phiên đăng nhập đã hết hạn (401).', status));
     }
 
     // Trường hợp 3: Lỗi phân quyền 403 hoặc lỗi nghiệp vụ từ Backend (400, 404, 409, 500)
@@ -202,6 +211,6 @@ axiosClient.interceptors.response.use(
         ? 'Dữ liệu đang bị xung đột bởi thao tác đồng thời từ người dùng khác (409 Conflict).'
         : `Lỗi xử lý từ máy chủ (Mã lỗi HTTP ${status}).`);
 
-    return Promise.reject(new Error(serverMsg));
+    return Promise.reject(new ApiRequestError(serverMsg, status, data?.code));
   }
 );

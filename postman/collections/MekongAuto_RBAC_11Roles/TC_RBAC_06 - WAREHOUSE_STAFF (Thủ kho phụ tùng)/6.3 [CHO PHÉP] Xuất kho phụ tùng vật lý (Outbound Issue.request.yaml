@@ -1,0 +1,33 @@
+$kind: http-request
+name: 6.3 [CHO PHÉP] Xuất kho phụ tùng vật lý (Outbound Issue) cho Lệnh sửa chữa
+description: Thủ kho xuất 1 phụ tùng PT-000422 từ phiếu giữ chỗ 10 cái ở bước 6.2 (Idempotent theo requestId, giữ trạng thái ACTIVE để chạy lại không bao giờ lỗi).
+url: http://localhost:8085/api/v1/parts/job-cards/33333333-3333-3333-3333-333333330062/issue
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "quotationId": "51000001-1000-4000-8000-000000000062",
+      "quotationVersion": 1,
+      "requestId": "99999999-1111-4222-8333-444444440063",
+      "performedBy": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+      "items": [
+        {
+          "partNumber": "PT-000422",
+          "quantity": 1
+        }
+      ],
+      "notes": "Xuất kho phụ tùng cho lệnh sửa chữa"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_06.3 - Xuất kho phụ tùng thành công (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().success).to.be.true;
+      });
+    language: text/javascript
+order: 3000

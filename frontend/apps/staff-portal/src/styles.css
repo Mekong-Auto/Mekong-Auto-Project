@@ -1,0 +1,290 @@
+@import 'tailwindcss';
+
+/* Quét class dùng trong thư viện UI dùng chung */
+@source '../../../packages/ui/src';
+
+@theme {
+  --font-sans:
+    'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbe7fe;
+  --color-brand-200: #bfd5fe;
+  --color-brand-300: #93b7fd;
+  --color-brand-400: #6091fa;
+  --color-brand-500: #3b6df6;
+  --color-brand-600: #2455eb;
+  --color-brand-700: #1c43d8;
+  --color-brand-800: #1d39ae;
+  --color-brand-900: #1d3589;
+
+  --color-ink: #0a0c10;
+  --color-ink-2: #14171d;
+  --color-ink-3: #1f242c;
+  --color-sidebar: #0c1b33;
+  --color-sidebar-2: #112540;
+  --color-muted: #626a76;
+  --color-mist: #f5f6f8;
+  --color-mist-2: #eceef2;
+  --color-line: #e5e7eb;
+
+  --radius-4xl: 2rem;
+  --radius-5xl: 2.75rem;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Bảng tông Navy: chữ kế thừa sắc xanh của nền thay vì trắng tuyệt đối */
+  :root {
+    --sidebar-edge: rgba(147, 183, 253, 0.12);
+    --header-border: #cfd4dc;
+    --sidebar-fg: #eaf0fb;
+    --sidebar-fg-muted: #93a6c6;
+    --sidebar-fg-nav: #c6d4ea;
+    --sidebar-fg-subtle: #7d91b5;
+    --sidebar-fg-faint: #8296b8;
+    --sidebar-hover-bg: rgba(147, 183, 253, 0.1);
+    --sidebar-card-bg: rgba(147, 183, 253, 0.07);
+    --sidebar-card-border: rgba(147, 183, 253, 0.16);
+    --sidebar-card-border-hover: rgba(147, 183, 253, 0.3);
+    --sidebar-active-bg: #eef4ff;
+    --sidebar-active-fg: #0c1b33;
+    --sidebar-link-accent: #93b7fd;
+    --panel-border: rgba(147, 183, 253, 0.18);
+    --panel-fg: #eaf0fb;
+    --panel-fg-muted: #93a6c6;
+    --panel-fg-subtle: #7d91b5;
+    --panel-hover-bg: rgba(147, 183, 253, 0.1);
+    --panel-selected-bg: rgba(147, 183, 253, 0.16);
+  }
+
+  /* Biến thể "Sáng": giữ nguyên giao diện sidebar trắng ban đầu */
+  html[data-sidebar-theme='light'] {
+    --color-sidebar: #fff;
+    --color-sidebar-2: #fff;
+    --sidebar-edge: #e5e7eb;
+    --sidebar-fg: #0a0c10;
+    --sidebar-fg-muted: #626a76;
+    --sidebar-fg-nav: #343b47;
+    --sidebar-fg-subtle: rgba(98, 106, 118, 0.7);
+    --sidebar-fg-faint: #626a76;
+    --sidebar-hover-bg: #f5f6f8;
+    --sidebar-card-bg: rgba(245, 246, 248, 0.6);
+    --sidebar-card-border: #e5e7eb;
+    --sidebar-card-border-hover: rgba(10, 12, 16, 0.2);
+    --sidebar-active-bg: #0a0c10;
+    --sidebar-active-fg: #ffffff;
+    --sidebar-link-accent: #2455eb;
+    --panel-border: #e5e7eb;
+    --panel-fg: #0a0c10;
+    --panel-fg-muted: #626a76;
+    --panel-fg-subtle: rgba(98, 106, 118, 0.7);
+    --panel-hover-bg: #f5f6f8;
+    --panel-selected-bg: #f5f6f8;
+  }
+
+  body {
+    background-color: var(--color-mist);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--color-ink);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .eyebrow {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .thin-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .thin-scrollbar::-webkit-scrollbar-thumb {
+    background: #d7dbe2;
+    border-radius: 999px;
+  }
+
+  .fade-in {
+    animation: fade-in 0.28s ease both;
+  }
+
+  .slide-in {
+    animation: slide-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .pulse-soft {
+    animation: pulse-soft 2s ease-in-out infinite;
+  }
+
+  .sidebar-fg {
+    color: var(--sidebar-fg);
+  }
+
+  .sidebar-fg-muted {
+    color: var(--sidebar-fg-muted);
+  }
+
+  .sidebar-fg-nav {
+    color: var(--sidebar-fg-nav);
+  }
+
+  .sidebar-fg-subtle {
+    color: var(--sidebar-fg-subtle);
+  }
+
+  .sidebar-fg-faint {
+    color: var(--sidebar-fg-faint);
+  }
+
+  .panel-fg {
+    color: var(--panel-fg);
+  }
+
+  .panel-fg-muted {
+    color: var(--panel-fg-muted);
+  }
+
+  .panel-fg-subtle {
+    color: var(--panel-fg-subtle);
+  }
+
+  .sidebar-link {
+    color: var(--sidebar-fg-nav);
+  }
+
+  .sidebar-link:hover,
+  .sidebar-hover:hover {
+    background-color: var(--sidebar-hover-bg);
+  }
+
+  .sidebar-link:hover {
+    color: var(--sidebar-fg);
+  }
+
+  .sidebar-link svg {
+    opacity: 0.9;
+  }
+
+  .sidebar-link:hover svg,
+  .sidebar-link[aria-current='page'] svg {
+    opacity: 1;
+  }
+
+  .sidebar-link[aria-current='page'],
+  .sidebar-link[aria-current='page']:hover {
+    background-color: var(--sidebar-active-bg);
+    color: var(--sidebar-active-fg);
+  }
+
+  .sidebar-chip {
+    border: 1px solid var(--sidebar-card-border);
+    background-color: var(--sidebar-card-bg);
+  }
+
+  .sidebar-chip:hover {
+    border-color: var(--sidebar-card-border-hover);
+  }
+
+  .panel-item:hover {
+    background-color: var(--panel-hover-bg);
+  }
+
+  .panel-item-selected,
+  .panel-item-selected:hover {
+    background-color: var(--panel-selected-bg);
+  }
+
+  .sidebar-reset {
+    color: var(--sidebar-fg);
+  }
+
+  .sidebar-reset:hover {
+    color: var(--sidebar-link-accent);
+  }
+}
+
+/* Giao diện Navy: nút/khối nền đen đổi theo navy để đồng bộ toàn portal */
+html[data-sidebar-theme='navy'] .bg-ink {
+  background-color: var(--color-sidebar);
+}
+
+html[data-sidebar-theme='navy'] .hover\:bg-ink-2:hover {
+  background-color: var(--color-sidebar-2);
+}
+
+html[data-sidebar-theme='navy'] .active\:bg-ink-3:active {
+  background-color: #17365f;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-in,
+  .slide-in,
+  .pulse-soft {
+    animation: none;
+  }
+}

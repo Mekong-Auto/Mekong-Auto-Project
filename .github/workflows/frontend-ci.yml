@@ -10,10 +10,20 @@ on:
     paths:
       - 'frontend/**'
       - 'mobile-app/**'
+      - '.github/workflows/frontend-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint-and-typecheck:
+  frontend-check:
+    name: Web Frontend (Type-check, Unit Test, Build)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
 
     steps:
       - name: Checkout Code
@@ -22,10 +32,52 @@ jobs:
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Frontend Dependencies & Type-check
-        run: |
-          cd frontend
-          npm install --package-lock-only || true
+      - name: Install Dependencies
+        run: npm ci
 
+      - name: TypeScript Type-check (All Workspaces)
+        run: npm run type-check
+
+      - name: Run Unit Tests (Vitest)
+        run: npm run test
+
+      - name: Build All 3 Portals (Customer, Staff, Admin)
+        run: npm run build
+
+      # Tạm để continue-on-error vì PartsCatalogPage.tsx còn 12 biến import chưa dùng;
+      # vẫn hiển thị cảnh báo rõ trong log CI mà không chặn PR của team FE.
+      - name: ESLint Check (Advisory)
+        continue-on-error: true
+        run: npm run lint
+
+  mobile-check:
+    name: Mobile App (Tests & Lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-app
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mobile-app/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Mobile Unit Tests
+        run: node --test scripts/*.test.cjs
+
+      - name: Expo ESLint Check (Advisory)
+        continue-on-error: true
+        run: npm run lint

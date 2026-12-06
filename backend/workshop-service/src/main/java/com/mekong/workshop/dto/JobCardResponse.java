@@ -1,6 +1,6 @@
 package com.mekong.workshop.dto;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -17,13 +17,16 @@ public record JobCardResponse(
         String initialSymptoms,
         String serviceType,
         String status,
-        LocalDateTime startTime,
-        LocalDateTime endTime,
-        LocalDateTime createdAt,
-        LocalDateTime promisedAt,
+        OffsetDateTime startTime,
+        OffsetDateTime endTime,
+        OffsetDateTime createdAt,
+        OffsetDateTime promisedAt,
         String bayNumber,
         String advisorName,
         List<String> technicianNames,
         List<JobCardStatusHistoryDTO> statusHistory,
-        String cancelledReason) {
+        String cancelledReason,
+        String advisorPhone,
+        UUID currentQuotationId,
+        List<String> intakePhotos) {
 }

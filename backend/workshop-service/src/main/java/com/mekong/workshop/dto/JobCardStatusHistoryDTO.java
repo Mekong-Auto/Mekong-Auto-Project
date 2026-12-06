@@ -1,9 +1,9 @@
 package com.mekong.workshop.dto;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 public record JobCardStatusHistoryDTO(
         String status,
-        LocalDateTime changedAt,
+        OffsetDateTime changedAt,
         String changedBy) {
 }

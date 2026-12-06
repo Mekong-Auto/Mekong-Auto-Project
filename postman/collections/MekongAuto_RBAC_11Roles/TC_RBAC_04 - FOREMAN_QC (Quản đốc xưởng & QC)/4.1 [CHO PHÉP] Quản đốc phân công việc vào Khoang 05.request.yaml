@@ -1,0 +1,97 @@
+$kind: http-request
+name: 4.1 [CHO PHÉP] Quản đốc phân công việc vào Khoang 05 và gán Kỹ thuật viên
+description: Quản đốc điều phối công việc mới vào Khoang số 05 (bayId=5) và gán cho Kỹ thuật viên rảnh (tech.staff01) bằng RS256 JWT thật.
+url: http://localhost:8084/api/v1/services/job-cards/{{rbac_ws_job_card_id}}/tasks/{{rbac_ws_task_id}}/assignment?technicianId=11111111-1111-4111-8111-111111111108&bayId=5
+method: PATCH
+headers:
+  Accept: application/json
+  Authorization: "Bearer {{live_jwt_foreman_qc}}"
+queryParams:
+  technicianId: 11111111-1111-4111-8111-111111111108
+  bayId: "5"
+scripts:
+  - type: beforeRequest
+    code: |-
+      function getLiveJwt(roleUser, cb) {
+          var key = 'live_jwt_' + roleUser.replace(/\./g, '_');
+          var tsKey = key + '_ts';
+          var cached = pm.collectionVariables.get(key);
+          var cachedAt = Number(pm.collectionVariables.get(tsKey) || 0);
+          var fresh = false;
+          if (cached && (Date.now() - cachedAt) < 30000) {
+              try {
+                  var p = cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+                  var pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(p)));
+                  fresh = Boolean(pl && pl.exp && (pl.exp * 1000 > Date.now() + 60000));
+              } catch (_e) { fresh = false; }
+          }
+          if (fresh) { cb(cached); return; }
+          pm.sendRequest({
+              url: 'http://localhost:8080/api/v1/auth/internal/login',
+              method: 'POST',
+              header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+              body: { mode: 'raw', raw: JSON.stringify({ identifier: roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+          }, function (err, res) {
+              if (!err && res && res.code === 200) {
+                  var tok = res.json().data.accessToken;
+                  pm.collectionVariables.set(key, tok);
+                  pm.collectionVariables.set(tsKey, String(Date.now()));
+                  cb(tok);
+              }
+          });
+      }
+      getLiveJwt('foreman.qc', function (foremanTok) {
+          pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + foremanTok });
+          getLiveJwt('service.advisor', function (advisorTok) {
+              var authAdv = 'Bearer ' + advisorTok;
+              pm.sendRequest({
+                  url: 'http://localhost:8084/api/v1/services/job-cards',
+                  method: 'POST',
+                  header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
+                  body: {
+                      mode: 'raw',
+                      raw: JSON.stringify({
+                          vin: 'RL4BZ3CDX00000002',
+                          customerId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                          serviceAdvisorId: '11111111-1111-4111-8111-111111111106',
+                          foremanId: '11111111-1111-4111-8111-111111111107',
+                          intakeOdometer: 18000,
+                          fuelLevel: 'HALF',
+                          initialSymptoms: 'RBAC_04_05 fresh task assignment fixture',
+                          serviceType: 'GENERAL_REPAIR'
+                      })
+                  }
+              }, function (err, jcRes) {
+                  if (err || !jcRes || jcRes.code !== 201) return;
+                  var jcId = jcRes.json().id;
+                  pm.collectionVariables.set('rbac_ws_job_card_id', jcId);
+                  pm.sendRequest({
+                      url: 'http://localhost:8084/api/v1/services/job-cards/' + jcId + '/tasks',
+                      method: 'POST',
+                      header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
+                      body: {
+                          mode: 'raw',
+                          raw: JSON.stringify({
+                              taskName: 'Kiem tra he thong lai (RBAC)',
+                              standardLaborHours: 1.0,
+                              hourlyRate: 300000
+                          })
+                      }
+                  }, function (tErr, tRes) {
+                      if (!tErr && tRes && tRes.code === 201) {
+                          pm.collectionVariables.set('rbac_ws_task_id', tRes.json().id);
+                      }
+                  });
+              });
+          });
+      });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_04.1 - Quản đốc gán Khoang 05 và Kỹ thuật viên thành công (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+          var jsonData = pm.response.json();
+          pm.expect(jsonData.bayId).to.eql(5);
+      });
+    language: text/javascript
+order: 1000

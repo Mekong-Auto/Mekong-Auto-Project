@@ -2,6 +2,7 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.dto.WarrantyClaimResponseDTO;
 import com.mekong.workshop.service.WarrantyClaimService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -34,10 +35,16 @@ public class WarrantyClaimController {
     }
 
     @GetMapping
-    public List<WarrantyClaim> getAll(
+    public List<WarrantyClaimResponseDTO> getAll(
             @RequestParam(required = false) String vin, Authentication authentication) {
-        return warrantyClaimService.getVisibleClaims(
+        return warrantyClaimService.getVisibleClaimResponses(
                 vin, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @GetMapping("/mine")
+    public List<WarrantyClaimResponseDTO> getMine(Authentication authentication) {
+        return warrantyClaimService.getVisibleClaimResponses(
+                null, WorkshopCustomerIdentity.customerId(authentication));
     }
 
     @PatchMapping("/{id}/status")

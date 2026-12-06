@@ -1,0 +1,37 @@
+$kind: http-request
+name: 1.5 [HỒI QUY BUG_AI_03] Chặn budget_min > budget_max trả về HTTP 422
+description: 'Kiểm chứng lỗi BUG_AI_03 đã sửa: ngân sách tối thiểu (900tr) lớn hơn tối đa (500tr) bị chặn 422.'
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-BAD-BUDGET",
+      "source": "Website",
+      "interested_model_id": "Model-A",
+      "budget_min": 900000000,
+      "budget_max": 500000000,
+      "lead_status": "Qualified",
+      "ai_score": 70,
+      "ai_classification": "Medium",
+      "budget_ratio": 0.65,
+      "days_since_last_contact": 5,
+      "lead_age_days": 10,
+      "days_to_next_follow_up": 3,
+      "has_test_drive": 0,
+      "has_quotation": 0,
+      "is_recent_contact": 1,
+      "is_follow_up_soon": 1
+    }
+scripts:
+- type: afterResponse
+  code: |-
+    pm.test('BUG_AI_03 Regression - budget_min > budget_max bị chặn (HTTP 422)', function () {
+        pm.response.to.have.status(422);
+    });
+  language: text/javascript
+order: 5000

@@ -48,7 +48,7 @@ export function Navbar() {
     <>
       <header
         className={cn(
-          'fixed inset-x-0 top-0 z-50 py-3 transition-colors duration-300',
+          'print-hide fixed inset-x-0 top-0 z-50 py-3 transition-colors duration-300',
           solid
             ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
             : 'border-b border-transparent bg-transparent',

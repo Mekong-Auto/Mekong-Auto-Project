@@ -1,0 +1,66 @@
+$kind: http-request
+name: "2.3 [CHO PHÉP] Sales lập Báo giá chiết khấu vượt hạn mức 15tr (8082)"
+description: "Giảm 15tr vượt hạn mức tự quyết của nhân viên -> requiresManagerApproval=true."
+url: "http://localhost:8082/api/v1/sales/quotations"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+  Authorization: "Bearer {{live_jwt_sales_staff01}}"
+body:
+  type: json
+  content: |-
+    {
+      "leadId": "{{rbac_lead_id}}",
+      "variantId": 8,
+      "basePrice": 725000000,
+      "discountAmount": 15000000,
+      "registrationFeeEstimated": 72500000,
+      "insuranceEstimated": 0,
+      "accessoriesAmount": 0,
+      "validUntil": "2028-12-31T23:59:59Z"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _roleUser = 'sales.staff01';
+      var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+      var _tsKey = _cacheKey + '_ts';
+      var _cached = pm.collectionVariables.get(_cacheKey);
+      var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+      var _isFresh = false;
+      if (_cached && (Date.now() - _cachedAt) < 30000) {
+        try {
+          var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+          _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+        } catch (_e) { _isFresh = false; }
+      }
+      if (_isFresh) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      } else {
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/internal/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+        }, function (err, res) {
+          if (!err && res && res.code === 200) {
+            var tok = res.json().data.accessToken;
+            pm.collectionVariables.set(_cacheKey, tok);
+            pm.collectionVariables.set(_tsKey, String(Date.now()));
+            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          }
+        });
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_02.3 - Báo giá vượt hạn mức gắn cờ requiresManagerApproval=true (HTTP 201)', function () {
+          pm.response.to.have.status(201);
+          var data = pm.response.json().data;
+          pm.expect(data.requiresManagerApproval).to.eql(true);
+          pm.collectionVariables.set('rbac_discount_quotation_id', data.id);
+      });
+    language: text/javascript
+order: 3000

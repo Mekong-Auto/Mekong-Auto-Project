@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/v1/services/job-cards/{jobCardId}/tasks")
@@ -38,31 +39,41 @@ public class JobTaskController {
     }
 
     @GetMapping
-    public List<JobTask> getAll(@PathVariable UUID jobCardId, Authentication authentication) {
+    public List<JobTask> getAll(@PathVariable UUID jobCardId, Authentication authentication,
+                                HttpServletResponse response) {
+        if (response != null) response.setHeader("Cache-Control", "no-store");
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         if (customerId != null) {
             jobCardService.get(jobCardId, customerId);
+            return jobTaskService.getByJobCard(jobCardId);
         }
-        return jobTaskService.getByJobCard(jobCardId);
+        return jobTaskService.getByJobCard(jobCardId, authentication);
+    }
+
+    public List<JobTask> getAll(UUID jobCardId, Authentication authentication) {
+        return getAll(jobCardId, authentication, null);
     }
 
     @PatchMapping("/{taskId}/status")
     public JobTask updateStatus(@PathVariable UUID jobCardId,
                                 @PathVariable UUID taskId,
-                                @RequestParam String status) {
-        return jobTaskService.updateStatus(jobCardId, taskId, status);
+                                @RequestParam String status,
+                                Authentication authentication) {
+        return jobTaskService.updateStatus(jobCardId, taskId, status, authentication);
     }
 
     @PatchMapping("/{taskId}/complete")
-    public JobTask complete(@PathVariable UUID jobCardId, @PathVariable UUID taskId) {
-        return jobTaskService.complete(jobCardId, taskId);
+    public JobTask complete(@PathVariable UUID jobCardId, @PathVariable UUID taskId,
+                            Authentication authentication) {
+        return jobTaskService.complete(jobCardId, taskId, authentication);
     }
 
     @PatchMapping("/{taskId}/assignment")
     public JobTask assign(@PathVariable UUID jobCardId,
                           @PathVariable UUID taskId,
                           @RequestParam(required = false) UUID technicianId,
-                          @RequestParam(required = false) Short bayId) {
-        return jobTaskService.assign(jobCardId, taskId, technicianId, bayId);
+                          @RequestParam(required = false) Short bayId,
+                          Authentication authentication) {
+        return jobTaskService.assign(jobCardId, taskId, technicianId, bayId, authentication.getName());
     }
 }

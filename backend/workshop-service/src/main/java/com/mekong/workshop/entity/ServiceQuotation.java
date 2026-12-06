@@ -14,6 +14,8 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
 import java.util.UUID;
 
 @Entity
@@ -44,7 +46,31 @@ public class ServiceQuotation {
     private BigDecimal grandTotal;
 
     @Column(name = "customer_approved_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime customerApprovedAt;
+
+    @Column(name = "sent_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime sentAt;
+
+    @Column(name = "parts_reserved_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime partsReservedAt;
+
+    @Column(name = "created_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime updatedAt;
+
+    @Column(name = "customer_rejected_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime customerRejectedAt;
+
+    @Column(name = "is_current", nullable = false)
+    private boolean current = true;
 
     @Column(name = "parts_items", columnDefinition = "jsonb")
     @JdbcTypeCode(SqlTypes.JSON)
@@ -52,6 +78,9 @@ public class ServiceQuotation {
 
     @Column(name = "rejection_reason", length = 1000)
     private String rejectionReason;
+
+    @Column(name = "quotation_version", nullable = false)
+    private Integer quotationVersion = 1;
 
     @Column(nullable = false, length = 24)
     private String status = "DRAFT";

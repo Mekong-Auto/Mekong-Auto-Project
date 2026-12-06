@@ -1,0 +1,193 @@
+package com.mekong.sales;
+
+import com.mekong.sales.client.VehicleClient;
+import com.mekong.sales.client.VehicleInfo;
+import com.mekong.sales.config.VinReservationProperties;
+import com.mekong.sales.dto.request.CreateVinReservationRequest;
+import com.mekong.sales.entity.*;
+import com.mekong.sales.exception.TestDriveException;
+import com.mekong.sales.exception.VinReservationException;
+import com.mekong.sales.mapper.VinReservationMapper;
+import com.mekong.sales.repository.*;
+import com.mekong.sales.security.CurrentActor;
+import com.mekong.sales.security.CurrentActorProvider;
+import com.mekong.sales.service.VinReservationPolicy;
+import com.mekong.sales.service.VinReservationService;
+import jakarta.persistence.EntityManager;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class VinReservationServiceTest {
+    private static final String VIN = "MR0BA8CD4N0024201";
+    private final UUID staff = UUID.randomUUID(), manager = UUID.randomUUID(), leadId = UUID.randomUUID(), quoteId = UUID.randomUUID();
+    private final OffsetDateTime t0 = OffsetDateTime.parse("2026-11-23T01:00:00.123456Z");
+    private final OffsetDateTime appNow = t0.plusSeconds(2);
+    private final VinReservationProperties properties = new VinReservationProperties(2880, 4320, 14, 5);
+    private final VinReservationRepository reservations = mock(VinReservationRepository.class);
+    private final VinReservationLockRepository locks = mock(VinReservationLockRepository.class);
+    private final VinReservationExpiryRepository expiry = mock(VinReservationExpiryRepository.class);
+    private final QuotationRepository quotations = mock(QuotationRepository.class);
+    private final LeadRepository leads = mock(LeadRepository.class);
+    private final ContractRepository contracts = mock(ContractRepository.class);
+    private final VehicleClient vehicle = mock(VehicleClient.class);
+    @SuppressWarnings("unchecked")
+    private final ObjectProvider<VehicleClient> vehicleProvider = mock(ObjectProvider.class);
+    private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
+    private final EntityManager em = mock(EntityManager.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final VinReservationService service = new VinReservationService(reservations, locks, expiry,
+            quotations, leads, contracts, vehicleProvider, actors, new VinReservationMapper(), properties, em,
+            Clock.fixed(appNow.toInstant(), ZoneOffset.UTC), transactions);
+    private final CreateVinReservationRequest request = new CreateVinReservationRequest();
+
+    @BeforeEach void prepare() {
+        when(actors.current()).thenReturn(new CurrentActor(manager, Set.of("SALES_MANAGER")));
+        when(vehicleProvider.getIfAvailable()).thenReturn(vehicle);
+        when(vehicle.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "IN_WAREHOUSE", "PENDING", 10, 1)));
+        when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+        when(locks.transactionTimestamp()).thenReturn(t0);
+        var quote = new SalesQuotation();
+        ReflectionTestUtils.setField(quote, "id", quoteId);
+        quote.setApprovalStatus(QuotationApprovalStatus.APPROVED);
+        quote.setLeadId(leadId);
+        quote.setSalesStaffId(staff);
+        quote.setVariantId(10);
+        var lead = new Lead();
+        ReflectionTestUtils.setField(lead, "leadId", leadId);
+        lead.setStatus(LeadStatus.NEW);
+        when(quotations.findById(quoteId)).thenReturn(Optional.of(quote));
+        when(quotations.lockById(quoteId)).thenReturn(Optional.of(quote));
+        when(leads.findById(leadId)).thenReturn(Optional.of(lead));
+        when(reservations.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        request.setVin(VIN);
+        request.setLeadId(leadId.toString());
+        request.setQuotationId(quoteId.toString());
+    }
+
+    @Test void usesTransactionTimestampAndLocksQuoteBeforeVinAndExpiry() {
+        doAnswer(call -> {
+            VinReservation row = call.getArgument(0);
+            ReflectionTestUtils.setField(row, "createdAt", t0);
+            ReflectionTestUtils.setField(row, "updatedAt", t0);
+            return null;
+        }).when(em).refresh(any());
+
+        var response = service.create(request);
+        assertThat(response.createdAt()).isEqualTo(t0);
+        assertThat(response.updatedAt()).isEqualTo(t0);
+        assertThat(response.expiresAt()).isEqualTo(t0.plusMinutes(2880));
+        assertThat(response.salesStaffId()).isEqualTo(staff);
+        var order = inOrder(vehicle, transactions, locks, quotations, contracts, expiry, reservations, em);
+        order.verify(vehicle).findByVin(VIN);
+        order.verify(transactions).getTransaction(any());
+        order.verify(locks).transactionTimestamp();
+        order.verify(locks).configureTimeout();
+        order.verify(quotations).lockById(quoteId);
+        order.verify(locks).acquireVin(VIN);
+        order.verify(contracts).existsByVinAndContractStatusNot(VIN, ContractStatus.CANCELLED);
+        order.verify(expiry).expirePendingForVin(VIN, appNow);
+        order.verify(reservations).saveAndFlush(any());
+        order.verify(em).refresh(any());
+    }
+
+    @Test void rejectsContractedVinBeforeAnyExpiryOrInsert() {
+        when(contracts.existsByVinAndContractStatusNot(VIN, ContractStatus.CANCELLED)).thenReturn(true);
+        when(vehicle.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 10, 1)));
+        assertCode(() -> service.create(request), "VIN_ALREADY_CONTRACTED");
+        verifyNoInteractions(expiry, em);
+        verify(reservations, never()).saveAndFlush(any());
+    }
+
+    @Test void contractPreventsCancellationUnderTheReservationLockForBothRoles() {
+        var id = UUID.randomUUID();
+        var row = new VinReservation(VIN, leadId, quoteId, staff, VinHoldType.STOCK_HOLD, t0.plusDays(2));
+        ReflectionTestUtils.setField(row, "id", id);
+        when(reservations.lockByIdAndOwner(id, staff)).thenReturn(Optional.of(row));
+        when(reservations.lockById(id)).thenReturn(Optional.of(row));
+        when(contracts.existsByReservationIdAndContractStatusNot(id, ContractStatus.CANCELLED)).thenReturn(true);
+        when(actors.current()).thenReturn(new CurrentActor(staff, Set.of("CAR_SALES_STAFF")),
+                new CurrentActor(manager, Set.of("SALES_MANAGER")));
+        assertCode(() -> service.cancel(id, "fixture"), "RESERVATION_HAS_CONTRACT");
+        assertCode(() -> service.cancel(id, "fixture"), "RESERVATION_HAS_CONTRACT");
+        var order = inOrder(reservations, contracts);
+        order.verify(reservations).lockByIdAndOwner(id, staff);
+        order.verify(contracts).existsByReservationIdAndContractStatusNot(id, ContractStatus.CANCELLED);
+        order.verify(reservations).lockById(id);
+        order.verify(contracts).existsByReservationIdAndContractStatusNot(id, ContractStatus.CANCELLED);
+        assertThat(row.getStatus()).isEqualTo(VinReservationStatus.PENDING_DEPOSIT);
+        verify(reservations, never()).saveAndFlush(any());
+    }
+
+    @Test void protectedExpiredHoldRetainsReservationConflict() {
+        when(contracts.existsByVinAndContractStatusNot(VIN, ContractStatus.CANCELLED)).thenReturn(true);
+        when(reservations.existsProtectedExpiredHold(eq(VIN), any())).thenReturn(true);
+        assertCode(() -> service.create(request), "VIN_ALREADY_RESERVED");
+        verifyNoInteractions(expiry);
+    }
+
+    @Test void vehicleFailureNeverEntersTransactionOrWrites() {
+        when(vehicle.findByVin(VIN)).thenThrow(TestDriveException.vehicleUnavailable());
+        assertCode(() -> service.create(request), "VEHICLE_SERVICE_UNAVAILABLE");
+        verifyNoInteractions(transactions, locks, expiry, reservations, em);
+    }
+
+    @Test void knownSqlErrorsHaveSeparateCodesAndUnknownConstraintsArePreserved() {
+        var known = new ConstraintViolationException("private", new SQLException("private", "23505"),
+                "uq_vin_reservations_active_vin");
+        var other = new ConstraintViolationException("private", new SQLException("private", "23505"),
+                "vin_reservations_pkey");
+        assertCode(() -> { throw VinReservationException.translate(known); }, "VIN_ALREADY_RESERVED");
+        assertCode(() -> { throw VinReservationException.translate(new RuntimeException(new SQLException("private", "55P03"))); },
+                "VIN_RESERVATION_LOCK_TIMEOUT");
+        assertThat(VinReservationException.translate(other)).isSameAs(other);
+    }
+
+    @Test void managerExtendAndCancelRecordActorAndStaffCancelPreservesManager() {
+        UUID id = UUID.randomUUID(), otherManager = UUID.randomUUID();
+        var row = new VinReservation(VIN, leadId, quoteId, staff, VinHoldType.STOCK_HOLD, t0.plusDays(2));
+        ReflectionTestUtils.setField(row, "createdAt", t0);
+        when(reservations.lockById(id)).thenReturn(Optional.of(row));
+        assertThat(service.extend(id, 35).expiresAt()).isEqualTo(t0.plusDays(2).plusMinutes(35));
+        assertThat(row.getApprovedByManagerId()).isEqualTo(manager);
+        when(actors.current()).thenReturn(new CurrentActor(staff, Set.of("CAR_SALES_STAFF")));
+        when(reservations.lockByIdAndOwner(id, staff)).thenReturn(Optional.of(row));
+        assertThat(service.cancel(id, null).approvedByManagerId()).isEqualTo(manager);
+        ReflectionTestUtils.setField(row, "status", VinReservationStatus.LOCKED);
+        assertThatThrownBy(() -> service.cancel(id, null)).isInstanceOf(AccessDeniedException.class);
+        when(actors.current()).thenReturn(new CurrentActor(otherManager, Set.of("SALES_MANAGER")));
+        assertThat(service.cancel(id, "reason").approvedByManagerId()).isEqualTo(otherManager);
+        assertCode(() -> service.cancel(id, null), "RESERVATION_STATUS_TRANSITION_INVALID");
+    }
+
+    @Test void rejectsWrongVehicleStatusesAndOverlongOrExpiredExtensions() {
+        for (String status : new String[]{"HOLD", "SOLD", "DELIVERED", "TEST_DRIVE", "INCOMING"}) {
+            assertCode(() -> VinReservationPolicy.requireVehicle(new VehicleInfo(VIN, status, "PASSED", 10, 1),
+                    10, VinHoldType.STOCK_HOLD), "VEHICLE_NOT_AVAILABLE_FOR_RESERVATION");
+        }
+        var row = new VinReservation(VIN, leadId, quoteId, staff, VinHoldType.STOCK_HOLD, t0.plusDays(14));
+        ReflectionTestUtils.setField(row, "createdAt", t0);
+        assertCode(() -> VinReservationPolicy.extension(row, 1, appNow, properties), "RESERVATION_EXTENSION_LIMIT_EXCEEDED");
+        assertCode(() -> VinReservationPolicy.extension(row, 4321, appNow, properties), "RESERVATION_EXTENSION_LIMIT_EXCEEDED");
+        assertCode(() -> VinReservationPolicy.extension(row, 1, t0.plusDays(14), properties), "RESERVATION_EXPIRED");
+    }
+
+    private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String code) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(VinReservationException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+}

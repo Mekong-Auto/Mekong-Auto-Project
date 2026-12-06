@@ -4,41 +4,64 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.GenerateQuotationRequest;
 import com.mekong.workshop.dto.QuotationPart;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsReservationItemDTO;
+import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.entity.JobCardStatusHistory;
+import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.Authentication;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.Comparator;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.exception.BusinessException;
 
 @Service
 public class ServiceQuotationService {
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
     private final JobCardRepository jobCardRepository;
     private final ObjectMapper objectMapper;
+    private final PartsClient partsClient;
+    private final JobCardStatusHistoryRepository statusHistoryRepository;
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
                                    JobCardRepository jobCardRepository,
-                                   ObjectMapper objectMapper) {
+                                   ObjectMapper objectMapper,
+                                   PartsClient partsClient,
+                                   JobCardStatusHistoryRepository statusHistoryRepository) {
         this.quotationRepository = quotationRepository;
         this.jobTaskRepository = jobTaskRepository;
         this.jobCardRepository = jobCardRepository;
         this.objectMapper = objectMapper;
+        this.partsClient = partsClient;
+        this.statusHistoryRepository = statusHistoryRepository;
     }
 
+
+    @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
         if (!jobCardRepository.existsById(jobCardId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
@@ -53,13 +76,38 @@ public class ServiceQuotationService {
         BigDecimal grandTotal = laborCost.add(safePartsCost).add(taxAmount)
                 .setScale(2, RoundingMode.HALF_UP);
 
+        List<ServiceQuotation> previous = quotationRepository.findByJobCardId(jobCardId);
+        ServiceQuotation legacyApproved = latestApprovedQuotation(jobCardId);
+        if (previous.isEmpty() && legacyApproved != null) {
+            legacyApproved.setQuotationVersion((legacyApproved.getQuotationVersion() == null ? 1
+                    : legacyApproved.getQuotationVersion()) + 1);
+            legacyApproved.setStatus("DRAFT");
+            legacyApproved.setCurrent(true);
+            legacyApproved.setCustomerApprovedAt(null);
+            legacyApproved.setRejectionReason(null);
+            legacyApproved.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
+            return quotationRepository.save(legacyApproved);
+        }
+        previous.forEach(existing -> existing.setCurrent(false));
+        if (!previous.isEmpty()) {
+            quotationRepository.saveAll(previous);
+        }
         ServiceQuotation quotation = new ServiceQuotation();
+        int nextVersion = previous.stream()
+                .map(ServiceQuotation::getQuotationVersion)
+                .filter(java.util.Objects::nonNull)
+                .max(Integer::compareTo).orElse(0) + 1;
+        quotation.setQuotationVersion(nextVersion);
+        quotation.setCurrent(true);
+        quotation.setCreatedAt(LocalDateTime.now(VIETNAM_ZONE));
         quotation.setJobCardId(jobCardId);
         quotation.setTotalLaborCost(laborCost);
         quotation.setTotalPartsCost(safePartsCost.setScale(2, RoundingMode.HALF_UP));
         quotation.setTaxAmount(taxAmount);
         quotation.setGrandTotal(grandTotal);
+        quotation.setPartsItems("[]");
         quotation.setStatus("DRAFT");
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         return quotationRepository.save(quotation);
     }
 
@@ -68,73 +116,249 @@ public class ServiceQuotationService {
         return quotationRepository.findByJobCardId(jobCardId);
     }
 
+    public ServiceQuotation getById(UUID quotationId, UUID customerId) {
+        ServiceQuotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(this::quotationNotFound);
+        validateCustomerOwnership(quotation.getJobCardId(), customerId);
+        return quotation;
+    }
+
+    public List<ServiceQuotationSummaryDTO> listForStaff(
+            String status, UUID jobCardId, String vin,
+            LocalDateTime fromTime, LocalDateTime toTime, Authentication authentication) {
+        Set<String> staffRoles = Set.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC");
+        boolean authorized = authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> staffRoles.contains(authority.getAuthority()));
+        if (!authorized) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_LIST_FORBIDDEN",
+                    "Chỉ Cố vấn dịch vụ hoặc Quản đốc được xem danh sách báo giá.");
+        }
+        if (fromTime != null && toTime != null && fromTime.isAfter(toTime)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "Thời gian bắt đầu không được sau thời gian kết thúc.");
+        }
+
+        String normalizedStatus = status == null || status.isBlank()
+                ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (normalizedStatus != null && !Set.of(
+                "DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED", "APPROVED", "REJECTED")
+                .contains(normalizedStatus)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_QUOTATION_STATUS",
+                    "Trạng thái báo giá không hợp lệ.");
+        }
+        String normalizedVin = vin == null || vin.isBlank()
+                ? "%" : "%" + vin.trim().toUpperCase(java.util.Locale.ROOT) + "%";
+        return quotationRepository.findStaffSummaries(
+                normalizedStatus != null, normalizedStatus,
+                jobCardId != null, jobCardId,
+                normalizedVin,
+                fromTime != null, fromTime,
+                toTime != null, toTime);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
     public ServiceQuotation approve(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
-        if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Only DRAFT, SENT_TO_CUSTOMER, or PARTIALLY_APPROVED quotations can be approved");
+        if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
+                || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
+                    "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
+        }
+        List<QuotationPart> quotationParts = readParts(quotation);
+        if (quotationParts.isEmpty() && quotation.getTotalPartsCost().signum() > 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
+                    "Cần có danh sách phụ tùng chi tiết trước khi duyệt báo giá.");
+        }
+        boolean reserved = false;
+        if (!quotationParts.isEmpty()) {
+            List<PartsReservationItemDTO> items = quotationParts.stream()
+                    .map(this::toReservationItem)
+                    .toList();
+            partsClient.reserveParts(quotation.getJobCardId(), new PartsReservationRequest(
+                    quotation.getId(),
+                    quotation.getQuotationVersion(),
+                    items,
+                    "Quotation approved"));
+            reserved = true;
         }
         quotation.setStatus("APPROVED");
-        quotation.setCustomerApprovedAt(LocalDateTime.now());
-        return quotationRepository.save(quotation);
+        LocalDateTime approvedAt = LocalDateTime.now(VIETNAM_ZONE);
+        quotation.setCustomerApprovedAt(approvedAt);
+        quotation.setPartsReservedAt(reserved ? approvedAt : null);
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
+        try {
+            markAsCurrent(quotation);
+            return quotationRepository.saveAndFlush(quotation);
+        } catch (RuntimeException exception) {
+            if (reserved) {
+                quotation.setPartsReservedAt(null);
+                try {
+                    partsClient.releaseParts(quotation.getJobCardId(), new com.mekong.workshop.dto.PartsReleaseRequest(
+                            quotation.getId(), quotation.getQuotationVersion(), "APPROVAL_ROLLBACK",
+                            "Rollback do lỗi lưu báo giá"));
+                } catch (RuntimeException releaseException) {
+                    org.slf4j.LoggerFactory.getLogger(ServiceQuotationService.class)
+                            .error("Unable to compensate Parts reservation for quotation {}",
+                                    quotation.getId(), releaseException);
+                }
+            }
+            throw exception;
+        }
     }
 
+    @Transactional
     public ServiceQuotation send(UUID quotationId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         if (!"DRAFT".equals(quotation.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Only DRAFT quotations can be sent to the customer");
+            throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
+                    "Chỉ báo giá ở trạng thái DRAFT mới được gửi cho khách hàng.");
         }
         quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setSentAt(LocalDateTime.now(VIETNAM_ZONE));
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
+        markAsCurrent(quotation);
         return quotationRepository.save(quotation);
     }
 
+    @Transactional
     public ServiceQuotation generate(UUID jobCardId, GenerateQuotationRequest request) {
         if (!jobCardRepository.existsById(jobCardId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
         if (request == null || request.getParts() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parts list is required");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
+                    "Danh sách phụ tùng là bắt buộc.");
         }
-        BigDecimal partsCost = request.getParts().stream()
+        List<QuotationPart> catalogPricedParts = request.getParts().stream()
+                .map(this::priceFromCatalog)
+                .toList();
+        BigDecimal partsCost = catalogPricedParts.stream()
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
+        ServiceQuotation quotation = generate(jobCardId, partsCost,
+                request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
         try {
-            ServiceQuotation quotation = generate(jobCardId, partsCost,
-                    request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
-            quotation.setPartsItems(objectMapper.writeValueAsString(request.getParts()));
+            quotation.setPartsItems(objectMapper.writeValueAsString(catalogPricedParts));
             return quotationRepository.save(quotation);
-        } catch (ResponseStatusException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid parts list", exception);
+        } catch (JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "QUOTATION_SERIALIZATION_FAILED",
+                    "Không thể lưu danh sách phụ tùng vào báo giá.", exception);
         }
+    }
+
+    private QuotationPart priceFromCatalog(QuotationPart requestedPart) {
+        if (requestedPart == null || requestedPart.getPartNumber() == null
+                || requestedPart.getPartNumber().isBlank()
+                || requestedPart.getQuantity() == null || requestedPart.getQuantity() <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+        }
+        String requestedPartNumber = requestedPart.getPartNumber().trim();
+        PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(requestedPartNumber);
+        if (catalogItem == null
+                || catalogItem.partNumber() == null
+                || !catalogItem.partNumber().equalsIgnoreCase(requestedPartNumber)
+                || catalogItem.partName() == null
+                || catalogItem.retailPrice() == null
+                || catalogItem.retailPrice().signum() < 0
+                || catalogItem.status() == null) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_CATALOG_INVALID_RESPONSE",
+                    "Parts service trả về thông tin phụ tùng không hợp lệ.");
+        }
+        if (!"ACTIVE".equalsIgnoreCase(catalogItem.status())) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PART_NOT_ACTIVE",
+                    "Phụ tùng " + catalogItem.partNumber() + " đã ngừng kinh doanh.");
+        }
+
+        QuotationPart pricedPart = new QuotationPart();
+        pricedPart.setPartNumber(catalogItem.partNumber());
+        pricedPart.setPartName(catalogItem.partName());
+        pricedPart.setQuantity(requestedPart.getQuantity());
+        pricedPart.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
+        return pricedPart;
     }
 
     private BigDecimal partTotal(QuotationPart part) {
         if (part.getQuantity() == null || part.getQuantity() <= 0
                 || part.getUnitPrice() == null || part.getUnitPrice().signum() < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Part quantity must be positive and unit price must not be negative");
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Số lượng phụ tùng phải lớn hơn 0 và đơn giá không được âm.");
         }
         return part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity()));
     }
 
+    private ServiceQuotation latestApprovedQuotation(UUID jobCardId) {
+        return quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED").stream()
+                .max(Comparator.comparing(
+                        ServiceQuotation::getCustomerApprovedAt,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+    }
+
+    private List<QuotationPart> readParts(ServiceQuotation quotation) {
+        try {
+            if (quotation.getPartsItems() == null || quotation.getPartsItems().isBlank()) {
+                return List.of();
+            }
+            return objectMapper.readValue(quotation.getPartsItems(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
+        } catch (Exception exception) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Báo giá chứa danh sách phụ tùng không hợp lệ.", exception);
+        }
+    }
+
+    private PartsReservationItemDTO toReservationItem(QuotationPart part) {
+        if (part.getPartNumber() == null || part.getPartNumber().isBlank()
+                || part.getQuantity() == null || part.getQuantity() <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+        }
+        return new PartsReservationItemDTO(part.getPartNumber().trim(), part.getQuantity());
+    }
+
     public ServiceQuotation reject(UUID quotationId, String reason, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quotation not found"));
+                .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
-        if ("APPROVED".equals(quotation.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Approved quotation cannot be rejected");
+        if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
+                || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
+                    "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
         }
         quotation.setStatus("REJECTED");
         quotation.setRejectionReason(reason == null || reason.isBlank()
                 ? "Rejected by customer" : reason.trim());
+        quotation.setCustomerRejectedAt(LocalDateTime.now(VIETNAM_ZONE));
+        quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
+        statusHistoryRepository.save(new JobCardStatusHistory(null, quotation.getJobCardId(),
+                "QUOTATION_REJECTED", LocalDateTime.now(VIETNAM_ZONE),
+                customerId == null ? "system" : customerId.toString()));
+        markAsCurrent(quotation);
         return quotationRepository.save(quotation);
+    }
+
+    private void markAsCurrent(ServiceQuotation quotation) {
+        List<ServiceQuotation> quotations = quotationRepository.findByJobCardId(quotation.getJobCardId());
+        boolean changed = false;
+        for (ServiceQuotation existing : quotations) {
+            boolean shouldBeCurrent = existing.getId().equals(quotation.getId());
+            if (existing.isCurrent() != shouldBeCurrent) {
+                existing.setCurrent(shouldBeCurrent);
+                changed = true;
+            }
+        }
+        if (changed) {
+            quotationRepository.saveAll(quotations);
+        } else {
+            quotation.setCurrent(true);
+        }
     }
 
     private void validateCustomerOwnership(UUID jobCardId, UUID customerId) {
@@ -145,7 +369,13 @@ public class ServiceQuotationService {
                 .map(jobCard -> customerId.equals(jobCard.getCustomerId()))
                 .orElse(false);
         if (!ownsJobCard) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
         }
+    }
+
+    private BusinessException quotationNotFound() {
+        return new BusinessException(HttpStatus.NOT_FOUND, "QUOTATION_NOT_FOUND",
+                "Không tìm thấy báo giá.");
     }
 }

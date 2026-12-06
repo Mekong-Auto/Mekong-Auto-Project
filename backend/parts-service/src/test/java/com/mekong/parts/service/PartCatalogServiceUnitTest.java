@@ -164,6 +164,55 @@ class PartCatalogServiceUnitTest {
     }
 
     @Test
+    @DisplayName("Lọc theo status khi keyword rỗng gọi findAllByStatus ở tầng DB")
+    void getPartsCatalog_withStatusOnly_callsFindAllByStatus() {
+        when(partRepository.findAllByStatus(eq(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.emptyList()));
+
+        partCatalogService.getPartsCatalog(null, com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED, PageRequest.of(0, 10));
+
+        verify(partRepository, times(1)).findAllByStatus(eq(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED), any(Pageable.class));
+        verify(partRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("Tìm kiếm kết hợp keyword và status gọi searchByKeywordAndStatus ở tầng DB")
+    void getPartsCatalog_withKeywordAndStatus_callsSearchByKeywordAndStatus() {
+        when(partRepository.searchByKeywordAndStatus(eq("Denso"), eq(com.mekong.parts.dto.PartCommercialStatus.ACTIVE), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.emptyList()));
+
+        partCatalogService.getPartsCatalog("Denso", com.mekong.parts.dto.PartCommercialStatus.ACTIVE, PageRequest.of(0, 10));
+
+        verify(partRepository, times(1)).searchByKeywordAndStatus(eq("Denso"), eq(com.mekong.parts.dto.PartCommercialStatus.ACTIVE), any(Pageable.class));
+        verify(partRepository, never()).searchByKeyword(anyString(), any(Pageable.class));
+        verify(partRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("Part Entity Constructor và Builder đảm bảo status mặc định luôn là ACTIVE và không null")
+    void partEntity_defaultStatus_isActive() {
+        Part defaultPart = new Part();
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, defaultPart.getStatus());
+
+        Part constructedPart = new Part(UUID.randomUUID(), "PT-TEST-01", "Tên", "Cái",
+                new BigDecimal("100.00"), new BigDecimal("150.00"), (short) 12, 5);
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, constructedPart.getStatus());
+
+        Part builtPart = Part.builder()
+                .partNumber("PT-TEST-02")
+                .partName("Tên")
+                .unit("Cái")
+                .unitCost(new BigDecimal("100.00"))
+                .retailPrice(new BigDecimal("150.00"))
+                .status(null)
+                .build();
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, builtPart.getStatus());
+
+        builtPart.setStatus(null);
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, builtPart.getStatus());
+    }
+
+    @Test
     @DisplayName("Lấy chi tiết phụ tùng theo ID thành công")
     void getPartDetailById_success() {
         UUID partId = UUID.randomUUID();
@@ -227,5 +276,123 @@ class PartCatalogServiceUnitTest {
 
         assertThrows(IllegalArgumentException.class, () ->
                 partCatalogService.getPartDetailByPartNumber("   "));
+    }
+
+    @Test
+    @DisplayName("T01: createPart thành công tạo cả phụ tùng và bản ghi kho ban đầu")
+    void createPart_success() {
+        com.mekong.parts.dto.CreatePartRequestDTO req = com.mekong.parts.dto.CreatePartRequestDTO.builder()
+                .partNumber("PT-NEW-01")
+                .partName("Lọc dầu mới")
+                .unit("Cái")
+                .unitCost(new BigDecimal("120000.00"))
+                .retailPrice(new BigDecimal("180000.00"))
+                .warrantyMonths((short) 12)
+                .minSafetyStock(10)
+                .warehouseLocation("KHO-A-01")
+                .initialQuantity(30)
+                .build();
+
+        when(partRepository.existsByPartNumber("PT-NEW-01")).thenReturn(false);
+
+        UUID newId = UUID.randomUUID();
+        Part savedPart = createSamplePart(newId, "PT-NEW-01", "Lọc dầu mới", 10);
+        when(partRepository.save(any(Part.class))).thenReturn(savedPart);
+
+        PartInventory savedInv = createSampleInventory(newId, 30, 0);
+        when(partInventoryRepository.save(any(PartInventory.class))).thenReturn(savedInv);
+
+        PartDetailDTO result = partCatalogService.createPart(req);
+
+        assertNotNull(result);
+        assertEquals("PT-NEW-01", result.getPartNumber());
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, result.getStatus());
+        verify(partRepository).save(any(Part.class));
+        verify(partInventoryRepository).save(any(PartInventory.class));
+    }
+
+    @Test
+    @DisplayName("T01: createPart trùng mã SKU ném IllegalArgumentException")
+    void createPart_duplicateSku_throwsException() {
+        com.mekong.parts.dto.CreatePartRequestDTO req = com.mekong.parts.dto.CreatePartRequestDTO.builder()
+                .partNumber("PT-EXISTS")
+                .partName("Lọc dầu")
+                .unit("Cái")
+                .unitCost(new BigDecimal("100000.00"))
+                .retailPrice(new BigDecimal("150000.00"))
+                .build();
+
+        when(partRepository.existsByPartNumber("PT-EXISTS")).thenReturn(true);
+
+        assertThrows(IllegalArgumentException.class, () -> partCatalogService.createPart(req));
+        verify(partRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("T01: createPart giá bán lẻ nhỏ hơn giá vốn ném IllegalArgumentException")
+    void createPart_retailPriceLessThanCost_throwsException() {
+        com.mekong.parts.dto.CreatePartRequestDTO req = com.mekong.parts.dto.CreatePartRequestDTO.builder()
+                .partNumber("PT-FAIL")
+                .partName("Lọc dầu lỗi giá")
+                .unit("Cái")
+                .unitCost(new BigDecimal("200000.00"))
+                .retailPrice(new BigDecimal("150000.00"))
+                .build();
+
+        when(partRepository.existsByPartNumber("PT-FAIL")).thenReturn(false);
+
+        assertThrows(IllegalArgumentException.class, () -> partCatalogService.createPart(req));
+    }
+
+    @Test
+    @DisplayName("T03: updatePart cập nhật tên và giá thành công")
+    void updatePart_success() {
+        UUID partId = UUID.randomUUID();
+        Part existingPart = createSamplePart(partId, "PT-001", "Tên cũ", 10);
+        when(partRepository.findById(partId)).thenReturn(Optional.of(existingPart));
+        when(partRepository.save(any(Part.class))).thenReturn(existingPart);
+
+        com.mekong.parts.dto.UpdatePartRequestDTO updateReq = com.mekong.parts.dto.UpdatePartRequestDTO.builder()
+                .partName("Tên mới nâng cấp")
+                .retailPrice(new BigDecimal("190000.00"))
+                .build();
+
+        PartDetailDTO result = partCatalogService.updatePart(partId, updateReq);
+
+        assertNotNull(result);
+        assertEquals("Tên mới nâng cấp", existingPart.getPartName());
+        verify(partRepository).save(existingPart);
+    }
+
+    @Test
+    @DisplayName("T04: discontinuePart chuyển trạng thái thành DISCONTINUED")
+    void discontinuePart_success() {
+        UUID partId = UUID.randomUUID();
+        Part existingPart = createSamplePart(partId, "PT-001", "Bugi Denso", 10);
+        when(partRepository.findById(partId)).thenReturn(Optional.of(existingPart));
+        when(partRepository.save(any(Part.class))).thenReturn(existingPart);
+
+        PartDetailDTO result = partCatalogService.discontinuePart(partId);
+
+        assertNotNull(result);
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED, existingPart.getStatus());
+        verify(partRepository).save(existingPart);
+    }
+
+    @Test
+    @DisplayName("T05: updatePartStatus kích hoạt lại thành ACTIVE")
+    void updatePartStatus_reactivate_success() {
+        UUID partId = UUID.randomUUID();
+        Part existingPart = createSamplePart(partId, "PT-001", "Bugi Denso", 10);
+        existingPart.setStatus(com.mekong.parts.dto.PartCommercialStatus.DISCONTINUED);
+
+        when(partRepository.findById(partId)).thenReturn(Optional.of(existingPart));
+        when(partRepository.save(any(Part.class))).thenReturn(existingPart);
+
+        PartDetailDTO result = partCatalogService.updatePartStatus(partId, com.mekong.parts.dto.PartCommercialStatus.ACTIVE);
+
+        assertNotNull(result);
+        assertEquals(com.mekong.parts.dto.PartCommercialStatus.ACTIVE, existingPart.getStatus());
+        verify(partRepository).save(existingPart);
     }
 }

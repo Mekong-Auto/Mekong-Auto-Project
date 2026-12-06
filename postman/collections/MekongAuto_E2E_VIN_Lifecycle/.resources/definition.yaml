@@ -1,0 +1,41 @@
+$kind: collection
+description: "Luồng vòng đời số khung VIN đầu cuối (TC_E2E_01..08, TC_FIN_01 & TC_FIN_02): Chạy thật tự động liên hoàn 33/33 bước trên Identity (8081), Sales (8082), Workshop (8084) và Parts (8085) bằng 100% RS256 JWT thật."
+variables:
+  sales_base_url: http://localhost:8082
+  vehicle_base_url: http://localhost:8083
+  workshop_base_url: http://localhost:8084
+  parts_base_url: http://localhost:8085
+  finance_base_url: http://localhost:8086
+  seed_password: MekongAuto@2026
+  e2e_sales_model_id: "1"
+  e2e_sales_variant_id: "2"
+  e2e_sales_vin: MR2KUAAG2N0057206
+  e2e_sales_phone: ""
+  e2e_sales_customer_id: ""
+  e2e_sales_lead_id: ""
+  e2e_test_drive_date: ""
+  e2e_sales_quotation_id: ""
+  e2e_sales_reservation_id: ""
+  e2e_sales_deposit_id: ""
+  e2e_sales_contract_id: ""
+  e2e_sales_handover_id: ""
+  e2e_vin: RL4BZ3CDX00000001
+  e2e_appt_date: ""
+  e2e_appointment_id: ""
+  e2e_job_card_id: ""
+  e2e_task_id: ""
+  e2e_quotation_id: ""
+  live_jwt_sales_staff01: ""
+  live_jwt_sales_staff01_ts: ""
+  live_jwt_sales_manager: ""
+  live_jwt_sales_manager_ts: ""
+  live_jwt_finance_cashier: ""
+  live_jwt_finance_cashier_ts: ""
+  live_jwt_kh_nguyenvanan: ""
+  live_jwt_kh_nguyenvanan_ts: ""
+  live_jwt_service_advisor: ""
+  live_jwt_service_advisor_ts: ""
+  live_jwt_foreman_qc: ""
+  live_jwt_foreman_qc_ts: ""
+  live_jwt_tech_staff01: ""
+  live_jwt_tech_staff01_ts: ""

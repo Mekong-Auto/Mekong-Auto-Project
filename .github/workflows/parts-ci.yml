@@ -3,12 +3,27 @@ name: Spare Parts CI - PostgreSQL Integration
 on:
   push:
     paths:
+      - 'backend/pom.xml'
+      - 'backend/common-library/**'
       - 'backend/parts-service/**'
+      - 'Data Mekong-Auto/postgresql/00_create_databases.sql'
+      - 'Data Mekong-Auto/postgresql/05_parts.sql'
+      - 'Data Mekong-Auto/postgresql/migrations/*parts*.sql'
       - '.github/workflows/parts-ci.yml'
   pull_request:
     paths:
+      - 'backend/pom.xml'
+      - 'backend/common-library/**'
       - 'backend/parts-service/**'
+      - 'Data Mekong-Auto/postgresql/00_create_databases.sql'
+      - 'Data Mekong-Auto/postgresql/05_parts.sql'
+      - 'Data Mekong-Auto/postgresql/migrations/*parts*.sql'
       - '.github/workflows/parts-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   parts-integration-test:
@@ -43,11 +58,15 @@ jobs:
 
       - name: Initialize mekong_parts Empty Schema
         run: |
-          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
-          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/005_parts.sql"
-          PGPASSWORD="parts_ci_secure_2026" psql -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/migrations/007_parts_stock_transactions.sql"
+          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
+          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
+          PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
+          LC_ALL=C
+          for f in "Data Mekong-Auto/postgresql/migrations/"[0-9][0-9][0-9]_parts.sql "Data Mekong-Auto/postgresql/migrations/"[0-9][0-9][0-9]_parts_*.sql; do
+            [ -f "$f" ] || continue
+            echo "Applying $f..."
+            PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "$f"
+          done
 
       - name: Run Maven Verify (Unit & PostgreSQL Integration Tests)
         env:
@@ -56,4 +75,4 @@ jobs:
           SPRING_DATASOURCE_PASSWORD: parts_ci_secure_2026
         run: |
           cd backend
-          mvn clean verify -pl parts-service -am
+          mvn -B clean verify -pl parts-service -am

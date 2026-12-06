@@ -1,0 +1,62 @@
+$kind: http-request
+name: 2F.1 [TC_SIM_02F] Cố vấn lập hồ sơ Warranty/Recall Claim trên Workshop (8084)
+description: Tạo hồ sơ yêu cầu hãng thanh toán cho xe triệu hồi còn hạn bảo hành.
+url: '{{workshop_base_url}}/api/v1/services/warranty-claims'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: "Bearer {{live_jwt_service_advisor}}"
+body:
+  type: json
+  content: |-
+    {
+      "vin": "{{sim_vin}}",
+      "customerName": "Khách hàng demo",
+      "issueDescription": "Yeu cau hang thanh toan chi phi sua chua trieu hoi (TC_SIM_02F)",
+      "evidenceImages": "[\"https://minio.local/mekong-workshop/recall-proof-01.jpg\"]"
+    }
+scripts:
+- type: beforeRequest
+  code: |-
+    var _roleUser = 'service.advisor';
+    var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+    var _tsKey = _cacheKey + '_ts';
+    var _cached = pm.collectionVariables.get(_cacheKey);
+    var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+    var _isFresh = false;
+    if (_cached && (Date.now() - _cachedAt) < 30000) {
+      try {
+        var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+        _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+      } catch (_e) { _isFresh = false; }
+    }
+    if (_isFresh) {
+      pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+    } else {
+      pm.sendRequest({
+        url: 'http://localhost:8080/api/v1/auth/internal/login',
+        method: 'POST',
+        header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+      }, function (err, res) {
+        if (!err && res && res.code === 200) {
+          var tok = res.json().data.accessToken;
+          pm.collectionVariables.set(_cacheKey, tok);
+          pm.collectionVariables.set(_tsKey, String(Date.now()));
+          pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+        }
+      });
+    }
+  language: text/javascript
+- type: afterResponse
+  code: |-
+    pm.test('TC_SIM_02F.1 - Lập hồ sơ Warranty Claim trên Workshop thành công (HTTP 201)', function () {
+        pm.response.to.have.status(201);
+        var json = pm.response.json();
+        pm.expect(json.vin).to.eql(pm.collectionVariables.get('sim_vin'));
+        pm.expect(json.status).to.eql('SUBMITTED');
+    });
+  language: text/javascript
+order: 8000

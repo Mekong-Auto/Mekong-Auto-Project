@@ -1,0 +1,23 @@
+$kind: http-request
+name: "07. [SECURITY] Chặn tài khoản Khách hàng đăng nhập Cổng Nội bộ (403)"
+description: "kh.nguyenvanan thử gọi /api/v1/auth/internal/login phải bị từ chối 403 Forbidden."
+url: "{{gateway_base_url}}/api/v1/auth/internal/login"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "kh.nguyenvanan",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-07 - Chặn khách hàng vào cổng nội bộ (HTTP 403)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 7000

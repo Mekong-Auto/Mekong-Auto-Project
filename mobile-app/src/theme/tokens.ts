@@ -9,20 +9,16 @@ import { Platform, ViewStyle } from 'react-native';
  *   mist   #f5f6f8  (nền)               line      #e5e7eb  (viền)
  *   muted  #626a76  (text phụ)          success   #059669 · warning #d97706 · error #dc2626
  *
- * Bo góc theo portal: thẻ = 24 (rounded-3xl), modal = 32 (rounded-4xl), nút/chip = pill (999).
- * Font: Avenir Next (iOS) / Roboto (Android) — gần nhất với Manrope của portal mà không cần
- * cài thêm dependency. Muốn dùng Manrope thật: `npx expo install @expo-google-fonts/manrope`
- * rồi đổi giá trị trong FONTS.
+ * Surfaces are compact for staff workflows on phones.
+ * Manrope dùng một font family riêng cho mỗi độ đậm để hiển thị đồng nhất trên iOS và Android.
  */
 
-const pickFont = (ios: string, android: string): string | undefined =>
-  Platform.select({ ios, android, default: undefined });
-
 export const FONTS = {
-  regular: pickFont('AvenirNext-Regular', 'sans-serif'),
-  medium: pickFont('AvenirNext-Medium', 'sans-serif-medium'),
-  semibold: pickFont('AvenirNext-DemiBold', 'sans-serif-medium'),
-  bold: pickFont('AvenirNext-Bold', 'sans-serif'),
+  regular: 'Manrope_400Regular',
+  medium: 'Manrope_500Medium',
+  semibold: 'Manrope_600SemiBold',
+  bold: 'Manrope_700Bold',
+  extraBold: 'Manrope_800ExtraBold',
 } as const;
 
 export const COLORS = {
@@ -45,7 +41,7 @@ export const COLORS = {
   white: '#ffffff',
   blue: '#2455eb',
   bg: '#f5f6f8',
-  placeholder: '#9aa1ab',
+  placeholder: '#687386',
   pillSurface: '#eceef2',
 
   surface: '#ffffff',
@@ -58,6 +54,7 @@ export const COLORS = {
   brandBlueBorder: '#bfd5fe',
 
   success: '#059669',
+  successStrong: '#047857',
   successBg: '#d1fae5',
   successSoft: '#ecfdf5',
 
@@ -75,6 +72,31 @@ export const COLORS = {
   infoBg: '#e0f2fe',
 
   backdrop: 'rgba(10, 12, 16, 0.58)',
+  navy: '#142343',
+  navyLine: '#314465',
+  navyMuted: '#c7d5ef',
+} as const;
+
+export const STAFF_CONTENT: ViewStyle = {
+  width: '100%',
+  maxWidth: 720,
+  alignSelf: 'center',
+};
+
+export const AUTOMOTIVE = {
+  midnight: '#0b1930',
+  steel: '#41566f',
+  canvas: '#edf2f8',
+  border: '#d7e2ef',
+  glass: 'rgba(250, 253, 255, 0.92)',
+  glassHighlight: '#ffffff',
+  active: '#e5efff',
+  blue: '#174abe',
+  stage: '#e4edf8',
+  panelRadius: 22,
+  surfaceGradient: 'linear-gradient(165deg, #e1eefa 0%, #f5f8fb 43%, #edf2f8 100%)',
+  stageGradient: 'linear-gradient(150deg, #f9fcff 0%, #d8e6f6 100%)',
+  darkStageGradient: 'linear-gradient(147deg, #17365e 0%, #0b1930 100%)',
 } as const;
 
 export const SPACING = {
@@ -93,70 +115,61 @@ export const RADIUS = {
   md: 14,
   lg: 16,
   xl: 20,
-  card: 24,
-  modal: 32,
+  card: 16,
+  modal: 20,
   pill: 999,
   round: 999,
 } as const;
 
 export const TYPOGRAPHY = {
   hero: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 32,
     lineHeight: 38,
-    fontWeight: '800' as const,
     letterSpacing: -0.6,
   },
   h1: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 26,
     lineHeight: 32,
-    fontWeight: '800' as const,
     letterSpacing: -0.4,
   },
   h2: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 19,
     lineHeight: 25,
-    fontWeight: '800' as const,
     letterSpacing: -0.2,
   },
   h3: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 16,
     lineHeight: 22,
-    fontWeight: '700' as const,
   },
   body: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: '500' as const,
   },
   bodyBold: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: '700' as const,
   },
   caption: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 17,
-    fontWeight: '500' as const,
   },
   badge: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 11,
     lineHeight: 15,
-    fontWeight: '800' as const,
     letterSpacing: 0.4,
   },
   eyebrow: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     fontSize: 10,
     lineHeight: 14,
-    fontWeight: '800' as const,
     letterSpacing: 1.4,
   },
 } as const;
@@ -166,10 +179,10 @@ export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
     ios: {
       shadowColor: '#0a0c10',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.06,
-      shadowRadius: 12,
+      shadowOpacity: 0.05,
+      shadowRadius: 6,
     },
-    android: { elevation: 2 },
+    android: { elevation: 1 },
     default: {},
   }) as ViewStyle,
   modal: Platform.select({

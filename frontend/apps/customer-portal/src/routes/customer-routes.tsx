@@ -9,15 +9,24 @@ import { ServiceBookingPage } from '../pages/ServiceBookingPage';
 import { VinLookupPage } from '../pages/VinLookupPage';
 import { PartsCatalogPage } from '../pages/PartsCatalogPage';
 import { RepairTrackingPage } from '../pages/RepairTrackingPage';
+import { MyBookingsPage } from '../pages/MyBookingsPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
+import { GaragePage } from '../pages/GaragePage';
+import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
+import { RegisterPage } from '../pages/RegisterPage';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
+import { AccountPage } from '../pages/AccountPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 /** Toàn bộ route của Customer Portal — khớp bảng route trong FRONTEND_TEAM_CONVENTION §9. */
 export const customerRoutes: RouteObject[] = [
   { path: '/', element: <Navigate to="/customer" replace /> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/parts', element: <Navigate to="/customer/parts" replace /> },
 
   {
     element: <PublicLayout />,
@@ -37,9 +46,13 @@ export const customerRoutes: RouteObject[] = [
   {
     element: <CustomerLayout />,
     children: [
+      { path: '/customer/garage', element: <GaragePage /> },
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
+      { path: '/customer/appointments', element: <MyBookingsPage /> },
       { path: '/customer/warranty', element: <WarrantyPage /> },
+      { path: '/customer/warranty-claims', element: <WarrantyClaimsPage /> },
       { path: '/customer/reviews', element: <ReviewPage /> },
+      { path: '/customer/account', element: <AccountPage /> },
     ],
   },
 ];

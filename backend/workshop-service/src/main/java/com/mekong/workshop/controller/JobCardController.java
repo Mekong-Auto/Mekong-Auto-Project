@@ -3,10 +3,13 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardIntakeResult;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
+import com.mekong.workshop.service.JobTaskService;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/v1/services/job-cards")
@@ -27,10 +31,13 @@ public class JobCardController {
 
     private final JobCardService jobCardService;
     private final JobCardResponseMapper jobCardResponseMapper;
+    private final JobTaskService jobTaskService;
 
-    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper) {
+    public JobCardController(JobCardService jobCardService, JobCardResponseMapper jobCardResponseMapper,
+                             JobTaskService jobTaskService) {
         this.jobCardService = jobCardService;
         this.jobCardResponseMapper = jobCardResponseMapper;
+        this.jobTaskService = jobTaskService;
     }
 
     @PostMapping
@@ -40,30 +47,58 @@ public class JobCardController {
     }
 
     @PostMapping("/from-appointment/{appointmentId}")
-    @ResponseStatus(HttpStatus.CREATED)
-    public JobCardResponse createFromAppointment(
+    public ResponseEntity<JobCardResponse> createFromAppointment(
             @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
-        return jobCardResponseMapper.toResponse(
-                jobCardService.createFromAppointment(appointmentId, jobCard, authentication.getName()));
+        JobCardIntakeResult result = jobCardService.createFromAppointmentResult(
+                appointmentId, jobCard, authentication.getName());
+        HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
+    }
+
+    @GetMapping("/technician-tasks")
+    public List<com.mekong.workshop.entity.JobTask> getTechnicianTasks(
+            @RequestParam(required = false) UUID technicianId,
+            Authentication authentication) {
+        return jobTaskService.getByTechnician(technicianId, authentication);
     }
 
     @GetMapping
     public List<JobCardResponse> getAll(
-            @RequestParam(required = false) String vin, Authentication authentication) {
+            @RequestParam(required = false) String vin,
+            @RequestParam(required = false) String status,
+            Authentication authentication) {
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         if (customerId != null) {
             List<JobCard> jobCards = vin == null || vin.isBlank()
                     ? jobCardService.getByCustomerId(customerId)
                     : jobCardService.getByCustomerIdAndVin(customerId, vin);
+            if (status != null && !status.isBlank()) {
+                jobCards = jobCards.stream()
+                        .filter(jobCard -> status.equalsIgnoreCase(jobCard.getStatus()))
+                        .toList();
+            }
             return jobCardResponseMapper.toResponses(jobCards);
         }
-        List<JobCard> jobCards =
-                vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+        List<JobCard> jobCards;
+        if (status != null && !status.isBlank()) {
+            jobCards = jobCardService.getByStatus(status.toUpperCase(java.util.Locale.ROOT));
+            if (vin != null && !vin.isBlank()) {
+                jobCards = jobCards.stream().filter(jobCard -> vin.equals(jobCard.getVin())).toList();
+            }
+        } else {
+            jobCards = vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
+        }
         return jobCardResponseMapper.toResponses(jobCards);
     }
 
+    public List<JobCardResponse> getAll(String vin, Authentication authentication) {
+        return getAll(vin, null, authentication);
+    }
+
     @GetMapping("/{id}")
-    public JobCardResponse get(@PathVariable UUID id, Authentication authentication) {
+    public JobCardResponse get(@PathVariable UUID id, Authentication authentication,
+                               HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         JobCard jobCard = customerId == null ? jobCardService.get(id) : jobCardService.get(id, customerId);
         return jobCardResponseMapper.toResponse(jobCard);

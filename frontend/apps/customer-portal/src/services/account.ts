@@ -1,42 +1,30 @@
-import { reviews, type CustomerVehicle, type JobCard, type ServiceHistoryItem } from '../data/account';
+import { reviews, type JobCard } from '../data/account';
+import { isValidVin, normalizeVin } from '../lib/workshop-vin';
 import { loadJobCard, loadLookup, loadWarranty } from './workshop';
 
 export type { VehicleLookupResult } from '../data/account';
 
-const normalize = (value: string) => value.trim().toUpperCase().replace(/[\s.-]/g, '');
-
-/**
- * Tra cứu xe theo VIN qua workshop-service.
- * Khi BE chưa chạy hoặc chưa mở quyền, service tự rơi về dữ liệu demo (xem `source`).
- */
-export async function lookupVehicle(
-  query: string,
-  options: { authenticated?: boolean } = {},
-) {
-  const normalized = normalize(query);
-  if (normalized.length < 5) {
-    return { found: false, query, recalls: [], history: [], mode: 'public' as const, source: 'demo' as const };
+/** Tra cứu công khai theo VIN: chỉ trả thông tin triệu hồi. */
+export async function lookupVehicle(query: string) {
+  const normalized = normalizeVin(query);
+  if (!isValidVin(normalized)) {
+    return { found: false, query, recalls: [], source: 'api' as const };
   }
-  const result = await loadLookup(normalized, options.authenticated ?? false);
-  return { ...result, query };
+  return loadLookup(normalized);
 }
 
-/** Lấy job card đang xử lý của xe (API thật nếu có, ngược lại demo). */
+/** Lấy job card mới nhất của xe mà tài khoản hiện tại sở hữu. */
 export async function getJobCard(vin: string): Promise<JobCard | null> {
-  const normalized = normalize(vin);
-  if (normalized.length < 5) return null;
-  const { jobCard } = await loadJobCard(normalized);
-  return jobCard;
+  const normalized = normalizeVin(vin);
+  if (!isValidVin(normalized)) return null;
+  return (await loadJobCard(normalized)).jobCard;
 }
 
-/** Sổ bảo hành: lịch sử job card đã đóng + chiến dịch triệu hồi từ OEM. */
-export async function getWarranty(
-  vin: string,
-): Promise<{ vehicle: CustomerVehicle; history: ServiceHistoryItem[]; recalls: Awaited<ReturnType<typeof loadWarranty>>['recalls']; source?: 'api' | 'demo' } | null> {
-  const normalized = normalize(vin);
-  if (normalized.length < 5) return null;
-  const result = await loadWarranty(normalized);
-  return { vehicle: result.vehicle, history: result.history, recalls: result.recalls, source: result.source };
+/** Sổ bảo hành: hồ sơ xe, lịch sử dịch vụ và chiến dịch triệu hồi công khai. */
+export async function getWarranty(vin: string) {
+  const normalized = normalizeVin(vin);
+  if (!isValidVin(normalized)) return null;
+  return loadWarranty(normalized);
 }
 
 /** TODO(api): GET /api/v1/finance/customer-reviews */

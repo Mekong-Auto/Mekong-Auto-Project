@@ -18,6 +18,7 @@ public class PartSummaryDTO {
     private Integer quantityAvailable;
     private Integer minSafetyStock;
     private StockStatus stockStatus;
+    private PartCommercialStatus status = PartCommercialStatus.ACTIVE;
 
     public PartSummaryDTO() {
     }
@@ -25,6 +26,14 @@ public class PartSummaryDTO {
     public PartSummaryDTO(UUID partId, String partNumber, String partName, String unit,
                           BigDecimal retailPrice, Integer quantityOnHand, Integer quantityReserved,
                           Integer quantityAvailable, Integer minSafetyStock, StockStatus stockStatus) {
+        this(partId, partNumber, partName, unit, retailPrice, quantityOnHand, quantityReserved,
+                quantityAvailable, minSafetyStock, stockStatus, PartCommercialStatus.ACTIVE);
+    }
+
+    public PartSummaryDTO(UUID partId, String partNumber, String partName, String unit,
+                          BigDecimal retailPrice, Integer quantityOnHand, Integer quantityReserved,
+                          Integer quantityAvailable, Integer minSafetyStock, StockStatus stockStatus,
+                          PartCommercialStatus status) {
         this.partId = partId;
         this.partNumber = partNumber;
         this.partName = partName;
@@ -35,6 +44,7 @@ public class PartSummaryDTO {
         this.quantityAvailable = quantityAvailable;
         this.minSafetyStock = minSafetyStock;
         this.stockStatus = stockStatus;
+        this.status = status != null ? status : PartCommercialStatus.ACTIVE;
     }
 
     public static Builder builder() {
@@ -52,6 +62,7 @@ public class PartSummaryDTO {
         private Integer quantityAvailable;
         private Integer minSafetyStock;
         private StockStatus stockStatus;
+        private PartCommercialStatus status = PartCommercialStatus.ACTIVE;
 
         public Builder partId(UUID partId) {
             this.partId = partId;
@@ -103,13 +114,17 @@ public class PartSummaryDTO {
             return this;
         }
 
+        public Builder status(PartCommercialStatus status) {
+            this.status = status;
+            return this;
+        }
+
         public PartSummaryDTO build() {
             return new PartSummaryDTO(partId, partNumber, partName, unit, retailPrice,
-                    quantityOnHand, quantityReserved, quantityAvailable, minSafetyStock, stockStatus);
+                    quantityOnHand, quantityReserved, quantityAvailable, minSafetyStock, stockStatus, status);
         }
     }
 
-    // Getters and Setters
     public UUID getPartId() {
         return partId;
     }
@@ -188,5 +203,13 @@ public class PartSummaryDTO {
 
     public void setStockStatus(StockStatus stockStatus) {
         this.stockStatus = stockStatus;
+    }
+
+    public PartCommercialStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(PartCommercialStatus status) {
+        this.status = status;
     }
 }

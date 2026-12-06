@@ -12,15 +12,13 @@ import org.springframework.stereotype.Service;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class ResourceAvailabilityService {
 
-    private static final Set<String> OCCUPYING_STATUSES =
-            Set.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+    private static final List<String> OCCUPYING_STATUSES = List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
 
     private final ServiceBayRepository serviceBayRepository;
     private final WorkshopPersonnelRepository personnelRepository;
@@ -68,10 +66,7 @@ public class ResourceAvailabilityService {
     }
 
     private List<JobTask> occupyingTasks() {
-        return jobTaskRepository.findAll().stream()
-                .filter(task -> task.getStatus() != null
-                        && OCCUPYING_STATUSES.contains(task.getStatus().toUpperCase(Locale.ROOT)))
-                .toList();
+        return jobTaskRepository.findByStatusIn(OCCUPYING_STATUSES);
     }
 
     private String availabilityStatus(boolean active, boolean busy) {

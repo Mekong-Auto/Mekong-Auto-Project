@@ -1,0 +1,56 @@
+$kind: http-request
+name: "10.6 [CHO PHÉP] General Manager xem Analytics Tỷ lệ chuyển đổi Sales (200 OK)"
+description: "GENERAL_MANAGER xem báo cáo phân tích hiệu suất kinh doanh ở chế độ chỉ đọc."
+url: "http://localhost:8082/api/v1/sales/analytics/staff-conversion?from=2026-01-01T00:00:00Z&to=2026-12-31T23:59:59Z&page=1&pageSize=20&sort=conversionRate,desc"
+method: GET
+headers:
+  Accept: "application/json"
+  Authorization: "Bearer {{live_jwt_gm_director}}"
+queryParams:
+  from: "2026-01-01T00:00:00Z"
+  to: "2026-12-31T23:59:59Z"
+  page: "1"
+  pageSize: "20"
+  sort: "conversionRate,desc"
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _roleUser = 'gm.director';
+      var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+      var _tsKey = _cacheKey + '_ts';
+      var _cached = pm.collectionVariables.get(_cacheKey);
+      var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+      var _isFresh = false;
+      if (_cached && (Date.now() - _cachedAt) < 30000) {
+        try {
+          var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+          _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+        } catch (_e) { _isFresh = false; }
+      }
+      if (_isFresh) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      } else {
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/internal/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+        }, function (err, res) {
+          if (!err && res && res.code === 200) {
+            var tok = res.json().data.accessToken;
+            pm.collectionVariables.set(_cacheKey, tok);
+            pm.collectionVariables.set(_tsKey, String(Date.now()));
+            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          }
+        });
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_10.6 - General Manager xem Analytics điều hành thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          pm.expect(pm.response.json().data).to.be.an('array');
+      });
+    language: text/javascript
+order: 6000

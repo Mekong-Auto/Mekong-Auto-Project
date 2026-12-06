@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   Package,
@@ -12,22 +12,20 @@ import {
   ArrowRight,
   RefreshCw,
   X,
-  SlidersHorizontal,
-  Clock,
   Car,
-  BadgeCheck,
   CalendarCheck,
   Layers,
-  ChevronRight,
   ChevronDown,
   CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
-import type { PartSummaryDTO, PartDetailDTO } from '@mekong/types';
+import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartDetailById, getPartImageUrl } from '../services/parts';
 import { cn } from '../lib/cn';
 import { formatVND } from '../lib/format';
 import { Container, Eyebrow } from '../components/ui/Section';
 import { Button, buttonStyles } from '../components/ui/Button';
+import { PartOrderModal, type PartOrderType } from '../components/PartOrderModal';
 import { dealer } from '../data/content';
 
 // 8 Dòng xe Toyota quen thuộc tại Việt Nam
@@ -59,24 +57,37 @@ const PART_CATEGORIES = [
 ] as const;
 
 export function PartsCatalogPage() {
+  const [searchParams] = useSearchParams();
+  const urlModel = searchParams.get('model');
   const [keyword, setKeyword] = useState('');
-  const [selectedModel, setSelectedModel] = useState<string>('Tất cả dòng xe');
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    if (urlModel) {
+      const found = CAR_MODELS.find((m) => m.toLowerCase() === urlModel.toLowerCase());
+      if (found) return found;
+    }
+    return 'Tất cả dòng xe';
+  });
   const [selectedCategory, setSelectedCategory] = useState<string>('Tất cả danh mục');
   const [sortOption, setSortOption] = useState<string>('partNumber,asc');
   const [page, setPage] = useState(0);
   const pageSize = 12;
+
+  useEffect(() => {
+    if (urlModel) {
+      const found = CAR_MODELS.find((m) => m.toLowerCase() === urlModel.toLowerCase());
+      if (found) {
+        setSelectedModel(found);
+        setPage(0);
+      }
+    }
+  }, [urlModel]);
 
   // Modal Chi tiết phụ tùng
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
 
   // Modal Đặt hẹn thay thế / Mua phụ tùng
   const [orderPart, setOrderPart] = useState<PartSummaryDTO | null>(null);
-  const [orderType, setOrderType] = useState<'service' | 'pickup'>('service');
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [carPlate, setCarPlate] = useState('');
-  const [bookingDate, setBookingDate] = useState('');
-  const [orderSuccess, setOrderSuccess] = useState(false);
+  const [orderType, setOrderType] = useState<PartOrderType>('service');
 
   // Ghép từ khóa tìm kiếm
   const effectiveKeyword = useMemo(() => {
@@ -94,10 +105,11 @@ export function PartsCatalogPage() {
     return tokens.join(' ');
   }, [selectedModel, selectedCategory, keyword]);
 
-  // Query dữ liệu phụ tùng
-  const { data, isPending, isFetching, refetch } = useQuery({
+  // Query dữ liệu phụ tùng trực tiếp từ Backend API (chỉ lấy phụ tùng Đang kinh doanh - ACTIVE)
+  const { data, isPending, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['customer-parts-catalog', effectiveKeyword, page, pageSize, sortOption],
-    queryFn: () => getParts({ keyword: effectiveKeyword, page, size: pageSize, sort: sortOption }),
+    queryFn: () => getParts({ keyword: effectiveKeyword, status: 'ACTIVE', page, size: pageSize, sort: sortOption }),
+    retry: false,
   });
 
   // Query chi tiết phụ tùng khi mở modal
@@ -111,24 +123,13 @@ export function PartsCatalogPage() {
     setSelectedPartId(id);
   };
 
-  const handleOpenOrder = (part: PartSummaryDTO, type: 'service' | 'pickup' = 'service') => {
+  const handleOpenOrder = (part: PartSummaryDTO, type: PartOrderType = 'service') => {
+    if (part.status === 'DISCONTINUED') {
+      alert('Sản phẩm này hiện đã ngừng kinh doanh, không thể đặt lịch hẹn lắp đặt.');
+      return;
+    }
     setOrderPart(part);
     setOrderType(type);
-    setOrderSuccess(false);
-  };
-
-  const handleConfirmOrder = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customerPhone.trim()) return;
-    setOrderSuccess(true);
-    setTimeout(() => {
-      setOrderPart(null);
-      setOrderSuccess(false);
-      setCustomerName('');
-      setCustomerPhone('');
-      setCarPlate('');
-      setBookingDate('');
-    }, 2400);
   };
 
   // Trích xuất tên dòng xe từ tên phụ tùng: "[Corolla Cross] ..." -> "Corolla Cross"
@@ -328,7 +329,7 @@ export function PartsCatalogPage() {
                   key={model}
                   type="button"
                   onClick={() => {
-                    setSelectedModel(model);
+                    setSelectedModel((prev) => (prev === model && model !== 'Tất cả dòng xe' ? 'Tất cả dòng xe' : model));
                     setPage(0);
                     scrollToCatalogTop();
                   }}
@@ -354,7 +355,7 @@ export function PartsCatalogPage() {
                   key={cat.label}
                   type="button"
                   onClick={() => {
-                    setSelectedCategory(cat.label);
+                    setSelectedCategory((prev) => (prev === cat.label && cat.label !== 'Tất cả danh mục' ? 'Tất cả danh mục' : cat.label));
                     setPage(0);
                     scrollToCatalogTop();
                   }}
@@ -382,24 +383,39 @@ export function PartsCatalogPage() {
               Hiển thị{' '}
               <span className="font-bold text-ink">{data?.content ? data.content.length : 0}</span> trên tổng số{' '}
               <span className="font-bold text-ink">
-                {data?.totalElements ? data.totalElements.toLocaleString('vi-VN') : '6.000'}
+                {data?.totalElements ? data.totalElements.toLocaleString('vi-VN') : 0}
               </span>{' '}
               linh kiện chính hãng
-              {effectiveKeyword && (
+              {(selectedModel !== 'Tất cả dòng xe' || selectedCategory !== 'Tất cả danh mục' || keyword.trim()) && (
                 <span className="ml-2 font-medium text-brand-600">
-                  (Đang lọc: &ldquo;{effectiveKeyword}&rdquo;)
+                  (Đang lọc:{' '}
+                  {[
+                    selectedModel !== 'Tất cả dòng xe' ? `Xe ${selectedModel}` : '',
+                    selectedCategory !== 'Tất cả danh mục' ? selectedCategory : '',
+                    keyword.trim() ? `"${keyword.trim()}"` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}
+                  )
                 </span>
               )}
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                <CheckCircle2 size={12} /> Sẵn sàng giao / Lắp đặt tại xưởng
-              </span>
+              {isError ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700">
+                  <AlertTriangle size={12} /> Lỗi kết nối dịch vụ phụ tùng
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                  <CheckCircle2 size={12} /> Sẵn sàng giao / Lắp đặt tại xưởng
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => refetch()}
                 className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700"
+                title="Tải lại dữ liệu"
               >
                 <RefreshCw size={12} className={isFetching ? 'animate-spin' : ''} />
               </button>
@@ -415,8 +431,34 @@ export function PartsCatalogPage() {
             </div>
           )}
 
-          {/* Empty state */}
-          {!isPending && (!data?.content || data.content.length === 0) && (
+          {/* Connection Error state (Báo lỗi kết nối máy chủ rõ ràng cho QA khi backend chưa chạy) */}
+          {!isPending && isError && (
+            <div className="rounded-4xl border border-red-200 bg-red-50/50 p-8 sm:p-12 text-center shadow-xs">
+              <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-red-100 text-red-600">
+                <AlertTriangle size={28} />
+              </div>
+              <h3 className="mt-4 text-lg font-bold text-ink">Không thể kết nối máy chủ phụ tùng</h3>
+              <p className="mx-auto mt-2 max-w-lg text-sm text-muted">
+                {error instanceof Error
+                  ? error.message
+                  : 'Dịch vụ phụ tùng backend (cổng 8085) hiện không phản hồi. Vui lòng kiểm tra trạng thái máy chủ.'}
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <Button
+                  variant="brand"
+                  size="sm"
+                  onClick={() => refetch()}
+                  disabled={isFetching}
+                >
+                  <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
+                  Thử kết nối lại
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Empty state (Chỉ hiển thị khi kết nối thành công nhưng không có linh kiện khớp bộ lọc) */}
+          {!isPending && !isError && (!data?.content || data.content.length === 0) && (
             <div className="rounded-4xl border border-dashed border-line bg-mist/30 py-20 text-center">
               <Package className="mx-auto size-12 text-muted/50" />
               <h3 className="mt-4 text-lg font-bold text-ink">Không tìm thấy linh kiện tương thích</h3>
@@ -440,10 +482,12 @@ export function PartsCatalogPage() {
             </div>
           )}
 
-          {/* Grid sản phẩm */}
-          {!isPending && data?.content && data.content.length > 0 && (
+          {/* Grid sản phẩm (Chỉ hiển thị phụ tùng Đang kinh doanh) */}
+          {!isPending && !isError && data?.content && data.content.length > 0 && (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {data.content.map((part) => {
+              {data.content
+                .filter((part) => (part.status || 'ACTIVE') === 'ACTIVE')
+                .map((part) => {
                 const modelTag = extractCarModel(part.partName);
                 const title = cleanPartName(part.partName);
 
@@ -819,7 +863,11 @@ export function PartsCatalogPage() {
                   </div>
                   <div className="rounded-2xl border border-line bg-mist/60 p-3.5">
                     <span className="text-[11px] font-bold text-muted uppercase">Tình trạng</span>
-                    <p className="mt-0.5 text-sm font-bold text-brand-600">Sẵn hàng tại đại lý</p>
+                    {partDetail.status === 'DISCONTINUED' ? (
+                      <p className="mt-0.5 text-sm font-bold text-rose-600">Ngừng kinh doanh</p>
+                    ) : (
+                      <p className="mt-0.5 text-sm font-bold text-brand-600">Sẵn hàng tại đại lý</p>
+                    )}
                   </div>
                 </div>
 
@@ -832,16 +880,22 @@ export function PartsCatalogPage() {
                     </div>
                   </div>
 
-                  <Button
-                    variant="brand"
-                    size="md"
-                    onClick={() => {
-                      setSelectedPartId(null);
-                      handleOpenOrder(partDetail, 'service');
-                    }}
-                  >
-                    Đặt lịch hẹn lắp đặt ngay
-                  </Button>
+                  {partDetail.status === 'DISCONTINUED' ? (
+                    <Button variant="outline" size="md" disabled className="cursor-not-allowed opacity-60">
+                      Đã ngừng kinh doanh
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="brand"
+                      size="md"
+                      onClick={() => {
+                        setSelectedPartId(null);
+                        handleOpenOrder(partDetail, 'service');
+                      }}
+                    >
+                      Đặt lịch hẹn lắp đặt ngay
+                    </Button>
+                  )}
                 </div>
 
                 <p className="mt-4 text-center text-xs text-muted">
@@ -854,147 +908,11 @@ export function PartsCatalogPage() {
       )}
 
       {/* 7. MODAL ĐẶT MUA / HẸN THAY THẾ TẠI XƯỞNG */}
-      {orderPart && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-lg rounded-4xl border border-line bg-white p-6 sm:p-8 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setOrderPart(null)}
-              className="absolute top-6 right-6 rounded-full p-2 text-muted hover:bg-mist hover:text-ink"
-            >
-              <X size={18} />
-            </button>
-
-            {orderSuccess ? (
-              <div className="py-12 text-center">
-                <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 size={32} />
-                </div>
-                <h3 className="mt-4 text-xl font-extrabold text-ink">Yêu cầu đã được tiếp nhận!</h3>
-                <p className="mt-2 text-sm text-muted">
-                  Cố vấn dịch vụ Mekong Auto sẽ liên hệ số điện thoại{' '}
-                  <span className="font-bold text-ink">{customerPhone}</span> trong vòng 10 phút để xác
-                  nhận lịch hẹn và chuẩn bị sẵn linh kiện tại khoang dịch vụ.
-                </p>
-              </div>
-            ) : (
-              <div>
-                <Eyebrow tone="brand">ĐẶT LỊCH THAY PHỤ TÙNG CHÍNH HÃNG</Eyebrow>
-                <h3 className="mt-2 text-2xl font-extrabold text-ink">Thông tin đặt phụ tùng</h3>
-
-                {/* Linh kiện đã chọn */}
-                <div className="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-mist/60 p-3.5">
-                  <div className="flex size-16 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 border border-line">
-                    <img
-                      src={getPartImageUrl(orderPart.partName)}
-                      alt={cleanPartName(orderPart.partName)}
-                      className="size-full object-contain select-none"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between text-xs text-muted font-mono">
-                      <span>{orderPart.partNumber}</span>
-                      <span className="font-bold text-emerald-700">Chính hãng</span>
-                    </div>
-                    <div className="mt-1 font-bold text-ink truncate">{cleanPartName(orderPart.partName)}</div>
-                    <div className="mt-1 flex items-center justify-between border-t border-line/60 pt-1.5 text-xs">
-                      <span className="text-muted">Giá niêm yết:</span>
-                      <span className="font-extrabold text-ink tabular-nums">
-                        {formatVND(orderPart.retailPrice)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Chọn hình thức */}
-                <div className="mt-4 flex rounded-2xl border border-line bg-mist/40 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setOrderType('service')}
-                    className={cn(
-                      'flex-1 rounded-xl py-2 text-xs font-bold transition-all',
-                      orderType === 'service'
-                        ? 'bg-white text-ink shadow-xs'
-                        : 'text-muted hover:text-ink',
-                    )}
-                  >
-                    Mang xe đến xưởng thay
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrderType('pickup')}
-                    className={cn(
-                      'flex-1 rounded-xl py-2 text-xs font-bold transition-all',
-                      orderType === 'pickup'
-                        ? 'bg-white text-ink shadow-xs'
-                        : 'text-muted hover:text-ink',
-                    )}
-                  >
-                    Nhận tại quầy phụ tùng
-                  </button>
-                </div>
-
-                {/* Form thông tin khách */}
-                <form onSubmit={handleConfirmOrder} className="mt-5 space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-muted uppercase">Họ và tên của bạn</label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Nguyễn Văn A"
-                      className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-xs font-bold text-muted uppercase">Số điện thoại</label>
-                      <input
-                        type="tel"
-                        required
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="0912 345 678"
-                        className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-muted uppercase">Biển số / Dòng xe</label>
-                      <input
-                        type="text"
-                        value={carPlate}
-                        onChange={(e) => setCarPlate(e.target.value)}
-                        placeholder="Ví dụ: Vios 60A-123.45"
-                        className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {orderType === 'service' && (
-                    <div>
-                      <label className="block text-xs font-bold text-muted uppercase">Ngày hẹn mong muốn</label>
-                      <input
-                        type="date"
-                        value={bookingDate}
-                        onChange={(e) => setBookingDate(e.target.value)}
-                        className="mt-1 h-11 w-full rounded-2xl border border-line px-4 text-sm font-medium focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  <div className="pt-2">
-                    <Button variant="primary" full size="lg" type="submit" className="font-bold">
-                      Xác nhận đặt phụ tùng
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <PartOrderModal
+        part={orderPart}
+        initialOrderType={orderType}
+        onClose={() => setOrderPart(null)}
+      />
     </div>
   );
 }

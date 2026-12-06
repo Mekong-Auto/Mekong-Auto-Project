@@ -1,16 +1,30 @@
 package com.mekong.workshop.controller;
 
-import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import com.mekong.workshop.dto.AppointmentActionRequest;
+import com.mekong.workshop.dto.AppointmentAvailabilityDTO;
+import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
+import com.mekong.workshop.dto.AppointmentCreateRequest;
+import com.mekong.workshop.dto.AppointmentHistoryResponseDTO;
+import com.mekong.workshop.dto.AppointmentRescheduleRequest;
+import com.mekong.workshop.dto.AppointmentResponseDTO;
 import com.mekong.workshop.service.AppointmentService;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
@@ -19,20 +33,29 @@ import java.util.UUID;
 @RequestMapping("/api/v1/services/appointments")
 public class AppointmentController {
 
-    @Autowired
-    private AppointmentService appointmentService;
+    private final AppointmentService appointmentService;
 
-    // API: Tạo lịch hẹn mới
+    public AppointmentController(AppointmentService appointmentService) {
+        this.appointmentService = appointmentService;
+    }
+
+    @PostMapping("/availability")
+    public AppointmentAvailabilityDTO checkAvailability(
+            @Valid @RequestBody AppointmentAvailabilityRequest request,
+            Authentication authentication) {
+        return appointmentService.checkAvailability(request, authentication);
+    }
+
     @PostMapping
-    public ResponseEntity<Appointment> createAppointment(
-            @RequestBody Appointment appointment, Authentication authentication) {
-        Appointment savedAppointment = appointmentService.createAppointment(
-                appointment, WorkshopCustomerIdentity.customerId(authentication));
-        return ResponseEntity.ok(savedAppointment);
+    @ResponseStatus(HttpStatus.CREATED)
+    public AppointmentResponseDTO createAppointment(
+            @Valid @RequestBody AppointmentCreateRequest request,
+            Authentication authentication) {
+        return appointmentService.createAppointment(request, authentication);
     }
 
     @GetMapping("/mine")
-    public Page<Appointment> getMyAppointments(
+    public Page<AppointmentResponseDTO> getMyAppointments(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             Authentication authentication) {
@@ -43,24 +66,52 @@ public class AppointmentController {
                 WorkshopCustomerIdentity.customerId(authentication), pageable);
     }
 
-    // API: Tra cứu danh sách lịch hẹn (có thể lọc theo VIN nếu muốn)
     @GetMapping
-    public ResponseEntity<List<Appointment>> getAppointments(
+    public List<AppointmentResponseDTO> getAppointments(
             @RequestParam(required = false) String vin) {
-        if (vin != null && !vin.trim().isEmpty()) {
-            return ResponseEntity.ok(appointmentService.getAppointmentsByVin(vin));
-        }
-        return ResponseEntity.ok(appointmentService.getAllAppointments());
+        return appointmentService.getAppointmentViews(vin);
     }
 
-    @PatchMapping("/{id}/status")
-    public Appointment updateStatus(@PathVariable UUID id, @RequestParam String status) {
-        return appointmentService.updateStatus(id, status);
+    @GetMapping("/{id}/history")
+    public List<AppointmentHistoryResponseDTO> getHistory(
+            @PathVariable UUID id, Authentication authentication) {
+        return appointmentService.getHistory(id, authentication).stream()
+                .map(AppointmentHistoryResponseDTO::from).toList();
+    }
+
+    @PatchMapping("/{id}/confirm")
+    public AppointmentResponseDTO confirm(
+            @PathVariable UUID id, Authentication authentication) {
+        return appointmentService.confirm(id, authentication);
+    }
+
+    @PatchMapping("/{id}/arrived")
+    public AppointmentResponseDTO markArrived(
+            @PathVariable UUID id, Authentication authentication) {
+        return appointmentService.markArrived(id, authentication);
+    }
+
+    @PatchMapping("/{id}/no-show")
+    public AppointmentResponseDTO markNoShow(
+            @PathVariable UUID id,
+            @Valid @RequestBody AppointmentActionRequest request,
+            Authentication authentication) {
+        return appointmentService.markNoShow(id, request, authentication);
+    }
+
+    @PatchMapping("/{id}/schedule")
+    public AppointmentResponseDTO reschedule(
+            @PathVariable UUID id,
+            @Valid @RequestBody AppointmentRescheduleRequest request,
+            Authentication authentication) {
+        return appointmentService.reschedule(id, request, authentication);
     }
 
     @PatchMapping("/{id}/cancel")
-    public Appointment cancel(@PathVariable UUID id, Authentication authentication) {
-        return appointmentService.cancel(
-                id, WorkshopCustomerIdentity.customerId(authentication));
+    public AppointmentResponseDTO cancel(
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) AppointmentActionRequest request,
+            Authentication authentication) {
+        return appointmentService.cancel(id, request, authentication);
     }
 }

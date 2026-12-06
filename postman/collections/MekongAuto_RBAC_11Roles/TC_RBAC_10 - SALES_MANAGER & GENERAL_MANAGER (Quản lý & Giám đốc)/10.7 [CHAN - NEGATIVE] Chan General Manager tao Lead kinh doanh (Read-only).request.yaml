@@ -1,0 +1,59 @@
+$kind: http-request
+name: "10.7 [CHẶN - NEGATIVE] Chặn General Manager tạo Lead kinh doanh - Chế độ Read-only (403 Forbidden)"
+description: "GENERAL_MANAGER chỉ có quyền Read-only điều hành, bị chặn 403 Forbidden khi gọi API ghi dữ liệu."
+url: "http://localhost:8082/api/v1/sales/leads"
+method: POST
+headers:
+  Accept: "application/json"
+  Content-Type: "application/json"
+  Authorization: "Bearer {{live_jwt_gm_director}}"
+body:
+  type: json
+  content: |-
+    {
+      "customerId": "11111111-1111-4111-8111-111111111201",
+      "interestedModelId": 1,
+      "source": "SHOWROOM",
+      "priority": "HIGH"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _roleUser = 'gm.director';
+      var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+      var _tsKey = _cacheKey + '_ts';
+      var _cached = pm.collectionVariables.get(_cacheKey);
+      var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+      var _isFresh = false;
+      if (_cached && (Date.now() - _cachedAt) < 30000) {
+        try {
+          var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+          _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+        } catch (_e) { _isFresh = false; }
+      }
+      if (_isFresh) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      } else {
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/internal/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+        }, function (err, res) {
+          if (!err && res && res.code === 200) {
+            var tok = res.json().data.accessToken;
+            pm.collectionVariables.set(_cacheKey, tok);
+            pm.collectionVariables.set(_tsKey, String(Date.now()));
+            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          }
+        });
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_10.7 - Chặn General Manager ghi dữ liệu ở chế độ Read-only (HTTP 403 Forbidden)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 7000

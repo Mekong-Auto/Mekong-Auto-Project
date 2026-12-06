@@ -1,10 +1,10 @@
 import { AppProviders } from './app/providers';
-import { StaffLayout } from './layouts/StaffLayout';
+import { StaffRoutes } from './routes/staff-routes';
 
 export function App() {
   return (
     <AppProviders>
-      <StaffLayout />
+      <StaffRoutes />
     </AppProviders>
   );
 }

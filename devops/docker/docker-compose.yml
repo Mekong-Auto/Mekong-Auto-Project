@@ -1,31 +1,171 @@
-version: '3.8'
+# =============================================================================
+# MEKONG AUTO 3S - DOCKER COMPOSE (STAGING / LOCAL DEVELOPMENT)
+# Khởi chạy nhanh toàn bộ hạ tầng & các dịch vụ Backend/AI đã hoàn thiện:
+#   docker compose -f devops/docker/docker-compose.yml up --build -d
+# Khởi chạy kèm 2 cổng Web Frontend (Customer 5173 + Staff 5174):
+#   docker compose -f devops/docker/docker-compose.yml --profile frontend up --build -d
+# Lưu ý: 2 dịch vụ khung rỗng (vehicle-service, finance-service) đang gắn
+# profiles: ["pending"] để lệnh mặc định không bị lỗi thiếu Dockerfile.
+# Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ dòng profiles của dịch vụ đó.
+# =============================================================================
 
 services:
-  # =========================================================================
-  # 1. HẠ TẦNG DỮ LIỆU & BROKER
-  # =========================================================================
+  # ===========================================================================
+  # 1. HẠ TẦNG DỮ LIỆU, LƯU TRỮ & CACHE
+  # ===========================================================================
   postgres:
     image: postgres:17-alpine
     container_name: mekong-postgres-17
+    restart: unless-stopped
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=MekongAuto2026!Secure
-      - POSTGRES_DB=postgres
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - POSTGRES_DB=${POSTGRES_DB:-postgres}
+      - TZ=Asia/Ho_Chi_Minh
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      start_period: 5s
+      retries: 20
+    networks:
+      - mekong-net
+
+  minio:
+    # Ghim digest cố định để tránh thay đổi bất ngờ trước ngày bảo vệ
+    image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
+    container_name: mekong-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
       timeout: 5s
       retries: 20
+    networks:
+      - mekong-net
+
+  minio-init:
+    # Tự động khởi tạo bucket private riêng cho Sales (P21) và cấp IAM policy quyền tối thiểu trên prefix sales/license-images/*
+    image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
+    container_name: mekong-minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ "$${SALES_BUCKET}" = "$${WORKSHOP_BUCKET}" ]; then
+          echo "ERROR: SALES_LICENSE_STORAGE_BUCKET must not reuse MINIO_BUCKET ($${WORKSHOP_BUCKET})." >&2
+          exit 1
+        fi
+
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        # 1. Ensure the Workshop bucket and expose only the job-cards object prefix.
+        mc mb --ignore-existing "local/$$WORKSHOP_BUCKET"
+        cat <<EOF > /tmp/workshop-anonymous-policy.json
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": "*",
+              "Action": ["s3:GetObject"],
+              "Resource": ["arn:aws:s3:::$$WORKSHOP_BUCKET/job-cards/*"]
+            }
+          ]
+        }
+        EOF
+        mc anonymous set-json /tmp/workshop-anonymous-policy.json "local/$$WORKSHOP_BUCKET" >/dev/null
+        printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC' \
+          | base64 -d > /tmp/workshop-demo.png
+        mc cp --quiet /tmp/workshop-demo.png \
+          "local/$$WORKSHOP_BUCKET/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png"
+        rm -f /tmp/workshop-anonymous-policy.json /tmp/workshop-demo.png
+        echo "Workshop bucket '$$WORKSHOP_BUCKET' ensured with public read limited to job-cards/*."
+
+        # 2. Provision bucket private riêng cho Sales và khóa tuyệt đối không cho public-read
+        mc mb --ignore-existing "local/$$SALES_BUCKET"
+        mc anonymous set none "local/$$SALES_BUCKET" >/dev/null
+        echo "Private bucket '$$SALES_BUCKET' ensured (anonymous access = none)."
+
+        # 3. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
+        case "$$SALES_ACCESS_KEY:$$SALES_SECRET_KEY" in
+          :|*:|:*|CHANGE_ME*|*:CHANGE_ME*)
+            echo "Sales MinIO IAM user skipped (set real SALES_LICENSE_STORAGE_ACCESS_KEY and SALES_LICENSE_STORAGE_SECRET_KEY in devops/docker/.env to enable P21)."
+            exit 0
+            ;;
+        esac
+
+        if [ "$${SALES_ACCESS_KEY}" = "$${MINIO_ROOT_USER}" ]; then
+          echo "ERROR: SALES_LICENSE_STORAGE_ACCESS_KEY must not reuse MINIO_ROOT_USER." >&2
+          exit 1
+        fi
+
+        cat <<EOF > /tmp/sales-license-policy.json
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "SalesLicenseBucketLocationOnly",
+              "Effect": "Allow",
+              "Action": ["s3:GetBucketLocation"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET"]
+            },
+            {
+              "Sid": "SalesLicenseListPrefixOnly",
+              "Effect": "Allow",
+              "Action": ["s3:ListBucket"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET"],
+              "Condition": {
+                "StringLike": {
+                  "s3:prefix": ["sales/license-images/*"]
+                }
+              }
+            },
+            {
+              "Sid": "SalesLicenseReadWriteObjectsOnly",
+              "Effect": "Allow",
+              "Action": ["s3:PutObject", "s3:GetObject"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET/sales/license-images/*"]
+            }
+          ]
+        }
+        EOF
+
+        mc admin user add local "$$SALES_ACCESS_KEY" "$$SALES_SECRET_KEY" >/dev/null
+        mc admin policy create local sales-license-images-policy /tmp/sales-license-policy.json >/dev/null
+        mc admin policy attach local sales-license-images-policy --user "$$SALES_ACCESS_KEY" >/dev/null || true
+        rm -f /tmp/sales-license-policy.json
+        echo "Scoped IAM policy 'sales-license-images-policy' attached for Sales license-image credential on $$SALES_BUCKET/sales/license-images/*."
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      WORKSHOP_BUCKET: ${MINIO_BUCKET:-mekong-workshop}
+      SALES_BUCKET: ${SALES_LICENSE_STORAGE_BUCKET:-mekong-sales-private}
+      SALES_ACCESS_KEY: ${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
+      SALES_SECRET_KEY: ${SALES_LICENSE_STORAGE_SECRET_KEY:-}
     networks:
       - mekong-net
 
   database-init:
     image: postgres:17-alpine
     container_name: mekong-database-init
+    restart: "no"
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,45 +175,74 @@ services:
     command:
       - |
         set -e
+        export LC_ALL=C
         for database in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
-          if ! psql -h postgres -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$$database'" | grep -q 1; then
-            psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$database"
+          if ! psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -tAc "SELECT 1 FROM pg_database WHERE datname = '$$database'" | grep -q 1; then
+            psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$database"
           fi
-          psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/00_create_databases.sql
+          psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/00_create_databases.sql
           case "$$database" in
-            mekong_identity) script=/scripts/01_identity.sql ;;
-            mekong_vehicle) script=/scripts/02_vehicle.sql ;;
-            mekong_sales) script=/scripts/03_sales.sql ;;
-            mekong_workshop) script=/scripts/04_workshop.sql ;;
-            mekong_parts) script=/scripts/05_parts.sql ;;
-            mekong_finance) script=/scripts/06_finance.sql ;;
+            mekong_identity) svc=identity; script=/scripts/01_identity.sql ;;
+            mekong_vehicle)  svc=vehicle;  script=/scripts/02_vehicle.sql ;;
+            mekong_sales)    svc=sales;    script=/scripts/03_sales.sql ;;
+            mekong_workshop) svc=workshop; script=/scripts/04_workshop.sql ;;
+            mekong_parts)    svc=parts;    script=/scripts/05_parts.sql ;;
+            mekong_finance)  svc=finance;  script=/scripts/06_finance.sql ;;
           esac
-          psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$script"
-          case "$$database" in
-            mekong_identity) migration=/scripts/migrations/001_identity.sql ;;
-            mekong_sales) migration=/scripts/migrations/002_sales.sql ;;
-            mekong_vehicle) migration=/scripts/migrations/003_vehicle.sql ;;
-            mekong_workshop) migration=/scripts/migrations/004_workshop.sql ;;
-            mekong_parts) migration=/scripts/migrations/005_parts.sql ;;
-            mekong_finance) migration=/scripts/migrations/006_finance.sql ;;
-          esac
-          psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+          psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$script"
+          # Tu dong quet va nap toan bo file migration theo dung thu tu so (ke ca khi dev them 014, 015...)
+          for migration in /scripts/migrations/[0-9][0-9][0-9]_"$$svc".sql /scripts/migrations/[0-9][0-9][0-9]_"$$svc"_*.sql; do
+            [ -f "$$migration" ] || continue
+            echo "Applying $$migration to $$database..."
+            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
+          done
           if [ "$$database" = "mekong_workshop" ]; then
-            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/007_workshop_completion.sql
-            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/008_workshop_vehicle_job_card_timeline.sql
-            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/migrations/009_workshop_job_card_cancellation.sql
-            psql -h postgres -U postgres -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
+            if [ "$${APP_ENV:-development}" != "production" ]; then
+              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_personnel_seed.sql
+              workshop_vehicles_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.customer_vehicles" 2>/dev/null || echo "0")
+              if [ "$$workshop_vehicles_count" -lt 50 ]; then
+                echo "Seeding mekong_workshop (current vehicles: $$workshop_vehicles_count < 50) for $${APP_ENV:-development} environment..."
+                psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
+              else
+                echo "Table public.customer_vehicles already contains $$workshop_vehicles_count records (>= 50). Skipping workshop_seed.sql to preserve existing demo/test data."
+              fi
+              minio_public_url="$${MINIO_PUBLIC_URL:-http://localhost:9000}"
+              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 \
+                -v minio_public_url="$$minio_public_url" -f /scripts/workshop_mobile_seed.sql
+              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 \
+                -f /scripts/workshop_history_seed.sql
+            else
+              echo "Production environment detected (APP_ENV=production). Skipping workshop seed."
+            fi
+          fi
+          if [ "$$database" = "mekong_parts" ]; then
+            if [ "$${APP_ENV:-development}" != "production" ]; then
+              parts_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.parts" 2>/dev/null || echo "0")
+              if [ "$$parts_count" -lt 6000 ]; then
+                echo "Seeding mekong_parts (current count: $$parts_count < 6000) for $${APP_ENV:-development} environment..."
+                psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/mekong_parts_6000sp.sql
+              else
+                echo "Table public.parts already contains $$parts_count records (>= 6000). Skipping seed to prevent overwriting existing inventory."
+              fi
+            else
+              echo "Production environment detected (APP_ENV=production). Skipping parts seed."
+            fi
           fi
         done
     environment:
-      PGPASSWORD: MekongAuto2026!Secure
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
+      APP_ENV: ${APP_ENV:-development}
     networks:
       - mekong-net
 
-  # Web UI for the PostgreSQL databases.
+  # Giao diện web quản trị nhanh PostgreSQL (ghim digest cố định)
   adminer:
-    image: adminer:latest
+    image: adminer:latest@sha256:400af848ac3f57938abde4867677df1b195674d232c8896a27d111d04b9c088c
     container_name: mekong-adminer
+    restart: unless-stopped
     environment:
       ADMINER_DEFAULT_SERVER: postgres
     ports:
@@ -87,123 +256,121 @@ services:
   redis:
     image: redis:7-alpine
     container_name: mekong-redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     networks:
       - mekong-net
 
-  # =========================================================================
-  # 2. MOCK OEM FACTORY API (MOCKOON)
-  # =========================================================================
+  # ===========================================================================
+  # 2. CỔNG GIẢ LẬP HÃNG XE OEM (MOCKOON - ghim digest cố định)
+  # ===========================================================================
   mockoon-oem:
-    image: mockoon/cli:latest
+    image: mockoon/cli:latest@sha256:1d40ef410f57e5698f9c6e42f790648d270a61fdb2b5f9d29f1aac1b3688888f
     container_name: mekong-mockoon-oem
+    restart: unless-stopped
     command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
     ports:
       - "3001:3001"
     volumes:
       - ../mockoon/oem-factory-mock.json:/mockoon/oem-factory-mock.json:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/v1/oem/recalls').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      start_period: 5s
+      retries: 10
     networks:
       - mekong-net
 
-  # =========================================================================
-  # 3. AI SERVICE (FastAPI + scikit-learn)
-  # =========================================================================
+  # ===========================================================================
+  # 3. DỊCH VỤ AI (FastAPI + scikit-learn 1.7.2)
+  # ===========================================================================
   ai-service:
     build:
       context: ../../ai-service
       dockerfile: Dockerfile
     container_name: mekong-ai-service
+    restart: on-failure:5
+    mem_limit: 512m
     ports:
       - "8000:8000"
     environment:
       - PORT=8000
       - PYTHONUNBUFFERED=1
+      - TZ=Asia/Ho_Chi_Minh
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
     networks:
       - mekong-net
 
-  # =========================================================================
-  # 4. BACKEND SPRING BOOT MICROSERVICES (Java 21 LTS)
-  # =========================================================================
-  api-gateway:
-    build:
-      context: ../../backend
-      dockerfile: api-gateway/Dockerfile
-    container_name: mekong-api-gateway
-    ports:
-      - "8080:8080"
-    environment:
-      - SPRING_PROFILES_ACTIVE=docker
-    depends_on:
-      - identity-service
-    networks:
-      - mekong-net
-
-  identity-service:
-    build:
-      context: ../../backend
-      dockerfile: identity-service/Dockerfile
-    container_name: mekong-identity-service
-    ports:
-      - "8081:8081"
-    environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_identity
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
-    depends_on:
-      - postgres
-    networks:
-      - mekong-net
-
+  # ===========================================================================
+  # 4. CÁC DỊCH VỤ BACKEND ĐÃ HOÀN THIỆN (Java 21 LTS + Spring Boot)
+  # Giới hạn RAM 512MB + JVM 75% để chạy đồng thời đủ 7 dịch vụ không bị tràn RAM
+  # ===========================================================================
   sales-service:
     build:
       context: ../../backend
       dockerfile: sales-service/Dockerfile
     container_name: mekong-sales-service
+    restart: on-failure:5
+    mem_limit: 512m
     ports:
       - "8082:8082"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_sales
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
-      - AI_SERVICE_URL=http://ai-service:8000
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
+      - SPRING_PROFILES_ACTIVE=dev
+      - SERVER_ADDRESS=0.0.0.0
+      - SALES_DB_URL=jdbc:postgresql://postgres:5432/mekong_sales
+      - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
+      - SALES_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - IDENTITY_SERVICE_BASE_URL=http://identity-service:8081
+      - SALES_CORS_ALLOWED_ORIGINS=${SALES_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
+      - SALES_SECURITY_DEV_AUTH_ENABLED=false
+      # Mặc định trỏ JWKS sang identity-service để xác thực JWT thật từ hệ thống đăng nhập
+      - SALES_JWT_ISSUER=${SALES_JWT_ISSUER:-http://identity-service:8081}
+      - SALES_JWT_JWK_SET_URI=${SALES_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
+      - SALES_JWT_AUDIENCE=${SALES_JWT_AUDIENCE:-mekong-sales}
+      - SALES_JWT_ROLES_CLAIM=${SALES_JWT_ROLES_CLAIM:-roles}
+      - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
+      # Lưu trữ ảnh GPLX riêng tư (P21) — mặc định tắt cho tới khi cấu hình đủ credential riêng & HTTPS origin trong devops/docker/.env
+      - SALES_LICENSE_IMAGE_STORAGE_ENABLED=${SALES_LICENSE_IMAGE_STORAGE_ENABLED:-false}
+      - SALES_LICENSE_STORAGE_ENDPOINT=${SALES_LICENSE_STORAGE_ENDPOINT:-http://minio:9000}
+      - SALES_LICENSE_STORAGE_BUCKET=${SALES_LICENSE_STORAGE_BUCKET:-mekong-sales-private}
+      - SALES_LICENSE_STORAGE_ACCESS_KEY=${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
+      - SALES_LICENSE_STORAGE_SECRET_KEY=${SALES_LICENSE_STORAGE_SECRET_KEY:-}
+      - SALES_LICENSE_STORAGE_PUBLIC_ORIGIN=${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:-}
     depends_on:
-      - postgres
-      - ai-service
-    networks:
-      - mekong-net
-
-  vehicle-service:
-    build:
-      context: ../../backend
-      dockerfile: vehicle-service/Dockerfile
-    container_name: mekong-vehicle-service
-    ports:
-      - "8083:8083"
-    environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
-    depends_on:
-      - postgres
-    networks:
-      - mekong-net
-
-  workshop-service:
-    build:
-      context: ../../backend
-      dockerfile: workshop-service/Dockerfile
-    container_name: mekong-workshop-service
-    ports:
-      - "8084:8084"
-    environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_workshop
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
-      - OEM_MOCK_URL=http://mockoon-oem:3001
-    depends_on:
-      - postgres
-      - mockoon-oem
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
+      identity-service:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      mockoon-oem:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8082\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8082 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
     networks:
       - mekong-net
 
@@ -212,37 +379,266 @@ services:
       context: ../../backend
       dockerfile: parts-service/Dockerfile
     container_name: mekong-parts-service
+    restart: on-failure:5
+    mem_limit: 512m
     ports:
       - "8085:8085"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_parts
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
-      - OEM_MOCK_URL=http://mockoon-oem:3001
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - OEM_MOCK_URL=${OEM_MOCK_URL:-http://mockoon-oem:3001}
     depends_on:
-      - postgres
-      - mockoon-oem
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
+      mockoon-oem:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8085/api/v1/parts/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - mekong-net
+
+  workshop-service:
+    build:
+      context: ../../backend
+      dockerfile: workshop-service/Dockerfile
+    container_name: mekong-workshop-service
+    restart: on-failure:5
+    mem_limit: 512m
+    ports:
+      - "8084:8084"
+    environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_workshop
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - OEM_MOCK_URL=${OEM_MOCK_URL:-http://mockoon-oem:3001}
+      - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=${MINIO_BUCKET:-mekong-workshop}
+      - MINIO_PUBLIC_URL=${MINIO_PUBLIC_URL:-http://localhost:9000}
+      - WORKSHOP_JWT_ISSUER=${WORKSHOP_JWT_ISSUER:-http://identity-service:8081}
+      - WORKSHOP_JWT_JWK_SET_URI=${WORKSHOP_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
+      - WORKSHOP_JWT_AUDIENCE=${WORKSHOP_JWT_AUDIENCE:-mekong-workshop}
+      - WORKSHOP_JWT_ROLES_CLAIM=${WORKSHOP_JWT_ROLES_CLAIM:-roles}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
+      identity-service:
+        condition: service_healthy
+      mockoon-oem:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      parts-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8084/); [ \"$$code\" = \"200\" ] || [ \"$$code\" = \"401\" ]"]
+      interval: 15s
+      timeout: 5s
+      start_period: 40s
+      retries: 5
+    networks:
+      - mekong-net
+
+  # ===========================================================================
+  # 4B. CỔNG API GATEWAY & DỊCH VỤ XÁC THỰC IDENTITY (SV01)
+  # ===========================================================================
+  api-gateway:
+    build:
+      context: ../../backend
+      dockerfile: api-gateway/Dockerfile
+    container_name: mekong-api-gateway
+    restart: on-failure:5
+    mem_limit: 384m
+    ports:
+      - "8080:8080"
+    environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - IDENTITY_SERVICE_URI=http://identity-service:8081
+      - IDENTITY_JWK_SET_URI=http://identity-service:8081/.well-known/jwks.json
+      - IDENTITY_JWT_ISSUER=${IDENTITY_JWT_ISSUER:-http://identity-service:8081}
+      - IDENTITY_JWT_AUDIENCE=${IDENTITY_JWT_AUDIENCE:-mekong-3s}
+      - GATEWAY_CORS_ALLOWED_ORIGINS=${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000,http://127.0.0.1:*}
+      - SALES_SERVICE_URI=http://sales-service:8082
+      - VEHICLE_SERVICE_URI=http://vehicle-service:8083
+      - WORKSHOP_SERVICE_URI=http://workshop-service:8084
+      - WORKSHOP_WS_URI=ws://workshop-service:8084
+      - PARTS_SERVICE_URI=http://parts-service:8085
+      - FINANCE_SERVICE_URI=http://finance-service:8086
+      - AI_SERVICE_URI=http://ai-service:8000
+    depends_on:
+      identity-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - mekong-net
+
+  identity-service:
+    build:
+      context: ../../backend
+      dockerfile: identity-service/Dockerfile
+    container_name: mekong-identity-service
+    restart: on-failure:5
+    mem_limit: 512m
+    ports:
+      - "8081:8081"
+    environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
+      - SPRING_PROFILES_ACTIVE=dev
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_identity
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - IDENTITY_JWT_ISSUER=${IDENTITY_JWT_ISSUER:-http://identity-service:8081}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8081/api/v1/auth/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
+    networks:
+      - mekong-net
+
+  # ===========================================================================
+  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
+  # ===========================================================================
+  vehicle-service:
+    profiles: ["pending"]
+    build:
+      context: ../../backend
+      dockerfile: vehicle-service/Dockerfile
+    container_name: mekong-vehicle-service
+    restart: on-failure:5
+    mem_limit: 512m
+    ports:
+      - "8083:8083"
+    environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
     networks:
       - mekong-net
 
   finance-service:
+    profiles: ["pending"]
     build:
       context: ../../backend
       dockerfile: finance-service/Dockerfile
     container_name: mekong-finance-service
+    restart: on-failure:5
+    mem_limit: 512m
     ports:
       - "8086:8086"
     environment:
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - TZ=Asia/Ho_Chi_Minh
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_finance
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=MekongAuto2026!Secure
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+      database-init:
+        condition: service_completed_successfully
+    networks:
+      - mekong-net
+
+  # ===========================================================================
+  # 6. FRONTEND PORTALS (React 19.3 + Vite + Nginx)
+  # ===========================================================================
+  customer-portal:
+    profiles: ["frontend"]
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        PORTAL_APP: customer-portal
+    container_name: mekong-customer-portal
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      workshop-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks:
+      - mekong-net
+
+  staff-portal:
+    profiles: ["frontend"]
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        PORTAL_APP: staff-portal
+    container_name: mekong-staff-portal
+    restart: unless-stopped
+    ports:
+      - "5174:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     networks:
       - mekong-net
 
 volumes:
   postgres_data:
+  minio_data:
 
 networks:
   mekong-net:
