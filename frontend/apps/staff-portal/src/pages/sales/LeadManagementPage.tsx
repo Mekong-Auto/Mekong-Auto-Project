@@ -20,6 +20,10 @@ import { demoLeadActivities } from '../../features/sales/data/demo-lead-activiti
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { leadAssigneeLabel } from '../../features/sales/lead-assignee-label';
 import {
+  AI_SCORING_SNAPSHOT_NOTE,
+  resolveLeadAiDisplay,
+} from '../../features/sales/lib/ai-scoring';
+import {
   useCreateLeadActivity,
   useLeadActivities,
 } from '../../features/sales/hooks/use-lead-activities';
@@ -446,7 +450,7 @@ export function LeadManagementPage({
     (lead) =>
       matchesSearch(lead) &&
       (!sourceFilter || lead.source === sourceFilter) &&
-      (!temperatureFilter || lead.temperature === temperatureFilter),
+      (!temperatureFilter || resolveLeadAiDisplay(lead).temperature === temperatureFilter),
   );
   const visibleSelectedIds = selectedIds.filter((id) =>
     filteredUnassignedLeads.some((lead) => lead.id === id),
@@ -941,9 +945,16 @@ export function LeadManagementPage({
                           : `Dòng xe #${lead.interestedModelId}`}
                       </td>
                       <td className="px-3 py-3">
-                        <Badge tone={TEMPERATURE_TONES[lead.temperature]}>
-                          {TEMPERATURE_LABELS[lead.temperature]}
-                        </Badge>
+                        {(() => {
+                          const ai = resolveLeadAiDisplay(lead);
+                          return ai.isScored && ai.temperature ? (
+                            <Badge tone={TEMPERATURE_TONES[ai.temperature]}>
+                              {TEMPERATURE_LABELS[ai.temperature]} ({ai.scoreText})
+                            </Badge>
+                          ) : (
+                            <Badge tone={ai.tone}>{ai.badgeLabel}</Badge>
+                          );
+                        })()}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-[11px] text-muted">
                         {formatDate(lead.createdAt)}
@@ -1036,10 +1047,29 @@ export function LeadManagementPage({
                       </span>
                     </div>
                     <div className="rounded-lg bg-slate-50 p-2.5">
-                      <span className="block text-muted">Điểm tiềm năng</span>
-                      <span className="mt-0.5 block font-bold text-ink">
-                        {selectedLead.score ?? '—'} · {selectedLead.temperature}
-                      </span>
+                      <span className="block text-muted">Điểm tiềm năng AI</span>
+                      {(() => {
+                        const ai = resolveLeadAiDisplay(selectedLead);
+                        return (
+                          <>
+                            <span className="mt-0.5 block font-bold text-ink">
+                              {ai.isScored && ai.temperature
+                                ? `${ai.scoreText} · ${TEMPERATURE_LABELS[ai.temperature]}`
+                                : ai.scoreLabel}
+                            </span>
+                            {ai.isScored && (ai.modelVersion || ai.scoredAt) ? (
+                              <span className="mt-0.5 block text-[9.5px] text-muted">
+                                {ai.modelVersion ? `Model: ${ai.modelVersion}` : ''}
+                                {ai.modelVersion && ai.scoredAt ? ' · ' : ''}
+                                {ai.scoredAt ? formatDate(ai.scoredAt) : ''}
+                              </span>
+                            ) : null}
+                            <span className="mt-0.5 block text-[9.5px] text-muted">
+                              {AI_SCORING_SNAPSHOT_NOTE}
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
                     <div className="rounded-lg bg-slate-50 p-2.5">
                       <span className="block text-muted">Dòng xe quan tâm</span>

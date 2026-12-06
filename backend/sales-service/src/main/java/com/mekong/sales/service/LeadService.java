@@ -3,6 +3,8 @@ package com.mekong.sales.service;
 import com.mekong.sales.dto.request.*;
 import com.mekong.sales.dto.response.*;
 import com.mekong.sales.client.SalesStaffDirectory;
+import com.mekong.sales.client.LeadScoringClient;
+import com.mekong.sales.client.LeadScoringResult;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.exception.*;
 import com.mekong.sales.mapper.LeadMapper;
@@ -44,11 +46,13 @@ public class LeadService {
     private final SalesStaffDirectory salesStaff;
     private final LeadCodeGenerator codes;
     private final CustomerService customerService;
+    private final LeadScoringClient scoring;
     private final TransactionTemplate createAttempt;
 
     public LeadService(LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, LeadMapper mapper,
             Clock clock, EntityManager entityManager, LeadAssignmentRepository assignments, LeadCodeGenerator codes,
-            PlatformTransactionManager transactions, SalesStaffDirectory salesStaff, CustomerService customerService) {
+            PlatformTransactionManager transactions, SalesStaffDirectory salesStaff, CustomerService customerService,
+            LeadScoringClient scoring) {
         this.leads = leads; this.customers = customers; this.actors = actors; this.mapper = mapper;
         this.clock = clock;
         this.entityManager = entityManager;
@@ -56,6 +60,7 @@ public class LeadService {
         this.salesStaff = salesStaff;
         this.codes = codes;
         this.customerService = customerService;
+        this.scoring = scoring;
         this.createAttempt = new TransactionTemplate(transactions);
         this.createAttempt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.createAttempt.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -83,13 +88,16 @@ public class LeadService {
         BigDecimal maximum = normalizeBudget(request.getBudgetMax());
         validateBudgetRange(minimum, maximum);
         int utcYear = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC).getYear();
+        // Inference happens once, before advisory locks/INSERT transactions and their unique-code retries.
+        LeadScoringResult score = scoring.scoreNew(request.getSource(), request.getInterestedModelId(), minimum, maximum);
+        OffsetDateTime scoredAt = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
 
         LeadCodeGenerator.Code previous = null;
         for (int attempt = 0; attempt < 5; attempt++) {
             var attemptedCode = new AtomicReference<>(previous);
             try {
                 return createAttempt.execute(status -> insert(
-                        request, actor, owner, linkedCustomer, minimum, maximum, utcYear, attemptedCode));
+                        request, actor, owner, linkedCustomer, minimum, maximum, utcYear, attemptedCode, score, scoredAt));
             } catch (RuntimeException exception) {
                 if (!"leads_lead_code_key".equals(uniqueConstraint(exception))) {
                     throw exception;
@@ -101,7 +109,8 @@ public class LeadService {
     }
 
     private LeadResponse insert(CreateLeadRequest request, CurrentActor actor, UUID owner, Customer linkedCustomer,
-            BigDecimal minimum, BigDecimal maximum, int utcYear, AtomicReference<LeadCodeGenerator.Code> attemptedCode) {
+            BigDecimal minimum, BigDecimal maximum, int utcYear, AtomicReference<LeadCodeGenerator.Code> attemptedCode,
+            LeadScoringResult score, OffsetDateTime scoredAt) {
         int previousSuffix = attemptedCode.get() == null ? 0 : attemptedCode.get().suffix();
         LeadCodeGenerator.Code code = codes.next(utcYear, previousSuffix);
         attemptedCode.set(code);
@@ -116,6 +125,7 @@ public class LeadService {
         lead.setContactAddress(linkedCustomer == null ? request.getContactAddress() : linkedCustomer.getAddress());
         lead.setInterestedModelId(request.getInterestedModelId()); lead.setSource(request.getSource());
         lead.setStatus(LeadStatus.NEW); lead.setAiScore(new BigDecimal("0.00")); lead.setAiClassification(AiClassification.COLD);
+        lead.recordInitialScoring(score, scoredAt);
         lead.setCreatedBy(actor.userId());
         if (request.getPriority() != null) lead.setPriority(request.getPriority());
         lead.setBudgetMin(minimum);

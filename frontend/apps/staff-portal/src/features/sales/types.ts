@@ -12,6 +12,14 @@ export type LeadSource =
   | 'OTHER';
 export type LeadPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 export type LeadTemperature = 'HOT' | 'WARM' | 'COLD';
+export type AiScoringStatus =
+  | 'SCORED'
+  | 'DISABLED'
+  | 'INSUFFICIENT_DATA'
+  | 'UNSUPPORTED_INPUT'
+  | 'UNAVAILABLE'
+  | 'INVALID_RESPONSE'
+  | 'NOT_SCORED';
 export type LeadSort = 'createdAt,desc' | 'createdAt,asc' | 'nextFollowUpDate,asc' | 'aiScore,desc';
 export type LeadActivityType =
   | 'CALL'
@@ -40,7 +48,10 @@ export interface LeadResponse {
   source: LeadSource;
   status: LeadStatus;
   score: number | string | null;
-  temperature: LeadTemperature;
+  temperature: LeadTemperature | null;
+  aiScoringStatus?: AiScoringStatus | string | null;
+  aiModelVersion?: string | null;
+  aiScoredAt?: string | null;
   lastContactDate: string | null;
   nextFollowUpDate: string | null;
   createdAt: string;

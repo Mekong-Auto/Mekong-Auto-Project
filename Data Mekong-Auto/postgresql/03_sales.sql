@@ -90,6 +90,9 @@ CREATE TABLE IF NOT EXISTS leads (
         CHECK (ai_score BETWEEN 0.00 AND 100.00),
     ai_classification VARCHAR(8) NOT NULL DEFAULT 'COLD'
         CHECK (ai_classification IN ('HOT', 'WARM', 'COLD')),
+    ai_scoring_status VARCHAR(32) NOT NULL DEFAULT 'NOT_SCORED',
+    ai_model_version VARCHAR(120) NULL,
+    ai_scored_at TIMESTAMPTZ NULL,
     last_contact_date TIMESTAMPTZ NULL,
     next_follow_up_date TIMESTAMPTZ NULL,
     customer_converted_at TIMESTAMPTZ NULL,
