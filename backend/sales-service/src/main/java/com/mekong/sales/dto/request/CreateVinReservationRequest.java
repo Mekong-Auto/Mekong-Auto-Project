@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public class CreateVinReservationRequest {
-    public static final String VIN_PATTERN = "^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$";
+    public static final String VIN_PATTERN = "^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$";
 
     private UUID leadId;
     private UUID quotationId;

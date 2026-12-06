@@ -186,6 +186,32 @@ class VinReservationServiceTest {
         assertCode(() -> VinReservationPolicy.extension(row, 1, t0.plusDays(14), properties), "RESERVATION_EXPIRED");
     }
 
+    @Test void vinPatternAcceptsMhfAndRejectsIoqAndWrongLength() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            for (String vin : new String[]{
+                    "MR2KUAAG4N0040869", "MR0BA8CD4N0024201", "RKLBA0BE4N1004345",
+                    "RL4B23F32L5088002", "JTNAG4CK5S3016002", "MHFBA3FS2R1055002", " mhfba3fs2r1055002 "
+            }) {
+                var req = new CreateVinReservationRequest();
+                req.setLeadId(leadId.toString());
+                req.setQuotationId(quoteId.toString());
+                req.setVin(vin);
+                assertThat(validator.validate(req)).isEmpty();
+            }
+            for (String vin : new String[]{
+                    "MHFIA3FS2R1055002", "MHFOA3FS2R1055002", "MHFQA3FS2R1055002",
+                    "MHFBA3FS2R105500", "MHFBA3FS2R10550021", "TSTP5XXX000000001", ""
+            }) {
+                var req = new CreateVinReservationRequest();
+                req.setLeadId(leadId.toString());
+                req.setQuotationId(quoteId.toString());
+                req.setVin(vin);
+                assertThat(validator.validate(req)).isNotEmpty();
+            }
+        }
+    }
+
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String code) {
         assertThatThrownBy(call).isInstanceOfSatisfying(VinReservationException.class, e -> assertThat(e.getCode()).isEqualTo(code));
     }
