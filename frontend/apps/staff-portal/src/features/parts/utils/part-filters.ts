@@ -8,8 +8,8 @@ export const CAR_MODELS = [
   'Hilux',
   'Camry',
   'Innova Cross',
-  'Raize',
   'Veloz Cross',
+  'Corolla-Altis',
 ] as const;
 
 export interface PartCategoryOption {
