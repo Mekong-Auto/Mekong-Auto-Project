@@ -73,6 +73,13 @@ Nguồn đối chiếu: `src/main/resources/application.yml`, `.env.example`, `s
 2. **`TestDriveStartupGuard`** (`src/main/java/com/mekong/sales/config/TestDriveStartupGuard.java`):
    - Chặn khởi động nếu `VehicleClient` không khả dụng (`sales.vehicle.dev-jdbc-enabled=false`) trong khi **bất kỳ** cờ nào trong `sales.features.test-drives-enabled`, `sales.features.quotations-enabled`, `sales.features.vin-reservations-enabled` đang là `true`.
 
+### 2.4 Danh mục Sales và khả năng AI Lead Scoring
+
+- Danh mục SQL mới có **8 dòng xe / 32 phiên bản**. Backend Sales lưu model ID của Lead và đọc variant/VIN qua Vehicle adapter; đây là danh mục nghiệp vụ, không phải danh sách model AI đã được huấn luyện.
+- `SALES_AI_SUPPORTED_MODEL_IDS` (`sales.ai-scoring.supported-model-ids`) mặc định **`1,2,3`**, theo khả năng AI hiện tại. Khi AI được bật với allowlist mặc định, Lead chọn model `4–8` vẫn được tạo; metadata `aiScoringStatus=UNSUPPORTED_INPUT`, `aiModelVersion/aiScoredAt=null`, không phát HTTP AI và không ánh xạ sang xe khác. Giá trị tương thích `0/COLD` không phải điểm AI đã chấm.
+- Chỉ mở rộng biến cấu hình sau khi chủ AI xác nhận upstream/artifact hỗ trợ đúng các model ID tương ứng. Kiểm thử với mock upstream mở rộng chỉ chứng minh Sales gửi nguyên ID và xử lý response, không chứng minh AI thật đã hỗ trợ cả 8 dòng xe.
+- File SQL đã cập nhật không có nghĩa DB đang chạy đã được nâng cấp. Không chạy lại seed catalog mới trên DB existing; migration/mapping và nghiệm thu DB gốc vẫn theo quy trình được duyệt riêng.
+
 ---
 
 ## 3. Hướng dẫn Smoke cô lập (chỉ chuẩn bị, chưa thực thi)

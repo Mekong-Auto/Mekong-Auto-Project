@@ -6,6 +6,8 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -45,9 +47,49 @@ class LeadScoringClientTest {
         assertThat(result.modelVersion()).isEqualTo("rf-v1");
         server.verify();
     }
-    @Test void doesNotGuessMissingBudgetOrMapAnUnsupportedCarToAnotherModel() {
-        assertThat(client.scoreNew(LeadSource.EVENT, 8, min, max).status()).isEqualTo(UNSUPPORTED_INPUT);
+    @Test void doesNotGuessMissingBudget() {
         assertThat(client.scoreNew(LeadSource.EVENT, 1, null, max).status()).isEqualTo(INSUFFICIENT_DATA);
+        server.verify();
+    }
+    @ParameterizedTest
+    @ValueSource(ints = {4, 5, 6, 7, 8})
+    void unsupportedCatalogModelsDoNotSendHttpOrInventScores(int modelId) {
+        var result = client.scoreNew(LeadSource.EVENT, modelId, min, max);
+
+        assertThat(result.status()).isEqualTo(UNSUPPORTED_INPUT);
+        assertThat(result.score()).isNull();
+        assertThat(result.temperature()).isNull();
+        assertThat(result.modelVersion()).isNull();
+        // No expectations: any HTTP request is a failure, including remapping to model 1..3.
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {4, 5, 6, 7, 8})
+    void expandedCapabilityForwardsOriginalModelIdToMockUpstream(int modelId) {
+        // Contract readiness only: this mock does not claim the deployed AI model supports these IDs.
+        var builder = RestClient.builder().baseUrl("http://expanded-ai.example");
+        var expandedServer = MockRestServiceServer.bindTo(builder).build();
+        var expandedClient = new LeadScoringClient(builder.build(), true, List.of(1, 2, 3, 4, 5, 6, 7, 8));
+        expandedServer.expect(requestTo("http://expanded-ai.example/api/ai/lead-score"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(jsonPath("$.interested_model_id").value(Integer.toString(modelId)))
+                .andRespond(request -> {
+                    String body = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    String correlationId = new ObjectMapper().readTree(body).get("lead_id").asText();
+                    assertThat(java.util.UUID.fromString(correlationId)).isNotNull();
+                    return withSuccess("{\"lead_id\":\"" + correlationId
+                            + "\",\"probability\":0.645678,\"level\":\"WARM\",\"model_version\":\"mock-expanded-v2\"}",
+                            MediaType.APPLICATION_JSON).createResponse(request);
+                });
+
+        var result = expandedClient.scoreNew(LeadSource.EVENT, modelId, min, max);
+
+        assertThat(result.status()).isEqualTo(SCORED);
+        assertThat(result.score()).isEqualByComparingTo("64.57");
+        assertThat(result.temperature().name()).isEqualTo("WARM");
+        assertThat(result.modelVersion()).isEqualTo("mock-expanded-v2");
+        expandedServer.verify();
         server.verify();
     }
     @Test void disabledDoesNotSendARequest() {

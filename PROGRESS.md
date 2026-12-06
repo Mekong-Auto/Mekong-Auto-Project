@@ -1,149 +1,130 @@
-# Mekong Auto 3S
+# Mekong Auto 3S — Tiến độ Sales
 
-## Điều phối hiện tại — 27/11/2026
+Cập nhật **07/12/2026**, đến HEAD code `83b9f2906ca2bdfefb6eefa8f6517eb21a3ea81e` (`83b9f29`) trên `feature/sales-ai-lead-scoring`. Mốc code đã push; chưa có xác nhận merge vào `develop` hay triển khai lên DB gốc. Đợt regression BE catalog bổ sung bên dưới đã test local, hiện chưa commit/push; CI và JAR đã bàn giao vẫn thuộc mốc `83b9f29`.
 
-- Theo yêu cầu người dùng, tạm đưa upload ảnh GPLX mobile vào backlog; chưa triển khai upload, thêm dependency storage hoặc cấu hình HTTPS. Kết quả khảo sát đã xác định thiếu API upload/private storage/HTTPS và mobile lệch contract tạo lịch (`vin`/`id` so với `vehicleInventoryId`/`appointmentId`, request thừa `customerId`). Khi mở lại phải chốt storage, quyền đọc ảnh, retry và vòng đời ảnh; không coi blocker đã được giải quyết.
-- P19-B đã nghiệm thu phạm vi Customers chỉ đọc: danh sách/chi tiết, tìm kiếm, sort và paging 1-based từ API thật. Người dùng đã xác nhận quyền tác động FE Sales. Baseline do Agent 1 báo: build/type-check đạt, 74 test đạt; lint Customer Portal có lỗi sẵn. Bản cuối đạt 13 file / 93 test, Staff type-check/lint/build đạt trên Node portable `22.14.0`. Bàn giao trên nhánh `feature/sales-p19-customers-api`; chưa merge vào nhánh khác.
-- Quyết định kỹ thuật P19 đã áp dụng: giữ shared permissions và Workshop/Parts; client riêng trong Staff Sales lấy auth qua callback/context; dev-auth chỉ khi DEV + `VITE_SALES_DEV_AUTH_ENABLED=true`, chọn một actor/role rõ ràng, không gửi đồng thời Bearer và dev headers. Chỉ shell `SalesLayout` dọn cache actor cũ; test dùng shell/guard thật và MSW. Không mở thêm 13 màn hình còn lại hoặc thao tác ghi Customers.
-- Môi trường FE đã chuẩn bị bằng `npm ci` và Node portable `22.14.0`, không đổi Node toàn máy/package/lockfile. Node mặc định `20.18.0` vẫn không đáp ứng engines của `jsdom 29.1.1`; dùng portable cho các lệnh P19.
-- Browser smoke đã đạt 12/12 bước: 4 role đọc tải dữ liệu thật, anonymous/sai role bị guard chặn, logout/sai role không còn dòng dữ liệu cũ. 9/9 request GET trả 200, không request ghi, không trộn auth, không CORS_REJECTED. Request GET same-origin quan sát không có Origin; không suy rộng kết quả này sang POST/PATCH hoặc JWT upstream. Vite dev server đã dừng sau smoke.
-- Hiện trạng Git: nhánh `feature/sales-p19-customers-api`, HEAD nền `1de096c`. Agent 1/2 triển khai, Agent 3 kết luận READY FOR ACCEPTANCE; Technical Lead đã đối chiếu hash năm file trọng tâm, log cuối và evidence trước khi chốt. Chỉ stage chọn lọc khi đóng gói; giữ nguyên các thay đổi ngoài P19 có sẵn.
-- P18: Docker/test/tài liệu và smoke runtime container dev đã nghiệm thu; phần cập nhật nghiệm thu runtime trong `backend/sales-service/DOCKER.md` còn ở working tree. JWT upstream/Compose end-to-end, migration legacy `002_sales.sql` và xác minh xoay credential vẫn chưa hoàn thành. Không ghi đè thay đổi bàn giao hiện có.
+## Quy định Leader đang áp dụng
 
-### Bằng chứng nghiệm thu P19-B
+Theo yêu cầu người dùng, công việc chính của Leader là **tạo prompt và xét duyệt cho 3 agent khác**. Khi chưa có lệnh thực hiện, Leader chỉ được chỉnh sửa đúng `AGENTS.md`, `BAN_GIAO_NGU_CANH_sales-service_v3_25-11-2026.md`, `PROGRESS.md`; được đọc source/Git/log sẵn có để review. Không tự triển khai code/SQL/config/test, tạo helper, chạy build/test/runtime/DB hoặc thao tác Git ghi. Báo cáo agent, lỗi hoặc backlog không tự mở phase mới. Commit/push chỉ khi được giao rõ.
 
-- Log bản cuối: `%TEMP%\mekong-sales-baselines\p19-fe-agent2-verify.log` — targeted 13/13 test, full frontend 93/93 test, Staff type-check/lint/build đạt.
-- Browser smoke: `%TEMP%\mekong-sales-smoke-p19\smoke-evidence.json` và script `smoke.mjs`; chỉ method/path đã che ID/status/auth type/role, không lưu hồ sơ hoặc token thật.
-- Hash bản cuối đã đối chiếu: `customers.ts` = `8F86651FB823A07F34CFB2F296C366735E385210494ACA72ABF81A5CBDBE44DF`; `CustomerDetailPage.tsx` = `E4B874CD791A52D21301CAB8FCEDC5DFA714D7447D90997E45F5B848119116AD`; `CustomerDetailPage.test.tsx` = `7D63FDD22658DE471B583A6704CA2BC0CD7E35D1FDA987D89A1A2F1C7EAD99F6`.
-- Giới hạn: nghiệm thu local dev-header qua Vite proxy, chưa nghiệm thu JWT Identity thật hoặc production deployment; không có quyền ghi Customers trong đợt này. Upload GPLX tiếp tục backlog. Không tự bắt đầu phase tiếp theo.
+Mặc định Agent 1–2 triển khai theo file sở hữu riêng, Agent 3 review độc lập; một đầu mối Git, không build chung target đồng thời. Quy định chi tiết tại [AGENTS.md](AGENTS.md); ngữ cảnh kỹ thuật tại [bàn giao Sales](BAN_GIAO_NGU_CANH_sales-service_v3_25-11-2026.md).
 
-## Current status after P17 and develop sync
+**Luật cố định bổ sung:** người dùng chuyển prompt và báo cáo giữa Leader với các agent. Leader không tự liên hệ/khởi chạy/giao việc trực tiếp; chỉ gửi prompt, nhận báo cáo qua người dùng và xét duyệt. Không tự bắt đầu việc mới khi đợt hiện tại đã hoàn tất.
 
-- Current branch: `feature/sales-p17-contract-item-snapshots`.
-- P17 closed and pushed at `167938d`: contract item snapshots from quotation.
-- `origin/develop` (`73c4dfe`) was merged at `4223e2d` to prevent drift; no merge into `feature/backend-sales`.
-- P0 Identity migration hotfix `48c5beb` fixed `001_identity.sql`; isolated Docker init for all 6 databases exited 0.
-- P17: 373/373 tests pass, real PostgreSQL rollback pass, smoke 6/6, two race rounds, 37 fixture UUIDs cleaned, 15/15 table checksums match.
-- Evidence: `%TEMP%\mekong-sales-baselines\phase17\live-20261125-215300\`.
+## Hiện trạng mới nhất
 
-### Priority backlog after P17
-
-1. Rotate and verify the historical `SALES_DB_PASSWORD` exposure.
-2. Define contract cancellation, VIN release and Finance refund handling.
-3. Define safe Customer-to-Identity linking for new accounts.
-4. Make the environment reproducible: Sales Dockerfile, v2/legacy migration plan and clean Compose init.
-5. Integrate real Finance/Vehicle/Identity; only then start AI, leadCode and Incoming work.
-6. Promotions and VIN 360 remain later scope.
-
-These items are backlog or open decisions; no new phase starts automatically.
-
-## Sales P16 - security, log filtering and runtime measurement (closed, historical)
-
-- Historical P16 milestone: commit `7e62079`; P17 is now the latest Sales milestone after merge `4223e2d`.
-- **Thay đổi kỹ thuật P16 (5 file):**
-  - [SecurityConfig.java](backend/sales-service/src/main/java/com/mekong/sales/security/SecurityConfig.java): thêm `GET` matcher tường minh cho `/api/v1/sales/registration-expenses`, `/api/v1/sales/registration-expenses/*`, `/api/v1/sales/bank-loan-dossiers`, `/api/v1/sales/bank-loan-dossiers/*` (`4` role đọc), chặn `403` cho `CUSTOMER`/`SYSTEM_ADMIN` trước khi interceptor cờ trả `503`.
-  - [GlobalExceptionHandler.java](backend/sales-service/src/main/java/com/mekong/sales/exception/GlobalExceptionHandler.java): bỏ truyền `Throwable` gốc vào `log.error` của `unexpected`; chỉ log `class`, top frame `location` và `sanitize(message)`, giữ response `500 INTERNAL_ERROR` generic 6 field.
-  - Test mới: [P16SecurityDisabledOrderingTest.java](backend/sales-service/src/test/java/com/mekong/sales/P16SecurityDisabledOrderingTest.java), [P16SecurityEnabledOrderingTest.java](backend/sales-service/src/test/java/com/mekong/sales/P16SecurityEnabledOrderingTest.java), [P16GlobalExceptionHandlerLogTest.java](backend/sales-service/src/test/java/com/mekong/sales/P16GlobalExceptionHandlerLogTest.java).
-- **Kiểm thử & bằng chứng P16:**
-  - Maven trên **JDK 21.0.10**: **359 test, 0 failure, 0 error, 0 skip** (unit/Mockito/MockMvc và test context; không thay thế kiểm chứng PostgreSQL thật).
-  - JAR P16 (`SHA-256: 76CC071ED9517A61F07B624A568001F4D031D16F94BDCAC7A0129E14AC9F7A8F`) chạy thật trên PostgreSQL 17:
-    - **Turn A (flags bật + `StatisticalLoggingSessionEventListener`):** **24/24** case PASS (`failures=0`), **15/15 bảng** khớp baseline. Số prepared statement runtime đo được: `staff-conversion` **1–2** (`2` khi có data, `1` khi short-circuit), `lead-classification` **1**, `me/contracts` **1–4** tùy nhánh (`4` khi `pageSize=1` do `Page` chạy thêm `COUNT`, `3` khi `pageSize=20`, `2` khi short-circuit, `1` khi unlinked), `progress` **7** (hoặc **2** khi `404`), `403` bị chặn tại `SecurityConfig` (**0** session).
-    - **Turn B (flags tắt P11/P12/P15):** **20/20** case PASS (`failures=0`), anonymous `401` → role sai `403` → role đúng `503` (6 field, `reenablePhase` `P11`/`P12`/`P15`).
-  - P16 chạy GET-only nên không tạo fixture ghi/cleanup; không chạy lại write E2E P13/P14 (giữ kết quả P14/P15 làm bằng chứng lịch sử). Bằng chứng lưu ngoài repo tại `%TEMP%\mekong-sales-baselines\phase16\live-20261125-094800\`.
-
-## Sales P15 — Analytics cho Manager/GM & Customer Progress (đã đóng)
-
-- P15 đã đóng và **đã push** lên `origin/feature/sales-p15-analytics-customer-progress` tại commit `b146092` (parent: `8abb9a6`).
-- Đã thêm 4 API read-only (`@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)`):
-  - `GET /api/v1/sales/analytics/staff-conversion` và `GET /api/v1/sales/analytics/lead-classification` (chỉ `SALES_MANAGER`, `GENERAL_MANAGER`; cờ `sales.features.analytics-enabled` mặc định `false`, dev `true`).
-  - `GET /api/v1/sales/me/contracts` và `GET /api/v1/sales/me/contracts/{contractId}/progress` (chỉ `CUSTOMER`; ownership `actor.userId → customers.user_id → sales_contracts.customer_id`; `404 CONTRACT_NOT_FOUND` đồng nhất; DTO whitelist; cờ `sales.features.customer-progress-enabled` mặc định `false`, dev `true`).
-- **Kiểm thử & cleanup P15:**
-  - Maven trên **JDK 21.0.10**: **342 test, 0 failure, 0 error, 0 skip**.
-  - JAR P15 (`SHA-256: 7A77847BBD262D9FA46A67E38738A7C035CA93F5C8911E4E0B06D46639106032`) qua smoke RBAC 6 role + anon, validation/biên Analytics, đối chiếu SQL độc lập trên seed, ownership/whitelist Customer, và E2E `TEST-P15-LIVE` đến `COMPLETED`.
-  - Cleanup **7/7 UUID** (`customers`, `leads`, `lead_assignments`, `sales_quotations`, `vin_reservations`, `sales_contracts`, `vehicle_handovers`) đã `COMMIT` với checksum 13 bảng trong transaction và **15/15 bảng** khớp baseline sau `COMMIT`. Bằng chứng tại `%TEMP%\mekong-sales-baselines\phase15\live-20261125-073800\`.
-- **File liên quan P15:** [SalesAnalyticsController.java](backend/sales-service/src/main/java/com/mekong/sales/controller/SalesAnalyticsController.java), [SalesAnalyticsService.java](backend/sales-service/src/main/java/com/mekong/sales/service/SalesAnalyticsService.java), [SalesAnalyticsRepository.java](backend/sales-service/src/main/java/com/mekong/sales/repository/SalesAnalyticsRepository.java), [CustomerProgressController.java](backend/sales-service/src/main/java/com/mekong/sales/controller/CustomerProgressController.java), [CustomerProgressService.java](backend/sales-service/src/main/java/com/mekong/sales/service/CustomerProgressService.java).
-
-## Sales P14 — xác nhận cọc và thanh toán (đã đóng)
-
-- P14 đã đóng và merge vào `feature/backend-sales` tại `8abb9a6`. Commit triển khai là `24d2910`, nhánh triển khai `feature/sales-p14-deposit-payment-confirm`.
-- Đã thêm hai API chỉ `FINANCE_CASHIER` được ghi:
-  - `POST /api/v1/sales/vin-reservations/{reservationId}/confirm-deposit`, body `{depositId}`: chuyển reservation còn hạn từ `PENDING_DEPOSIT` sang `LOCKED`; chống dùng lại reference trên reservation khác bằng advisory lock và kiểm tra trong transaction.
-  - `POST /api/v1/sales/contracts/{contractId}/confirm-payment`, body `{confirmedPaidAmount}`: cập nhật tổng đã thu tuyệt đối gồm cọc, không giảm/không vượt giá hợp đồng; dẫn xuất `DEPOSITED` hoặc `FULLY_PAID`, cho phép thanh toán đủ trực tiếp từ `DRAFT`.
-- Cùng reference cọc hoặc cùng snapshot tiền khi còn hợp lệ là no-op, giữ `xmin`/`updated_at`. Reservation đã hủy/hết hạn/chuyển hợp đồng, contract đã hủy hoặc handover hoàn tất được chặn theo quy tắc P14. Kiểm quyền ở URL, controller và service; không mở quyền xác nhận cho Manager/GM/Staff/Admin/Customer.
-- Cờ `sales.features.finance-confirmations-enabled`: false trong `application.yml`, true trong dev; 401/403 được xử lý trước 503 do cờ tắt. Không đổi schema/dependency hoặc chính sách tạo contract, hủy/gia hạn/hết hạn, PDI và bàn giao P13; không mở lại P11/P12.
-- Sales chỉ lưu snapshot và reference Finance, chưa có sổ giao dịch/audit confirmation. Không kiểm số tiền cọc tối thiểu, không tự gán `signed_at`, không dùng `DISBURSED` trong xác nhận thanh toán.
-
-### Kiểm thử và cleanup P14
-
-- Maven toàn bộ Sales trên **JDK 21.0.10** sau cleanup đạt **306 test, 0 failure, 0 error, 0 skip**, tăng 53 test so với baseline P13 (253).
-- JAR Java 21 qua hồi quy P13 và E2E hoàn toàn qua API: Customer → Lead → Quotation (Staff submit/Manager approve) → giữ VIN → xác nhận cọc → contract → thanh toán thiếu 0.01 (chặn bàn giao) → thanh toán đủ → handover `COMPLETED`, reservation `CONVERTED_CONTRACT`. Kiểm thêm PDI chưa đạt, no-op và lỗi 400/401/403/404/409/422; tổng **141 request** đạt kỳ vọng, không 500.
-- Race thật **4 loại × 2 lượt**, mỗi lượt dùng reservation/VIN riêng, payment có contract riêng: cùng depositId (`200+200`), khác depositId (`200+409`), hai snapshot 600/1000 (cuối cùng `FULLY_PAID`, 1000.00), confirm/cancel (quan sát cả hai thứ tự thắng khóa). Cả 8 cặp HTTP chồng thời gian, có SELECT trạng thái cuối và `xmin`/`updated_at`.
-- Không dùng SQL dựng trạng thái tiền/PDI. Case hết hạn duy nhất đặt `expires_at` quá khứ trên fixture sau khi in SQL, diễn tập `ROLLBACK` và được người dùng duyệt; confirm sau đó trả `422 RESERVATION_EXPIRED` và không UPDATE.
-- Cleanup đã được duyệt và COMMIT, `RETURNING` khớp **56/56 UUID**: 12 customers, 12 leads, 12 quotations, 12 reservations, 5 contracts, 3 handovers. SELECT ngoài transaction xác nhận cả 56 UUID đã mất và **0 dòng TEST-P14 trên 13 bảng Sales**.
-- **15/15 bảng** khớp baseline về count, checksum PK/`updated_at` và toàn dòng: 13 bảng Sales + `vehicle_inventory`, `pdi_inspections`. Vehicle không bị ghi. Bằng chứng local và báo cáo cuối ở `%TEMP%\mekong-sales-baselines\phase14\live-20261125-045803\` (`P14_FINAL_REPORT.md`, `final-summary.json`, manifest, checksum trước/sau, log test và cleanup).
-- JAR SHA-256: `428AD3B28802C546B84A75E21A4EF9970500207F65F492EE5F907EDD04B36FDD`. Script baseline giữ nguyên hash: `checksum.ps1` = `ACAF81803285930216E322DED7A32C2119122AA84B88E4E4C5CDC3801FF24952`, `checksum.sql` = `0B0F025DC51FA486138BECC9B51DE2656981DEE770A9A30B7CC4362E75601E6E`.
-
-### File liên quan P14
-
-- API và nghiệp vụ: [FinanceConfirmationController.java](backend/sales-service/src/main/java/com/mekong/sales/controller/FinanceConfirmationController.java), [FinanceConfirmationService.java](backend/sales-service/src/main/java/com/mekong/sales/service/FinanceConfirmationService.java), [FinanceConfirmationLockRepository.java](backend/sales-service/src/main/java/com/mekong/sales/repository/FinanceConfirmationLockRepository.java).
-- DTO: [ConfirmDepositRequest.java](backend/sales-service/src/main/java/com/mekong/sales/dto/request/ConfirmDepositRequest.java), [ConfirmPaymentRequest.java](backend/sales-service/src/main/java/com/mekong/sales/dto/request/ConfirmPaymentRequest.java).
-- Test mới: [FinanceConfirmationServiceTest.java](backend/sales-service/src/test/java/com/mekong/sales/FinanceConfirmationServiceTest.java), [FinanceConfirmationControllerTest.java](backend/sales-service/src/test/java/com/mekong/sales/FinanceConfirmationControllerTest.java), [FinanceConfirmationDisabledTest.java](backend/sales-service/src/test/java/com/mekong/sales/FinanceConfirmationDisabledTest.java).
-
-### Kế tiếp và backlog sau P16
-
-- **Mốc chuỗi nhánh:** Code Sales đã nghiệm thu tới `7e62079` (P16). Nhánh tài liệu `docs/sales-post-p16-progress-correction` chứa cả code P16 và 4 tài liệu cập nhật sau P16; phase tiếp theo tạo từ **HEAD mới nhất của chuỗi này** để giữ cả code lẫn `AGENTS.md`/tiến độ.
-- **Đề xuất bước tiếp theo (chờ giao phạm vi trước khi code):**
-  - **Bước tiếp theo:** P18 Bước A đánh giá backlog backend Sales sau P17; không mở phạm vi frontend trong phase hiện tại.
-  - **Lựa chọn backend-only (nếu chưa mở phạm vi FE):** Đặc tả ghi snapshot `sales_contract_items` khi tạo hợp đồng và luồng ghi nhận `signed_at` (không tự chạy cả hai lựa chọn cùng lúc).
-- **Backlog ưu tiên sau P16 (phân biệt Hiện trạng / Khoảng trống / Đề xuất / Quyết định còn mở):**
-  1. **P1:**
-     - *Hủy hợp đồng & hoàn tiền:* Hiện trạng chưa có API hủy hợp đồng và DB có `UNIQUE(vin)` toàn bảng; partial unique index (`WHERE contract_status <> 'CANCELLED'`) là **phương án đề xuất** cần đánh giá và duyệt SQL riêng; quy trình hoàn cọc khi hủy `LOCKED` còn mở.
-     - *Liên kết Customer Identity:* Hiện trạng `Customer.userId` `insertable=false/updatable=false`; **chưa chốt** cơ chế xác minh, actor, endpoint hay mã lỗi (không coi `409` hay xác minh SĐT/email là đủ chống chiếm hồ sơ).
-     - *Tái lập môi trường:* Dọn migration legacy `001..003` + `Dockerfile` `sales-service` (hiện trạng chưa có).
-  2. **P1–P2 (FE):** Nối FE vào API hiện có theo từng đợt nhỏ (CRM → Deal flow → Contract/Handover/Customer Progress → Finance-linked/Analytics).
-  3. **P2:**
-     - *Hợp đồng `items` & `signed_at`:* Hiện trạng chưa ghi `items` và chưa có API gán `signed_at`; mọi công thức tách dòng, endpoint và policy idempotency là **đề xuất** cho tới khi đặc tả ở phase tương ứng.
-     - *AI / `leadCode` / `WON`:* `leadCode` chưa tự sinh (**TD-06**); tự chuyển `LeadStatus.WON` **chưa chốt** mốc chuyển, phải xét trường hợp nhiều contract, hủy và lock graph (không tự giả định thêm khóa lead cuối là không có chu trình); tích hợp `ai-service` (`POST /api/ai/lead-score`) **chưa chốt** trigger/timeout/fallback (phân biệt lead mới với chấm lại lead đã có điểm, không mặc định ghi đè điểm cũ bằng `0/COLD` khi upstream lỗi).
-     - *Incoming Vehicles:* `/incoming` và `eta` là **contract đề xuất**, chưa phải cam kết của `vehicle-service`; mở rộng `VehicleClient` phụ thuộc SV03.
-     - *Tích hợp liên service:* `identity-service` (JWT RS256), `vehicle-service` (HTTP), `finance-service` (**TD-04**, **TD-05**).
-  4. **P3:** Mở rộng `promotions` và `VIN 360`.
-
-## Sales P13 — bàn giao xe
-
-- P13 đã merge vào `feature/backend-sales` tại `4e995b0`. Commit triển khai là `3bb683d`.
-- Đã thêm API tạo, đọc, sửa `DRAFT` và hoàn tất bàn giao. Staff phụ trách hoặc Manager có thể hoàn tất khi hợp đồng `FULLY_PAID`, số tiền đã thu đủ và PDI `PASSED`. Luồng hoàn tất cập nhật snapshot PDI, chuyển reservation sang `CONVERTED_CONTRACT` và hỗ trợ gọi lặp.
-- JAR chạy trên Java 21 đã qua smoke và bốn lượt race trên PostgreSQL thật. Maven đạt **253 test, 0 failure, 0 error, 0 skip** trên JDK 21.0.10.
-- Cleanup đã xóa **46/46 UUID fixture**. SELECT xác nhận 0 dòng TEST-P13 còn lại và **15/15 bảng** khớp số dòng, checksum khóa chính/`updated_at` và checksum toàn dòng. Bằng chứng local ở `%TEMP%\mekong-sales-baselines\phase13\b21-verified\`.
-
-### File liên quan
-
-- Route, quyền và luồng nghiệp vụ. [VehicleHandoverController.java](backend/sales-service/src/main/java/com/mekong/sales/controller/VehicleHandoverController.java), [VehicleHandoverService.java](backend/sales-service/src/main/java/com/mekong/sales/service/VehicleHandoverService.java)
-- Mapping DB, khóa dòng và cấu hình. [VehicleHandover.java](backend/sales-service/src/main/java/com/mekong/sales/entity/VehicleHandover.java), [VehicleHandoverRepository.java](backend/sales-service/src/main/java/com/mekong/sales/repository/VehicleHandoverRepository.java), [application.yml](backend/sales-service/src/main/resources/application.yml), [application-dev.yml](backend/sales-service/src/main/resources/application-dev.yml)
-- Test nghiệp vụ và HTTP. [VehicleHandoverServiceTest.java](backend/sales-service/src/test/java/com/mekong/sales/VehicleHandoverServiceTest.java), [VehicleHandoverControllerTest.java](backend/sales-service/src/test/java/com/mekong/sales/VehicleHandoverControllerTest.java)
-
-### Còn mở
-
-- P14 đã bổ sung API Finance xác nhận cọc và snapshot thanh toán, giúp chạy E2E đến bàn giao. Tích hợp sổ giao dịch/Finance thật vẫn còn mở; P13 dùng trạng thái thanh toán phản chiếu vào hợp đồng.
-- Tích hợp API bàn giao với màn hình Staff đang dùng mock và luồng Garage của Customer. Lịch hẹn, người nhận, địa điểm, ghi chú và hủy biên bản vẫn trong backlog. [SalesWorkflowPage.tsx](frontend/apps/staff-portal/src/pages/sales/SalesWorkflowPage.tsx)
-- Rà migration legacy `001_identity.sql`, `002_sales.sql`, `003_vehicle.sql` trước khi kiểm init Compose với schema v2. Compose đang tham chiếu Dockerfile Sales chưa có.
-
-## Sales P1–P12 — tóm tắt bàn giao
-
-Các route trong bảng dùng prefix `/api/v1/sales`, riêng health dùng `GET /health`. Sau khi chuyển sang PostgreSQL v2, P8.5a–c đã đồng bộ mapping và mở lại các luồng Customer, Lead, lịch lái thử và báo giá. Hợp đồng hiện theo P8′ và giữ VIN theo P9a.
-
-| Phase | Phần đã triển khai | Điểm vào trong source |
+| Hạng mục | Đã hoàn thành | Giới hạn nghiệm thu |
 |---|---|---|
-| P1 · Nền tảng | Kết nối PostgreSQL với `ddl-auto=validate`, health, JWT, dev auth giới hạn ở loopback, CORS và format lỗi chung. | [HealthController](backend/sales-service/src/main/java/com/mekong/sales/controller/HealthController.java), [SecurityConfig](backend/sales-service/src/main/java/com/mekong/sales/security/SecurityConfig.java) |
-| P2 · Customer | Tạo, xem, sửa khách hàng qua `/customers`, có tìm kiếm và phân trang. Trùng SĐT hoặc giấy tờ trả `409`. | [CustomerController](backend/sales-service/src/main/java/com/mekong/sales/controller/CustomerController.java) |
-| P3 · Lead | Tạo, xem, sửa và đổi trạng thái qua `/leads`. Staff chỉ thao tác lead mình phụ trách, PATCH cùng giá trị giữ timestamp. P3b thêm hoạt động bất biến tại `/leads/{leadId}/activities` và cập nhật mốc chăm sóc dưới khóa lead. | [LeadController](backend/sales-service/src/main/java/com/mekong/sales/controller/LeadController.java), [LeadActivityController](backend/sales-service/src/main/java/com/mekong/sales/controller/LeadActivityController.java) |
-| P4 · Phân công Lead | Manager gán lại lead và lưu lịch sử vào `lead_assignments`. Lead `WON/LOST` bị khóa gán. Có lọc `overdue` và sắp xếp `aiScore`. | [LeadService](backend/sales-service/src/main/java/com/mekong/sales/service/LeadService.java) |
-| P5 · Lái thử | API `/test-drives` quản lý lịch, trạng thái và feedback. Khóa advisory chống trùng khung giờ theo VIN và Staff. Bản v2 dùng Vehicle adapter chỉ đọc để kiểm VIN và PDI. | [TestDriveController](backend/sales-service/src/main/java/com/mekong/sales/controller/TestDriveController.java), [TestDriveLockRepository](backend/sales-service/src/main/java/com/mekong/sales/repository/TestDriveLockRepository.java) |
-| P6 · Báo giá nháp | Tạo, xem và sửa `DRAFT` qua `/quotations`. Tổng tiền dùng `BigDecimal`, gồm giá cơ sở, phụ kiện, phí đăng ký ước tính và bảo hiểm sau khi trừ chiết khấu. | [QuotationController](backend/sales-service/src/main/java/com/mekong/sales/controller/QuotationController.java), [QuotationPricingPolicy](backend/sales-service/src/main/java/com/mekong/sales/service/QuotationPricingPolicy.java) |
-| P7 · Duyệt báo giá | Có `submit`, `approve` và `reject`. Submit tính lại hạn mức, tự duyệt trong hạn mức và gửi Manager khi vượt. Chặn tự duyệt và kiểm thời hạn báo giá. Mã `BG-YYYY-NNNN` được cấp dưới khóa advisory trên v2. | [QuotationService](backend/sales-service/src/main/java/com/mekong/sales/service/QuotationService.java), [QuotationCodeGenerator](backend/sales-service/src/main/java/com/mekong/sales/service/QuotationCodeGenerator.java) |
-| P8 · Hợp đồng | Bản P8′ tạo `DRAFT` từ reservation hợp lệ qua `/contracts`. Giá hợp đồng bằng tổng báo giá trừ phí đăng ký ước tính. PATCH chỉ đổi phương thức thanh toán khi còn nháp. API trả items hiện có trong chi tiết, ghi items và hủy hợp đồng là backlog. | [ContractController](backend/sales-service/src/main/java/com/mekong/sales/controller/ContractController.java), [ContractService](backend/sales-service/src/main/java/com/mekong/sales/service/ContractService.java) |
-| P9 · Giữ VIN | P9a tạo `PENDING_DEPOSIT` từ báo giá `APPROVED`, đối chiếu variant và tồn kho qua Vehicle, khóa theo VIN để chặn giữ trùng. Có `STOCK_HOLD` và `PRE_ORDER_INCOMING`. Xác nhận cọc và snapshot thanh toán được triển khai sau ở P14. | [VinReservationController](backend/sales-service/src/main/java/com/mekong/sales/controller/VinReservationController.java), [VinReservationService](backend/sales-service/src/main/java/com/mekong/sales/service/VinReservationService.java) |
-| P10 · Ngoại lệ giữ VIN | Đã gộp vào P9a, gồm gia hạn, hủy, hết hạn khi truy cập và job có cờ bật riêng. Reservation đang gắn hợp đồng hoạt động được bảo vệ khỏi hủy hoặc hết hạn tự động. | [VinReservationPolicy](backend/sales-service/src/main/java/com/mekong/sales/service/VinReservationPolicy.java), [VinReservationExpiryRepository](backend/sales-service/src/main/java/com/mekong/sales/repository/VinReservationExpiryRepository.java) |
-| P11 · Thu chi hộ | Đã đóng phạm vi Sales. Mỗi hợp đồng có một hồ sơ qua `/registration-expenses`. Sales nhập các khoản ước tính, kiểm trần tổng sau khi gộp PATCH và chuyển `PREPARING → SUBMITTED`. Thu/chi thực tế và quyết toán thuộc Finance. Kiểm thử thật đã chạy, số dòng sau dọn khớp baseline. | [RegistrationExpenseController](backend/sales-service/src/main/java/com/mekong/sales/controller/RegistrationExpenseController.java), [RegistrationExpenseService](backend/sales-service/src/main/java/com/mekong/sales/service/RegistrationExpenseService.java) |
-| P12 · Hồ sơ vay | Đã đóng về chức năng. Mỗi hợp đồng `FINANCING` có một hồ sơ qua `/bank-loan-dossiers`. Staff phụ trách hoặc Manager gửi hồ sơ, Manager xét duyệt. Hồ sơ active chặn đổi khỏi `FINANCING`. `DISBURSED` chỉ đọc. Đạt 227 test Maven ở mốc P12, 13 lượt race, cleanup 41 UUID và 15/15 bảng khớp baseline. | [BankLoanDossierController](backend/sales-service/src/main/java/com/mekong/sales/controller/BankLoanDossierController.java), [BankLoanDossierService](backend/sales-service/src/main/java/com/mekong/sales/service/BankLoanDossierService.java) |
+| FE Lead/Customer + Sales backend | Đã tích hợp 3 nhánh nguồn, sửa conflict/review, giữ workflow Sales. | Chỉ xác nhận theo commit nguồn đã tích hợp, không bao gồm thay đổi nguồn sau đó. |
+| Lead nghiệp vụ | Contact riêng, chuyển Customer tường minh, staff directory, lịch sử phân công; leadCode; ký hợp đồng chuyển WON. | Manager tạo Lead vẫn cần assignedSalesStaffId; chưa có delete/archive Lead. |
+| AI khi tạo Lead | Gọi FastAPI một lần trước transaction, lưu metadata, fallback vẫn tạo Lead; FE phân biệt SCORED/chưa chấm. | Model 1–3; không tự chấm lại, không bảo đảm độ chính xác ML cho toàn catalog. |
+| SQL v1→v2 | Migration thủ công có mapping/timezone/archive/guard, rollback/replay/negative test đạt trên PostgreSQL 17 cô lập. | Chưa áp dụng/nghiệm thu DB gốc; mapping dữ liệu thật cần duyệt. |
+| Bootstrap 6 DB | Global preflight trước ghi; legacy/unknown abort; fresh/replay kiểm chứng. | Preflight bảng/cột không thay full validate; có 3 thay đổi Workshop đã biết khi replay. |
+| Hai SQL danh mục | `02_vehicle.sql`, `03_sales.sql` đã push: 8 dòng xe, 32 phiên bản, 300 VIN. | Không seed lại DB existing; cần mapping ID/code và rà dữ liệu tham chiếu. |
+| Tests/CI | Sales local mới nhất **534/534**; mốc đóng gói trước đó 489/489 và FE 123/123, type-check/build 3 portal. | CI thành công thuộc `83b9f29`; chưa CI cho thay đổi working tree. Test/mock không thay runtime production. |
 
-Bằng chứng P11 xác nhận số dòng sau dọn khớp và có đối chiếu gián tiếp qua `updated_at`. Checksum toàn dòng P11 còn bỏ ngỏ. P12 có bằng chứng HTTP và SQL trên PostgreSQL thật, còn bộ Maven dùng test với DB giả lập. UNIQUE theo `contract_id` của hồ sơ vay vẫn chờ duyệt.
+## Chốt bổ sung binding và VIN–variant — 07/12/2026: PASS
+
+- Điều phối qua người dùng: Agent 1 sở hữu `LeadScoringConfigTest.java`, Agent 2 sở hữu `VinReservationServiceTest.java`; Agent 3 review/Maven, Leader đối chiếu log/hash. Bổ sung 3 case binding default/property/env và 2 case VIN mismatch/match variant 32, tổng tăng từ 529 lên 534 test.
+- Lượt đầu 3 test binding FAIL do test context thiếu conversion service. Đã sửa harness bằng `ApplicationConversionService` trước refresh; không sửa production hay bỏ/skip test.
+- Bản cuối JDK 21.0.10: targeted **5/5 PASS**, full `mvn -B -pl sales-service -am test` **534 test, 0 failure/error/skipped**, hoàn tất `2026-12-07T04:35:50+07:00`; VIN service **11/11 PASS**.
+- Hash config test `7927FABBC3970CD1301196E88C21AC7FC06C6F539A40EE9EB5743F5FA52BB9AE`; VIN test `3B0E54D2EF62059630C139CB97A1EDEEDC3009A5B249B3DD7607AF3C1F9DAC37`. Leader đã đối chiếu đúng bản cuối và log.
+- Log full `%TEMP%\mekong-sales-ai-scoring\mvn-sales-am-test-pass.log`, SHA-256 `598BA7C8FE3435E3767A4410899FECA79F7233AE91EDC461EE126B9DC79E644A`. Targeted log `mvn-targeted-LeadScoringConfigTest.log`; giữ log lỗi cũ `mvn-sales-am-test-final.log` cùng thư mục.
+- Đợt BE hoàn tất ở mức context/unit/mock/service regression, hiện 6 file test + DOCKER.md chưa commit/push. Không tạo JAR mới, không đổi production/config AI mặc định/schema/API, không tác động DB/container. DB catalog/AI thật model 4–8 vẫn chưa được nghiệm thu bởi đợt này; không tự mở phase tiếp.
+
+## BE Sales: kiểm chứng catalog mở rộng — 07/12/2026, working tree
+
+**Chẩn đoán 4 lỗi IDE — 04:45:03 ngày 07/12:** Agent 3 biên dịch sạch JDK 21 bằng `mvn -B -pl sales-service -am clean test-compile`, BUILD SUCCESS, 258 main + 72 test/helper Java được biên dịch lại. Hash LeadServiceTest không đổi; không tái hiện missing symbol bằng Maven. Chưa quan sát IDE hết đỏ hoặc xác định riêng cache/classpath/import project. Log `%TEMP%\mekong-sales-ai-scoring\mvn-clean-test-compile.log`, SHA-256 `0EE6E97605FC7EFD2F6FAA4750853A9B8DE31AE20E7380C728CAF3E8C5B0EA93`. Không sửa source. Compile không chạy test; 534 PASS vẫn thuộc lượt trước. JAR Sales trong target đã bị clean và chưa package lại; không dùng hash artifact lịch sử để khẳng định hiện có JAR chạy được.
+
+- Phạm vi theo lệnh người dùng: chỉ BE Sales. Leader phân việc cho Agent 1–2, Agent 3 review độc lập/chạy Maven. Không tìm thấy giới hạn 3 model/12 variant trong code nghiệp vụ; giữ production code và AI allowlist mặc định 1–3.
+- Thêm **40 lượt test** trong 4 file: model 4–8 vẫn tạo/đọc Lead với real client + mock HTTP không request, status UNSUPPORTED_INPUT/provenance null; mock capability tương lai gửi nguyên ID; adapter lookup 20 variant 13–32 kiểm ID/model/tên/giá, SQL bound SELECT; quotation/promotion variant 32 kiểm snapshot/tiền/no-op và negative guards. `DOCKER.md` làm rõ catalog nghiệp vụ khác capability AI.
+- Maven JDK 21 offline từ `backend/`: `mvn -B -o -Dmaven.repo.local=C:\Users\pc\.m2\repository -pl sales-service -am test` đạt **529 test, 0 failure/error/skipped** lúc `2026-12-07T03:11:33+07:00`. Các lớp trọng tâm: adapter 25, scoring client 21, Lead service 12, Quotation service 23 test đạt. Lượt đầu thiếu dependency/cache và bị chặn Central, đã giải quyết bằng cache offline có sẵn, không đổi dependency.
+- Evidence: `%TEMP%\mekong-sales-catalog-be-20261207\mvn-sales-catalog-test-offline.log`, SHA-256 `4CF0363C7A5B88182DE1D5C2B3EEB37A53160238709D2D15DD7260DA997FAA73`.
+- Chỉ unit/mock/service regression; không đổi FE/AI/Vehicle/SQL/schema/API, không ghi DB/chạy container/JAR. Không package JAR, commit/push hoặc phát sinh CI mới. Chưa kết luận catalog DB thật hay AI model 4–8 đã nghiệm thu.
+
+## AI Lead Scoring — đã hoàn tất bản code `83b9f29`
+
+- `LeadService.create()` gọi `POST /api/ai/lead-score` một lần ngoài transaction ghi; retry cấp mã không gọi AI lại. Correlation UUID độc lập, không gửi contact/PII; không đổi ai-service/model trong đợt này.
+- Probability hợp lệ 0..1 được đổi sang score 0..100, HALF_UP scale 2, classification theo level; lưu model_version và thời điểm chấm. Model chưa hỗ trợ hoặc thiếu budget không phát HTTP.
+- Metadata API POST/GET/list: `aiScoringStatus`, `aiModelVersion`, `aiScoredAt`. Các trạng thái: SCORED, DISABLED, INSUFFICIENT_DATA, UNSUPPORTED_INPUT, UNAVAILABLE, INVALID_RESPONSE, NOT_SCORED.
+- Lead mới vẫn tạo 201 khi AI lỗi; giá trị vật lý 0/COLD tương thích được gắn trạng thái chưa chấm/không khả dụng, không trình bày thành kết quả AI. Lead cũ giữ điểm nhưng NOT_SCORED. FE chỉ hiển thị điểm AI đã xác minh khi SCORED, hỗ trợ dữ liệu thiếu metadata; reload giữ trạng thái từ DB.
+- Migration `025_sales_ai_scoring_metadata.sql` đã được duyệt riêng và có guard schema đầy đủ/partial metadata. DB legacy phải upgrade v1→v2 và tiếp tục migration phù hợp đến 025 trước JAR mới. Không áp dụng lên DB gốc trong đợt kiểm chứng.
+- Model AI hỗ trợ ID 1–3 trong khi Sales có 1–8; timeout connect/read mặc định 500/1500 ms, không retry HTTP. Cấu hình qua SALES_AI_SCORING_ENABLED, AI_SERVICE_URL, SALES_AI_CONNECT_TIMEOUT_MS, SALES_AI_READ_TIMEOUT_MS, SALES_AI_SUPPORTED_MODEL_IDS.
+- Đã sửa test YAML che main config và validation URL null/scheme. Build sạch cuối JDK 21 đạt **489 test, 0 failure/error/skipped**; FE Node 22 đạt **123 test/17 file**, type-check/build 3 portal đạt.
+
+### Runtime và artifact cuối
+
+| Case cô lập | Kết quả |
+|---|---|
+| FastAPI thật | probability 0.3716 → 37.16/COLD, SCORED, model `rf-balanced-v1`; GET/list giữ metadata. |
+| Thiếu budget / model 4 | INSUFFICIENT_DATA / UNSUPPORTED_INPUT, không giả dữ liệu để gọi AI. |
+| AI dừng | Vẫn tạo Lead, UNAVAILABLE. |
+| Malformed `1e1000000` | Upstream nhận đúng 1 POST; Sales 201/INVALID_RESPONSE, 1.271 s; GET/list giữ trạng thái. |
+| Timeout thật 3.5 s > 1500 ms | Upstream nhận đúng 1 POST, không retry; Sales 201/UNAVAILABLE, 2.43 s; GET/list giữ trạng thái. |
+
+- JAR SHA-256: `AEF2EBCD17F5F95EA8AF1D1E52E800606C5CA1CD759A9AB1A1FD80AA64EA4AAB`.
+- Maven log: `%TEMP%\mekong-sales-ai-scoring\mvn-clean-test-package-3.log`; SHA-256 `9D86E2624449BF877F4A49AF4DE6607DB003ACA379DC8570FF0F60896154EA3C`.
+- FE logs: `%TEMP%\mekong-sales-ai-scoring\fe-node22-verify.log`, `fe-node22-vitest-clean.log`.
+- Runtime: `%TEMP%\mekong-sales-ai-scoring\runtime-isolated-check.log`, `runtime-results.json`; malformed/timeout cuối: `runtime-malformed-timeout-20261207-015126.log` cùng thư mục. Các lượt lỗi DNS/quoting trước đó không thay bằng chứng case cuối.
+- Runtime dùng tài nguyên cô lập, đã báo dọn tài nguyên test; không thay container/volume DB gốc. FE reload kiểm bằng test và GET/list, chưa có browser E2E JWT thật.
+- CI đã ghi nhận: [Backend](https://github.com/Mekong-Auto/Mekong-Auto-Project/actions/runs/47688555292), [Frontend/Mobile](https://github.com/Mekong-Auto/Mekong-Auto-Project/actions/runs/47688556142), đều success cho mốc bàn giao.
+
+## Nâng cấp legacy và bootstrap — `430163f`, danh mục — `cb85e1c`
+
+- Đã tạo nhánh riêng `feature/sales-legacy-v1-upgrade` từ `9bc9757`; nội dung nay có trong chuỗi nhánh AI. Người dùng yêu cầu bảo toàn dữ liệu dù DB local/dump Sales được khảo sát rỗng.
+- Đường nâng cấp: `Data Mekong-Auto/postgresql/upgrades/` gồm input schema, SQL nâng cấp, README, fixture schema v1 và bộ test PowerShell tái lập. Bootstrap không tự gọi upgrade. Giữ các test/fixture cần thiết; helper cục bộ, dump, checksum và evidence ngoài repo.
+- Mapping tường minh cho quan hệ Customer–Lead–quotation–reservation–VIN, tiền/status/actor/ngày ký/PDI; không tự suy tiền thu/người sửa/ngày ký/PDI. Timestamp có dữ liệu phải có timezone nguồn; archive giữ phần legacy và kiểm khớp. Transaction/khóa/timeout, rollback và replay có guard.
+- PostgreSQL 17 cô lập đã qua empty/populated fixtures, UTC/Asia_Ho_Chi_Minh, rollback nguyên trạng, replay; negative thiếu timezone/lệch quan hệ/archive, disabled/wrong-timing trigger, index thiếu LOCKED/thừa EXPIRED/đảo cột, CHECK tautology đều bị từ chối, không tự sửa catalog.
+- Hash SQL cuối `F375567BB79A75767043754CA9FD2790993F77878A4BFD0378ACA6EDA367EE1B`; test script `8B9E5406F2A72F5A92ED3C676A241DF6BD1AEF6F7533FA6FC7EFCD24639E60AF`.
+- Bootstrap preflight cả 6 DB trước mọi ghi, chặn legacy Sales/Vehicle trước khi chạm Identity; Identity migration có guard đúng DB/users. Fresh/replay đạt; lượt cuối catalog diff 0, unexpected data diff 0, **expected Workshop diff 3** (history +6, quotation sent_at backfill, package price/timestamp upsert). Không diễn giải thành mọi dữ liệu đều bất biến qua replay.
+- Trước AI: build Sales **472/472**, restore Sales dump → upgrade/replay → JAR `ddl-auto=validate`/health và smoke Lead→Customer đạt. JAR lịch sử SHA-256 `6CF7BAE6998888665F9B36A08BBD30CCDAD798F0A613C442467E63FAACF2E17E`, không dùng thay JAR AI mới.
+- Backup 6 dump `%TEMP%\mekong-docker-upgrade-20261206-113549\`; restore audit `%TEMP%\mekong-restore-audit-20261206-132044\`. Snapshot: Sales/Vehicle/Finance/Parts 0 dòng; Identity 68 dòng quyền/role, users 0; Workshop 25 service_bays. Không dùng số seed P17 làm số liệu DB Docker hiện tại.
+- Evidence cuối: `%TEMP%\mekong-v1-upgrade-lead-final-tests.log`, `%TEMP%\mekong-v1-final-runtime-20261206-190358\`, `%TEMP%\mekong-docker-bootstrap-verify\run-20261206-192827\`.
+- Hai file danh mục đã push riêng theo lệnh người dùng ở `cb85e1c`. Variant ID 2,3,4,10,11,12 đổi nghĩa và Hilux code đổi HILUX-REVO→HILUX; chưa có migration catalog existing được nghiệm thu. Lead interested model/quotation variant seed còn lệch. Không seed lại để ép khớp, không tự sửa AI model IDs.
+
+## Tích hợp 3 nhánh và xử lý review — 03–05/12/2026
+
+| Commit | Kết quả theo mốc |
+|---|---|
+| `40f000b` | Sửa LeadsPage bị mất nội dung gây TS1005/TS1109; frontend 104 test, type-check/build đạt. |
+| `0349f68` | Merge backend, giải quyết conflict/stale tests; Sales 464 test, FE 104; CI xanh theo mốc. |
+| `8c80a99` | Đồng bộ Lead FE–BE, contact riêng/chuyển Customer/phân công/lịch sử, bỏ WON thủ công; FE 117. |
+| `415c0c9`, `b6f4914` | Nhánh `integration/sales-lead-customer` chứa Customer `46269d4`, Lead `80dda52`, backend `b6f8619`; Sales 470/FE 119, type-check/build 3 portal đạt. |
+| `637381e` | Sửa review PR90–93: bỏ migration cũ/overload chết; guard SQL, giữ compatibility; dev staff allowlist; Sales 471, kiểm fresh/upgrade/replay và API chain cô lập. |
+| `9bc9757` | Xóa `backend/sales-service/REVIEW_FIX_VERIFICATION.md` theo yêu cầu người dùng. |
+
+Migrations chuyển Lead/Customer hiện dùng `023_sales_lead_customer_conversion.sql`, `024_sales_customer_sales_staff.sql`; không phục hồi hai file cũ đã loại `003_sales_lead_customer_conversion.sql`, `019_sales_customer_sales_staff.sql`. Vehicle dependency/profile đã trả về phạm vi phù hợp, không để gateway chờ Vehicle ngoài yêu cầu. Evidence review: `%TEMP%\mekong-sales-baselines\reviewfix-20261205-200716\`.
+
+## Các phase trước — lịch sử, không phải hiện trạng môi trường
+
+| Phase | Đã bàn giao |
+|---|---|
+| P1–P4 | Nền tảng/security, Customer, Lead/activities và phân công. |
+| P5–P10 | Test drive, báo giá/duyệt, hợp đồng từ reservation, giữ VIN/gia hạn/hủy/hết hạn. |
+| P11–P12 | Sales thu chi hộ và hồ sơ vay; Finance thực thu/chi/giải ngân còn riêng. P12 227 test, race/cleanup 41 UUID đạt. |
+| P13 `3bb683d` | Bàn giao khi đủ tiền/PDI, idempotency; 253 test, cleanup 46 UUID; merge lịch sử `4e995b0`. |
+| P14 `24d2910` | Finance cashier xác nhận cọc/snapshot tiền tuyệt đối; 306 test, 141 HTTP, 8 cặp race; cleanup 56 UUID; merge lịch sử `8abb9a6`. |
+| P15 `b146092` | Analytics Manager/GM và Customer Progress; 342 test, cleanup 7 UUID. |
+| P16 `7e62079` | Security/log filtering/runtime query measurement; 359 test, GET-only kiểm 24 case bật cờ/20 case tắt cờ. |
+| P17 `167938d` | Snapshot contract items; 373 test, smoke/race/cleanup; merge develop lịch sử `4223e2d` từ `73c4dfe`. |
+| P18 | Docker Sales/JDK 21 và smoke container dev; không đồng nghĩa JWT/Compose upstream đầy đủ. |
+| P19 | FE Customers chỉ đọc API thật; 93 test, browser smoke 12/12 dev-header. Phạm vi Customer/Lead đã mở rộng ở các đợt tích hợp sau. |
+| P20 | Guard migration 002 cho v2; không phải giải pháp chuyển legacy v1. |
+| P21 | API upload GPLX/private storage phía Sales; live MinIO/HTTPS/Mobile E2E chưa nghiệm thu. |
+| P22 | Sinh leadCode theo năm UTC; không tự backfill mã cũ. |
+| P23 | API ký hợp đồng, signed_at và Lead WON theo policy. |
+| P24 | Promotions và snapshot báo giá; không stack khuyến mãi. |
+| P25 | Lead contact riêng, phân công/chuyển Customer và phạm vi sở hữu tiếp tục được tích hợp/sửa review. |
+
+Evidence P13–P17 giữ tại `%TEMP%\mekong-sales-baselines\phase13\b21-verified\`, `phase14\live-20261125-045803\`, `phase15\live-20261125-073800\`, `phase16\live-20261125-094800\`, `phase17\live-20261125-215300\`. Các mốc này có đối chiếu baseline 15 bảng theo báo cáo từng phase; P11 chỉ count/updated_at, không suy có checksum toàn dòng. Số test cũ không phải số test hiện tại.
+
+## Backlog và quyết định còn mở — chưa có lệnh triển khai mới
+
+1. DB gốc: duyệt mapping/timezone/SQL, backup/restore và kế hoạch phục hồi trước upgrade; tiếp tục migration đến 025, validate/smoke bản JAR đúng hash.
+2. Catalog: kế hoạch cập nhật existing, bảo toàn ID/tham chiếu, sửa seed liên kết khi được giao; AI hỗ trợ model 4–8 cần chủ AI xử lý.
+3. Lead/AI: Manager tạo chưa phân công, delete/archive nếu cần; chấm lại sau cập nhật, feature calibration, ranking/analytics chỉ từ inference xác minh. Không tự mở rộng API/schema để làm các mục này.
+4. Finance: ledger/idempotency transaction upstream, callback đã xác thực, thu chi hộ/giải ngân/hoàn cọc; Sales vẫn chỉ snapshot/reference. Hủy hợp đồng/giải phóng VIN cần nghiệp vụ và schema được duyệt riêng.
+5. Identity/Vehicle/Customer: JWT thật và ownership end-to-end, Vehicle HTTP/Incoming ETA, Customer–Identity binding đã xác minh; VIN 360 còn riêng.
+6. GPLX/MinIO/HTTPS/Mobile: API đã có không thay nghiệm thu storage/mobile thật. Không ghi backlog cũ “chưa có API upload” là hiện trạng.
+7. Bảo mật/bằng chứng: chưa có xác minh xoay credential từng lộ ở `9084e41`; lưu bằng chứng bền vững ngoài TEMP nếu cần audit. Không commit secret/dump/helper máy cá nhân.
+
+Leader chuẩn bị prompt và xét duyệt khi được giao; chỉ triển khai ngoài 3 tài liệu khi người dùng ra lệnh rõ. Danh sách này không tự kích hoạt công việc.

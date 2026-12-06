@@ -1,195 +1,175 @@
 # BÀN GIAO NGỮ CẢNH – sales-service (Mekong Auto 3S)
 
-Cập nhật 26/11/2026 (sau P0 hotfix và P17). Code Sales đã nghiệm thu tới P17: P0 `48c5beb`, P15 `b146092`, P16 `7e62079`, P17 `167938d`. Nhánh hiện tại `feature/sales-p17-contract-item-snapshots` đã đồng bộ `origin/develop` tại merge `4223e2d` (develop `73c4dfe`) và đã push. Không merge vào `feature/backend-sales`; phase mới tách từ HEAD mới nhất. Trạng thái xoay `SALES_DB_PASSWORD` từng lộ ở `9084e41` vẫn chưa xác minh. P0 đã kiểm chứng Docker init full chain exit 0 trên môi trường cô lập. Backlog tiếp theo tập trung backend.
+Cập nhật **07/12/2026**, đến bản code `83b9f29` trên `feature/sales-ai-lead-scoring`. Giữ tên file cũ để các liên kết bàn giao tiếp tục dùng được. Nội dung này thay thế hiện trạng P17/P19 trước đây; kết quả theo phase là lịch sử kiểm chứng, không phải xác nhận mọi môi trường đã triển khai.
 
-## 1. Master Prompt và quy tắc cứng
+## 1. Vai trò Leader và cách điều phối
 
-**Vai trò:** Senior Backend Engineer phụ trách DUY NHẤT `sales-service`. Mỗi phase chia BƯỚC A (plan/đề xuất) và BƯỚC B (code + test thật), xong mỗi bước DỪNG chờ duyệt. Báo cáo mẫu A–H (Tóm tắt, File, Endpoint, Test thủ công, Khớp FE, Quyết định/câu hỏi mở, Dọn dẹp, Commit) kèm mục "DB" và, từ P13, mục "CHO TUI TỰ COMMIT".
+Theo lệnh người dùng ngày 07/12/2026, Leader chủ yếu **tạo prompt và xét duyệt cho 3 agent khác**, không mặc định làm thay agent. Quy định đầy đủ tại [AGENTS.md](AGENTS.md).
 
-**Tech stack:** Java 21 (pom: `java.version/source/target=21`, chưa có `maven.compiler.release`), Spring Boot 3.5.x, Spring Data JPA, Spring Security (`@PreAuthorize`), jakarta.validation, PostgreSQL 17, `ddl-auto=validate` (không tắt). `controller → service → repository`, DTO tách entity, mapper thủ công. Không thêm dependency, không H2/Testcontainers.
+- Luật cố định bổ sung: người dùng là trung gian duy nhất. Leader gửi prompt để người dùng chuyển cho agent, nhận báo cáo qua người dùng rồi review/soạn prompt tiếp; không tự liên hệ, khởi chạy hoặc giao việc trực tiếp cho các agent. Cách điều phối trực tiếp ở đợt trước chỉ là lịch sử.
+- Khi chưa có lệnh thực hiện, Leader chỉ chỉnh sửa `AGENTS.md`, file bàn giao này và `PROGRESS.md`. Được đọc source, Git status/diff và log có sẵn để review/soạn prompt; không tự sửa code/SQL/config/test/tài liệu khác, tạo file hỗ trợ, chạy test/build/runtime/DB hoặc thao tác Git ghi.
+- Chỉ trực tiếp triển khai khi người dùng yêu cầu rõ hành động/phạm vi. Báo cáo lỗi, kết quả agent, backlog hoặc quyền của phase cũ không tự cấp lệnh triển khai mới. Cập nhật 3 tài liệu không bao gồm commit/push.
+- Mặc định Agent 1 và Agent 2 nhận phần triển khai không chồng file; Agent 3 review độc lập. Prompt nêu HEAD nền, mục tiêu, file sở hữu, giới hạn, phụ thuộc, kiểm thử, bằng chứng, điều kiện dừng. Trả prompt trong hội thoại nếu chưa được yêu cầu tạo file.
+- Một đầu mối Git do người dùng giao; không build chung `target/` đồng thời. Chốt hash/log sau khi agent ngừng sửa. Xét duyệt từng mục PASS/FAIL/chưa xác minh, tách mock, PostgreSQL cô lập, runtime và DB gốc. Không coi báo cáo hoặc JAR cũ là bằng chứng bản cuối.
+- Giữ bước A (khảo sát/plan) và B (code/test); dừng đúng mốc người dùng yêu cầu. Không tự mở phase tiếp theo.
 
-**Kiểu dữ liệu:**
-- ID nội bộ `UUID`. VIN `String` 17 ký tự (regex `^[A-HJ-NPR-Z0-9]{17}$`, uppercase, WMI `MR2/MR0/RKL/RL4/JTN`).
-- Tiền `BigDecimal(15,2)`, không `float/double`: scale > 2 → 400 (`1.001`), `1.000` hợp lệ, JSON số dạng thường, vượt phạm vi → 422. **Kiểm giới hạn trên giá trị đã gộp/tổng, không chỉ từng khoản.** Làm tròn `HALF_UP`, scale 2.
-- Thời gian `OffsetDateTime/Instant` ↔ `TIMESTAMPTZ`; request bắt buộc offset, response UTC ISO-8601.
-- ID liên service (`model_id`, `variant_id`...) không có FK xuyên DB.
+## 2. Git và phạm vi đã tích hợp
 
-**Contract chung:**
-- Prefix `/api/v1/sales`; response `{data, message?, meta?}`.
-- Paging **1-based** `{page, pageSize, total, totalPages}` (mặc định 20, tối đa 100, sort whitelist + khóa phụ id).
-- Lỗi **6 field** `{status, code, message, details, timestamp, path}`; không lộ SQL/constraint/PII, không log dữ liệu cá nhân.
-- Status 400/401/403/404/409/422; 503 cho lock timeout, Vehicle lỗi, cờ tắt.
-- CORS chỉ `GET, POST, PATCH, OPTIONS` (PUT/DELETE bị chặn 403).
+- Workspace: `D:\HKDN\hỗ trợ fix`; remote `https://github.com/Mekong-Auto/Mekong-Auto-Project.git`.
+- Nhánh hiện tại: `feature/sales-ai-lead-scoring`; HEAD code và remote-tracking tương ứng: `83b9f2906ca2bdfefb6eefa8f6517eb21a3ea81e`. Mốc này có trước đợt sửa 3 tài liệu, không xác nhận đã merge `develop`.
+- Ba nhánh nguồn đã tích hợp theo commit tại đợt bàn giao: Customer `feature/tao-giao-dien-customer` (`46269d4`), Lead `feature/tao-giao-dien-lead` (`80dda52`, đã nằm trong Customer), backend `feature/lead-customer-backend` (`b6f8619`). Không tự kết luận các thay đổi phát sinh sau các mốc này cũng đã đồng bộ.
 
-**RBAC (mã trần, converter chuẩn hóa `ROLE_...`):**
-- `CAR_SALES_STAFF`: chỉ dữ liệu của mình, người khác → **404** (riêng ghi trên bàn giao của người khác → **403**).
-- `SALES_MANAGER`: toàn quyền nghiệp vụ Sales, **nhưng KHÔNG được xác nhận tiền** (chỉ FINANCE_CASHIER).
-- `GENERAL_MANAGER`: chỉ đọc.
-- `FINANCE_CASHIER`: chỉ đọc ở Sales, **ngoại lệ từ P14: là role DUY NHẤT ghi `confirm-deposit` và `confirm-payment`**.
-- `SYSTEM_ADMIN`: 403 hầu hết endpoint, không sửa số liệu kinh doanh/dòng tiền. `CUSTOMER`: 403 hầu hết endpoint, ngoại lệ xem bản rút gọn biên bản bàn giao `COMPLETED` của chính mình.
-- Anonymous 401. Staff gửi filter `salesStaffId` → 403.
-- Tài liệu Role của Sale (ma trận D): `CAR_SALES_STAFF` (tài liệu ghi `SALES_STAFF`) được hoàn tất bàn giao khi đủ điều kiện, Manager giám sát/xử lý ngoại lệ.
+| Mốc | Nội dung |
+|---|---|
+| `40f000b` | Khôi phục `LeadsPage.tsx` bị cắt còn 12 dòng; sửa lỗi TypeScript trên nhánh `fix/staff-sales-leads-page`. |
+| `0349f68` | Merge backend Lead/Customer vào nhánh sửa FE, xử lý conflict và hồi quy. |
+| `8c80a99` | Đồng bộ FE–BE Lead: contact riêng, chuyển Customer tường minh, danh sách nhân viên/lịch sử phân công, bỏ đổi WON thủ công. |
+| `415c0c9`, `b6f4914` | Tích hợp 3 nhánh vào `integration/sales-lead-customer`, giữ luồng Sales hiện có. |
+| `637381e`, `9bc9757` | Sửa các mục review PR90–93; bỏ migration/overload cũ, siết dev staff; xóa `backend/sales-service/REVIEW_FIX_VERIFICATION.md` theo yêu cầu. |
+| `430163f` | Nhánh riêng `feature/sales-legacy-v1-upgrade`: migration bảo toàn v1, bootstrap an toàn, kiểm thử PostgreSQL 17, VIN MHF. |
+| `cb85e1c` | Push hai SQL PostgreSQL `02_vehicle.sql`, `03_sales.sql` với danh mục 8 dòng xe/32 phiên bản. |
+| `83b9f29` | Sales gọi AI khi tạo Lead, lưu metadata, FE phân biệt điểm thật với chưa chấm. |
 
-**Dev Auth:** chỉ khi profile `dev` + `sales.security.dev-auth-enabled=true` + bind loopback + không production/staging; header `X-Dev-User-Id` / `X-Dev-Role`; không có role mặc định; có startup guard. UUID seed (prefix `11111111-1111-4111-8111-111111111`): admin `101`, GM `102`, sales.manager `103`, staff01 `104`, staff02 `105`, finance `110`, khách `201`/`202`. Manager 2 fixture: `77777777-7777-4777-8777-777777777777`.
+CI đã ghi nhận cho `83b9f29`: [Backend thành công](https://github.com/Mekong-Auto/Mekong-Auto-Project/actions/runs/47688555292), [Frontend/Mobile thành công](https://github.com/Mekong-Auto/Mekong-Auto-Project/actions/runs/47688556142). Đây là kết quả workflow đã bàn giao, không thay thế runtime production.
 
-**Cấm tự ý:** đổi schema (chỉ ĐỀ XUẤT SQL), sửa ngoài `backend/sales-service/` (trừ khi được duyệt riêng, vd. di dời SQL), sửa `.env.local`, thêm dependency, làm trước phase. Mơ hồ thì hỏi; tài liệu mâu thuẫn thì liệt kê, không tự chọn. Không để `.phase-tmp/`, không dừng/kill tiến trình Java, xóa script tạm.
+### Kiểm chứng catalog chỉ trong BE Sales — 07/12/2026, chưa commit
 
-**Quy tắc Git (cập nhật sau P16):** phase mới tạo nhánh `feature/sales-p<số>-<tên>` từ HEAD mới nhất của chuỗi Sales hiện tại (giữ cả code đã nghiệm thu `7e62079` lẫn `AGENTS.md`/tiến độ); một đầu mối Git duy nhất khi 3 agent dùng chung working tree; Technical Lead được phép tự review/soạn bước tiếp theo và agent tự `add`, `commit` (đúng phạm vi, không `git add .`) và `push` nhánh phase sau khi hoàn tất kiểm thử/cleanup mà không cần hỏi lại thao tác Git đã ủy quyền; **không merge ngược** vào nhánh phase cũ hoặc `feature/backend-sales`; merge, xóa nhánh và force-push không nằm trong quyền tự động. Giữ nguyên quyền riêng của user với SQL ghi, JAR và giới hạn module.
+Người dùng giao chỉ làm phần thuộc BE Sales. Agent 1 và Agent 2 triển khai kiểm thử ở các file riêng; Agent 3 review độc lập và là đầu mối Maven. Khảo sát xác nhận code nghiệp vụ đã nhận model/variant động, không có giới hạn 3 dòng/12 phiên bản cần sửa. Không hardcode giới hạn 8/32 hoặc thêm policy cấm xe khác model quan tâm của Lead.
 
-**Quyền DB ủy quyền:** chỉ `mekong_sales` (và `mekong_vehicle` đọc), không in mật khẩu (nạp biến `SALES_DB_*` từ `.env.local` vào process, không echo). Truy vấn kiểm tra chỉ đọc tự do. Migration chỉ chạy đúng SQL đã "ĐƯỢC DUYỆT" (backup `pg_dump`, một transaction, guard). Cấm DROP/TRUNCATE/CASCADE.
+- Thay đổi chỉ trong `backend/sales-service`: `LeadScoringClientTest`, `LeadServiceTest`, `DevJdbcVehicleClientTest`, `QuotationServiceTest`, `DOCKER.md`. Giữ nguyên production code, config AI mặc định, API/schema/dependency; không sửa FE, AI, Vehicle, SQL hay DB gốc.
+- Thêm 40 lượt regression: model 4–8 qua real scoring client với mock HTTP không request vẫn tạo/đọc Lead đúng ID và metadata chưa hỗ trợ; capability tương lai qua mock gửi nguyên ID, không suy AI thật đã hỗ trợ; lookup đủ variant 13–32 giữ model/tên/giá và SQL bind; quotation variant 32 cùng promotion Veloz/snapshot/replay, unknown variant và promotion sai model còn bị chặn.
+- Maven JDK 21: `mvn -B -o -Dmaven.repo.local=C:\Users\pc\.m2\repository -pl sales-service -am test` từ `backend/` đạt **529/529 test, 0 failure/error/skipped**, kết thúc `2026-12-07T03:11:33+07:00`. Lượt đầu dùng cache mặc định thiếu dependency và không truy cập được Central; lượt offline dùng cache có sẵn đạt, không đổi dependency.
+- Log `%TEMP%\mekong-sales-catalog-be-20261207\mvn-sales-catalog-test-offline.log`, SHA-256 `4CF0363C7A5B88182DE1D5C2B3EEB37A53160238709D2D15DD7260DA997FAA73`. Kết quả là unit/mock/service regression, không thay nghiệm thu DB catalog hoặc AI thật cho model 4–8. Không package/chạy JAR mới, không commit/push; CI nêu trên vẫn thuộc commit `83b9f29`.
 
-**Quy trình SQL ghi (từ P13, bắt buộc):** (1) mọi SQL ghi (fixture đặc biệt như đặt reservation hết hạn, cleanup) phải được **IN NGUYÊN VĂN trong câu trả lời**, không chỉ link file (người duyệt không mở được file trong `%TEMP%`); (2) **diễn tập bằng `ROLLBACK` trước** rồi mới chạy thật bằng `COMMIT` sau khi được duyệt; (3) có guard `current_database()`, `ROW_COUNT` đúng kỳ vọng, `WHERE` khóa theo UUID manifest + marker; (4) nếu guard/checksum raise lỗi thì DỪNG và báo, không sửa script để ép chạy; (5) **không dùng SQL để dựng trạng thái nghiệp vụ** (vd. `FULLY_PAID`): fixture đi qua API, chỉ trừ đúng các tình huống API không dựng được (reservation hết hạn).
+### Nghiệm thu bổ sung binding và VIN–variant — PASS lúc 04:35:50 ngày 07/12/2026
 
-**Seed/baseline/dọn dữ liệu:**
-- Trước request đầu tiên chụp baseline 13 bảng sales + `vehicle_inventory`/`pdi_inspections` (số dòng + checksum PK/`updated_at` + checksum toàn dòng). **Lưu script checksum + kết quả bền vững ngoài repo** tại `%TEMP%\mekong-sales-baselines\<phase>\`, không xóa cùng script HTTP tạm, để cuối phase so lại đúng thuật toán. **Nên sao thư mục `%TEMP%\mekong-sales-baselines\` (P11–P14) sang nơi an toàn**, Windows có thể dọn Temp.
-- Mọi lệnh ghi chỉ nhắm UUID do agent tạo (ghi manifest ngay khi nhận response), lệnh lên seed chỉ là GET. Khách test tiền tố `TEST-Pxxx` (kèm run-id).
-- Cleanup: một transaction có `LOCK TABLE`, guard FK hai chiều, marker kiểm hai chiều (có marker mà không trong manifest, hay ngược lại, đều dừng), chỉ COMMIT khi `RETURNING` khớp manifest, và (từ P14) tính lại checksum 13 bảng Sales ngay trong transaction so với baseline; sau COMMIT so lại 15 bảng ngoài transaction.
-- Race: từ P13 chạy **2 lượt** mỗi kịch bản (thay quy ước ≥3 lượt cũ), mỗi lượt dùng contract/reservation/VIN riêng, hai request thật sự đồng thời (có mốc thời gian chồng lấn), kèm SELECT trạng thái/`xmin`/`updated_at` trước và sau.
+Sau audit do người dùng chuyển, Agent 1 bổ sung 3 test binding trong `LeadScoringConfigTest`; Agent 2 bổ sung 2 test mismatch/match variant 32 trong `VinReservationServiceTest`. Agent 3 review và chạy Maven; Leader chỉ đối chiếu bằng chứng, không chạy thay.
 
-**Quy tắc kỹ thuật tái dùng:**
-- `updated_at` do DB trigger làm chủ: `saveAndFlush` + `refresh` trước khi dựng response. Replay/no-op không đổi `updated_at`.
-- PATCH rỗng/giống hệt không UPDATE (chứng minh bằng `xmin`, đọc lại `xmin` ngay trước mỗi case).
-- Khóa dòng (kèm owner với Staff) trước khi kiểm trạng thái; advisory lock có namespace riêng; bắt unique violation theo tên constraint thật. Thứ tự khóa luôn **contract → handover → reservation** (hồ sơ con sau contract), trong transaction thật (tránh self-invocation).
-- Gọi `VehicleClient` TRƯỚC khi mở transaction ghi.
-- Mỗi phase kiểm race (2 lượt) và ma trận 6 role + anonymous.
-- **Bài học chỉ lộ khi chạy JAR/PostgreSQL thật (mock test không bắt được):** (1) `@PathVariable/@RequestParam/@RequestHeader` phải có tên tường minh; (2) `@ConditionalOnBean` trên service khiến service vắng mặt → 500 (sửa bằng wiring tường minh + wiring test); (3) DTO PATCH phân biệt field vắng với `null` tường minh, field bắt buộc gửi null → 400; (4) `GlobalExceptionHandler` phải log class + message đã lọc cho 400/500; (5) PATCH `{}` kiểm bằng Jackson thật; (6) JSON body test phải hợp lệ (đã có lần mẫu thiếu dấu nháy), luôn gửi bằng file `--data-binary`.
+- Lượt đầu: 534 test, 3 failure tại test context chuyển chuỗi thành List<Integer>. Agent 1 sửa harness bằng `ApplicationConversionService` trong initializer trước tạo bean; giữ đủ case, không sửa production/YAML/dependency.
+- Bản cuối: targeted `LeadScoringConfigTest` **5/5**, full `mvn -B -pl sales-service -am test` **534/534**, 0 failure/error/skipped; `VinReservationServiceTest` **11/11**. JDK 21.0.10, kết thúc `2026-12-07T04:35:50+07:00`.
+- Hash bản được nghiệm thu: `LeadScoringConfigTest.java` = `7927FABBC3970CD1301196E88C21AC7FC06C6F539A40EE9EB5743F5FA52BB9AE`; `VinReservationServiceTest.java` = `3B0E54D2EF62059630C139CB97A1EDEEDC3009A5B249B3DD7607AF3C1F9DAC37`.
+- Evidence tại `%TEMP%\mekong-sales-ai-scoring\`: targeted `mvn-targeted-LeadScoringConfigTest.log` (SHA-256 `EFF8086F8D86C83B2B6587CF4F2533EC8085D6D2074DD84C95C877E23CAFF9E1`); full `mvn-sales-am-test-pass.log` (SHA-256 `598BA7C8FE3435E3767A4410899FECA79F7233AE91EDC461EE126B9DC79E644A`). Log failure `mvn-sales-am-test-final.log` giữ nguyên để đối chiếu.
+- Chốt PASS phạm vi Spring context/unit/mock/service regression. Tổng thay đổi BE đang chờ commit là 6 file test + DOCKER.md; không thay production, API/schema/default AI, không package/chạy JAR hoặc tác động DB/container. Không kết luận DB thật có catalog mới hoặc AI thật đã hỗ trợ model 4–8. Không tự mở phase hay commit/push.
 
-**Giao thức chạy app (đã chốt):** user TỰ chạy app trong terminal PowerShell riêng (Ctrl+C app cũ, kiểm cổng 8082 trống, nạp `SALES_DB_URL/USERNAME/PASSWORD` từ `backend/sales-service/.env.local` vào process, chạy `C:\Users\pc\.jdks\jbr-21.0.10\bin\java.exe -jar backend\sales-service\target\sales-service-1.0.0-SNAPSHOT.jar`) và tự kiểm `curl.exe -m 10 http://127.0.0.1:8082/health`; agent chỉ gọi HTTP bằng `curl.exe --data-binary "@file"` (JSON UTF-8 không BOM, timeout 30s, ghi kết quả ra file rồi đọc), không khởi động/dừng/kill Java; build lại JAR thì nhờ user Ctrl+C trước. Cờ khởi động: `--spring.profiles.active=dev --server.address=127.0.0.1 --server.port=8082 --spring.jpa.hibernate.ddl-auto=validate --sales.security.dev-auth-enabled=true --sales.vehicle.dev-jdbc-enabled=true --sales.vin-reservation.expiry-job-enabled=false` và `--sales.features.{test-drives,quotations,vin-reservations,contracts,registration-expenses,bank-loan-dossiers,vehicle-handovers,finance-confirmations}-enabled=true`. Mặc định (application.yml) các cờ handover/finance-confirmations đều **false**, chỉ bật ở profile dev.
+## 3. Contract và quy tắc kỹ thuật cần giữ
 
-## 2. Trạng thái DB (PostgreSQL 17 local)
+**Chẩn đoán IDE cập nhật 07/12 lúc 04:45:03 +07:** Agent 3 đã chạy `mvn -B -pl sales-service -am clean test-compile` bằng JDK 21, biên dịch lại 258 main và 72 test/helper Java, BUILD SUCCESS. Cả 4 class IDE báo thiếu đều tồn tại/tracked/đúng package; hash `LeadServiceTest` vẫn `40DBB3A28D3A8A4C62701048E7C2952AB2538C4DA03BD581E6D9EAC7D8756B48`. Không tái hiện lỗi bằng javac, chưa xác định cụ thể nguyên nhân IDE hoặc quan sát hết lỗi; ưu tiên reload Maven/Java Language Server, kiểm JDK 21 và Maven project import. Không sửa source để che diagnostic. Log `%TEMP%\mekong-sales-ai-scoring\mvn-clean-test-compile.log`, SHA-256 `0EE6E97605FC7EFD2F6FAA4750853A9B8DE31AE20E7380C728CAF3E8C5B0EA93`. Đây là compile, không phải chạy lại 534 test. Sau clean, JAR `sales-service/target/sales-service-1.0.0-SNAPSHOT.jar` không còn; thông tin JAR AEF2EBCD... trong tài liệu là lịch sử, không coi là artifact đang có trên đĩa.
 
-- **Schema v2 đã nạp** (22/11). Các migration cũ (TIMESTAMPTZ, cột duyệt báo giá, cột hợp đồng) đã **mất** cùng `DROP SCHEMA public CASCADE`. Hiện **không có migration nào chạy thêm** trên v2. (Khảo sát 25/11 ghi container Docker `mekong-postgres-17` đang Exited; DB dùng để kiểm thử ở các phase là PostgreSQL local, cần thống nhất lại khi viết tài liệu cho nhóm.)
-- `mekong_identity`: 6 bảng (11 role, 13 user). `mekong_vehicle`: 5 bảng (300 VIN, 12 variant, 185 PDI), sales chỉ đọc qua adapter JDBC read-only (ngoại lệ tạm thời, chỉ profile dev).
-- `mekong_sales`: 13 bảng, seed: customers 400, leads 1000, lead_assignments 0, lead_activities 2, test_drive 2, promotions 1, quotations 201, vin_reservations 201, contracts 200, contract_items 3, registration_expenses 199 (49 `PREPARING` / 150 `SETTLED`, `case_code` `DKH-2026-0001..0200`), bank_loan_dossiers 2 (`DISBURSED` + `UNDER_REVIEW`, cả hai contract `FINANCING`), vehicle_handovers 150. **Sau mọi lần dọn Phase 11, 12, 13, 14, 15/15 bảng khớp baseline** (P12, P13, P14 khớp cả count + hai checksum; P11 chỉ khớp count + chứng minh `updated_at` seed không đổi).
-- 9 trigger (8 `updated_at` + `trg_enforce_handover_gate`), index `uq_vin_reservations_active_vin`, 34 cột TIMESTAMPTZ. `trg_enforce_handover_gate`: biên bản phải khớp VIN hợp đồng, `contract_status = 'FULLY_PAID'` và `paid_amount >= total_price` ngay từ INSERT `DRAFT`, `COMPLETED` đòi `pdi_passed_snapshot = true`. Có `UNIQUE(vehicle_handovers.contract_id)` và `UNIQUE(sales_contracts.vin)`; `chk_contract_fully_paid_amount` (FULLY_PAID đòi `paid_amount >= total_price`); `chk_locked_requires_deposit` (LOCKED đòi `deposit_id`, chỉ là tham chiếu logic sang Finance, không FK).
-- `sales_contracts.reservation_id` nullable ở schema nhưng API tạo hợp đồng yêu cầu reservation.
-- Catalog contract status: `DRAFT`, `DEPOSITED`, `DISBURSED`, `FULLY_PAID`, `CANCELLED` (seed chỉ có `DEPOSITED` 15, `FULLY_PAID` 185). Không có trigger kiểm chuyển trạng thái hợp đồng.
-- `mekong_finance` **chưa nạp**, `finance-service` chỉ là skeleton, `FinanceClient` chỉ là stub → tiền cọc/thanh toán tạm do `FINANCE_CASHIER` xác nhận trong Sales (P14).
-- Bản SQL đã nạp là bản **đã sửa** (`location VARCHAR(100)`; UUID `l000000N`→`5000000N`, `p0000001`→`60000001`), SHA-256 bắt đầu `56f6b1b5fa936194` (02) và `ef66722cb9686cad` (03). Hai file 02/03 trong thư mục upload lần trước có **mã băm khác** (có `NVARCHAR(64)`), đừng nạp nhầm.
-- Backup: `mekong_sales-before-v2-20261122-102452426.dump` (`$env:TEMP`).
-- Seed bất thường:
-  - 1 reservation seed `PENDING_DEPOSIT` (VIN `MR0KB9CD5L5340503`) đã quá hạn nhưng vẫn "hoạt động", nên job hết hạn **tắt** trên DB thật. Vì vậy case "reservation hết hạn" phải dựng bằng SQL fixture có duyệt (đặt `expires_at` quá khứ trên reservation do agent tạo).
-  - 600/1000 lead seed có `customer_id` null.
-  - VIN vừa `LOCKED` vừa thuộc hợp đồng `DEPOSITED` là dữ liệu minh họa, không dùng trong test.
-  - Catalog Vehicle: 0 VIN có PDI `FAILED` → nhánh `FAILED` chỉ kiểm bằng unit test; VIN PDI `PASSED` và `PENDING` đủ dùng.
+- Java 21, Spring Boot 3.5.16, PostgreSQL 17, `ddl-auto=validate`; không tự thêm dependency hoặc mở phạm vi ngoài module được giao.
+- Sales dùng `/api/v1/sales`, response `{data, message?, meta?}`, paging 1-based; lỗi `{status, code, message, details, timestamp, path}`. ID UUID, tiền BigDecimal/HALF_UP scale 2, timestamp API có offset.
+- Staff chỉ thao tác dữ liệu thuộc phạm vi được giao; Manager quản lý Sales; GM chỉ đọc. Finance xác nhận tiền theo ngoại lệ riêng bên dưới; không cấp quyền đó cho Manager/Admin/Customer. Giữ kiểm tra URL, method và service/ownership.
+- Spring MVC đặt tên tường minh cho path/query/header. PATCH rỗng/giống hệt phải giữ timestamp; `updated_at` do trigger quản lý, response sau ghi dùng flush/refresh. Không lộ SQL, token, secret hoặc PII trong log/response.
+- Dev auth chỉ profile dev + bật cờ + loopback, cấm production/staging. Không trộn Bearer và dev header. Dev staff directory dùng allowlist `sales.security.dev-staff-ids` (`SALES_DEV_STAFF_IDS`), không chấp nhận UUID bất kỳ; JWT mode còn phụ thuộc Identity thật.
+- Vehicle HTTP adapter và Finance upstream đầy đủ chưa nghiệm thu; `DevJdbcVehicleClient` chỉ dành dev, không coi adapter này là tích hợp production.
+- Giữ giới hạn chạy JAR, baseline/manifest, SQL ghi và cleanup trong AGENTS.md. Người dùng tự chạy/dừng JAR mặc định; các lần chạy container cô lập trước đây là bằng chứng theo phạm vi đã được giao, không cấp quyền chạy lần mới.
 
-## 3. Đã hoàn thành
+## 4. Sales và Lead hiện đã có
 
-**Package** `com.mekong.sales`: `config`, `security`, `controller`, `service`, `repository`, `entity`, `dto.request/response`, `exception`, `mapper`, `client` (`VehicleClient`, `DevJdbcVehicleClient`, `FinanceClient`, `StubFinanceClient`). Cờ `sales.features.*` + startup guard; cờ tắt → 503 `FEATURE_REALIGNING_IN_PROGRESS`. **359 test Maven đậu (0 failure/error/skip) trên JDK 21.0.10** (227 → 253 P13 → 306 P14 → 342 P15 → 359 P16), gồm unit, `@WebMvcTest` và `@SpringBootTest` mock repository (không thay thế kiểm chứng PostgreSQL thật). Kiểm tích hợp thật làm qua JAR + HTTP + SQL.
+- Customer: API danh sách/chi tiết/tạo/sửa và phạm vi sở hữu; FE Customers đã tích hợp API. Customer ID khác Identity user ID, `user_id` nullable; chưa có luồng liên kết tài khoản đã xác minh đầy đủ.
+- Lead: tạo bằng contact riêng, không buộc tạo Customer trước; vẫn giữ tương thích request `customerId` cũ. Có xem/sửa, hoạt động, phân công, danh sách nhân viên, lịch sử phân công phân trang và luồng match/preview/chuyển Customer tường minh. `contactEmail`/`contactAddress` tùy chọn ở backend.
+- `leadCode` được sinh theo năm UTC `LEAD-YYYY-NNNN`, không tự backfill mã cũ. Staff tạo tự gán mình; **backend hiện vẫn yêu cầu Manager truyền `assignedSalesStaffId`**. Không ghi rằng Manager tạo Lead chưa phân công đã đồng bộ hoàn toàn chỉ vì UI có lựa chọn để trống.
+- Trạng thái tiến tới `CONTACTED/TEST_DRIVEN/NEGOTIATING`, LOST theo policy; không PATCH WON thủ công. Luồng ký hợp đồng (`POST /contracts/{id}/sign`) ghi `signed_at` và chuyển Lead WON theo policy/khóa hiện có. Xác nhận tiền không thay vai trò của ký hợp đồng.
+- Test drive: chống trùng lịch theo VIN/staff, hoàn tất/hủy/feedback. Sales đã hỗ trợ VIN WMI `MHF` ngoài danh sách trước đó; DB existing phải có constraint phù hợp.
+- Quotation: nháp/submit/approve/reject, tính tiền BigDecimal; P24 có promotions và snapshot khi áp dụng/thay/bỏ trên DRAFT, không cộng chồng. Hợp đồng đã có snapshot items từ báo giá (P17); không còn backlog “chưa ghi item/chưa ký”.
+- VIN reservation: giữ xe/gia hạn/hủy/hết hạn, xác nhận cọc; hợp đồng từ reservation; thu chi hộ, hồ sơ vay, bàn giao, analytics và Customer Progress đã có phạm vi Sales được nghiệm thu trước đây. Không suy rằng mọi màn hình Staff/Customer đã nối toàn bộ API.
+- Còn thiếu nghiệp vụ: hủy hợp đồng/giải phóng VIN/hoàn tiền đồng bộ; xóa hoặc lưu trữ Lead nếu cần; xác minh liên kết Customer–Identity; Finance ledger/giải ngân/quyết toán thực tế; Incoming/ETA/VIN 360 theo upstream.
 
-**Entity:** Customer, Lead, LeadAssignment, LeadActivity, TestDriveAppointment, SalesQuotation, VinReservation, SalesContract, SalesContractItem, RegistrationExpense, BankLoanDossier, VehicleHandover (+ `HandoverStatus`).
+### Xác nhận tiền và bàn giao (giữ policy P14)
 
-**Customer:** `GET/POST /customers`, `GET/PATCH /customers/{id}`. Staff và Manager ghi, GM và Finance đọc. Có `preferredContactMethod` (mặc định `PHONE`), `consentMarketing`; trùng SĐT/giấy tờ → 409.
+Chỉ `FINANCE_CASHIER` ghi `POST /vin-reservations/{id}/confirm-deposit` và `POST /contracts/{id}/confirm-payment`. Sales giữ reference/snapshot, không giữ sổ giao dịch Finance.
 
-**Lead (P3, P4, 8.5a):**
-- Endpoint: `/leads`, `/leads/{id}`, `PATCH .../status`, `PATCH .../assignment`.
-- Trạng thái `NEW → CONTACTED → TEST_DRIVEN → NEGOTIATING` (không lùi); `LOST` từ trạng thái chưa kết thúc; `WON` không đặt được qua API; `WON/LOST` là cuối.
-- Staff tạo thì tự gán owner; Manager phải gửi `assignedSalesStaffId`. `aiScore`/`aiClassification` chỉ đọc (chưa tích hợp `ai-service`).
-- Gán lại chỉ Manager, ghi 1 dòng `lead_assignments` cùng transaction; gán lại đúng owner là no-op; lead `WON/LOST` → 422.
-- Filter `overdue=true`, sort `aiScore`. Gán lại lead không đổi owner của lịch/báo giá/hợp đồng đã có.
-- `lead_code` hiện **không** được sinh khi tạo lead (cột `insertable=false`, schema nullable, không generator) – nợ CRM (TD-06).
+- Confirm cọc: PENDING_DEPOSIT còn hạn → LOCKED; cùng reference khi LOCKED là no-op, reference khác/trùng nơi khác → 409; trạng thái cuối → 422. Advisory theo depositId trước khóa reservation, lấy thời gian DB sau khóa.
+- `confirmedPaidAmount` là tổng tuyệt đối gồm cọc, > 0, không vượt giá và không giảm; bằng hiện tại là no-op nếu các guard còn hợp lệ. Reservation phải LOCKED và có depositId; chặn contract CANCELLED/handover COMPLETED. Thiếu tiền → DEPOSITED, đủ → FULLY_PAID, cho phép từ DRAFT lên thẳng FULLY_PAID.
+- Khóa `contract → handover → reservation` khi cần các dòng này. Không tự đổi lock graph của luồng ký/Lead hoặc policy hủy. Confirm không tự ký, không tự tạo DISBURSED. No-op giữ `xmin/updated_at`.
+- Hoàn tất bàn giao đòi FULLY_PAID + đủ tiền + PDI PASSED; khi hoàn tất mới chuyển reservation CONVERTED_CONTRACT. Cờ finance-confirmations mặc định false/dev true; 401/403 xử lý trước 503 do cờ tắt.
 
-**Lead activity (3b):** `GET/POST /leads/{id}/activities`, bất biến (PATCH/DELETE → 405), 8 loại theo CHECK. POST khóa dòng lead → INSERT → chỉ UPDATE lead khi đổi: `lastContactDate` chỉ tăng, `nextFollowUpDate` đặt khi là hoạt động mới nhất. `nextActionAt` phải sau `occurredAt` (422); `occurredAt` không quá tương lai 5 phút. Lead `WON/LOST` vẫn lưu hoạt động nhưng không cập nhật lead.
+## 5. AI Lead Scoring — bản mới nhất
 
-**Test drive (8.5b):** `/test-drives` (+ `/status`, `/feedback`). `end_at = start + 60 phút`. Chống trùng theo khoảng giao nhau cùng VIN hoặc cùng staff (409 `TEST_DRIVE_CONFLICT`, advisory lock). `SCHEDULED → COMPLETED|CANCELLED`; feedback chỉ khi `COMPLETED`. Chưa có endpoint cho khách vãng lai đặt lịch trên Customer Portal.
+### Luồng và dữ liệu lưu
 
-**Quotation (8.5c):** `/quotations` (+ `submit`, `approve`, `reject`).
-- `total = base + accessories + registrationFee + insurance − discount`; `requiresManagerApproval = discount > base × limit%` (mặc định **0%**, hạn mức thật chưa có).
-- Submit tính lại cờ: vượt → `PENDING`, trong hạn mức → tự `APPROVED`. Approve/reject chỉ Manager, cấm tự duyệt (422). Reject cần `reason`.
-- `quotationCode` `BG-YYYY-NNNN` (advisory lock). Quá `validUntil` thì submit/approve → 422, reject vẫn được.
+`LeadService.create()` gọi `POST /api/ai/lead-score` **một lần trước transaction ghi**, không gọi lại khi retry cấp mã Lead. HTTP correlation dùng UUID riêng, không gửi contact/PII làm định danh. Không sửa mô hình hoặc code ai-service trong đợt này.
 
-**VIN reservation (9a + P13 + P14):** `/vin-reservations` (+ `extend`, `cancel`, **`confirm-deposit` từ P14**).
-- Tạo `PENDING_DEPOSIT` từ báo giá `APPROVED`, giữ 48 giờ, mỗi báo giá một lệnh hoạt động. Kiểm variant, trạng thái kho, chưa có hợp đồng dùng VIN.
-- Extend chỉ Manager (≤72 giờ/lần, tổng ≤14 ngày). Staff chỉ hủy `PENDING_DEPOSIT` của mình; Manager hủy cả `LOCKED`.
-- Reservation đã có hợp đồng thì không hủy/expire được (422 `RESERVATION_HAS_CONTRACT`).
-- `LOCKED` nay đạt được qua `confirm-deposit` (P14). `CONVERTED_CONTRACT` đạt khi bàn giao `/complete` (P13).
+- Thành công: xác minh response/correlation, probability hữu hạn trong 0..1, level/model_version hợp lệ; `aiScore = probability × 100`, HALF_UP scale 2; classification theo level. Lưu status SCORED, model version và thời điểm chấm.
+- AI hiện chỉ hỗ trợ model ID 1–3; Sales có ID 1–8. ID chưa hỗ trợ → UNSUPPORTED_INPUT và không gọi HTTP; thiếu min/max budget → INSUFFICIENT_DATA, không tự bù dữ liệu thiếu bằng 0. Không tự ánh xạ ID mới sang model khác.
+- New Lead dùng các đặc trưng khởi tạo theo prototype hiện có (prior score/classification và bộ đếm liên hệ bằng giá trị ban đầu); đây không phải bằng chứng độ chính xác ML. Cần chủ AI xác nhận feature contract/calibration khi mở rộng model, nguồn và missingness.
+- AI lỗi vẫn tạo Lead HTTP 201. Giá trị vật lý tương thích có thể là 0/COLD, nhưng metadata phân biệt với kết quả AI thật; không có cơ chế tự chấm lại hay ghi đè điểm cũ khi upstream lỗi.
 
-**Contract (8′ + P12 + P14):** `GET/POST /contracts`, `GET/PATCH /contracts/{id}`, **`POST /contracts/{id}/confirm-payment` (P14)**.
-- Tạo `DRAFT` từ `reservationId` (reservation `PENDING_DEPOSIT` còn hạn hoặc `LOCKED` đều được); `totalPrice = quotation.totalAmount − registrationFeeEstimated`. Số hợp đồng `HDMB-YYYY-NNNN`, retry ≤5.
-- PATCH chỉ `paymentMethodExpected` (CASH/BANK_TRANSFER/FINANCING/OTHER, mặc định `BANK_TRANSFER`), chỉ khi `DRAFT`. Từ P12: chặn đổi khỏi `FINANCING` khi đã có hồ sơ vay chưa `REJECTED/CANCELLED` → `422 LOAN_DOSSIER_EXISTS`.
-- **Chưa có:** hủy hợp đồng (v2 thiếu cột hủy, UNIQUE `vin` toàn bảng nên hợp đồng nháp giữ VIN vĩnh viễn), CRUD item, ký (**không API nào đặt `signed_at`**).
+| `aiScoringStatus` | Ý nghĩa |
+|---|---|
+| SCORED | Đã nhận và xác minh kết quả AI; có version/thời điểm. |
+| DISABLED | Tắt tích hợp bằng cấu hình. |
+| INSUFFICIENT_DATA | Thiếu dữ liệu cần thiết để gửi chấm. |
+| UNSUPPORTED_INPUT | Model/input chưa được AI hỗ trợ; gồm upstream 400/422. |
+| UNAVAILABLE | Timeout/network hoặc upstream không khả dụng (401/403/429/5xx). |
+| INVALID_RESPONSE | Response malformed/không hợp lệ, kể cả probability cực lớn. |
+| NOT_SCORED | Lead cũ/chưa có bằng chứng inference. |
 
-**Registration expenses – thu chi hộ (Phase 11, ĐÃ ĐÓNG):**
-- Endpoint: `GET /registration-expenses`, `GET /registration-expenses/{id}`, `GET|POST|PATCH /contracts/{contractId}/registration-expense`, `PATCH .../registration-expense/status`. Cờ `sales.features.registration-expenses-enabled`.
-- Sales ghi 4 khoản ước tính (`taxFeeEstimated`, `plateFeeEstimated`, `inspectionFeeEstimated`, `serviceFee`), `assignedStaffId` (Staff chỉ đặt chính mình hoặc bỏ trống, người khác → 403), `notes`. `estimatedTotal` tính khi trả response, không lưu DB; tổng vượt `9999999999999.99` → `422 REGISTRATION_EXPENSE_AMOUNT_OUT_OF_RANGE`.
-- Chỉ chuyển `PREPARING → SUBMITTED`. Sau `SUBMITTED` chỉ sửa `notes`; từ `PROCESSING` trở đi khóa (`422 REGISTRATION_EXPENSE_LOCKED`, chỉ kiểm bằng test mock). Finance chỉ đọc các cột thu/chi thực tế, biển số (chưa có API ghi: TD-04, ngoài phạm vi P11 đã duyệt).
-- Một hồ sơ mỗi contract bằng service (`409 REGISTRATION_EXPENSE_ALREADY_EXISTS`); `case_code` `DKH-YYYY-NNNN` sinh bằng advisory lock + retry ≤5.
-- Kiểm thật: race A/B/C mỗi kịch bản 3 lượt; ma trận role + CORS đạt.
+Metadata trả qua POST/GET/list: `aiScoringStatus`, `aiModelVersion`, `aiScoredAt`. Migration [025_sales_ai_scoring_metadata.sql](<Data Mekong-Auto/postgresql/migrations/025_sales_ai_scoring_metadata.sql>) thêm 3 cột, guard đúng DB/schema/type, chặn trạng thái chỉ có một phần metadata. Lead cũ giữ điểm đã có nhưng NOT_SCORED; không tự gán provenance.
 
-**Bank loan dossiers – hồ sơ vay (Phase 12, ĐÃ ĐÓNG về chức năng):**
-- Endpoint: `GET /bank-loan-dossiers`, `GET /bank-loan-dossiers/{dossierId}`, `GET|POST|PATCH /contracts/{contractId}/bank-loan-dossier`, `PATCH .../bank-loan-dossier/status`. Cờ `sales.features.bank-loan-dossiers-enabled`.
-- Điều kiện tạo: contract `paymentMethodExpected=FINANCING`; `0 < loanAmountRequested <= contract.totalPrice`; lãi suất `0..100`; `loanTermMonths > 0`; `bankName` và `loanAmountRequested` bắt buộc. Một hồ sơ mỗi contract bằng service (`409 BANK_LOAN_DOSSIER_ALREADY_EXISTS`).
-- Máy trạng thái: Staff owner hoặc Manager `PREPARING → SUBMITTED`; chỉ Manager `SUBMITTED → UNDER_REVIEW → APPROVED|REJECTED` và `PREPARING/SUBMITTED → CANCELLED`. `DISBURSED`/`disbursed_at` chỉ đọc (cột `insertable=false, updatable=false`, thuộc Finance, TD-05 phase sau). `REJECTED` bắt buộc `reason`, nối vào `notes`.
-- Kiểm thật: 13 lượt race, cleanup 41/41 UUID, 15/15 bảng khớp count + 2 checksum.
+FE Lead hiển thị badge trạng thái, chỉ coi SCORED là điểm/phân loại AI thật; dữ liệu thiếu metadata là chưa xác minh. KPI HOT/filter dùng trạng thái phù hợp; reload lấy metadata đã lưu, không biến fallback thành kết quả AI. Sửa budget/contact chưa tự chấm lại. Sort `aiScore` backend vẫn theo giá trị DB, chưa phải ranking chỉ từ inference đã xác minh; analytics legacy cũng cần đánh giá riêng.
 
-**Vehicle handovers – bàn giao xe (Phase 13, ĐÃ ĐÓNG):** nhánh `feature/sales-p13-vehicle-handovers`, commit `3bb683d`, merge vào `feature/backend-sales` ở `4e995b0`.
-- Endpoint: `GET /vehicle-handovers`, `GET /vehicle-handovers/{handoverId}`, `POST /contracts/{contractId}/vehicle-handover`, `PATCH /vehicle-handovers/{handoverId}`, `POST /vehicle-handovers/{handoverId}/complete`. Cờ `sales.features.vehicle-handovers-enabled`. Không có `PUT/DELETE/cancel`.
-- Quyền: `CAR_SALES_STAFF` phụ trách hợp đồng và `SALES_MANAGER` tạo/sửa `DRAFT`/`complete`; Staff khác → 403; Finance/GM chỉ đọc; `SYSTEM_ADMIN` 403; `CUSTOMER` chỉ xem bản rút gọn (`id, vin, status, handoverDate`) khi `COMPLETED` của chính mình, còn lại 404 (qua `contract.customerId → customer.userId = actor`).
-- Máy trạng thái `DRAFT → COMPLETED`. Chữ ký (`customerSignatureUrl`, http/https) bắt buộc ngay khi tạo; `checklistResult` validate lỏng (không rỗng, ≤16 KB, không NUL); cổng thanh toán **`contract_status = FULLY_PAID` và `paid_amount >= total_price`** (HALF_UP scale 2), phản chiếu trigger DB. KHÔNG có công thức gộp cọc/vay/thu hộ.
-- Lỗi: `422 HANDOVER_CONTRACT_NOT_FULLY_PAID`, `HANDOVER_RESERVATION_MISSING|EXPIRED|CANCELLED`, `HANDOVER_PDI_DATA_MISSING`, `HANDOVER_PDI_NOT_PASSED`, `HANDOVER_NOT_EDITABLE`; `503 VEHICLE_SERVICE_UNAVAILABLE`; `409 HANDOVER_ALREADY_EXISTS`. PDI qua `VehicleClient.findByVin` (chỉ `PASSED` mới `COMPLETED`, cập nhật `pdi_passed_snapshot` rồi chuyển reservation sang `CONVERTED_CONTRACT` cùng transaction; reservation sẵn `CONVERTED_CONTRACT` giữ nguyên).
-- Idempotency: POST lặp cùng payload → 200 bản cũ, khác payload → 409; `/complete` lặp → trả bản `COMPLETED`, giữ timestamp.
-- Kiểm thật: smoke 44 request + 4 lượt race (POST cùng/khác payload, `/complete` đồng thời) đạt; cleanup 46/46 UUID, 15/15 bảng khớp. Nhánh PDI `FAILED`, thiếu dữ liệu, reservation thiếu và Vehicle unavailable chỉ kiểm bằng unit test.
-- Không có cancel biên bản (cần đổi schema); FE lệch: lịch hẹn, người nhận, địa điểm, ghi chú giao xe không có cột DB.
+### Cấu hình và kiểm thử
 
-**Xác nhận cọc và thanh toán (Phase 14, ĐÃ ĐÓNG):** nhánh `feature/sales-p14-deposit-payment-confirm` (20 file: 9 tạo, 11 sửa), user tự commit `feat(sales): confirm deposits and absolute payment snapshots` rồi merge vào `feature/backend-sales` (xác nhận hash khi có).
-- **Bối cảnh:** `finance-service` chỉ là skeleton nên Sales mở endpoint tạm cho `FINANCE_CASHIER`. **Phương án A:** giữ nguyên schema; Sales chỉ giữ snapshot (`deposit_id` tham chiếu + `paid_amount` tổng đã thu tuyệt đối), sổ giao dịch thuộc Finance. Cờ `sales.features.finance-confirmations-enabled` (false mặc định, true ở dev); security chặn role sai (401/403) trước khi cờ tắt trả 503.
-- `POST /vin-reservations/{reservationId}/confirm-deposit` body `{"depositId":"UUID"}`: `PENDING_DEPOSIT` còn hạn → `LOCKED` + ghi `deposit_id`. Không kiểm số tiền, không mức cọc tối thiểu. Cùng reservation + cùng `depositId` → 200 no-op; khác `depositId` → 409; cùng `depositId` trên reservation khác → 409 (advisory lock theo `depositId`); `EXPIRED/CANCELLED/CONVERTED_CONTRACT` → 422 (`RESERVATION_EXPIRED`...). Chỉ khóa reservation.
-- `POST /contracts/{contractId}/confirm-payment` body `{"confirmedPaidAmount":1000.00}` (tổng tuyệt đối đã thu, gồm cả cọc): scale ≤ 2, > 0, ≤ `total_price` (vượt → 422), không nhỏ hơn `paid_amount` hiện tại (409), bằng → 200 no-op. Reservation phải `LOCKED` (không thì `422 DEPOSIT_NOT_CONFIRMED`); chặn khi hợp đồng `CANCELLED` hoặc đã có handover `COMPLETED`. `0 < paid < total` → `DEPOSITED`; `paid = total` → `FULLY_PAID` (cho nhảy thẳng từ `DRAFT`). **Không** gán `signed_at`, không dùng `DISBURSED`, không giảm tổng/hoàn tiền. Khóa contract trước (contract → handover → reservation).
-- Thiết kế để adapter Finance sau này xác thực upstream rồi gọi lại cùng `FinanceConfirmationService` (tiếp tục gửi snapshot tuyệt đối). Controller/service/policy tách riêng, không đổi chính sách tạo hợp đồng, hết hạn/hủy/gia hạn hiện có, cổng bàn giao P13.
-- Kiểm thật: 141 request HTTP (smoke P13 hồi quy + E2E P14 hoàn toàn qua API + lỗi 400/401/403/404/409/422), 8 lượt race (cùng `depositId` 200+200; khác `depositId` 200+409; tổng 600/1000 kết thúc `FULLY_PAID 1000.00` không mất cập nhật; confirm vs cancel cho cả hai thứ tự tuần tự), case reservation hết hạn bằng SQL fixture có duyệt (`422 RESERVATION_EXPIRED`, `xmin/updated_at` không đổi); cleanup 56/56 UUID, **15/15 bảng khớp baseline** và 0 dòng `TEST-P14`.
-- Bằng chứng và báo cáo cuối: `%TEMP%\mekong-sales-baselines\phase14\live-20261125-045803\` (`P14_FINAL_REPORT.md`, `final-summary.json`, `manual-test-guide.ps1`...).
+- `SALES_AI_SCORING_ENABLED` mặc định true; `AI_SERVICE_URL` mặc định `http://ai-service:8000`; connect/read mặc định 500/1500 ms (`SALES_AI_CONNECT_TIMEOUT_MS`, `SALES_AI_READ_TIMEOUT_MS`); supported IDs mặc định `1,2,3` (`SALES_AI_SUPPORTED_MODEL_IDS`). Không retry HTTP AI, không theo redirect; base URL/timeout được validate.
+- Test overlay chỉ tắt AI trong `src/test/resources/config/application.yml`, giữ cấu hình main. Đã bỏ `src/test/resources/application.yml` từng che main gây 157 context errors; sửa kiểm tra null/scheme của `LeadScoringConfig`. Lỗi IDE missing symbol cũ không được coi là lỗi Maven hiện tại khi build sạch đã pass.
+- Build/package JDK 21 của mốc `83b9f29`: `mvn -B -pl sales-service -am clean test package`, **489 test / 0 failure / 0 error / 0 skipped**. Frontend Node 22: **123 test**, type-check và build 3 portal đạt theo log bàn giao. Đợt regression BE bổ sung 529 test xem mục 2; không tạo JAR mới.
+- JAR hiện tại SHA-256: `AEF2EBCD17F5F95EA8AF1D1E52E800606C5CA1CD759A9AB1A1FD80AA64EA4AAB`.
+- Runtime PostgreSQL 17 + FastAPI cô lập: kết quả thực probability 0.3716 → score 37.16/COLD, status SCORED/version `rf-balanced-v1`; POST/GET/list giữ nguyên. Thiếu budget, model 4 và upstream ngừng đều có fallback phù hợp.
+- Malformed riêng: upstream nhận 1 POST, trả `1e1000000`; Sales 201/INVALID_RESPONSE (1.271 s), GET/list giữ status, không có model version/thời điểm.
+- Timeout riêng: upstream nhận 1 POST và chờ 3.5 s > read timeout 1500 ms; Sales 201/UNAVAILABLE (2.43 s), không retry, GET/list giữ status. Không dùng lượt probe DNS lỗi trước đó làm bằng chứng malformed.
+- Reload FE đã kiểm bằng test và GET/list; **chưa phải browser E2E JWT thật**. Tài nguyên runtime tạm đã được báo dọn; không dùng DB gốc.
 
-**Analytics & Customer Progress (Phase 15, ĐÃ ĐÓNG & PUSH):** nhánh `feature/sales-p15-analytics-customer-progress`, commit `b146092`.
-- `GET /analytics/staff-conversion`, `GET /analytics/lead-classification` (chỉ `SALES_MANAGER`, `GENERAL_MANAGER`; cohort `lead.created_at ∈ [from, to)`, `EXISTS` chống đếm lặp, `DEPOSITED/DISBURSED/FULLY_PAID`, `handedOverLeads` theo phương án b, `BigDecimal` `HALF_UP` scale 2, `0 → null`, `Duration <= 366` ngày, `REPEATABLE_READ`). Cờ `sales.features.analytics-enabled` (false mặc định, true dev).
-- `GET /me/contracts`, `GET /me/contracts/{contractId}/progress` (chỉ `CUSTOMER`; `actor.userId → customers.user_id → sales_contracts.customer_id`, `404 CONTRACT_NOT_FOUND` đồng nhất, DTO whitelist, List nhiều hồ sơ con, `handover` ẩn `DRAFT`). Cờ `sales.features.customer-progress-enabled` (false mặc định, true dev).
-- Kiểm thật: JAR P15 (`7A77847B...`), 342/342 Maven, smoke RBAC/SQL/E2E `TEST-P15-LIVE` đến `COMPLETED`, cleanup 7/7 UUID đã `COMMIT`, **15/15 bảng** khớp baseline; bằng chứng ở `%TEMP%\mekong-sales-baselines\phase15\live-20261125-073800\`.
+## 6. Legacy v1 → v2, bootstrap và hai SQL danh mục
 
-**Rà soát Security, Log & Runtime (Phase 16, ĐÃ ĐÓNG & PUSH):** nhánh `feature/sales-p16-security-logging-verification`, commit `7e62079` (mốc P16 lịch sử).
-- `SecurityConfig`: thêm 4 `GET` matcher cho `/registration-expenses/**` và `/bank-loan-dossiers/**` (chặn `403` cho `CUSTOMER`/`SYSTEM_ADMIN` trước `503`).
-- `GlobalExceptionHandler`: bỏ `Throwable` gốc khỏi `log.error` của `unexpected`; chỉ log `class`, top frame `location` và `sanitize(message)`.
-- Kiểm thật: 359/359 Maven, JAR P16 (`76CC071E...`), Turn A (`24/24` PASS + đo runtime statement: Analytics `1–2`/`1`, Customer list `1–4` tùy nhánh, Progress `7`/`2` khi `404`, `403` = `0` session), Turn B (`20/20` PASS cờ tắt `401/403` trước `503`), GET-only không fixture/cleanup, **15/15 bảng** khớp baseline; bằng chứng ở `%TEMP%\mekong-sales-baselines\phase16\live-20261125-094800\`. Không chạy lại write E2E P13/P14 trong P16 (giữ kết quả P14/P15 làm bằng chứng lịch sử).
+### Cách nâng cấp bảo toàn
 
-**Thứ tự khóa:** tạo reservation = báo giá → advisory VIN; tạo hợp đồng = báo giá → reservation → advisory số hợp đồng; gia hạn/hủy = dòng reservation; thao tác lead = khóa dòng lead; hồ sơ thu chi hộ / hồ sơ vay = khóa dòng contract → hồ sơ; xác nhận cọc = khóa dòng reservation (+ advisory `depositId`); xác nhận thanh toán và bàn giao = contract → handover → reservation. Không chu trình, không deadlock.
+Các file trong [postgresql/upgrades/README.md](<Data Mekong-Auto/postgresql/upgrades/README.md>) là đường nâng cấp thủ công; không tự được bootstrap gọi. Người dùng đã chọn bảo toàn dữ liệu ngay cả khi dump Sales khảo sát rỗng.
 
-## 4. Git và hạ tầng (cập nhật 25/11/2026)
+- `sales_v1_to_v2_input_schema.sql` khai báo mapping; `sales_v1_to_v2.sql` khóa nguồn/mapping, kiểm tính tương thích, chạy transaction và bảo toàn trường legacy vào archive. Không suy tiền thu, actor cập nhật, ngày ký, PDI hoặc liên kết Lead chỉ để qua constraint.
+- Timezone nguồn phải khai báo rõ khi có timestamp; không mặc định mọi `timestamp(3)` là UTC. Kiểm quan hệ Customer–Lead–quotation–reservation–VIN và tính nhất quán archive. Schema trộn/unknown hoặc mapping sai phải abort sạch.
+- Replay kiểm catalog thực: bảng/cột, các FK/CHECK/index trọng yếu, predicate index, trigger enabled/timing/function. Catalog sai bị từ chối, không tự sửa. Đã diễn tập ROLLBACK và replay; có negative thiếu LOCKED/thừa EXPIRED, đảo cột index, CHECK tautology, disabled/AFTER trigger, thiếu timezone, lệch liên kết/archive.
+- Bộ test `test_sales_v1_to_v2.ps1` và fixture v1 trong repo là kiểm thử tái lập có ích, không phải file tạm cần xóa. Helper/checksum/log chạy từng lần để ngoài repo. Không khôi phục file `REVIEW_FIX_VERIFICATION.md` đã xóa.
+- Migration v1→v2 không thay thế migration metadata AI: DB chạy code mới phải có các migration phù hợp đến 025 rồi mới `ddl-auto=validate`.
 
-- Repo `Mekong-Auto-Project`, remote `origin` (GitHub Mekong-Auto), default branch `develop`. Branch làm việc `feature/backend-sales`. Fetch mặc định chỉ theo dõi một ref, nên fetch tường minh `refs/heads/develop:refs/remotes/origin/develop`.
-- Hai commit Sales đã push: `9084e41` (sales-service + 3 SQL), `e0cd937` (103 file: contract, giữ VIN, activity, P11, P12 + test).
-- **Merge develop** commit local `e448528f37fa97024476c710fb5312fc46e09609` (`merge: sync develop into backend sales and relocate PostgreSQL v2 scripts`), parent 1 `e0cd937…`, parent 2 `4bc7653…` (`origin/develop`). Backup branch local `backup/backend-sales-pre-develop-merge-e0cd937` trỏ `e0cd937`.
-- **Commit `.env`** `7e2c2bc95a6d9b430bcff8e86bf837f9be0eb122` (`chore(sales): stop tracking local environment credentials`): `git rm --cached backend/sales-service/.env.local` (file local còn nguyên, bị ignore), thêm `backend/sales-service/.gitignore` và `backend/sales-service/.env.example` (13 tên biến, placeholder `CHANGE_ME`). **`SALES_DB_PASSWORD` đã từng được push** lên `origin/feature/backend-sales` (từ `9084e41`) → **phải xoay mật khẩu DB**; xử lý lịch sử cần duyệt riêng với người quản lý repo. `mobile-app/.env` vẫn tracked trên develop (từ `fec64a5`), thuộc chủ Mobile.
-- **P15, P16 và P17:** P15 `b146092`, P16 `7e62079`, P17 `167938d` đã đóng và push; merge `develop` hiện tại là `4223e2d` trên nhánh P17.
-- Phase tiếp theo tạo từ **HEAD mới nhất của chuỗi này** để giữ cả code lẫn `AGENTS.md`/tiến độ (không merge ngược về nhánh phase cũ hoặc `feature/backend-sales`). Hủy kế hoạch merge về `feature/backend-sales`.
-- **Lưu ý bảo mật lịch sử:** `SALES_DB_PASSWORD` đã từng bị push lên `origin/feature/backend-sales` (từ `9084e41`, trước `7e2c2bc`); trạng thái xoay mật khẩu DB hiện **chưa xác minh**. `mobile-app/.env` vẫn tracked trên `develop`.
-- **Bài học vị trí SQL:** SQL PostgreSQL v2 của Sales nằm đúng `Data Mekong-Auto/postgresql/` (ba file gốc ở `Data Mekong-Auto/` khớp byte với `develop`). Backup + SHA-256 ngoài repo tại `%TEMP%\mekong-sales-sql-relocation-*`.
-- Build/test trên **JDK 21.0.10** (JBR `C:\Users\pc\.jdks\jbr-21.0.10`); Maven trước đó chạy JDK 27.0.1.1, app từng chạy Java 25. JAR đã chạy thật bằng Java 21 trong smoke P13 và P14.
-- **Lỗi IDE ở module khác (không liên quan Sales):** VS Code báo ~94 lỗi ở `vehicle-service` (`VehicleEntity`) và `workshop-service` (`Appointment`, `JobCard`...): thiếu `import lombok.NoArgsConstructor/AllArgsConstructor` trong working copy (mất do IDE organize imports khi Lombok lỗi nạp; bản trên `HEAD`/`develop` còn đủ import), kèm lỗi `Flexible Constructor Bodies` do language server chạy JDK 25. Maven JDK 21 build `sales-service` đậu; hai module kia chỉ lỗi vì mất import. Cách xử lý: user `git restore` hai file, đặt `java.configuration.runtimes` JavaSE-21 về JBR 21 và Clean Java Language Server Workspace.
-- 35 lỗi whitespace trong phần merge từ `develop` là nợ upstream, không sửa ké.
+Hash cuối đã đối chiếu trên đĩa:
 
-## 5. Việc tiếp theo và backlog
+| Artifact | SHA-256 |
+|---|---|
+| `sales_v1_to_v2.sql` | `F375567BB79A75767043754CA9FD2790993F77878A4BFD0378ACA6EDA367EE1B` |
+| `test_sales_v1_to_v2.ps1` | `8B9E5406F2A72F5A92ED3C676A241DF6BD1AEF6F7533FA6FC7EFCD24639E60AF` |
+| `025_sales_ai_scoring_metadata.sql` | `9B7F6EC6827206A051D90B98FB7BF269FAEF4C117527748719E516AF4A4F15B1` |
 
-**Trước khi tích hợp chung (cần xác minh/duyệt):**
-- Xác minh trạng thái xoay `SALES_DB_PASSWORD` (từng lộ ở `9084e41` trên `origin/feature/backend-sales`, chưa có bằng chứng đã xoay).
-- Copy `%TEMP%\mekong-sales-baselines\` (P11–P16) sang nơi lưu trữ an toàn ngoài `%TEMP%`.
+### Bootstrap và hiện trạng DB
 
-**Blocker hạ tầng ngoài Sales (cần DevOps/chủ schema):**
-- Migration `001_identity.sql` thêm `CK_users_department` chỉ chấp nhận `SALES/SERVICE/PARTS/FINANCE/ADMIN` nhưng seed v2 có `KINH_DOANH`, `BAN_GIAM_DOC` → lỗi.
-- `002_sales.sql`, `003_vehicle.sql` còn DDL legacy (`loan_id`, `approval_status`, `payment_method`, `carrier_name`...) và tạo index/FK dư trên bảng v2 (`002_sales.sql` còn thêm 5 cột vào `sales_contracts` chưa map trong entity); Compose mount `Data Mekong-Auto/postgresql/` rồi chạy file + migration, chưa kiểm init sạch với v2.
-- Compose tham chiếu `sales-service/Dockerfile` chưa có; `sales-service` đang `profiles: ["pending"]`.
-- `identity-service`, `api-gateway`, `vehicle-service`, `finance-service` mới là skeleton → Sales đang dùng Dev Auth, `DevJdbcVehicleClient`, `StubFinanceClient`.
-- FE: toàn bộ màn hình Sales (Staff 14 màn, Customer test drive/catalog) vẫn dùng mock, chưa gọi `sales-service`; `packages/auth/src/permissions.ts` (12 mã quyền) lệch với DB (24 mã quyền); route `/staff/sales/*` chưa bọc `Protected/RoleGuard`; route FE cũ `/financing/dossiers` ↔ backend `/bank-loan-dossiers`; DepositPage cần nối API P14 (tách Staff ghi nhận yêu cầu với Finance xác nhận, cọc trước hợp đồng, gửi tổng đã thu gồm cọc, xử lý 409, lịch sử giao dịch cần nguồn Finance).
+`devops/docker/database-init.sh` preflight chỉ đọc toàn bộ 6 DB trước pha ghi: FRESH/EXISTING/LEGACY_OR_UNKNOWN. Chỉ cần một DB legacy/unknown là dừng trước mọi ghi, kể cả Identity. EXISTING bỏ SQL nền/seed, chỉ chạy migration service theo thứ tự số; không tự nâng cấp legacy. Preflight dựa bộ bảng/cột yêu cầu, không thay kiểm catalog đầy đủ hoặc Hibernate validate.
 
-**Bước kế tiếp đề xuất (chờ giao phạm vi trước khi code):**
-- **Next backend step (P18 Step A):** Evaluate the remaining Sales Backend backlog after P17; frontend scope is not opened in the current phase.
-- **Lựa chọn backend-only (nếu chưa giao phạm vi FE):** Đặc tả ghi snapshot `sales_contract_items` và luồng ghi nhận `signed_at` (không chạy song song cả hai).
-- **Backlog tách riêng (không gộp mega-phase):**
-  - Hủy hợp đồng `DRAFT` + partial unique index `sales_contracts.vin` (cần duyệt SQL riêng); liên kết `customers.user_id` cho tài khoản `CUSTOMER` mới; phối hợp hoàn cọc khi hủy `LOCKED`; dọn migration legacy `001..003` + `Dockerfile` `sales-service`.
-  - Pre-order/Incoming Vehicles (`PRE_ORDER_INCOMING` tìm xe + ETA từ `vehicle-service`), tích hợp `ai-service` (`POST /api/ai/lead-score` cho model ML hoặc `POST /api/v1/ai/lead-scoring` legacy), sinh `lead_code` (TD-06), `LeadStatus.WON`, tích hợp `identity-service`/`vehicle-service`/`finance-service` (**TD-04**, **TD-05**), `promotions` và `VIN 360`.
+Fresh/replay/legacy abort và guard sai DB/thiếu users của `001_identity.sql` đã kiểm trên PostgreSQL 17 cô lập. Lượt kiểm bootstrap cuối không có catalog diff hoặc data diff ngoài kỳ vọng; **3 thay đổi Workshop đã biết** vẫn có: status history thêm 6 dòng, backfill quotation `sent_at`, upsert giá/timestamp maintenance package. Không tuyên bố replay toàn 6 DB không ghi gì.
 
-**Nợ kỹ thuật đang mở:**
-- **Đề xuất SQL (CHƯA DUYỆT, chưa chạy):** `ux_registration_expenses_contract`, `ux_bank_loan_dossiers_contract` (UNIQUE theo `contract_id`); cột hủy hợp đồng + UNIQUE một phần cho VIN; UNIQUE `quotation_code`; cột người/thời điểm từ chối báo giá; cột lý do từ chối hồ sơ vay (hiện tạm ghi vào `notes`); **P14: cột người/thời điểm xác nhận cọc/thanh toán** (`vin_reservations.deposit_confirmed_by/at`, `sales_contracts.payment_confirmed_by/at`, chỉ lưu lần xác nhận gần nhất, không thay lịch sử giao dịch); **P13: bỏ NOT NULL `customer_signature_url` + CHECK tại `COMPLETED`, thêm `CANCELLED`/cột hủy cho biên bản** (nếu cần lập nháp trước khi ký hoặc hủy); ứng viên index cho P15 (`leads(created_at, assigned_sales_staff_id)`, `sales_contracts(lead_id) WHERE ... `, `sales_contracts(customer_id, created_at DESC, contract_id)`), chỉ cân nhắc sau EXPLAIN.
-- **Backlog nghiệp vụ Finance:** hoàn cọc; Manager vẫn hủy được reservation `LOCKED` dù đã nhận tiền (chưa có quy trình hoàn); giải ngân vay (`DISBURSED`, `disbursed_at`, đồng bộ dossier ↔ contract, TD-05); vòng đời thu chi hộ đầy đủ (`PROCESSING/COMPLETED/SETTLED`, thu/chi thực tế, biển số, TD-04); `FinanceClient` thật (callback/webhook từ `finance-service`, cần transaction ID, target, amount, thời gian); sổ giao dịch bền vững và khử trùng theo mã giao dịch (phương án B bị loại ở P14 vì cần đổi schema/nguồn Finance).
-- Sinh `lead_code` khi tạo lead (TD-06).
-- Thêm `maven.compiler.release=21` vào pom (CHƯA ÁP DỤNG); thống nhất JDK Maven/app/CI (CI dùng Temurin 21).
-- Chưa có integration test PostgreSQL trong Maven (toàn bộ `@SpringBootTest` mock repository); nhánh PDI `FAILED`/thiếu dữ liệu, reservation thiếu, Vehicle unavailable, thu chi hộ `PROCESSING` trở đi chỉ kiểm bằng mock.
-- P11: checksum PK/`updated_at` + toàn dòng của baseline không đối chiếu được (chỉ count + chứng minh `updated_at` seed).
-- Chưa có hạn mức chiết khấu thật (đang 0%), chưa tích hợp Identity (JWT chỉ RS256), FE vẫn dùng mock.
+Snapshot restore 6 dump ngày 06/12 đã đối chiếu SHA-256: Identity 6 bảng/68 dòng (roles 11, permissions 24, role_permissions 33; users 0), Sales 10 bảng/0 dòng, Vehicle 5 bảng/0 dòng, Finance 8 bảng/0 dòng, Parts 8 bảng/0 dòng, Workshop 9 bảng/25 dòng service_bays. Đây là snapshot backup, không phải kiểm đếm DB đang chạy hiện tại. Các số seed P11–P17 thuộc môi trường khác/lịch sử, không dùng làm hiện trạng Docker legacy.
+
+**Chưa áp dụng/nghiệm thu migration trên DB/volume gốc `docker_postgres_data`.** SQL, fixture và JAR validate trên bản sao đã đạt không đồng nghĩa môi trường thật đã sẵn sàng. Trước áp dụng thật cần backup/restore đã xác minh, mapping/timezone được duyệt, SQL ghi có duyệt và kế hoạch phục hồi.
+
+### Danh mục xe mới
+
+Hai file [02_vehicle.sql](<Data Mekong-Auto/postgresql/02_vehicle.sql>) và [03_sales.sql](<Data Mekong-Auto/postgresql/03_sales.sql>) đã push `cb85e1c`: **8 dòng xe, 32 phiên bản, 300 VIN** (không phải 32 model ID AI).
+
+Không chạy lại seed mới trên DB có dữ liệu: variant ID 2,3,4,10,11,12 đã đổi nghĩa; Hilux model ID 3 đổi code `HILUX-REVO` → `HILUX` có nguy cơ conflict khi replay seed cũ. Cần mapping/catalog migration riêng nếu cập nhật DB existing. Seed Lead interested model và quotation variant còn có trường hợp lệch; chưa tự chỉnh vì không thuộc tích hợp AI.
+
+## 7. Bằng chứng ngoài repo và phần còn mở
+
+| Hạng mục | Vị trí bằng chứng local đã bàn giao |
+|---|---|
+| Review PR90–93 | `%TEMP%\mekong-sales-baselines\reviewfix-20261205-200716\` |
+| Backup 6 DB + SHA-256 | `%TEMP%\mekong-docker-upgrade-20261206-113549\` |
+| Schema survey / restore audit | `%TEMP%\mekong-sales-v1-survey-20261206-120020\`; `%TEMP%\mekong-restore-audit-20261206-132044\` |
+| Migration test cuối trước AI | `%TEMP%\mekong-v1-upgrade-lead-final-tests.log` |
+| Runtime restore/upgrade/validate trước AI | `%TEMP%\mekong-v1-final-runtime-20261206-190358\` |
+| Bootstrap cuối | `%TEMP%\mekong-docker-bootstrap-verify\run-20261206-192827\` |
+| Maven AI cuối | `%TEMP%\mekong-sales-ai-scoring\mvn-clean-test-package-3.log` |
+| Malformed/timeout AI cuối | `%TEMP%\mekong-sales-ai-scoring\runtime-malformed-timeout-20261207-015126.log` |
+
+File `%TEMP%` không đi theo clone và có thể bị Windows dọn; cần lưu trữ ngoài repo nếu muốn giữ audit. Test/fixture tái lập trong repo vẫn cần thiết; không commit dump, secret, dữ liệu test runtime hoặc script cục bộ không cần cho dự án.
+
+Còn mở: nâng cấp DB gốc; mở rộng model AI/đặc trưng và chấm lại; Manager tạo Lead chưa phân công; sort/analytics chỉ từ inference đã xác minh; catalog existing/seed đồng bộ; JWT Identity thật, Vehicle HTTP, Finance ledger/callback/giải ngân/thu chi hộ; Customer Identity binding; hủy/hoàn tiền; GPLX private MinIO + HTTPS + Mobile E2E; xác minh xoay credential từng lộ ở `9084e41`. P21 đã có API upload GPLX phía Sales, nên không ghi là chưa triển khai upload; phần tích hợp storage/mobile thật vẫn chưa nghiệm thu.
+
+Không có mục nào ở trên tự cấp lệnh mở phase. Leader chỉ đề xuất prompt/xét duyệt cho đến khi người dùng giao thực hiện.
