@@ -26,8 +26,8 @@ USER appuser
 
 EXPOSE 8000
 
-# 4. Kiểm tra sức khỏe dịch vụ bằng Python chuẩn (không cần cài thêm curl)
+# 4. Kiểm tra readiness: model đã load và service sẵn sàng inference
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)" || exit 1
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
