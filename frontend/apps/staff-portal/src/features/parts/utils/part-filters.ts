@@ -9,7 +9,7 @@ export const CAR_MODELS = [
   'Camry',
   'Innova Cross',
   'Veloz Cross',
-  'Corolla-Altis',
+  'Corolla Altis',
 ] as const;
 
 export interface PartCategoryOption {

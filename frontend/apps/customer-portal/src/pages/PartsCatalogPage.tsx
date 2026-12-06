@@ -38,7 +38,7 @@ const CAR_MODELS = [
   'Camry',
   'Innova Cross',
   'Veloz Cross',
-  'Corolla-Altis',
+  'Corolla Altis',
 ] as const;
 
 // Nhóm phụ tùng chuẩn hóa theo ngôn ngữ người dùng
