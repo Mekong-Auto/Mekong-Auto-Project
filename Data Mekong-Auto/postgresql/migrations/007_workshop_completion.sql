@@ -1,9 +1,20 @@
-ALTER TABLE public.service_appointments
-    DROP CONSTRAINT IF EXISTS service_appointments_status_check;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'service_appointments'
+          AND column_name = 'estimated_duration_minutes'
+    ) THEN
+        ALTER TABLE public.service_appointments
+            DROP CONSTRAINT IF EXISTS service_appointments_status_check;
 
-ALTER TABLE public.service_appointments
-    ADD CONSTRAINT service_appointments_status_check
-    CHECK (status IN ('BOOKED','ARRIVED','CANCELLED','RESCHEDULED'));
+        ALTER TABLE public.service_appointments
+            ADD CONSTRAINT service_appointments_status_check
+            CHECK (status IN ('BOOKED','ARRIVED','CANCELLED','RESCHEDULED'));
+    END IF;
+END $$;
 
 DO $$
 DECLARE

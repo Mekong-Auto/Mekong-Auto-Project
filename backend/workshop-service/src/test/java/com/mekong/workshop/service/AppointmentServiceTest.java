@@ -32,6 +32,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -124,6 +127,39 @@ class AppointmentServiceTest {
         assertEquals("BRAKE_INSPECTION", result.items().get(0).code());
         verify(appointmentItemRepository).save(any());
         verify(appointmentHistoryRepository).save(any(AppointmentHistory.class));
+    }
+
+    @Test
+    void customerCanBookRecallServiceType() {
+        AppointmentCreateRequest request = new AppointmentCreateRequest(
+                VIN, CUSTOMER_ID, futureSlot(), 15000, "RECALL", "Recall inspection", null, List.of());
+
+        var result = appointmentService.createAppointment(request, customerAuthentication());
+
+        assertEquals("RECALL", result.serviceType());
+        assertEquals("PENDING_CONFIRMATION", result.status());
+    }
+
+    @Test
+    void customerAppointmentPageUsesBatchVehicleAndItemLookups() {
+        UUID appointmentId = UUID.randomUUID();
+        Pageable pageable = PageRequest.of(0, 10);
+        Appointment appointment = appointment(appointmentId, "CONFIRMED");
+        when(appointmentRepository.findByCustomerId(CUSTOMER_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(appointment), pageable, 1));
+        when(customerVehicleRepository.findByVinIn(List.of(VIN))).thenReturn(List.of(vehicle()));
+        when(appointmentItemRepository.findByAppointmentIdInOrderByAppointmentIdAscIdAsc(
+                List.of(appointmentId))).thenReturn(List.of());
+
+        var result = appointmentService.getByCustomerId(CUSTOMER_ID, pageable);
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals(appointmentId, result.getContent().get(0).id());
+        verify(customerVehicleRepository).findByVinIn(List.of(VIN));
+        verify(appointmentItemRepository)
+                .findByAppointmentIdInOrderByAppointmentIdAscIdAsc(List.of(appointmentId));
+        verify(customerVehicleRepository, never()).findById(VIN);
+        verify(appointmentItemRepository, never()).findByAppointmentIdOrderById(appointmentId);
     }
 
     @Test

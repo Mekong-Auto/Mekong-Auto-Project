@@ -32,6 +32,7 @@ import com.mekong.workshop.repository.WorkshopHolidayRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -201,9 +202,8 @@ public class AppointmentService {
             throw business(HttpStatus.FORBIDDEN, "CUSTOMER_ID_REQUIRED",
                     "Tài khoản khách hàng chưa được liên kết với chủ xe.");
         }
-        return appointmentRepository.findByCustomerId(customerId, pageable)
-                .map(appointment -> toResponse(appointment, appointmentVehicle(appointment),
-                        itemResponses(appointment.getId())));
+        Page<Appointment> page = appointmentRepository.findByCustomerId(customerId, pageable);
+        return new PageImpl<>(toResponses(page.getContent()), pageable, page.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -507,9 +507,9 @@ public class AppointmentService {
 
     private String normalizeServiceType(String serviceType) {
         String normalized = serviceType == null ? "" : serviceType.trim().toUpperCase(Locale.ROOT);
-        require(Set.of("PERIODIC_MAINTENANCE", "GENERAL_REPAIR").contains(normalized),
+        require(Set.of("PERIODIC_MAINTENANCE", "GENERAL_REPAIR", "RECALL").contains(normalized),
                 HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
-                "Loại lịch hẹn chỉ được là PERIODIC_MAINTENANCE hoặc GENERAL_REPAIR.");
+                "Loại lịch hẹn chỉ được là PERIODIC_MAINTENANCE, GENERAL_REPAIR hoặc RECALL.");
         return normalized;
     }
 

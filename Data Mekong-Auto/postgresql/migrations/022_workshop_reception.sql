@@ -77,7 +77,7 @@ CREATE INDEX IF NOT EXISTS ix_receptions_customer_created
 CREATE INDEX IF NOT EXISTS ix_receptions_status_created
     ON public.receptions (status, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS ix_receptions_vin_open
+CREATE UNIQUE INDEX IF NOT EXISTS ux_receptions_vin_open
     ON public.receptions (vin)
     WHERE status IN ('CHECKING', 'WAITING');
 

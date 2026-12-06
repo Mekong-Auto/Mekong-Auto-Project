@@ -75,7 +75,8 @@ SELECT appointment_id, 'MIGRATED', workshop_legacy_appointment_states.previous_s
        'migration-021', 'SYSTEM', 'Preserved legacy appointment during state migration'
 FROM public.service_appointments
 JOIN workshop_legacy_appointment_states USING (appointment_id)
-WHERE NOT EXISTS (
+WHERE workshop_legacy_appointment_states.previous_status IN ('BOOKED', 'RESCHEDULED')
+  AND NOT EXISTS (
     SELECT 1
     FROM public.appointment_history history
     WHERE history.appointment_id = service_appointments.appointment_id
