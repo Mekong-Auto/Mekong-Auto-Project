@@ -166,7 +166,7 @@ class JobCardServiceTest {
     }
 
     @Test
-    void appointmentIntakeUsesAppointmentOwnerAndAuthenticatedAdvisorAndMarksArrived() {
+    void appointmentIntakeRequiresArrivedAndDoesNotMutateAppointmentState() {
         jobCardService.setWorkshopPersonnelRepository(workshopPersonnelRepository);
         UUID appointmentId = UUID.randomUUID();
         UUID ownerId = UUID.randomUUID();
@@ -177,7 +177,7 @@ class JobCardServiceTest {
         appointment.setCustomerId(ownerId);
         appointment.setVin("RL4BZ3CDX00000001");
         appointment.setServiceType("RECALL");
-        appointment.setStatus("BOOKED");
+        appointment.setStatus("ARRIVED");
         WorkshopPersonnel advisor = personnel(advisorId, "SERVICE_ADVISOR");
         WorkshopPersonnel foreman = personnel(foremanId, "FOREMAN_QC");
         when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
@@ -206,8 +206,8 @@ class JobCardServiceTest {
         assertEquals(advisorId, result.jobCard().getServiceAdvisorId());
         assertEquals("INTAKE", result.jobCard().getStatus());
         assertEquals("ARRIVED", appointment.getStatus());
-        org.junit.jupiter.api.Assertions.assertNotNull(appointment.getCheckedInAt());
-        verify(appointmentRepository).save(appointment);
+        org.junit.jupiter.api.Assertions.assertNull(appointment.getCheckedInAt());
+        verify(appointmentRepository, never()).save(any());
     }
 
     @Test
@@ -232,7 +232,7 @@ class JobCardServiceTest {
         UUID appointmentId = UUID.randomUUID();
         Appointment appointment = new Appointment();
         appointment.setId(appointmentId);
-        appointment.setStatus("BOOKED");
+        appointment.setStatus("ARRIVED");
         when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
         when(jobCardRepository.findByAppointmentId(appointmentId)).thenReturn(Optional.empty());
         JobCard supplied = new JobCard();

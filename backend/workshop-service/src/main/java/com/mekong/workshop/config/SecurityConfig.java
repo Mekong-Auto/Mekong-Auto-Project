@@ -64,10 +64,46 @@ public class SecurityConfig {
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/public/recalls/check/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/receptions/appointments/lookup")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/receptions/mine")
+                                .hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/receptions/*/history")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/receptions/check-in",
+                                "/api/v1/services/receptions/walk-ins")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/receptions/*/items")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/receptions/*/items/*/approval")
+                                .hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/receptions/*/items/*/diagnosis",
+                                "/api/v1/services/receptions/*/vehicle")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/receptions/*/items/*/cancel",
+                                "/api/v1/services/receptions/*/start-checking",
+                                "/api/v1/services/receptions/*/received",
+                                "/api/v1/services/receptions/*/cancel",
+                                "/api/v1/services/receptions/*/intake-images")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/receptions/*/intake-images",
+                                "/api/v1/services/receptions/*")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments/availability")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/mine").hasRole("CUSTOMER")
-                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/*/cancel").hasRole("CUSTOMER")
-                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/**").hasRole("SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/*/history")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/*/cancel",
+                                "/api/v1/services/appointments/*/schedule")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/*/confirm")
+                                .hasRole("SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/appointments/*/arrived",
+                                "/api/v1/services/appointments/*/no-show")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/**").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/recalls/check/**")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")

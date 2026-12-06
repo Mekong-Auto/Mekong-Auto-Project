@@ -40,6 +40,14 @@ public class MinioStorageService {
     }
 
     public StoredPhoto upload(UUID jobCardId, MultipartFile file) {
+        return upload("job-cards/" + jobCardId + "/intake/", file);
+    }
+
+    public StoredPhoto uploadReception(UUID receptionId, MultipartFile file) {
+        return upload("receptions/" + receptionId + "/intake/", file);
+    }
+
+    private StoredPhoto upload(String objectPrefix, MultipartFile file) {
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType.toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("Only jpg and png images are supported");
@@ -61,7 +69,7 @@ public class MinioStorageService {
             throw new IllegalArgumentException("Image content does not match its declared media type");
         }
         String extension = extension(detectedType);
-        String objectKey = "job-cards/" + jobCardId + "/intake/" + UUID.randomUUID() + extension;
+        String objectKey = objectPrefix + UUID.randomUUID() + extension;
         try {
             ensureBucket();
             minioClient.putObject(PutObjectArgs.builder()
@@ -110,11 +118,14 @@ public class MinioStorageService {
                       "Effect": "Allow",
                       "Principal": "*",
                       "Action": ["s3:GetObject"],
-                      "Resource": ["arn:aws:s3:::%s/job-cards/*"]
+                      "Resource": [
+                        "arn:aws:s3:::%s/job-cards/*",
+                        "arn:aws:s3:::%s/receptions/*"
+                      ]
                     }
                   ]
                 }
-                """.formatted(bucket);
+                """.formatted(bucket, bucket);
         minioClient.setBucketPolicy(SetBucketPolicyArgs.builder()
                 .bucket(bucket)
                 .config(policy)

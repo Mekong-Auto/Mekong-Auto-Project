@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 public record AppointmentResponseDTO(
@@ -21,5 +22,7 @@ public record AppointmentResponseDTO(
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime checkedInAt,
         String customerName,
         String customerPhone,
-        String vehicleModel) {
+        String vehicleModel,
+        Integer estimatedDurationMinutes,
+        List<AppointmentItemResponseDTO> items) {
 }

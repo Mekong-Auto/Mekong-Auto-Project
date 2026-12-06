@@ -163,9 +163,9 @@ public class JobCardService {
         if (existing != null) {
             return new JobCardIntakeResult(existing, false);
         }
-        if (!List.of("BOOKED", "RESCHEDULED").contains(appointment.getStatus())) {
+        if (!"ARRIVED".equals(appointment.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "APPOINTMENT_INVALID_STATE",
-                    "Lịch hẹn không ở trạng thái có thể tiếp nhận.");
+                    "Xe phải được đánh dấu ARRIVED trước khi tạo Job Card từ lịch hẹn.");
         }
         if (jobCard == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_INVALID_STATE",
@@ -179,9 +179,6 @@ public class JobCardService {
         jobCard.setCustomerId(appointment.getCustomerId());
         jobCard.setServiceType(toJobCardServiceType(appointment.getServiceType()));
         JobCard saved = create(jobCard, changedBy);
-        appointment.setStatus("ARRIVED");
-        appointment.setCheckedInAt(LocalDateTime.now(VIETNAM_ZONE));
-        appointmentRepository.save(appointment);
         return new JobCardIntakeResult(saved, true);
     }
 
