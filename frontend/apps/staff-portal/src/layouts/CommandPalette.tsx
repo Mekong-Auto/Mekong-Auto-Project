@@ -13,9 +13,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   const items = useMemo(() => {
     const permissions = user?.permissions ?? [];
-    return ALL_NAV_ITEMS.filter((item) => !item.permission || permissions.includes(item.permission)).filter(
-      (item) => item.label.toLowerCase().includes(query.trim().toLowerCase()),
-    );
+    return ALL_NAV_ITEMS.filter(
+      (item) =>
+        (!item.permission || permissions.includes(item.permission)) &&
+        (!item.roles || item.roles.some((role) => user?.roles.includes(role))),
+    ).filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()));
   }, [query, user]);
 
   useEffect(() => {

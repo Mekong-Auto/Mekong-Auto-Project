@@ -7,6 +7,7 @@ export { PurchaseOrdersTab } from './components/PurchaseOrdersTab';
 export { BackordersTab } from './components/BackordersTab';
 export { PartSubstitutesTab } from './components/PartSubstitutesTab';
 export { CounterSalesTab } from './components/CounterSalesTab';
+export { CustomerPartOrdersTab } from './components/CustomerPartOrdersTab';
 export { ReorderSuggestionsTab } from './components/ReorderSuggestionsTab';
 export { PartVehicleCategoryFilters } from './components/PartVehicleCategoryFilters';
 export * from './utils/part-filters';
