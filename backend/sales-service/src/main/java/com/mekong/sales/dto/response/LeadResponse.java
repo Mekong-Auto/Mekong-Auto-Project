@@ -10,6 +10,7 @@ public record LeadResponse(UUID id, UUID customerId, LeadCustomerSummary custome
         OffsetDateTime lastContactDate, OffsetDateTime nextFollowUpDate, OffsetDateTime createdAt, OffsetDateTime updatedAt,
         String leadCode, BigDecimal budgetMin, BigDecimal budgetMax, LeadPriority priority, String lostReason, UUID createdBy,
         OffsetDateTime customerConvertedAt, UUID customerConvertedBy,
-        String contactFullName, String contactPhone, String contactEmail, String contactAddress) {
+        String contactFullName, String contactPhone, String contactEmail, String contactAddress,
+        String aiScoringStatus, String aiModelVersion, OffsetDateTime aiScoredAt) {
     @Override public String toString() { return "LeadResponse"; }
 }

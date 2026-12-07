@@ -1,0 +1,195 @@
+package com.mekong.sales.client;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.sales.entity.LeadSource;
+import java.math.BigDecimal;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.client.RestClient;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+import static com.mekong.sales.client.LeadScoringResult.Status.*;
+
+class LeadScoringClientTest {
+    private MockRestServiceServer server;
+    private LeadScoringClient client;
+    private final BigDecimal min = new BigDecimal("500000000.00"), max = new BigDecimal("1000000000.00");
+    @BeforeEach void setup() {
+        var builder = RestClient.builder().baseUrl("http://ai.example");
+        server = MockRestServiceServer.bindTo(builder).build();
+        client = new LeadScoringClient(builder.build(), true, List.of(1, 2, 3));
+    }
+    @Test void callsCanonicalEndpointWithNewLeadFeaturesAndConvertsProbabilityToScore() throws Exception {
+        server.expect(requestTo("http://ai.example/api/ai/lead-score")).andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(jsonPath("$.source").value("WEBSITE"))
+                .andExpect(jsonPath("$.budget_ratio").value(0.5))
+                .andExpect(jsonPath("$.has_test_drive").value(0))
+                .andExpect(jsonPath("$.is_recent_contact").value(0))
+                .andExpect(jsonPath("$.lead_status").value("NEW"))
+                .andExpect(jsonPath("$.contactPhone").doesNotExist())
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.8123,\"level\":\"HOT\",\"model_version\":\"rf-v1\"}", MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        var result = client.scoreNew(LeadSource.WEB_PORTAL, 1, min, max);
+        assertThat(result.status()).isEqualTo(SCORED);
+        assertThat(result.score()).isEqualByComparingTo("81.23");
+        assertThat(result.temperature().name()).isEqualTo("HOT");
+        assertThat(result.modelVersion()).isEqualTo("rf-v1");
+        server.verify();
+    }
+    @Test void doesNotGuessMissingBudget() {
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, null, max).status()).isEqualTo(INSUFFICIENT_DATA);
+        server.verify();
+    }
+    @ParameterizedTest
+    @ValueSource(ints = {4, 5, 6, 7, 8})
+    void unsupportedCatalogModelsDoNotSendHttpOrInventScores(int modelId) {
+        var result = client.scoreNew(LeadSource.EVENT, modelId, min, max);
+
+        assertThat(result.status()).isEqualTo(UNSUPPORTED_INPUT);
+        assertThat(result.score()).isNull();
+        assertThat(result.temperature()).isNull();
+        assertThat(result.modelVersion()).isNull();
+        // No expectations: any HTTP request is a failure, including remapping to model 1..3.
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {4, 5, 6, 7, 8})
+    void expandedCapabilityForwardsOriginalModelIdToMockUpstream(int modelId) {
+        // Contract readiness only: this mock does not claim the deployed AI model supports these IDs.
+        var builder = RestClient.builder().baseUrl("http://expanded-ai.example");
+        var expandedServer = MockRestServiceServer.bindTo(builder).build();
+        var expandedClient = new LeadScoringClient(builder.build(), true, List.of(1, 2, 3, 4, 5, 6, 7, 8));
+        expandedServer.expect(requestTo("http://expanded-ai.example/api/ai/lead-score"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(jsonPath("$.interested_model_id").value(Integer.toString(modelId)))
+                .andRespond(request -> {
+                    String body = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    String correlationId = new ObjectMapper().readTree(body).get("lead_id").asText();
+                    assertThat(java.util.UUID.fromString(correlationId)).isNotNull();
+                    return withSuccess("{\"lead_id\":\"" + correlationId
+                            + "\",\"probability\":0.645678,\"level\":\"WARM\",\"model_version\":\"mock-expanded-v2\"}",
+                            MediaType.APPLICATION_JSON).createResponse(request);
+                });
+
+        var result = expandedClient.scoreNew(LeadSource.EVENT, modelId, min, max);
+
+        assertThat(result.status()).isEqualTo(SCORED);
+        assertThat(result.score()).isEqualByComparingTo("64.57");
+        assertThat(result.temperature().name()).isEqualTo("WARM");
+        assertThat(result.modelVersion()).isEqualTo("mock-expanded-v2");
+        expandedServer.verify();
+        server.verify();
+    }
+    @Test void disabledDoesNotSendARequest() {
+        var http = mock(RestClient.class);
+        assertThat(new LeadScoringClient(http, false, List.of(1)).scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(DISABLED);
+        verifyNoInteractions(http);
+    }
+    @Test void rejectsResponseForAnotherCorrelationId() {
+        server.expect(anything()).andRespond(withSuccess("{\"lead_id\":\"other\",\"probability\":0.9,\"level\":\"HOT\",\"model_version\":\"v1\"}", MediaType.APPLICATION_JSON));
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(INVALID_RESPONSE);
+        server.verify();
+    }
+    @Test void upstreamFailureIsReportedWithoutRetry() {
+        server.expect(anything()).andRespond(withServerError());
+        var result = client.scoreNew(LeadSource.HOTLINE, 1, min, max);
+        assertThat(result.status()).isEqualTo(UNAVAILABLE);
+        assertThat(result.score()).isNull();
+        server.verify();
+    }
+    @Test void refusesNetworkCallsInsideAnyDatabaseTransaction() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try { assertThatThrownBy(() -> client.scoreNew(LeadSource.EVENT, 1, min, max)).isInstanceOf(IllegalStateException.class); }
+        finally { TransactionSynchronizationManager.clear(); }
+        server.verify();
+    }
+
+    @Test void timeoutReturnsUnavailableWithoutRetry() {
+        server.expect(anything()).andRespond(request -> {
+            throw new java.net.SocketTimeoutException("Read timed out");
+        });
+        var result = client.scoreNew(LeadSource.SHOWROOM_DIRECT, 2, min, max);
+        assertThat(result.status()).isEqualTo(UNAVAILABLE);
+        assertThat(result.score()).isNull();
+        server.verify();
+    }
+
+    @Test void redirectIsNotFollowedAndNeverScored() {
+        server.expect(anything()).andRespond(withStatus(org.springframework.http.HttpStatus.FOUND)
+                .location(java.net.URI.create("http://other.example/evil"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"lead_id\":\"x\",\"probability\":0.9,\"level\":\"HOT\",\"model_version\":\"v1\"}"));
+        var result = client.scoreNew(LeadSource.EVENT, 1, min, max);
+        assertThat(result.status()).isEqualTo(INVALID_RESPONSE);
+        assertThat(result.score()).isNull();
+        server.verify();
+    }
+
+    @Test void rejectsOutOfRangeAndMalformedResponses() {
+        String[] badBodies = {
+                "",
+                "{not-json",
+                "{\"lead_id\":\"%s\",\"probability\":1e1000000,\"level\":\"HOT\",\"model_version\":\"v1\"}",
+                "{\"lead_id\":\"%s\",\"probability\":1.01,\"level\":\"HOT\",\"model_version\":\"v1\"}",
+                "{\"lead_id\":\"%s\",\"probability\":-0.01,\"level\":\"HOT\",\"model_version\":\"v1\"}",
+                "{\"lead_id\":\"%s\",\"probability\":\"NaN\",\"level\":\"HOT\",\"model_version\":\"v1\"}",
+                "{\"lead_id\":\"%s\",\"probability\":0.5,\"level\":\"SUPER_HOT\",\"model_version\":\"v1\"}",
+                "{\"lead_id\":\"%s\",\"probability\":0.5,\"level\":\"HOT\",\"model_version\":\"   \"}",
+                "{\"lead_id\":\"%s\",\"probability\":0.5,\"level\":\"HOT\",\"model_version\":\"v1\\n\"}"
+        };
+        for (String template : badBodies) {
+            setup();
+            server.expect(anything()).andRespond(request -> {
+                String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                String body = template.contains("%s") ? String.format(template, id) : template;
+                return withSuccess(body, MediaType.APPLICATION_JSON).createResponse(request);
+            });
+            assertThat(client.scoreNew(LeadSource.FACEBOOK, 3, min, max).status()).isEqualTo(INVALID_RESPONSE);
+            server.verify();
+        }
+    }
+
+    @Test void classifiesHttpInputErrorsDifferentlyFromAuthRateLimitAndUpstreamErrors() {
+        for (var status : new org.springframework.http.HttpStatus[]{
+                org.springframework.http.HttpStatus.BAD_REQUEST,
+                org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY
+        }) {
+            setup();
+            server.expect(anything()).andRespond(withStatus(status));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(UNSUPPORTED_INPUT);
+            server.verify();
+        }
+        for (var status : new org.springframework.http.HttpStatus[]{
+                org.springframework.http.HttpStatus.UNAUTHORIZED,
+                org.springframework.http.HttpStatus.FORBIDDEN,
+                org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
+                org.springframework.http.HttpStatus.BAD_GATEWAY,
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE
+        }) {
+            setup();
+            server.expect(anything()).andRespond(withStatus(status));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+        }
+    }
+
+    @Test void handlesNullInputsAndInvertedBudgetWithoutThrowing() {
+        assertThat(client.scoreNew(LeadSource.EVENT, null, min, max).status()).isEqualTo(INSUFFICIENT_DATA);
+        assertThat(client.scoreNew(null, 1, min, max).status()).isEqualTo(INSUFFICIENT_DATA);
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, max, min).status()).isEqualTo(UNSUPPORTED_INPUT);
+        server.verify();
+    }
+}

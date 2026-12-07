@@ -87,6 +87,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/inventory/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FINANCE_CASHIER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
 
+                        // 1b. Đơn đặt & lịch hẹn lắp đặt phụ tùng của khách hàng
+                        .requestMatchers(HttpMethod.GET, "/api/v1/parts/customer-orders")
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/api/v1/parts/customer-orders/*/confirm",
+                                "/api/v1/parts/customer-orders/*/complete",
+                                "/api/v1/parts/customer-orders/*/staff-cancel")
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "SYSTEM_ADMIN")
+                        .requestMatchers("/api/v1/parts/customer-orders/**")
+                        .hasAnyRole("CUSTOMER", "WAREHOUSE_STAFF", "SERVICE_ADVISOR", "SYSTEM_ADMIN")
+
                         // 2. Job Card Outbound & Reservations & Backorder Holds
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/job-cards/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "GENERAL_MANAGER", "SYSTEM_ADMIN")

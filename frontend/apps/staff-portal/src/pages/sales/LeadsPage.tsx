@@ -27,6 +27,7 @@ import {
 } from '../../features/sales/hooks/use-leads';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
+import { resolveLeadAiDisplay } from '../../features/sales/lib/ai-scoring';
 import { SalesApiError } from '../../features/sales/services/leads';
 import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from './LeadCreateDialog';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
@@ -808,7 +809,9 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         )
       : false);
   const canCreateLead = demoMode || user?.roles.includes('CAR_SALES_STAFF') === true;
-  const pageHotLeads = allMetricLeads.filter((lead) => lead.temperature === 'HOT').length;
+  const pageHotLeads = allMetricLeads.filter(
+    (lead) => resolveLeadAiDisplay(lead).temperature === 'HOT',
+  ).length;
   const overdueFollowUps = allMetricLeads.filter((lead) => {
     if (!lead.nextFollowUpDate || lead.status === 'WON' || lead.status === 'LOST') return false;
     return new Date(lead.nextFollowUpDate).getTime() < Date.now();
@@ -846,6 +849,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         status: 'NEW',
         score: 0,
         temperature: 'COLD',
+        aiScoringStatus: 'NOT_SCORED',
         lastContactDate: null,
         nextFollowUpDate: null,
         createdAt: now,
@@ -1193,6 +1197,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                           {columnLeads.map((lead) => {
                             const isSelected = selectedLead?.id === lead.id;
                             const followUp = followUpLabel(lead.nextFollowUpDate);
+                            const ai = resolveLeadAiDisplay(lead);
                             return (
                               <button
                                 key={lead.id}
@@ -1211,10 +1216,12 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                                       lead.contactFullName ??
                                       'Chưa có thông tin khách'}
                                   </p>
-                                  {lead.temperature === 'HOT' ? (
-                                    <Badge tone={TEMPERATURE_TONES[lead.temperature]}>
-                                      {lead.temperature}
+                                  {ai.isScored && ai.temperature === 'HOT' ? (
+                                    <Badge tone={TEMPERATURE_TONES[ai.temperature]}>
+                                      {ai.temperature}
                                     </Badge>
+                                  ) : !ai.isScored && ai.tone === 'warn' ? (
+                                    <Badge tone="warn">{ai.badgeLabel}</Badge>
                                   ) : null}
                                 </div>
                                 <p className="mt-1 truncate text-[10.5px] text-muted">
@@ -1243,7 +1250,8 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                                     {lead.leadCode}
                                   </span>
                                   <span className="shrink-0 text-[10px] font-semibold text-ink">
-                                    Điểm {lead.score ?? '—'}
+                                    {ai.scoreLabel}
+                                    {ai.isScored && ai.modelVersion ? ` · ${ai.modelVersion}` : ''}
                                   </span>
                                 </div>
                                 <p

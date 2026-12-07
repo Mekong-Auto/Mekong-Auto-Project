@@ -24,7 +24,10 @@ class TestDriveDtoTest {
     @Test void vinUrlFeedbackAndPropertiesValidation() {
         try(var factory=Validation.buildDefaultValidatorFactory()) {
             var validator=factory.getValidator();
-            for(String vin:new String[]{"MR2KIAAG4N0040869","MR2KOAAG4N0040869","MR2KQAAG4N0040869","TSTP5XXX000000001","short"}) {
+            for(String vin:new String[]{"MR2KUAAG4N0040869","MHFBA3FS2R1055002"," mhfba3fs2r1055002 "}) {
+                var request=new PatchTestDriveRequest();request.setVin(vin);assertThat(validator.validate(request)).isEmpty();
+            }
+            for(String vin:new String[]{"MR2KIAAG4N0040869","MR2KOAAG4N0040869","MR2KQAAG4N0040869","MHFIA3FS2R1055002","MHFOA3FS2R1055002","MHFQA3FS2R1055002","MHFBA3FS2R105500","MHFBA3FS2R10550021","TSTP5XXX000000001","short"}) {
                 var request=new PatchTestDriveRequest();request.setVin(vin);assertThat(validator.validate(request)).isNotEmpty();
             }
             for(String url:new String[]{"", "file:///image", "https://", "https://user:password@example.com/image"}) {

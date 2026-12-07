@@ -326,4 +326,90 @@ describe('Lead UI integration with Sales APIs', () => {
     await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
     expect(onCreate.mock.calls[0][0].assignedSalesStaffId).toBe('');
   });
+
+  it('displays SCORED AI metadata after GET reload while hiding 0/COLD or old HOT on NOT_SCORED/unverified leads', async () => {
+    const scoredLead = {
+      ...lead,
+      id: 'lead-scored',
+      leadCode: 'LEAD-2026-0901',
+      contactFullName: 'Scored Lead',
+      score: 84.5,
+      temperature: 'HOT' as const,
+      aiScoringStatus: 'SCORED' as const,
+      aiModelVersion: 'rf-v1',
+      aiScoredAt: '2026-12-06T10:00:00Z',
+    };
+    const notScoredOldHotLead = {
+      ...lead,
+      id: 'lead-not-scored-hot',
+      leadCode: 'LEAD-2026-0902',
+      contactFullName: 'Old Hot Not Scored',
+      score: 88,
+      temperature: 'HOT' as const,
+      aiScoringStatus: 'NOT_SCORED' as const,
+      aiModelVersion: null,
+      aiScoredAt: null,
+    };
+    const unavailableLead = {
+      ...lead,
+      id: 'lead-unavail',
+      leadCode: 'LEAD-2026-0903',
+      contactFullName: 'Unavailable Lead',
+      score: 0,
+      temperature: 'COLD' as const,
+      aiScoringStatus: 'UNAVAILABLE' as const,
+      aiModelVersion: null,
+      aiScoredAt: null,
+    };
+    const legacyUnverifiedLead = {
+      ...lead,
+      id: 'lead-legacy',
+      leadCode: 'LEAD-2026-0904',
+      contactFullName: 'Legacy Unverified Lead',
+      score: 91,
+      temperature: 'HOT' as const,
+      aiScoringStatus: undefined,
+      aiModelVersion: undefined,
+      aiScoredAt: undefined,
+    };
+
+    const allLeads = [scoredLead, notScoredOldHotLead, unavailableLead, legacyUnverifiedLead];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const parsed = new URL(String(input));
+        if (parsed.pathname.endsWith('/leads/assignees')) return response([]);
+        if (parsed.pathname.endsWith('/leads/metrics')) {
+          return response({ total: 4, hot: 1, overdueFollowUp: 0, needFollowUp: 0 });
+        }
+        if (parsed.pathname.endsWith('/leads/lead-scored/activities')) return response([]);
+        if (parsed.pathname.endsWith('/leads/lead-scored')) return response(scoredLead);
+        if (parsed.pathname.endsWith('/leads')) {
+          const statusParam = parsed.searchParams.get('status');
+          const items = statusParam ? allLeads.filter((item) => item.status === statusParam) : allLeads;
+          return response(items, 200, {
+            page: 1,
+            pageSize: 50,
+            total: items.length,
+            totalPages: items.length ? 1 : 0,
+          });
+        }
+        return response([], 200, { page: 1, pageSize: 50, total: 0, totalPages: 0 });
+      }),
+    );
+
+    mount(<LeadsPage />);
+
+    await screen.findAllByText('Scored Lead');
+    expect(screen.getByText('Điểm 84.5 · rf-v1')).toBeTruthy();
+    expect(screen.getByText(/Model rf-v1/)).toBeTruthy();
+    expect(screen.getByText(/snapshot lúc tạo Lead/i)).toBeTruthy();
+    expect(screen.getByText('Chưa chấm AI')).toBeTruthy();
+    expect(screen.getByText('AI không khả dụng')).toBeTruthy();
+    expect(screen.getByText('Chưa xác minh / chưa chấm')).toBeTruthy();
+    expect(screen.queryByText(/Điểm 88/)).toBeNull();
+    expect(screen.queryByText(/Điểm 91/)).toBeNull();
+    expect(screen.queryByText(/Điểm 0\b/)).toBeNull();
+    expect(screen.getAllByText('HOT')).toHaveLength(1);
+  });
 });

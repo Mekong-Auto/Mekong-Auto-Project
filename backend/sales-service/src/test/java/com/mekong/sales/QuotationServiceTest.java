@@ -82,6 +82,109 @@ class QuotationServiceTest {
         order.verify(entityManager).refresh(any());
         verify(leads,never()).save(any());
     }
+
+    @Test void createAndPatchKeepExpandedVariant32WithoutRemappingOrChangingMoney() throws Exception {
+        var veloz = new com.mekong.sales.client.VehicleVariantInfo(32, 8,
+                "Veloz Cross CVT - Bạc Ánh Tím", "Toyota Veloz Cross", "VELOZ-CROSS",
+                new BigDecimal("638000000.00"));
+        when(vehicle.findVariantById(32)).thenReturn(Optional.of(veloz));
+        lead.setInterestedModelId(8);
+        var request = objectMapper.readValue("{\"leadId\":\"" + leadId
+                + "\",\"variantId\":32,\"basePrice\":638000000.00}", CreateQuotationRequest.class);
+
+        var created = service.create(request);
+
+        assertThat(created.variantId()).isEqualTo(32);
+        assertThat(created.basePrice()).isEqualTo(new BigDecimal("638000000.00"));
+        assertThat(created.totalAmount()).isEqualTo(new BigDecimal("638000000.00"));
+        var saved = org.mockito.ArgumentCaptor.forClass(SalesQuotation.class);
+        verify(quotations).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getVariantId()).isEqualTo(32);
+        assertThat(saved.getValue().getLeadId()).isEqualTo(leadId);
+        verify(leads).lockByIdAndOwner(leadId, owner);
+
+        clearInvocations(quotations, vehicle);
+        var patch = objectMapper.readValue("{\"variantId\":32,\"basePrice\":638000000.00}", PatchQuotationRequest.class);
+        var patched = service.patch(id, patch);
+        assertThat(patched.variantId()).isEqualTo(32);
+        assertThat(quotation.getVariantId()).isEqualTo(32);
+        assertThat(patched.totalAmount()).isEqualTo(new BigDecimal("637999995.00"));
+        verify(vehicle).findVariantById(32);
+        verify(quotations).saveAndFlush(quotation);
+        verify(quotations, never()).lockById(any());
+    }
+
+    @Test void expandedCatalogLookupFailureDoesNotSaveOrRemapToLegacyVariant() throws Exception {
+        when(vehicle.findVariantById(32)).thenReturn(Optional.empty());
+        var request = objectMapper.readValue("{\"leadId\":\"" + leadId
+                + "\",\"variantId\":32,\"basePrice\":638000000.00}", CreateQuotationRequest.class);
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(QuotationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(404);
+                    assertThat(e.getCode()).isEqualTo("VARIANT_NOT_FOUND");
+                });
+        verify(vehicle).findVariantById(32);
+        verify(vehicle, never()).findVariantById(1);
+        verifyNoInteractions(transactions);
+        verify(quotations, never()).saveAndFlush(any());
+    }
+
+    @Test void expandedVariantPromotionUsesVehicleModelCodeAndReplayKeepsTheSnapshot() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setVariantId(32);
+        quotation.setBasePrice(new BigDecimal("638000000.00"));
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        quotation.setTotalAmount(new BigDecimal("638000000.00"));
+        when(vehicle.findVariantById(32)).thenReturn(Optional.of(new com.mekong.sales.client.VehicleVariantInfo(
+                32, 8, "Veloz Cross CVT - Bạc Ánh Tím", "Toyota Veloz Cross", "VELOZ-CROSS",
+                new BigDecimal("638000000.00"))));
+        Promotion promotion = activePromotion(promoId, "VELOZ-32", new BigDecimal("10000000.00"));
+        var terms = (com.fasterxml.jackson.databind.node.ObjectNode) promotion.getTerms();
+        terms.putArray("applicable_variants").add(32);
+        terms.putArray("applicable_models").add("VELOZ-CROSS");
+        when(promotions.lockById(promoId)).thenReturn(Optional.of(promotion));
+
+        var applied = service.applyPromotion(id, promoId);
+
+        assertThat(applied.variantId()).isEqualTo(32);
+        assertThat(applied.promotionSnapshot().path("variantId").asInt()).isEqualTo(32);
+        assertThat(applied.promotionSnapshot().path("modelCode").asText()).isEqualTo("VELOZ-CROSS");
+        assertThat(applied.promotionSnapshot().path("basePrice").decimalValue()).isEqualByComparingTo("638000000.00");
+        assertThat(applied.discountAmount()).isEqualTo(new BigDecimal("10000000.00"));
+        assertThat(applied.totalAmount()).isEqualTo(new BigDecimal("628000000.00"));
+        assertThat(applied.promotionSnapshot().path("termsApplied").path("applicable_variants").get(0).asInt()).isEqualTo(32);
+        verify(quotations).saveAndFlush(quotation);
+
+        var snapshot = applied.promotionSnapshot().deepCopy();
+        clearInvocations(vehicle, promotions, quotations, entityManager);
+        var replay = service.applyPromotion(id, promoId);
+        assertThat(replay.promotionSnapshot()).isEqualTo(snapshot);
+        assertThat(replay.updatedAt()).isEqualTo(applied.updatedAt());
+        assertThat(replay.totalAmount()).isEqualTo(new BigDecimal("628000000.00"));
+        verifyNoInteractions(vehicle, promotions);
+        verify(quotations, never()).saveAndFlush(any());
+        verify(entityManager, never()).refresh(any());
+    }
+
+    @Test void expandedVariantStillRejectsPromotionForAnotherModelWithoutSaving() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setVariantId(32);
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        when(vehicle.findVariantById(32)).thenReturn(Optional.of(new com.mekong.sales.client.VehicleVariantInfo(
+                32, 8, "Veloz Cross CVT - Bạc Ánh Tím", "Toyota Veloz Cross", "VELOZ-CROSS",
+                new BigDecimal("638000000.00"))));
+        Promotion promotion = activePromotion(promoId, "WRONG-MODEL", new BigDecimal("10.00"));
+        var terms = (com.fasterxml.jackson.databind.node.ObjectNode) promotion.getTerms();
+        terms.putArray("applicable_variants").add(32);
+        terms.putArray("applicable_models").add("VIOS");
+        when(promotions.lockById(promoId)).thenReturn(Optional.of(promotion));
+
+        assertThatThrownBy(() -> service.applyPromotion(id, promoId))
+                .isInstanceOfSatisfying(PromotionException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("PROMOTION_NOT_APPLICABLE"));
+        assertThat(quotation.getPromotionSnapshot()).isNull();
+        verify(quotations, never()).saveAndFlush(any());
+    }
     @Test void managerCreatesForLeadOwnerAndTerminalLeadIs422() throws Exception {
         when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(),Set.of("SALES_MANAGER")));
         when(leads.lockById(leadId)).thenReturn(Optional.of(lead));assertThat(service.create(request()).salesStaffId()).isEqualTo(owner);
