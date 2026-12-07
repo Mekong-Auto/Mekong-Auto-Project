@@ -186,6 +186,96 @@ class VinReservationServiceTest {
         assertCode(() -> VinReservationPolicy.extension(row, 1, t0.plusDays(14), properties), "RESERVATION_EXPIRED");
     }
 
+    @Test void vinPatternAcceptsMhfAndRejectsIoqAndWrongLength() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            for (String vin : new String[]{
+                    "MR2KUAAG4N0040869", "MR0BA8CD4N0024201", "RKLBA0BE4N1004345",
+                    "RL4B23F32L5088002", "JTNAG4CK5S3016002", "MHFBA3FS2R1055002", " mhfba3fs2r1055002 "
+            }) {
+                var req = new CreateVinReservationRequest();
+                req.setLeadId(leadId.toString());
+                req.setQuotationId(quoteId.toString());
+                req.setVin(vin);
+                assertThat(validator.validate(req)).isEmpty();
+            }
+            for (String vin : new String[]{
+                    "MHFIA3FS2R1055002", "MHFOA3FS2R1055002", "MHFQA3FS2R1055002",
+                    "MHFBA3FS2R105500", "MHFBA3FS2R10550021", "TSTP5XXX000000001", ""
+            }) {
+                var req = new CreateVinReservationRequest();
+                req.setLeadId(leadId.toString());
+                req.setQuotationId(quoteId.toString());
+                req.setVin(vin);
+                assertThat(validator.validate(req)).isNotEmpty();
+            }
+        }
+    }
+
+    @Test void rejectsVinWhenVehicleVariantDoesNotMatchQuotationVariant32() {
+        String mhfVin = "MHFBA3FS2R1055002";
+        var quote32 = new SalesQuotation();
+        ReflectionTestUtils.setField(quote32, "id", quoteId);
+        quote32.setApprovalStatus(QuotationApprovalStatus.APPROVED);
+        quote32.setLeadId(leadId);
+        quote32.setSalesStaffId(staff);
+        quote32.setVariantId(32);
+        when(quotations.findById(quoteId)).thenReturn(Optional.of(quote32));
+        when(quotations.lockById(quoteId)).thenReturn(Optional.of(quote32));
+        when(vehicle.findByVin(mhfVin)).thenReturn(Optional.of(new VehicleInfo(mhfVin, "IN_WAREHOUSE", "PASSED", 29, 8)));
+
+        var mhfRequest = new CreateVinReservationRequest();
+        mhfRequest.setLeadId(leadId.toString());
+        mhfRequest.setQuotationId(quoteId.toString());
+        mhfRequest.setVin(mhfVin);
+
+        assertThatThrownBy(() -> service.create(mhfRequest))
+                .isInstanceOfSatisfying(VinReservationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(422);
+                    assertThat(e.getCode()).isEqualTo("VIN_VARIANT_MISMATCH");
+                });
+
+        verify(locks).acquireVin(mhfVin);
+        verifyNoInteractions(expiry, em);
+        verify(reservations, never()).saveAndFlush(any());
+        verify(reservations, never()).existsByQuotationIdAndStatusIn(any(), any());
+        verify(reservations, never()).existsByVinAndStatusIn(any(), any());
+    }
+
+    @Test void createsReservationWhenVehicleVariantMatchesQuotationVariant32() {
+        String mhfVin = "MHFBA3FS2R1055002";
+        var quote32 = new SalesQuotation();
+        ReflectionTestUtils.setField(quote32, "id", quoteId);
+        quote32.setApprovalStatus(QuotationApprovalStatus.APPROVED);
+        quote32.setLeadId(leadId);
+        quote32.setSalesStaffId(staff);
+        quote32.setVariantId(32);
+        when(quotations.findById(quoteId)).thenReturn(Optional.of(quote32));
+        when(quotations.lockById(quoteId)).thenReturn(Optional.of(quote32));
+        when(vehicle.findByVin(mhfVin)).thenReturn(Optional.of(new VehicleInfo(mhfVin, "IN_WAREHOUSE", "PASSED", 32, 8)));
+        doAnswer(call -> {
+            VinReservation row = call.getArgument(0);
+            ReflectionTestUtils.setField(row, "createdAt", t0);
+            ReflectionTestUtils.setField(row, "updatedAt", t0);
+            return null;
+        }).when(em).refresh(any());
+
+        var mhfRequest = new CreateVinReservationRequest();
+        mhfRequest.setLeadId(leadId.toString());
+        mhfRequest.setQuotationId(quoteId.toString());
+        mhfRequest.setVin(mhfVin);
+
+        var response = service.create(mhfRequest);
+        assertThat(response.vin()).isEqualTo(mhfVin);
+        assertThat(response.quotationId()).isEqualTo(quoteId);
+        assertThat(response.leadId()).isEqualTo(leadId);
+        assertThat(response.salesStaffId()).isEqualTo(staff);
+        assertThat(response.status()).isEqualTo(VinReservationStatus.PENDING_DEPOSIT);
+        assertThat(response.holdType()).isEqualTo(VinHoldType.STOCK_HOLD);
+        verify(reservations).saveAndFlush(any());
+        verify(em).refresh(any());
+    }
+
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String code) {
         assertThatThrownBy(call).isInstanceOfSatisfying(VinReservationException.class, e -> assertThat(e.getCode()).isEqualTo(code));
     }

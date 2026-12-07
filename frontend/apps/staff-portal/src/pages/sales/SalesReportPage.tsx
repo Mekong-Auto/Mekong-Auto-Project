@@ -12,6 +12,7 @@ import { Badge, Button, Card, CardHead, PageHeader, StatCard } from '@mekong/ui'
 import { useSalesReport } from '../../features/sales/hooks/use-sales-report';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import type { LeadResponse, LeadStatus, LeadTemperature } from '../../features/sales/types';
+import { resolveLeadAiDisplay } from '../../features/sales/lib/ai-scoring';
 import { SalesApiError } from '../../features/sales/services/leads';
 
 const STATUS_ROWS: { status: LeadStatus; label: string; color: string }[] = [
@@ -42,7 +43,7 @@ function countStatus(leads: LeadResponse[], status: LeadStatus): number {
 }
 
 function countTemperature(leads: LeadResponse[], temperature: LeadTemperature): number {
-  return leads.filter((lead) => lead.temperature === temperature).length;
+  return leads.filter((lead) => resolveLeadAiDisplay(lead).temperature === temperature).length;
 }
 
 function DistributionRow({

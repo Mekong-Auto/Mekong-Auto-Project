@@ -31,7 +31,8 @@ public class LeadMapper {
                 utc(lead.getLastContactDate()), utc(lead.getNextFollowUpDate()), utc(lead.getCreatedAt()), utc(lead.getUpdatedAt()),
                 lead.getLeadCode(), lead.getBudgetMin(), lead.getBudgetMax(), lead.getPriority(), lead.getLostReason(),
                 lead.getCreatedBy(), utc(lead.getCustomerConvertedAt()), lead.getCustomerConvertedBy(),
-                contactFullName, contactPhone, contactEmail, contactAddress);
+                contactFullName, contactPhone, contactEmail, contactAddress,
+                lead.getAiScoringStatus(), lead.getAiModelVersion(), utc(lead.getAiScoredAt()));
     }
     private static OffsetDateTime utc(OffsetDateTime value) {
         return value == null ? null : value.withOffsetSameInstant(ZoneOffset.UTC);

@@ -5,6 +5,10 @@ import { useAuth } from '@mekong/auth';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card } from '@mekong/ui';
 import {
+  AI_SCORING_SNAPSHOT_NOTE,
+  resolveLeadAiDisplay,
+} from '../../features/sales/lib/ai-scoring';
+import {
   useCreateLeadQuotation,
   useCreateLeadTestDrive,
   useLeadQuotations,
@@ -337,8 +341,29 @@ export function LeadWorkflowPanel({
               >
                 {statusLabels[lead.status]}
               </Badge>
-              {lead.temperature === 'HOT' ? <Badge tone="danger">HOT</Badge> : null}
+              {(() => {
+                const ai = resolveLeadAiDisplay(lead);
+                if (ai.isScored && ai.temperature) {
+                  return (
+                    <Badge tone={ai.tone}>
+                      {ai.temperature} · {ai.scoreText}
+                    </Badge>
+                  );
+                }
+                return <Badge tone={ai.tone}>{ai.badgeLabel}</Badge>;
+              })()}
             </div>
+            {(() => {
+              const ai = resolveLeadAiDisplay(lead);
+              return (
+                <p className="mt-1 text-[10px] text-muted">
+                  {ai.isScored
+                    ? `AI: ${ai.statusLabel}${ai.modelVersion ? ` · Model ${ai.modelVersion}` : ''}${ai.scoredAt ? ` · ${formatDateTime(ai.scoredAt)}` : ''}. `
+                    : ''}
+                  {AI_SCORING_SNAPSHOT_NOTE}
+                </p>
+              );
+            })()}
             {contactPhone ? (
               <p className="mt-1.5 text-[11px] font-semibold text-muted">{contactPhone}</p>
             ) : null}
