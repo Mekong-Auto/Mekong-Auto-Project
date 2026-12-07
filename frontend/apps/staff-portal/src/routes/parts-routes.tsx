@@ -3,6 +3,7 @@ import { RequirePermission } from '../app/guards';
 import { BackordersPage } from '../pages/parts/BackordersPage';
 import { CatalogPage } from '../pages/parts/CatalogPage';
 import { CounterSalesPage } from '../pages/parts/CounterSalesPage';
+import { CustomerPartOrdersPage } from '../pages/parts/CustomerPartOrdersPage';
 import { InboundPage } from '../pages/parts/InboundPage';
 import { InventoryPage } from '../pages/parts/InventoryPage';
 import { PurchaseOrdersPage } from '../pages/parts/PurchaseOrdersPage';
@@ -81,6 +82,14 @@ export const partsRoutes: RouteObject[] = [
     element: (
       <RequirePermission permission="PARTS_ISSUE">
         <CounterSalesPage />
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'parts/appointments',
+    element: (
+      <RequirePermission permission="PARTS_VIEW">
+        <CustomerPartOrdersPage />
       </RequirePermission>
     ),
   },
