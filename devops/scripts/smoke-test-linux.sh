@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # =============================================================================
 # MEKONG AUTO 3S - LINUX POST-DEPLOY SMOKE TEST (SV10 DEVOPS)
-# Verifies internal 127.0.0.1 services + optional live HTTPS endpoints.
-# Usage:
-#   ./devops/scripts/smoke-test-linux.sh [--domain mekongauto3s.id.vn]
+# Supports two modes:
+#   1) --domain <base_domain> (Azure server mode): verifies Docker healthchecks
+#      for all containers + live HTTPS/TLS endpoints & real JWT flow via Caddy.
+#   2) No --domain (local mode): verifies localhost 127.0.0.1 published ports.
 # =============================================================================
 set -euo pipefail
 
@@ -44,43 +45,51 @@ check_status() {
   fi
 }
 
-echo "=== [1/3] Checking local 127.0.0.1 microservices ==="
-check_status "API Gateway /health" "http://127.0.0.1:8080/health" "200"
-check_status "Identity /api/v1/auth/health" "http://127.0.0.1:8081/api/v1/auth/health" "200"
-check_status "Identity JWKS" "http://127.0.0.1:8081/.well-known/jwks.json" "200"
-check_status "Sales /health" "http://127.0.0.1:8082/health" "200"
-check_status "Parts /api/v1/parts/health" "http://127.0.0.1:8085/api/v1/parts/health" "200"
-check_status "AI /health" "http://127.0.0.1:8000/health" "200"
-check_status "Workshop public recall" "http://127.0.0.1:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
-check_status "Customer Portal :5173" "http://127.0.0.1:5173/" "200"
-check_status "Staff Portal :5174" "http://127.0.0.1:5174/" "200"
-check_status "MinIO Workshop demo photo" "http://127.0.0.1:9000/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
-check_status "MinIO Sales private bucket blocked" "http://127.0.0.1:9000/mekong-sales-private/" "403"
-
-echo "=== [2/3] Checking real JWT Auth flow through local API Gateway ==="
-LOGIN_JSON=$(curl -sS --max-time 10 -X POST "http://127.0.0.1:8080/api/v1/auth/internal/login" \
-  -H "Content-Type: application/json" \
-  -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
-TOKEN=$(echo "$LOGIN_JSON" | jq -r '.data.accessToken // empty' 2>/dev/null || true)
-
-if [[ -n "$TOKEN" ]]; then
-  echo "  [PASS] Local JWT login sales.staff01 -> token issued"
-  PASS=$((PASS + 1))
-  check_status "Local Gateway -> Sales /leads with JWT" "http://127.0.0.1:8080/api/v1/sales/leads" "200" "Authorization: Bearer $TOKEN"
-else
-  echo "  [FAIL] Local JWT login sales.staff01 failed"
-  FAIL=$((FAIL + 1))
-fi
+check_container_healthy() {
+  local container="$1"
+  local state
+  state=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo "missing")
+  if [[ "$state" == "healthy" || "$state" == "running" ]]; then
+    echo "  [PASS] Container $container -> $state"
+    PASS=$((PASS + 1))
+  else
+    echo "  [FAIL] Container $container -> $state"
+    FAIL=$((FAIL + 1))
+  fi
+}
 
 if [[ -n "$BASE_DOMAIN" ]]; then
-  echo "=== [3/3] Checking live HTTPS endpoints (*.${BASE_DOMAIN}) ==="
+  echo "=== [1/3] Checking Docker container health (server mode) ==="
+  for c in \
+    mekong-postgres-17 \
+    mekong-redis \
+    mekong-minio \
+    mekong-mockoon-oem \
+    mekong-ai-service \
+    mekong-identity-service \
+    mekong-sales-service \
+    mekong-parts-service \
+    mekong-workshop-service \
+    mekong-api-gateway \
+    mekong-customer-portal \
+    mekong-staff-portal \
+    mekong-caddy; do
+    check_container_healthy "$c"
+  done
+
+  echo "=== [2/3] Checking live HTTPS endpoints (*.${BASE_DOMAIN}) ==="
   check_status "HTTPS Root Customer Portal" "https://${BASE_DOMAIN}/" "200"
   check_status "HTTPS Portal Subdomain" "https://portal.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Staff Portal" "https://staff.${BASE_DOMAIN}/" "200"
   check_status "HTTPS API Gateway /health" "https://api.${BASE_DOMAIN}/health" "200"
-  check_status "HTTPS MinIO Workshop photo" "https://storage.${BASE_DOMAIN}/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
+  check_status "HTTPS Identity /api/v1/auth/health" "https://api.${BASE_DOMAIN}/api/v1/auth/health" "200"
+  check_status "HTTPS Identity JWKS" "https://api.${BASE_DOMAIN}/.well-known/jwks.json" "200"
+  check_status "HTTPS Parts /api/v1/parts/health" "https://api.${BASE_DOMAIN}/api/v1/parts/health" "200"
+  check_status "HTTPS Workshop public recall" "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
+  check_status "HTTPS MinIO Workshop demo photo" "https://storage.${BASE_DOMAIN}/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
   check_status "HTTPS MinIO Sales private blocked" "https://storage.${BASE_DOMAIN}/mekong-sales-private/" "403"
 
+  echo "=== [3/3] Checking real JWT Auth flow over HTTPS ==="
   HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://api.${BASE_DOMAIN}/api/v1/auth/internal/login" \
     -H "Content-Type: application/json" \
     -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
@@ -94,7 +103,32 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 else
-  echo "=== [3/3] Skipping live HTTPS check (--domain not provided) ==="
+  echo "=== [1/2] Checking local 127.0.0.1 microservices ==="
+  check_status "API Gateway /health" "http://127.0.0.1:8080/health" "200"
+  check_status "Identity /api/v1/auth/health" "http://127.0.0.1:8081/api/v1/auth/health" "200"
+  check_status "Identity JWKS" "http://127.0.0.1:8081/.well-known/jwks.json" "200"
+  check_status "Sales /health" "http://127.0.0.1:8082/health" "200"
+  check_status "Parts /api/v1/parts/health" "http://127.0.0.1:8085/api/v1/parts/health" "200"
+  check_status "AI /health" "http://127.0.0.1:8000/health" "200"
+  check_status "Workshop public recall" "http://127.0.0.1:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
+  check_status "Customer Portal :5173" "http://127.0.0.1:5173/" "200"
+  check_status "Staff Portal :5174" "http://127.0.0.1:5174/" "200"
+  check_status "MinIO Workshop demo photo" "http://127.0.0.1:9000/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
+  check_status "MinIO Sales private bucket blocked" "http://127.0.0.1:9000/mekong-sales-private/" "403"
+
+  echo "=== [2/2] Checking real JWT Auth flow through local API Gateway ==="
+  LOGIN_JSON=$(curl -sS --max-time 10 -X POST "http://127.0.0.1:8080/api/v1/auth/internal/login" \
+    -H "Content-Type: application/json" \
+    -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
+  TOKEN=$(echo "$LOGIN_JSON" | jq -r '.data.accessToken // empty' 2>/dev/null || true)
+  if [[ -n "$TOKEN" ]]; then
+    echo "  [PASS] Local JWT login sales.staff01 -> token issued"
+    PASS=$((PASS + 1))
+    check_status "Local Gateway -> Sales /leads with JWT" "http://127.0.0.1:8080/api/v1/sales/leads" "200" "Authorization: Bearer $TOKEN"
+  else
+    echo "  [FAIL] Local JWT login sales.staff01 failed"
+    FAIL=$((FAIL + 1))
+  fi
 fi
 
 echo "=== SMOKE TEST SUMMARY: PASS=${PASS}, FAIL=${FAIL} ==="
