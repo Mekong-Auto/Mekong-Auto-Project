@@ -567,9 +567,9 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_UPDATE_EMPTY",
                     "Thông tin cập nhật Job Card là bắt buộc.");
         }
-        if (List.of("COMPLETED", "CLOSED", "CANCELLED").contains(jobCard.getStatus())) {
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(jobCard.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
-                    "Không thể cập nhật Job Card đã kết thúc.");
+                    "Không thể cập nhật Job Card đã kết thúc hoặc đang chờ thanh toán.");
         }
         if (request.foremanId() == null && request.intakeOdometer() == null
                 && request.fuelLevel() == null && request.initialSymptoms() == null) {

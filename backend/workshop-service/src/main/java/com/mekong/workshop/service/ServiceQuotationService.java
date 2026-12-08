@@ -62,6 +62,8 @@ public class ServiceQuotationService {
         lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
+                .filter(task -> !"CANCELLED".equals(task.getStatus())
+                        && !"REJECTED".equals(task.getApprovalStatus()))
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);

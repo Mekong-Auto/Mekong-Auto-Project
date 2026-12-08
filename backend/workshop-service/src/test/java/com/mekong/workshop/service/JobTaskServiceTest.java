@@ -294,6 +294,39 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void rejectsStartingTasksThatArePendingOrRejectedByTheCustomer() {
+        var foreman = foremanAuthentication();
+        for (String approvalStatus : List.of("PENDING_APPROVAL", "REJECTED")) {
+            task.setApprovalStatus(approvalStatus);
+
+            BusinessException exception = assertThrows(BusinessException.class,
+                    () -> jobTaskService.updateStatus(jobCardId, taskId, "IN_PROGRESS", foreman));
+
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            assertEquals("REJECTED".equals(approvalStatus)
+                    ? "JOB_TASK_APPROVAL_REJECTED" : "JOB_TASK_APPROVAL_REQUIRED", exception.getCode());
+        }
+        verify(jobTaskRepository, never()).save(task);
+        verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    void rejectsTaskStatusUpdatesWhenJobCardIsLocked() {
+        var foreman = foremanAuthentication();
+        for (String cardStatus : List.of("QUOTED", "CANCELLED", "COMPLETED", "CLOSED", "PAYMENT_PENDING")) {
+            jobCard.setStatus(cardStatus);
+
+            BusinessException exception = assertThrows(BusinessException.class,
+                    () -> jobTaskService.updateStatus(jobCardId, taskId, "IN_PROGRESS", foreman));
+
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            assertEquals("JOB_CARD_INVALID_STATE", exception.getCode());
+        }
+        verify(jobTaskRepository, never()).findByIdForUpdate(taskId);
+        verify(jobTaskRepository, never()).save(any());
+    }
+
+    @Test
     void assignedTechnicianStatusUpdatePublishesProgressEvent() {
         UUID technicianAId = UUID.randomUUID();
         task.setTechnicianId(technicianAId);
@@ -388,10 +421,11 @@ class JobTaskServiceTest {
         when(operationRepository.findByOperationCodeAndActiveTrue("UNKNOWN_OPERATION"))
                 .thenReturn(Optional.empty());
 
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+        BusinessException exception = assertThrows(BusinessException.class,
                 () -> jobTaskService.create(jobCardId, requested));
 
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("SERVICE_OPERATION_INVALID", exception.getCode());
         verify(jobTaskRepository, never()).save(any());
     }
 
@@ -423,6 +457,28 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void blankApprovalDefaultsToPendingForNormalizedAdditionalTaskSources() {
+        when(jobTaskRepository.save(any(JobTask.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<com.mekong.workshop.dto.JobTaskCreateRequest> requests = List.of(
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Advisor addition", null, null, null, "REPAIR", "", "advisor_added", null),
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Diagnosis finding", null, null, null, "DIAGNOSIS", "   ",
+                        "  DIAGNOSIS_FINDING  ", null));
+
+        List<JobTask> createdTasks = requests.stream()
+                .map(request -> jobTaskService.create(jobCardId, request, "advisor"))
+                .toList();
+
+        assertEquals(List.of("ADVISOR_ADDED", "DIAGNOSIS_FINDING"),
+                createdTasks.stream().map(JobTask::getSourceType).toList());
+        assertEquals(List.of("PENDING_APPROVAL", "PENDING_APPROVAL"),
+                createdTasks.stream().map(JobTask::getApprovalStatus).toList());
+    }
+
+    @Test
     void cancelsTaskAndReleasesAssignedResources() {
         UUID technicianId = UUID.randomUUID();
         task.setTechnicianId(technicianId);
@@ -436,6 +492,44 @@ class JobTaskServiceTest {
         assertEquals(null, cancelled.getTechnicianId());
         assertEquals(null, cancelled.getBayId());
         verify(changeLogRepository).save(any(com.mekong.workshop.entity.JobCardChangeLog.class));
+    }
+
+    @Test
+    void customerCannotApproveTasksOnClosedJobCards() {
+        UUID customerId = UUID.randomUUID();
+        jobCard.setCustomerId(customerId);
+        var customer = customerAuthentication(customerId);
+        for (String cardStatus : List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING")) {
+            jobCard.setStatus(cardStatus);
+
+            BusinessException exception = assertThrows(BusinessException.class,
+                    () -> jobTaskService.approve(jobCardId, taskId,
+                            new com.mekong.workshop.dto.JobTaskApprovalRequest("APPROVED", null), customer));
+
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            assertEquals("JOB_CARD_INVALID_STATE", exception.getCode());
+        }
+        verify(jobTaskRepository, never()).findByIdForUpdate(taskId);
+        verify(jobTaskRepository, never()).save(any());
+    }
+
+    @Test
+    void customerCannotApproveCancelledOrFinishedTasks() {
+        UUID customerId = UUID.randomUUID();
+        jobCard.setCustomerId(customerId);
+        task.setApprovalStatus("PENDING_APPROVAL");
+        var customer = customerAuthentication(customerId);
+        for (String taskStatus : List.of("CANCELLED", "FINISHED")) {
+            task.setStatus(taskStatus);
+
+            BusinessException exception = assertThrows(BusinessException.class,
+                    () -> jobTaskService.approve(jobCardId, taskId,
+                            new com.mekong.workshop.dto.JobTaskApprovalRequest("APPROVED", null), customer));
+
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            assertEquals("JOB_TASK_INVALID_STATE", exception.getCode());
+        }
+        verify(jobTaskRepository, never()).save(any());
     }
 
     @Test
@@ -536,6 +630,17 @@ class JobTaskServiceTest {
         assertEquals(List.of(),
                 jobTaskService.getByTechnician(null, authentication));
         verify(jobTaskRepository).findByTechnicianId(technicianBId);
+    }
+
+    private UsernamePasswordAuthenticationToken foremanAuthentication() {
+        return new UsernamePasswordAuthenticationToken("foreman.qc", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));
+    }
+
+    private UsernamePasswordAuthenticationToken customerAuthentication(UUID customerId) {
+        return new UsernamePasswordAuthenticationToken("customer", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"),
+                        new SimpleGrantedAuthority("CUSTOMER_ID_" + customerId)));
     }
 
     private UsernamePasswordAuthenticationToken technicianAuthentication(String username) {

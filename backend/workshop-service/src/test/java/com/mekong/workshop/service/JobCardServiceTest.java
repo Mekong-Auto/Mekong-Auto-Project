@@ -674,6 +674,22 @@ class JobCardServiceTest {
     }
 
     @Test
+    void updateDetailsRejectsJobCardWaitingForPayment() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "PAYMENT_PENDING");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateDetails(jobCardId,
+                        new com.mekong.workshop.dto.JobCardUpdateRequest(
+                                null, 12000, null, null), "advisor"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("JOB_CARD_INVALID_STATE", exception.getCode());
+        verify(jobCardRepository, never()).save(jobCard);
+    }
+
+    @Test
     void cancelCancelsActiveTasksAndReleasesTechnicianAndBay() {
         UUID jobCardId = UUID.randomUUID();
         UUID technicianId = UUID.randomUUID();

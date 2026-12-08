@@ -109,13 +109,16 @@ public class JobTaskService {
         task.setStandardLaborHours(request.standardLaborHours());
         task.setHourlyRate(request.hourlyRate());
         task.setTaskType(request.taskType());
-        task.setApprovalStatus(request.approvalStatus());
-        task.setSourceType(request.sourceType() == null ? "ADVISOR_ADDED" : request.sourceType());
+        String normalizedSourceType = normalizeSourceType(request.sourceType());
+        task.setSourceType(normalizedSourceType);
         task.setNotes(request.notes());
-        if (task.getApprovalStatus() == null
-                && ("DIAGNOSIS_FINDING".equals(task.getSourceType())
-                        || "ADVISOR_ADDED".equals(task.getSourceType()))) {
+        String requestedApprovalStatus = request.approvalStatus();
+        if ((requestedApprovalStatus == null || requestedApprovalStatus.isBlank())
+                && ("DIAGNOSIS_FINDING".equals(normalizedSourceType)
+                        || "ADVISOR_ADDED".equals(normalizedSourceType))) {
             task.setApprovalStatus("PENDING_APPROVAL");
+        } else {
+            task.setApprovalStatus(requestedApprovalStatus);
         }
         return create(jobCardId, task, changedBy);
     }
@@ -130,7 +133,7 @@ public class JobTaskService {
         if (task.getOperationCode() != null && !task.getOperationCode().isBlank()) {
             String operationCode = task.getOperationCode().trim().toUpperCase(Locale.ROOT);
             ServiceOperation operation = operationRepository.findByOperationCodeAndActiveTrue(operationCode)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_INVALID",
                             "Mã thao tác dịch vụ không hợp lệ hoặc đã ngừng hoạt động."));
             task.setOperationCode(operation.getOperationCode());
             task.setTaskName(operation.getName());
@@ -245,7 +248,12 @@ public class JobTaskService {
 
     @Transactional
     public JobTask updateStatus(UUID jobCardId, UUID taskId, String status, Authentication authentication) {
-        lockJobCard(jobCardId);
+        JobCard card = lockJobCard(jobCardId);
+        if (Set.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING", "QUOTED")
+                .contains(card.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể cập nhật hạng mục trên Job Card đã đóng, đã hủy, đang thanh toán hoặc chờ duyệt báo giá.");
+        }
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
         if (!jobCardId.equals(task.getJobCardId())) {
@@ -253,7 +261,16 @@ public class JobTaskService {
                     "Job task does not belong to the specified job card");
         }
         authorizeTaskUpdate(task, authentication);
-        return updateStatus(task, status, authentication.getName());
+        String normalizedStatus = normalizeTaskStatus(status);
+        if (Set.of("DISPATCHED", "IN_PROGRESS", "FINISHED").contains(normalizedStatus)
+                && !Set.of("NOT_REQUIRED", "APPROVED").contains(task.getApprovalStatus())) {
+            String code = "REJECTED".equals(task.getApprovalStatus())
+                    ? "JOB_TASK_APPROVAL_REJECTED" : "JOB_TASK_APPROVAL_REQUIRED";
+            throw new BusinessException(HttpStatus.CONFLICT, code,
+                    "Hạng mục cần được khách hàng duyệt trước khi điều phối hoặc thực hiện.",
+                    Map.of("approvalStatus", String.valueOf(task.getApprovalStatus())));
+        }
+        return updateStatus(task, normalizedStatus, authentication.getName());
     }
 
     private JobTask updateStatus(JobTask task, String status) {
@@ -261,13 +278,7 @@ public class JobTaskService {
     }
 
     private JobTask updateStatus(JobTask task, String status, String changedBy) {
-        if (status == null || status.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status is required");
-        }
-        String normalizedStatus = "COMPLETED".equalsIgnoreCase(status) ? "FINISHED" : status.toUpperCase(Locale.ROOT);
-        if (!List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED").contains(normalizedStatus)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid job task status: " + status);
-        }
+        String normalizedStatus = normalizeTaskStatus(status);
         if (normalizedStatus.equals(task.getStatus())) {
             return task;
         }
@@ -290,6 +301,17 @@ public class JobTaskService {
         }
         publishTaskEvent("TASK_STATUS_UPDATED", saved, changedBy, null);
         return saved;
+    }
+
+    private String normalizeTaskStatus(String status) {
+        if (status == null || status.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status is required");
+        }
+        String normalizedStatus = "COMPLETED".equalsIgnoreCase(status) ? "FINISHED" : status.toUpperCase(Locale.ROOT);
+        if (!List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED").contains(normalizedStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid job task status: " + status);
+        }
+        return normalizedStatus;
     }
 
     @Transactional
@@ -463,6 +485,10 @@ public class JobTaskService {
         if (customerId == null || !customerId.equals(card.getCustomerId())) {
             throw business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND", "Không tìm thấy phiếu sửa chữa.");
         }
+        if (Set.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(card.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể duyệt hạng mục trên Job Card đã đóng, đã hủy hoặc đang thanh toán.");
+        }
         if (request == null || request.status() == null) {
             throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_APPROVAL_STATUS_REQUIRED",
                     "Trạng thái duyệt là bắt buộc.");
@@ -477,6 +503,10 @@ public class JobTaskService {
                     "Cần ghi lý do từ chối hạng mục.");
         }
         JobTask task = lockTaskForCard(jobCardId, taskId);
+        if (Set.of("CANCELLED", "FINISHED").contains(task.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_TASK_INVALID_STATE",
+                    "Không thể duyệt hạng mục đã hủy hoặc đã hoàn thành.");
+        }
         if (!"PENDING_APPROVAL".equals(task.getApprovalStatus())) {
             throw business(HttpStatus.CONFLICT, "JOB_TASK_ALREADY_DECIDED",
                     "Hạng mục không còn chờ khách hàng duyệt.");
