@@ -13,16 +13,18 @@
 	encode zstd gzip
 
 	@foreign_origin_customer {
-		path /api/v1/*
+		path /api/*
 		header Origin *
 		not header Origin https://{$BASE_DOMAIN:mekongauto3s.id.vn}
 		not header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
-	respond @foreign_origin_customer "Forbidden origin" 403
+	handle @foreign_origin_customer {
+		respond "Forbidden origin" 403
+	}
 
 	@portal_preflight {
 		method OPTIONS
-		path /api/v1/*
+		path /api/*
 		header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
 	handle @portal_preflight {
@@ -36,7 +38,7 @@
 
 	@portal_origin {
 		not method OPTIONS
-		path /api/v1/*
+		path /api/*
 		header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
 	header @portal_origin {
@@ -70,6 +72,20 @@
 		}
 	}
 
+	# Customer Portal Nginx sub-proxies (/api/workshop/* & /api/public/* -> workshop-service:8084):
+	# strip verified same-origin Origin header so workshop-service's localhost CORS list does not return 403.
+	@customer_nginx_api {
+		path /api/workshop/* /api/public/*
+	}
+	handle @customer_nginx_api {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy customer-portal:80 {
+			header_up -Origin
+		}
+	}
+
 	handle {
 		reverse_proxy customer-portal:80
 	}
@@ -84,7 +100,9 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 		header Origin *
 		not header Origin https://staff.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
-	respond @foreign_origin_staff "Forbidden origin" 403
+	handle @foreign_origin_staff {
+		respond "Forbidden origin" 403
+	}
 
 	@staff_api {
 		path /api/v1/* /.well-known/jwks.json /ws-workshop* /ws/service-progress*

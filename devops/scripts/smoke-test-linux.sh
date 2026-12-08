@@ -89,8 +89,11 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS MinIO Workshop demo photo" "https://storage.${BASE_DOMAIN}/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
   check_status "HTTPS MinIO Sales private blocked" "https://storage.${BASE_DOMAIN}/mekong-sales-private/" "403"
   check_status "HTTPS Same-Origin Public Parts Catalog" "https://${BASE_DOMAIN}/api/v1/parts?page=0&size=1" "200" "Origin: https://${BASE_DOMAIN}"
+  check_status "HTTPS Same-Origin Customer Recall (with Origin)" "https://${BASE_DOMAIN}/api/public/recall/RL4BZ3CDX00000001" "200" "Origin: https://${BASE_DOMAIN}"
   check_status "HTTPS Same-Origin Parts Inventory blocked (no JWT)" "https://${BASE_DOMAIN}/api/v1/parts/inventory" "401"
-  check_status "HTTPS Same-Origin Foreign Origin blocked" "https://${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
+  check_status "HTTPS Same-Origin Foreign Origin blocked (/api/v1)" "https://${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
+  check_status "HTTPS Same-Origin Foreign Origin blocked (/api/workshop)" "https://${BASE_DOMAIN}/api/workshop/maintenance-packages" "403" "Origin: https://evil.example"
+  check_status "HTTPS Staff Foreign Origin blocked" "https://staff.${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
 
   echo "=== [3/3] Checking real JWT Auth flow over HTTPS ==="
   HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://staff.${BASE_DOMAIN}/api/v1/auth/internal/login" \
