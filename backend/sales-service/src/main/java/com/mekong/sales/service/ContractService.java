@@ -229,6 +229,7 @@ public class ContractService {
             throw new ContractException(422, "CONTRACT_CANCELLED");
         }
         if (contract.getSignedAt() != null) {
+            markLeadWon(contract, true);
             return detail(contract);
         }
         var handover = handovers.lockByContractId(contract.getId());
@@ -250,7 +251,19 @@ public class ContractService {
         contract.sign(databaseTime());
         var saved = contracts.saveAndFlush(contract);
         entityManager.refresh(saved);
+        markLeadWon(contract, false);
         return detail(saved);
+    }
+
+    private void markLeadWon(SalesContract contract, boolean signedReplay) {
+        Lead lead = leads.lockById(contract.getLeadId()).orElseThrow(LeadNotFoundException::new);
+        if (lead.getStatus() == LeadStatus.LOST || (!signedReplay && lead.getStatus() == LeadStatus.WON)) {
+            throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
+        }
+        if (lead.getStatus() != LeadStatus.WON) {
+            lead.setStatus(LeadStatus.WON);
+            leads.saveAndFlush(lead);
+        }
     }
 
     private static RuntimeException translateLockTimeout(RuntimeException failure) {

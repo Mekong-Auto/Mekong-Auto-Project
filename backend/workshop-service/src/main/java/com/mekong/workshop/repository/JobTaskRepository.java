@@ -19,6 +19,10 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
 
     List<JobTask> findByJobCardIdIn(List<UUID> jobCardIds);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select task from JobTask task where task.jobCardId = :jobCardId order by task.id")
+    List<JobTask> findByJobCardIdForUpdate(@Param("jobCardId") UUID jobCardId);
+
     List<JobTask> findByTechnicianId(UUID technicianId);
 
     List<JobTask> findByStatusIn(List<String> statuses);

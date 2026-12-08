@@ -1,0 +1,4 @@
+# Test overlay only: keeps src/main/resources/application.yml intact and disables AI HTTP calls by default.
+sales:
+  ai-scoring:
+    enabled: false

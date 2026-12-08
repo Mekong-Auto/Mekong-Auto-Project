@@ -24,6 +24,10 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
 
     Optional<Appointment> findByAppointmentCode(String appointmentCode);
 
+    Optional<Appointment> findByAppointmentCodeIgnoreCase(String appointmentCode);
+
+    List<Appointment> findByVinInAndStatusIn(List<String> vins, List<String> statuses);
+
     @Query("select appointment from Appointment appointment where appointment.id = :id")
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Appointment> findByIdForUpdate(@Param("id") UUID id);
@@ -33,4 +37,38 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
 
     long countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndIdNotAndStatusIn(
             LocalDateTime start, LocalDateTime end, UUID excludedId, List<String> statuses);
+
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM public.service_appointments appointment
+            WHERE appointment.status IN (:statuses)
+              AND appointment.scheduled_time < :rangeEnd
+              AND appointment.scheduled_time
+                    + (appointment.estimated_duration_minutes * INTERVAL '1 minute') > :rangeStart
+              AND (CAST(:excludedId AS uuid) IS NULL OR appointment.appointment_id <> :excludedId)
+            """, nativeQuery = true)
+    long countOverlappingAppointments(
+            @Param("rangeStart") LocalDateTime rangeStart,
+            @Param("rangeEnd") LocalDateTime rangeEnd,
+            @Param("statuses") List<String> statuses,
+            @Param("excludedId") UUID excludedId);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.service_appointments appointment
+                WHERE appointment.vin = :vin
+                  AND appointment.status IN (:statuses)
+                  AND appointment.scheduled_time < :rangeEnd
+                  AND appointment.scheduled_time
+                        + (appointment.estimated_duration_minutes * INTERVAL '1 minute') > :rangeStart
+                  AND (CAST(:excludedId AS uuid) IS NULL OR appointment.appointment_id <> :excludedId)
+            )
+            """, nativeQuery = true)
+    boolean existsOverlappingAppointmentForVin(
+            @Param("vin") String vin,
+            @Param("rangeStart") LocalDateTime rangeStart,
+            @Param("rangeEnd") LocalDateTime rangeEnd,
+            @Param("statuses") List<String> statuses,
+            @Param("excludedId") UUID excludedId);
 }

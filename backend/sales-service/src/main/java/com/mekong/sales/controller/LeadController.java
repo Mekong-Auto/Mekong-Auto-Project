@@ -23,8 +23,14 @@ public class LeadController {
     public ApiResponse<LeadResponse> create(@Valid @RequestBody CreateLeadRequest request) { return ApiResponse.of(service.create(request)); }
     @GetMapping @PreAuthorize(READ)
     public ApiResponse<List<LeadResponse>> list(@Valid @ModelAttribute LeadListRequest request) { return service.list(request); }
+    @GetMapping("/assignees") @PreAuthorize(READ)
+    public ApiResponse<List<LeadAssigneeResponse>> assignees() { return ApiResponse.of(service.assignees()); }
     @GetMapping("/{leadId}") @PreAuthorize(READ)
     public ApiResponse<LeadResponse> get(@PathVariable("leadId") String id) { return ApiResponse.of(service.get(id(id))); }
+    @GetMapping("/{leadId}/customer-matches") @PreAuthorize(WRITE)
+    public ApiResponse<LeadCustomerConversionPreview> customerMatches(@PathVariable("leadId") String id) {
+        return ApiResponse.of(service.customerMatches(id(id)));
+    }
     @PatchMapping("/{leadId}") @PreAuthorize(WRITE)
     public ApiResponse<LeadResponse> patch(@PathVariable("leadId") String id, @Valid @RequestBody PatchLeadRequest request) {
         return ApiResponse.of(service.patch(id(id), request));
@@ -32,6 +38,11 @@ public class LeadController {
     @PatchMapping("/{leadId}/status") @PreAuthorize(WRITE)
     public ApiResponse<LeadResponse> status(@PathVariable("leadId") String id, @Valid @RequestBody LeadStatusRequest request) {
         return ApiResponse.of(service.status(id(id), request));
+    }
+    @PostMapping("/{leadId}/convert-to-customer") @PreAuthorize(WRITE)
+    public ApiResponse<LeadResponse> convertToCustomer(@PathVariable("leadId") String id,
+            @Valid @RequestBody LeadCustomerConversionRequest request) {
+        return ApiResponse.of(service.convertToCustomer(id(id), request));
     }
     @PatchMapping("/{leadId}/assignment") @PreAuthorize("hasRole('SALES_MANAGER')")
     public ApiResponse<LeadResponse> assignment(@PathVariable("leadId") String id,

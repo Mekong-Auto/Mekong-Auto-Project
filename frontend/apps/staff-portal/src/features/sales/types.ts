@@ -12,6 +12,14 @@ export type LeadSource =
   | 'OTHER';
 export type LeadPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 export type LeadTemperature = 'HOT' | 'WARM' | 'COLD';
+export type AiScoringStatus =
+  | 'SCORED'
+  | 'DISABLED'
+  | 'INSUFFICIENT_DATA'
+  | 'UNSUPPORTED_INPUT'
+  | 'UNAVAILABLE'
+  | 'INVALID_RESPONSE'
+  | 'NOT_SCORED';
 export type LeadSort = 'createdAt,desc' | 'createdAt,asc' | 'nextFollowUpDate,asc' | 'aiScore,desc';
 export type LeadActivityType =
   | 'CALL'
@@ -32,12 +40,18 @@ export interface LeadResponse {
     phone: string;
     email: string | null;
   } | null;
+  contactFullName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
   assignedSalesStaffId: string | null;
   interestedModelId: number | null;
   source: LeadSource;
   status: LeadStatus;
   score: number | string | null;
-  temperature: LeadTemperature;
+  temperature: LeadTemperature | null;
+  aiScoringStatus?: AiScoringStatus | string | null;
+  aiModelVersion?: string | null;
+  aiScoredAt?: string | null;
   lastContactDate: string | null;
   nextFollowUpDate: string | null;
   createdAt: string;
@@ -48,6 +62,9 @@ export interface LeadResponse {
   priority: LeadPriority;
   lostReason: string | null;
   createdBy: string;
+  customerConvertedAt: string | null;
+  customerConvertedBy: string | null;
+  contactAddress?: string | null;
 }
 
 export interface PaginationMeta {
@@ -67,6 +84,7 @@ export interface LeadListFilters {
   page: number;
   pageSize: number;
   q: string;
+  customerId?: string;
   status: LeadStatus | '';
   source: LeadSource | '';
   priority: LeadPriority | '';
@@ -81,13 +99,45 @@ export interface CreateCustomerRequest {
   address?: string;
 }
 
+export interface PatchCustomerRequest {
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  address?: string | null;
+}
+
 export interface CreateLeadRequest {
-  customerId: string;
+  contactFullName: string;
+  contactPhone: string;
+  contactEmail: string;
+  contactAddress: string;
+  assignedSalesStaffId?: string;
   interestedModelId: number;
   source: LeadSource;
   priority?: LeadPriority;
   budgetMin?: number;
   budgetMax?: number;
+}
+
+export interface LeadCustomerMatch {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  matchedBy: string[];
+}
+
+export interface LeadCustomerConversionPreview {
+  matches: LeadCustomerMatch[];
+  matchesRequireManager: boolean;
+}
+
+export type LeadCustomerConversionRequest =
+  { customerId: string; createNew?: false } | { customerId?: never; createNew: true };
+
+export interface LeadAssignee {
+  id: string;
+  name: string;
 }
 
 export interface PatchLeadRequest {
@@ -206,9 +256,45 @@ export interface CustomerResponse {
   updatedAt: string | null;
 }
 
+export interface CustomerContractResponse {
+  id: string;
+  contractNumber: string;
+  leadId: string;
+  customerId: string;
+  salesStaffId: string;
+  vin: string;
+  totalPrice: number | string;
+  paidAmount: number | string;
+  contractStatus: string;
+  paymentMethodExpected: string;
+  signedAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerHandoverResponse {
+  id: string;
+  contractId: string;
+  vin: string;
+  salesStaffId: string;
+  status: string;
+  handoverDate: string | null;
+  odometerReading: number | null;
+  createdAt: string | null;
+}
+
 export interface CustomerListFilters {
   page: number;
   pageSize: number;
   q: string;
   sort: CustomerSort;
+}
+
+export interface LeadAssignmentResponse {
+  id: string;
+  leadId: string;
+  fromSalesStaffId: string | null;
+  toSalesStaffId: string;
+  assignedByManagerId: string;
+  reason: string | null;
+  assignedAt: string;
 }

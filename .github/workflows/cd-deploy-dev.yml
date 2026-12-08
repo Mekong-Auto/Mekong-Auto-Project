@@ -1,0 +1,277 @@
+name: CD - Build GHCR Images & Deploy to Azure Dev Server
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      skip_build:
+        description: 'Skip Docker build & redeploy existing develop tag'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-deploy-dev
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_OWNER: mekong-auto
+  BASE_DOMAIN: mekongauto3s.id.vn
+
+jobs:
+  build-and-push:
+    name: Push GHCR (${{ matrix.service }})
+    if: ${{ github.event.inputs.skip_build != 'true' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: ai-service
+            context: ./ai-service
+            dockerfile: ./ai-service/Dockerfile
+            build_args: ""
+          - service: api-gateway
+            context: ./backend
+            dockerfile: ./backend/api-gateway/Dockerfile
+            build_args: ""
+          - service: identity-service
+            context: ./backend
+            dockerfile: ./backend/identity-service/Dockerfile
+            build_args: ""
+          - service: parts-service
+            context: ./backend
+            dockerfile: ./backend/parts-service/Dockerfile
+            build_args: ""
+          - service: sales-service
+            context: ./backend
+            dockerfile: ./backend/sales-service/Dockerfile
+            build_args: ""
+          - service: workshop-service
+            context: ./backend
+            dockerfile: ./backend/workshop-service/Dockerfile
+            build_args: ""
+          - service: customer-portal
+            context: ./frontend
+            dockerfile: ./devops/docker/frontend.server.Dockerfile
+            build_args: |
+              PORTAL_APP=customer-portal
+              VITE_AUTH_API_URL=https://mekongauto3s.id.vn
+              VITE_SALES_API_URL=https://mekongauto3s.id.vn
+              VITE_VEHICLE_API_URL=https://mekongauto3s.id.vn
+              VITE_WORKSHOP_API_URL=https://mekongauto3s.id.vn
+              VITE_PARTS_API_URL=https://mekongauto3s.id.vn
+              VITE_FINANCE_API_URL=https://mekongauto3s.id.vn
+              VITE_WS_URL=wss://mekongauto3s.id.vn
+          - service: staff-portal
+            context: ./frontend
+            dockerfile: ./devops/docker/frontend.server.Dockerfile
+            build_args: |
+              PORTAL_APP=staff-portal
+              VITE_AUTH_API_URL=https://staff.mekongauto3s.id.vn
+              VITE_SALES_API_URL=https://staff.mekongauto3s.id.vn
+              VITE_VEHICLE_API_URL=https://staff.mekongauto3s.id.vn
+              VITE_WORKSHOP_API_URL=https://staff.mekongauto3s.id.vn
+              VITE_PARTS_API_URL=https://staff.mekongauto3s.id.vn
+              VITE_FINANCE_API_URL=https://staff.mekongauto3s.id.vn
+              VITE_WS_URL=wss://staff.mekongauto3s.id.vn
+          - service: mobile-web
+            context: ./mobile-app
+            dockerfile: ./devops/docker/mobile-web.server.Dockerfile
+            build_args: |
+              EXPO_PUBLIC_USE_MOCK_API=true
+              EXPO_PUBLIC_USE_MOCK_SOCKET=true
+              EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1
+              EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.build_args }}
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/mekong-${{ matrix.service }}:develop
+            ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/mekong-${{ matrix.service }}:sha-${{ github.sha }}
+          cache-from: type=gha,scope=cd-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=cd-${{ matrix.service }},ignore-error=true
+
+  deploy-to-azure:
+    name: Deploy & Verify on Azure VM (with Auto-Rollback)
+    needs: build-and-push
+    if: always() && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code (for Compose, SQL migrations & Caddyfile)
+        uses: actions/checkout@v4
+
+      - name: Sync deployment files & deploy via SSH
+        env:
+          SSH_HOST: ${{ secrets.AZURE_VM_HOST }}
+          SSH_USER: ${{ secrets.AZURE_VM_USER }}
+          SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          EVENT_NAME: ${{ github.event_name }}
+          NEW_TAG: ${{ github.event.inputs.skip_build == 'true' && 'develop' || format('sha-{0}', github.sha) }}
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "Azure SSH secrets not configured yet; skipping remote deploy."
+            exit 0
+          fi
+
+          # Check if VM SSH port 22 is reachable (handles scheduled off-hours 00:00-07:00 VN cleanly)
+          if ! timeout 5 bash -c "exec 3<>/dev/tcp/${SSH_HOST}/22" 2>/dev/null; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "ERROR: Azure VM (${SSH_HOST}:22) is unreachable. Start the VM first via Azure Portal or Azure VM Schedule workflow." >&2
+              exit 1
+            else
+              echo "NOTICE: Azure VM (${SSH_HOST}:22) is currently stopped (off-hours schedule). Images are pushed to GHCR; skipping live deploy."
+              exit 0
+            fi
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          # Ensure remote target directories exist (Data Mekong-Auto has a space)
+          ssh -i ~/.ssh/id_deploy "${SSH_USER}@${SSH_HOST}" \
+            "mkdir -p '/opt/mekong-auto/devops' '/opt/mekong-auto/Data Mekong-Auto/postgresql'"
+
+          # Sync only deployment descriptors & SQL migrations (never touches server .env or backups)
+          rsync -azs --delete \
+            --exclude='.env' \
+            --exclude='backups/' \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            devops/ "${SSH_USER}@${SSH_HOST}:/opt/mekong-auto/devops/"
+
+          rsync -azs --delete \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            "Data Mekong-Auto/postgresql/" "${SSH_USER}@${SSH_HOST}:/opt/mekong-auto/Data Mekong-Auto/postgresql/"
+
+          ssh -i ~/.ssh/id_deploy "${SSH_USER}@${SSH_HOST}" bash -s -- \
+            "$GHCR_USER" "$GHCR_TOKEN" "$NEW_TAG" "$BASE_DOMAIN" <<'REMOTE'
+          set -euo pipefail
+          GHCR_USER="$1"
+          GHCR_TOKEN="$2"
+          NEW_TAG="$3"
+          BASE_DOMAIN="$4"
+          cd /opt/mekong-auto
+
+          if [ ! -f devops/docker/.env ]; then
+            echo "ERROR: /opt/mekong-auto/devops/docker/.env is missing on server." >&2
+            exit 1
+          fi
+
+          # Normalize LF & executable permissions on synced shell scripts & Caddyfile
+          sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
+          chmod +x devops/docker/database-init.sh devops/scripts/smoke-test-linux.sh devops/scripts/bootstrap-ubuntu.sh 2>/dev/null || true
+
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+          PREV_TAG=""
+          if [ -f .current_image_tag ]; then
+            PREV_TAG="$(tr -d '\r\n' < .current_image_tag)"
+          fi
+
+          COMPOSE_CMD=(docker compose
+            -f devops/docker/docker-compose.yml
+            -f devops/docker/docker-compose.server.yml
+            --profile frontend
+            --env-file devops/docker/.env)
+
+          echo "Deploying IMAGE_TAG=${NEW_TAG} (previous_verified=${PREV_TAG:-none})..."
+          export IMAGE_TAG="$NEW_TAG"
+          # Retry docker compose pull up to 3 times to absorb transient GHCR CDN timeouts
+          PULLED=0
+          for attempt in 1 2 3; do
+            if "${COMPOSE_CMD[@]}" pull; then
+              PULLED=1
+              break
+            fi
+            echo "Pull attempt ${attempt}/3 failed; retrying in 5s..."
+            sleep 5
+          done
+          if [ "$PULLED" != "1" ]; then
+            echo "ERROR: docker compose pull failed after 3 attempts." >&2
+            exit 1
+          fi
+          "${COMPOSE_CMD[@]}" up -d --no-build --remove-orphans
+
+          # Always reload Caddy so synced Caddyfile updates take effect immediately without recreating container
+          if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then
+            docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+          fi
+
+          # Smart readiness poll (up to 180s) via Docker health status + live Caddy HTTPS
+          echo "Waiting for services & HTTPS (${BASE_DOMAIN}) to become ready (max 180s)..."
+          READY=0
+          for i in $(seq 1 36); do
+            c_gw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/health" || echo 000)
+            c_id=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/auth/health" || echo 000)
+            c_pt=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/parts/health" || echo 000)
+            c_ws=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" || echo 000)
+            c_fe=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://${BASE_DOMAIN}/" || echo 000)
+            c_mw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://app.${BASE_DOMAIN}/" || echo 000)
+            h_sl=$(docker inspect --format '{{.State.Health.Status}}' mekong-sales-service 2>/dev/null || echo missing)
+            h_ai=$(docker inspect --format '{{.State.Health.Status}}' mekong-ai-service 2>/dev/null || echo missing)
+            if [ "$c_gw" = "200" ] && [ "$c_id" = "200" ] && [ "$c_pt" = "200" ] && [ "$c_ws" = "200" ] && [ "$c_fe" = "200" ] && [ "$c_mw" = "200" ] && [ "$h_sl" = "healthy" ] && [ "$h_ai" = "healthy" ]; then
+              echo "All services & HTTPS ready after $((i * 5))s."
+              READY=1
+              break
+            fi
+            echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} app=${c_mw} sales=${h_sl} ai=${h_ai}"
+            sleep 5
+          done
+
+          if [ "$READY" = "1" ] && ./devops/scripts/smoke-test-linux.sh --domain "$BASE_DOMAIN"; then
+            echo "$NEW_TAG" > .current_image_tag
+            if grep -q '^IMAGE_TAG=' devops/docker/.env; then
+              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${NEW_TAG}/" devops/docker/.env
+            else
+              echo "IMAGE_TAG=${NEW_TAG}" >> devops/docker/.env
+            fi
+            echo "DEPLOY VERIFIED: ${NEW_TAG}"
+            docker image prune -f --filter "until=48h" >/dev/null 2>&1 || true
+          else
+            echo "SMOKE TEST FAILED for ${NEW_TAG}!"
+            "${COMPOSE_CMD[@]}" ps || true
+            if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$NEW_TAG" ]; then
+              echo "Rolling back to last verified tag: ${PREV_TAG}..."
+              export IMAGE_TAG="$PREV_TAG"
+              "${COMPOSE_CMD[@]}" pull || true
+              "${COMPOSE_CMD[@]}" up -d --no-build --remove-orphans
+              if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then
+                docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
+              fi
+              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${PREV_TAG}/" devops/docker/.env || true
+            else
+              echo "No previous verified tag available for rollback (initial deploy)."
+            fi
+            exit 1
+          fi
+          REMOTE

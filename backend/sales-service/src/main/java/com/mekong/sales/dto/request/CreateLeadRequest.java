@@ -27,19 +27,19 @@ public class CreateLeadRequest {
     private String contactFullName;
     private String contactPhone;
     private String contactEmail;
-    private boolean contactProvided;
+    private String contactAddress;
 
     public BigDecimal getBudgetMin() { return budgetMin; }
     public BigDecimal getBudgetMax() { return budgetMax; }
     public LeadPriority getPriority() { return priority; }
-
     public UUID getCustomerId() { return customerId; }
-    public void setCustomerId(String value) { customerId = value == null ? null : CurrentActor.parseUserId(value); }
+    public void setCustomerId(String value) {
+        customerId = value == null ? null : CurrentActor.parseUserId(value);
+    }
 
     @Size(max = 160)
     public String getContactFullName() { return contactFullName; }
     public void setContactFullName(String value) {
-        contactProvided = true;
         contactFullName = value == null ? null : checked(value.strip());
     }
 
@@ -47,7 +47,6 @@ public class CreateLeadRequest {
     @Pattern(regexp = "^\\+?[0-9]{9,15}$", message = "must contain 9 to 15 digits with an optional leading +")
     public String getContactPhone() { return contactPhone; }
     public void setContactPhone(String value) {
-        contactProvided = true;
         contactPhone = value == null ? null : checked(value.strip());
     }
 
@@ -55,22 +54,19 @@ public class CreateLeadRequest {
     @Size(max = 128)
     public String getContactEmail() { return contactEmail; }
     public void setContactEmail(String value) {
-        contactProvided = true;
         String normalized = optional(value);
         contactEmail = normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
     }
 
-    @JsonIgnore public boolean isContactProvided() { return contactProvided; }
-
-    @AssertTrue(message = "Do not provide contact fields when customerId is specified")
-    public boolean isContactExclusiveWithCustomer() {
-        return customerId == null || !contactProvided;
+    @Size(max = 500)
+    public String getContactAddress() { return contactAddress; }
+    public void setContactAddress(String value) {
+        contactAddress = optional(value);
     }
 
-    @AssertTrue(message = "contactFullName and contactPhone are required when customerId is omitted")
-    public boolean isStandaloneContactPresent() {
-        return customerId != null
-                || (contactFullName != null && !contactFullName.isBlank()
+    @AssertTrue(message = "customerId or contactFullName and contactPhone are required")
+    public boolean isContactPresent() {
+        return customerId != null || (contactFullName != null && !contactFullName.isBlank()
                 && contactPhone != null && !contactPhone.isBlank());
     }
 

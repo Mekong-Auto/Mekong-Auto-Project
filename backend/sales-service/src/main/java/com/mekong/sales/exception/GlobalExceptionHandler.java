@@ -91,6 +91,11 @@ public class GlobalExceptionHandler {
         return response(422, exception.getCode(), exception.getMessage(), Map.of(), request);
     }
 
+    @ExceptionHandler(LeadConversionException.class)
+    public ResponseEntity<ApiErrorResponse> leadConversion(LeadConversionException exception, HttpServletRequest request) {
+        return response(422, exception.getCode(), exception.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(LeadStatusException.class)
     public ResponseEntity<ApiErrorResponse> leadStatus(LeadStatusException exception, HttpServletRequest request) {
         return response(422, exception.getCode(), "Lead status change is not allowed",

@@ -19,6 +19,9 @@ public class Customer {
     @Column(name = "user_id", insertable = false, updatable = false)
     private UUID userId;
 
+    @Column(name = "sales_staff_id")
+    private UUID salesStaffId;
+
     @Column(name = "identity_number", length = 32)
     private String identityNumber;
 
@@ -59,6 +62,8 @@ public class Customer {
 
     public UUID getCustomerId() { return customerId; }
     public UUID getUserId() { return userId; }
+    public UUID getSalesStaffId() { return salesStaffId; }
+    public void setSalesStaffId(UUID value) { salesStaffId = value; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public String getIdentityNumber() { return identityNumber; }
     public void setIdentityNumber(String value) { identityNumber = value; }

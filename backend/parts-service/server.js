@@ -639,7 +639,7 @@ const server = http.createServer(async (req, res) => {
       'Hilux',
       'Camry',
       'Innova Cross',
-      'Raize',
+      'Corolla Altis',
       'Veloz Cross',
       'Vios',
     ];

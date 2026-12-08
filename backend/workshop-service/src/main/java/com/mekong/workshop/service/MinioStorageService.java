@@ -19,7 +19,7 @@ import java.util.UUID;
 @Service
 public class MinioStorageService {
 
-    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png");
+    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
     public static final long MAX_IMAGE_SIZE_BYTES = 5L * 1024 * 1024;
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
@@ -40,9 +40,17 @@ public class MinioStorageService {
     }
 
     public StoredPhoto upload(UUID jobCardId, MultipartFile file) {
+        return upload("job-cards/" + jobCardId + "/intake/", file);
+    }
+
+    public StoredPhoto uploadReception(UUID receptionId, MultipartFile file) {
+        return upload("receptions/" + receptionId + "/intake/", file);
+    }
+
+    private StoredPhoto upload(String objectPrefix, MultipartFile file) {
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType.toLowerCase(Locale.ROOT))) {
-            throw new IllegalArgumentException("Only jpg and png images are supported");
+            throw new IllegalArgumentException("Only jpg, png, and webp images are supported");
         }
         if (file.isEmpty() || file.getSize() > MAX_IMAGE_SIZE_BYTES) {
             throw new IllegalArgumentException("Image must be non-empty and no larger than 5 MB");
@@ -61,7 +69,7 @@ public class MinioStorageService {
             throw new IllegalArgumentException("Image content does not match its declared media type");
         }
         String extension = extension(detectedType);
-        String objectKey = "job-cards/" + jobCardId + "/intake/" + UUID.randomUUID() + extension;
+        String objectKey = objectPrefix + UUID.randomUUID() + extension;
         try {
             ensureBucket();
             minioClient.putObject(PutObjectArgs.builder()
@@ -110,11 +118,14 @@ public class MinioStorageService {
                       "Effect": "Allow",
                       "Principal": "*",
                       "Action": ["s3:GetObject"],
-                      "Resource": ["arn:aws:s3:::%s/job-cards/*"]
+                      "Resource": [
+                        "arn:aws:s3:::%s/job-cards/*",
+                        "arn:aws:s3:::%s/receptions/*"
+                      ]
                     }
                   ]
                 }
-                """.formatted(bucket);
+                """.formatted(bucket, bucket);
         minioClient.setBucketPolicy(SetBucketPolicyArgs.builder()
                 .bucket(bucket)
                 .config(policy)

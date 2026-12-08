@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarCheck, CarFront, ChevronRight, ClipboardList, FileCheck2, LogOut, ShieldCheck, Star, UserRound } from 'lucide-react';
+import { CalendarCheck, CarFront, ChevronRight, ClipboardList, FileCheck2, LogOut, Package, ShieldCheck, Star, UserRound } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../lib/cn';
 import { demoCustomer } from '../data/account';
@@ -21,6 +21,7 @@ const items = [
   { to: '/customer/warranty-claims', label: 'Hồ sơ bảo hành', icon: FileCheck2 },
   { to: '/customer/reviews', label: 'Đánh giá dịch vụ', icon: Star },
   { to: '/customer/appointments', label: 'Lịch hẹn của tôi', icon: CalendarCheck },
+  { to: '/customer/part-appointments', label: 'Lịch hẹn phụ tùng', icon: Package },
   { to: '/customer/account', label: 'Tài khoản & Bảo mật', icon: UserRound },
 ];
 

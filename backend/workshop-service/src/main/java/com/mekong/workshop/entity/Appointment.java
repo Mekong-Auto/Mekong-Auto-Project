@@ -46,7 +46,7 @@ public class Appointment {
     @Column(name = "appointment_type", nullable = false, length = 24)
     private String serviceType;
 
-    @Column(nullable = false, length = 16)
+    @Column(nullable = false, length = 24)
     private String status;
 
     @Column
@@ -61,4 +61,16 @@ public class Appointment {
     @Column(name = "checked_in_at")
     @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime checkedInAt;
+
+    @Column(name = "early_minutes")
+    private Integer earlyMinutes;
+
+    @Column(name = "late_minutes")
+    private Integer lateMinutes;
+
+    @Column(name = "punctuality_status", length = 16)
+    private String punctualityStatus;
+
+    @Column(name = "estimated_duration_minutes", nullable = false)
+    private Integer estimatedDurationMinutes = 30;
 }

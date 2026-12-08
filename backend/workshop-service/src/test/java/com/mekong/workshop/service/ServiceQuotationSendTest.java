@@ -5,6 +5,7 @@ import com.mekong.workshop.dto.GenerateQuotationRequest;
 import com.mekong.workshop.dto.PartsCatalogItemDTO;
 import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -13,6 +14,7 @@ import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsReservationItemDTO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -35,9 +37,22 @@ class ServiceQuotationSendTest {
 
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final PartsClient partsClient = mock(PartsClient.class);
+    private final JobCardRepository jobCards = mock(JobCardRepository.class);
     private final ServiceQuotationService service = new ServiceQuotationService(
-            quotationRepository, mock(JobTaskRepository.class), mock(JobCardRepository.class),
+            quotationRepository, mock(JobTaskRepository.class), jobCards,
             new ObjectMapper(), partsClient, mock(JobCardStatusHistoryRepository.class));
+
+    @BeforeEach
+    void setUp() {
+        when(jobCards.findByIdForUpdate(any())).thenAnswer(invocation -> {
+            JobCard card = new JobCard();
+            card.setId(invocation.getArgument(0));
+            card.setStatus("INTAKE");
+            return Optional.of(card);
+        });
+        when(quotationRepository.findByIdForUpdate(any())).thenAnswer(invocation ->
+                quotationRepository.findById(invocation.getArgument(0)));
+    }
 
     @Test
     void sendsDraftQuotationToCustomer() {
@@ -190,6 +205,7 @@ class ServiceQuotationSendTest {
         com.mekong.workshop.repository.JobCardRepository jobCards = mock(
                 com.mekong.workshop.repository.JobCardRepository.class);
         when(jobCards.existsById(jobCardId)).thenReturn(true);
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(activeJobCard(jobCardId)));
         ServiceQuotationService revisionService = new ServiceQuotationService(
                 quotationRepository, mock(JobTaskRepository.class), jobCards, new ObjectMapper(), partsClient, mock(JobCardStatusHistoryRepository.class));
 
@@ -247,6 +263,7 @@ class ServiceQuotationSendTest {
         PartsClient parts = mock(PartsClient.class);
         UUID jobCardId = UUID.randomUUID();
         when(cards.existsById(jobCardId)).thenReturn(true);
+        when(cards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(activeJobCard(jobCardId)));
         when(tasks.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(quotations.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(quotations.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
@@ -318,5 +335,12 @@ class ServiceQuotationSendTest {
         quotation.setGrandTotal(java.math.BigDecimal.valueOf(40));
         quotation.setPartsItems("[{\"partNumber\":\"OIL-5W30\",\"quantity\":4,\"unitPrice\":10}]");
         return quotation;
+    }
+
+    private JobCard activeJobCard(UUID jobCardId) {
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setStatus("INTAKE");
+        return card;
     }
 }

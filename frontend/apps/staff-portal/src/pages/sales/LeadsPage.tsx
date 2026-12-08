@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '@mekong/auth';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowDown,
@@ -26,8 +27,8 @@ import {
 } from '../../features/sales/hooks/use-leads';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
+import { resolveLeadAiDisplay } from '../../features/sales/lib/ai-scoring';
 import { SalesApiError } from '../../features/sales/services/leads';
-import { createCustomer, listCustomers } from '../../features/sales/services/customers';
 import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from './LeadCreateDialog';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
 import type {
@@ -51,7 +52,7 @@ const INITIAL_FILTERS: LeadListFilters = {
   source: '',
   priority: '',
   overdue: false,
-  sort: 'nextFollowUpDate,asc',
+  sort: 'createdAt,desc',
 };
 
 const STATUS_LABELS: Record<LeadStatus, string> = {
@@ -59,7 +60,7 @@ const STATUS_LABELS: Record<LeadStatus, string> = {
   CONTACTED: 'Đang chăm sóc',
   TEST_DRIVEN: 'Đã lái thử',
   NEGOTIATING: 'Thương lượng',
-  WON: 'Sales thắng',
+  WON: 'Thành công',
   LOST: 'Không tiềm năng',
 };
 
@@ -96,6 +97,14 @@ const NEXT_STATUS_ACTION: Partial<Record<LeadStatus, string>> = {
   CONTACTED: 'Đánh dấu đã lái thử',
   TEST_DRIVEN: 'Bắt đầu thương lượng',
 };
+
+const LOST_REASON_OPTIONS = [
+  { value: 'NO_NEED', label: 'Khách không còn nhu cầu' },
+  { value: 'OTHER_DEALER', label: 'Khách chọn đại lý khác' },
+  { value: 'BUDGET', label: 'Không phù hợp ngân sách' },
+  { value: 'UNREACHABLE', label: 'Không liên hệ được sau quy trình theo dõi' },
+  { value: 'OTHER', label: 'Lý do khác' },
+] as const;
 
 const TEMPERATURE_TONES = {
   HOT: 'danger',
@@ -134,7 +143,7 @@ const BOARD_COLUMNS: {
   {
     id: 'closed',
     title: 'Kết quả Sales',
-    description: 'Sales thắng hoặc không tiềm năng',
+    description: 'Thành công theo hợp đồng hoặc thất bại',
     statuses: ['WON', 'LOST'],
     tone: 'border-t-emerald-500',
   },
@@ -219,7 +228,7 @@ function filterDemoLeads(
   const matching = records.filter((lead) => {
     const matchesText =
       !query ||
-      [lead.customer?.fullName, lead.customer?.phone]
+      [lead.customer?.fullName ?? lead.contactFullName, lead.customer?.phone ?? lead.contactPhone]
         .join(' ')
         .toLocaleLowerCase('vi')
         .includes(query);
@@ -309,7 +318,8 @@ function LeadActivityPanel({
   const [nextActionAt, setNextActionAt] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [lostFormOpen, setLostFormOpen] = useState(false);
-  const [lostReason, setLostReason] = useState('');
+  const [lostReasonCode, setLostReasonCode] = useState('');
+  const [lostReasonDetails, setLostReasonDetails] = useState('');
 
   const openActivityForm = useCallback((type: LeadActivityType) => {
     setActivityType(type);
@@ -424,6 +434,12 @@ function LeadActivityPanel({
           </div>
           {canChangeStatus && !['WON', 'LOST'].includes(lead.status) ? (
             <div>
+              {lead.status === 'NEGOTIATING' ? (
+                <p className="mb-2 rounded-lg bg-emerald-50 px-3 py-2 text-[10.5px] leading-relaxed text-emerald-800">
+                  Thành công được ghi nhận tự động sau khi hợp đồng được ký và tiền đặt cọc được xác
+                  nhận.
+                </p>
+              ) : null}
               {NEXT_LEAD_STATUS[lead.status] ? (
                 <Button
                   size="sm"
@@ -448,25 +464,55 @@ function LeadActivityPanel({
                   className="space-y-2 rounded-xl border border-red-200 bg-red-50/70 p-3"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (lostReason.trim()) {
-                      onMarkLost(lostReason.trim(), () => {
+                    const selectedReason = LOST_REASON_OPTIONS.find(
+                      (option) => option.value === lostReasonCode,
+                    );
+                    const reason =
+                      lostReasonCode === 'OTHER'
+                        ? `Khác: ${lostReasonDetails.trim()}`
+                        : (selectedReason?.label ?? '');
+                    if (reason && (lostReasonCode !== 'OTHER' || lostReasonDetails.trim())) {
+                      onMarkLost(reason, () => {
                         setLostFormOpen(false);
-                        setLostReason('');
+                        setLostReasonCode('');
+                        setLostReasonDetails('');
                       });
                     }
                   }}
                 >
                   <label className="block text-[10.5px] font-bold text-ink">
                     Lý do không tiếp tục <span className="text-red-600">*</span>
-                    <textarea
+                    <select
                       required
-                      maxLength={500}
-                      rows={2}
-                      value={lostReason}
-                      onChange={(event) => setLostReason(event.target.value)}
+                      value={lostReasonCode}
+                      onChange={(event) => setLostReasonCode(event.target.value)}
                       className="mt-1 w-full rounded-lg border border-line bg-white px-2.5 py-2 text-[11px] font-medium outline-none focus:border-red-400"
-                    />
+                    >
+                      <option value="">Chọn lý do</option>
+                      {LOST_REASON_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
+                  {lostReasonCode === 'OTHER' ? (
+                    <label className="block text-[10.5px] font-bold text-ink">
+                      Mô tả lý do khác <span className="text-red-600">*</span>
+                      <textarea
+                        required
+                        maxLength={450}
+                        rows={2}
+                        value={lostReasonDetails}
+                        onChange={(event) => setLostReasonDetails(event.target.value)}
+                        className="mt-1 w-full rounded-lg border border-line bg-white px-2.5 py-2 text-[11px] font-medium outline-none focus:border-red-400"
+                      />
+                    </label>
+                  ) : null}
+                  <p className="text-[10px] leading-relaxed text-muted">
+                    Khách hoãn mua chưa xác định thời gian? Giữ Lead ở giai đoạn hiện tại và đặt
+                    lịch chăm sóc, không đóng thất bại.
+                  </p>
                   {statusError ? (
                     <p className="text-[10.5px] text-red-700" role="alert">
                       {statusError}
@@ -481,7 +527,15 @@ function LeadActivityPanel({
                     >
                       Hủy
                     </Button>
-                    <Button type="submit" size="sm" disabled={statusSaving || !lostReason.trim()}>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={
+                        statusSaving ||
+                        !lostReasonCode ||
+                        (lostReasonCode === 'OTHER' && !lostReasonDetails.trim())
+                      }
+                    >
                       {statusSaving ? 'Đang lưu…' : 'Xác nhận'}
                     </Button>
                   </div>
@@ -648,7 +702,13 @@ function LeadActivityPanel({
 
 export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const { session, user } = useAuth();
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => ({
+    ...INITIAL_FILTERS,
+    ...(searchParams.get('customerId')
+      ? { customerId: searchParams.get('customerId') ?? undefined }
+      : {}),
+  }));
   const demoMode = demoOnly;
   const [demoRecords, setDemoRecords] = useState(demoLeads);
   const [followUpToday, setFollowUpToday] = useState(false);
@@ -657,6 +717,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const [editDialogLeadId, setEditDialogLeadId] = useState<string | null>(null);
   const [editingLeadSnapshot, setEditingLeadSnapshot] = useState<LeadResponse | null>(null);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  const [createdLeadFallback, setCreatedLeadFallback] = useState<LeadResponse | null>(null);
   const deferredQuery = useDeferredValue(filters.q);
   const requestFilters = { ...filters, q: deferredQuery };
   const leadsQuery = useLeads(requestFilters, !demoMode);
@@ -666,21 +727,43 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const metricLeads = followUpToday
     ? allMetricLeads.filter((lead) => isFollowUpToday(lead.nextFollowUpDate))
     : allMetricLeads;
-  const rows = followUpToday
+  const pageRows = followUpToday
     ? metricLeads.slice((filters.page - 1) * filters.pageSize, filters.page * filters.pageSize)
     : demoMode
       ? demoResult.items
       : (leadsQuery.data?.items ?? []);
+  const hasLeadFilters = Boolean(
+    filters.customerId ||
+    filters.status ||
+    filters.source ||
+    filters.priority ||
+    filters.overdue ||
+    filters.q.trim(),
+  );
+  const showCreatedLeadFallback = Boolean(
+    !demoMode &&
+    createdLeadFallback &&
+    filters.page === 1 &&
+    !hasLeadFilters &&
+    !followUpToday &&
+    !pageRows.some((lead) => lead.id === createdLeadFallback.id),
+  );
+  const rows =
+    showCreatedLeadFallback && createdLeadFallback
+      ? [createdLeadFallback, ...pageRows].slice(0, filters.pageSize)
+      : pageRows;
   const total = followUpToday
     ? metricLeads.length
     : demoMode
       ? demoResult.total
-      : (leadsQuery.data?.meta.total ?? 0);
+      : (leadsQuery.data?.meta.total ?? 0) + (showCreatedLeadFallback ? 1 : 0);
   const totalPages = followUpToday
     ? Math.ceil(metricLeads.length / filters.pageSize)
     : demoMode
       ? demoResult.totalPages
-      : (leadsQuery.data?.meta.totalPages ?? 0);
+      : showCreatedLeadFallback
+        ? Math.ceil(total / filters.pageSize)
+        : (leadsQuery.data?.meta.totalPages ?? 0);
   const selectedLead = rows.find((lead) => lead.id === selectedLeadId) ?? rows[0] ?? null;
   const leadDetailQuery = useLead(selectedLead?.id ?? null, !demoMode);
   const leadDetail = demoMode ? selectedLead : (leadDetailQuery.data ?? selectedLead);
@@ -691,6 +774,14 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const createLeadMutation = useCreateLead();
   const patchLeadMutation = usePatchLead(demoMode ? null : editDialogLeadId);
   const updateStatusMutation = useUpdateLeadStatus(demoMode ? null : (selectedLead?.id ?? null));
+  useEffect(() => {
+    if (
+      createdLeadFallback &&
+      leadsQuery.data?.items.some((lead) => lead.id === createdLeadFallback.id)
+    ) {
+      setCreatedLeadFallback(null);
+    }
+  }, [createdLeadFallback, leadsQuery.data?.items]);
   const activities = demoMode
     ? demoLeadActivities.filter((activity) => activity.leadId === selectedLead?.id)
     : (activityQuery.data?.items ?? []);
@@ -714,13 +805,13 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       ? user.permissions.includes('LEAD_VIEW') &&
         user.roles.some(
           (role) =>
-            role === 'CAR_SALES_STAFF' ||
-            role === 'SALES_MANAGER' ||
-            role === 'GENERAL_MANAGER',
+            role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER',
         )
       : false);
   const canCreateLead = demoMode || user?.roles.includes('CAR_SALES_STAFF') === true;
-  const pageHotLeads = allMetricLeads.filter((lead) => lead.temperature === 'HOT').length;
+  const pageHotLeads = allMetricLeads.filter(
+    (lead) => resolveLeadAiDisplay(lead).temperature === 'HOT',
+  ).length;
   const overdueFollowUps = allMetricLeads.filter((lead) => {
     if (!lead.nextFollowUpDate || lead.status === 'WON' || lead.status === 'LOST') return false;
     return new Date(lead.nextFollowUpDate).getTime() < Date.now();
@@ -751,18 +842,14 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       const lead: LeadResponse = {
         id: leadId,
         customerId: null,
-        customer: {
-          id: null,
-          fullName: values.fullName.trim(),
-          phone: values.phone.trim(),
-          email: values.email.trim() || null,
-        },
+        customer: null,
         assignedSalesStaffId: null,
         interestedModelId: values.interestedModelId,
         source: values.source,
         status: 'NEW',
         score: 0,
         temperature: 'COLD',
+        aiScoringStatus: 'NOT_SCORED',
         lastContactDate: null,
         nextFollowUpDate: null,
         createdAt: now,
@@ -773,32 +860,33 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         priority: values.priority,
         lostReason: null,
         createdBy: user?.id ?? 'demo-user',
+        customerConvertedAt: null,
+        customerConvertedBy: null,
+        contactFullName: values.fullName.trim(),
+        contactPhone: values.phone.replace(/\s/g, ''),
+        contactEmail: values.email.trim(),
+        contactAddress: values.address.trim(),
       };
       setDemoRecords((current) => [lead, ...current]);
       setSelectedLeadId(lead.id);
-      setFilters((current) => ({ ...current, page: 1, status: '' }));
+      setFollowUpToday(false);
+      setFilters({ ...INITIAL_FILTERS, sort: 'createdAt,desc' });
+      setSearchParams(
+        (current) => {
+          current.delete('customerId');
+          return current;
+        },
+        { replace: true },
+      );
       return;
     }
 
     if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token hợp lệ.');
-    const phone = values.phone.replace(/\s/g, '');
-    const existingCustomers = await listCustomers(
-      { page: 1, pageSize: 100, q: phone, sort: 'createdAt,desc' },
-      session.accessToken,
-    );
-    const customer =
-      existingCustomers.items.find((item) => item.phone.replace(/\s/g, '') === phone) ??
-      (await createCustomer(
-        {
-          fullName: values.fullName.trim(),
-          phone,
-          ...(values.email.trim() ? { email: values.email.trim() } : {}),
-          ...(values.address.trim() ? { address: values.address.trim() } : {}),
-        },
-        session.accessToken,
-      ));
     const request: CreateLeadRequest = {
-      customerId: customer.id,
+      contactFullName: values.fullName.trim(),
+      contactPhone: values.phone.replace(/\s/g, ''),
+      contactEmail: values.email.trim(),
+      contactAddress: values.address.trim(),
       interestedModelId: values.interestedModelId,
       source: values.source,
       priority: values.priority,
@@ -806,8 +894,17 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       ...(values.budgetMax !== null ? { budgetMax: values.budgetMax } : {}),
     };
     const lead = await createLeadMutation.mutateAsync(request);
+    setCreatedLeadFallback(lead);
     setSelectedLeadId(lead.id);
-    setFilters((current) => ({ ...current, page: 1, status: '' }));
+    setFollowUpToday(false);
+    setFilters({ ...INITIAL_FILTERS, sort: 'createdAt,desc' });
+    setSearchParams(
+      (current) => {
+        current.delete('customerId');
+        return current;
+      },
+      { replace: true },
+    );
   };
 
   const handleMarkLost = (reason: string, onSuccess: () => void) => {
@@ -862,9 +959,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       return;
     }
     await patchLeadMutation.mutateAsync({
-      ...(values.interestedModelId !== null
-        ? { interestedModelId: values.interestedModelId }
-        : {}),
+      ...(values.interestedModelId !== null ? { interestedModelId: values.interestedModelId } : {}),
       source: values.source,
       priority: values.priority,
       budgetMin: values.budgetMin,
@@ -1036,7 +1131,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
           </div>
         </div>
 
-        {!demoMode && leadsQuery.isPending ? (
+        {!demoMode && leadsQuery.isPending && !showCreatedLeadFallback ? (
           <div
             className="flex min-h-56 flex-col items-center justify-center gap-3 text-muted"
             role="status"
@@ -1072,7 +1167,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
           </div>
         ) : null}
 
-        {demoMode || leadsQuery.isSuccess ? (
+        {demoMode || leadsQuery.isSuccess || showCreatedLeadFallback ? (
           <>
             <div className="grid gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_320px]">
               <div className="min-w-0 overflow-x-auto pb-2">
@@ -1102,6 +1197,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                           {columnLeads.map((lead) => {
                             const isSelected = selectedLead?.id === lead.id;
                             const followUp = followUpLabel(lead.nextFollowUpDate);
+                            const ai = resolveLeadAiDisplay(lead);
                             return (
                               <button
                                 key={lead.id}
@@ -1116,16 +1212,22 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <p className="line-clamp-2 text-[12px] font-extrabold leading-snug text-ink">
-                                    {lead.customer?.fullName ?? 'Chưa có thông tin khách'}
+                                    {lead.customer?.fullName ??
+                                      lead.contactFullName ??
+                                      'Chưa có thông tin khách'}
                                   </p>
-                                  {lead.temperature === 'HOT' ? (
-                                    <Badge tone={TEMPERATURE_TONES[lead.temperature]}>
-                                      {lead.temperature}
+                                  {ai.isScored && ai.temperature === 'HOT' ? (
+                                    <Badge tone={TEMPERATURE_TONES[ai.temperature]}>
+                                      {ai.temperature}
                                     </Badge>
+                                  ) : !ai.isScored && ai.tone === 'warn' ? (
+                                    <Badge tone="warn">{ai.badgeLabel}</Badge>
                                   ) : null}
                                 </div>
                                 <p className="mt-1 truncate text-[10.5px] text-muted">
-                                  {lead.customer?.phone ?? 'Chưa có số điện thoại'}
+                                  {lead.customer?.phone ??
+                                    lead.contactPhone ??
+                                    'Chưa có số điện thoại'}
                                 </p>
                                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                                   <Badge tone={STATUS_TONES[lead.status]}>
@@ -1148,7 +1250,8 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                                     {lead.leadCode}
                                   </span>
                                   <span className="shrink-0 text-[10px] font-semibold text-ink">
-                                    Điểm {lead.score ?? '—'}
+                                    {ai.scoreLabel}
+                                    {ai.isScored && ai.modelVersion ? ` · ${ai.modelVersion}` : ''}
                                   </span>
                                 </div>
                                 <p
@@ -1278,6 +1381,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         <LeadCreateDialog
           key="create-lead"
           demoMode={demoMode}
+          accessToken={session?.accessToken}
           onClose={() => setCreateDialogOpen(false)}
           onCreate={handleCreateLead}
         />
@@ -1286,6 +1390,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
         <LeadCreateDialog
           key={`edit-${editDialogLeadId}`}
           demoMode={demoMode}
+          accessToken={session?.accessToken}
           initialLead={
             editingLeadSnapshot?.id === editDialogLeadId
               ? editingLeadSnapshot

@@ -3,7 +3,7 @@
 -- SERVICE: SV02 - Backend Sales & CRM (sales-service)
 -- DATABASE: mekong_sales (PostgreSQL 17)
 -- CHUẨN HÓA: 3NF | RÀNG BUỘC CONCURRENCY, CHỐT CHẶN NGHIỆP VỤ & SEED NGHIỆM THU
--- ĐỒNG BỘ 100% VỚI DẢI SỐ KHUNG VIN TOYOTA CÓ THẬT NGOÀI ĐỜI TRONG 02_vehicle.sql
+-- ĐỒNG BỘ 100% VỚI 8 DÒNG XE TOYOTA × 4 = 32 PHIÊN BẢN & 300 VIN TRONG 02_vehicle.sql
 -- QUY MÔ SEED (MỤC 7.1): 1.000 KHÁCH TIỀM NĂNG (LEADS) & 200 HỢP ĐỒNG (CONTRACTS)
 -- =============================================================================
 
@@ -12,7 +12,6 @@
 
 BEGIN;
 
--- Kích hoạt extension pgcrypto để hỗ trợ gen_random_uuid() và mã hóa nếu cần
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- =============================================================================
@@ -31,8 +30,9 @@ $$ LANGUAGE plpgsql;
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS customers (
     customer_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID UNIQUE NULL, -- Tham chiếu sang mekong_identity.users(user_id) (Customer Portal)
-    identity_number VARCHAR(32) UNIQUE NULL, -- Số CCCD cá nhân hoặc Mã số thuế doanh nghiệp
+    user_id UUID UNIQUE NULL,
+    sales_staff_id UUID NULL,
+    identity_number VARCHAR(32) UNIQUE NULL,
     full_name VARCHAR(160) NOT NULL,
     phone VARCHAR(20) NOT NULL UNIQUE,
     email VARCHAR(128) NULL,
@@ -46,6 +46,19 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_customers_full_name ON customers(full_name);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'customers'
+          AND column_name = 'sales_staff_id'
+    ) THEN
+        CREATE INDEX IF NOT EXISTS idx_customers_sales_staff_id ON customers(sales_staff_id);
+    END IF;
+END
+$$;
 
 DROP TRIGGER IF EXISTS trg_customers_updated_at ON customers;
 CREATE TRIGGER trg_customers_updated_at
@@ -57,15 +70,16 @@ CREATE TRIGGER trg_customers_updated_at
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS leads (
     lead_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    lead_code VARCHAR(40) UNIQUE NULL, -- Mã định danh hiển thị (VD: LEAD-2026-0001)
+    lead_code VARCHAR(40) UNIQUE NULL,
     customer_id UUID NULL REFERENCES customers(customer_id) ON DELETE SET NULL,
-    assigned_sales_staff_id UUID NULL, -- Tham chiếu mekong_identity.users(user_id); NULL khi vào kho chưa phân công
+    assigned_sales_staff_id UUID NULL,
     contact_full_name VARCHAR(160) NULL,
     contact_phone VARCHAR(20) NULL,
     contact_email VARCHAR(128) NULL,
+    contact_address VARCHAR(500) NULL,
     source VARCHAR(32) NOT NULL
         CHECK (source IN ('WEB_PORTAL', 'SHOWROOM_DIRECT', 'HOTLINE', 'FACEBOOK', 'EVENT', 'SHOWROOM', 'WEBSITE', 'PHONE', 'REFERRAL', 'OTHER')),
-    interested_model_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_models(model_id): 1=Corolla Cross, 2=Corolla Altis, 3=Hilux
+    interested_model_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_models(model_id): 1..8
     budget_min NUMERIC(15,2) NULL CHECK (budget_min IS NULL OR budget_min >= 0),
     budget_max NUMERIC(15,2) NULL CHECK (budget_max IS NULL OR budget_min IS NULL OR budget_max >= budget_min),
     lead_status VARCHAR(24) NOT NULL DEFAULT 'NEW'
@@ -76,8 +90,13 @@ CREATE TABLE IF NOT EXISTS leads (
         CHECK (ai_score BETWEEN 0.00 AND 100.00),
     ai_classification VARCHAR(8) NOT NULL DEFAULT 'COLD'
         CHECK (ai_classification IN ('HOT', 'WARM', 'COLD')),
+    ai_scoring_status VARCHAR(32) NOT NULL DEFAULT 'NOT_SCORED',
+    ai_model_version VARCHAR(120) NULL,
+    ai_scored_at TIMESTAMPTZ NULL,
     last_contact_date TIMESTAMPTZ NULL,
-    next_follow_up_date TIMESTAMPTZ NULL, -- Quá hạn sẽ cho phép SALES_MANAGER điều chuyển
+    next_follow_up_date TIMESTAMPTZ NULL,
+    customer_converted_at TIMESTAMPTZ NULL,
+    customer_converted_by UUID NULL,
     lost_reason VARCHAR(500) NULL,
     created_by UUID NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -94,8 +113,7 @@ CREATE TRIGGER trg_leads_updated_at
     FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
 -- =============================================================================
--- 2.1 BẢNG LỊCH SỬ ĐIỀU CHUYỂN LEAD (lead_assignments) - Kế thừa từ mẫu DT16
--- Phục vụ API: PATCH /api/v1/sales/leads/{id}/assign (Chỉ SALES_MANAGER)
+-- 2.1 BẢNG LỊCH SỬ ĐIỀU CHUYỂN LEAD (lead_assignments)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS lead_assignments (
     assignment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -110,8 +128,7 @@ CREATE TABLE IF NOT EXISTS lead_assignments (
 CREATE INDEX IF NOT EXISTS idx_lead_assignments_lead_time ON lead_assignments(lead_id, assigned_at DESC);
 
 -- =============================================================================
--- 2.2 BẢNG LỊCH SỬ CHĂM SÓC & TƯƠNG TÁC LEAD (lead_activities) - Kế thừa từ mẫu DT16
--- Phục vụ API: GET /api/v1/sales/leads/{id} (Chi tiết lead và lịch sử chăm sóc)
+-- 2.2 BẢNG LỊCH SỬ CHĂM SÓC & TƯƠNG TÁC LEAD (lead_activities)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS lead_activities (
     activity_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -135,13 +152,13 @@ CREATE INDEX IF NOT EXISTS idx_lead_activities_lead_time ON lead_activities(lead
 CREATE TABLE IF NOT EXISTS test_drive_appointments (
     appointment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lead_id UUID NOT NULL REFERENCES leads(lead_id) ON DELETE RESTRICT,
-    customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
+    customer_id UUID NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
     vehicle_inventory_id VARCHAR(17) NOT NULL
-        CHECK (vehicle_inventory_id ~ '^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$'), -- Số VIN thực tế của Toyota
-    sales_staff_id UUID NOT NULL, -- Nhân viên đi cùng
+        CHECK (vehicle_inventory_id ~ '^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$'),
+    sales_staff_id UUID NOT NULL,
     appointment_date TIMESTAMPTZ NOT NULL,
-    end_at TIMESTAMPTZ NULL, -- Thời gian kết thúc dự kiến để kiểm tra trùng lịch xe lái thử
-    license_image_url TEXT NOT NULL, -- Bắt buộc có ảnh bằng lái xe hợp lệ trước khi duyệt lịch
+    end_at TIMESTAMPTZ NULL,
+    license_image_url TEXT NOT NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'SCHEDULED'
         CHECK (status IN ('SCHEDULED', 'COMPLETED', 'CANCELLED')),
     feedback_notes TEXT NULL,
@@ -153,7 +170,7 @@ CREATE INDEX IF NOT EXISTS idx_test_drive_schedule ON test_drive_appointments(ve
 CREATE INDEX IF NOT EXISTS idx_test_drive_lead ON test_drive_appointments(lead_id);
 
 -- =============================================================================
--- 4. BẢNG CHƯƠNG TRÌNH KHUYẾN MÃI (promotions) - Kế thừa từ mẫu DT16
+-- 4. BẢNG CHƯƠNG TRÌNH KHUYẾN MÃI (promotions)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS promotions (
     promotion_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -179,11 +196,11 @@ CREATE INDEX IF NOT EXISTS idx_promotions_active ON promotions(status, start_at,
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS sales_quotations (
     quotation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    quotation_code VARCHAR(50) NULL, -- Mã báo giá (VD: BG-2026-0001)
-    version_no INT NOT NULL DEFAULT 1 CHECK (version_no >= 1), -- Hỗ trợ tạo phiên bản mới khi sửa báo giá đã duyệt
+    quotation_code VARCHAR(50) NULL,
+    version_no INT NOT NULL DEFAULT 1 CHECK (version_no >= 1),
     lead_id UUID NOT NULL REFERENCES leads(lead_id) ON DELETE RESTRICT,
-    variant_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_variants(variant_id) (1..12)
-    sales_staff_id UUID NOT NULL, -- Nhân viên lập báo giá
+    variant_id INT NOT NULL, -- Tham chiếu mekong_vehicle.vehicle_variants(variant_id) (1..32)
+    sales_staff_id UUID NOT NULL,
     base_price NUMERIC(15,2) NOT NULL CHECK (base_price >= 0),
     discount_amount NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (discount_amount >= 0),
     accessories_amount NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (accessories_amount >= 0),
@@ -193,7 +210,7 @@ CREATE TABLE IF NOT EXISTS sales_quotations (
     requires_manager_approval BOOLEAN NOT NULL DEFAULT FALSE,
     approval_status VARCHAR(16) NOT NULL DEFAULT 'DRAFT'
         CHECK (approval_status IN ('DRAFT', 'PENDING', 'APPROVED', 'REJECTED')),
-    approved_by_manager_id UUID NULL, -- Chốt chặn: Không tự duyệt báo giá của chính mình
+    approved_by_manager_id UUID NULL,
     approved_at TIMESTAMPTZ NULL,
     rejection_reason VARCHAR(500) NULL,
     valid_until TIMESTAMPTZ NULL,
@@ -289,17 +306,16 @@ CREATE TRIGGER trg_sales_quotations_updated_at
 
 -- =============================================================================
 -- 6. BẢNG LỆNH KHÓA / GIỮ XE THEO SỐ VIN (vin_reservations)
--- Giải quyết bài toán sống còn: Chống 2 tư vấn viên giữ trùng 1 chiếc xe cuối cùng
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS vin_reservations (
     reservation_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     vin VARCHAR(17) NOT NULL
-        CHECK (vin ~ '^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$'), -- Số VIN thực tế từ mekong_vehicle.vehicle_inventory(vin)
+        CHECK (vin ~ '^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$'),
     lead_id UUID NOT NULL REFERENCES leads(lead_id) ON DELETE RESTRICT,
     quotation_id UUID NULL REFERENCES sales_quotations(quotation_id) ON DELETE SET NULL,
     sales_staff_id UUID NOT NULL,
-    approved_by_manager_id UUID NULL, -- Manager phê duyệt gia hạn hoặc hủy giữ VIN
-    deposit_id UUID NULL, -- Tham chiếu mekong_finance.transactions(transaction_id)
+    approved_by_manager_id UUID NULL,
+    deposit_id UUID NULL,
     hold_type VARCHAR(24) NOT NULL
         CHECK (hold_type IN ('PRE_ORDER_INCOMING', 'STOCK_HOLD')),
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING_DEPOSIT'
@@ -308,13 +324,10 @@ CREATE TABLE IF NOT EXISTS vin_reservations (
     release_reason VARCHAR(500) NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- Quy tắc nghiệp vụ: Không được chuyển sang LOCKED nếu chưa có deposit_id xác nhận từ kế toán
     CONSTRAINT chk_locked_requires_deposit
         CHECK (status <> 'LOCKED' OR deposit_id IS NOT NULL)
 );
 
--- RÀNG BUỘC CONCURRENCY CẤP ĐỘ DATABASE (Partial Unique Index của PostgreSQL):
--- Tại một thời điểm, mỗi mã VIN chỉ có tối đa 1 lệnh giữ xe đang hoạt động (PENDING_DEPOSIT hoặc LOCKED)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_vin_reservations_active_vin
     ON vin_reservations(vin)
     WHERE status IN ('PENDING_DEPOSIT', 'LOCKED');
@@ -331,13 +344,13 @@ CREATE TRIGGER trg_vin_reservations_updated_at
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS sales_contracts (
     contract_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    contract_number VARCHAR(32) NOT NULL UNIQUE, -- VD: HDMB-2026-0001
+    contract_number VARCHAR(32) NOT NULL UNIQUE,
     lead_id UUID NOT NULL REFERENCES leads(lead_id) ON DELETE RESTRICT,
     quotation_id UUID NULL REFERENCES sales_quotations(quotation_id) ON DELETE RESTRICT,
     reservation_id UUID NULL REFERENCES vin_reservations(reservation_id) ON DELETE RESTRICT,
     customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
     vin VARCHAR(17) NOT NULL UNIQUE
-        CHECK (vin ~ '^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$'), -- 1 VIN thực tế gắn với duy nhất 1 hợp đồng hiệu lực
+        CHECK (vin ~ '^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$'),
     sales_staff_id UUID NOT NULL,
     total_price NUMERIC(15,2) NOT NULL CHECK (total_price >= 0),
     paid_amount NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (paid_amount >= 0),
@@ -345,11 +358,10 @@ CREATE TABLE IF NOT EXISTS sales_contracts (
         CHECK (payment_method_expected IN ('CASH', 'BANK_TRANSFER', 'FINANCING', 'OTHER')),
     contract_status VARCHAR(20) NOT NULL DEFAULT 'DRAFT'
         CHECK (contract_status IN ('DRAFT', 'DEPOSITED', 'DISBURSED', 'FULLY_PAID', 'CANCELLED')),
-    pdi_passed_snapshot BOOLEAN NOT NULL DEFAULT FALSE, -- Đồng bộ từ vehicle-service khi pdi_status = 'PASSED'
+    pdi_passed_snapshot BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     signed_at TIMESTAMPTZ NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- Chốt chặn thanh toán: Khi contract_status = 'FULLY_PAID' thì paid_amount >= total_price
     CONSTRAINT chk_contract_fully_paid_amount
         CHECK (contract_status <> 'FULLY_PAID' OR paid_amount >= total_price)
 );
@@ -363,8 +375,7 @@ CREATE TRIGGER trg_sales_contracts_updated_at
     FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
 -- =============================================================================
--- 7.1 BẢNG CHI TIẾT HẠNG MỤC HỢP ĐỒNG & BÁO GIÁ (sales_contract_items)
--- Theo Tổng quan CSDL Mekong Auto: Phụ kiện, bảo hiểm, khuyến mãi đi kèm hợp đồng
+-- 7.1 BẢNG CHI TIẾT HẠNG MỤC HỢP ĐỒNG (sales_contract_items)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS sales_contract_items (
     item_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -383,22 +394,20 @@ CREATE INDEX IF NOT EXISTS idx_contract_items_contract ON sales_contract_items(c
 
 -- =============================================================================
 -- 7.2 BẢNG KHOẢN THU CHI HỘ ĐĂNG KÝ XE (registration_expenses)
--- Nghiệp vụ bắt buộc: Tách riêng phí trước bạ, biển số, đăng kiểm làm khoản thu chi hộ,
--- KHÔNG tính vào doanh thu bán xe của đại lý để khớp bảng đối chiếu nghiệm thu.
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS registration_expenses (
     expense_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     contract_id UUID NOT NULL REFERENCES sales_contracts(contract_id) ON DELETE RESTRICT,
-    case_code VARCHAR(50) NOT NULL UNIQUE, -- VD: DKH-2026-0001
-    tax_fee_estimated NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (tax_fee_estimated >= 0), -- Thuế trước bạ
-    plate_fee_estimated NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (plate_fee_estimated >= 0), -- Phí biển số
-    inspection_fee_estimated NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (inspection_fee_estimated >= 0), -- Phí đăng kiểm/đường bộ
-    service_fee NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (service_fee >= 0), -- Phí dịch vụ đăng ký hộ
-    total_collected NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (total_collected >= 0), -- Tổng tiền thu hộ từ khách
-    total_actual_spent NUMERIC(15,2) NULL CHECK (total_actual_spent IS NULL OR total_actual_spent >= 0), -- Tổng chi thực tế có biên lai
+    case_code VARCHAR(50) NOT NULL UNIQUE,
+    tax_fee_estimated NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (tax_fee_estimated >= 0),
+    plate_fee_estimated NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (plate_fee_estimated >= 0),
+    inspection_fee_estimated NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (inspection_fee_estimated >= 0),
+    service_fee NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (service_fee >= 0),
+    total_collected NUMERIC(15,2) NOT NULL DEFAULT 0.00 CHECK (total_collected >= 0),
+    total_actual_spent NUMERIC(15,2) NULL CHECK (total_actual_spent IS NULL OR total_actual_spent >= 0),
     refund_or_supplement_amount NUMERIC(15,2) GENERATED ALWAYS AS (COALESCE(total_collected, 0) - COALESCE(total_actual_spent, 0)) STORED,
     assigned_staff_id UUID NULL,
-    license_plate_issued VARCHAR(20) NULL, -- Biển số bấm được
+    license_plate_issued VARCHAR(20) NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'PREPARING'
         CHECK (status IN ('NOT_STARTED', 'PREPARING', 'SUBMITTED', 'PROCESSING', 'COMPLETED', 'SETTLED', 'CANCELLED')),
     notes TEXT NULL,
@@ -427,7 +436,7 @@ CREATE TABLE IF NOT EXISTS bank_loan_dossiers (
     loan_term_months INT NULL CHECK (loan_term_months IS NULL OR loan_term_months > 0),
     status VARCHAR(20) NOT NULL DEFAULT 'PREPARING'
         CHECK (status IN ('NOT_STARTED', 'PREPARING', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'DISBURSED', 'CANCELLED')),
-    guarantee_letter_url TEXT NULL, -- Thông báo cho vay / Cam kết thanh toán từ ngân hàng
+    guarantee_letter_url TEXT NULL,
     disbursed_at TIMESTAMPTZ NULL,
     updated_by UUID NOT NULL,
     notes TEXT NULL,
@@ -444,15 +453,12 @@ CREATE TRIGGER trg_bank_loan_dossiers_updated_at
 
 -- =============================================================================
 -- 8. BẢNG BIÊN BẢN BÀN GIAO XE (vehicle_handovers)
--- Chốt chặn trước bàn giao:
---   1. sales_contracts.contract_status = 'FULLY_PAID'
---   2. vehicle_inventory.pdi_status = 'PASSED' (kiểm tra qua API + cờ pdi_passed_snapshot)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS vehicle_handovers (
     handover_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     contract_id UUID NOT NULL UNIQUE REFERENCES sales_contracts(contract_id) ON DELETE RESTRICT,
     vin VARCHAR(17) NOT NULL
-        CHECK (vin ~ '^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$'),
+        CHECK (vin ~ '^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$'),
     sales_staff_id UUID NOT NULL,
     handover_date TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     odometer_reading INT NOT NULL DEFAULT 0 CHECK (odometer_reading >= 0),
@@ -471,8 +477,6 @@ CREATE TRIGGER trg_vehicle_handovers_updated_at
     BEFORE UPDATE ON vehicle_handovers
     FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
--- TRIGGER CHỐT CHẶN BÀN GIAO XE CẤP DATABASE:
--- Ngăn chặn tạo/hoàn tất bàn giao nếu hợp đồng chưa FULLY_PAID hoặc chưa đạt PDI PASSED
 CREATE OR REPLACE FUNCTION fn_enforce_handover_gate()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -515,15 +519,8 @@ CREATE TRIGGER trg_enforce_handover_gate
 
 
 -- =============================================================================
--- 9. SEED DATA CỐT LÕI (5 KHÁCH HÀNG & 5 LEADS KỊCH BẢN DEMO VỚI VIN THẬT NGOÀI ĐỜI)
+-- 9. SEED DATA CỐT LÕI (5 KHÁCH HÀNG & 5 LEADS KỊCH BẢN DEMO)
 -- =============================================================================
--- Định danh UUID cố định cho Staff / Manager / Cashier (đồng bộ với 01_identity.sql)
--- Sales Manager:   11111111-1111-4111-8111-111111111103 (Trần Quốc Quản Lý)
--- Sales Staff 01:  11111111-1111-4111-8111-111111111104 (Nguyễn Minh Tư Vấn 1)
--- Sales Staff 02:  11111111-1111-4111-8111-111111111105 (Lê Hoàng Tư Vấn 2)
--- Finance Cashier: 11111111-1111-4111-8111-111111111110 (Phạm Thị Thu Quỹ)
-
--- 9.1 Dữ liệu 5 Khách hàng đầu tiên (customers 1..5)
 INSERT INTO customers (customer_id, user_id, identity_number, full_name, phone, email, address, preferred_contact_method, consent_marketing)
 VALUES
     ('c0000001-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111201', '075091001234', 'Nguyễn Văn An', '0908111222', 'nguyenvanan.bh@gmail.com', 'Số 128 Đường Phạm Văn Thuận, P. Tân Tiến, TP. Biên Hòa, Đồng Nai', 'PHONE', TRUE),
@@ -533,55 +530,42 @@ VALUES
     ('c0000005-0000-4000-8000-000000000005', NULL, '075092004321', 'Phạm Quốc Đạt', '0933444555', 'phamquocdat.lk@gmail.com', 'P. Xuân An, TP. Long Khánh, Đồng Nai', 'SMS', TRUE)
 ON CONFLICT (phone) DO NOTHING;
 
--- 9.2 Dữ liệu 5 Khách hàng tiềm năng đầu tiên (leads 1..5)
--- interested_model_id: 1 (Toyota Corolla Cross), 2 (Toyota Corolla Altis), 3 (Toyota Hilux)
 INSERT INTO leads (
     lead_id, lead_code, customer_id, assigned_sales_staff_id, source, interested_model_id,
     budget_min, budget_max, lead_status, priority, ai_score, ai_classification,
     last_contact_date, next_follow_up_date
 )
 VALUES
-    -- Lead 1: Đã chốt hợp đồng 1 (Toyota Corolla Cross 1.8HEV - VIN thật: MR2KUAAG2N0056519) và bàn giao xong (WON)
     ('50000001-0000-4000-8000-000000000001', 'LEAD-2026-0001', 'c0000001-0000-4000-8000-000000000001',
      '11111111-1111-4111-8111-111111111104', 'SHOWROOM_DIRECT', 1,
      850000000, 980000000, 'WON', 'HIGH', 94.50, 'HOT',
      CURRENT_TIMESTAMP - INTERVAL '15 days', NULL),
-
-    -- Lead 2: Khách hàng mua chiếc bán tải Toyota Hilux 2.8L 4x4 AT Adventure màu Đỏ 3T6 cuối cùng (VIN thật: MR0BA8CD4N0239739)
     ('50000002-0000-4000-8000-000000000002', 'LEAD-2026-0002', 'c0000002-0000-4000-8000-000000000002',
      '11111111-1111-4111-8111-111111111104', 'WEB_PORTAL', 3,
      950000000, 1100000000, 'WON', 'URGENT', 88.20, 'HOT',
      CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '2 days'),
-
-    -- Lead 3: Khách hàng thứ 2 cũng muốn chiếc Toyota Hilux 2.8L 4x4 AT Adventure màu Đỏ 3T6 -> được gợi ý đặt xe đang về (VIN thật: MR0KB9CD5L5340503)
     ('50000003-0000-4000-8000-000000000003', 'LEAD-2026-0003', 'c0000003-0000-4000-8000-000000000003',
      '11111111-1111-4111-8111-111111111105', 'EVENT', 3,
      950000000, 1100000000, 'NEGOTIATING', 'URGENT', 85.00, 'HOT',
      CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '1 day'),
-
-    -- Lead 4: Đã lái thử Toyota Corolla Altis 1.8HEV (VIN: RKLBA0BE4N1004345), đang trình duyệt chiết khấu vượt hạn mức
     ('50000004-0000-4000-8000-000000000004', 'LEAD-2026-0004', 'c0000004-0000-4000-8000-000000000004',
      '11111111-1111-4111-8111-111111111105', 'FACEBOOK', 2,
      850000000, 960000000, 'TEST_DRIVEN', 'NORMAL', 67.40, 'WARM',
      CURRENT_TIMESTAMP - INTERVAL '2 days', CURRENT_TIMESTAMP + INTERVAL '3 days'),
-
-    -- Lead 5: Lead mới quá hạn chăm sóc (next_follow_up_date trong quá khứ) để test tính năng Manager điều chuyển Lead
     ('50000005-0000-4000-8000-000000000005', 'LEAD-2026-0005', 'c0000005-0000-4000-8000-000000000005',
      '11111111-1111-4111-8111-111111111104', 'HOTLINE', 1,
      800000000, 920000000, 'CONTACTED', 'HIGH', 78.90, 'WARM',
      CURRENT_TIMESTAMP - INTERVAL '5 days', CURRENT_TIMESTAMP - INTERVAL '2 days')
 ON CONFLICT (lead_id) DO NOTHING;
 
--- 9.3 Lịch sử chăm sóc & điều chuyển Lead
 INSERT INTO lead_activities (activity_id, lead_id, activity_type, summary, details, outcome, created_by)
 VALUES
     ('a0000001-0000-4000-8000-000000000001', '50000001-0000-4000-8000-000000000001', 'CONSULTATION',
-     'Tư vấn dòng Toyota Corolla Cross 1.8HEV tại Showroom Biên Hòa', 'Khách rất ưng ý màu Trắng Ngọc Trai (089) và gói an toàn chủ động Toyota Safety Sense.', 'Đặt lịch lái thử và chốt cọc', '11111111-1111-4111-8111-111111111104'),
+     'Tư vấn dòng Toyota Corolla Cross 1.8HEV 2026 tại Showroom Biên Hòa', 'Khách rất ưng ý màu Trắng Ngọc Trai (089) và gói an toàn chủ động Toyota Safety Sense.', 'Đặt lịch lái thử và chốt cọc', '11111111-1111-4111-8111-111111111104'),
     ('a0000002-0000-4000-8000-000000000002', '50000002-0000-4000-8000-000000000002', 'CALL',
-     'Tư vấn xe Bán tải Toyota Hilux 2.8L 4x4 AT Adventure màu Đỏ (3T6) cuối cùng trong kho', 'Khách đồng ý đặt cọc ngay 50 triệu để khóa VIN MR0BA8CD4N0239739.', 'Đã tạo lệnh giữ xe chờ kế toán xác nhận cọc', '11111111-1111-4111-8111-111111111104')
+     'Tư vấn xe Bán tải Toyota Hilux Adventure 2.8 4x4 AT (2024) màu Đỏ (3U5) cuối cùng trong kho', 'Khách đồng ý đặt cọc ngay 50 triệu để khóa VIN MR0BA8CD4N0239739.', 'Đã tạo lệnh giữ xe chờ kế toán xác nhận cọc', '11111111-1111-4111-8111-111111111104')
 ON CONFLICT (activity_id) DO NOTHING;
 
--- 9.4 Lịch hẹn lái thử (test_drive_appointments) - Đồng bộ VIN xe lái thử có thật MR2KUAAG4N0040869 & RKLBA0BE4N1004345
 INSERT INTO test_drive_appointments (
     appointment_id, lead_id, customer_id, vehicle_inventory_id, sales_staff_id,
     appointment_date, end_at, license_image_url, status, feedback_notes
@@ -599,89 +583,69 @@ VALUES
      NULL)
 ON CONFLICT (appointment_id) DO NOTHING;
 
--- 9.5 Chương trình khuyến mãi (promotions)
 INSERT INTO promotions (
     promotion_id, promotion_code, promotion_name, description, discount_type, discount_value,
     start_at, end_at, terms, status, created_by
 )
 VALUES
     ('60000001-0000-4000-8000-000000000001', 'TMV-HEV-2026', 'Ưu đãi Toyota Hybrid Xanh 2026',
-     'Tặng gói phụ kiện chính hãng và giảm trực tiếp 15 triệu tiền mặt cho dòng xe Toyota Hybrid (Corolla Cross HEV & Corolla Altis HEV)', 'AMOUNT', 15000000.00,
+     'Tặng gói phụ kiện chính hãng và giảm trực tiếp 15 triệu tiền mặt cho các dòng xe Toyota Hybrid (Corolla Cross, Corolla Altis, Camry, Innova Cross)', 'AMOUNT', 15000000.00,
      '2026-01-01 00:00:00+07', '2026-12-31 23:59:59+07',
-     '{"max_discount": 15000000, "applicable_models": ["COROLLA-CROSS", "COROLLA-ALTIS"]}'::jsonb, 'PAUSED',
+     '{"max_discount": 15000000, "applicable_models": ["COROLLA-CROSS", "COROLLA-ALTIS", "CAMRY", "INNOVA-CROSS"]}'::jsonb, 'PAUSED',
      '11111111-1111-4111-8111-111111111103')
 ON CONFLICT (promotion_code) DO NOTHING;
 
--- 9.6 Báo giá dự toán lăn bánh (sales_quotations) - Khớp giá niêm yết thực tế của Toyota Việt Nam
 INSERT INTO sales_quotations (
     quotation_id, quotation_code, version_no, lead_id, variant_id, sales_staff_id,
     base_price, discount_amount, accessories_amount, registration_fee_estimated, insurance_estimated,
     total_amount, requires_manager_approval, approval_status, approved_by_manager_id, approved_at
 )
 VALUES
-    -- Báo giá 1: Toyota Corolla Cross 1.8HEV Trắng Ngọc Trai (variant_id = 1, Giá niêm yết = 873.000.000) -> Hợp đồng 1
     ('f0000001-0000-4000-8000-000000000001', 'BG-2026-0001', 1, '50000001-0000-4000-8000-000000000001', 1,
      '11111111-1111-4111-8111-111111111104',
      873000000.00, 15000000.00, 10000000.00, 87300000.00, 13095000.00,
      968395000.00, FALSE, 'APPROVED', NULL, CURRENT_TIMESTAMP - INTERVAL '16 days'),
-
-    -- Báo giá 2: Toyota Hilux 2.8L 4x4 AT Adventure Đỏ Cảm Xúc (variant_id = 9, Giá niêm yết = 999.000.000) -> Hợp đồng 2
     ('f0000002-0000-4000-8000-000000000002', 'BG-2026-0002', 1, '50000002-0000-4000-8000-000000000002', 9,
      '11111111-1111-4111-8111-111111111104',
      999000000.00, 10000000.00, 0.00, 59940000.00, 14985000.00,
      1063925000.00, FALSE, 'APPROVED', NULL, CURRENT_TIMESTAMP - INTERVAL '1 day'),
-
-    -- Báo giá 3: Toyota Corolla Altis 1.8HEV Trắng Ngọc Trai (variant_id = 5, Giá niêm yết = 878.000.000)
-    -- Chiết khấu vượt hạn mức (45 triệu) -> requires_manager_approval = TRUE, trạng thái PENDING chờ SALES_MANAGER duyệt
     ('f0000003-0000-4000-8000-000000000003', 'BG-2026-0003', 1, '50000004-0000-4000-8000-000000000004', 5,
      '11111111-1111-4111-8111-111111111105',
      878000000.00, 45000000.00, 5000000.00, 87800000.00, 13170000.00,
      938970000.00, TRUE, 'PENDING', NULL, NULL)
 ON CONFLICT (quotation_id) DO NOTHING;
 
--- 9.7 Lệnh giữ xe theo VIN thực tế (vin_reservations)
 INSERT INTO vin_reservations (
     reservation_id, vin, lead_id, quotation_id, sales_staff_id, approved_by_manager_id,
     deposit_id, hold_type, status, expires_at
 )
 VALUES
-    -- Giữ xe 1: Toyota Corolla Cross 1.8HEV (VIN thật: MR2KUAAG2N0056519) -> Đã chuyển thành Hợp đồng 1 (CONVERTED_CONTRACT)
     ('e0000001-0000-4000-8000-000000000001', 'MR2KUAAG2N0056519', '50000001-0000-4000-8000-000000000001',
      'f0000001-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111104', NULL,
      '99999999-0000-4000-8000-000000000001', 'STOCK_HOLD', 'CONVERTED_CONTRACT',
      CURRENT_TIMESTAMP - INTERVAL '14 days'),
-
-    -- Giữ xe 2 (Tình huống 1): Chiếc bán tải Toyota Hilux 2.8L 4x4 AT Adventure màu Đỏ cuối cùng trong kho (MR0BA8CD4N0239739) đã LOCKED bởi Tư vấn viên 1
     ('e0000002-0000-4000-8000-000000000002', 'MR0BA8CD4N0239739', '50000002-0000-4000-8000-000000000002',
      'f0000002-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111104', NULL,
      '99999999-0000-4000-8000-000000000002', 'STOCK_HOLD', 'LOCKED',
      CURRENT_TIMESTAMP + INTERVAL '48 hours'),
-
-    -- Giữ xe 3 (Fallback Tình huống 1): Tư vấn viên 2 đặt giữ xe Hilux 2.8L 4x4 AT Adventure màu Đỏ đang về từ hãng (MR0KB9CD5L5340503 - PRE_ORDER_INCOMING)
     ('e0000003-0000-4000-8000-000000000003', 'MR0KB9CD5L5340503', '50000003-0000-4000-8000-000000000003',
      NULL, '11111111-1111-4111-8111-111111111105', NULL,
      NULL, 'PRE_ORDER_INCOMING', 'PENDING_DEPOSIT',
      CURRENT_TIMESTAMP + INTERVAL '24 hours')
 ON CONFLICT (reservation_id) DO NOTHING;
 
--- 9.8 Hợp đồng mua bán xe (sales_contracts 1 & 2)
--- Lưu ý: total_price chỉ ghi nhận doanh thu xe + phụ kiện/bảo hiểm đại lý bán (881.095.000),
--- tách riêng phần thu chi hộ đăng ký xe sang bảng registration_expenses!
 INSERT INTO sales_contracts (
     contract_id, contract_number, lead_id, quotation_id, reservation_id, customer_id,
     vin, sales_staff_id, total_price, paid_amount, payment_method_expected,
     contract_status, pdi_passed_snapshot, signed_at
 )
 VALUES
-    -- Hợp đồng 1: Toyota Corolla Cross 1.8HEV (MR2KUAAG2N0056519) - Đã thanh toán đủ 100% (FULLY_PAID) và PDI PASSED
     ('b0000001-0000-4000-8000-000000000001', 'HDMB-2026-0001',
      '50000001-0000-4000-8000-000000000001', 'f0000001-0000-4000-8000-000000000001', 'e0000001-0000-4000-8000-000000000001',
      'c0000001-0000-4000-8000-000000000001', 'MR2KUAAG2N0056519',
      '11111111-1111-4111-8111-111111111104',
      881095000.00, 881095000.00, 'FINANCING',
      'FULLY_PAID', TRUE, CURRENT_TIMESTAMP - INTERVAL '14 days'),
-
-    -- Hợp đồng 2: Toyota Hilux 2.8L 4x4 AT Adventure Đỏ (MR0BA8CD4N0239739) - Đã đặt cọc 50.000.000 (DEPOSITED)
     ('b0000002-0000-4000-8000-000000000002', 'HDMB-2026-0002',
      '50000002-0000-4000-8000-000000000002', 'f0000002-0000-4000-8000-000000000002', 'e0000002-0000-4000-8000-000000000002',
      'c0000002-0000-4000-8000-000000000002', 'MR0BA8CD4N0239739',
@@ -690,18 +654,16 @@ VALUES
      'DEPOSITED', FALSE, CURRENT_TIMESTAMP - INTERVAL '12 hours')
 ON CONFLICT (contract_number) DO NOTHING;
 
--- 9.9 Chi tiết hạng mục hợp đồng 1 (sales_contract_items)
 INSERT INTO sales_contract_items (item_id, contract_id, item_type, item_name, promotion_id, quantity, unit_price, discount_amount, line_total)
 VALUES
     ('10000001-0000-4000-8000-000000000001', 'b0000001-0000-4000-8000-000000000001', 'VEHICLE',
-     'Xe Toyota Corolla Cross 1.8HEV Hybrid - Trắng Ngọc Trai (089)', '60000001-0000-4000-8000-000000000001', 1, 873000000.00, 15000000.00, 858000000.00),
+     'Xe Toyota Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai (089)', '60000001-0000-4000-8000-000000000001', 1, 873000000.00, 15000000.00, 858000000.00),
     ('10000002-0000-4000-8000-000000000002', 'b0000001-0000-4000-8000-000000000001', 'ACCESSORY',
      'Gói dán phim cách nhiệt 3M Crystalline chính hãng Toyota & Camera hành trình', NULL, 1, 10000000.00, 0.00, 10000000.00),
     ('10000003-0000-4000-8000-000000000003', 'b0000001-0000-4000-8000-000000000001', 'INSURANCE',
      'Bảo hiểm vật chất thân vỏ xe Toyota Gói Vàng 1 năm', NULL, 1, 13095000.00, 0.00, 13095000.00)
 ON CONFLICT (item_id) DO NOTHING;
 
--- 9.10 Khoản thu chi hộ đăng ký xe hợp đồng 1 (registration_expenses)
 INSERT INTO registration_expenses (
     expense_id, contract_id, case_code, tax_fee_estimated, plate_fee_estimated,
     inspection_fee_estimated, service_fee, total_collected, total_actual_spent,
@@ -714,7 +676,6 @@ VALUES
      'Đã nộp thuế trước bạ điện tử và bấm biển tại Phòng CSGT Công an tỉnh Đồng Nai cho xe Corolla Cross 1.8HEV (MR2KUAAG2N0056519).')
 ON CONFLICT (case_code) DO NOTHING;
 
--- 9.11 Hồ sơ vay trả góp ngân hàng hợp đồng 1 & 2 (bank_loan_dossiers)
 INSERT INTO bank_loan_dossiers (
     dossier_id, contract_id, bank_name, application_reference, loan_amount_requested,
     loan_amount_approved, interest_rate_annual, loan_term_months, status,
@@ -734,7 +695,6 @@ VALUES
      'Đang thẩm định hồ sơ nguồn thu của khách hàng mua xe Toyota Hilux 2.8L Adventure.')
 ON CONFLICT (dossier_id) DO NOTHING;
 
--- 9.12 Biên bản bàn giao xe hợp đồng 1 (vehicle_handovers)
 INSERT INTO vehicle_handovers (
     handover_id, contract_id, vin, sales_staff_id, handover_date,
     odometer_reading, checklist_result, customer_signature_url, status
@@ -749,13 +709,10 @@ ON CONFLICT (contract_id) DO NOTHING;
 
 
 -- =============================================================================
--- 10. BULK SEED BẰNG generate_series ĐẠT ĐÚNG QUY MÔ NGHIỆM THU (MỤC 7.1):
---   - Tổng số Khách hàng tiềm năng (leads): Đúng 1.000 bản ghi (5 mẫu + 995 tự động)
---   - Tổng số Hợp đồng mua bán (sales_contracts): Đúng 200 bản ghi (2 mẫu + 198 tự động)
---   - Đồng bộ 1-1 với dải VIN thực tế của Toyota trong 02_vehicle.sql
+-- 10. BULK SEED BẰNG generate_series: 1.000 LEADS & 200 HỢP ĐỒNG TRÊN 8 DÒNG / 32 PHIÊN BẢN
 -- =============================================================================
 
--- 10.1 Sinh thêm 395 Khách hàng (g = 6..400) -> Tổng cộng 400 Hồ sơ khách hàng pháp lý
+-- 10.1 Sinh thêm 395 Khách hàng (g = 6..400) -> Tổng cộng 400 Hồ sơ khách hàng
 INSERT INTO customers (
     customer_id, user_id, identity_number, full_name, phone, email, address,
     preferred_contact_method, consent_marketing, created_at
@@ -785,7 +742,7 @@ SELECT
 FROM generate_series(6, 400) AS g
 ON CONFLICT (phone) DO NOTHING;
 
--- 10.2 Sinh thêm 995 Khách hàng tiềm năng (g = 6..1000) -> ĐẠT ĐÚNG 1.000 LEADS NGHIỆM THU
+-- 10.2 Sinh thêm 995 Khách hàng tiềm năng (g = 6..1000) -> ĐẠT ĐÚNG 1.000 LEADS phân bổ đều trên 8 dòng xe (model_id 1..8)
 INSERT INTO leads (
     lead_id, lead_code, customer_id, assigned_sales_staff_id, source, interested_model_id,
     budget_min, budget_max, lead_status, priority, ai_score, ai_classification,
@@ -803,9 +760,9 @@ SELECT
         ELSE '11111111-1111-4111-8111-111111111105'::uuid
     END AS assigned_sales_staff_id,
     (ARRAY['SHOWROOM_DIRECT', 'WEB_PORTAL', 'EVENT', 'FACEBOOK', 'HOTLINE'])[g % 5 + 1] AS source,
-    (g % 3 + 1) AS interested_model_id,
-    650000000.00 + ((g % 5) * 60000000.00) AS budget_min,
-    800000000.00 + ((g % 5) * 70000000.00) AS budget_max,
+    (g % 8 + 1) AS interested_model_id,
+    450000000.00 + ((g % 8) * 120000000.00) AS budget_min,
+    600000000.00 + ((g % 8) * 140000000.00) AS budget_max,
     CASE
         WHEN g <= 203 THEN 'WON'
         WHEN g <= 350 THEN 'NEGOTIATING'
@@ -855,7 +812,7 @@ SELECT
 FROM generate_series(6, 1000) AS g
 ON CONFLICT (lead_id) DO NOTHING;
 
--- 10.3 Sinh tự động 198 Báo giá (sales_quotations) khớp đúng giá niêm yết thực tế của 12 phiên bản Toyota (c = 3..200)
+-- 10.3 Sinh tự động 198 Báo giá (sales_quotations) khớp giá niêm yết thực tế của 32 phiên bản (c = 3..200)
 INSERT INTO sales_quotations (
     quotation_id, quotation_code, version_no, lead_id, variant_id, sales_staff_id,
     base_price, discount_amount, accessories_amount, registration_fee_estimated, insurance_estimated,
@@ -882,20 +839,40 @@ SELECT
 FROM (
     SELECT
         c,
-        ((c - 2) % 12 + 1) AS v_id,
-        CASE ((c - 2) % 12 + 1)
-            WHEN 1  THEN 873000000.00 -- Corolla Cross 1.8HEV Trắng Ngọc Trai
-            WHEN 2  THEN 865000000.00 -- Corolla Cross 1.8HEV Đen Ánh Kim
-            WHEN 3  THEN 828000000.00 -- Corolla Cross 1.8V Trắng Ngọc Trai
-            WHEN 4  THEN 820000000.00 -- Corolla Cross 1.8V Xám Ánh Bạc
-            WHEN 5  THEN 878000000.00 -- Corolla Altis 1.8HEV Trắng Ngọc Trai
-            WHEN 6  THEN 780000000.00 -- Corolla Altis 1.8V Đỏ Ánh Kim
-            WHEN 7  THEN 725000000.00 -- Corolla Altis 1.8G Đen Ánh Kim
-            WHEN 8  THEN 725000000.00 -- Corolla Altis 1.8G Bạc Ánh Kim
-            WHEN 9  THEN 999000000.00 -- Hilux 2.8L 4x4 AT Adventure Đỏ Cảm Xúc
-            WHEN 10 THEN 999000000.00 -- Hilux 2.8L 4x4 AT Adventure Đen Thái Độ
-            WHEN 11 THEN 706000000.00 -- Hilux 2.4L 4x2 AT Bạc Ánh Kim
-            ELSE         668000000.00 -- Hilux 2.4L 4x4 MT Trắng Sơn Thường
+        ((c - 2) % 32 + 1) AS v_id,
+        CASE ((c - 2) % 32 + 1)
+            WHEN 1  THEN 873000000.00
+            WHEN 2  THEN 820000000.00
+            WHEN 3  THEN 860000000.00
+            WHEN 4  THEN 755000000.00
+            WHEN 5  THEN 878000000.00
+            WHEN 6  THEN 780000000.00
+            WHEN 7  THEN 725000000.00
+            WHEN 8  THEN 725000000.00
+            WHEN 9  THEN 999000000.00
+            WHEN 10 THEN 903000000.00
+            WHEN 11 THEN 706000000.00
+            WHEN 12 THEN 632000000.00
+            WHEN 13 THEN 1542000000.00
+            WHEN 14 THEN 1460000000.00
+            WHEN 15 THEN 1495000000.00
+            WHEN 16 THEN 1220000000.00
+            WHEN 17 THEN 553000000.00
+            WHEN 18 THEN 545000000.00
+            WHEN 19 THEN 488000000.00
+            WHEN 20 THEN 458000000.00
+            WHEN 21 THEN 1358000000.00
+            WHEN 22 THEN 1185000000.00
+            WHEN 23 THEN 1055000000.00
+            WHEN 24 THEN 1250000000.00
+            WHEN 25 THEN 968000000.00
+            WHEN 26 THEN 960000000.00
+            WHEN 27 THEN 825000000.00
+            WHEN 28 THEN 730000000.00
+            WHEN 29 THEN 668000000.00
+            WHEN 30 THEN 660000000.00
+            WHEN 31 THEN 646000000.00
+            ELSE         638000000.00
         END AS v_price,
         CASE
             WHEN (c + 3) % 2 = 0 THEN '11111111-1111-4111-8111-111111111104'::uuid
@@ -905,7 +882,7 @@ FROM (
 ) AS q
 ON CONFLICT (quotation_id) DO NOTHING;
 
--- 10.4 Sinh tự động 198 Lệnh giữ VIN (vin_reservations) khớp 1-1 với VIN thực tế trong 02_vehicle.sql (g = c - 1 = 2..199)
+-- 10.4 Sinh tự động 198 Lệnh giữ VIN (vin_reservations) khớp 1-1 với VIN thực tế trong 02_vehicle.sql
 INSERT INTO vin_reservations (
     reservation_id, vin, lead_id, quotation_id, sales_staff_id, approved_by_manager_id,
     deposit_id, hold_type, status, expires_at, created_at
@@ -928,24 +905,27 @@ SELECT
 FROM (
     SELECT
         c,
-        CASE ((c - 2) % 12 + 1)
-            WHEN 1  THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
-            WHEN 2  THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
-            WHEN 3  THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
-            WHEN 4  THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
-            WHEN 5  THEN 'RKLBA0BE4N1' || LPAD((5000 + (c - 1))::text, 6, '0')
-            WHEN 6  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-            WHEN 7  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-            WHEN 8  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-            WHEN 9  THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
-            WHEN 10 THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
-            ELSE         'MR0DB9CD6T5' || LPAD((178000 + (c - 1))::text, 6, '0')
+        CASE
+            WHEN ((c - 2) % 32 + 1) IN (1, 2)        THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (3, 4)        THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) = 5              THEN 'RKLBA0BE4N1' || LPAD((5000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (6, 7, 8)     THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (9, 10)       THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (11, 12)      THEN 'MR0DB9CD6T5' || LPAD((178000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (13, 14)      THEN 'JTNAG4CK5S3' || LPAD((16000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (15, 16)      THEN 'JTNB24HK8N3' || LPAD((116000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (17,18,19,20) THEN 'RL4B23F32L5' || LPAD((88000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (21, 24)      THEN 'MHFBA3FS2R1' || LPAD((55000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (22, 23)      THEN 'RL4AB3GS8L2' || LPAD((887000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (25, 26)      THEN 'MHFABAAA3S0' || LPAD((35000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (27, 28)      THEN 'MHFAABAA6R0' || LPAD((606000 + (c - 1))::text, 6, '0')
+            ELSE                                          'RL4AB1BB4R6' || LPAD((303300 + (c - 1))::text, 6, '0')
         END AS vin_full
     FROM generate_series(3, 200) AS c
 ) AS r
 ON CONFLICT (reservation_id) DO NOTHING;
 
--- 10.5 Sinh tự động 198 Hợp đồng mua bán xe (sales_contracts c = 3..200) -> ĐẠT ĐÚNG 200 HỢP ĐỒNG NGHIỆM THU
+-- 10.5 Sinh tự động 198 Hợp đồng mua bán xe (sales_contracts c = 3..200) -> ĐẠT ĐÚNG 200 HỢP ĐỒNG
 INSERT INTO sales_contracts (
     contract_id, contract_number, lead_id, quotation_id, reservation_id, customer_id,
     vin, sales_staff_id, total_price, paid_amount, payment_method_expected,
@@ -977,7 +957,6 @@ FROM (
     SELECT
         c,
         vin_full,
-        -- Giá trị hợp đồng = Giá xe niêm yết thực tế - 10tr chiết khấu + 5tr phụ kiện + 1.5% bảo hiểm (Tách riêng phí đăng ký hộ!)
         (v_price - 10000000.00 + 5000000.00 + ROUND(v_price * 0.015, 2)) AS contract_val,
         CASE
             WHEN (c + 3) % 2 = 0 THEN '11111111-1111-4111-8111-111111111104'::uuid
@@ -986,32 +965,55 @@ FROM (
     FROM (
         SELECT
             c,
-            CASE ((c - 2) % 12 + 1)
-                WHEN 1  THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
-                WHEN 2  THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
-                WHEN 3  THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
-                WHEN 4  THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
-                WHEN 5  THEN 'RKLBA0BE4N1' || LPAD((5000 + (c - 1))::text, 6, '0')
-                WHEN 6  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-                WHEN 7  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-                WHEN 8  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-                WHEN 9  THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
-                WHEN 10 THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
-                ELSE         'MR0DB9CD6T5' || LPAD((178000 + (c - 1))::text, 6, '0')
+            CASE
+                WHEN ((c - 2) % 32 + 1) IN (1, 2)        THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (3, 4)        THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) = 5              THEN 'RKLBA0BE4N1' || LPAD((5000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (6, 7, 8)     THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (9, 10)       THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (11, 12)      THEN 'MR0DB9CD6T5' || LPAD((178000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (13, 14)      THEN 'JTNAG4CK5S3' || LPAD((16000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (15, 16)      THEN 'JTNB24HK8N3' || LPAD((116000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (17,18,19,20) THEN 'RL4B23F32L5' || LPAD((88000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (21, 24)      THEN 'MHFBA3FS2R1' || LPAD((55000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (22, 23)      THEN 'RL4AB3GS8L2' || LPAD((887000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (25, 26)      THEN 'MHFABAAA3S0' || LPAD((35000 + (c - 1))::text, 6, '0')
+                WHEN ((c - 2) % 32 + 1) IN (27, 28)      THEN 'MHFAABAA6R0' || LPAD((606000 + (c - 1))::text, 6, '0')
+                ELSE                                          'RL4AB1BB4R6' || LPAD((303300 + (c - 1))::text, 6, '0')
             END AS vin_full,
-            CASE ((c - 2) % 12 + 1)
+            CASE ((c - 2) % 32 + 1)
                 WHEN 1  THEN 873000000.00
-                WHEN 2  THEN 865000000.00
-                WHEN 3  THEN 828000000.00
-                WHEN 4  THEN 820000000.00
+                WHEN 2  THEN 820000000.00
+                WHEN 3  THEN 860000000.00
+                WHEN 4  THEN 755000000.00
                 WHEN 5  THEN 878000000.00
                 WHEN 6  THEN 780000000.00
                 WHEN 7  THEN 725000000.00
                 WHEN 8  THEN 725000000.00
                 WHEN 9  THEN 999000000.00
-                WHEN 10 THEN 999000000.00
+                WHEN 10 THEN 903000000.00
                 WHEN 11 THEN 706000000.00
-                ELSE         668000000.00
+                WHEN 12 THEN 632000000.00
+                WHEN 13 THEN 1542000000.00
+                WHEN 14 THEN 1460000000.00
+                WHEN 15 THEN 1495000000.00
+                WHEN 16 THEN 1220000000.00
+                WHEN 17 THEN 553000000.00
+                WHEN 18 THEN 545000000.00
+                WHEN 19 THEN 488000000.00
+                WHEN 20 THEN 458000000.00
+                WHEN 21 THEN 1358000000.00
+                WHEN 22 THEN 1185000000.00
+                WHEN 23 THEN 1055000000.00
+                WHEN 24 THEN 1250000000.00
+                WHEN 25 THEN 968000000.00
+                WHEN 26 THEN 960000000.00
+                WHEN 27 THEN 825000000.00
+                WHEN 28 THEN 730000000.00
+                WHEN 29 THEN 668000000.00
+                WHEN 30 THEN 660000000.00
+                WHEN 31 THEN 646000000.00
+                ELSE         638000000.00
             END AS v_price
         FROM generate_series(3, 200) AS c
     ) AS base
@@ -1062,18 +1064,21 @@ SELECT
 FROM (
     SELECT
         c,
-        CASE ((c - 2) % 12 + 1)
-            WHEN 1  THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
-            WHEN 2  THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
-            WHEN 3  THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
-            WHEN 4  THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
-            WHEN 5  THEN 'RKLBA0BE4N1' || LPAD((5000 + (c - 1))::text, 6, '0')
-            WHEN 6  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-            WHEN 7  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-            WHEN 8  THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
-            WHEN 9  THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
-            WHEN 10 THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
-            ELSE         'MR0DB9CD6T5' || LPAD((178000 + (c - 1))::text, 6, '0')
+        CASE
+            WHEN ((c - 2) % 32 + 1) IN (1, 2)        THEN 'MR2KUAAG2N0' || LPAD((57000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (3, 4)        THEN 'MR2KUAAG6N0' || LPAD((45000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) = 5              THEN 'RKLBA0BE4N1' || LPAD((5000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (6, 7, 8)     THEN 'RKLBB0BE7P0' || LPAD((46000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (9, 10)       THEN 'MR0BA8CD4N0' || LPAD((24000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (11, 12)      THEN 'MR0DB9CD6T5' || LPAD((178000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (13, 14)      THEN 'JTNAG4CK5S3' || LPAD((16000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (15, 16)      THEN 'JTNB24HK8N3' || LPAD((116000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (17,18,19,20) THEN 'RL4B23F32L5' || LPAD((88000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (21, 24)      THEN 'MHFBA3FS2R1' || LPAD((55000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (22, 23)      THEN 'RL4AB3GS8L2' || LPAD((887000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (25, 26)      THEN 'MHFABAAA3S0' || LPAD((35000 + (c - 1))::text, 6, '0')
+            WHEN ((c - 2) % 32 + 1) IN (27, 28)      THEN 'MHFAABAA6R0' || LPAD((606000 + (c - 1))::text, 6, '0')
+            ELSE                                          'RL4AB1BB4R6' || LPAD((303300 + (c - 1))::text, 6, '0')
         END AS vin_full
     FROM generate_series(3, 151) AS c
 ) AS h

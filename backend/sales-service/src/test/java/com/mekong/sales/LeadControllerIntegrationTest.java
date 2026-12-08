@@ -3,6 +3,7 @@ package com.mekong.sales;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.repository.*;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -52,8 +53,8 @@ class LeadControllerIntegrationTest {
     @MockitoBean jakarta.persistence.EntityManager entityManager;
     @MockitoBean com.mekong.sales.repository.LeadAssignmentRepository leadAssignments;
     @MockitoBean com.mekong.sales.repository.ContractRepository contracts;
-    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean com.mekong.sales.repository.ContractItemRepository contractItems;
+    @MockitoBean com.mekong.sales.repository.PromotionRepository promotions;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactionManager;
     @MockitoBean CustomerRepository customers;
     @MockitoBean LeadRepository leads;
@@ -61,6 +62,7 @@ class LeadControllerIntegrationTest {
     @MockitoBean TestDriveLockRepository testDriveLocks;
     @MockitoBean QuotationRepository quotations;
     @MockitoBean Clock clock;
+    @MockitoBean com.mekong.sales.client.LeadScoringClient leadScoring;
     private static final Clock FIXED_CLOCK = Clock.fixed(Instant.parse("2026-11-29T14:00:00Z"), ZoneOffset.UTC);
     private final Map<UUID, Lead> savedLeads = new ConcurrentHashMap<>();
     private Lead lead;
@@ -75,6 +77,9 @@ class LeadControllerIntegrationTest {
         var customer = new Customer(); customer.setFullName("TEST-P3 Customer"); customer.setPhone("0999300001");
         org.springframework.test.util.ReflectionTestUtils.setField(customer, "customerId", CUSTOMER);
         when(customers.findById(CUSTOMER)).thenReturn(Optional.of(customer));
+        when(customers.findByIdAndAssignedStaff(CUSTOMER, A)).thenReturn(Optional.of(customer));
+        when(customers.existsAssignedLead(CUSTOMER, A)).thenReturn(true);
+        when(leadAssignments.nextAssignedAt(ID)).thenReturn(FIXED_CLOCK.instant());
         when(leads.findByLeadIdAndAssignedSalesStaffId(any(UUID.class), any(UUID.class)))
                 .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0)))
                         .filter(l -> i.getArgument(1).equals(l.getAssignedSalesStaffId())));
@@ -85,8 +90,6 @@ class LeadControllerIntegrationTest {
                         .filter(l -> i.getArgument(1).equals(l.getAssignedSalesStaffId())));
         when(leads.lockById(any(UUID.class)))
                 .thenAnswer(i -> Optional.ofNullable(savedLeads.get(i.getArgument(0))));
-        when(leadAssignments.nextAssignedAt(any(UUID.class)))
-                .thenReturn(Instant.parse("2026-11-29T14:00:00.000001Z"));
         when(leads.saveAndFlush(any())).thenAnswer(i -> {
             Lead entity = i.getArgument(0);
             if (entity.getLeadId() == null) {
@@ -106,6 +109,9 @@ class LeadControllerIntegrationTest {
         when(clock.instant()).thenReturn(FIXED_CLOCK.instant());
         when(clock.getZone()).thenReturn(FIXED_CLOCK.getZone());
         when(clock.withZone(any())).thenAnswer(i -> FIXED_CLOCK.withZone(i.getArgument(0)));
+        when(leadScoring.scoreNew(any(), any(), any(), any()))
+                .thenReturn(com.mekong.sales.client.LeadScoringResult.unscored(
+                        com.mekong.sales.client.LeadScoringResult.Status.DISABLED));
     }
     private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder request, String role, UUID user) {
         return request.header("X-Dev-User-Id", user.toString()).header("X-Dev-Role", role);
@@ -113,6 +119,9 @@ class LeadControllerIntegrationTest {
     private String createBody(String role) {
         return "{\"customerId\":\"" + CUSTOMER + "\",\"interestedModelId\":1,\"source\":\"EVENT\""
                 + (role.equals("SALES_MANAGER") ? ",\"assignedSalesStaffId\":\"" + B + "\"" : "") + "}";
+    }
+    private String conversionBody() {
+        return "{\"customerId\":\"" + CUSTOMER + "\",\"createNew\":false}";
     }
     @Test void sixRoleMatrixAcrossFiveEndpointsAndAnonymous() throws Exception {
         for (String role : com.mekong.sales.security.CurrentActor.ALLOWED_ROLES) {
@@ -147,6 +156,7 @@ class LeadControllerIntegrationTest {
             mvc.perform(auth(get("/api/v1/sales/leads?assignedSalesStaffId="+A), role, A)).andExpect(status().isOk());
         }
         when(customers.findById(CUSTOMER)).thenReturn(Optional.empty());
+        when(customers.findByIdAndAssignedStaff(CUSTOMER, A)).thenReturn(Optional.empty());
         mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A).contentType("application/json").content(createBody("CAR_SALES_STAFF")))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CUSTOMER_NOT_FOUND"));
     }
@@ -160,7 +170,31 @@ class LeadControllerIntegrationTest {
         assertThat(json.size()).isEqualTo(6); assertThat(json.get("details").size()).isEqualTo(2);
         mvc.perform(auth(patch("/api/v1/sales/leads/"+ID+"/status"), "SALES_MANAGER", A)
                 .contentType("application/json").content("{\"status\":\"WON\"}"))
-                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LEAD_STATUS_NOT_ALLOWED"));
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("LEAD_STATUS_REQUIRES_SIGNED_CONTRACT"));
+    }
+    @Test void conversionAllowsNewLeadAndOnlyRejectsLostOrUnauthorizedAccess() throws Exception {
+        lead.setStatus(LeadStatus.LOST);
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(conversionBody()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("LEAD_NOT_ELIGIBLE_FOR_CUSTOMER"));
+        lead.setStatus(LeadStatus.NEW);
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", B)
+                        .contentType("application/json").content(conversionBody()))
+                .andExpect(status().isNotFound());
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "GENERAL_MANAGER", A)
+                        .contentType("application/json").content(conversionBody()))
+                .andExpect(status().isForbidden());
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(conversionBody()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.customerId").value(CUSTOMER.toString()))
+                .andExpect(jsonPath("$.data.customerConvertedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.customerConvertedBy").value(A.toString()));
+        mvc.perform(auth(post("/api/v1/sales/leads/" + ID + "/convert-to-customer"), "SALES_MANAGER", B)
+                        .contentType("application/json").content(conversionBody()))
+                .andExpect(status().isOk());
     }
     @Test void invalidCreatePatchAndQueryAre400() throws Exception {
         String base = createBody("CAR_SALES_STAFF");
@@ -171,12 +205,7 @@ class LeadControllerIntegrationTest {
                 base.substring(0, base.length()-1)+",\"aiScore\":10}", base.substring(0, base.length()-1)+",\"status\":\"NEW\"}")) {
             mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A).contentType("application/json").content(body)).andExpect(status().isBadRequest());
         }
-        mvc.perform(auth(post("/api/v1/sales/leads"), "SALES_MANAGER", A).contentType("application/json").content(base))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.assignedSalesStaffId").isEmpty());
-        mvc.perform(auth(post("/api/v1/sales/leads"), "SALES_MANAGER", A).contentType("application/json")
-                        .content(base.substring(0, base.length()-1)+",\"assignedSalesStaffId\":\"bad-uuid\"}"))
-                .andExpect(status().isBadRequest());
+        mvc.perform(auth(post("/api/v1/sales/leads"), "SALES_MANAGER", A).contentType("application/json").content(base)).andExpect(status().isBadRequest());
         for (String body : List.of("{\"customerId\":null}", "{\"source\":null}", "{\"assignedSalesStaffId\":null}",
                 "{\"leadCode\":\"LEAD-2026-9999\"}", "{\"leadCode\":null}",
                 "{\"lastContactDate\":\"2026-11-21T10:00:00\"}", "{\"aiClassification\":\"HOT\"}", "{\"createdAt\":null}")) {
@@ -280,57 +309,36 @@ class LeadControllerIntegrationTest {
         assertThat(json.size()).isEqualTo(6);
         assertThat(json.get("details").size()).isZero();
     }
-
-    @Test void standaloneCreateUnassignedFilterAndAssignmentsEndpoint() throws Exception {
-        // Standalone lead without customerId -> 201
-        mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A)
-                        .contentType("application/json")
-                        .content("{\"interestedModelId\":1,\"source\":\"HOTLINE\",\"contactFullName\":\"Tran B\",\"contactPhone\":\"0911223344\",\"contactEmail\":\"B@TEST.VN\"}"))
+    @Test void createAndReadLeadExposesAiScoringMetadataOnGetAndList() throws Exception {
+        when(leadScoring.scoreNew(any(), any(), any(), any()))
+                .thenReturn(new com.mekong.sales.client.LeadScoringResult(
+                        com.mekong.sales.client.LeadScoringResult.Status.SCORED,
+                        new BigDecimal("88.50"), AiClassification.HOT, "rf-2026-12"));
+        var createResult = mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A)
+                        .contentType("application/json").content(createBody("CAR_SALES_STAFF")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.customerId").isEmpty())
-                .andExpect(jsonPath("$.data.customer").isEmpty())
-                .andExpect(jsonPath("$.data.contactFullName").value("Tran B"))
-                .andExpect(jsonPath("$.data.contactPhone").value("0911223344"))
-                .andExpect(jsonPath("$.data.contactEmail").value("b@test.vn"));
+                .andExpect(jsonPath("$.data.score").value(88.50))
+                .andExpect(jsonPath("$.data.temperature").value("HOT"))
+                .andExpect(jsonPath("$.data.aiScoringStatus").value("SCORED"))
+                .andExpect(jsonPath("$.data.aiModelVersion").value("rf-2026-12"))
+                .andExpect(jsonPath("$.data.aiScoredAt").value("2026-11-29T14:00:00Z"))
+                .andReturn();
+        String createdId = mapper.readTree(createResult.getResponse().getContentAsString()).at("/data/id").asText();
+        Lead createdLead = savedLeads.get(UUID.fromString(createdId));
+        when(leads.findAll(org.mockito.ArgumentMatchers.<org.springframework.data.jpa.domain.Specification<Lead>>any(), any(Pageable.class)))
+                .thenAnswer(i -> new PageImpl<Lead>(List.of(createdLead), i.getArgument(1), 1));
 
-        // Missing contact when customerId omitted -> 400
-        mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A)
-                        .contentType("application/json")
-                        .content("{\"interestedModelId\":1,\"source\":\"HOTLINE\"}"))
-                .andExpect(status().isBadRequest());
-
-        // Both customerId and contact fields -> 400
-        mvc.perform(auth(post("/api/v1/sales/leads"), "CAR_SALES_STAFF", A)
-                        .contentType("application/json")
-                        .content("{\"customerId\":\"" + CUSTOMER + "\",\"interestedModelId\":1,\"source\":\"HOTLINE\",\"contactFullName\":\"Other\",\"contactPhone\":\"0911223344\"}"))
-                .andExpect(status().isBadRequest());
-
-        // Manager creates unassigned lead -> 201 with null owner
-        mvc.perform(auth(post("/api/v1/sales/leads"), "SALES_MANAGER", B)
-                        .contentType("application/json")
-                        .content("{\"interestedModelId\":1,\"source\":\"EVENT\",\"contactFullName\":\"Unassigned\",\"contactPhone\":\"0988776655\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.assignedSalesStaffId").isEmpty());
-
-        // Staff using unassignedOnly -> 403; Manager combining unassignedOnly=true with assignedSalesStaffId -> 400
-        mvc.perform(auth(get("/api/v1/sales/leads?unassignedOnly=true"), "CAR_SALES_STAFF", A))
-                .andExpect(status().isForbidden());
-        mvc.perform(auth(get("/api/v1/sales/leads?unassignedOnly=true&assignedSalesStaffId=" + A), "SALES_MANAGER", B))
-                .andExpect(status().isBadRequest());
-
-        // GET /leads/{id}/assignments paging and ownership
-        var a1 = new LeadAssignment(ID, null, A, B, "assign");
-        org.springframework.test.util.ReflectionTestUtils.setField(a1, "assignmentId", UUID.randomUUID());
-        org.springframework.test.util.ReflectionTestUtils.setField(a1, "assignedAt", OffsetDateTime.parse("2026-12-02T10:00:00Z"));
-        when(leadAssignments.findByLeadId(eq(ID), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(a1), PageRequest.of(0, 20), 1));
-        mvc.perform(auth(get("/api/v1/sales/leads/" + ID + "/assignments"), "CAR_SALES_STAFF", A))
+        mvc.perform(auth(get("/api/v1/sales/leads/" + createdId), "CAR_SALES_STAFF", A))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].toSalesStaffId").value(A.toString()))
-                .andExpect(jsonPath("$.meta.page").value(1));
-        mvc.perform(auth(get("/api/v1/sales/leads/" + ID + "/assignments"), "CAR_SALES_STAFF", B))
-                .andExpect(status().isNotFound());
-        mvc.perform(auth(get("/api/v1/sales/leads/" + ID + "/assignments"), "GENERAL_MANAGER", B))
-                .andExpect(status().isOk());
+                .andExpect(jsonPath("$.data.aiScoringStatus").value("SCORED"))
+                .andExpect(jsonPath("$.data.aiModelVersion").value("rf-2026-12"))
+                .andExpect(jsonPath("$.data.aiScoredAt").value("2026-11-29T14:00:00Z"));
+
+        mvc.perform(auth(get("/api/v1/sales/leads"), "CAR_SALES_STAFF", A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(createdId))
+                .andExpect(jsonPath("$.data[0].aiScoringStatus").value("SCORED"))
+                .andExpect(jsonPath("$.data[0].aiModelVersion").value("rf-2026-12"))
+                .andExpect(jsonPath("$.data[0].aiScoredAt").value("2026-11-29T14:00:00Z"));
     }
 }

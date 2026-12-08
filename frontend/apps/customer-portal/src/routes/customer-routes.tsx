@@ -13,6 +13,7 @@ import { MyBookingsPage } from '../pages/MyBookingsPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { GaragePage } from '../pages/GaragePage';
+import { PartOrdersPage } from '../pages/PartOrdersPage';
 import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
@@ -49,6 +50,7 @@ export const customerRoutes: RouteObject[] = [
       { path: '/customer/garage', element: <GaragePage /> },
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
       { path: '/customer/appointments', element: <MyBookingsPage /> },
+      { path: '/customer/part-appointments', element: <PartOrdersPage /> },
       { path: '/customer/warranty', element: <WarrantyPage /> },
       { path: '/customer/warranty-claims', element: <WarrantyClaimsPage /> },
       { path: '/customer/reviews', element: <ReviewPage /> },

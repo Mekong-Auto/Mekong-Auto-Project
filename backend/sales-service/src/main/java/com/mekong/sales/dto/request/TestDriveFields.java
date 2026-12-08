@@ -18,7 +18,7 @@ public abstract class TestDriveFields {
     private String vin;
     private OffsetDateTime appointmentDate;
     private String licenseImageUrl;
-    @Size(min = 17, max = 17) @Pattern(regexp = "^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$")
+    @Size(min = 17, max = 17) @Pattern(regexp = "^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$")
     public String getVin() { return vin; }
     public void setVin(String value) {
         if (value == null) throw new IllegalArgumentException("vin must not be null");

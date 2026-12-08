@@ -171,65 +171,10 @@ services:
         condition: service_healthy
     volumes:
       - ../../Data Mekong-Auto/postgresql:/scripts:ro
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -e
-        export LC_ALL=C
-        for database in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
-          if ! psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -tAc "SELECT 1 FROM pg_database WHERE datname = '$$database'" | grep -q 1; then
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$database"
-          fi
-          psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/00_create_databases.sql
-          case "$$database" in
-            mekong_identity) svc=identity; script=/scripts/01_identity.sql ;;
-            mekong_vehicle)  svc=vehicle;  script=/scripts/02_vehicle.sql ;;
-            mekong_sales)    svc=sales;    script=/scripts/03_sales.sql ;;
-            mekong_workshop) svc=workshop; script=/scripts/04_workshop.sql ;;
-            mekong_parts)    svc=parts;    script=/scripts/05_parts.sql ;;
-            mekong_finance)  svc=finance;  script=/scripts/06_finance.sql ;;
-          esac
-          psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$script"
-          # Tu dong quet va nap toan bo file migration theo dung thu tu so (ke ca khi dev them 014, 015...)
-          for migration in /scripts/migrations/[0-9][0-9][0-9]_"$$svc".sql /scripts/migrations/[0-9][0-9][0-9]_"$$svc"_*.sql; do
-            [ -f "$$migration" ] || continue
-            echo "Applying $$migration to $$database..."
-            psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f "$$migration"
-          done
-          if [ "$$database" = "mekong_workshop" ]; then
-            if [ "$${APP_ENV:-development}" != "production" ]; then
-              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_personnel_seed.sql
-              workshop_vehicles_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.customer_vehicles" 2>/dev/null || echo "0")
-              if [ "$$workshop_vehicles_count" -lt 50 ]; then
-                echo "Seeding mekong_workshop (current vehicles: $$workshop_vehicles_count < 50) for $${APP_ENV:-development} environment..."
-                psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/workshop_seed.sql
-              else
-                echo "Table public.customer_vehicles already contains $$workshop_vehicles_count records (>= 50). Skipping workshop_seed.sql to preserve existing demo/test data."
-              fi
-              minio_public_url="$${MINIO_PUBLIC_URL:-http://localhost:9000}"
-              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 \
-                -v minio_public_url="$$minio_public_url" -f /scripts/workshop_mobile_seed.sql
-              psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 \
-                -f /scripts/workshop_history_seed.sql
-            else
-              echo "Production environment detected (APP_ENV=production). Skipping workshop seed."
-            fi
-          fi
-          if [ "$$database" = "mekong_parts" ]; then
-            if [ "$${APP_ENV:-development}" != "production" ]; then
-              parts_count=$$(psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -tAc "SELECT count(*) FROM public.parts" 2>/dev/null || echo "0")
-              if [ "$$parts_count" -lt 6000 ]; then
-                echo "Seeding mekong_parts (current count: $$parts_count < 6000) for $${APP_ENV:-development} environment..."
-                psql -h postgres -U "$$POSTGRES_USER" -d "$$database" -v ON_ERROR_STOP=1 -f /scripts/mekong_parts_6000sp.sql
-              else
-                echo "Table public.parts already contains $$parts_count records (>= 6000). Skipping seed to prevent overwriting existing inventory."
-              fi
-            else
-              echo "Production environment detected (APP_ENV=production). Skipping parts seed."
-            fi
-          fi
-        done
+      - ./database-init.sh:/usr/local/bin/database-init.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/database-init.sh"]
     environment:
+      PGHOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
@@ -334,6 +279,7 @@ services:
       - SALES_DB_URL=jdbc:postgresql://postgres:5432/mekong_sales
       - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
       - SALES_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - IDENTITY_SERVICE_BASE_URL=http://identity-service:8081
       - SALES_CORS_ALLOWED_ORIGINS=${SALES_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
       - SALES_SECURITY_DEV_AUTH_ENABLED=false
       # Mặc định trỏ JWKS sang identity-service để xác thực JWT thật từ hệ thống đăng nhập
@@ -431,6 +377,7 @@ services:
       - WORKSHOP_JWT_JWK_SET_URI=${WORKSHOP_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
       - WORKSHOP_JWT_AUDIENCE=${WORKSHOP_JWT_AUDIENCE:-mekong-workshop}
       - WORKSHOP_JWT_ROLES_CLAIM=${WORKSHOP_JWT_ROLES_CLAIM:-roles}
+      - WORKSHOP_CORS_ALLOWED_ORIGINS=${WORKSHOP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:8081,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175,http://localhost:19006}
     depends_on:
       postgres:
         condition: service_healthy
@@ -535,7 +482,6 @@ services:
 
   # ===========================================================================
   # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
-  # Khi Dev hoàn thiện & có Dockerfile cho dịch vụ nào, chỉ cần xóa mục profiles
   # ===========================================================================
   vehicle-service:
     profiles: ["pending"]
