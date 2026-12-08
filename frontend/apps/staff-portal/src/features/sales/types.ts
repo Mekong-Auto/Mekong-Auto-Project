@@ -209,6 +209,13 @@ export interface CreateTestDriveRequest {
   licenseImageUrl: string;
 }
 
+export interface LicenseImageUploadResponse {
+  imageId: string;
+  licenseImageUrl: string;
+  contentType: 'image/jpeg' | 'image/png';
+  sizeBytes: number;
+}
+
 export interface QuotationResponse {
   id: string;
   leadId: string;

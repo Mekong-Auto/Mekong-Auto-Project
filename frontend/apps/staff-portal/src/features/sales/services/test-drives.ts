@@ -1,6 +1,13 @@
-import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
+import {
+  getSalesApi,
+  patchSalesApi,
+  postMultipartSalesApi,
+  postSalesApi,
+  SalesApiError,
+} from './sales-api';
 import type {
   CreateTestDriveRequest,
+  LicenseImageUploadResponse,
   PaginationMeta,
   TestDriveResponse,
   TestDriveStatus,
@@ -76,6 +83,32 @@ export async function createTestDrive(
   const payload = await postSalesApi<TestDriveResponse>('test-drives', accessToken, request);
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về lịch lái thử vừa tạo không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function uploadTestDriveLicenseImage(
+  leadId: string,
+  file: File,
+  accessToken: string,
+): Promise<LicenseImageUploadResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const payload = await postMultipartSalesApi<LicenseImageUploadResponse>(
+    'test-drives/license-images',
+    accessToken,
+    new URLSearchParams({ leadId }),
+    formData,
+  );
+  if (
+    !payload.data ||
+    typeof payload.data !== 'object' ||
+    typeof payload.data.imageId !== 'string' ||
+    typeof payload.data.licenseImageUrl !== 'string' ||
+    (payload.data.contentType !== 'image/jpeg' && payload.data.contentType !== 'image/png') ||
+    typeof payload.data.sizeBytes !== 'number'
+  ) {
+    throw new SalesApiError('Sales API trả về ảnh giấy phép lái xe không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }

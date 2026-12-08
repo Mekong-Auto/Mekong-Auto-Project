@@ -12,6 +12,7 @@ import {
   List,
   Phone,
   Plus,
+  Upload,
   UserRound,
   X,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import { formatDate, formatTime } from '@mekong/ui';
 import {
   useCreateTestDrive,
   useTestDrives,
+  useUploadTestDriveLicenseImage,
   useUpdateTestDriveFeedback,
   useUpdateTestDriveStatus,
 } from '../../features/sales/hooks/use-lead-workflows';
@@ -44,6 +46,7 @@ import type {
   CreateTestDriveRequest,
   LeadListFilters,
   LeadResponse,
+  LicenseImageUploadResponse,
   TestDriveResponse,
   TestDriveStatus,
 } from '../../features/sales/types';
@@ -51,7 +54,7 @@ import type {
 type Filter = 'ALL' | TestDriveStatus;
 type CalendarScale = 'DAY' | 'WEEK' | 'MONTH';
 type DisplayMode = 'CALENDAR' | 'LIST';
-type TestDriveForm = Pick<CreateTestDriveRequest, 'leadId' | 'vin' | 'licenseImageUrl'> & {
+type TestDriveForm = Pick<CreateTestDriveRequest, 'leadId' | 'vin'> & {
   appointmentDate: string;
 };
 
@@ -90,7 +93,6 @@ const initialForm = (leadId = ''): TestDriveForm => ({
   leadId,
   vin: '',
   appointmentDate: toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)),
-  licenseImageUrl: '',
 });
 
 const localDateKey = (date: Date) => {
@@ -164,6 +166,8 @@ export function TestDrivesPage() {
   const leadsQuery = useLeadMetrics(LEAD_FILTERS, apiReady);
   const assigneesQuery = useLeadAssignees(apiReady);
   const createMutation = useCreateTestDrive();
+  const uploadMutation = useUploadTestDriveLicenseImage();
+  const resetUploadMutation = uploadMutation.reset;
   const statusMutation = useUpdateTestDriveStatus();
   const feedbackMutation = useUpdateTestDriveFeedback();
   const [filter, setFilter] = useState<Filter>('ALL');
@@ -174,8 +178,15 @@ export function TestDrivesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<TestDriveForm>(() => initialForm(searchParams.get('leadId') ?? ''));
   const [formError, setFormError] = useState('');
+  const [licenseFile, setLicenseFile] = useState<File | null>(null);
+  const [licensePreviewUrl, setLicensePreviewUrl] = useState('');
+  const [uploadedLicenseImage, setUploadedLicenseImage] = useState<{
+    leadId: string;
+    image: LicenseImageUploadResponse;
+  } | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [feedbackText, setFeedbackText] = useState('');
+  const routeLeadId = searchParams.get('leadId') ?? '';
 
   const rows = appointmentsQuery.data?.items ?? EMPTY_TEST_DRIVES;
   const leads = leadsQuery.data?.items ?? EMPTY_LEADS;
@@ -190,8 +201,16 @@ export function TestDrivesPage() {
   const selectedRow = rows.find((row) => row.id === selectedRowId) ?? null;
 
   useEffect(() => {
-    const leadId = searchParams.get('leadId') ?? '';
-    if (leadId) setForm((current) => ({ ...current, leadId }));
+    if (!routeLeadId) return;
+    setForm((current) =>
+      current.leadId === routeLeadId ? current : { ...current, leadId: routeLeadId },
+    );
+    setLicenseFile(null);
+    setUploadedLicenseImage(null);
+    resetUploadMutation();
+  }, [resetUploadMutation, routeLeadId]);
+
+  useEffect(() => {
     if (searchParams.get('new') === '1') {
       setCreateOpen(true);
       const nextParams = new URLSearchParams(searchParams);
@@ -199,6 +218,16 @@ export function TestDrivesPage() {
       setSearchParams(nextParams, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!licenseFile) {
+      setLicensePreviewUrl('');
+      return;
+    }
+    const previewUrl = URL.createObjectURL(licenseFile);
+    setLicensePreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [licenseFile]);
 
   useEffect(() => {
     setFeedbackText(selectedRow?.feedbackNotes ?? '');
@@ -250,6 +279,9 @@ export function TestDrivesPage() {
   const openCreate = () => {
     setForm(initialForm(searchParams.get('leadId') ?? ''));
     setFormError('');
+    setLicenseFile(null);
+    setUploadedLicenseImage(null);
+    uploadMutation.reset();
     createMutation.reset();
     setCreateOpen(true);
   };
@@ -268,26 +300,52 @@ export function TestDrivesPage() {
       setFormError('Thời gian lái thử phải ở trong tương lai.');
       return;
     }
-    if (!form.licenseImageUrl.trim()) {
-      setFormError('Vui lòng nhập URL ảnh giấy phép lái xe.');
+    if (
+      (!uploadedLicenseImage || uploadedLicenseImage.leadId !== form.leadId) &&
+      !licenseFile
+    ) {
+      setFormError('Vui lòng chọn ảnh giấy phép lái xe.');
+      return;
+    }
+    if (licenseFile && licenseFile.type && !['image/jpeg', 'image/png'].includes(licenseFile.type)) {
+      setFormError('Ảnh giấy phép lái xe phải có định dạng JPEG hoặc PNG.');
       return;
     }
 
     setFormError('');
-    const request: CreateTestDriveRequest = {
-      leadId: form.leadId,
-      vin: form.vin.trim().toUpperCase(),
-      appointmentDate: appointmentDate.toISOString(),
-      licenseImageUrl: form.licenseImageUrl.trim(),
+    const createWithImage = (licenseImageUrl: string) => {
+      const request: CreateTestDriveRequest = {
+        leadId: form.leadId,
+        vin: form.vin.trim().toUpperCase(),
+        appointmentDate: appointmentDate.toISOString(),
+        licenseImageUrl,
+      };
+      createMutation.mutate(request, {
+        onSuccess: (created) => {
+          setSelectedDate(startOfDay(new Date(created.appointmentDate)));
+          setDisplayMode('CALENDAR');
+          setFilter('ALL');
+          setCreateOpen(false);
+          setLicenseFile(null);
+          setUploadedLicenseImage(null);
+        },
+      });
     };
-    createMutation.mutate(request, {
-      onSuccess: (created) => {
-        setSelectedDate(startOfDay(new Date(created.appointmentDate)));
-        setDisplayMode('CALENDAR');
-        setFilter('ALL');
-        setCreateOpen(false);
+
+    if (uploadedLicenseImage?.leadId === form.leadId) {
+      createWithImage(uploadedLicenseImage.image.licenseImageUrl);
+      return;
+    }
+    if (!licenseFile) return;
+    uploadMutation.mutate(
+      { leadId: form.leadId, file: licenseFile },
+      {
+        onSuccess: (image) => {
+          setUploadedLicenseImage({ leadId: form.leadId, image });
+          createWithImage(image.licenseImageUrl);
+        },
       },
-    });
+    );
   };
 
   const updateStatus = (row: TestDriveResponse, status: TestDriveStatus) => {
@@ -594,8 +652,16 @@ export function TestDrivesPage() {
             <Button variant="ghost" onClick={() => setCreateOpen(false)}>
               Huỷ
             </Button>
-            <Button onClick={createAppointment} disabled={createMutation.isPending || !apiReady}>
-              <CalendarCheck size={14} /> {createMutation.isPending ? 'Đang lưu…' : 'Tạo lịch hẹn'}
+            <Button
+              onClick={createAppointment}
+              disabled={createMutation.isPending || uploadMutation.isPending || !apiReady}
+            >
+              <CalendarCheck size={14} />
+              {uploadMutation.isPending
+                ? 'Đang tải ảnh…'
+                : createMutation.isPending
+                  ? 'Đang lưu lịch…'
+                  : 'Tạo lịch hẹn'}
             </Button>
           </>
         }
@@ -614,6 +680,11 @@ export function TestDrivesPage() {
               {errorMessage(createMutation.error, 'Không thể đặt lịch lái thử.')}
             </p>
           ) : null}
+          {uploadMutation.isError ? (
+            <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700">
+              Không tải được ảnh GPLX: {errorMessage(uploadMutation.error, 'Lỗi không xác định.')}
+            </p>
+          ) : null}
           {leadsQuery.isError ? (
             <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-[12px] text-red-700">
               Không tải được danh sách Lead: {errorMessage(leadsQuery.error, 'Lỗi không xác định.')}
@@ -622,7 +693,14 @@ export function TestDrivesPage() {
           <Field label="Khách hàng / Lead" required>
             <Select
               value={form.leadId}
-              onChange={(event) => setForm((current) => ({ ...current, leadId: event.target.value }))}
+              onChange={(event) => {
+                const leadId = event.target.value;
+                setForm((current) => ({ ...current, leadId }));
+                setLicenseFile(null);
+                setUploadedLicenseImage(null);
+                uploadMutation.reset();
+                setFormError('');
+              }}
               disabled={leadsQuery.isPending}
             >
               <option value="">Chọn Lead đang được phụ trách</option>
@@ -661,14 +739,39 @@ export function TestDrivesPage() {
               onChange={(event) => setForm((current) => ({ ...current, appointmentDate: event.target.value }))}
             />
           </Field>
-          <Field label="URL ảnh giấy phép lái xe" required hint="Nhập URL ảnh GPLX đã tải lên kho lưu trữ được cấp quyền.">
+          <Field
+            label="Ảnh giấy phép lái xe"
+            required
+            hint="Chấp nhận ảnh JPEG hoặc PNG. Ảnh sẽ được tải lên kho lưu trữ bảo mật khi tạo lịch."
+          >
             <Input
-              type="url"
-              maxLength={1000}
-              value={form.licenseImageUrl}
-              onChange={(event) => setForm((current) => ({ ...current, licenseImageUrl: event.target.value }))}
-              placeholder="https://..."
+              type="file"
+              accept="image/jpeg,image/png"
+              className="h-auto cursor-pointer py-2 text-[12px] file:mr-3 file:rounded-lg file:border-0 file:bg-mist file:px-3 file:py-1.5 file:text-[11px] file:font-bold file:text-ink"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0] ?? null;
+                setLicenseFile(file);
+                setUploadedLicenseImage(null);
+                uploadMutation.reset();
+                createMutation.reset();
+                setFormError('');
+              }}
             />
+            {licensePreviewUrl ? (
+              <img
+                src={licensePreviewUrl}
+                alt="Xem trước ảnh giấy phép lái xe"
+                className="mt-2 max-h-36 rounded-xl border border-line object-contain"
+              />
+            ) : null}
+            {uploadedLicenseImage?.leadId === form.leadId ? (
+              <span role="status" className="mt-1 block text-[11px] font-semibold text-emerald-700">
+                <Upload size={12} className="mr-1 inline" />
+                Ảnh đã tải lên ({Math.ceil(uploadedLicenseImage.image.sizeBytes / 1024)} KB)
+              </span>
+            ) : licenseFile ? (
+              <span className="mt-1 block truncate text-[11px] text-muted">{licenseFile.name}</span>
+            ) : null}
           </Field>
         </div>
       </Modal>

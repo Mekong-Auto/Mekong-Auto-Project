@@ -5,12 +5,14 @@ import {
   createTestDrive,
   listLeadTestDrives,
   listTestDrives,
+  uploadTestDriveLicenseImage,
   updateTestDriveFeedback,
   updateTestDriveStatus,
 } from '../services/test-drives';
 import type {
   CreateQuotationRequest,
   CreateTestDriveRequest,
+  LicenseImageUploadResponse,
   TestDriveStatus,
 } from '../types';
 
@@ -51,6 +53,19 @@ export function useCreateTestDrive() {
           queryKey: ['sales', 'lead-test-drives', user?.id, appointment.leadId],
         }),
       ]);
+    },
+  });
+}
+
+export function useUploadTestDriveLicenseImage() {
+  const { session } = useAuth();
+
+  return useMutation({
+    mutationFn: ({ leadId, file }: { leadId: string; file: File }): Promise<LicenseImageUploadResponse> => {
+      if (!session?.accessToken || session.accessToken.startsWith('demo.')) {
+        throw new Error('Cần phiên đăng nhập Sales API để tải ảnh giấy phép lái xe lên.');
+      }
+      return uploadTestDriveLicenseImage(leadId, file, session.accessToken);
     },
   });
 }

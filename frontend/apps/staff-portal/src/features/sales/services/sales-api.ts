@@ -32,6 +32,18 @@ export async function postSalesApi<T>(
   });
 }
 
+export async function postMultipartSalesApi<T>(
+  path: string,
+  accessToken: string,
+  params: URLSearchParams,
+  body: FormData,
+): Promise<ApiEnvelope<T>> {
+  return requestSalesApi<T>(path, accessToken, params, {
+    method: 'POST',
+    body,
+  });
+}
+
 export async function patchSalesApi<T>(
   path: string,
   accessToken: string,

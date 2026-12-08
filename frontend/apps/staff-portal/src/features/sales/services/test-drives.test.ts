@@ -2,22 +2,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const salesApi = vi.hoisted(() => ({
   get: vi.fn(),
+  multipart: vi.fn(),
   patch: vi.fn(),
   post: vi.fn(),
 }));
 
 vi.mock('./sales-api', () => ({
   getSalesApi: salesApi.get,
+  postMultipartSalesApi: salesApi.multipart,
   patchSalesApi: salesApi.patch,
   postSalesApi: salesApi.post,
   SalesApiError: class SalesApiError extends Error {},
 }));
 
-import { listTestDrives, updateTestDriveFeedback, updateTestDriveStatus } from './test-drives';
+import {
+  listTestDrives,
+  updateTestDriveFeedback,
+  updateTestDriveStatus,
+  uploadTestDriveLicenseImage,
+} from './test-drives';
 
 describe('test drive API service', () => {
   beforeEach(() => {
     salesApi.get.mockReset();
+    salesApi.multipart.mockReset();
     salesApi.patch.mockReset();
     salesApi.post.mockReset();
   });
@@ -42,6 +50,30 @@ describe('test drive API service', () => {
       expect(params.get('status')).toBe('SCHEDULED');
       expect(params.get('pageSize')).toBe('100');
     }
+  });
+
+  it('uploads the GPLX image as multipart form data scoped to its Lead', async () => {
+    salesApi.multipart.mockResolvedValue({
+      data: {
+        imageId: 'image-1',
+        licenseImageUrl: 'https://sales.example/api/v1/sales/test-drives/license-images/lead-1/image-1',
+        contentType: 'image/jpeg',
+        sizeBytes: 512,
+      },
+    });
+    const file = new File(['jpeg bytes'], 'gplx.jpg', { type: 'image/jpeg' });
+
+    await expect(uploadTestDriveLicenseImage('lead-1', file, 'token')).resolves.toMatchObject({
+      imageId: 'image-1',
+      contentType: 'image/jpeg',
+      sizeBytes: 512,
+    });
+
+    const [path, token, params, body] = salesApi.multipart.mock.calls[0];
+    expect(path).toBe('test-drives/license-images');
+    expect(token).toBe('token');
+    expect(params.get('leadId')).toBe('lead-1');
+    expect(body.get('file')).toBe(file);
   });
 
   it('uses the backend status and feedback endpoints', async () => {
