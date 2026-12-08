@@ -786,3 +786,68 @@ test('supports new Workshop appointment statuses, transitions to ARRIVED, recept
     message: /báo giá/i,
   });
 });
+
+test('live release APK env uses Identity Bearer JWT instead of Basic Auth for Workshop Intake and Technician (ENV-MOB-01)', async () => {
+  const gatewayUrl = 'https://api.mekongauto3s.id.vn/api/v1';
+  const liveEnv = {
+    EXPO_PUBLIC_USE_MOCK_API: 'false',
+    EXPO_PUBLIC_USE_MOCK_SOCKET: 'false',
+    EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API: 'true',
+    EXPO_PUBLIC_USE_WORKSHOP_TECH_API: 'true',
+    EXPO_PUBLIC_API_BASE_URL: gatewayUrl,
+    EXPO_PUBLIC_WORKSHOP_SERVICE_URL: gatewayUrl,
+    EXPO_PUBLIC_WORKSHOP_FOREMAN_ID: foremanId,
+  };
+  const seenAuth = [];
+  const adapter = async (config) => {
+    if (config.url.endsWith('/auth/internal/login')) {
+      return {
+        config, status: 200,
+        data: { data: {
+          accessToken: 'live-jwt-token', refreshToken: 'live-refresh', expiresIn: 3600, tokenType: 'Bearer',
+          user: { id: advisorId, roles: ['SERVICE_ADVISOR'] },
+        } },
+      };
+    }
+    seenAuth.push({ url: `${config.baseURL ?? ''}${config.url}`, auth: config.auth, header: config.headers?.Authorization });
+    return { config, status: 200, data: [] };
+  };
+  const axiosModule = loadWorkshopModule('axiosClient', {
+    URL,
+    __DEV__: false,
+    process: { env: liveEnv },
+    setTimeout: (callback) => callback(),
+    require: (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'android' } };
+      if (name === 'expo-secure-store') return {};
+      assert.equal(name, 'axios');
+      return { create: (cfg) => axios.create({ ...cfg, adapter }), isAxiosError: axios.isAxiosError };
+    },
+  });
+  assert.equal(axiosModule.USE_IDENTITY_WORKSHOP, true);
+  await axiosModule.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+
+  const globals = {
+    URL, btoa, Blob, FormData, __DEV__: false, process: { env: liveEnv },
+    require: (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'android' } };
+      if (name === './axiosClient') return axiosModule;
+      assert.equal(name, 'axios');
+      return { create: (cfg) => axios.create({ ...cfg, adapter }), isAxiosError: axios.isAxiosError };
+    },
+  };
+  const intake = loadWorkshopModule('workshopIntakeService', globals);
+  const tech = loadWorkshopModule('workshopTechnicianService', {
+    ...globals,
+    require: (name) => name === './workshopIntakeService' ? intake : globals.require(name),
+  });
+  assert.equal(intake.USE_WORKSHOP_INTAKE_API, true);
+  assert.equal(intake.USE_WORKSHOP_APPOINTMENT_INTAKE, true);
+  assert.equal(tech.USE_WORKSHOP_TECH_API, true);
+
+  await intake.workshopIntakeService.verifyIdentityAccess();
+  assert.equal(seenAuth.length, 1);
+  assert.equal(seenAuth[0].url, `${gatewayUrl}/services/service-bays`);
+  assert.equal(seenAuth[0].auth, undefined);
+  assert.equal(seenAuth[0].header, 'Bearer live-jwt-token');
+});

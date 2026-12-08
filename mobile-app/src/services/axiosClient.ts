@@ -16,8 +16,20 @@ import { Platform } from 'react-native';
 export const USE_MOCK_API: boolean =
   (process.env.EXPO_PUBLIC_USE_MOCK_API ?? 'true').toLowerCase() !== 'false';
 
-export const USE_IDENTITY_WORKSHOP =
-  process.env.EXPO_PUBLIC_USE_IDENTITY_WORKSHOP?.toLowerCase() === 'true';
+const explicitIdentityWorkshop =
+  process.env.EXPO_PUBLIC_USE_IDENTITY_WORKSHOP?.trim().toLowerCase();
+
+/**
+ * Tự động bật xác thực Bearer JWT cho Workshop khi app chạy chế độ live (EXPO_PUBLIC_USE_MOCK_API=false),
+ * tránh gửi Basic Auth lên API Gateway (ENV-MOB-01) hoặc rơi về Demo ở bản build release.
+ * Vẫn cho phép ghi đè tường minh bằng EXPO_PUBLIC_USE_IDENTITY_WORKSHOP=true|false.
+ */
+export const USE_IDENTITY_WORKSHOP: boolean =
+  explicitIdentityWorkshop === 'true'
+    ? true
+    : explicitIdentityWorkshop === 'false'
+      ? false
+      : !USE_MOCK_API;
 
 export const API_BASE_URL: string =
   process.env.EXPO_PUBLIC_API_BASE_URL?.trim() || 'http://10.0.2.2:8080/api/v1';
@@ -228,12 +240,17 @@ function expireStaffSession(session: StaffSession) {
   sessionCallbacks?.onUnauthorized('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
 }
 
+function hasStaffRole(roles: readonly string[], target: MobileStaffRole): boolean {
+  return roles.some((role) => typeof role === 'string' &&
+    role.trim().toUpperCase().replace(/^ROLE_/, '') === target);
+}
+
 export const identitySession = {
   async signIn(identifier: string, password: string, allowedRoles: readonly MobileStaffRole[]) {
     const tokens = requireIdentityTokens(await identityRequest<IdentityTokens>('login', {
       identifier: identifier.trim(), password, rememberMe: false,
     }));
-    const role = allowedRoles.find((candidate) => tokens.user.roles.includes(candidate));
+    const role = allowedRoles.find((candidate) => hasStaffRole(tokens.user.roles, candidate));
     if (!role || tokens.user.mustChangePassword) {
       await revokeIdentityTokens(tokens);
       throw new Error(role
@@ -261,7 +278,7 @@ export const identitySession = {
         session.tokens = tokens;
         session.expiresAt = Date.now() + tokens.expiresIn * 1000;
         if (staffSession !== session) throw new ApiRequestError('Phiên đăng nhập đã kết thúc.', 401);
-        if (!sameUser || !tokens.user.roles.includes(session.role) || tokens.user.mustChangePassword) {
+        if (!sameUser || !hasStaffRole(tokens.user.roles, session.role) || tokens.user.mustChangePassword) {
           expireStaffSession(session);
           await revokeIdentityTokens(tokens);
           throw new ApiRequestError('Quyền truy cập đã thay đổi. Vui lòng đăng nhập lại.', 403);

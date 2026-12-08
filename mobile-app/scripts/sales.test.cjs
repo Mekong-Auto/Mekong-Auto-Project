@@ -146,6 +146,25 @@ test('rejects a mismatched Identity role or insecure Identity URL without openin
   await assert.rejects(insecure.identitySession.signIn('sales', 'test', ['CAR_SALES_STAFF']), /HTTPS/);
 });
 
+test('auto-enables Identity Bearer JWT for Workshop in live mode without requiring a separate flag (ENV-MOB-01)', async () => {
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'false' }).USE_IDENTITY_WORKSHOP, true);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'false', EXPO_PUBLIC_USE_IDENTITY_WORKSHOP: '' }).USE_IDENTITY_WORKSHOP, true);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'false', EXPO_PUBLIC_USE_IDENTITY_WORKSHOP: 'false' }).USE_IDENTITY_WORKSHOP, false);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'true' }).USE_IDENTITY_WORKSHOP, false);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'true', EXPO_PUBLIC_USE_IDENTITY_WORKSHOP: 'true' }).USE_IDENTITY_WORKSHOP, true);
+
+  const { identitySession } = loadAxiosModule(async (config) => ({
+    config, status: 200,
+    data: { data: {
+      accessToken: 'jwt-advisor', refreshToken: 'refresh-advisor', expiresIn: 3600, tokenType: 'Bearer',
+      user: { id: staffId, roles: ['ROLE_SERVICE_ADVISOR'] },
+    } },
+  }), { EXPO_PUBLIC_USE_MOCK_API: 'false', EXPO_PUBLIC_API_BASE_URL: 'https://api.mekongauto3s.id.vn/api/v1' });
+
+  assert.equal(await identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']), 'SERVICE_ADVISOR');
+  assert.equal(await identitySession.accessToken('SERVICE_ADVISOR'), 'jwt-advisor');
+});
+
 test('lists active promotions and uses the amounts and snapshot returned by Sales on a draft', async () => {
   const quoteId = '44444444-4444-4444-4444-444444444444';
   const promotion = { id: licenseId, promotionCode: 'DEC-01', promotionName: 'Ưu đãi tháng 12',
