@@ -33,6 +33,12 @@ public class JobCard {
     @Column(name = "appointment_id", unique = true)
     private UUID appointmentId;
 
+    @Column(name = "reception_id")
+    private UUID receptionId;
+
+    @Column(name = "vehicle_variant_id")
+    private Long vehicleVariantId;
+
     @Column(nullable = false, length = 17)
     private String vin;
 

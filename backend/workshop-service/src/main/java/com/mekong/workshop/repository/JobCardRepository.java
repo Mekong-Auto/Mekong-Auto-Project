@@ -23,6 +23,14 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     java.util.Optional<JobCard> findByAppointmentId(UUID appointmentId);
 
+    java.util.Optional<JobCard> findFirstByReceptionIdAndStatusNotInOrderByCreatedAtDesc(
+            UUID receptionId, List<String> terminalStatuses);
+
+    boolean existsByReceptionId(UUID receptionId);
+
+    java.util.Optional<JobCard> findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
+            String vin, List<String> terminalStatuses);
+
     @Query("select card.status, count(card) from JobCard card group by card.status")
     List<Object[]> countGroupedByStatus();
 }

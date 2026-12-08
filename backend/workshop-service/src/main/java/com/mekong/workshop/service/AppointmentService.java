@@ -30,6 +30,7 @@ import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.WorkshopBusinessHoursRepository;
 import com.mekong.workshop.repository.WorkshopHolidayRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.util.VehicleModelCodes;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -65,9 +66,6 @@ public class AppointmentService {
     private static final int NO_SHOW_GRACE_MINUTES = 15;
     private static final Set<String> ACTIVE_STATUSES =
             Set.of("PENDING_CONFIRMATION", "CONFIRMED", "ARRIVED");
-    private static final Set<String> VEHICLE_MODELS =
-            Set.of("COROLLA-CROSS", "COROLLA-ALTIS", "HILUX-REVO");
-
     @Autowired
     private AppointmentRepository appointmentRepository;
 
@@ -115,7 +113,7 @@ public class AppointmentService {
         String vin = normalizeVin(request.vin());
         CustomerVehicle vehicle = validateVehicleOwnership(vin, customerId);
         String modelCode = normalizeModel(vehicle.getModelCode());
-        require(modelCode != null && VEHICLE_MODELS.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
+        require(modelCode != null && VehicleModelCodes.SUPPORTED.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
                 "UNSUPPORTED_VEHICLE_MODEL", "Xe không thuộc danh mục model được hỗ trợ đặt lịch.");
         String serviceType = normalizeServiceType(request.serviceType());
         ResolvedItems resolvedItems = resolveItems(request.items(), modelCode);
@@ -174,7 +172,7 @@ public class AppointmentService {
         String vin = normalizeVin(request.vin());
         CustomerVehicle vehicle = validateVehicleOwnership(vin, customerId);
         String modelCode = normalizeModel(vehicle.getModelCode());
-        require(modelCode != null && VEHICLE_MODELS.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
+        require(modelCode != null && VehicleModelCodes.SUPPORTED.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
                 "UNSUPPORTED_VEHICLE_MODEL", "Xe không thuộc danh mục model được hỗ trợ đặt lịch.");
         ResolvedItems items = resolveItems(request.items(), modelCode);
         validateSlotTime(request.appointmentDate());
@@ -502,7 +500,7 @@ public class AppointmentService {
     }
 
     private String normalizeModel(String model) {
-        return model == null ? null : model.trim().toUpperCase(Locale.ROOT);
+        return VehicleModelCodes.normalize(model);
     }
 
     private String normalizeServiceType(String serviceType) {

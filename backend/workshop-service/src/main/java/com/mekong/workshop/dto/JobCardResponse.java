@@ -7,6 +7,8 @@ import java.util.UUID;
 public record JobCardResponse(
         UUID id,
         String jobCardNumber,
+        UUID receptionId,
+        Long vehicleVariantId,
         String vin,
         UUID customerId,
         UUID serviceAdvisorId,

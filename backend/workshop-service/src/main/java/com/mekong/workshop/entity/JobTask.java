@@ -13,6 +13,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @Entity
@@ -50,6 +51,24 @@ public class JobTask {
 
     @Column(nullable = false, length = 16)
     private String status = "PENDING";
+
+    @Column(name = "task_type", nullable = false, length = 30)
+    private String taskType = "REPAIR";
+
+    @Column(name = "approval_status", nullable = false, length = 30)
+    private String approvalStatus = "NOT_REQUIRED";
+
+    @Column(name = "source_type", nullable = false, length = 30)
+    private String sourceType = "RECEPTION_REQUEST";
+
+    @Column(name = "source_request_item_id")
+    private UUID sourceRequestItemId;
+
+    @Column(name = "notes")
+    private String notes;
+
+    @Column(name = "updated_at", nullable = false, columnDefinition = "timestamptz")
+    private OffsetDateTime updatedAt;
 
     @Column(name = "started_at")
     private LocalDateTime startedAt;

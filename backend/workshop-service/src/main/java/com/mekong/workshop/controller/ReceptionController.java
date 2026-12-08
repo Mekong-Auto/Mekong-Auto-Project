@@ -7,6 +7,7 @@ import com.mekong.workshop.dto.ReceptionDiagnosisRequest;
 import com.mekong.workshop.dto.ReceptionHistoryDTO;
 import com.mekong.workshop.dto.ReceptionItemApprovalRequest;
 import com.mekong.workshop.dto.ReceptionItemCreateRequest;
+import com.mekong.workshop.dto.ReceptionListResponseDTO;
 import com.mekong.workshop.dto.ReceptionPhotoDTO;
 import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionResponseDTO;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -44,13 +46,25 @@ public class ReceptionController {
         this.photoService = photoService;
     }
 
-    @GetMapping("/appointments/lookup")
+    @GetMapping({"/appointments/lookup", "/appointments"})
     public List<ReceptionAppointmentLookupDTO> lookupAppointments(
-            @RequestParam(required = false) String appointmentCode,
-            @RequestParam(required = false) String phone,
-            @RequestParam(required = false) String licensePlate,
+            @RequestParam(name = "appointmentCode", required = false) String appointmentCode,
+            @RequestParam(name = "phone", required = false) String phone,
+            @RequestParam(name = "licensePlate", required = false) String licensePlate,
+            @RequestParam(name = "vin", required = false) String vin,
             Authentication authentication) {
-        return receptionService.lookupAppointments(appointmentCode, phone, licensePlate, authentication);
+        return receptionService.lookupAppointments(appointmentCode, phone, licensePlate, vin, authentication);
+    }
+
+    @GetMapping
+    public ReceptionListResponseDTO list(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "date", required = false) LocalDate date,
+            @RequestParam(name = "vin", required = false) String vin,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
+            Authentication authentication) {
+        return receptionService.list(status, date, vin, page, size, authentication);
     }
 
     @PostMapping("/check-in")

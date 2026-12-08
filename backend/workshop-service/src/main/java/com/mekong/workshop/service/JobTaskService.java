@@ -85,6 +85,7 @@ public class JobTaskService {
         task.setStatus("PENDING");
         task.setTechnicianId(null);
         task.setBayId(null);
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
         return jobTaskRepository.save(task);
     }
 
@@ -188,6 +189,7 @@ public class JobTaskService {
                     "Không thể chuyển hạng mục từ " + task.getStatus() + " sang " + normalizedStatus + ".");
         }
         task.setStatus(normalizedStatus);
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
 
         if ("IN_PROGRESS".equals(normalizedStatus) && task.getStartedAt() == null) {
             task.setStartedAt(LocalDateTime.now(VIETNAM_ZONE));
@@ -220,6 +222,12 @@ public class JobTaskService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Chỉ có thể điều phối hạng mục đang chờ hoặc đã được phân công.");
         }
+        if ("REJECTED".equals(task.getApprovalStatus())
+                || ("PENDING_APPROVAL".equals(task.getApprovalStatus())
+                        && !"DIAGNOSIS".equals(task.getTaskType()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Hạng mục cần được khách hàng duyệt trước khi điều phối.");
+        }
         if (technicianId != null) {
             WorkshopPersonnel technician = personnelRepository.findByIdForUpdate(technicianId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -250,6 +258,7 @@ public class JobTaskService {
             task.setBayId(bayId);
         }
         task.setStatus("DISPATCHED");
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
         JobTask saved = jobTaskRepository.save(task);
         publishTaskEvent("NEW_TASK_DISPATCHED", saved, changedBy, null);
         return saved;
