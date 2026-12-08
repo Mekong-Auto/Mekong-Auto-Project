@@ -364,7 +364,6 @@ export function TestDrivesPage() {
       <PageHeader
         eyebrow="Kinh doanh · Sales"
         title="Lịch lái thử"
-        sub="Quản lý lịch hẹn theo Lead, xác nhận xe sẵn sàng và ghi nhận kết quả lái thử."
         actions={
           <Button onClick={openCreate} disabled={!apiReady}>
             <Plus size={15} /> Đăng ký lịch mới
@@ -668,9 +667,6 @@ export function TestDrivesPage() {
         }
       >
         <div className="space-y-4">
-          <p className="text-[12px] leading-relaxed text-muted">
-            Chọn Lead được phụ trách, nhập VIN và thời gian. Backend sẽ kiểm tra xe, quyền Lead và lịch bị trùng trước khi lưu.
-          </p>
           {formError ? (
             <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700">
               {formError}
@@ -717,11 +713,7 @@ export function TestDrivesPage() {
               </span>
             ) : null}
           </Field>
-          <Field
-            label="VIN xe lái thử"
-            required
-            hint="VIN gồm 17 ký tự, bắt đầu bằng MR2, MR0, RKL, RL4, JTN hoặc MHF."
-          >
+          <Field label="VIN xe lái thử" required>
             <Input
               value={form.vin}
               onChange={(event) => setForm((current) => ({ ...current, vin: event.target.value.toUpperCase() }))}
@@ -740,11 +732,7 @@ export function TestDrivesPage() {
               onChange={(event) => setForm((current) => ({ ...current, appointmentDate: event.target.value }))}
             />
           </Field>
-          <Field
-            label="Ảnh giấy phép lái xe"
-            required
-            hint="Chấp nhận ảnh JPEG hoặc PNG. Ảnh sẽ được tải lên kho lưu trữ bảo mật khi tạo lịch."
-          >
+          <Field label="Ảnh giấy phép lái xe" required>
             <Input
               type="file"
               accept="image/jpeg,image/png"
