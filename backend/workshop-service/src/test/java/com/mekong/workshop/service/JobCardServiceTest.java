@@ -1,6 +1,7 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.exception.BusinessException;
@@ -112,6 +113,7 @@ class JobCardServiceTest {
         jobCardService.setServiceRequestItemRepository(serviceRequestItemRepository);
         jobCardService.setChangeLogRepository(changeLogRepository);
         jobCardService.setWorkshopPersonnelRepository(workshopPersonnelRepository);
+        jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
         lenient().when(customerVehicleRepository.findByVinForUpdate(anyString()))
                 .thenAnswer(invocation -> {
                     com.mekong.workshop.entity.CustomerVehicle vehicle =
@@ -631,7 +633,7 @@ class JobCardServiceTest {
     void cancelUpdatesStatusReasonAndWritesHistory() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "IN_PROGRESS");
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
 
         JobCard cancelled = jobCardService.cancel(jobCardId, "Khách yêu cầu hủy", "advisor");
@@ -646,6 +648,62 @@ class JobCardServiceTest {
     }
 
     @Test
+    void updateDetailsPersistsFieldsAndLogsEachChange() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID foremanId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INTAKE");
+        jobCard.setIntakeOdometer(10000);
+        jobCard.setFuelLevel("QUARTER");
+        jobCard.setInitialSymptoms("Engine noise");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(foremanId, "FOREMAN_QC")));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        JobCard updated = jobCardService.updateDetails(jobCardId,
+                new com.mekong.workshop.dto.JobCardUpdateRequest(
+                        foremanId, 12000, "HALF", "Brake vibration"), "advisor");
+
+        assertEquals(foremanId, updated.getForemanId());
+        assertEquals(12000, updated.getIntakeOdometer());
+        assertEquals("HALF", updated.getFuelLevel());
+        assertEquals("Brake vibration", updated.getInitialSymptoms());
+        ArgumentCaptor<JobCardChangeLog> changes = ArgumentCaptor.forClass(JobCardChangeLog.class);
+        verify(changeLogRepository, times(4)).save(changes.capture());
+        assertTrue(changes.getAllValues().stream().allMatch(change -> "RO_UPDATED".equals(change.getActionType())));
+    }
+
+    @Test
+    void cancelCancelsActiveTasksAndReleasesTechnicianAndBay() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID technicianId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "IN_PROGRESS");
+        JobTask task = new JobTask();
+        task.setId(UUID.randomUUID());
+        task.setJobCardId(jobCardId);
+        task.setStatus("PAUSED");
+        task.setTechnicianId(technicianId);
+        task.setBayId((short) 4);
+        ServiceQuotation quotation = approvedQuotation(jobCardId);
+        quotation.setCurrent(true);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardIdForUpdate(jobCardId)).thenReturn(List.of(task));
+        when(serviceQuotationRepository.findByJobCardIdForUpdate(jobCardId)).thenReturn(List.of(quotation));
+        when(jobTaskRepository.save(task)).thenReturn(task);
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.cancel(jobCardId, "Customer requested cancellation", "advisor");
+
+        assertEquals("CANCELLED", task.getStatus());
+        assertEquals(null, task.getTechnicianId());
+        assertEquals(null, task.getBayId());
+        assertEquals(false, quotation.isCurrent());
+        verify(jobTaskRepository).save(task);
+        verify(serviceQuotationRepository).saveAll(List.of(quotation));
+        verify(changeLogRepository, times(4)).save(any(JobCardChangeLog.class));
+    }
+
+    @Test
     void cancelReleasesApprovedQuotationBeforeSavingCancelledStatus() {
         UUID jobCardId = UUID.randomUUID();
         UUID quotationId = UUID.randomUUID();
@@ -655,8 +713,8 @@ class JobCardServiceTest {
         quotation.setQuotationVersion(3);
         quotation.setPartsItems("[{\"partNumber\":\"PT-000001\",\"quantity\":2}]");
         quotation.setPartsReservedAt(java.time.LocalDateTime.of(2026, 12, 1, 10, 0));
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
-        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardIdForUpdate(jobCardId))
                 .thenReturn(List.of(quotation));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
 
@@ -667,7 +725,7 @@ class JobCardServiceTest {
                 quotationId, 3, "JOB_CARD_CANCELLED", "Customer cancelled"));
         order.verify(jobCardRepository).save(jobCard);
         assertEquals(null, quotation.getPartsReservedAt());
-        verify(serviceQuotationRepository).saveAndFlush(quotation);
+        verify(serviceQuotationRepository).saveAll(List.of(quotation));
     }
 
     @Test
@@ -677,8 +735,8 @@ class JobCardServiceTest {
         ServiceQuotation quotation = approvedQuotation(jobCardId);
         quotation.setPartsItems("[{\"partNumber\":\"PT-000001\",\"quantity\":2}]");
         quotation.setPartsReservedAt(java.time.LocalDateTime.of(2026, 12, 1, 10, 0));
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
-        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardIdForUpdate(jobCardId))
                 .thenReturn(List.of(quotation));
         org.mockito.Mockito.doThrow(new IllegalStateException("Parts unavailable"))
                 .when(partsClient).releaseParts(eq(jobCardId), any(PartsReleaseRequest.class));
@@ -695,7 +753,7 @@ class JobCardServiceTest {
     void cancelRejectsCompletedJobCard() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "COMPLETED");
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class, () -> jobCardService.cancel(jobCardId, "Duplicate", "advisor"));
@@ -703,6 +761,34 @@ class JobCardServiceTest {
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
         verify(jobCardRepository, never()).save(jobCard);
         verify(statusHistoryRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void cancelledJobCardAllowsOpeningAnotherCardForTheSameVin() {
+        UUID jobCardId = UUID.randomUUID();
+        String vin = "RL4BZ3CDX00000001";
+        JobCard existing = jobCard(jobCardId, "IN_PROGRESS");
+        existing.setVin(vin);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(existing));
+
+        jobCardService.cancel(jobCardId, "Duplicate intake", "advisor");
+
+        JobCard reopened = new JobCard();
+        reopened.setVin(vin);
+        reopened.setCustomerId(UUID.randomUUID());
+        reopened.setServiceAdvisorId(UUID.randomUUID());
+        reopened.setForemanId(UUID.randomUUID());
+        reopened.setIntakeOdometer(12000);
+        reopened.setFuelLevel("HALF");
+        reopened.setInitialSymptoms("New work");
+        when(customerVehicleRepository.existsById(vin)).thenReturn(true);
+        JobCard created = jobCardService.create(reopened, "advisor");
+
+        assertEquals("CANCELLED", existing.getStatus());
+        assertEquals(vin, created.getVin());
+        assertEquals("INTAKE", created.getStatus());
+        verify(jobCardRepository).findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
+                vin, List.of("COMPLETED", "CLOSED", "CANCELLED"));
     }
 
     @Test

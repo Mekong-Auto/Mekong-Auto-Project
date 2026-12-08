@@ -59,10 +59,7 @@ public class ServiceQuotationService {
 
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
-        if (!jobCardRepository.existsById(jobCardId)) {
-            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
-                    "Không tìm thấy phiếu sửa chữa.");
-        }
+        lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
@@ -161,6 +158,9 @@ public class ServiceQuotationService {
     public ServiceQuotation approve(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
+        lockJobCardForQuotation(quotation.getJobCardId());
+        quotation = quotationRepository.findByIdForUpdate(quotationId)
+                .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
                 || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
@@ -212,6 +212,9 @@ public class ServiceQuotationService {
     @Transactional
     public ServiceQuotation send(UUID quotationId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(this::quotationNotFound);
+        lockJobCardForQuotation(quotation.getJobCardId());
+        quotation = quotationRepository.findByIdForUpdate(quotationId)
                 .orElseThrow(this::quotationNotFound);
         if (!"DRAFT".equals(quotation.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
@@ -323,8 +326,12 @@ public class ServiceQuotationService {
         return new PartsReservationItemDTO(part.getPartNumber().trim(), part.getQuantity());
     }
 
+    @Transactional
     public ServiceQuotation reject(UUID quotationId, String reason, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
+                .orElseThrow(this::quotationNotFound);
+        lockJobCardForQuotation(quotation.getJobCardId());
+        quotation = quotationRepository.findByIdForUpdate(quotationId)
                 .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
         if (!List.of("DRAFT", "SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus())
@@ -371,6 +378,16 @@ public class ServiceQuotationService {
         if (!ownsJobCard) {
             throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                     "Không tìm thấy phiếu sửa chữa.");
+        }
+    }
+
+    private void lockJobCardForQuotation(UUID jobCardId) {
+        com.mekong.workshop.entity.JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(jobCard.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể thay đổi báo giá cho Job Card đã đóng hoặc đang thanh toán.");
         }
     }
 
