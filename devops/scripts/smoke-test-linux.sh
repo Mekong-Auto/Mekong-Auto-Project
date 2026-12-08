@@ -88,18 +88,36 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Workshop public recall" "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
   check_status "HTTPS MinIO Workshop demo photo" "https://storage.${BASE_DOMAIN}/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
   check_status "HTTPS MinIO Sales private blocked" "https://storage.${BASE_DOMAIN}/mekong-sales-private/" "403"
+  check_status "HTTPS Same-Origin Public Parts Catalog" "https://${BASE_DOMAIN}/api/v1/parts?page=0&size=1" "200" "Origin: https://${BASE_DOMAIN}"
+  check_status "HTTPS Same-Origin Parts Inventory blocked (no JWT)" "https://${BASE_DOMAIN}/api/v1/parts/inventory" "401"
+  check_status "HTTPS Same-Origin Foreign Origin blocked" "https://${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
 
   echo "=== [3/3] Checking real JWT Auth flow over HTTPS ==="
-  HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://api.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+  HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://staff.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+    -H "Origin: https://staff.${BASE_DOMAIN}" \
     -H "Content-Type: application/json" \
     -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
   HTTPS_TOKEN=$(echo "$HTTPS_LOGIN" | jq -r '.data.accessToken // empty' 2>/dev/null || true)
   if [[ -n "$HTTPS_TOKEN" ]]; then
-    echo "  [PASS] HTTPS JWT login sales.staff01 -> token issued"
+    echo "  [PASS] HTTPS Same-Origin Staff JWT login sales.staff01 -> token issued"
     PASS=$((PASS + 1))
-    check_status "HTTPS Gateway -> Sales /leads with JWT" "https://api.${BASE_DOMAIN}/api/v1/sales/leads" "200" "Authorization: Bearer $HTTPS_TOKEN"
+    check_status "HTTPS Staff Same-Origin Sales /leads with JWT" "https://staff.${BASE_DOMAIN}/api/v1/sales/leads" "200" "Authorization: Bearer $HTTPS_TOKEN"
+    check_status "HTTPS Staff Same-Origin Parts /parts with JWT" "https://staff.${BASE_DOMAIN}/api/v1/parts?page=0&size=1" "200" "Authorization: Bearer $HTTPS_TOKEN"
   else
-    echo "  [FAIL] HTTPS JWT login sales.staff01 failed"
+    echo "  [FAIL] HTTPS Same-Origin Staff JWT login sales.staff01 failed"
+    FAIL=$((FAIL + 1))
+  fi
+
+  CUST_LOGIN=$(curl -sS --max-time 10 -X POST "https://${BASE_DOMAIN}/api/v1/auth/customer/login" \
+    -H "Origin: https://${BASE_DOMAIN}" \
+    -H "Content-Type: application/json" \
+    -d '{"identifier":"kh.nguyenvanan","password":"MekongAuto@2026","rememberMe":false}' || true)
+  CUST_TOKEN=$(echo "$CUST_LOGIN" | jq -r '.data.accessToken // empty' 2>/dev/null || true)
+  if [[ -n "$CUST_TOKEN" ]]; then
+    echo "  [PASS] HTTPS Same-Origin Customer JWT login kh.nguyenvanan -> token issued"
+    PASS=$((PASS + 1))
+  else
+    echo "  [FAIL] HTTPS Same-Origin Customer JWT login kh.nguyenvanan failed"
     FAIL=$((FAIL + 1))
   fi
 else
