@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Check,
   Clock,
+  Paintbrush,
   Settings2,
   ShieldCheck,
   Wrench,
@@ -62,16 +63,14 @@ const serviceTypes: Array<{
     apiType: 'RECALL',
   },
   {
-    id: 'request-repair',
-    name: 'Kiểm tra - sửa theo yêu cầu',
-    description: 'Chọn chỉ kiểm tra hoặc mô tả hạng mục cần sửa chữa.',
-    duration: 'Theo hạng mục',
-    icon: Settings2,
+    id: 'body',
+    name: 'Đồng sơn & thân vỏ',
+    description: 'Sửa chữa va chạm, sơn lại và đánh bóng.',
+    duration: '1 – 3 ngày',
+    icon: Paintbrush,
     apiType: 'GENERAL_REPAIR',
   },
 ];
-
-type RequestRepairMode = 'INSPECTION' | 'REPAIR';
 
 export function ServiceBookingPage() {
   const [params] = useSearchParams();
@@ -83,20 +82,7 @@ export function ServiceBookingPage() {
   const [date, setDate] = useState('');
   const [slot, setSlot] = useState('');
   const [note, setNote] = useState('');
-  const [requestRepairMode, setRequestRepairMode] = useState<RequestRepairMode | null>(null);
-  const [repairDescription, setRepairDescription] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const isRequestRepair = serviceType === 'request-repair';
-  const appointmentNote = (() => {
-    const additionalNote = note.trim();
-    if (!isRequestRepair) return additionalNote || undefined;
-
-    const requestNote =
-      requestRepairMode === 'INSPECTION'
-        ? '[CHỈ KIỂM TRA]'
-        : repairDescription.trim();
-    return [requestNote, additionalNote].filter(Boolean).join('\n') || undefined;
-  })();
 
   const service = useMemo(
     () => serviceTypes.find((item) => item.id === serviceType) ?? serviceTypes[0],
@@ -116,14 +102,6 @@ export function ServiceBookingPage() {
 
   const next = () => {
     const nextErrors: Record<string, string> = {};
-    if (step === 0 && isRequestRepair) {
-      if (!requestRepairMode) {
-        nextErrors.requestRepairMode = 'Chọn chỉ kiểm tra hoặc sửa theo yêu cầu.';
-      }
-      if (requestRepairMode === 'REPAIR' && !repairDescription.trim()) {
-        nextErrors.repairDescription = 'Nhập mô tả yêu cầu sửa chữa.';
-      }
-    }
     if (step === 1) {
       if (!isValidVin(vin)) nextErrors.vin = 'Nhập số VIN gồm 17 ký tự (không gồm I, O, Q)';
       if (!date) nextErrors.date = 'Chọn ngày mong muốn';
@@ -141,7 +119,7 @@ export function ServiceBookingPage() {
       plate: plate.trim() || undefined,
       date,
       timeSlot: slot,
-      note: appointmentNote,
+      note: note.trim() || undefined,
     });
   };
 
@@ -309,63 +287,6 @@ export function ServiceBookingPage() {
                         </div>
                       </div>
                     ) : null}
-
-                    {isRequestRepair ? (
-                      <div className="mt-6 rounded-2xl border border-line bg-mist/60 p-4">
-                        <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
-                          Chọn hình thức yêu cầu <span className="text-red-500">*</span>
-                        </p>
-                        <div className="mt-3 grid gap-2 sm:grid-cols-2" role="group" aria-label="Hình thức yêu cầu">
-                          {([
-                            ['INSPECTION', 'Chỉ kiểm tra'],
-                            ['REPAIR', 'Sửa theo yêu cầu'],
-                          ] as const).map(([mode, label]) => (
-                            <button
-                              key={mode}
-                              type="button"
-                              aria-pressed={requestRepairMode === mode}
-                              onClick={() => setRequestRepairMode(mode)}
-                              className={cn(
-                                'rounded-xl border bg-white p-3 text-left text-[13px] font-semibold transition-colors',
-                                requestRepairMode === mode
-                                  ? 'border-ink text-ink'
-                                  : 'border-line text-muted hover:border-ink/25',
-                              )}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                        {errors.requestRepairMode ? (
-                          <p className="mt-2 text-[12px] font-medium text-red-600">
-                            {errors.requestRepairMode}
-                          </p>
-                        ) : null}
-                        {requestRepairMode === 'INSPECTION' ? (
-                          <p className="mt-3 rounded-xl bg-white p-3 text-[12px] leading-relaxed text-ink-2">
-                            Phí kiểm tra chuyên sâu tham khảo: <strong>350.000đ/giờ</strong>. Cố vấn sẽ xác nhận
-                            thời lượng và chi phí trước khi thực hiện; kiểm tra nhanh 20 hạng mục cơ bản vẫn miễn
-                            phí.
-                          </p>
-                        ) : null}
-                        {requestRepairMode === 'REPAIR' ? (
-                          <Field
-                            className="mt-3"
-                            label="Mô tả yêu cầu sửa chữa"
-                            htmlFor="repair-description"
-                            required
-                            error={errors.repairDescription}
-                          >
-                            <Textarea
-                              id="repair-description"
-                              value={repairDescription}
-                              onChange={(event) => setRepairDescription(event.target.value)}
-                              placeholder="Mô tả cụ thể hiện tượng hoặc hạng mục bạn muốn sửa"
-                            />
-                          </Field>
-                        ) : null}
-                      </div>
-                    ) : null}
                   </div>
                 ) : null}
 
@@ -425,17 +346,6 @@ export function ServiceBookingPage() {
                     <dl className="mt-4 divide-y divide-line rounded-2xl border border-line">
                       {[
                         { label: 'Dịch vụ', value: service.name },
-                        ...(isRequestRepair
-                          ? [
-                              {
-                                label: 'Hình thức',
-                                value:
-                                  requestRepairMode === 'INSPECTION'
-                                    ? 'Chỉ kiểm tra'
-                                    : 'Sửa theo yêu cầu',
-                              },
-                            ]
-                          : []),
                         ...(serviceType === 'maintenance'
                           ? [{ label: 'Mốc bảo dưỡng', value: `${pkg.label} · ${pkg.duration}` }]
                           : []),
@@ -443,7 +353,7 @@ export function ServiceBookingPage() {
                         { label: 'Biển số', value: plate.toUpperCase() || 'Chưa cung cấp' },
                         { label: 'Ngày hẹn', value: date ? date.split('-').reverse().join('/') : '—' },
                         { label: 'Khung giờ', value: slot || '—' },
-                        { label: 'Ghi chú', value: appointmentNote || 'Không có' },
+                        { label: 'Ghi chú', value: note || 'Không có' },
                       ].map((row) => (
                         <div key={row.label} className="flex items-start justify-between gap-6 px-4 py-3">
                           <dt className="text-[12.5px] text-muted">{row.label}</dt>
@@ -522,30 +432,20 @@ export function ServiceBookingPage() {
               <div className="mt-5 border-t border-line pt-5">
                 <div className="flex items-end justify-between">
                   <span className="text-[12px] text-muted">
-                    {estimate > 0
-                      ? 'Chi phí dự kiến'
-                      : isRequestRepair && requestRepairMode === 'INSPECTION'
-                        ? 'Phí kiểm tra tham khảo'
-                        : 'Chi phí'}
+                    {estimate > 0 ? 'Chi phí dự kiến' : 'Chi phí'}
                   </span>
                   <span className="text-xl font-extrabold text-ink tabular-nums">
-                    {estimate > 0
-                      ? formatVND(estimate)
-                      : isRequestRepair && requestRepairMode === 'INSPECTION'
-                        ? '350.000đ/giờ'
-                        : 'Báo giá sau kiểm tra'}
+                    {estimate > 0 ? formatVND(estimate) : 'Báo giá sau kiểm tra'}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted">
-                  {isRequestRepair && requestRepairMode === 'INSPECTION'
-                    ? 'Chi phí cuối cùng phụ thuộc thời lượng và sẽ được cố vấn xác nhận trước khi thực hiện.'
-                    : 'Đã gồm công và phụ tùng cơ bản, chưa gồm VAT và hạng mục phát sinh.'}
+                  Đã gồm công và phụ tùng cơ bản, chưa gồm VAT và hạng mục phát sinh.
                 </p>
               </div>
 
               <div className="mt-5 flex items-center gap-2 rounded-2xl bg-mist p-3">
                 <Badge tone="success">Miễn phí</Badge>
-                <span className="text-[11.5px] text-muted">Rửa xe và kiểm tra nhanh 20 hạng mục cơ bản</span>
+                <span className="text-[11.5px] text-muted">Rửa xe và kiểm tra 20 hạng mục</span>
               </div>
 
               <a
