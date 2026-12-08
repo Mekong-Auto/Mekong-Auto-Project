@@ -34,6 +34,37 @@ RUN npm ci
 
 COPY apps/${PORTAL_APP} ./apps/${PORTAL_APP}
 
+# Compatibility shim (auto-skips once frontend/packages/config/src/env.ts switches to static import.meta.env):
+# Vite production builds only inline static import.meta.env.VITE_* accesses, not dynamic meta.env?.[key].
+RUN node -e ' \
+const fs = require("fs"); \
+const file = "packages/config/src/env.ts"; \
+const src = fs.readFileSync(file, "utf8"); \
+if (src.includes("meta.env?.[key]")) { \
+  const shim = [ \
+    "const staticEnv: Record<string, string | undefined> = {", \
+    "  VITE_AUTH_API_URL: import.meta.env.VITE_AUTH_API_URL,", \
+    "  VITE_SALES_API_URL: import.meta.env.VITE_SALES_API_URL,", \
+    "  VITE_VEHICLE_API_URL: import.meta.env.VITE_VEHICLE_API_URL,", \
+    "  VITE_WORKSHOP_API_URL: import.meta.env.VITE_WORKSHOP_API_URL,", \
+    "  VITE_PARTS_API_URL: import.meta.env.VITE_PARTS_API_URL,", \
+    "  VITE_FINANCE_API_URL: import.meta.env.VITE_FINANCE_API_URL,", \
+    "  VITE_WS_URL: import.meta.env.VITE_WS_URL,", \
+    "};", \
+    "const read = (key: string, fallback: string): string => {", \
+    "  const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };", \
+    "  const value = staticEnv[key] ?? meta.env?.[key];", \
+    "  return value || fallback;", \
+    "};", \
+  ].join("\n"); \
+  const updated = src.replace(/const read = [\s\S]*?return value \?\? fallback;\r?\n\};/, shim); \
+  if (updated === src) { throw new Error("Failed to apply static env shim to " + file); } \
+  fs.writeFileSync(file, updated, "utf8"); \
+  console.log("[frontend.server.Dockerfile] Applied static import.meta.env shim to", file); \
+} else { \
+  console.log("[frontend.server.Dockerfile] env.ts already uses static import.meta.env; shim skipped."); \
+}'
+
 RUN npm run build --workspace=apps/${PORTAL_APP}
 
 FROM nginx:1.27-alpine
