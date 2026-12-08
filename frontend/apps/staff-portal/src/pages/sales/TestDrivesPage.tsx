@@ -1,113 +1,950 @@
-import { useMemo, useState } from 'react';
-import { CalendarCheck, Check, Clock } from 'lucide-react';
-import { testDrives as seed } from '../../data/mock';
-import type { TestDrive } from '../../data/types';
-import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '@mekong/auth';
+import {
+  CalendarCheck,
+  CalendarDays,
+  CarFront,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  List,
+  Phone,
+  Plus,
+  UserRound,
+  X,
+} from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Drawer,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  SearchInput,
+  Segmented,
+  Select,
+  StatCard,
+  Textarea,
+} from '@mekong/ui';
 import { formatDate, formatTime } from '@mekong/ui';
+import {
+  useCreateTestDrive,
+  useTestDrives,
+  useUpdateTestDriveFeedback,
+  useUpdateTestDriveStatus,
+} from '../../features/sales/hooks/use-lead-workflows';
+import { useLeadAssignees, useLeadMetrics } from '../../features/sales/hooks/use-leads';
+import type {
+  CreateTestDriveRequest,
+  LeadListFilters,
+  LeadResponse,
+  TestDriveResponse,
+  TestDriveStatus,
+} from '../../features/sales/types';
 
-type Filter = 'ALL' | 'PENDING' | 'CONFIRMED' | 'DONE';
+type Filter = 'ALL' | TestDriveStatus;
+type CalendarScale = 'DAY' | 'WEEK' | 'MONTH';
+type DisplayMode = 'CALENDAR' | 'LIST';
+type TestDriveForm = Pick<CreateTestDriveRequest, 'leadId' | 'vin' | 'licenseImageUrl'> & {
+  appointmentDate: string;
+};
 
-const STATUS_LABEL: Record<TestDrive['status'], { label: string; tone: 'neutral' | 'brand' | 'success' | 'warn' | 'danger' }> = {
-  PENDING: { label: 'Chờ xác nhận', tone: 'warn' },
-  CONFIRMED: { label: 'Đã xác nhận', tone: 'brand' },
-  DONE: { label: 'Đã lái thử', tone: 'success' },
+const LEAD_FILTERS: LeadListFilters = {
+  page: 1,
+  pageSize: 100,
+  q: '',
+  status: '',
+  source: '',
+  priority: '',
+  overdue: false,
+  sort: 'createdAt,desc',
+};
+
+const STATUS_LABEL: Record<
+  TestDriveStatus,
+  { label: string; tone: 'neutral' | 'brand' | 'success' | 'warn' | 'danger' }
+> = {
+  SCHEDULED: { label: 'Đã lên lịch', tone: 'brand' },
+  COMPLETED: { label: 'Đã hoàn thành', tone: 'success' },
   CANCELLED: { label: 'Đã huỷ', tone: 'danger' },
 };
 
+const HOUR_START = 8;
+const HOUR_END = 18;
+const SLOT_HEIGHT = 68;
+const EMPTY_TEST_DRIVES: TestDriveResponse[] = [];
+const EMPTY_LEADS: LeadResponse[] = [];
+const VIN_PATTERN = /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/;
+
+function toLocalDateTimeInput(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+const initialForm = (leadId = ''): TestDriveForm => ({
+  leadId,
+  vin: '',
+  appointmentDate: toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)),
+  licenseImageUrl: '',
+});
+
+const localDateKey = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+const addDays = (date: Date, amount: number) => {
+  const next = new Date(date);
+  next.setDate(next.getDate() + amount);
+  return next;
+};
+const sameDay = (first: Date, second: Date) => localDateKey(first) === localDateKey(second);
+const rowDate = (row: TestDriveResponse) => new Date(row.appointmentDate);
+const rowDateKey = (row: TestDriveResponse) => localDateKey(rowDate(row));
+const rowTime = (row: TestDriveResponse) => formatTime(row.appointmentDate);
+const rowCustomerName = (row: TestDriveResponse) =>
+  row.customer?.fullName ?? `Lead ${row.leadId.slice(0, 8)}`;
+const rowCustomerPhone = (row: TestDriveResponse) => row.customer?.phone ?? 'Chưa có số điện thoại';
+const rowCode = (row: TestDriveResponse) => row.id.slice(0, 8).toUpperCase();
+
+const getWeekDates = (date: Date) => {
+  const mondayOffset = (date.getDay() + 6) % 7;
+  const monday = addDays(startOfDay(date), -mondayOffset);
+  return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+};
+
+const getMonthDates = (date: Date) => {
+  const firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
+  const mondayOffset = (firstDay.getDay() + 6) % 7;
+  const gridStart = addDays(firstDay, -mondayOffset);
+  return Array.from({ length: 42 }, (_, index) => addDays(gridStart, index));
+};
+
+const formatDateRange = (dates: Date[]) => {
+  if (dates.length === 1) {
+    return dates[0].toLocaleDateString('vi-VN', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  }
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  if (first.getMonth() === last.getMonth()) {
+    return `${first.getDate()} – ${last.getDate()} tháng ${last.getMonth() + 1}, ${last.getFullYear()}`;
+  }
+  return `${first.toLocaleDateString('vi-VN', { day: 'numeric', month: 'numeric' })} – ${last.toLocaleDateString(
+    'vi-VN',
+    { day: 'numeric', month: 'numeric', year: 'numeric' },
+  )}`;
+};
+
+const leadName = (lead: LeadResponse) =>
+  lead.customer?.fullName ?? lead.contactFullName ?? lead.leadCode;
+const leadPhone = (lead: LeadResponse) => lead.customer?.phone ?? lead.contactPhone ?? '';
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
 export function TestDrivesPage() {
-  const [rows, setRows] = useState(seed);
+  const { session, user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const apiReady = Boolean(session?.accessToken && !session.accessToken.startsWith('demo.'));
+  const appointmentsQuery = useTestDrives(apiReady);
+  const leadsQuery = useLeadMetrics(LEAD_FILTERS, apiReady);
+  const assigneesQuery = useLeadAssignees(apiReady);
+  const createMutation = useCreateTestDrive();
+  const statusMutation = useUpdateTestDriveStatus();
+  const feedbackMutation = useUpdateTestDriveFeedback();
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
+  const [displayMode, setDisplayMode] = useState<DisplayMode>('CALENDAR');
+  const [calendarScale, setCalendarScale] = useState<CalendarScale>('WEEK');
+  const [selectedDate, setSelectedDate] = useState(() => startOfDay(new Date()));
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState<TestDriveForm>(() => initialForm(searchParams.get('leadId') ?? ''));
+  const [formError, setFormError] = useState('');
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  const [feedbackText, setFeedbackText] = useState('');
 
-  const filtered = useMemo(
-    () =>
-      rows.filter(
-        (row) =>
-          (filter === 'ALL' || row.status === filter) &&
-          (row.customer.toLowerCase().includes(query.toLowerCase()) || row.model.toLowerCase().includes(query.toLowerCase())),
-      ),
-    [rows, filter, query],
+  const rows = appointmentsQuery.data?.items ?? EMPTY_TEST_DRIVES;
+  const leads = leadsQuery.data?.items ?? EMPTY_LEADS;
+  const eligibleLeads = leads.filter(
+    (lead) => lead.assignedSalesStaffId && lead.status !== 'WON' && lead.status !== 'LOST',
   );
+  const leadsById = useMemo(() => new Map(leads.map((lead) => [lead.id, lead])), [leads]);
+  const staffById = useMemo(
+    () => new Map((assigneesQuery.data ?? []).map((staff) => [staff.id, staff.name])),
+    [assigneesQuery.data],
+  );
+  const selectedRow = rows.find((row) => row.id === selectedRowId) ?? null;
 
-  const update = (id: string, status: TestDrive['status']) =>
-    setRows((current) => current.map((row) => (row.id === id ? { ...row, status } : row)));
+  useEffect(() => {
+    const leadId = searchParams.get('leadId') ?? '';
+    if (leadId) setForm((current) => ({ ...current, leadId }));
+    if (searchParams.get('new') === '1') {
+      setCreateOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    setFeedbackText(selectedRow?.feedbackNotes ?? '');
+  }, [selectedRow?.feedbackNotes, selectedRow?.id]);
+
+  const filtered = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase('vi');
+    return rows.filter((row) => {
+      const lead = leadsById.get(row.leadId);
+      const ownerName = staffById.get(row.salesStaffId) ?? '';
+      return (
+        (filter === 'ALL' || row.status === filter) &&
+        (!normalizedQuery ||
+          [
+            row.id,
+            row.leadId,
+            row.customer?.fullName ?? '',
+            row.customer?.phone ?? '',
+            row.vin,
+            lead?.leadCode ?? '',
+            ownerName,
+          ].some((value) => value.toLocaleLowerCase('vi').includes(normalizedQuery)))
+      );
+    });
+  }, [filter, leadsById, query, rows, staffById]);
+
+  const calendarDates = useMemo(() => {
+    if (calendarScale === 'DAY') return [selectedDate];
+    if (calendarScale === 'MONTH') return getMonthDates(selectedDate);
+    return getWeekDates(selectedDate);
+  }, [calendarScale, selectedDate]);
+
+  const todaysAppointments = rows.filter((row) => sameDay(rowDate(row), new Date()));
+  const todayScheduled = todaysAppointments.filter((row) => row.status === 'SCHEDULED').length;
+  const todayCompleted = todaysAppointments.filter((row) => row.status === 'COMPLETED').length;
+  const todayCancelled = todaysAppointments.filter((row) => row.status === 'CANCELLED').length;
+  const selectedLead = eligibleLeads.find((lead) => lead.id === form.leadId);
+
+  const moveCalendar = (direction: -1 | 1) => {
+    if (calendarScale === 'DAY') {
+      setSelectedDate((current) => addDays(current, direction));
+    } else if (calendarScale === 'WEEK') {
+      setSelectedDate((current) => addDays(current, direction * 7));
+    } else {
+      setSelectedDate((current) => new Date(current.getFullYear(), current.getMonth() + direction, 1));
+    }
+  };
+
+  const openCreate = () => {
+    setForm(initialForm(searchParams.get('leadId') ?? ''));
+    setFormError('');
+    createMutation.reset();
+    setCreateOpen(true);
+  };
+
+  const createAppointment = () => {
+    const appointmentDate = new Date(form.appointmentDate);
+    if (!form.leadId) {
+      setFormError('Vui lòng chọn Lead được phụ trách.');
+      return;
+    }
+    if (!VIN_PATTERN.test(form.vin.trim().toUpperCase())) {
+      setFormError('VIN chưa đúng định dạng 17 ký tự được hệ thống hỗ trợ.');
+      return;
+    }
+    if (Number.isNaN(appointmentDate.getTime()) || appointmentDate <= new Date()) {
+      setFormError('Thời gian lái thử phải ở trong tương lai.');
+      return;
+    }
+    if (!form.licenseImageUrl.trim()) {
+      setFormError('Vui lòng nhập URL ảnh giấy phép lái xe.');
+      return;
+    }
+
+    setFormError('');
+    const request: CreateTestDriveRequest = {
+      leadId: form.leadId,
+      vin: form.vin.trim().toUpperCase(),
+      appointmentDate: appointmentDate.toISOString(),
+      licenseImageUrl: form.licenseImageUrl.trim(),
+    };
+    createMutation.mutate(request, {
+      onSuccess: (created) => {
+        setSelectedDate(startOfDay(new Date(created.appointmentDate)));
+        setDisplayMode('CALENDAR');
+        setFilter('ALL');
+        setCreateOpen(false);
+      },
+    });
+  };
+
+  const updateStatus = (row: TestDriveResponse, status: TestDriveStatus) => {
+    statusMutation.mutate({ id: row.id, status });
+  };
+
+  const saveFeedback = () => {
+    if (!selectedRow) return;
+    feedbackMutation.mutate({ id: selectedRow.id, feedbackNotes: feedbackText.trim() });
+  };
+
+  const openDetails = (row: TestDriveResponse) => setSelectedRowId(row.id);
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Kinh doanh · Sales"
         title="Lịch lái thử"
-        sub="Xác nhận lịch trước 2 giờ, nhắc khách mang GPLX khi đến showroom."
-        actions={<Button variant="outline"><CalendarCheck size={15} /> Đăng ký lịch mới</Button>}
+        sub="Quản lý lịch hẹn theo Lead, xác nhận xe sẵn sàng và ghi nhận kết quả lái thử."
+        actions={
+          <Button onClick={openCreate} disabled={!apiReady}>
+            <Plus size={15} /> Đăng ký lịch mới
+          </Button>
+        }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Tìm khách hoặc dòng xe…" className="w-full sm:w-72" />
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: rows.length },
-            { id: 'PENDING', label: 'Chờ xác nhận', count: rows.filter((row) => row.status === 'PENDING').length },
-            { id: 'CONFIRMED', label: 'Đã xác nhận', count: rows.filter((row) => row.status === 'CONFIRMED').length },
-            { id: 'DONE', label: 'Đã lái thử', count: rows.filter((row) => row.status === 'DONE').length },
-          ]}
-        />
-      </div>
+      {!apiReady ? (
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
+          Lịch lái thử cần phiên đăng nhập Sales API hợp lệ. Vui lòng đăng nhập bằng tài khoản nhân viên.
+        </p>
+      ) : null}
+      {appointmentsQuery.isError ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Không tải được lịch lái thử: {errorMessage(appointmentsQuery.error, 'Lỗi không xác định.')}
+          <button type="button" className="ml-2 font-bold underline" onClick={() => void appointmentsQuery.refetch()}>
+            Thử lại
+          </button>
+        </p>
+      ) : null}
+      {statusMutation.isError ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Không cập nhật được lịch: {errorMessage(statusMutation.error, 'Lỗi không xác định.')}
+        </p>
+      ) : null}
+      {feedbackMutation.isError ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Không lưu được phản hồi: {errorMessage(feedbackMutation.error, 'Lỗi không xác định.')}
+        </p>
+      ) : null}
 
-      <Card>
-        <DataTable
-          rows={filtered}
-          rowKey={(row) => row.id}
-          columns={[
-            { key: 'id', header: 'Mã', render: (row) => <span className="font-mono text-[11px] text-muted">{row.id}</span> },
-            {
-              key: 'customer',
-              header: 'Khách hàng',
-              render: (row) => (
-                <div>
-                  <p className="font-bold text-ink">{row.customer}</p>
-                  <p className="text-[11px] text-muted">{row.phone}</p>
-                </div>
-              ),
-            },
-            { key: 'model', header: 'Xe lái thử', render: (row) => row.model },
-            {
-              key: 'time',
-              header: 'Thời gian',
-              render: (row) => (
-                <div className="flex items-center gap-1.5 tabular-nums">
-                  <Clock size={13} className="text-muted" />
-                  {formatTime(row.date)} · {formatDate(row.date)}
-                </div>
-              ),
-            },
-            { key: 'advisor', header: 'Tư vấn', render: (row) => <span className="text-muted">{row.advisor}</span> },
-            {
-              key: 'status',
-              header: 'Trạng thái',
-              render: (row) => (
-                <Badge tone={STATUS_LABEL[row.status].tone}>{STATUS_LABEL[row.status].label}</Badge>
-              ),
-            },
-            {
-              key: 'action',
-              header: '',
-              align: 'right',
-              render: (row) =>
-                row.status === 'PENDING' ? (
-                  <Button size="sm" variant="outline" onClick={() => update(row.id, 'CONFIRMED')}>
-                    <Check size={13} /> Xác nhận
-                  </Button>
-                ) : row.status === 'CONFIRMED' ? (
-                  <Button size="sm" variant="ghost" onClick={() => update(row.id, 'DONE')}>
-                    Đã lái thử
-                  </Button>
-                ) : null,
-            },
-          ]}
+      <section aria-label="Tổng quan lịch lái thử hôm nay" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard
+          label="Lịch hôm nay"
+          value={todaysAppointments.length}
+          hint="Theo dữ liệu từ hệ thống"
+          icon={<CalendarDays size={16} />}
         />
+        <StatCard
+          label="Đã lên lịch"
+          value={todayScheduled}
+          hint="Đang chờ diễn ra"
+          tone="brand"
+          icon={<Clock size={16} />}
+        />
+        <StatCard
+          label="Đã hoàn thành"
+          value={todayCompleted}
+          hint="Đã ghi nhận kết quả"
+          tone="success"
+          icon={<Check size={16} />}
+        />
+        <StatCard
+          label="Đã huỷ"
+          value={todayCancelled}
+          hint="Lịch đã huỷ trong ngày"
+          tone="danger"
+          icon={<X size={16} />}
+        />
+      </section>
+
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-line p-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="Tìm mã, khách hàng, số điện thoại, VIN…"
+              className="w-full lg:w-80"
+            />
+            <div className="no-scrollbar max-w-full overflow-x-auto">
+              <Segmented
+                value={filter}
+                onChange={setFilter}
+                items={[
+                  { id: 'ALL', label: 'Tất cả', count: rows.length },
+                  {
+                    id: 'SCHEDULED',
+                    label: 'Đã lên lịch',
+                    count: rows.filter((row) => row.status === 'SCHEDULED').length,
+                  },
+                  {
+                    id: 'COMPLETED',
+                    label: 'Đã hoàn thành',
+                    count: rows.filter((row) => row.status === 'COMPLETED').length,
+                  },
+                  {
+                    id: 'CANCELLED',
+                    label: 'Đã huỷ',
+                    count: rows.filter((row) => row.status === 'CANCELLED').length,
+                  },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 xl:justify-end">
+            <div className="inline-flex items-center gap-1 rounded-full border border-line bg-white p-1">
+              <button
+                type="button"
+                aria-label="Xem lịch"
+                aria-pressed={displayMode === 'CALENDAR'}
+                onClick={() => setDisplayMode('CALENDAR')}
+                className={`grid size-8 place-items-center rounded-full transition-colors ${
+                  displayMode === 'CALENDAR' ? 'bg-ink text-white' : 'text-muted hover:bg-mist hover:text-ink'
+                }`}
+              >
+                <CalendarDays size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label="Xem danh sách"
+                aria-pressed={displayMode === 'LIST'}
+                onClick={() => setDisplayMode('LIST')}
+                className={`grid size-8 place-items-center rounded-full transition-colors ${
+                  displayMode === 'LIST' ? 'bg-ink text-white' : 'text-muted hover:bg-mist hover:text-ink'
+                }`}
+              >
+                <List size={15} />
+              </button>
+            </div>
+            {displayMode === 'CALENDAR' ? (
+              <Segmented
+                value={calendarScale}
+                onChange={setCalendarScale}
+                items={[
+                  { id: 'DAY', label: 'Ngày' },
+                  { id: 'WEEK', label: 'Tuần' },
+                  { id: 'MONTH', label: 'Tháng' },
+                ]}
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Khoảng thời gian trước"
+              onClick={() => moveCalendar(-1)}
+              className="grid size-8 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-mist hover:text-ink"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Khoảng thời gian tiếp theo"
+              onClick={() => moveCalendar(1)}
+              className="grid size-8 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-mist hover:text-ink"
+            >
+              <ChevronRight size={16} />
+            </button>
+            <h2 className="ml-1 text-[13px] font-extrabold capitalize text-ink">
+              {displayMode === 'LIST'
+                ? selectedDate.toLocaleDateString('vi-VN', { month: 'long', year: 'numeric' })
+                : calendarScale === 'MONTH'
+                  ? selectedDate.toLocaleDateString('vi-VN', { month: 'long', year: 'numeric' })
+                  : formatDateRange(calendarDates)}
+            </h2>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setSelectedDate(startOfDay(new Date()))}>
+            Hôm nay
+          </Button>
+        </div>
+
+        {appointmentsQuery.isPending ? (
+          <div className="p-8 text-center text-[12px] text-muted" role="status">
+            Đang tải lịch lái thử…
+          </div>
+        ) : displayMode === 'LIST' ? (
+          <DataTable
+            rows={filtered}
+            rowKey={(row) => row.id}
+            onRowClick={openDetails}
+            empty={
+              <EmptyState
+                icon={<CalendarCheck size={20} />}
+                title="Không tìm thấy lịch lái thử"
+                sub="Thử đổi bộ lọc hoặc tạo lịch hẹn mới."
+              />
+            }
+            columns={[
+              {
+                key: 'id',
+                header: 'Mã lịch',
+                render: (row) => <span className="font-mono text-[11px] text-muted">{rowCode(row)}</span>,
+              },
+              {
+                key: 'customer',
+                header: 'Khách hàng',
+                render: (row) => (
+                  <div>
+                    <p className="font-bold text-ink">{rowCustomerName(row)}</p>
+                    <p className="text-[11px] text-muted">{rowCustomerPhone(row)}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'vin',
+                header: 'VIN xe lái thử',
+                render: (row) => <span className="font-mono text-[11px]">{row.vin}</span>,
+              },
+              {
+                key: 'time',
+                header: 'Thời gian',
+                render: (row) => (
+                  <div className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                    <Clock size={13} className="text-muted" />
+                    <span className="font-semibold text-ink">{rowTime(row)}</span>
+                    <span className="text-muted">· {formatDate(row.appointmentDate)}</span>
+                  </div>
+                ),
+              },
+              {
+                key: 'advisor',
+                header: 'Tư vấn',
+                render: (row) => (
+                  <span className="text-muted">
+                    {staffById.get(row.salesStaffId) ??
+                      (row.salesStaffId === user?.id ? user.displayName : row.salesStaffId.slice(0, 8))}
+                  </span>
+                ),
+              },
+              {
+                key: 'status',
+                header: 'Trạng thái',
+                render: (row) => <Badge tone={STATUS_LABEL[row.status].tone}>{STATUS_LABEL[row.status].label}</Badge>,
+              },
+              {
+                key: 'action',
+                header: '',
+                align: 'right',
+                render: (row) =>
+                  row.status === 'SCHEDULED' ? (
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={statusMutation.isPending}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          updateStatus(row, 'COMPLETED');
+                        }}
+                      >
+                        <Check size={13} /> Hoàn tất
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={statusMutation.isPending}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          updateStatus(row, 'CANCELLED');
+                        }}
+                        aria-label={`Huỷ lịch ${rowCode(row)}`}
+                      >
+                        <X size={13} />
+                      </Button>
+                    </div>
+                  ) : null,
+              },
+            ]}
+          />
+        ) : calendarScale === 'MONTH' ? (
+          <MonthCalendar
+            dates={calendarDates}
+            selectedDate={selectedDate}
+            currentMonth={selectedDate.getMonth()}
+            rows={filtered}
+            onSelectDate={setSelectedDate}
+            onSelectRow={openDetails}
+          />
+        ) : (
+          <DayWeekCalendar dates={calendarDates} rows={filtered} onSelectRow={openDetails} />
+        )}
       </Card>
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Đăng ký lịch lái thử"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setCreateOpen(false)}>
+              Huỷ
+            </Button>
+            <Button onClick={createAppointment} disabled={createMutation.isPending || !apiReady}>
+              <CalendarCheck size={14} /> {createMutation.isPending ? 'Đang lưu…' : 'Tạo lịch hẹn'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-[12px] leading-relaxed text-muted">
+            Chọn Lead được phụ trách, nhập VIN và thời gian. Backend sẽ kiểm tra xe, quyền Lead và lịch bị trùng trước khi lưu.
+          </p>
+          {formError ? (
+            <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700">
+              {formError}
+            </p>
+          ) : null}
+          {createMutation.isError ? (
+            <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700">
+              {errorMessage(createMutation.error, 'Không thể đặt lịch lái thử.')}
+            </p>
+          ) : null}
+          {leadsQuery.isError ? (
+            <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-[12px] text-red-700">
+              Không tải được danh sách Lead: {errorMessage(leadsQuery.error, 'Lỗi không xác định.')}
+            </p>
+          ) : null}
+          <Field label="Khách hàng / Lead" required>
+            <Select
+              value={form.leadId}
+              onChange={(event) => setForm((current) => ({ ...current, leadId: event.target.value }))}
+              disabled={leadsQuery.isPending}
+            >
+              <option value="">Chọn Lead đang được phụ trách</option>
+              {eligibleLeads.map((lead) => (
+                <option key={lead.id} value={lead.id}>
+                  {leadName(lead)} · {lead.leadCode}
+                </option>
+              ))}
+            </Select>
+            {selectedLead ? (
+              <span className="mt-1 block text-[11px] text-muted">
+                {leadPhone(selectedLead) || 'Chưa có số điện thoại'} · {selectedLead.leadCode}
+              </span>
+            ) : null}
+          </Field>
+          <Field
+            label="VIN xe lái thử"
+            required
+            hint="VIN gồm 17 ký tự, bắt đầu bằng MR2, MR0, RKL, RL4, JTN hoặc MHF."
+          >
+            <Input
+              value={form.vin}
+              onChange={(event) => setForm((current) => ({ ...current, vin: event.target.value.toUpperCase() }))}
+              placeholder="Nhập VIN 17 ký tự"
+              minLength={17}
+              maxLength={17}
+              pattern="(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Ngày và giờ hẹn" required>
+            <Input
+              type="datetime-local"
+              min={toLocalDateTimeInput(new Date(Date.now() + 60_000))}
+              value={form.appointmentDate}
+              onChange={(event) => setForm((current) => ({ ...current, appointmentDate: event.target.value }))}
+            />
+          </Field>
+          <Field label="URL ảnh giấy phép lái xe" required hint="Nhập URL ảnh GPLX đã tải lên kho lưu trữ được cấp quyền.">
+            <Input
+              type="url"
+              maxLength={1000}
+              value={form.licenseImageUrl}
+              onChange={(event) => setForm((current) => ({ ...current, licenseImageUrl: event.target.value }))}
+              placeholder="https://..."
+            />
+          </Field>
+        </div>
+      </Modal>
+
+      <Drawer
+        open={Boolean(selectedRow)}
+        onClose={() => setSelectedRowId(null)}
+        title={selectedRow ? `Lịch lái thử · ${rowCode(selectedRow)}` : ''}
+        sub="Thông tin lịch hẹn được đồng bộ từ Sales API"
+        footer={
+          selectedRow?.status === 'SCHEDULED' ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="ghost"
+                disabled={statusMutation.isPending}
+                onClick={() => updateStatus(selectedRow, 'CANCELLED')}
+              >
+                <X size={14} /> Huỷ lịch
+              </Button>
+              <Button
+                disabled={statusMutation.isPending}
+                onClick={() => updateStatus(selectedRow, 'COMPLETED')}
+              >
+                <Check size={14} /> Đánh dấu hoàn thành
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        {selectedRow ? (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between rounded-2xl bg-mist p-4">
+              <div>
+                <p className="text-[11px] font-bold text-muted">TRẠNG THÁI LỊCH</p>
+                <div className="mt-2">
+                  <Badge tone={STATUS_LABEL[selectedRow.status].tone}>{STATUS_LABEL[selectedRow.status].label}</Badge>
+                </div>
+              </div>
+              <div className="grid size-11 place-items-center rounded-xl bg-white text-brand-600">
+                <CarFront size={20} />
+              </div>
+            </div>
+            <DetailItem icon={<UserRound size={15} />} label="Khách hàng" value={rowCustomerName(selectedRow)} />
+            <DetailItem icon={<Phone size={15} />} label="Số điện thoại" value={rowCustomerPhone(selectedRow)} />
+            <DetailItem icon={<CarFront size={15} />} label="VIN xe lái thử" value={selectedRow.vin} />
+            <DetailItem
+              icon={<CalendarDays size={15} />}
+              label="Thời gian"
+              value={`${formatDate(selectedRow.appointmentDate)} · ${rowTime(selectedRow)}`}
+            />
+            <DetailItem
+              icon={<UserRound size={15} />}
+              label="Lead phụ trách"
+              value={leadsById.get(selectedRow.leadId)?.leadCode ?? selectedRow.leadId}
+            />
+            <DetailItem
+              icon={<UserRound size={15} />}
+              label="Nhân viên tư vấn"
+              value={
+                staffById.get(selectedRow.salesStaffId) ??
+                (selectedRow.salesStaffId === user?.id ? user.displayName : selectedRow.salesStaffId)
+              }
+            />
+            {selectedRow.status === 'COMPLETED' ? (
+              <div className="border-t border-line pt-4">
+                <Field label="Phản hồi sau lái thử">
+                  <Textarea
+                    value={feedbackText}
+                    onChange={(event) => setFeedbackText(event.target.value)}
+                    maxLength={1000}
+                    placeholder="Ghi nhận đánh giá và phản hồi của khách…"
+                  />
+                </Field>
+                <Button
+                  size="sm"
+                  className="mt-2"
+                  disabled={feedbackMutation.isPending}
+                  onClick={saveFeedback}
+                >
+                  {feedbackMutation.isPending ? 'Đang lưu…' : 'Lưu phản hồi'}
+                </Button>
+              </div>
+            ) : selectedRow.feedbackNotes ? (
+              <div className="border-t border-line pt-4">
+                <p className="text-[11px] font-bold text-muted">PHẢN HỒI</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-ink-3">{selectedRow.feedbackNotes}</p>
+              </div>
+            ) : null}
+            <div className="border-t border-line pt-3 text-[11px] text-muted">
+              Tạo lúc {selectedRow.createdAt ? formatDate(selectedRow.createdAt) : 'Không có dữ liệu'}
+            </div>
+          </div>
+        ) : null}
+      </Drawer>
+    </div>
+  );
+}
+
+function DetailItem({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="mt-0.5 text-muted">{icon}</span>
+      <div className="min-w-0">
+        <p className="text-[11px] font-bold text-muted">{label}</p>
+        <p className="mt-0.5 break-all text-[13px] font-semibold text-ink">{value}</p>
+      </div>
+    </div>
+  );
+}
+
+function MonthCalendar({
+  dates,
+  selectedDate,
+  currentMonth,
+  rows,
+  onSelectDate,
+  onSelectRow,
+}: {
+  dates: Date[];
+  selectedDate: Date;
+  currentMonth: number;
+  rows: TestDriveResponse[];
+  onSelectDate: (date: Date) => void;
+  onSelectRow: (row: TestDriveResponse) => void;
+}) {
+  const weekdays = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+  return (
+    <div className="overflow-x-auto">
+      <div className="min-w-[760px]">
+        <div className="grid grid-cols-7 border-b border-line bg-mist/40">
+          {weekdays.map((day) => (
+            <div key={day} className="px-3 py-2.5 text-center text-[10px] font-extrabold tracking-wide text-muted uppercase">
+              {day}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7">
+          {dates.map((date) => {
+            const dateRows = rows.filter((row) => rowDateKey(row) === localDateKey(date));
+            const isCurrentMonth = date.getMonth() === currentMonth;
+            const isSelected = sameDay(date, selectedDate);
+            return (
+              <div
+                key={localDateKey(date)}
+                className={`min-h-[112px] border-r border-b border-line p-2 last:border-r-0 ${
+                  isCurrentMonth ? 'bg-white' : 'bg-mist/40'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(startOfDay(date))}
+                  className={`grid size-7 place-items-center rounded-full text-[11px] font-bold ${
+                    isSelected ? 'bg-brand-600 text-white' : isCurrentMonth ? 'text-ink hover:bg-mist' : 'text-muted/60'
+                  }`}
+                >
+                  {date.getDate()}
+                </button>
+                <div className="mt-1.5 space-y-1">
+                  {dateRows.slice(0, 3).map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => onSelectRow(row)}
+                      className={`flex w-full items-center gap-1.5 truncate rounded-md border-l-2 px-1.5 py-1 text-left text-[10px] font-semibold ${
+                        row.status === 'CANCELLED'
+                          ? 'border-rose-400 bg-rose-50 text-rose-700'
+                          : row.status === 'COMPLETED'
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                            : 'border-brand-500 bg-brand-50 text-brand-700'
+                      }`}
+                    >
+                      <span className="shrink-0">{rowTime(row)}</span>
+                      <span className="truncate">{rowCustomerName(row)}</span>
+                    </button>
+                  ))}
+                  {dateRows.length > 3 ? <p className="px-1 text-[10px] font-bold text-muted">+{dateRows.length - 3} lịch khác</p> : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DayWeekCalendar({
+  dates,
+  rows,
+  onSelectRow,
+}: {
+  dates: Date[];
+  rows: TestDriveResponse[];
+  onSelectRow: (row: TestDriveResponse) => void;
+}) {
+  const weekdays = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  const visibleRows = rows.filter((row) => {
+    const appointment = rowDate(row);
+    const minutes = appointment.getHours() * 60 + appointment.getMinutes();
+    return (
+      dates.some((date) => rowDateKey(row) === localDateKey(date)) &&
+      minutes >= HOUR_START * 60 &&
+      minutes < HOUR_END * 60
+    );
+  });
+
+  return (
+    <div className="thin-scrollbar overflow-x-auto">
+      <div className="min-w-[760px]">
+        <div
+          className="grid border-b border-line bg-white"
+          style={{ gridTemplateColumns: `64px repeat(${dates.length}, minmax(0, 1fr))` }}
+        >
+          <div className="border-r border-line" />
+          {dates.map((date) => (
+            <div key={localDateKey(date)} className="border-r border-line px-2 py-3 text-center last:border-r-0">
+              <p className="text-[10px] font-bold text-muted">{weekdays[date.getDay()]}</p>
+              <p className={`mt-1 text-[13px] font-extrabold ${sameDay(date, new Date()) ? 'text-brand-600' : 'text-ink'}`}>
+                {date.getDate()}{' '}
+                <span className="text-[10px] font-semibold text-muted">
+                  {date.toLocaleDateString('vi-VN', { month: 'short' })}
+                </span>
+              </p>
+            </div>
+          ))}
+        </div>
+        <div className="grid" style={{ gridTemplateColumns: `64px repeat(${dates.length}, minmax(0, 1fr))` }}>
+          <div className="border-r border-line bg-white">
+            {Array.from({ length: HOUR_END - HOUR_START }, (_, index) => HOUR_START + index).map((hour) => (
+              <div key={hour} className="h-[68px] border-b border-line px-2 pt-1.5 text-right text-[10px] font-semibold text-muted">
+                {String(hour).padStart(2, '0')}:00
+              </div>
+            ))}
+          </div>
+          {dates.map((date) => {
+            const dateRows = visibleRows.filter((row) => rowDateKey(row) === localDateKey(date));
+            return (
+              <div key={localDateKey(date)} className="relative border-r border-line last:border-r-0">
+                {Array.from({ length: HOUR_END - HOUR_START }, (_, index) => (
+                  <div key={index} className="h-[68px] border-b border-line bg-white" />
+                ))}
+                {dateRows.map((row) => {
+                  const appointment = rowDate(row);
+                  const minutesFromStart =
+                    appointment.getHours() * 60 + appointment.getMinutes() - HOUR_START * 60;
+                  const top = (minutesFromStart / 60) * SLOT_HEIGHT + 3;
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => onSelectRow(row)}
+                      title={`${rowTime(row)} · ${rowCustomerName(row)} · ${row.vin}`}
+                      className={`absolute right-1 left-1 z-10 overflow-hidden rounded-lg border-l-[3px] p-1.5 text-left shadow-sm transition hover:brightness-[0.98] ${
+                        row.status === 'CANCELLED'
+                          ? 'border-rose-400 bg-rose-50 text-rose-800'
+                          : row.status === 'COMPLETED'
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                            : 'border-brand-500 bg-brand-50 text-brand-800'
+                      }`}
+                      style={{ top, height: SLOT_HEIGHT - 7 }}
+                    >
+                      <span className="block truncate text-[10px] font-extrabold tabular-nums">
+                        {rowTime(row)} · {rowCustomerName(row)}
+                      </span>
+                      <span className="mt-0.5 block truncate font-mono text-[9px]">{row.vin}</span>
+                      <span className="mt-0.5 block truncate text-[9px] opacity-75">
+                        {STATUS_LABEL[row.status].label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

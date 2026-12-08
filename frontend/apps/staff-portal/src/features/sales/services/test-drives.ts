@@ -1,20 +1,42 @@
-import { getSalesApi, postSalesApi, SalesApiError } from './sales-api';
-import type { CreateTestDriveRequest, PaginationMeta, TestDriveResponse } from '../types';
+import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
+import type {
+  CreateTestDriveRequest,
+  PaginationMeta,
+  TestDriveResponse,
+  TestDriveStatus,
+} from '../types';
 
 export interface TestDriveListResult {
   items: TestDriveResponse[];
   meta: PaginationMeta;
 }
 
+export interface TestDriveListFilters {
+  leadId?: string;
+  status?: TestDriveStatus;
+  from?: string;
+  to?: string;
+}
+
 async function listTestDrivePage(
-  leadId: string,
+  filters: TestDriveListFilters,
   page: number,
   accessToken: string,
 ): Promise<TestDriveListResult> {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: '100',
+    sort: 'appointmentDate,desc',
+  });
+  if (filters.leadId) params.set('leadId', filters.leadId);
+  if (filters.status) params.set('status', filters.status);
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+
   const payload = await getSalesApi<TestDriveResponse[]>(
     'test-drives',
     accessToken,
-    new URLSearchParams({ leadId, page: String(page), pageSize: '100', sort: 'appointmentDate,desc' }),
+    params,
   );
   if (!Array.isArray(payload.data) || !payload.meta || typeof payload.meta !== 'object') {
     throw new SalesApiError('Sales API trả về danh sách lịch lái thử không đúng cấu trúc mong đợi.');
@@ -22,19 +44,29 @@ async function listTestDrivePage(
   return { items: payload.data, meta: payload.meta };
 }
 
-export async function listLeadTestDrives(leadId: string, accessToken: string): Promise<TestDriveListResult> {
-  const firstPage = await listTestDrivePage(leadId, 1, accessToken);
+export async function listTestDrives(
+  accessToken: string,
+  filters: TestDriveListFilters = {},
+): Promise<TestDriveListResult> {
+  const firstPage = await listTestDrivePage(filters, 1, accessToken);
   if (firstPage.meta.totalPages <= 1) return firstPage;
 
   const otherPages = await Promise.all(
     Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
-      listTestDrivePage(leadId, index + 2, accessToken),
+      listTestDrivePage(filters, index + 2, accessToken),
     ),
   );
   return {
     items: [...firstPage.items, ...otherPages.flatMap((page) => page.items)],
     meta: firstPage.meta,
   };
+}
+
+export async function listLeadTestDrives(
+  leadId: string,
+  accessToken: string,
+): Promise<TestDriveListResult> {
+  return listTestDrives(accessToken, { leadId });
 }
 
 export async function createTestDrive(
@@ -44,6 +76,38 @@ export async function createTestDrive(
   const payload = await postSalesApi<TestDriveResponse>('test-drives', accessToken, request);
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về lịch lái thử vừa tạo không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function updateTestDriveStatus(
+  id: string,
+  status: TestDriveStatus,
+  accessToken: string,
+): Promise<TestDriveResponse> {
+  const payload = await patchSalesApi<TestDriveResponse>(
+    `test-drives/${encodeURIComponent(id)}/status`,
+    accessToken,
+    { status },
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về trạng thái lịch lái thử không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function updateTestDriveFeedback(
+  id: string,
+  feedbackNotes: string,
+  accessToken: string,
+): Promise<TestDriveResponse> {
+  const payload = await patchSalesApi<TestDriveResponse>(
+    `test-drives/${encodeURIComponent(id)}/feedback`,
+    accessToken,
+    { feedbackNotes },
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về phản hồi lịch lái thử không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }
