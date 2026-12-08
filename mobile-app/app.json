@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "mobile-app",
+    "name": "Mekong Auto 3S",
     "slug": "mobile-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,9 +8,11 @@
     "scheme": "mobileapp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.mekongauto.staff3s",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.mekongauto.staff3s",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -33,7 +35,24 @@
           "imageWidth": 96
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép Mekong Auto 3S sử dụng máy ảnh để quét mã VIN 17 ký tự và chụp ảnh tiếp nhận xe.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép Mekong Auto 3S truy cập thư viện ảnh để đính kèm ảnh tình trạng xe và giấy phép lái thử.",
+          "cameraPermission": "Cho phép Mekong Auto 3S sử dụng máy ảnh để chụp ảnh tình trạng xe và giấy phép lái thử.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
