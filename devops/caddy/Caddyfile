@@ -13,7 +13,7 @@
 	encode zstd gzip
 
 	@foreign_origin_customer {
-		path /api/v1/*
+		path /api/*
 		header Origin *
 		not header Origin https://{$BASE_DOMAIN:mekongauto3s.id.vn}
 		not header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
@@ -24,7 +24,7 @@
 
 	@portal_preflight {
 		method OPTIONS
-		path /api/v1/*
+		path /api/*
 		header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
 	handle @portal_preflight {
@@ -38,7 +38,7 @@
 
 	@portal_origin {
 		not method OPTIONS
-		path /api/v1/*
+		path /api/*
 		header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
 	header @portal_origin {
@@ -68,6 +68,20 @@
 		}
 		reverse_proxy api-gateway:8080 {
 			flush_interval -1
+			header_up -Origin
+		}
+	}
+
+	# Customer Portal Nginx sub-proxies (/api/workshop/* & /api/public/* -> workshop-service:8084):
+	# strip verified same-origin Origin header so workshop-service's localhost CORS list does not return 403.
+	@customer_nginx_api {
+		path /api/workshop/* /api/public/*
+	}
+	handle @customer_nginx_api {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy customer-portal:80 {
 			header_up -Origin
 		}
 	}
