@@ -13,7 +13,7 @@ import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
 import { LuxuryModalProvider, useLuxuryModal } from '../components/LuxuryModal';
 import { registerAuthSessionCallbacks } from '../services/axiosClient';
-import { COLORS, FONTS } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS } from '../theme/tokens';
 
 if (Platform.OS !== 'web') {
   void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -78,7 +78,7 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: COLORS.bg },
             }}
           >
-            <Stack.Screen name="index" />
+            <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
             <Stack.Screen name="advisor/dashboard" />
             <Stack.Screen name="technician/dashboard" />
             <Stack.Screen name="sales/dashboard" />

@@ -36,6 +36,7 @@ import { StaffHeader, StaffOverview } from '../../components/StaffShell';
 import { AutomotiveBackdrop } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
+import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { useRefresh } from '../../hooks/useRefresh';
 
 import { fuelLabel } from '../../utils/workshopDisplay';
@@ -795,23 +796,11 @@ function TechnicianWorkScreen() {
             );
           })
         )}
-        {USE_WORKSHOP_TECH_API && pageCount > 1 && (
-          <View style={styles.taskPagination}>
-            {currentPage > 0 && (
-              <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => changePage(currentPage - 1)}>
-                <Text style={styles.actionLabel}>Trang trước</Text>
-              </TouchableOpacity>
-            )}
-            <Text accessibilityLiveRegion="polite" style={styles.noticeText}>Trang {currentPage + 1} / {pageCount}</Text>
-            {currentPage + 1 < pageCount && (
-              <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => changePage(currentPage + 1)}>
-                <Text style={styles.actionLabel}>Trang sau</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
       </ScrollView>
 
+      {USE_WORKSHOP_TECH_API && pageCount > 1 && (
+        <WorkshopTaskPager currentPage={currentPage} pageCount={pageCount} onChangePage={changePage} />
+      )}
       <ImageViewer
         visible={viewerVisible}
         images={viewerImages}
@@ -853,7 +842,6 @@ const styles = StyleSheet.create({
 
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
   textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
-  taskPagination: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: SPACING.md },
   actionLabel: { fontFamily: FONTS.bold, color: COLORS.brand700, fontSize: 13 },
   filterRow: {
     flexDirection: 'row', backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.lg,

@@ -1,7 +1,9 @@
 // src/app/index.tsx
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Animated,
+  Easing,
+  Keyboard,
   KeyboardAvoidingView,
   PanResponder,
   Platform,
@@ -21,7 +23,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { COLORS, FONTS, SPACING } from '../theme/tokens';
+import { useReducedMotion } from 'react-native-reanimated';
+import { AUTOMOTIVE, COLORS, FONTS, SPACING } from '../theme/tokens';
+import { BrandIntro } from '../components/BrandIntro';
 import { MekongBrand } from '../components/StaffShell';
 import { useLuxuryModal } from '../components/LuxuryModal';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
@@ -31,9 +35,10 @@ import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffR
 const HERO_IMAGE = require('../../assets/images/brand/hilux-midnight.webp');
 
 type Step = 'welcome' | 'login';
+let hasVisitedAuth = false;
 
 const AUTH = {
-  background: '#080f20',
+  background: AUTOMOTIVE.authBackground,
   panel: 'rgba(23, 43, 70, 0.65)',
   input: 'rgba(4, 14, 30, 0.55)',
   line: 'rgba(172, 199, 240, 0.25)',
@@ -45,7 +50,10 @@ const AUTH = {
   selected: '#244875',
 };
 const nativeGlass = Platform.OS === 'ios' && isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
+const nativeMotion = Platform.OS !== 'web';
 const webBlur = Platform.OS === 'web' ? ({ backdropFilter: 'blur(22px)' } as ViewStyle) : undefined;
+const subscribeToStartupPreference = () => () => {};
+const serverMotionPreference = () => false;
 
 const THUMB_SIZE = 44;
 const TRACK_PADDING = 5;
@@ -68,18 +76,23 @@ function roleForUsername(username: string) {
     (role === 'TECHNICIAN' && ['tech', 'tech.staff01', 'tech.staff02'].includes(username)));
 }
 
-function StartControl({ onComplete }: { onComplete: () => void }) {
+function StartControl({ onComplete, reducedMotion }: { onComplete: () => void; reducedMotion: boolean }) {
   const [trackWidth, setTrackWidth] = useState(0);
   const [translateX] = useState(() => new Animated.Value(0));
   const maxX = Math.max(trackWidth - THUMB_SIZE - TRACK_PADDING * 2, 0);
 
   const panResponder = useMemo(() => {
-    const springBack = () =>
+    const springBack = () => {
+      if (reducedMotion) {
+        translateX.setValue(0);
+        return;
+      }
       Animated.spring(translateX, {
         toValue: 0,
-        useNativeDriver: true,
+        useNativeDriver: nativeMotion,
         bounciness: 6,
       }).start();
+    };
 
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -91,10 +104,14 @@ function StartControl({ onComplete }: { onComplete: () => void }) {
         if (Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) {
           onComplete();
         } else if (maxX > 0 && gesture.dx >= maxX * SWIPE_THRESHOLD) {
+          if (reducedMotion) {
+            onComplete();
+            return;
+          }
           Animated.timing(translateX, {
             toValue: maxX,
             duration: 120,
-            useNativeDriver: true,
+            useNativeDriver: nativeMotion,
           }).start(({ finished }) => {
             if (finished) onComplete();
           });
@@ -104,7 +121,7 @@ function StartControl({ onComplete }: { onComplete: () => void }) {
       },
       onPanResponderTerminate: springBack,
     });
-  }, [maxX, onComplete, translateX]);
+  }, [maxX, onComplete, reducedMotion, translateX]);
 
   const cueOpacity = translateX.interpolate({
     inputRange: [0, maxX || 1],
@@ -153,7 +170,14 @@ export default function AuthRoute() {
 }
 
 function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
+  const devicePrefersReducedMotion = useReducedMotion();
+  // Use the same first render on the web server and during hydration.
+  const reducedMotion = useSyncExternalStore(subscribeToStartupPreference, () => devicePrefersReducedMotion, serverMotionPreference);
   const [step, setStep] = useState<Step>(initialStep);
+  const [showIntro, setShowIntro] = useState(() => initialStep === 'welcome' && !hasVisitedAuth && !reducedMotion);
+  const introVisible = showIntro && !reducedMotion;
+  const [sceneProgress] = useState(() => new Animated.Value(1));
+  const departure = useRef<Animated.CompositeAnimation | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<MobileStaffRole>();
@@ -170,7 +194,42 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const loginHint = loginRole?.mode === 'identity' ? 'Dùng tài khoản nhân viên do nhóm cấp.'
     : loginRole?.mode === 'workshop' ? 'Dùng mật khẩu Workshop của tài khoản này.'
     : loginRole?.mode === 'demo' ? 'Tài khoản demo dùng mật khẩu 123.' : 'Chọn vai trò hoặc nhập tài khoản của bạn.';
-  const openLogin = useCallback(() => setStep('login'), []);
+
+  useEffect(() => { hasVisitedAuth = true; }, []);
+  const finishIntro = useCallback(() => setShowIntro(false), []);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    const arrival = Animated.timing(sceneProgress, {
+      toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: nativeMotion,
+    });
+    arrival.start();
+    return () => arrival.stop();
+  }, [reducedMotion, sceneProgress, step]);
+
+  useEffect(() => () => departure.current?.stop(), []);
+
+  const changeStep = useCallback((next: Step) => {
+    if (next === step || departure.current) return;
+    if (next === 'welcome') Keyboard.dismiss();
+    if (reducedMotion) {
+      setStep(next);
+      return;
+    }
+    const animation = Animated.timing(sceneProgress, {
+      toValue: 0, duration: 115, easing: Easing.in(Easing.quad), useNativeDriver: nativeMotion,
+    });
+    departure.current = animation;
+    animation.start(({ finished }) => {
+      departure.current = null;
+      if (finished) setStep(next);
+    });
+  }, [reducedMotion, sceneProgress, step]);
+  const openLogin = useCallback(() => changeStep('login'), [changeStep]);
+  const sceneMotion = {
+    opacity: sceneProgress,
+    transform: [{ translateY: sceneProgress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
+  };
 
   const handleLogin = async () => {
     if (signingIn) return;
@@ -239,7 +298,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
     return (
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
-        <View style={styles.welcomeFrame}>
+        <Animated.View style={[styles.welcomeFrame, sceneMotion]}
+          accessibilityElementsHidden={introVisible}
+          importantForAccessibility={introVisible ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={introVisible ? 'none' : 'auto'}>
           <Image source={HERO_IMAGE} style={styles.fullPhoto} contentFit="cover" accessible={false} />
           <View style={styles.heroShade} pointerEvents="none" />
           <SafeAreaView style={styles.fill}>
@@ -254,17 +316,18 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 <Text style={styles.heroSub}>Tiếp nhận xe, theo dõi công việc tại xưởng và tư vấn bán hàng.</Text>
               </View>
               <View style={styles.welcomeActions}>
-                <StartControl onComplete={openLogin} />
+                <StartControl onComplete={openLogin} reducedMotion={reducedMotion} />
               </View>
             </ScrollView>
           </SafeAreaView>
-        </View>
+        </Animated.View>
+        {introVisible && <BrandIntro onFinish={finishIntro} />}
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, sceneMotion]}>
       <StatusBar barStyle="light-content" />
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <View style={styles.loginPhoto}>
@@ -285,7 +348,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           >
             <View style={styles.loginNav}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Quay lại" style={styles.skipBtn}
-                onPress={() => setStep('welcome')}>
+                onPress={() => changeStep('welcome')}>
                 <Ionicons name="arrow-back" size={21} color={COLORS.white} />
               </TouchableOpacity>
               <MekongBrand width={126} tintColor={COLORS.white} />
@@ -453,7 +516,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </View>
+    </Animated.View>
   );
 }
 

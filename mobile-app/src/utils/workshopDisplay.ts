@@ -35,3 +35,9 @@ export function describeAssignment(tasks: Pick<WorkshopJobTask, 'technicianId'>[
   if (!assigned) return 'Chờ Quản đốc phân công. Hạng mục sẽ hiện trong danh sách của kỹ thuật viên được giao.';
   return `Đã giao ${assigned}/${tasks.length} hạng mục cho kỹ thuật viên.`;
 }
+
+export function parseWorkshopTaskPage(input: string, pageCount: number) {
+  if (!/^\d+$/.test(input.trim())) return undefined;
+  const page = Number(input);
+  return page >= 1 && page <= pageCount ? page - 1 : undefined;
+}

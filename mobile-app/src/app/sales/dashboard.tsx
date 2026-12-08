@@ -12,6 +12,7 @@ import {
   RefreshControl,
   Linking,
   Keyboard,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, Redirect, useRouter } from 'expo-router';
@@ -957,6 +958,8 @@ function SalesWorkScreen() {
           ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          automaticallyAdjustKeyboardInsets
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl

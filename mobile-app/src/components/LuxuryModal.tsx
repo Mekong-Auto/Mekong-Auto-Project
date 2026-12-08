@@ -3,11 +3,14 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
   Animated,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -77,12 +80,17 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   const [modalOptions, setModalOptions] = useState<ShowLuxuryModalOptions | null>(
     null
   );
+  const dismissal = useRef<{ action?: () => void; next?: ShowLuxuryModalOptions } | null>(null);
 
   const [fadeAnim] = useState(() => new Animated.Value(0));
   const [scaleAnim] = useState(() => new Animated.Value(0.92));
 
   const showModal = useCallback(
     (options: ShowLuxuryModalOptions) => {
+      if (dismissal.current) {
+        dismissal.current.next = options;
+        return;
+      }
       setModalOptions(options);
       setVisible(true);
       fadeAnim.setValue(0);
@@ -106,7 +114,21 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
     [fadeAnim, scaleAnim]
   );
 
-  const hideModal = useCallback(() => {
+  const finishDismissal = useCallback(() => {
+    const pending = dismissal.current;
+    if (!pending) return;
+    dismissal.current = null;
+    setModalOptions(null);
+    if (pending.next) {
+      showModal(pending.next);
+    } else {
+      pending.action?.();
+    }
+  }, [showModal]);
+
+  const dismiss = useCallback((action?: () => void) => {
+    if (!visible || dismissal.current) return;
+    dismissal.current = { action };
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -118,20 +140,14 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
         duration: 150,
         useNativeDriver: true,
       }),
-    ]).start(() => {
-      setVisible(false);
-      setModalOptions(null);
-    });
-  }, [fadeAnim, scaleAnim]);
+    ]).start(() => setVisible(false));
+  }, [fadeAnim, scaleAnim, visible]);
 
-  const handleActionPress = (action?: LuxuryModalAction) => {
-    hideModal();
-    if (action?.onPress) {
-      setTimeout(() => {
-        action.onPress?.();
-      }, 160);
-    }
-  };
+  const hideModal = useCallback(() => dismiss(), [dismiss]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' && !visible) finishDismissal();
+  }, [finishDismissal, visible]);
 
   const renderHeaderIcon = (type: LuxuryModalType) => {
     if (type === 'success') {
@@ -174,6 +190,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
         transparent
         animationType="none"
         statusBarTranslucent
+        onDismiss={Platform.OS === 'ios' ? finishDismissal : undefined}
         onRequestClose={() => {
           if (modalOptions?.dismissable !== false) hideModal();
         }}
@@ -302,7 +319,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                           : styles.actionBtnPrimary,
                       ]}
                       accessibilityRole="button"
-                      onPress={() => handleActionPress(act)}
+                      onPress={() => dismiss(act.onPress)}
                     >
                       <Text
                         style={[
