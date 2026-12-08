@@ -75,6 +75,17 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   JOB_TASK_APPROVAL_REJECTED: 'Hạng mục này đã bị khách hàng từ chối, không thể thực hiện.',
   RECEPTION_NOT_RECEIVED: 'Chỉ có thể tạo Lệnh sửa chữa từ phiếu tiếp nhận đã chốt bàn giao (RECEIVED).',
   RECEPTION_NOT_FOUND: 'Không tìm thấy phiếu tiếp nhận trong Workshop.',
+  RECEPTION_INVALID_STATE: 'Chỉ phiếu tiếp nhận đang ở trạng thái Đang kiểm tra (CHECKING) mới được chốt bàn giao.',
+  RECEPTION_NOT_WAITING: 'Phiếu tiếp nhận không ở trạng thái Đang chờ khoang.',
+  RECEPTION_NOT_CHECKING: 'Chỉ phiếu đang kiểm tra mới có thể đưa về trạng thái chờ khoang.',
+  RECEPTION_NOT_OPEN: 'Chỉ phiếu tiếp nhận đang mở mới có thể hủy.',
+  RECEPTION_ITEM_REQUIRED: 'Cần có ít nhất một hạng mục dịch vụ trước khi chốt bàn giao xe.',
+  WORKSHOP_AT_CAPACITY: 'Xưởng hiện đang hết khoang trống; phiếu tiếp tục ở trạng thái chờ.',
+  CUSTOMER_ACKNOWLEDGEMENT_REQUIRED: 'Cần xác nhận khách hàng đã đồng ý/ký bàn giao trước khi chốt phiếu.',
+  EXTERIOR_CHECKLIST_REQUIRED: 'Cần chọn ít nhất một mục trong checklist kiểm tra ngoại thất.',
+  HANDED_OVER_BY_REQUIRED: 'Vui lòng nhập tên người bàn giao xe.',
+  SAFETY_NOTE_REQUIRED: 'Cần ghi chú đánh giá khi bật cảnh báo an toàn.',
+  CANCEL_REASON_REQUIRED: 'Cần ghi rõ lý do hủy phiếu tiếp nhận.',
   OPEN_JOB_CARD_EXISTS: 'Xe này đã có một Lệnh sửa chữa đang mở trên Workshop.',
   SLOT_FULL: 'Khung giờ lịch hẹn đã đầy sức chứa khoang xưởng.',
   VEHICLE_NOT_FOUND: 'Không tìm thấy hồ sơ xe trong Workshop.',
@@ -253,6 +264,73 @@ export type WorkshopReceptionSummary = {
   createdAt?: string | null;
   checkingStartedAt?: string | null;
   receivedAt?: string | null;
+};
+
+export type WorkshopReceptionPhoto = {
+  id: string;
+  url: string;
+  contentType?: string | null;
+  createdAt?: string | null;
+};
+
+export type WorkshopReceptionItem = {
+  id: string;
+  itemType: string;
+  itemCode?: string | null;
+  name: string;
+  description?: string | null;
+  diagnosisStatus?: string | null;
+  approvalStatus?: string | null;
+  repairAuthorized?: boolean;
+};
+
+export type WorkshopReceptionDetail = {
+  id: string;
+  receptionCode: string;
+  receptionType: string;
+  appointmentId?: string | null;
+  vin: string;
+  customerId: string;
+  status: string;
+  checkInNote?: string | null;
+  handedOverBy?: string | null;
+  safetyWarningFlag?: boolean;
+  safetyNote?: string | null;
+  exteriorChecklist?: string[] | null;
+  interiorNote?: string | null;
+  odometerAtReception?: number | null;
+  fuelLevel?: string | null;
+  additionalDamageNote?: string | null;
+  customerAcknowledged?: boolean;
+  receivedAt?: string | null;
+  items?: WorkshopReceptionItem[] | null;
+  photos?: WorkshopReceptionPhoto[] | null;
+};
+
+export type WalkInReceptionDraft = {
+  customerId: string;
+  vin: string;
+  licensePlate: string;
+  customerName?: string;
+  customerPhone?: string;
+  brand?: string;
+  model?: string;
+  productionYear?: number;
+  currentMileage?: number;
+  initialItemName: string;
+  note?: string;
+};
+
+export type FinalizeReceptionDraft = {
+  handedOverBy: string;
+  odometerAtReception: number;
+  fuelLevel: string;
+  exteriorChecklist: string[];
+  interiorNote?: string;
+  additionalDamageNote?: string;
+  safetyWarningFlag?: boolean;
+  safetyNote?: string;
+  customerAcknowledged: boolean;
 };
 
 type ReceptionListResponse = {
@@ -480,7 +558,7 @@ function requireJobCard(card: WorkshopJobCard, expectedId?: string): WorkshopJob
   return { ...card, intakePhotos };
 }
 
-async function uploadPhoto(id: string, photo: IntakePhoto): Promise<WorkshopJobCard> {
+function buildPhotoFormData(photo: IntakePhoto): FormData {
   const type = photoMimeType(photo);
   const name = `intake.${PHOTO_EXTENSIONS[type]}`;
   const files = new FormData();
@@ -491,6 +569,24 @@ async function uploadPhoto(id: string, photo: IntakePhoto): Promise<WorkshopJobC
     // React Native FormData supports file objects backed by a device URI.
     files.append('files', { uri: photo.uri, name, type } as unknown as Blob);
   }
+  return files;
+}
+
+function normalizeReceptionDetail(reception: WorkshopReceptionDetail): WorkshopReceptionDetail {
+  if (!reception || typeof reception.id !== 'string' || !isWorkshopId(reception.id)) {
+    throw new Error('Workshop không trả về phiếu tiếp nhận hợp lệ.');
+  }
+  const photos = Array.isArray(reception.photos)
+    ? reception.photos.map((photo) => ({
+      ...photo,
+      url: workshopPhotoUrls([photo.url])[0] ?? photo.url,
+    }))
+    : reception.photos;
+  return { ...reception, photos };
+}
+
+async function uploadPhoto(id: string, photo: IntakePhoto): Promise<WorkshopJobCard> {
+  const files = buildPhotoFormData(photo);
   return requireJobCard(await request<WorkshopJobCard>({
     method: 'POST',
     url: `/services/job-cards/${id}/intake-photos`,
@@ -638,6 +734,145 @@ export const workshopIntakeService = {
       method: 'POST',
       url: `/services/job-cards/from-reception/${receptionId}`,
       ...(data ? { data } : {}),
+    }));
+  },
+
+  async getReception(receptionId: string): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      url: `/services/receptions/${receptionId}`,
+    }));
+  },
+
+  async checkInAppointmentToReception(appointmentId: string, note?: string): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(appointmentId)) throw new Error('Mã lịch hẹn Workshop không hợp lệ.');
+    const cleanNote = note?.trim();
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: '/services/receptions/check-in',
+      data: { appointmentId, ...(cleanNote ? { note: cleanNote } : {}) },
+    }));
+  },
+
+  async createWalkInReception(draft: WalkInReceptionDraft): Promise<WorkshopReceptionDetail> {
+    const vin = draft.vin.trim().toUpperCase();
+    const customerId = draft.customerId.trim().toLowerCase();
+    const licensePlate = draft.licensePlate.trim().toUpperCase();
+    const itemName = draft.initialItemName.trim();
+    if (!isWorkshopVin(vin)) throw new Error('VIN Workshop phải có 17 ký tự hợp lệ.');
+    if (!isWorkshopId(customerId)) throw new Error('Nhập đúng UUID của khách hàng.');
+    if (!licensePlate || licensePlate.length > 16) throw new Error('Biển số không hợp lệ.');
+    if (!itemName) throw new Error('Vui lòng nhập hạng mục tiếp nhận hoặc yêu cầu kiểm tra ban đầu.');
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: '/services/receptions/walk-ins',
+      data: {
+        customerId,
+        vin,
+        licensePlate,
+        ...(draft.customerName?.trim() ? { customerName: draft.customerName.trim() } : {}),
+        ...(draft.customerPhone?.trim() ? { customerPhone: draft.customerPhone.trim() } : {}),
+        ...(draft.brand?.trim() ? { brand: draft.brand.trim() } : {}),
+        ...(draft.model?.trim() ? { model: draft.model.trim() } : {}),
+        ...(draft.productionYear ? { productionYear: draft.productionYear } : {}),
+        ...(draft.currentMileage != null ? { currentMileage: draft.currentMileage } : {}),
+        items: [{ itemType: 'DIAGNOSTIC', name: itemName }],
+        ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
+      },
+    }));
+  },
+
+  async startReceptionChecking(receptionId: string): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: `/services/receptions/${receptionId}/start-checking`,
+    }));
+  },
+
+  async returnReceptionToWaiting(receptionId: string): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: `/services/receptions/${receptionId}/waiting`,
+    }));
+  },
+
+  async addReceptionItem(
+    receptionId: string,
+    name: string,
+    itemType: 'DIAGNOSTIC' | 'REPAIR' = 'DIAGNOSTIC',
+    description?: string,
+  ): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('Vui lòng nhập tên hạng mục dịch vụ.');
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: `/services/receptions/${receptionId}/items`,
+      data: {
+        itemType,
+        name: cleanName,
+        ...(description?.trim() ? { description: description.trim() } : {}),
+      },
+    }));
+  },
+
+  async uploadReceptionPhoto(receptionId: string, photo: IntakePhoto): Promise<WorkshopReceptionPhoto[]> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const files = buildPhotoFormData(photo);
+    const uploaded = await request<WorkshopReceptionPhoto[]>({
+      method: 'POST',
+      url: `/services/receptions/${receptionId}/intake-images`,
+      data: files,
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 45000,
+    });
+    return Array.isArray(uploaded)
+      ? uploaded.map((item) => ({ ...item, url: workshopPhotoUrls([item.url])[0] ?? item.url }))
+      : [];
+  },
+
+  async finalizeReception(receptionId: string, draft: FinalizeReceptionDraft): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const handedOverBy = draft.handedOverBy.trim();
+    const checklist = [...new Set(draft.exteriorChecklist.map((item) => item.trim()).filter(Boolean))];
+    if (!handedOverBy) throw new Error('Vui lòng nhập tên người bàn giao xe.');
+    if (!Number.isInteger(draft.odometerAtReception) || draft.odometerAtReception < 0) {
+      throw new Error('Số ODO tiếp nhận phải là số nguyên không âm.');
+    }
+    if (!checklist.length) throw new Error('Cần chọn ít nhất một mục kiểm tra ngoại thất.');
+    if (draft.safetyWarningFlag && !draft.safetyNote?.trim()) {
+      throw new Error('Vui lòng nhập ghi chú cảnh báo an toàn.');
+    }
+    if (!draft.customerAcknowledged) {
+      throw new Error('Cần xác nhận khách hàng đã ký/đồng ý bàn giao xe.');
+    }
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: `/services/receptions/${receptionId}/received`,
+      data: {
+        handedOverBy,
+        odometerAtReception: draft.odometerAtReception,
+        fuelLevel: draft.fuelLevel,
+        exteriorChecklist: checklist,
+        ...(draft.interiorNote?.trim() ? { interiorNote: draft.interiorNote.trim() } : {}),
+        ...(draft.additionalDamageNote?.trim() ? { additionalDamageNote: draft.additionalDamageNote.trim() } : {}),
+        safetyWarningFlag: Boolean(draft.safetyWarningFlag),
+        ...(draft.safetyNote?.trim() ? { safetyNote: draft.safetyNote.trim() } : {}),
+        customerAcknowledged: true,
+      },
+    }));
+  },
+
+  async cancelReception(receptionId: string, reason: string): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const cleanReason = reason.trim();
+    if (!cleanReason) throw new Error('Vui lòng nhập lý do hủy phiếu tiếp nhận.');
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'POST',
+      url: `/services/receptions/${receptionId}/cancel`,
+      data: { reason: cleanReason },
     }));
   },
 

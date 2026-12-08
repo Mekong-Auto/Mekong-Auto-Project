@@ -851,3 +851,81 @@ test('live release APK env uses Identity Bearer JWT instead of Basic Auth for Wo
   assert.equal(seenAuth[0].auth, undefined);
   assert.equal(seenAuth[0].header, 'Bearer live-jwt-token');
 });
+
+test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waiting, item, photo upload, finalize RECEIVED and cancel', async () => {
+  const receptionId = '77777777-7777-4777-8777-777777777001';
+  const apptId = '77777777-7777-4777-8777-777777777002';
+  const baseReception = {
+    id: receptionId, receptionCode: 'REC-2026-100', receptionType: 'APPOINTMENT',
+    appointmentId: apptId, vin, customerId, status: 'WAITING', items: [], photos: [],
+  };
+  const calls = [];
+  const service = loadService(({ method, url, data }) => {
+    calls.push(`${method ?? 'GET'} ${url}`);
+    if (url === '/services/service-bays') return [];
+    if (url === '/services/receptions/check-in') {
+      assert.equal(data.appointmentId, apptId);
+      assert.equal(data.note, 'Khách đã tới quầy');
+      return baseReception;
+    }
+    if (url === '/services/receptions/walk-ins') {
+      assert.equal(data.vin, vin);
+      assert.equal(data.items[0].itemType, 'DIAGNOSTIC');
+      return { ...baseReception, receptionType: 'WALK_IN', status: 'CHECKING' };
+    }
+    if (url === `/services/receptions/${receptionId}/start-checking`) return { ...baseReception, status: 'CHECKING' };
+    if (url === `/services/receptions/${receptionId}/waiting`) return { ...baseReception, status: 'WAITING' };
+    if (url === `/services/receptions/${receptionId}/items`) {
+      assert.equal(data.itemType, 'DIAGNOSTIC');
+      assert.equal(data.name, 'Kiểm tra gầm');
+      return { ...baseReception, status: 'CHECKING', items: [{ id: cardId, itemType: 'DIAGNOSTIC', name: data.name }] };
+    }
+    if (url === `/services/receptions/${receptionId}/intake-images`) {
+      assert.equal(data.get('files').type, 'image/webp');
+      return [{ id: cardId, url: 'http://localhost:9000/workshop/rec.webp', contentType: 'image/webp' }];
+    }
+    if (url === `/services/receptions/${receptionId}/received`) {
+      assert.equal(data.handedOverBy, 'Nguyễn Văn An');
+      assert.equal(data.odometerAtReception, 15200);
+      assert.equal(data.customerAcknowledged, true);
+      assert.deepEqual(Array.from(data.exteriorChecklist), ['Cản trước', 'Mâm & Lốp']);
+      return { ...baseReception, status: 'RECEIVED', handedOverBy: data.handedOverBy };
+    }
+    if (url === `/services/receptions/${receptionId}/cancel`) {
+      assert.equal(data.reason, 'Khách đổi lịch');
+      return { ...baseReception, status: 'CANCELLED' };
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  }, { host: '10.0.2.2' });
+
+  await service.signIn('advisor', 'dev-password');
+  const checkedIn = await service.checkInAppointmentToReception(apptId, 'Khách đã tới quầy');
+  assert.equal(checkedIn.status, 'WAITING');
+
+  const walkIn = await service.createWalkInReception({
+    customerId, vin, licensePlate: '51A-TEST01', initialItemName: 'Kiểm tra phanh',
+  });
+  assert.equal(walkIn.receptionType, 'WALK_IN');
+
+  assert.equal((await service.startReceptionChecking(receptionId)).status, 'CHECKING');
+  assert.equal((await service.returnReceptionToWaiting(receptionId)).status, 'WAITING');
+  assert.equal((await service.addReceptionItem(receptionId, 'Kiểm tra gầm')).items.length, 1);
+
+  const webp = new File(['img'], 'rec.webp', { type: 'image/webp' });
+  const photos = await service.uploadReceptionPhoto(receptionId, { uri: 'blob:rec.webp', fileName: 'rec.webp', mimeType: 'image/webp', file: webp });
+  assert.equal(photos[0].url, 'http://10.0.2.2:9000/workshop/rec.webp');
+
+  await assert.rejects(service.finalizeReception(receptionId, {
+    handedOverBy: 'Nguyễn Văn An', odometerAtReception: 15200, fuelLevel: 'HALF',
+    exteriorChecklist: ['Cản trước'], customerAcknowledged: false,
+  }), /ký\/đồng ý/);
+
+  const finalized = await service.finalizeReception(receptionId, {
+    handedOverBy: 'Nguyễn Văn An', odometerAtReception: 15200, fuelLevel: 'HALF',
+    exteriorChecklist: ['Cản trước', 'Mâm & Lốp'], customerAcknowledged: true,
+  });
+  assert.equal(finalized.status, 'RECEIVED');
+
+  assert.equal((await service.cancelReception(receptionId, 'Khách đổi lịch')).status, 'CANCELLED');
+  assert.equal(calls.length, 9);
+});

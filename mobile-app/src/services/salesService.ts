@@ -149,6 +149,17 @@ export type SalesQuotationRecord = SalesQuotation & {
   valid_until?: string | null;
 };
 
+export type CreateLeadDraft = {
+  contactFullName: string;
+  contactPhone: string;
+  contactEmail?: string;
+  contactAddress?: string;
+  interestedModelId: number;
+  source: Lead['source'];
+  budgetMin?: number;
+  budgetMax?: number;
+};
+
 export type SalesTestDriveRecord = Omit<TestDriveAppointment, 'license_image_url'> & {
   customer_name: string;
   has_license_image: boolean;
@@ -285,6 +296,63 @@ function requireUploadedLicense(value: string): string {
     // Local camera URIs and missing URLs cannot be read by Sales.
   }
   throw new Error('Ảnh bằng lái cần được tải lên kho lưu trữ bảo mật trước khi đặt lịch.');
+}
+
+const LEAD_PHONE_PATTERN = /^\+?[0-9]{9,15}$/;
+const SIMPLE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function mapLeadResponse(item: LeadResponse): Lead {
+  const rawAiStatus = typeof item.aiScoringStatus === 'string' && item.aiScoringStatus.trim()
+    ? item.aiScoringStatus.trim().toUpperCase()
+    : null;
+  const hasValidScore = typeof item.score === 'number' && Number.isFinite(item.score);
+  // Chỉ hiển thị điểm/phân loại như kết quả AI khi backend xác nhận SCORED (hoặc tương thích payload cũ chưa có aiScoringStatus).
+  const verifiedAi = rawAiStatus === null
+    ? hasValidScore && Boolean(item.temperature)
+    : rawAiStatus === 'SCORED' && hasValidScore && Boolean(item.temperature);
+  const customerId = item.customerId ?? item.customer?.id ?? null;
+  return {
+    lead_id: item.id,
+    lead_code: typeof item.leadCode === 'string' ? item.leadCode.trim() || undefined : undefined,
+    customer_id: customerId,
+    customer_name: item.customer?.fullName?.trim() || item.contactFullName?.trim() || 'Khách hàng tiềm năng',
+    customer_phone: item.customer?.phone?.trim() || item.contactPhone?.trim() || '',
+    contact_email: item.contactEmail?.trim() || null,
+    contact_address: item.contactAddress?.trim() || null,
+    is_converted_customer: Boolean(customerId),
+    assigned_sales_staff_id: item.assignedSalesStaffId ?? '',
+    source: item.source,
+    interested_model_id: item.interestedModelId ?? 0,
+    interested_model_name: resolveInterestedModelName(item.interestedModelId),
+    lead_status: item.status,
+    ai_score: verifiedAi ? (item.score ?? null) : null,
+    ai_classification: verifiedAi ? (item.temperature ?? null) : null,
+    ai_scoring_status: rawAiStatus,
+    ai_model_version: verifiedAi && typeof item.aiModelVersion === 'string' ? item.aiModelVersion.trim() || null : null,
+    ai_scored_at: verifiedAi ? (item.aiScoredAt ?? null) : null,
+    last_contact_date: item.lastContactDate,
+    next_follow_up_date: item.nextFollowUpDate,
+  };
+}
+
+function mapTestDriveRecord(drive: TestDriveResponse): SalesTestDriveRecord {
+  if (!drive?.id || !drive.vin || !Number.isFinite(Date.parse(drive.appointmentDate)) ||
+    !['SCHEDULED', 'COMPLETED', 'CANCELLED'].includes(drive.status)) {
+    throw new Error('Sales trả về lịch lái thử không hợp lệ.');
+  }
+  return {
+    appointment_id: drive.id,
+    lead_id: drive.leadId,
+    customer_id: drive.customerId ?? null,
+    customer_name: drive.customer?.fullName?.trim() || 'Khách hàng',
+    vehicle_inventory_id: drive.vin,
+    sales_staff_id: drive.salesStaffId,
+    appointment_date: drive.appointmentDate,
+    status: drive.status,
+    feedback_notes: drive.feedbackNotes,
+    has_license_image: Boolean(drive.licenseImageUrl),
+    license_image_id: managedLicenseId(drive.licenseImageUrl, drive.leadId),
+  };
 }
 
 // 1. Dữ liệu giả lập Khách tiềm năng kèm điểm AI (Bảng leads - mekong_sales & FastAPI SV09)
@@ -477,40 +545,89 @@ export const salesService = {
       throw new Error('Sales chưa trả về danh sách khách hàng hợp lệ.');
     }
     return data.data
-      .map((item): Lead => {
-        const rawAiStatus = typeof item.aiScoringStatus === 'string' && item.aiScoringStatus.trim()
-          ? item.aiScoringStatus.trim().toUpperCase()
-          : null;
-        const hasValidScore = typeof item.score === 'number' && Number.isFinite(item.score);
-        // Chỉ hiển thị điểm/phân loại như kết quả AI khi backend xác nhận SCORED (hoặc tương thích payload cũ chưa có aiScoringStatus).
-        const verifiedAi = rawAiStatus === null
-          ? hasValidScore && Boolean(item.temperature)
-          : rawAiStatus === 'SCORED' && hasValidScore && Boolean(item.temperature);
-        const customerId = item.customerId ?? item.customer?.id ?? null;
-        return {
-          lead_id: item.id,
-          lead_code: typeof item.leadCode === 'string' ? item.leadCode.trim() || undefined : undefined,
-          customer_id: customerId,
-          customer_name: item.customer?.fullName?.trim() || item.contactFullName?.trim() || 'Khách hàng tiềm năng',
-          customer_phone: item.customer?.phone?.trim() || item.contactPhone?.trim() || '',
-          contact_email: item.contactEmail?.trim() || null,
-          contact_address: item.contactAddress?.trim() || null,
-          is_converted_customer: Boolean(customerId),
-          assigned_sales_staff_id: item.assignedSalesStaffId ?? '',
-          source: item.source,
-          interested_model_id: item.interestedModelId ?? 0,
-          interested_model_name: resolveInterestedModelName(item.interestedModelId),
-          lead_status: item.status,
-          ai_score: verifiedAi ? (item.score ?? null) : null,
-          ai_classification: verifiedAi ? (item.temperature ?? null) : null,
-          ai_scoring_status: rawAiStatus,
-          ai_model_version: verifiedAi && typeof item.aiModelVersion === 'string' ? item.aiModelVersion.trim() || null : null,
-          ai_scored_at: verifiedAi ? (item.aiScoredAt ?? null) : null,
-          last_contact_date: item.lastContactDate,
-          next_follow_up_date: item.nextFollowUpDate,
-        };
-      })
+      .map(mapLeadResponse)
       .sort((a, b) => (b.ai_score ?? -1) - (a.ai_score ?? -1));
+  },
+
+  async createLead(draft: CreateLeadDraft): Promise<Lead> {
+    const contactFullName = draft.contactFullName.trim();
+    const contactPhone = draft.contactPhone.trim();
+    const contactEmail = draft.contactEmail?.trim() || undefined;
+    const contactAddress = draft.contactAddress?.trim() || undefined;
+    if (!contactFullName || contactFullName.length > 160) {
+      throw new Error('Vui lòng nhập họ tên khách hàng (tối đa 160 ký tự).');
+    }
+    if (!LEAD_PHONE_PATTERN.test(contactPhone)) {
+      throw new Error('Số điện thoại phải gồm 9–15 chữ số (có thể có dấu + ở đầu).');
+    }
+    if (contactEmail && (contactEmail.length > 128 || !SIMPLE_EMAIL_PATTERN.test(contactEmail))) {
+      throw new Error('Địa chỉ email không hợp lệ.');
+    }
+    if (contactAddress && contactAddress.length > 500) {
+      throw new Error('Địa chỉ liên hệ không được vượt quá 500 ký tự.');
+    }
+    if (!Number.isInteger(draft.interestedModelId) || draft.interestedModelId <= 0) {
+      throw new Error('Vui lòng chọn dòng xe khách hàng quan tâm.');
+    }
+    if (draft.budgetMin !== undefined && (!Number.isFinite(draft.budgetMin) || draft.budgetMin < 0)) {
+      throw new Error('Ngân sách tối thiểu phải là số không âm.');
+    }
+    if (draft.budgetMax !== undefined && (!Number.isFinite(draft.budgetMax) || draft.budgetMax < 0)) {
+      throw new Error('Ngân sách tối đa phải là số không âm.');
+    }
+    if (draft.budgetMin !== undefined && draft.budgetMax !== undefined && draft.budgetMax < draft.budgetMin) {
+      throw new Error('Ngân sách tối đa không được nhỏ hơn ngân sách tối thiểu.');
+    }
+
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 400));
+      const hasBudget = draft.budgetMin !== undefined || draft.budgetMax !== undefined;
+      const supportedModel = draft.interestedModelId >= 1 && draft.interestedModelId <= 3;
+      const aiStatus = !hasBudget ? 'INSUFFICIENT_DATA' : !supportedModel ? 'UNSUPPORTED_INPUT' : 'SCORED';
+      const demoScore = aiStatus === 'SCORED'
+        ? (draft.budgetMax ?? draft.budgetMin ?? 0) >= 850000000 ? 84.5 : 62.0
+        : null;
+      const demoClass = demoScore === null ? null : demoScore >= 75 ? 'HOT' : demoScore >= 50 ? 'WARM' : 'COLD';
+      const created: Lead = {
+        lead_id: demoRecordId('LEAD'),
+        lead_code: `LEAD-2026-${String(Math.floor(1000 + Math.random() * 9000))}`,
+        customer_id: null,
+        customer_name: contactFullName,
+        customer_phone: contactPhone,
+        contact_email: contactEmail ?? null,
+        contact_address: contactAddress ?? null,
+        is_converted_customer: false,
+        assigned_sales_staff_id: 'sales-uuid-01',
+        source: draft.source,
+        interested_model_id: draft.interestedModelId,
+        interested_model_name: resolveInterestedModelName(draft.interestedModelId),
+        lead_status: 'NEW',
+        ai_score: demoScore,
+        ai_classification: demoClass,
+        ai_scoring_status: aiStatus,
+        ai_model_version: aiStatus === 'SCORED' ? 'rf-balanced-v1' : null,
+        ai_scored_at: aiStatus === 'SCORED' ? new Date().toISOString() : null,
+      };
+      MOCK_LEADS.unshift(created);
+      return created;
+    }
+
+    const body: Record<string, unknown> = {
+      contactFullName,
+      contactPhone,
+      interestedModelId: draft.interestedModelId,
+      source: draft.source,
+      ...(contactEmail ? { contactEmail } : {}),
+      ...(contactAddress ? { contactAddress } : {}),
+      ...(draft.budgetMin !== undefined ? { budgetMin: draft.budgetMin } : {}),
+      ...(draft.budgetMax !== undefined ? { budgetMax: draft.budgetMax } : {}),
+    };
+    const url = resolveServiceUrl('sales', '/sales/leads');
+    const { data } = await axiosClient.post<SalesResponse<LeadResponse>>(url, body);
+    if (!data?.data?.id || !data.data.status) {
+      throw new Error('Sales chưa xác nhận được hồ sơ Lead vừa tạo.');
+    }
+    return mapLeadResponse(data.data);
   },
 
   async uploadTestDriveLicense(leadId: string, photo: SalesLicenseAttachment): Promise<string> {
@@ -636,25 +753,67 @@ export const salesService = {
       params: { page: 1, pageSize: 20, sort: 'appointmentDate,desc' },
     });
     if (!Array.isArray(data?.data)) throw new Error('Sales chưa trả về danh sách lịch lái thử hợp lệ.');
-    return data.data.map((drive) => {
-      if (!drive?.id || !drive.vin || !Number.isFinite(Date.parse(drive.appointmentDate)) ||
-        !['SCHEDULED', 'COMPLETED', 'CANCELLED'].includes(drive.status)) {
-        throw new Error('Sales trả về lịch lái thử không hợp lệ.');
+    return data.data.map(mapTestDriveRecord);
+  },
+
+  async updateTestDriveStatus(
+    appointmentId: string,
+    status: 'COMPLETED' | 'CANCELLED',
+  ): Promise<SalesTestDriveRecord> {
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 300));
+      const existing = readDemoSalesRecords('testDrives').find((item) => item.appointment_id === appointmentId);
+      if (!existing) throw new Error('Không tìm thấy lịch lái thử demo này.');
+      if (existing.status !== 'SCHEDULED') {
+        throw new Error('Chỉ có thể cập nhật lịch lái thử đang ở trạng thái Đã đặt lịch.');
       }
+      const updated = { ...existing, status };
+      saveDemoSalesRecord('testDrives', updated.appointment_id, updated);
       return {
-        appointment_id: drive.id,
-        lead_id: drive.leadId,
-        customer_id: drive.customerId ?? null,
-        customer_name: drive.customer?.fullName?.trim() || 'Khách hàng',
-        vehicle_inventory_id: drive.vin,
-        sales_staff_id: drive.salesStaffId,
-        appointment_date: drive.appointmentDate,
-        status: drive.status,
-        feedback_notes: drive.feedbackNotes,
-        has_license_image: Boolean(drive.licenseImageUrl),
-        license_image_id: managedLicenseId(drive.licenseImageUrl, drive.leadId),
+        ...updated,
+        has_license_image: false,
       };
-    });
+    }
+    if (!uuidPattern.test(appointmentId)) throw new Error('Mã lịch lái thử không hợp lệ.');
+    const url = resolveServiceUrl('sales', `/sales/test-drives/${encodeURIComponent(appointmentId)}/status`);
+    const { data } = await axiosClient.patch<SalesResponse<TestDriveResponse>>(url, { status });
+    const record = mapTestDriveRecord(data?.data);
+    if (record.appointment_id !== appointmentId || record.status !== status) {
+      throw new Error('Sales chưa xác nhận được trạng thái mới của lịch lái thử.');
+    }
+    return record;
+  },
+
+  async updateTestDriveFeedback(
+    appointmentId: string,
+    feedbackNotes: string,
+  ): Promise<SalesTestDriveRecord> {
+    const cleanNotes = feedbackNotes.trim();
+    if (!cleanNotes || cleanNotes.length > 1000) {
+      throw new Error('Vui lòng nhập phản hồi sau lái thử (tối đa 1.000 ký tự).');
+    }
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 300));
+      const existing = readDemoSalesRecords('testDrives').find((item) => item.appointment_id === appointmentId);
+      if (!existing) throw new Error('Không tìm thấy lịch lái thử demo này.');
+      if (existing.status !== 'COMPLETED') {
+        throw new Error('Chỉ có thể ghi phản hồi cho lịch lái thử đã hoàn thành.');
+      }
+      const updated = { ...existing, feedback_notes: cleanNotes };
+      saveDemoSalesRecord('testDrives', updated.appointment_id, updated);
+      return {
+        ...updated,
+        has_license_image: false,
+      };
+    }
+    if (!uuidPattern.test(appointmentId)) throw new Error('Mã lịch lái thử không hợp lệ.');
+    const url = resolveServiceUrl('sales', `/sales/test-drives/${encodeURIComponent(appointmentId)}/feedback`);
+    const { data } = await axiosClient.patch<SalesResponse<TestDriveResponse>>(url, { feedbackNotes: cleanNotes });
+    const record = mapTestDriveRecord(data?.data);
+    if (record.appointment_id !== appointmentId) {
+      throw new Error('Sales chưa xác nhận được phản hồi sau lái thử.');
+    }
+    return record;
   },
 
   // Lấy danh sách kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)

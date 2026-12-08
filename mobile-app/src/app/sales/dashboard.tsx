@@ -41,6 +41,8 @@ import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory'
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
 import { SalesAppointmentPicker } from '../../components/SalesAppointmentPicker';
+import { SalesLeadCreateModal } from '../../components/SalesLeadCreateModal';
+import { SalesTestDriveActions } from '../../components/SalesTestDriveActions';
 import { defaultSalesAppointment, formatSalesAppointment } from '../../utils/salesAppointment';
 
 const normalizeViText = (input?: string): string => {
@@ -200,6 +202,7 @@ function SalesWorkScreen() {
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
 
   const [leadFilter, setLeadFilter] = useState<LeadFilterType>('ALL');
+  const [createLeadOpen, setCreateLeadOpen] = useState(false);
 
   const [vinSearchInput, setVinSearchInput] = useState('');
   const [debouncedVinQuery, setDebouncedVinQuery] = useState('');
@@ -420,6 +423,60 @@ function SalesWorkScreen() {
 
   const handleToggleLeadChip = (target: LeadFilterType) => {
     setLeadFilter((prev) => (prev === target ? 'ALL' : target));
+  };
+
+  const handleLeadCreated = (created: Lead) => {
+    setCreateLeadOpen(false);
+    setLeads((current) => [created, ...current.filter((item) => item.lead_id !== created.lead_id)]);
+    setSelectedLead(created);
+    setLeadFilter('ALL');
+    const aiSummary = created.ai_classification && created.ai_score !== null
+      ? `${created.ai_classification === 'HOT' ? 'Nóng' : created.ai_classification === 'WARM' ? 'Ấm' : 'Lạnh'} · ${created.ai_score} điểm`
+      : created.ai_scoring_status === 'UNSUPPORTED_INPUT'
+        ? 'Không hỗ trợ AI (dòng xe ngoài phạm vi mô hình)'
+        : created.ai_scoring_status === 'INSUFFICIENT_DATA'
+          ? 'Chưa đủ dữ liệu chấm AI'
+          : created.ai_scoring_status === 'UNAVAILABLE' || created.ai_scoring_status === 'INVALID_RESPONSE'
+            ? 'AI tạm không khả dụng'
+            : 'Chưa chấm AI';
+    showModal({
+      type: 'success',
+      title: USE_MOCK_API ? 'Đã tạo Lead demo' : 'Đã tạo khách hàng tiềm năng',
+      receipt: {
+        code: created.lead_code ?? created.lead_id,
+        badgeText: created.ai_classification ?? 'LEAD MỚI',
+        primaryLabel: 'Khách hàng tiềm năng',
+        primaryValue: created.customer_name,
+        rows: [
+          { label: 'Số điện thoại', value: created.customer_phone || '—' },
+          { label: 'Dòng xe quan tâm', value: created.interested_model_name ?? '—' },
+          { label: 'Chấm điểm AI', value: aiSummary, highlight: true },
+          ...(created.ai_model_version ? [{ label: 'Mô hình AI', value: created.ai_model_version }] : []),
+        ],
+      },
+    });
+  };
+
+  const handleUpdateTestDriveStatus = async (appointmentId: string, nextStatus: 'COMPLETED' | 'CANCELLED') => {
+    const updated = await salesService.updateTestDriveStatus(appointmentId, nextStatus);
+    if (USE_MOCK_API) {
+      setHistory(salesService.getDemoSalesHistory());
+    } else {
+      setLiveTestDrives((current) =>
+        current.map((item) => (item.appointment_id === appointmentId ? { ...item, ...updated } : item)),
+      );
+    }
+  };
+
+  const handleSaveTestDriveFeedback = async (appointmentId: string, feedbackNotes: string) => {
+    const updated = await salesService.updateTestDriveFeedback(appointmentId, feedbackNotes);
+    if (USE_MOCK_API) {
+      setHistory(salesService.getDemoSalesHistory());
+    } else {
+      setLiveTestDrives((current) =>
+        current.map((item) => (item.appointment_id === appointmentId ? { ...item, ...updated } : item)),
+      );
+    }
   };
 
   const handlePickLicensePhoto = async () => {
@@ -1059,10 +1116,19 @@ function SalesWorkScreen() {
                 ? history.testDrives.map((drive) => {
                   const uri = sessionLicensePhotos[drive.appointment_id];
                   return {
-                    receipt: driveReceipt(drive, drive.customer_name, drive.vehicle_name),
+                    receipt: driveReceipt(drive, drive.customer_name, drive.vehicle_name, undefined, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
                     onOpenLicense: uri ? () => setLicenseViewer({ uri, title: `Giấy phép lái xe • ${drive.customer_name}` }) : undefined,
                     licenseNotice: uri ? undefined : 'Ảnh chỉ xem được trong phiên đặt lịch.',
+                    extraActions: (
+                      <SalesTestDriveActions
+                        key={`${drive.appointment_id}-${drive.status}`}
+                        status={drive.status}
+                        initialFeedback={drive.feedback_notes}
+                        onUpdateStatus={(next) => handleUpdateTestDriveStatus(drive.appointment_id, next)}
+                        onSaveFeedback={(notes) => handleSaveTestDriveFeedback(drive.appointment_id, notes)}
+                      />
+                    ),
                   };
                 })
                 : liveTestDrives.map((drive) => {
@@ -1079,6 +1145,16 @@ function SalesWorkScreen() {
                     openingLicense: openingLicense === drive.appointment_id,
                     licenseNotice: drive.has_license_image && !drive.license_image_id
                       ? 'Ảnh của lịch cũ chưa hỗ trợ mở trong app.' : undefined,
+                    extraActions: (
+                      <SalesTestDriveActions
+                        key={`${drive.appointment_id}-${drive.status}`}
+                        status={drive.status}
+                        initialFeedback={drive.feedback_notes}
+                        disabled={loadingHistory}
+                        onUpdateStatus={(next) => handleUpdateTestDriveStatus(drive.appointment_id, next)}
+                        onSaveFeedback={(notes) => handleSaveTestDriveFeedback(drive.appointment_id, notes)}
+                      />
+                    ),
                   };
                 })}
               error={historyError}
@@ -1131,7 +1207,18 @@ function SalesWorkScreen() {
           {activeTab === 'LEADS' && !showHistory && (
             <>
               <View style={[styles.card, SHADOWS.card]}>
-                <Text style={styles.sectionTitle}>Khách hàng tiềm năng</Text>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Khách hàng tiềm năng</Text>
+                  <TouchableOpacity
+                    style={styles.addLeadBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tạo khách hàng tiềm năng mới"
+                    onPress={() => setCreateLeadOpen(true)}
+                  >
+                    <Ionicons name="person-add-outline" size={14} color={COLORS.white} />
+                    <Text style={styles.addLeadBtnText}>Tạo Lead</Text>
+                  </TouchableOpacity>
+                </View>
 
                 <View style={styles.chipFilterRow}>
                   {leadChips.map((chip) => {
@@ -1750,6 +1837,11 @@ function SalesWorkScreen() {
         </View>
       </FloatingDock>
 
+      <SalesLeadCreateModal
+        visible={createLeadOpen}
+        onClose={() => setCreateLeadOpen(false)}
+        onCreated={handleLeadCreated}
+      />
       {appointmentPickerOpen && (
         <SalesAppointmentPicker
           value={appointmentDate}
@@ -2295,5 +2387,26 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 16,
     color: COLORS.brand600,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: 12,
+  },
+  addLeadBtn: {
+    minHeight: 40,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.brand700,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  addLeadBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.white,
   },
 });

@@ -32,6 +32,7 @@ function loadSales({
   mock = false,
   get = () => assert.fail('Unexpected GET'),
   post = () => assert.fail('Unexpected POST'),
+  patch = () => assert.fail('Unexpected PATCH'),
   storage = new Map(),
   platform = 'web',
   fileSystem = {},
@@ -39,7 +40,7 @@ function loadSales({
   formData = FormData,
   client,
 } = {}) {
-  const axiosClient = client ?? { get, post };
+  const axiosClient = client ?? { get, post, patch };
   function load(relativePath) {
     const filename = join(__dirname, '../src', relativePath);
     const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -737,4 +738,91 @@ test('maps AI scoring metadata, standalone lead contacts, 8 Toyota models and op
   const [drive] = await sales.getRecentTestDrives();
   assert.equal(drive.customer_id, null);
   assert.equal(drive.customer_name, 'Khách hàng');
+});
+
+test('creates a showroom Lead with strict payload, reads AI scoring result, and updates test-drive status and feedback', async () => {
+  const driveId = '66666666-6666-4666-8666-666666666666';
+  const appointmentDate = '2026-12-10T09:00:00+07:00';
+  const calls = [];
+  const sales = loadSales({
+    post: async (url, body) => {
+      calls.push(['POST', url, body]);
+      assert.equal(url, '/sales/leads');
+      assert.deepEqual({ ...body }, {
+        contactFullName: 'Lê Minh Quân',
+        contactPhone: '0909888777',
+        contactEmail: 'quan@example.test',
+        interestedModelId: 1,
+        source: 'SHOWROOM_DIRECT',
+        budgetMin: 800000000,
+        budgetMax: 950000000,
+      });
+      return { data: { data: {
+        id: leadId, leadCode: 'LEAD-2026-0301', customerId: null, customer: null,
+        contactFullName: body.contactFullName, contactPhone: body.contactPhone, contactEmail: body.contactEmail,
+        interestedModelId: 1, source: 'SHOWROOM_DIRECT', status: 'NEW',
+        score: 88.4, temperature: 'HOT', aiScoringStatus: 'SCORED',
+        aiModelVersion: 'rf-balanced-v1', aiScoredAt: '2026-12-09T08:00:00+07:00',
+      } } };
+    },
+    patch: async (url, body) => {
+      calls.push(['PATCH', url, body]);
+      if (url.endsWith('/status')) {
+        assert.equal(url, `/sales/test-drives/${driveId}/status`);
+        assert.deepEqual({ ...body }, { status: 'COMPLETED' });
+        return { data: { data: {
+          id: driveId, leadId, customerId: null, salesStaffId: staffId, vin, appointmentDate,
+          status: 'COMPLETED', licenseImageUrl: appointmentDraft.license_image_url,
+        } } };
+      }
+      assert.equal(url, `/sales/test-drives/${driveId}/feedback`);
+      assert.deepEqual({ ...body }, { feedbackNotes: 'Khách hài lòng cảm giác lái' });
+      return { data: { data: {
+        id: driveId, leadId, customerId: null, salesStaffId: staffId, vin, appointmentDate,
+        status: 'COMPLETED', feedbackNotes: body.feedbackNotes, licenseImageUrl: appointmentDraft.license_image_url,
+      } } };
+    },
+  });
+
+  await assert.rejects(sales.createLead({
+    contactFullName: 'A', contactPhone: '123', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
+  }), /9–15/);
+  await assert.rejects(sales.createLead({
+    contactFullName: 'A', contactPhone: '0909888777', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
+    budgetMin: 900000000, budgetMax: 700000000,
+  }), /Ngân sách tối đa/);
+
+  const created = await sales.createLead({
+    contactFullName: ' Lê Minh Quân ',
+    contactPhone: '0909888777',
+    contactEmail: 'quan@example.test',
+    interestedModelId: 1,
+    source: 'SHOWROOM_DIRECT',
+    budgetMin: 800000000,
+    budgetMax: 950000000,
+  });
+  assert.equal(created.lead_code, 'LEAD-2026-0301');
+  assert.equal(created.ai_score, 88.4);
+  assert.equal(created.ai_classification, 'HOT');
+  assert.equal(created.interested_model_name, 'Toyota Corolla Cross');
+
+  const completed = await sales.updateTestDriveStatus(driveId, 'COMPLETED');
+  assert.equal(completed.status, 'COMPLETED');
+  const withFeedback = await sales.updateTestDriveFeedback(driveId, ' Khách hài lòng cảm giác lái ');
+  assert.equal(withFeedback.feedback_notes, 'Khách hài lòng cảm giác lái');
+  assert.equal(calls.length, 3);
+
+  // Verify demo mode createLead + test drive status/feedback persistence
+  const demo = loadSales({ mock: true });
+  const demoLead = await demo.createLead({
+    contactFullName: 'Khách Demo Mới', contactPhone: '0911222333', interestedModelId: 6,
+    source: 'SHOWROOM_DIRECT', budgetMin: 1000000000,
+  });
+  assert.equal(demoLead.ai_scoring_status, 'UNSUPPORTED_INPUT');
+  assert.equal(demoLead.ai_score, null);
+  const demoDrive = await demo.createTestDrive({ ...appointmentDraft, lead_id: demoLead.lead_id });
+  await assert.rejects(demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Chưa xong'), /hoàn thành/i);
+  await demo.updateTestDriveStatus(demoDrive.appointment_id, 'COMPLETED');
+  await demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Rất tốt');
+  assert.equal(demo.getDemoSalesHistory().testDrives.find((d) => d.appointment_id === demoDrive.appointment_id)?.feedback_notes, 'Rất tốt');
 });

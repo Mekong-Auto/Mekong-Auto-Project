@@ -1,0 +1,424 @@
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
+
+import type { Lead } from '../types/database';
+import {
+  SALES_VEHICLE_MODELS,
+  salesService,
+  type CreateLeadDraft,
+} from '../services/salesService';
+import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+
+const LEAD_SOURCES: { value: Lead['source']; label: string }[] = [
+  { value: 'SHOWROOM_DIRECT', label: 'Tại showroom' },
+  { value: 'HOTLINE', label: 'Hotline' },
+  { value: 'WEB_PORTAL', label: 'Website' },
+  { value: 'FACEBOOK', label: 'Facebook' },
+  { value: 'EVENT', label: 'Sự kiện' },
+  { value: 'REFERRAL', label: 'Giới thiệu' },
+];
+
+const MODEL_ENTRIES = Object.entries(SALES_VEHICLE_MODELS).map(([id, name]) => ({
+  id: Number(id),
+  name: name.replace(/^Toyota\s+/i, ''),
+}));
+
+function parseOptionalBudget(value: string): number | undefined {
+  const digits = value.replace(/[^\d]/g, '');
+  if (!digits) return undefined;
+  const parsed = Number(digits);
+  return Number.isSafeInteger(parsed) ? parsed : NaN;
+}
+
+export function SalesLeadCreateModal({
+  visible,
+  onClose,
+  onCreated,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onCreated: (lead: Lead) => void;
+}) {
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [modelId, setModelId] = useState<number>(1);
+  const [source, setSource] = useState<Lead['source']>('SHOWROOM_DIRECT');
+  const [budgetMinInput, setBudgetMinInput] = useState('');
+  const [budgetMaxInput, setBudgetMaxInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const resetForm = () => {
+    setFullName('');
+    setPhone('');
+    setEmail('');
+    setAddress('');
+    setModelId(1);
+    setSource('SHOWROOM_DIRECT');
+    setBudgetMinInput('');
+    setBudgetMaxInput('');
+    setError('');
+  };
+
+  const handleClose = () => {
+    if (submitting) return;
+    onClose();
+  };
+
+  const handleSubmit = async () => {
+    if (submitting) return;
+    setError('');
+    const budgetMin = parseOptionalBudget(budgetMinInput);
+    const budgetMax = parseOptionalBudget(budgetMaxInput);
+    if (budgetMin !== undefined && Number.isNaN(budgetMin)) {
+      setError('Ngân sách tối thiểu không hợp lệ.');
+      return;
+    }
+    if (budgetMax !== undefined && Number.isNaN(budgetMax)) {
+      setError('Ngân sách tối đa không hợp lệ.');
+      return;
+    }
+
+    const draft: CreateLeadDraft = {
+      contactFullName: fullName,
+      contactPhone: phone,
+      contactEmail: email.trim() || undefined,
+      contactAddress: address.trim() || undefined,
+      interestedModelId: modelId,
+      source,
+      budgetMin,
+      budgetMax,
+    };
+
+    setSubmitting(true);
+    try {
+      const created = await salesService.createLead(draft);
+      resetForm();
+      onCreated(created);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể tạo khách hàng tiềm năng lúc này.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
+      <SafeAreaView style={styles.screen} accessibilityViewIsModal>
+        <View style={styles.header}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Đóng biểu mẫu tạo Lead"
+            disabled={submitting}
+            onPress={handleClose}
+            style={styles.iconButton}
+          >
+            <Ionicons name="close" size={23} color={AUTOMOTIVE.midnight} />
+          </Pressable>
+          <View style={styles.headerText}>
+            <Text accessibilityRole="header" style={styles.title}>Thêm khách tiềm năng</Text>
+            <Text style={styles.secondary}>Hệ thống sẽ tự động chấm điểm AI khi tạo Lead</Text>
+          </View>
+        </View>
+
+        <KeyboardAvoidingView
+          style={styles.fill}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.panel}>
+              <Text style={styles.sectionTitle}>Thông tin liên hệ</Text>
+
+              <Text style={styles.label}>Họ và tên khách hàng *</Text>
+              <TextInput
+                style={styles.input}
+                accessibilityLabel="Họ và tên khách hàng"
+                placeholder="VD: Nguyễn Minh Anh"
+                placeholderTextColor={COLORS.placeholder}
+                value={fullName}
+                onChangeText={(value) => { setFullName(value); setError(''); }}
+                editable={!submitting}
+                maxLength={160}
+              />
+
+              <Text style={styles.label}>Số điện thoại *</Text>
+              <TextInput
+                style={styles.input}
+                accessibilityLabel="Số điện thoại khách hàng"
+                placeholder="VD: 0909123456"
+                placeholderTextColor={COLORS.placeholder}
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={(value) => { setPhone(value); setError(''); }}
+                editable={!submitting}
+                maxLength={20}
+              />
+
+              <Text style={styles.label}>Email (tùy chọn)</Text>
+              <TextInput
+                style={styles.input}
+                accessibilityLabel="Email khách hàng"
+                placeholder="VD: minhanh@email.com"
+                placeholderTextColor={COLORS.placeholder}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={email}
+                onChangeText={(value) => { setEmail(value); setError(''); }}
+                editable={!submitting}
+                maxLength={128}
+              />
+
+              <Text style={styles.label}>Địa chỉ (tùy chọn)</Text>
+              <TextInput
+                style={styles.input}
+                accessibilityLabel="Địa chỉ liên hệ"
+                placeholder="VD: Biên Hòa, Đồng Nai"
+                placeholderTextColor={COLORS.placeholder}
+                value={address}
+                onChangeText={(value) => { setAddress(value); setError(''); }}
+                editable={!submitting}
+                maxLength={500}
+              />
+            </View>
+
+            <View style={styles.panel}>
+              <Text style={styles.sectionTitle}>Nhu cầu & Chấm điểm AI</Text>
+
+              <Text style={styles.label}>Dòng xe quan tâm *</Text>
+              <Text style={styles.helper}>
+                3 dòng xe Corolla Cross, Corolla Altis, Hilux hiện hỗ trợ chấm điểm AI tự động.
+              </Text>
+              <View style={styles.chipWrap}>
+                {MODEL_ENTRIES.map((model) => {
+                  const selected = modelId === model.id;
+                  return (
+                    <TouchableOpacity
+                      key={model.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected, disabled: submitting }}
+                      disabled={submitting}
+                      style={[styles.chip, selected && styles.chipActive]}
+                      onPress={() => setModelId(model.id)}
+                    >
+                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                        {model.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.label}>Nguồn khách hàng *</Text>
+              <View style={styles.chipWrap}>
+                {LEAD_SOURCES.map((item) => {
+                  const selected = source === item.value;
+                  return (
+                    <TouchableOpacity
+                      key={item.value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected, disabled: submitting }}
+                      disabled={submitting}
+                      style={[styles.chip, selected && styles.chipActive]}
+                      onPress={() => setSource(item.value)}
+                    >
+                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <View style={styles.budgetRow}>
+                <View style={styles.budgetCol}>
+                  <Text style={styles.label}>Ngân sách từ (VNĐ)</Text>
+                  <TextInput
+                    style={styles.input}
+                    accessibilityLabel="Ngân sách tối thiểu"
+                    placeholder="VD: 700000000"
+                    placeholderTextColor={COLORS.placeholder}
+                    keyboardType="numeric"
+                    value={budgetMinInput}
+                    onChangeText={(value) => { setBudgetMinInput(value); setError(''); }}
+                    editable={!submitting}
+                  />
+                </View>
+                <View style={styles.budgetCol}>
+                  <Text style={styles.label}>Đến (VNĐ)</Text>
+                  <TextInput
+                    style={styles.input}
+                    accessibilityLabel="Ngân sách tối đa"
+                    placeholder="VD: 950000000"
+                    placeholderTextColor={COLORS.placeholder}
+                    keyboardType="numeric"
+                    value={budgetMaxInput}
+                    onChangeText={(value) => { setBudgetMaxInput(value); setError(''); }}
+                    editable={!submitting}
+                  />
+                </View>
+              </View>
+              <Text style={styles.helper}>
+                Nhập ngân sách dự kiến giúp mô hình AI đánh giá khả năng chốt hợp đồng chính xác hơn.
+              </Text>
+            </View>
+
+            {error !== '' && (
+              <View style={styles.errorBox} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} />
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              style={[styles.submitBtn, submitting && styles.submitBtnBusy]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: submitting, busy: submitting }}
+              disabled={submitting}
+              onPress={() => void handleSubmit()}
+            >
+              {submitting ? (
+                <>
+                  <ActivityIndicator color={COLORS.white} />
+                  <Text style={styles.submitBtnText}>Đang lưu & chấm điểm AI…</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.submitBtnText}>Tạo khách hàng tiềm năng</Text>
+                  <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                </>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  screen: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+  header: {
+    padding: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: AUTOMOTIVE.border,
+  },
+  headerText: { flex: 1 },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
+  secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },
+  content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 40 },
+  panel: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: AUTOMOTIVE.border,
+    padding: SPACING.lg,
+    gap: SPACING.xs,
+  },
+  sectionTitle: { ...TYPOGRAPHY.h3, color: AUTOMOTIVE.midnight, marginBottom: SPACING.xs },
+  label: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, marginTop: SPACING.sm },
+  helper: { ...TYPOGRAPHY.caption, color: COLORS.muted, marginBottom: SPACING.xs },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    fontFamily: FONTS.medium,
+    fontSize: 15,
+    color: COLORS.text,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.xs,
+    marginTop: SPACING.xs,
+  },
+  chip: {
+    minHeight: 40,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surfaceSubtle,
+    justifyContent: 'center',
+  },
+  chipActive: {
+    backgroundColor: COLORS.brand700,
+    borderColor: COLORS.brand700,
+  },
+  chipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+  chipTextActive: {
+    color: COLORS.white,
+  },
+  budgetRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  budgetCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    padding: SPACING.md,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.errorSoft,
+  },
+  errorText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.error,
+  },
+  submitBtn: {
+    minHeight: 52,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.brand700,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  submitBtnBusy: { opacity: 0.72 },
+  submitBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
+    color: COLORS.white,
+  },
+});

@@ -47,6 +47,7 @@ import { AutomotiveBackdrop, VehicleStage } from '../../components/AutomotiveSur
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { WorkshopQuotationsScreen } from '../../components/WorkshopQuotationsScreen';
+import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
 import {
@@ -112,6 +113,9 @@ export default function ServiceAdvisorIntakeScreen() {
   const [updatingAppointmentId, setUpdatingAppointmentId] = useState<string | null>(null);
   const [receptions, setReceptions] = useState<WorkshopReceptionSummary[]>([]);
   const [creatingFromReceptionId, setCreatingFromReceptionId] = useState<string | null>(null);
+  const [openingReceptionId, setOpeningReceptionId] = useState<string | null>(null);
+  const [creatingWalkIn, setCreatingWalkIn] = useState(false);
+  const [checkingInAppointmentId, setCheckingInAppointmentId] = useState<string | null>(null);
   const [savedCards, setSavedCards] = useState<WorkshopJobCard[]>([]);
   const [savedCardsError, setSavedCardsError] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
@@ -426,6 +430,90 @@ export default function ServiceAdvisorIntakeScreen() {
       });
     } finally {
       setCreatingFromReceptionId(null);
+    }
+  };
+
+  const upsertReceptionSummary = useCallback((detail: {
+    id: string;
+    receptionCode: string;
+    receptionType: string;
+    status: string;
+    vin: string;
+    appointmentId?: string | null;
+    items?: unknown[] | null;
+    receivedAt?: string | null;
+  }) => {
+    const summary: WorkshopReceptionSummary = {
+      id: detail.id,
+      receptionNumber: detail.receptionCode,
+      type: detail.receptionType,
+      status: detail.status,
+      vin: detail.vin,
+      appointmentId: detail.appointmentId,
+      itemCount: detail.items?.length ?? 0,
+      receivedAt: detail.receivedAt,
+    };
+    setReceptions((current) => [summary, ...current.filter((item) => item.id !== summary.id)]);
+  }, []);
+
+  const handleCheckInAppointmentToReception = async (item: WorkshopIntakeAppointment) => {
+    if (checkingInAppointmentId || formLocked || loading) return;
+    setCheckingInAppointmentId(item.id);
+    try {
+      const note = item.status === 'PENDING_CONFIRMATION'
+        ? 'Check-in trực tiếp tại quầy tiếp nhận dịch vụ'
+        : undefined;
+      const created = await workshopIntakeService.checkInAppointmentToReception(item.id, note);
+      upsertReceptionSummary(created);
+      setAppointments((current) =>
+        current.map((row) => (row.id === item.id ? { ...row, status: 'ARRIVED' } : row)),
+      );
+      setOpeningReceptionId(created.id);
+    } catch (error) {
+      showModal({
+        type: 'error',
+        title: 'Chưa check-in được lịch hẹn',
+        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setCheckingInAppointmentId(null);
+    }
+  };
+
+  const handleCreateWalkInReception = async () => {
+    if (!vehicle || creatingWalkIn || formLocked || loading) return;
+    if (!isWorkshopId(intakeCustomerId)) {
+      showModal({
+        type: 'error',
+        title: 'Thiếu UUID khách hàng',
+        message: 'Vui lòng nhập đúng UUID khách hàng trước khi lập phiếu tiếp nhận vãng lai.',
+      });
+      return;
+    }
+    setCreatingWalkIn(true);
+    try {
+      const created = await workshopIntakeService.createWalkInReception({
+        customerId: intakeCustomerId,
+        vin: vehicle.vin,
+        licensePlate: vehicle.license_plate,
+        customerName: vehicle.customer_name,
+        customerPhone: vehicle.customer_phone,
+        brand: vehicle.brand,
+        model: vehicle.model,
+        productionYear: vehicle.production_year,
+        currentMileage: vehicle.current_mileage,
+        initialItemName: initialSymptoms.trim() || `Bảo dưỡng định kỳ mốc ${selectedMilestone.toLocaleString('vi-VN')} km`,
+      });
+      upsertReceptionSummary(created);
+      setOpeningReceptionId(created.id);
+    } catch (error) {
+      showModal({
+        type: 'error',
+        title: 'Chưa tạo được phiếu tiếp nhận',
+        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setCreatingWalkIn(false);
     }
   };
 
@@ -894,44 +982,75 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {USE_WORKSHOP_INTAKE_API && vehicle && receptions.length > 0 && (
+        {USE_WORKSHOP_INTAKE_API && vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.sectionTitle}>Phiếu tiếp nhận (Reception)</Text>
-            {receptions.slice(0, 5).map((reception) => {
-              const canCreateCard = reception.status === 'RECEIVED';
-              const busyReception = creatingFromReceptionId === reception.id;
-              return (
-                <View key={reception.id} style={styles.receptionItem}>
-                  <View style={styles.receptionTopRow}>
-                    <Text selectable style={styles.receptionCode}>{reception.receptionNumber}</Text>
-                    <View style={styles.receptionBadge}>
-                      <Text style={styles.receptionBadgeText}>{receptionStatusLabel(reception.status)}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.infoLabel}>
-                    {reception.type === 'WALK_IN' ? 'Khách vãng lai' : 'Theo lịch hẹn'} · {reception.itemCount} hạng mục
-                  </Text>
-                  {canCreateCard && (
+            <View style={styles.receptionCardHeader}>
+              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Phiếu tiếp nhận (Reception)</Text>
+              <TouchableOpacity
+                style={styles.walkInBtn}
+                disabled={creatingWalkIn || formLocked || loading}
+                accessibilityRole="button"
+                accessibilityLabel="Tạo phiếu tiếp nhận vãng lai"
+                onPress={() => void handleCreateWalkInReception()}
+              >
+                {creatingWalkIn ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Ionicons name="add-outline" size={15} color={COLORS.white} />
+                    <Text style={styles.walkInBtnText}>Walk-in</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+            {receptions.length === 0 ? (
+              <Text style={styles.infoLabel}>
+                Chưa có phiếu tiếp nhận cho VIN này. Bấm Walk-in hoặc Check-in từ lịch hẹn bên dưới.
+              </Text>
+            ) : (
+              receptions.slice(0, 5).map((reception) => {
+                const canCreateCard = reception.status === 'RECEIVED';
+                const busyReception = creatingFromReceptionId === reception.id;
+                return (
+                  <View key={reception.id} style={styles.receptionItem}>
                     <TouchableOpacity
-                      style={styles.receptionActionBtn}
-                      onPress={() => void handleCreateCardFromReception(reception)}
-                      disabled={busyReception || submitting || loading}
                       accessibilityRole="button"
-                      accessibilityLabel={`Lập Lệnh sửa chữa từ ${reception.receptionNumber}`}
+                      accessibilityLabel={`Mở chi tiết phiếu tiếp nhận ${reception.receptionNumber}`}
+                      onPress={() => setOpeningReceptionId(reception.id)}
+                      style={styles.receptionHeaderTap}
                     >
-                      {busyReception ? (
-                        <ActivityIndicator size="small" color={COLORS.white} />
-                      ) : (
-                        <>
-                          <Ionicons name="document-text-outline" size={15} color={COLORS.white} />
-                          <Text style={styles.receptionActionText}>Lập Lệnh sửa chữa từ phiếu tiếp nhận</Text>
-                        </>
-                      )}
+                      <View style={styles.receptionTopRow}>
+                        <Text selectable style={styles.receptionCode}>{reception.receptionNumber}</Text>
+                        <View style={styles.receptionBadge}>
+                          <Text style={styles.receptionBadgeText}>{receptionStatusLabel(reception.status)}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.infoLabel}>
+                        {reception.type === 'WALK_IN' ? 'Khách vãng lai' : 'Theo lịch hẹn'} · {reception.itemCount} hạng mục · Chạm để xử lý
+                      </Text>
                     </TouchableOpacity>
-                  )}
-                </View>
-              );
-            })}
+                    {canCreateCard && (
+                      <TouchableOpacity
+                        style={styles.receptionActionBtn}
+                        onPress={() => void handleCreateCardFromReception(reception)}
+                        disabled={busyReception || submitting || loading}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Lập Lệnh sửa chữa từ ${reception.receptionNumber}`}
+                      >
+                        {busyReception ? (
+                          <ActivityIndicator size="small" color={COLORS.white} />
+                        ) : (
+                          <>
+                            <Ionicons name="document-text-outline" size={15} color={COLORS.white} />
+                            <Text style={styles.receptionActionText}>Lập Lệnh sửa chữa từ phiếu tiếp nhận</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                );
+              })
+            )}
           </View>
         )}
 
@@ -1006,25 +1125,44 @@ export default function ServiceAdvisorIntakeScreen() {
                       );
                     })}
                     {selectedAppointment && ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(selectedAppointment.status) && (
-                      <TouchableOpacity
-                        style={styles.appointmentStepBtn}
-                        onPress={() => void handleAdvanceAppointment(selectedAppointment)}
-                        disabled={formLocked || loading || updatingAppointmentId !== null}
-                        accessibilityRole="button"
-                      >
-                        {updatingAppointmentId === selectedAppointment.id ? (
-                          <ActivityIndicator size="small" color={COLORS.brand700} />
-                        ) : (
-                          <>
-                            <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} />
-                            <Text style={styles.appointmentStepBtnText}>
-                              {selectedAppointment.status === 'PENDING_CONFIRMATION'
-                                ? 'Xác nhận lịch hẹn'
-                                : 'Đánh dấu xe đã đến xưởng (ARRIVED)'}
-                            </Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
+                      <View style={styles.appointmentActionCol}>
+                        <TouchableOpacity
+                          style={styles.appointmentStepBtn}
+                          onPress={() => void handleAdvanceAppointment(selectedAppointment)}
+                          disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
+                          accessibilityRole="button"
+                        >
+                          {updatingAppointmentId === selectedAppointment.id ? (
+                            <ActivityIndicator size="small" color={COLORS.brand700} />
+                          ) : (
+                            <>
+                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} />
+                              <Text style={styles.appointmentStepBtnText}>
+                                {selectedAppointment.status === 'PENDING_CONFIRMATION'
+                                  ? 'Xác nhận lịch hẹn'
+                                  : 'Đánh dấu xe đã đến xưởng (ARRIVED)'}
+                              </Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.appointmentStepBtn}
+                          onPress={() => void handleCheckInAppointmentToReception(selectedAppointment)}
+                          disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
+                          accessibilityRole="button"
+                        >
+                          {checkingInAppointmentId === selectedAppointment.id ? (
+                            <ActivityIndicator size="small" color={COLORS.brand700} />
+                          ) : (
+                            <>
+                              <Ionicons name="clipboard-outline" size={16} color={COLORS.brand700} />
+                              <Text style={styles.appointmentStepBtnText}>
+                                Check-in tạo Phiếu tiếp nhận (Reception)
+                              </Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      </View>
                     )}
                   </>
                 )}
@@ -1308,6 +1446,21 @@ export default function ServiceAdvisorIntakeScreen() {
       )}
       {quotationCard && (
         <WorkshopQuotationsScreen key={quotationCard.id} card={quotationCard} onClose={() => setQuotationCard(null)} />
+      )}
+      {openingReceptionId && (
+        <WorkshopReceptionModal
+          key={openingReceptionId}
+          receptionId={openingReceptionId}
+          defaultCustomerName={vehicle?.customer_name}
+          defaultOdometer={vehicle?.current_mileage}
+          onClose={() => setOpeningReceptionId(null)}
+          onUpdated={upsertReceptionSummary}
+          onJobCardCreated={(card, receptionCode) => {
+            setOpeningReceptionId(null);
+            setSavedCards((cards) => [card, ...cards.filter((item) => item.id !== card.id)]);
+            void openSavedCard(card.id, `Đã chuyển giao từ phiếu tiếp nhận ${receptionCode}.`);
+          }}
+        />
       )}
     </SafeAreaView>
   );
@@ -2030,5 +2183,33 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 13,
     color: COLORS.brand700,
+  },
+  appointmentActionCol: {
+    gap: 2,
+    marginBottom: SPACING.xs,
+  },
+  receptionCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.xs,
+  },
+  walkInBtn: {
+    minHeight: 38,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.brand700,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  walkInBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.white,
+  },
+  receptionHeaderTap: {
+    gap: 4,
   },
 });

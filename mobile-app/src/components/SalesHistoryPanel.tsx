@@ -13,6 +13,7 @@ type HistoryItem = {
   licenseNotice?: string;
   onSubmit?: () => void;
   promotionActions?: ReactNode;
+  extraActions?: ReactNode;
 };
 
 type Props = {
@@ -83,6 +84,7 @@ export function SalesHistoryPanel({
         {licenseNotice && <Text style={styles.caption}>{licenseNotice}</Text>}
         {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
         {item.promotionActions}
+        {item.extraActions}
         {item.onSubmit && (
           <TouchableOpacity
             style={styles.inlineButton}
