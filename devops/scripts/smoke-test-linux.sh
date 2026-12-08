@@ -73,6 +73,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     mekong-api-gateway \
     mekong-customer-portal \
     mekong-staff-portal \
+    mekong-mobile-web \
     mekong-caddy; do
     check_container_healthy "$c"
   done
@@ -81,6 +82,8 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Root Customer Portal" "https://${BASE_DOMAIN}/" "200"
   check_status "HTTPS Portal Subdomain" "https://portal.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Staff Portal" "https://staff.${BASE_DOMAIN}/" "200"
+  check_status "HTTPS Mobile Web (iOS PWA)" "https://app.${BASE_DOMAIN}/" "200"
+  check_status "HTTPS Mobile Web Manifest" "https://app.${BASE_DOMAIN}/manifest.json" "200"
   check_status "HTTPS API Gateway /health" "https://api.${BASE_DOMAIN}/health" "200"
   check_status "HTTPS Identity /api/v1/auth/health" "https://api.${BASE_DOMAIN}/api/v1/auth/health" "200"
   check_status "HTTPS Identity JWKS" "https://api.${BASE_DOMAIN}/.well-known/jwks.json" "200"
