@@ -39,7 +39,11 @@ import { ImageViewer } from '../../components/ImageViewer';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { useRefresh } from '../../hooks/useRefresh';
 
-import { fuelLabel } from '../../utils/workshopDisplay';
+import {
+  fuelLabel,
+  getTechnicianTaskBlockReason,
+  taskApprovalLabel,
+} from '../../utils/workshopDisplay';
 
 type FilterType = 'ALL' | 'WAITING' | 'IN_PROGRESS' | 'FINISHED';
 const useNativeWorkshopSocket = USE_WORKSHOP_TECH_API && !USE_MOCK_SOCKET && Platform.OS !== 'web';
@@ -47,6 +51,7 @@ const WORKSHOP_TASKS_PER_PAGE = 12;
 const isWaiting = (status: JobTaskStatus) => status === 'DISPATCHED' || status === 'PENDING';
 const isWorking = (status: JobTaskStatus) => status === 'IN_PROGRESS' || status === 'PAUSED';
 const isDone = (status: JobTaskStatus) => status === 'FINISHED';
+const isClosedOrCancelled = (status: JobTaskStatus) => status === 'FINISHED' || status === 'CANCELLED';
 
 const formatDurationClock = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -378,7 +383,10 @@ function TechnicianWorkScreen() {
     if (filter === 'IN_PROGRESS') return tasks.filter((task) => isWorking(task.status));
     if (filter === 'FINISHED') return tasks.filter((task) => isDone(task.status));
     if (!USE_WORKSHOP_TECH_API) return tasks;
-    return [...tasks.filter((task) => !isDone(task.status)), ...tasks.filter((task) => isDone(task.status))];
+    return [
+      ...tasks.filter((task) => !isClosedOrCancelled(task.status)),
+      ...tasks.filter((task) => isClosedOrCancelled(task.status)),
+    ];
   }, [filter, tasks]);
 
   const pageCount = Math.max(1, Math.ceil(filteredTasks.length / WORKSHOP_TASKS_PER_PAGE));
@@ -432,6 +440,12 @@ function TechnicianWorkScreen() {
             <Text style={[styles.badgeText, { color: COLORS.success }]}>
               {USE_WORKSHOP_TECH_API ? 'Đã xong' : 'Đã xong · Chờ QC'}
             </Text>
+          </View>
+        );
+      case 'CANCELLED':
+        return (
+          <View style={[styles.badge, { backgroundColor: COLORS.errorSoft }]}>
+            <Text style={[styles.badgeText, { color: COLORS.error }]}>Đã hủy</Text>
           </View>
         );
       default:
@@ -588,6 +602,9 @@ function TechnicianWorkScreen() {
             const intakeImages = task.intake_images ?? [];
             const maxSeconds = Math.max(task.standard_labor_hours * 3600, 1);
             const progressRatio = Math.min((elapsedSeconds / maxSeconds) * 100, 95);
+            const blockReason = USE_WORKSHOP_TECH_API ? getTechnicianTaskBlockReason(task) : null;
+            const showApprovalTag =
+              task.approval_status && task.approval_status !== 'NOT_REQUIRED';
 
             return (
               <CardWrapper
@@ -608,6 +625,42 @@ function TechnicianWorkScreen() {
                   </View>
                   {renderStatusBadge(task.status)}
                 </View>
+
+                {(task.task_type === 'RECALL' || showApprovalTag) && (
+                  <View style={styles.taskMetaTagRow}>
+                    {task.task_type === 'RECALL' && (
+                      <View style={[styles.taskMetaPill, { backgroundColor: COLORS.warningSoft }]}>
+                        <Ionicons name="warning-outline" size={12} color={COLORS.warning} />
+                        <Text style={[styles.taskMetaPillText, { color: COLORS.warning }]}>Triệu hồi hãng</Text>
+                      </View>
+                    )}
+                    {showApprovalTag && (
+                      <View
+                        style={[
+                          styles.taskMetaPill,
+                          task.approval_status === 'APPROVED'
+                            ? { backgroundColor: COLORS.successSoft }
+                            : task.approval_status === 'REJECTED'
+                            ? { backgroundColor: COLORS.errorSoft }
+                            : { backgroundColor: COLORS.warningSoft },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.taskMetaPillText,
+                            task.approval_status === 'APPROVED'
+                              ? { color: COLORS.success }
+                              : task.approval_status === 'REJECTED'
+                              ? { color: COLORS.error }
+                              : { color: COLORS.warning },
+                          ]}
+                        >
+                          {taskApprovalLabel(task.approval_status)}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
 
                 <View style={styles.vehicleRow}>
                   <Text accessibilityRole="header" style={styles.taskHeading}>{task.task_name}</Text>
@@ -753,6 +806,11 @@ function TechnicianWorkScreen() {
                     color={COLORS.brand600}
                     style={{ marginTop: 12 }}
                   />
+                ) : blockReason && task.status !== 'FINISHED' ? (
+                  <View style={styles.taskBlockedNotice} accessibilityLiveRegion="polite">
+                    <Ionicons name="lock-closed-outline" size={15} color={COLORS.warning} />
+                    <Text style={styles.taskBlockedText}>{blockReason}</Text>
+                  </View>
                 ) : (
                   <View style={styles.actionRow}>
                     {(task.status === 'DISPATCHED' ||
@@ -1075,5 +1133,39 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontSize: 14,
     textAlign: 'center',
+  },
+  taskMetaTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: SPACING.sm,
+  },
+  taskMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  taskMetaPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+  },
+  taskBlockedNotice: {
+    marginTop: 12,
+    padding: SPACING.sm,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.warningSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  taskBlockedText: {
+    flex: 1,
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.warning,
   },
 });

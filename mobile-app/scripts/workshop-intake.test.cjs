@@ -678,3 +678,111 @@ test('saves, retries and reopens a Workshop intake through HTTP and multipart', 
   assert.ok(response.ok);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), photoBytes);
 });
+
+test('supports new Workshop appointment statuses, transitions to ARRIVED, receptions handoff, CANCELLED tasks and ApiError codes', async () => {
+  const pendingAppt = {
+    id: '11111111-1111-4111-8111-111111111001', vin, customerId,
+    appointmentCode: 'APT-001', appointmentDate: '2026-12-09T09:00:00', status: 'PENDING_CONFIRMATION',
+  };
+  const confirmedAppt = {
+    id: '11111111-1111-4111-8111-111111111002', vin, customerId,
+    appointmentCode: 'APT-002', appointmentDate: '2026-12-09T10:00:00', status: 'CONFIRMED',
+  };
+  const arrivedAppt = {
+    id: '11111111-1111-4111-8111-111111111003', vin, customerId,
+    appointmentCode: 'APT-003', appointmentDate: '2026-12-09T11:00:00', status: 'ARRIVED',
+    punctualityStatus: 'LATE', lateMinutes: 20,
+  };
+  const receptionId = '22222222-2222-4222-8222-222222222001';
+  const steps = [];
+  const service = loadService(({ method, url, data }) => {
+    steps.push(`${method ?? 'GET'} ${url}`);
+    if (url === '/services/service-bays') return [];
+    if (url === '/services/appointments') {
+      return [
+        pendingAppt,
+        confirmedAppt,
+        arrivedAppt,
+        { ...confirmedAppt, id: '11111111-1111-4111-8111-111111111004', status: 'NO_SHOW' },
+        { ...confirmedAppt, id: '11111111-1111-4111-8111-111111111005', status: 'CANCELLED' },
+      ];
+    }
+    if (url === `/services/appointments/${pendingAppt.id}/confirm`) return { ...pendingAppt, status: 'CONFIRMED' };
+    if (url === `/services/appointments/${pendingAppt.id}/arrived`) return { ...pendingAppt, status: 'ARRIVED' };
+    if (url === `/services/job-cards/from-appointment/${pendingAppt.id}`) {
+      return { ...card, customerId, jobCardNumber: data.jobCardNumber };
+    }
+    if (url === `/services/job-cards/${cardId}/intake-photos`) {
+      return { ...card, customerId, jobCardNumber: 'JC-NEW-WORKFLOW' };
+    }
+    if (url === '/services/receptions') {
+      return {
+        data: [{
+          id: receptionId, receptionNumber: 'REC-2026-001', type: 'APPOINTMENT', status: 'RECEIVED',
+          vin, itemCount: 2,
+        }],
+        totalElements: 1,
+      };
+    }
+    if (url === `/services/job-cards/from-reception/${receptionId}`) {
+      assert.equal(data.foremanId, foremanId);
+      return { ...card, customerId, jobCardNumber: 'JC-FROM-REC' };
+    }
+    if (url === `/services/job-cards/${cardId}/tasks`) {
+      return [{
+        id: '99999999-9999-9999-9999-999999999999', jobCardId: cardId,
+        taskName: 'Thay má phanh phát sinh', taskType: 'REPAIR', approvalStatus: 'PENDING_APPROVAL',
+        status: 'CANCELLED', technicianId: null, bayId: null, standardLaborHours: 1, hourlyRate: 350000,
+      }];
+    }
+    if (url === `/services/recalls/check/${vin}`) {
+      return {
+        recallFound: true,
+        campaigns: [
+          { campaignId: 'RC-ACTIVE', campaignName: 'Túi khí', remedyType: 'INSPECT_AND_REPLACE', laborHours: 1.5, completionStatus: 'NOT_STARTED' },
+          { campaignId: 'RC-DONE', campaignName: 'Đã xử lý', remedyType: 'REPLACE_ALL', completionStatus: 'COMPLETED' },
+        ],
+      };
+    }
+    if (url === `/services/job-cards/${customerId}/tasks`) {
+      throw { isAxiosError: true, response: { status: 409, data: { code: 'JOB_CARD_QUOTATION_LOCKED', message: 'Locked' } } };
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  const appointments = await service.listIntakeAppointments(vin);
+  assert.deepEqual(appointments.map((item) => item.status), ['PENDING_CONFIRMATION', 'CONFIRMED', 'ARRIVED']);
+  assert.equal(appointments[2].punctualityStatus, 'LATE');
+
+  const file = new File(['photo'], 'intake.webp', { type: 'image/webp' });
+  await service.saveReception({
+    jobCardNumber: 'JC-NEW-WORKFLOW', appointmentId: pendingAppt.id, appointmentStatus: 'PENDING_CONFIRMATION',
+    vin, customerId, odometer: 15000, fuelLevel: 'HALF', milestone: 10000, zones: [], symptoms: 'Bảo dưỡng',
+  }, [{ uri: 'blob:intake.webp', fileName: 'intake.webp', mimeType: 'image/webp', file }], null, () => {});
+  assert.ok(steps.includes(`PATCH /services/appointments/${pendingAppt.id}/confirm`));
+  assert.ok(steps.includes(`PATCH /services/appointments/${pendingAppt.id}/arrived`));
+  assert.ok(steps.includes(`POST /services/job-cards/from-appointment/${pendingAppt.id}`));
+
+  const receptions = await service.listReceptionsByVin(vin);
+  assert.equal(receptions.length, 1);
+  assert.equal(receptions[0].receptionNumber, 'REC-2026-001');
+  const fromRec = await service.createJobCardFromReception(receptionId);
+  assert.equal(fromRec.jobCardNumber, 'JC-FROM-REC');
+
+  const [cancelledTask] = await service.getJobCardTasks(cardId);
+  assert.equal(cancelledTask.status, 'CANCELLED');
+  assert.equal(cancelledTask.approvalStatus, 'PENDING_APPROVAL');
+
+  const recalls = await service.checkRecallByVin(vin);
+  assert.equal(recalls[0].remedy_type, 'INSPECT_AND_REPLACE');
+  assert.equal(recalls[0].labor_hours, 1.5);
+  assert.equal(recalls[0].is_serviced, false);
+  assert.equal(recalls[1].is_serviced, true);
+
+  await assert.rejects(service.getJobCardTasks(customerId), {
+    status: 409,
+    code: 'JOB_CARD_QUOTATION_LOCKED',
+    message: /báo giá/i,
+  });
+});

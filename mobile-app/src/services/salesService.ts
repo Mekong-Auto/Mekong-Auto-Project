@@ -55,12 +55,19 @@ type LeadResponse = {
   leadCode?: string | null;
   customerId?: string | null;
   customer?: { id: string; fullName: string | null; phone: string | null } | null;
+  contactFullName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  contactAddress?: string | null;
   assignedSalesStaffId?: string | null;
   source: Lead['source'];
   interestedModelId?: number | null;
   status: Lead['lead_status'];
   score?: number | null;
   temperature?: Lead['ai_classification'];
+  aiScoringStatus?: string | null;
+  aiModelVersion?: string | null;
+  aiScoredAt?: string | null;
   lastContactDate?: string | null;
   nextFollowUpDate?: string | null;
 };
@@ -68,7 +75,7 @@ type LeadResponse = {
 type TestDriveResponse = {
   id: string;
   leadId: string;
-  customerId: string;
+  customerId?: string | null;
   vin: string;
   salesStaffId: string;
   appointmentDate: string;
@@ -77,6 +84,25 @@ type TestDriveResponse = {
   status: TestDriveAppointment['status'];
   feedbackNotes?: string | null;
 };
+
+// Danh mục 8 dòng xe Toyota chuẩn theo 02_vehicle.sql (1–8).
+export const SALES_VEHICLE_MODELS: Record<number, string> = {
+  1: 'Toyota Corolla Cross',
+  2: 'Toyota Corolla Altis',
+  3: 'Toyota Hilux',
+  4: 'Toyota Camry',
+  5: 'Toyota Vios',
+  6: 'Toyota Fortuner',
+  7: 'Toyota Innova Cross',
+  8: 'Toyota Veloz Cross',
+};
+
+export function resolveInterestedModelName(modelId?: number | null): string | undefined {
+  if (!modelId) return undefined;
+  return Object.hasOwn(SALES_VEHICLE_MODELS, modelId)
+    ? SALES_VEHICLE_MODELS[modelId]
+    : `Mẫu xe #${modelId}`;
+}
 
 type QuotationResponse = {
   id: string;
@@ -218,7 +244,7 @@ function isApprovedForHold(quote: SalesQuotationRecord): boolean {
     (!quote.valid_until || Date.parse(quote.valid_until) > Date.now());
 }
 
-const reservableVinPattern = /^(MR2|MR0|RKL|RL4|JTN)[A-HJ-NPR-Z0-9]{14}$/;
+const reservableVinPattern = /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/;
 
 function mapQuotation(quote?: QuotationResponse): SalesQuotationRecord {
   if (!quote?.id || !Number.isFinite(quote.totalAmount) ||
@@ -451,22 +477,39 @@ export const salesService = {
       throw new Error('Sales chưa trả về danh sách khách hàng hợp lệ.');
     }
     return data.data
-      .map((item): Lead => ({
-        lead_id: item.id,
-        lead_code: typeof item.leadCode === 'string' ? item.leadCode.trim() || undefined : undefined,
-        customer_id: item.customerId ?? item.customer?.id,
-        customer_name: item.customer?.fullName?.trim() || 'Khách hàng tiềm năng',
-        customer_phone: item.customer?.phone ?? '',
-        assigned_sales_staff_id: item.assignedSalesStaffId ?? '',
-        source: item.source,
-        interested_model_id: item.interestedModelId ?? 0,
-        interested_model_name: item.interestedModelId ? `Mẫu xe #${item.interestedModelId}` : undefined,
-        lead_status: item.status,
-        ai_score: item.score ?? null,
-        ai_classification: item.temperature ?? null,
-        last_contact_date: item.lastContactDate,
-        next_follow_up_date: item.nextFollowUpDate,
-      }))
+      .map((item): Lead => {
+        const rawAiStatus = typeof item.aiScoringStatus === 'string' && item.aiScoringStatus.trim()
+          ? item.aiScoringStatus.trim().toUpperCase()
+          : null;
+        const hasValidScore = typeof item.score === 'number' && Number.isFinite(item.score);
+        // Chỉ hiển thị điểm/phân loại như kết quả AI khi backend xác nhận SCORED (hoặc tương thích payload cũ chưa có aiScoringStatus).
+        const verifiedAi = rawAiStatus === null
+          ? hasValidScore && Boolean(item.temperature)
+          : rawAiStatus === 'SCORED' && hasValidScore && Boolean(item.temperature);
+        const customerId = item.customerId ?? item.customer?.id ?? null;
+        return {
+          lead_id: item.id,
+          lead_code: typeof item.leadCode === 'string' ? item.leadCode.trim() || undefined : undefined,
+          customer_id: customerId,
+          customer_name: item.customer?.fullName?.trim() || item.contactFullName?.trim() || 'Khách hàng tiềm năng',
+          customer_phone: item.customer?.phone?.trim() || item.contactPhone?.trim() || '',
+          contact_email: item.contactEmail?.trim() || null,
+          contact_address: item.contactAddress?.trim() || null,
+          is_converted_customer: Boolean(customerId),
+          assigned_sales_staff_id: item.assignedSalesStaffId ?? '',
+          source: item.source,
+          interested_model_id: item.interestedModelId ?? 0,
+          interested_model_name: resolveInterestedModelName(item.interestedModelId),
+          lead_status: item.status,
+          ai_score: verifiedAi ? (item.score ?? null) : null,
+          ai_classification: verifiedAi ? (item.temperature ?? null) : null,
+          ai_scoring_status: rawAiStatus,
+          ai_model_version: verifiedAi && typeof item.aiModelVersion === 'string' ? item.aiModelVersion.trim() || null : null,
+          ai_scored_at: verifiedAi ? (item.aiScoredAt ?? null) : null,
+          last_contact_date: item.lastContactDate,
+          next_follow_up_date: item.nextFollowUpDate,
+        };
+      })
       .sort((a, b) => (b.ai_score ?? -1) - (a.ai_score ?? -1));
   },
 
@@ -601,7 +644,7 @@ export const salesService = {
       return {
         appointment_id: drive.id,
         lead_id: drive.leadId,
-        customer_id: drive.customerId,
+        customer_id: drive.customerId ?? null,
         customer_name: drive.customer?.fullName?.trim() || 'Khách hàng',
         vehicle_inventory_id: drive.vin,
         sales_staff_id: drive.salesStaffId,

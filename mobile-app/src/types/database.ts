@@ -48,7 +48,8 @@ export type JobCardStatus =
   | 'QC_PASSED'
   | 'PAYMENT_PENDING'
   | 'COMPLETED'
-  | 'CLOSED';
+  | 'CLOSED'
+  | 'CANCELLED';
 
 export interface JobCard {
   job_card_id: string;
@@ -72,7 +73,25 @@ export type JobTaskStatus =
   | 'DISPATCHED' 
   | 'IN_PROGRESS' 
   | 'PAUSED' 
-  | 'FINISHED';
+  | 'FINISHED'
+  | 'CANCELLED';
+
+export type JobTaskApprovalStatus =
+  | 'NOT_REQUIRED'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export type RecallRemedyType =
+  | 'REPLACE_ALL'
+  | 'INSPECT_AND_REPLACE'
+  | 'SOFTWARE_UPDATE'
+  | 'INSPECT_ONLY';
+
+export type RecallCompletionStatus =
+  | 'NOT_STARTED'
+  | 'COMPLETED'
+  | 'CUSTOMER_DECLINED';
 
 export interface JobTask {
   task_id: string;
@@ -84,6 +103,9 @@ export interface JobTask {
   bay_number?: string; // VD: BAY-01 -> BAY-25
   technician_id: string | null;
   task_name: string;
+  task_type?: string;
+  approval_status?: JobTaskApprovalStatus;
+  notes?: string | null;
   standard_labor_hours: number;
   hourly_rate: number;
   status: JobTaskStatus;
@@ -98,6 +120,9 @@ export interface RecallAlert {
   description: string;
   vin: string;
   is_serviced: boolean;
+  remedy_type?: RecallRemedyType;
+  completion_status?: RecallCompletionStatus;
+  labor_hours?: number;
 }
 
 // ==========================================
@@ -107,20 +132,35 @@ export interface RecallAlert {
 export type LeadStatus = 'NEW' | 'CONTACTED' | 'TEST_DRIVEN' | 'NEGOTIATING' | 'WON' | 'LOST';
 export type AIClassification = 'HOT' | 'WARM' | 'COLD';
 
+export type AiScoringStatus =
+  | 'SCORED'
+  | 'DISABLED'
+  | 'INSUFFICIENT_DATA'
+  | 'UNSUPPORTED_INPUT'
+  | 'UNAVAILABLE'
+  | 'INVALID_RESPONSE'
+  | 'NOT_SCORED';
+
 export interface Lead {
   lead_id: string;
   lead_code?: string;
   customer_id?: string | null;
   customer_name: string; // Hiển thị trên danh sách Lead
   customer_phone: string;
+  contact_email?: string | null;
+  contact_address?: string | null;
+  is_converted_customer?: boolean;
   assigned_sales_staff_id: string;
   source: 'WEB_PORTAL' | 'SHOWROOM_DIRECT' | 'HOTLINE' | 'FACEBOOK' | 'EVENT'
     | 'SHOWROOM' | 'WEBSITE' | 'PHONE' | 'REFERRAL' | 'OTHER';
   interested_model_id: number;
   interested_model_name?: string;
   lead_status: LeadStatus;
-  ai_score: number | null; // 0.00 -> 100.00
+  ai_score: number | null; // 0.00 -> 100.00 (chỉ có giá trị khi đã chấm AI hợp lệ)
   ai_classification: AIClassification | null;
+  ai_scoring_status?: AiScoringStatus | string | null;
+  ai_model_version?: string | null;
+  ai_scored_at?: string | null;
   last_contact_date?: string | null;
   next_follow_up_date?: string | null;
 }
@@ -152,7 +192,7 @@ export interface VehicleInventoryItem {
 export interface TestDriveAppointment {
   appointment_id: string;
   lead_id: string;
-  customer_id: string;
+  customer_id?: string | null;
   vehicle_inventory_id: string; // Số VIN xe lái thử
   sales_staff_id: string;
   appointment_date: string;

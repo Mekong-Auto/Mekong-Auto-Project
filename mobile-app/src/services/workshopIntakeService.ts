@@ -1,7 +1,14 @@
 import { create, isAxiosError, type AxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 
-import type { CustomerVehicle, JobTaskStatus, RecallAlert } from '../types/database';
+import type {
+  CustomerVehicle,
+  JobTaskApprovalStatus,
+  JobTaskStatus,
+  RecallAlert,
+  RecallCompletionStatus,
+  RecallRemedyType,
+} from '../types/database';
 import { API_BASE_URL, identitySession, requireSecureStaffUrl, USE_IDENTITY_WORKSHOP } from './axiosClient';
 
 export const USE_WORKSHOP_INTAKE_API = USE_IDENTITY_WORKSHOP || (__DEV__ &&
@@ -25,7 +32,10 @@ export const isWorkshopId = (id: string) => UUID_PATTERN.test(id.trim());
 export const newIntakeCardNumber = () =>
   `JC-MOB-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
 
-export type IntakeRecall = Pick<RecallAlert, 'campaign_code' | 'title' | 'description' | 'is_serviced'>;
+export type IntakeRecall = Pick<
+  RecallAlert,
+  'campaign_code' | 'title' | 'description' | 'is_serviced' | 'remedy_type' | 'completion_status' | 'labor_hours'
+>;
 
 type VehicleResponse = {
   vin: string;
@@ -49,10 +59,28 @@ export type WorkshopVehicleDraft = {
 };
 
 export class WorkshopHttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: string) {
     super(message);
   }
 }
+
+const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
+  APPOINTMENT_INVALID_STATE: 'Lịch hẹn chưa ở trạng thái hợp lệ (cần xác nhận và đánh dấu đã đến xưởng).',
+  APPOINTMENT_NOT_FOUND: 'Không tìm thấy lịch hẹn trong Workshop.',
+  JOB_CARD_INCOMPLETE: 'Phiếu sửa chữa còn thiếu thông tin bắt buộc trước khi phân công.',
+  JOB_CARD_QUOTATION_LOCKED: 'Phiếu đang chờ khách hàng duyệt báo giá, tạm khóa chỉnh sửa hạng mục.',
+  JOB_CARD_INVALID_STATE: 'Trạng thái phiếu sửa chữa hiện tại không cho phép thao tác này.',
+  JOB_TASK_INVALID_STATE: 'Trạng thái hạng mục công việc không cho phép chuyển sang trạng thái yêu cầu.',
+  JOB_TASK_APPROVAL_REQUIRED: 'Hạng mục phát sinh cần khách hàng phê duyệt trước khi thực hiện.',
+  JOB_TASK_APPROVAL_REJECTED: 'Hạng mục này đã bị khách hàng từ chối, không thể thực hiện.',
+  RECEPTION_NOT_RECEIVED: 'Chỉ có thể tạo Lệnh sửa chữa từ phiếu tiếp nhận đã chốt bàn giao (RECEIVED).',
+  RECEPTION_NOT_FOUND: 'Không tìm thấy phiếu tiếp nhận trong Workshop.',
+  OPEN_JOB_CARD_EXISTS: 'Xe này đã có một Lệnh sửa chữa đang mở trên Workshop.',
+  SLOT_FULL: 'Khung giờ lịch hẹn đã đầy sức chứa khoang xưởng.',
+  VEHICLE_NOT_FOUND: 'Không tìm thấy hồ sơ xe trong Workshop.',
+  SERVICE_OPERATION_INVALID: 'Mã hạng mục dịch vụ không tồn tại hoặc đã ngừng áp dụng.',
+  INVALID_FUEL_LEVEL: 'Mức nhiên liệu không hợp lệ.',
+};
 
 type RecallResponse = {
   recallFound: boolean;
@@ -60,6 +88,9 @@ type RecallResponse = {
     campaignId: string;
     campaignName: string;
     requiredPartCode?: string;
+    laborHours?: number;
+    remedyType?: RecallRemedyType;
+    completionStatus?: RecallCompletionStatus;
   }[];
 };
 
@@ -80,7 +111,10 @@ export type WorkshopJobTask = {
   id: string;
   jobCardId: string;
   taskName: string;
+  taskType?: string | null;
   operationCode?: string | null;
+  approvalStatus?: JobTaskApprovalStatus;
+  notes?: string | null;
   technicianId: string | null;
   technicianName?: string | null;
   bayId: number | null;
@@ -92,7 +126,14 @@ export type WorkshopJobTask = {
   finishedAt?: string | null;
 };
 
-const taskStatuses: readonly JobTaskStatus[] = ['PENDING', 'DISPATCHED', 'IN_PROGRESS', 'PAUSED', 'FINISHED'];
+const taskStatuses: readonly JobTaskStatus[] = [
+  'PENDING',
+  'DISPATCHED',
+  'IN_PROGRESS',
+  'PAUSED',
+  'FINISHED',
+  'CANCELLED',
+];
 
 export function isWorkshopJobTask(task: WorkshopJobTask | null): task is WorkshopJobTask {
   return typeof task?.id === 'string' && isWorkshopId(task.id) &&
@@ -170,6 +211,7 @@ function mapWorkshopQuotation(row: WorkshopQuotationResponse, jobCardId: string)
 export type IntakeDraft = {
   jobCardNumber: string;
   appointmentId?: string;
+  appointmentStatus?: string;
   vin: string;
   customerId: string;
   odometer: number;
@@ -186,6 +228,36 @@ export type WorkshopIntakeAppointment = {
   appointmentCode?: string;
   appointmentDate: string;
   status: string;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  vehicleModel?: string | null;
+  note?: string | null;
+  estimatedDurationMinutes?: number | null;
+  arrivedAt?: string | null;
+  earlyMinutes?: number | null;
+  lateMinutes?: number | null;
+  punctualityStatus?: string | null;
+};
+
+export type WorkshopReceptionSummary = {
+  id: string;
+  receptionNumber: string;
+  type: string;
+  status: string;
+  vin: string;
+  licensePlate?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  appointmentId?: string | null;
+  itemCount: number;
+  createdAt?: string | null;
+  checkingStartedAt?: string | null;
+  receivedAt?: string | null;
+};
+
+type ReceptionListResponse = {
+  data?: WorkshopReceptionSummary[];
+  totalElements?: number;
 };
 
 export class ExistingAppointmentCard extends Error {
@@ -243,13 +315,32 @@ export async function requestWithWorkshopAuth<T>(
     return data;
   } catch (error) {
     if (!isAxiosError(error)) throw error;
-    switch (error.response?.status) {
+    const status = error.response?.status;
+    const body = error.response?.data as { code?: unknown; message?: unknown } | undefined;
+    const code = typeof body?.code === 'string' && body.code.trim() ? body.code.trim() : undefined;
+    const serverMessage = typeof body?.message === 'string' && body.message.trim() ? body.message.trim() : undefined;
+    const mappedMessage = code && Object.hasOwn(WORKSHOP_ERROR_MESSAGES, code)
+      ? WORKSHOP_ERROR_MESSAGES[code]
+      : undefined;
+    switch (status) {
       case 401:
         if (bearer) identitySession.rejectAccessToken(bearer);
         throw new Error(bearer ? 'Workshop từ chối phiên đăng nhập.' : 'Workshop từ chối tài khoản hoặc mật khẩu.');
       case 403: throw new Error('Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.');
-      case 404: throw new WorkshopHttpError(404, 'Workshop không tìm thấy hồ sơ yêu cầu.');
-      case 409: throw new WorkshopHttpError(409, 'Dữ liệu đã tồn tại trong Workshop.');
+      case 404: throw new WorkshopHttpError(404, mappedMessage ?? 'Workshop không tìm thấy hồ sơ yêu cầu.', code);
+      case 409:
+        throw new WorkshopHttpError(
+          409,
+          mappedMessage ?? (code && serverMessage ? serverMessage : 'Dữ liệu đã tồn tại trong Workshop.'),
+          code,
+        );
+      case 400:
+      case 422:
+        throw new WorkshopHttpError(
+          status,
+          mappedMessage ?? (code && serverMessage ? serverMessage : `Workshop không xử lý được yêu cầu (HTTP ${status}).`),
+          code,
+        );
       case 413: throw new Error('Ảnh vượt giới hạn của Workshop. Hãy chọn ảnh nhỏ hơn.');
       default:
         throw new Error(error.response
@@ -309,6 +400,22 @@ async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
   ].filter(Boolean).join('\n');
   if (draft.appointmentId) {
     if (!isWorkshopId(draft.appointmentId)) throw new Error('Mã lịch hẹn Workshop không hợp lệ.');
+    // Backend develop yêu cầu Appointment ở trạng thái ARRIVED trước khi lập Job Card từ lịch hẹn.
+    if (draft.appointmentStatus === 'PENDING_CONFIRMATION') {
+      await request<WorkshopIntakeAppointment>({
+        method: 'PATCH',
+        url: `/services/appointments/${draft.appointmentId}/confirm`,
+      });
+      await request<WorkshopIntakeAppointment>({
+        method: 'PATCH',
+        url: `/services/appointments/${draft.appointmentId}/arrived`,
+      });
+    } else if (draft.appointmentStatus === 'CONFIRMED') {
+      await request<WorkshopIntakeAppointment>({
+        method: 'PATCH',
+        url: `/services/appointments/${draft.appointmentId}/arrived`,
+      });
+    }
     const card = requireJobCard(await request<WorkshopJobCard>({
       method: 'POST',
       url: `/services/job-cards/from-appointment/${draft.appointmentId}`,
@@ -467,7 +574,11 @@ export const workshopIntakeService = {
       campaign_code: campaign.campaignId,
       title: campaign.campaignName,
       description: campaign.requiredPartCode ? `Mã phụ tùng: ${campaign.requiredPartCode}` : '',
-      is_serviced: false,
+      is_serviced: campaign.completionStatus === 'COMPLETED',
+      remedy_type: campaign.remedyType,
+      completion_status: campaign.completionStatus,
+      labor_hours: typeof campaign.laborHours === 'number' && Number.isFinite(campaign.laborHours)
+        ? campaign.laborHours : undefined,
     })) : [];
   },
 
@@ -478,9 +589,56 @@ export const workshopIntakeService = {
       url: '/services/appointments', params: { vin },
     });
     if (!Array.isArray(appointments)) throw new Error('Workshop không trả về danh sách lịch hẹn.');
-    return appointments.filter((item) => item?.vin === vin && ['BOOKED', 'RESCHEDULED'].includes(item.status) &&
+    const eligibleStatuses = ['PENDING_CONFIRMATION', 'CONFIRMED', 'ARRIVED', 'BOOKED', 'RESCHEDULED'];
+    return appointments.filter((item) => item?.vin === vin && eligibleStatuses.includes(item.status) &&
       typeof item.id === 'string' && isWorkshopId(item.id) &&
       typeof item.customerId === 'string' && isWorkshopId(item.customerId) && typeof item.appointmentDate === 'string');
+  },
+
+  async confirmAppointment(id: string): Promise<WorkshopIntakeAppointment> {
+    if (!isWorkshopId(id)) throw new Error('Mã lịch hẹn Workshop không hợp lệ.');
+    return request<WorkshopIntakeAppointment>({
+      method: 'PATCH',
+      url: `/services/appointments/${id}/confirm`,
+    });
+  },
+
+  async markAppointmentArrived(id: string): Promise<WorkshopIntakeAppointment> {
+    if (!isWorkshopId(id)) throw new Error('Mã lịch hẹn Workshop không hợp lệ.');
+    return request<WorkshopIntakeAppointment>({
+      method: 'PATCH',
+      url: `/services/appointments/${id}/arrived`,
+    });
+  },
+
+  async listReceptionsByVin(vin: string): Promise<WorkshopReceptionSummary[]> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) return [];
+    try {
+      const response = await request<ReceptionListResponse | WorkshopReceptionSummary[]>({
+        url: '/services/receptions',
+        params: { vin: cleanVin, page: 1, size: 20 },
+      });
+      const rows = Array.isArray(response) ? response : response?.data;
+      if (!Array.isArray(rows)) return [];
+      return rows.filter((item) =>
+        typeof item?.id === 'string' && isWorkshopId(item.id) && item.vin === cleanVin);
+    } catch (error) {
+      // Tương thích ngược với môi trường Workshop chưa triển khai Reception API.
+      if (error instanceof WorkshopHttpError && error.status === 404) return [];
+      throw error;
+    }
+  },
+
+  async createJobCardFromReception(receptionId: string): Promise<WorkshopJobCard> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const foremanId = process.env.EXPO_PUBLIC_WORKSHOP_FOREMAN_ID?.trim() ?? '';
+    const data = isWorkshopId(foremanId) ? { foremanId } : undefined;
+    return requireJobCard(await request<WorkshopJobCard>({
+      method: 'POST',
+      url: `/services/job-cards/from-reception/${receptionId}`,
+      ...(data ? { data } : {}),
+    }));
   },
 
   async getAppointmentCustomerId(vin: string): Promise<string | undefined> {
@@ -488,7 +646,7 @@ export const workshopIntakeService = {
       url: '/services/appointments', params: { vin },
     });
     const ids = new Set(appointments
-      .filter((item) => item.status !== 'CANCELLED' && item.customerId && isWorkshopId(item.customerId))
+      .filter((item) => !['CANCELLED', 'NO_SHOW'].includes(item.status) && item.customerId && isWorkshopId(item.customerId))
       .map((item) => item.customerId));
     return ids.size === 1 ? [...ids][0] : undefined;
   },

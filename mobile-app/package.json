@@ -48,7 +48,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint src scripts"
+    "lint": "expo lint src scripts",
+    "test": "node --test scripts/sales.test.cjs scripts/staff-ui.test.cjs scripts/workshop-intake.test.cjs"
   },
   "private": true
 }

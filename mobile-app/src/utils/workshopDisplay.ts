@@ -1,5 +1,5 @@
 import type { WorkshopJobTask } from '../services/workshopIntakeService';
-import type { JobCardStatus } from '../types/database';
+import type { JobCardStatus, JobTaskApprovalStatus, JobTaskStatus, RecallRemedyType } from '../types/database';
 
 const cardStatusLabels: Record<JobCardStatus, string> = {
   INTAKE: 'Đã tiếp nhận',
@@ -11,10 +11,120 @@ const cardStatusLabels: Record<JobCardStatus, string> = {
   PAYMENT_PENDING: 'Chờ thanh toán',
   COMPLETED: 'Đã hoàn thành',
   CLOSED: 'Đã đóng phiếu',
+  CANCELLED: 'Đã hủy phiếu',
 };
+
+const taskStatusLabels: Record<JobTaskStatus, string> = {
+  PENDING: 'Chờ xử lý',
+  DISPATCHED: 'Đã điều phối',
+  IN_PROGRESS: 'Đang thực hiện',
+  PAUSED: 'Tạm dừng',
+  FINISHED: 'Hoàn thành',
+  CANCELLED: 'Đã hủy',
+};
+
+const appointmentStatusLabels: Record<string, string> = {
+  PENDING_CONFIRMATION: 'Chờ xác nhận',
+  CONFIRMED: 'Đã xác nhận',
+  ARRIVED: 'Đã đến xưởng',
+  CANCELLED: 'Đã hủy',
+  NO_SHOW: 'Không đến',
+  BOOKED: 'Đã đặt lịch',
+  RESCHEDULED: 'Đã đổi lịch',
+};
+
+const receptionStatusLabels: Record<string, string> = {
+  WAITING: 'Đang chờ khoang',
+  CHECKING: 'Đang kiểm tra',
+  RECEIVED: 'Đã nhận bàn giao',
+  CANCELLED: 'Đã hủy tiếp nhận',
+};
+
+const taskApprovalLabels: Record<JobTaskApprovalStatus, string> = {
+  NOT_REQUIRED: 'Không cần duyệt riêng',
+  PENDING_APPROVAL: 'Chờ khách duyệt',
+  APPROVED: 'Khách đã duyệt',
+  REJECTED: 'Khách từ chối',
+};
+
+const recallRemedyLabels: Record<RecallRemedyType, string> = {
+  REPLACE_ALL: 'Thay thế miễn phí — không cần kiểm tra trước',
+  INSPECT_AND_REPLACE: 'Kiểm tra theo checklist hãng, thay nếu đạt tiêu chí',
+  SOFTWARE_UPDATE: 'Cập nhật phần mềm điều khiển miễn phí',
+  INSPECT_ONLY: 'Kiểm tra theo checklist hãng và ghi nhận kết quả',
+};
+
+const LOCKED_JOB_CARD_STATUSES = new Set(['QUOTED', 'PAYMENT_PENDING', 'COMPLETED', 'CLOSED', 'CANCELLED']);
 
 export function cardStatusLabel(status: string) {
   return Object.hasOwn(cardStatusLabels, status) ? cardStatusLabels[status as JobCardStatus] : status;
+}
+
+export function taskStatusLabel(status: string) {
+  return Object.hasOwn(taskStatusLabels, status) ? taskStatusLabels[status as JobTaskStatus] : status;
+}
+
+export function appointmentStatusLabel(status: string) {
+  return Object.hasOwn(appointmentStatusLabels, status) ? appointmentStatusLabels[status] : status;
+}
+
+export function receptionStatusLabel(status: string) {
+  return Object.hasOwn(receptionStatusLabels, status) ? receptionStatusLabels[status] : status;
+}
+
+export function taskApprovalLabel(status?: string | null) {
+  if (!status) return '';
+  return Object.hasOwn(taskApprovalLabels, status) ? taskApprovalLabels[status as JobTaskApprovalStatus] : status;
+}
+
+export function recallRemedyLabel(remedyType?: string | null) {
+  if (!remedyType) return 'Liên hệ cố vấn để biết xe thuộc diện thay thế hay kiểm tra trước.';
+  return Object.hasOwn(recallRemedyLabels, remedyType)
+    ? recallRemedyLabels[remedyType as RecallRemedyType]
+    : remedyType;
+}
+
+export function punctualityLabel(
+  punctualityStatus?: string | null,
+  earlyMinutes?: number | null,
+  lateMinutes?: number | null,
+): string | null {
+  if (!punctualityStatus) return null;
+  if (punctualityStatus === 'ON_TIME') return 'Đúng giờ';
+  if (punctualityStatus === 'EARLY') {
+    return typeof earlyMinutes === 'number' && earlyMinutes > 0
+      ? `Đến sớm ${earlyMinutes} phút`
+      : 'Đến sớm';
+  }
+  if (punctualityStatus === 'LATE') {
+    return typeof lateMinutes === 'number' && lateMinutes > 0
+      ? `Đến trễ ${lateMinutes} phút`
+      : 'Đến trễ';
+  }
+  return punctualityStatus;
+}
+
+export function getTechnicianTaskBlockReason(task: {
+  status: JobTaskStatus;
+  approval_status?: JobTaskApprovalStatus;
+  job_card_status?: string;
+}): string | null {
+  if (task.status === 'CANCELLED') {
+    return 'Hạng mục đã bị hủy, không thể thao tác.';
+  }
+  if (task.job_card_status && LOCKED_JOB_CARD_STATUSES.has(task.job_card_status)) {
+    if (task.job_card_status === 'QUOTED') {
+      return 'Phiếu đang chờ khách duyệt báo giá, tạm khóa cập nhật hạng mục.';
+    }
+    return `Phiếu đang ở trạng thái "${cardStatusLabel(task.job_card_status)}", không thể cập nhật hạng mục.`;
+  }
+  if (task.approval_status === 'PENDING_APPROVAL') {
+    return 'Hạng mục phát sinh đang chờ khách hàng phê duyệt trước khi thực hiện.';
+  }
+  if (task.approval_status === 'REJECTED') {
+    return 'Khách hàng đã từ chối hạng mục này, không thể thực hiện.';
+  }
+  return null;
 }
 
 export const FUEL_LEVELS = [

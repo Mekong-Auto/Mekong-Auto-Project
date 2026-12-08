@@ -634,3 +634,88 @@ test('looks up an incoming VIN from fresh inventory for the same variant', async
   assert.equal(await sales.findIncomingVinAlternative(vin, 12, [...exclude, alternateVin]), undefined);
   assert.equal(requests, 2);
 });
+
+test('supports MHF Toyota VINs for Innova Cross and Fortuner CBU reservations and incoming lookup', async () => {
+  const mhfVin = 'MHFAB3CDX00000011';
+  const mhfAlt = 'MHFAB3CDX00000012';
+  const quotationId = '44444444-4444-4444-4444-444444444444';
+  const expiresAt = '2096-03-01T09:00:00+07:00';
+  const sales = loadSales({
+    get: async (url) => {
+      assert.equal(url, '/vehicles/inventory');
+      return { data: [
+        { vin: mhfVin, variant_id: 25, status: 'IN_WAREHOUSE' },
+        { vin: mhfAlt, variant_id: 25, status: 'INCOMING' },
+      ] };
+    },
+    post: async (url, body) => {
+      assert.equal(url, '/sales/vin-reservations');
+      assert.equal(body.vin, mhfVin);
+      return { data: { data: { ...body, id: 'res-mhf', salesStaffId: staffId, status: 'PENDING_DEPOSIT', expiresAt } } };
+    },
+  });
+  const quote = {
+    quotation_id: quotationId, lead_id: leadId, variant_id: 25, sales_staff_id: staffId,
+    base_price: 810000000, discount_amount: 0, registration_fee_estimated: 0, insurance_estimated: 0,
+    total_amount: 810000000, requires_manager_approval: false, approval_status: 'APPROVED',
+    created_at: '2026-12-08T08:00:00+07:00',
+  };
+  const reserved = await sales.reserveVinWithQuotation(mhfVin, quote, 'STOCK_HOLD');
+  assert.equal(reserved.vin, mhfVin);
+  const alt = await sales.findIncomingVinAlternative(mhfVin, 25, []);
+  assert.equal(alt?.vin, mhfAlt);
+});
+
+test('maps AI scoring metadata, standalone lead contacts, 8 Toyota models and optional test-drive customerId', async () => {
+  const appointmentDate = '2026-12-09T10:30:00+07:00';
+  const sales = loadSales({
+    get: async (url) => {
+      if (url === '/sales/leads') {
+        return { data: { data: [
+          {
+            id: 'lead-unsupported', leadCode: 'LEAD-2026-0201', customerId: null, customer: null,
+            contactFullName: 'Trần Minh Khôi', contactPhone: '0909111222', contactEmail: 'khoi@example.test',
+            interestedModelId: 6, source: 'SHOWROOM', status: 'NEW',
+            score: 0, temperature: 'COLD', aiScoringStatus: 'UNSUPPORTED_INPUT', aiModelVersion: null, aiScoredAt: null,
+          },
+          {
+            id: 'lead-scored-ai', leadCode: 'LEAD-2026-0202', customerId,
+            customer: { id: customerId, fullName: 'Nguyễn Thị Lan', phone: '0912333444' },
+            interestedModelId: 7, source: 'WEBSITE', status: 'CONTACTED',
+            score: 82.5, temperature: 'HOT', aiScoringStatus: 'SCORED',
+            aiModelVersion: 'rf-balanced-v1', aiScoredAt: '2026-12-08T09:00:00+07:00',
+          },
+        ] } };
+      }
+      assert.equal(url, '/sales/test-drives');
+      return { data: { data: [{
+        id: 'td-standalone', leadId: 'lead-unsupported', customerId: null, customer: null,
+        salesStaffId: staffId, vin: 'MHFAB3CDX00000011', appointmentDate,
+        status: 'SCHEDULED', licenseImageUrl: appointmentDraft.license_image_url,
+      }] } };
+    },
+  });
+
+  const [scored, standalone] = await sales.getAssignedLeads();
+  assert.equal(scored.lead_id, 'lead-scored-ai');
+  assert.equal(scored.ai_score, 82.5);
+  assert.equal(scored.ai_classification, 'HOT');
+  assert.equal(scored.ai_scoring_status, 'SCORED');
+  assert.equal(scored.ai_model_version, 'rf-balanced-v1');
+  assert.equal(scored.interested_model_name, 'Toyota Innova Cross');
+  assert.equal(scored.is_converted_customer, true);
+
+  assert.equal(standalone.lead_id, 'lead-unsupported');
+  assert.equal(standalone.customer_name, 'Trần Minh Khôi');
+  assert.equal(standalone.customer_phone, '0909111222');
+  assert.equal(standalone.contact_email, 'khoi@example.test');
+  assert.equal(standalone.is_converted_customer, false);
+  assert.equal(standalone.interested_model_name, 'Toyota Fortuner');
+  assert.equal(standalone.ai_score, null);
+  assert.equal(standalone.ai_classification, null);
+  assert.equal(standalone.ai_scoring_status, 'UNSUPPORTED_INPUT');
+
+  const [drive] = await sales.getRecentTestDrives();
+  assert.equal(drive.customer_id, null);
+  assert.equal(drive.customer_name, 'Khách hàng');
+});

@@ -106,3 +106,29 @@ test('KTV can jump directly to any valid page and rejects invalid page numbers',
     assert.equal(parseWorkshopTaskPage(input, 251), undefined);
   }
 });
+
+test('Workshop display helpers describe new statuses, punctuality, recall remedies and KTV task lock rules', () => {
+  const display = load('utils/workshopDisplay.ts');
+  assert.equal(display.cardStatusLabel('CANCELLED'), 'Đã hủy phiếu');
+  assert.equal(display.taskStatusLabel('CANCELLED'), 'Đã hủy');
+  assert.equal(display.appointmentStatusLabel('PENDING_CONFIRMATION'), 'Chờ xác nhận');
+  assert.equal(display.appointmentStatusLabel('ARRIVED'), 'Đã đến xưởng');
+  assert.equal(display.receptionStatusLabel('RECEIVED'), 'Đã nhận bàn giao');
+  assert.equal(display.punctualityLabel('EARLY', 25, 0), 'Đến sớm 25 phút');
+  assert.equal(display.punctualityLabel('LATE', 0, 18), 'Đến trễ 18 phút');
+  assert.equal(display.punctualityLabel('ON_TIME', 0, 0), 'Đúng giờ');
+  assert.match(display.recallRemedyLabel('INSPECT_AND_REPLACE'), /checklist/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', job_card_status: 'QUOTED' }), /báo giá/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'PENDING_APPROVAL' }), /phê duyệt/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'REJECTED' }), /từ chối/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'CANCELLED' }), /hủy/i);
+  assert.equal(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS' }), null);
+});
+
+test('detectVehicleBodyType recognizes all 8 Toyota catalog body types including MPV and Altis', () => {
+  const images = load('utils/vehicleImage.ts', () => 1);
+  assert.equal(images.detectVehicleBodyType('Toyota Innova Cross 2.0 HEV'), 'MPV');
+  assert.equal(images.detectVehicleBodyType('Toyota Veloz Cross Top'), 'MPV');
+  assert.equal(images.detectVehicleBodyType('Toyota Corolla Altis 1.8V'), 'SEDAN');
+  assert.equal(images.getBodyTypeLabelVi('MPV'), 'MPV đa dụng');
+});

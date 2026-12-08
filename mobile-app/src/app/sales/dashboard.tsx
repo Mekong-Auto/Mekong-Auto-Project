@@ -897,11 +897,36 @@ function SalesWorkScreen() {
     });
   };
 
-  const renderAIBadge = (cls: AIClassification | null, score: number | null) => {
+  const renderAIBadge = (lead: Lead) => {
+    const { ai_classification: cls, ai_score: score, ai_scoring_status: status } = lead;
     if (!cls || score === null) {
+      const normalizedStatus = status?.toUpperCase();
+      if (normalizedStatus === 'UNSUPPORTED_INPUT') {
+        return (
+          <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
+            <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>Không hỗ trợ AI</Text>
+          </View>
+        );
+      }
+      if (normalizedStatus === 'UNAVAILABLE' || normalizedStatus === 'INVALID_RESPONSE') {
+        return (
+          <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
+            <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>AI tạm không khả dụng</Text>
+          </View>
+        );
+      }
+      if (normalizedStatus === 'INSUFFICIENT_DATA') {
+        return (
+          <View style={styles.aiBadge}>
+            <Text style={styles.aiBadgeText}>Chưa đủ dữ liệu AI</Text>
+          </View>
+        );
+      }
       return (
         <View style={styles.aiBadge}>
-          <Text style={styles.aiBadgeText}>Chưa có điểm AI</Text>
+          <Text style={styles.aiBadgeText}>
+            {normalizedStatus === 'DISABLED' ? 'Chấm AI đang tắt' : 'Chưa chấm AI'}
+          </Text>
         </View>
       );
     }
@@ -1043,9 +1068,12 @@ function SalesWorkScreen() {
                 : liveTestDrives.map((drive) => {
                   const car = inventory.find((vehicle) => vehicle.vin === drive.vehicle_inventory_id);
                   const vehicleName = [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || '—';
+                  const customerName = drive.customer_name !== 'Khách hàng'
+                    ? drive.customer_name
+                    : leads.find((lead) => lead.lead_id === drive.lead_id)?.customer_name ?? 'Khách hàng';
                   const licenseLabel = drive.has_license_image ? 'Đã đính kèm trên Sales' : 'Chưa đính kèm';
                   return {
-                    receipt: driveReceipt(drive, drive.customer_name, vehicleName, licenseLabel, drive.feedback_notes),
+                    receipt: driveReceipt(drive, customerName, vehicleName, licenseLabel, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
                     onOpenLicense: drive.license_image_id ? () => void openStoredLicense(drive) : undefined,
                     openingLicense: openingLicense === drive.appointment_id,
@@ -1179,38 +1207,43 @@ function SalesWorkScreen() {
                               )}
                               <Text style={styles.leadName}>{lead.customer_name}</Text>
                             </View>
-                            {renderAIBadge(lead.ai_classification, lead.ai_score)}
+                            {renderAIBadge(lead)}
                           </View>
 
                           {lead.lead_code && (
                             <Text style={styles.leadCode}>{lead.lead_code}</Text>
                           )}
                           <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
-                          <Text style={styles.leadStatusTag}>{formatLeadStatusVi(lead.lead_status)}</Text>
+                          <Text style={styles.leadStatusTag}>
+                            {formatLeadStatusVi(lead.lead_status)}
+                            {lead.is_converted_customer === false ? ' · Chưa gắn hồ sơ KH' : ''}
+                          </Text>
                         </TouchableOpacity>
-                        <View style={styles.leadQuickContactWrap}>
-                          <TouchableOpacity
-                            style={styles.callChipBtn}
-                            accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
-                            onPress={() => handleCallLead(lead.customer_phone)}
-                          >
-                            <Ionicons name="call-outline" size={16} color={COLORS.brand700} />
-                            <Text style={styles.callChipBtnText}>
-                              {lead.customer_phone}
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={styles.smsChipBtn}
-                            accessibilityRole="button" accessibilityLabel={`Nhắn tin cho ${lead.customer_name}`}
-                            onPress={() => handleSmsLead(lead.customer_phone)}
-                          >
-                            <Ionicons
-                              name="chatbubble-ellipses-outline"
-                              size={17}
-                              color={COLORS.brand700}
-                            />
-                          </TouchableOpacity>
-                        </View>
+                        {Boolean(lead.customer_phone) && (
+                          <View style={styles.leadQuickContactWrap}>
+                            <TouchableOpacity
+                              style={styles.callChipBtn}
+                              accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
+                              onPress={() => handleCallLead(lead.customer_phone)}
+                            >
+                              <Ionicons name="call-outline" size={16} color={COLORS.brand700} />
+                              <Text style={styles.callChipBtnText}>
+                                {lead.customer_phone}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.smsChipBtn}
+                              accessibilityRole="button" accessibilityLabel={`Nhắn tin cho ${lead.customer_name}`}
+                              onPress={() => handleSmsLead(lead.customer_phone)}
+                            >
+                              <Ionicons
+                                name="chatbubble-ellipses-outline"
+                                size={17}
+                                color={COLORS.brand700}
+                              />
+                            </TouchableOpacity>
+                          </View>
+                        )}
                       </View>
                     );
                   })
