@@ -1,0 +1,108 @@
+# =============================================================================
+# MEKONG AUTO 3S - AZURE SERVER OVERRIDE COMPOSE (SV10 DEVOPS)
+# Usage on Azure VM:
+#   docker compose -f devops/docker/docker-compose.yml \
+#     -f devops/docker/docker-compose.server.yml \
+#     --profile frontend --env-file devops/docker/.env up -d
+# =============================================================================
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:5432:5432"
+
+  minio:
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+
+  adminer:
+    profiles: ["debug-tools"]
+
+  redis:
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:6379:6379"
+
+  mockoon-oem:
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:3001:3001"
+
+  ai-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-ai-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:8000:8000"
+
+  sales-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-sales-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:8082:8082"
+
+  parts-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-parts-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:8085:8085"
+
+  workshop-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-workshop-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:8084:8084"
+
+  api-gateway:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-api-gateway:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:8080:8080"
+
+  identity-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-identity-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:8081:8081"
+    environment:
+      - IDENTITY_COOKIE_SECURE=${IDENTITY_COOKIE_SECURE:-true}
+      - IDENTITY_COOKIE_SAME_SITE=${IDENTITY_COOKIE_SAME_SITE:-None}
+
+  customer-portal:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-customer-portal:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:5173:80"
+
+  staff-portal:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-staff-portal:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset
+      - "127.0.0.1:5174:80"
+
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: mekong-caddy
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - BASE_DOMAIN=${BASE_DOMAIN:-mekongauto3s.id.vn}
+      - CADDY_ACME_EMAIL=${CADDY_ACME_EMAIL:-hienmx1853@ut.edu.vn}
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - mekong-net
+
+volumes:
+  caddy_data:
+  caddy_config:
