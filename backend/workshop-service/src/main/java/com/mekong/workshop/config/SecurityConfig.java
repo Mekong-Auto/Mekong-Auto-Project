@@ -159,6 +159,11 @@ public class SecurityConfig {
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/tasks").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/approval")
+                                .hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/cancel",
+                                "/api/v1/services/job-cards/*/tasks/*")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/assignment")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/complete",
@@ -185,6 +190,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/handover", "/api/v1/services/job-cards/*/complete")
                                 .hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/cancel").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/change-logs")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/job-cards/*/cancel").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/status").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/assignment").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")

@@ -17,6 +17,7 @@ import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.dto.JobCardIntakeResult;
+import com.mekong.workshop.dto.JobCardUpdateRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
@@ -557,6 +558,82 @@ public class JobCardService {
         return jobCard;
     }
 
+    @Transactional
+    public JobCard updateDetails(UUID id, JobCardUpdateRequest request, String changedBy) {
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (request == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_UPDATE_EMPTY",
+                    "Thông tin cập nhật Job Card là bắt buộc.");
+        }
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(jobCard.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể cập nhật Job Card đã kết thúc hoặc đang chờ thanh toán.");
+        }
+        if (request.foremanId() == null && request.intakeOdometer() == null
+                && request.fuelLevel() == null && request.initialSymptoms() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_UPDATE_EMPTY",
+                    "Cần truyền ít nhất một trường cần bổ sung.");
+        }
+        if (request.foremanId() != null) {
+            validateForeman(request.foremanId());
+            updateJobCardField(jobCard, "foreman_id", jobCard.getForemanId(),
+                    request.foremanId(), changedBy);
+            jobCard.setForemanId(request.foremanId());
+        }
+        if (request.intakeOdometer() != null) {
+            if (request.intakeOdometer() < 0) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_ODOMETER_INVALID",
+                        "Số km tiếp nhận không được âm.");
+            }
+            updateJobCardField(jobCard, "intake_odometer", jobCard.getIntakeOdometer(),
+                    request.intakeOdometer(), changedBy);
+            jobCard.setIntakeOdometer(request.intakeOdometer());
+        }
+        if (request.fuelLevel() != null) {
+            String fuelLevel = request.fuelLevel().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!List.of("FULL", "THREE_QUARTER", "HALF", "QUARTER", "EMPTY").contains(fuelLevel)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_FUEL_LEVEL_INVALID",
+                        "Mức nhiên liệu không hợp lệ.");
+            }
+            updateJobCardField(jobCard, "fuel_level", jobCard.getFuelLevel(), fuelLevel, changedBy);
+            jobCard.setFuelLevel(fuelLevel);
+        }
+        if (request.initialSymptoms() != null) {
+            if (request.initialSymptoms().isBlank()) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_SYMPTOMS_REQUIRED",
+                        "Mô tả tình trạng xe không được để trống.");
+            }
+            String symptoms = request.initialSymptoms().trim();
+            updateJobCardField(jobCard, "initial_symptoms", jobCard.getInitialSymptoms(),
+                    symptoms, changedBy);
+            jobCard.setInitialSymptoms(symptoms);
+        }
+        return jobCardRepository.save(jobCard);
+    }
+
+    @Transactional(readOnly = true)
+    public List<JobCardChangeLog> getChangeLogs(UUID id, UUID customerId) {
+        if (customerId == null) {
+            get(id);
+        } else {
+            get(id, customerId);
+        }
+        return changeLogRepository.findByJobCardIdOrderByChangedAtAscIdAsc(id);
+    }
+
+    private void updateJobCardField(JobCard jobCard, String field, Object oldValue,
+                                    Object newValue, String changedBy) {
+        if (java.util.Objects.equals(oldValue, newValue)) {
+            return;
+        }
+        recordChange(jobCard, null, "RO_UPDATED", field,
+                oldValue == null ? null : oldValue.toString(),
+                newValue == null ? null : newValue.toString(),
+                "Bổ sung thông tin phiếu sửa chữa.", changedBy);
+    }
+
     public JobCard updateStatus(UUID id, String status) {
         return updateStatus(id, status, "system");
     }
@@ -663,32 +740,67 @@ public class JobCardService {
 
     @Transactional
     public JobCard cancel(UUID id, String reason, String changedBy) {
-        JobCard jobCard = get(id);
-        if (List.of("COMPLETED", "CLOSED", "CANCELLED").contains(jobCard.getStatus())) {
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(jobCard.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Không thể hủy phiếu sửa chữa ở trạng thái hiện tại.");
         }
-        ServiceQuotation approvedQuotation = serviceQuotationRepository
-                .findByJobCardIdAndStatus(id, "APPROVED").stream()
-                .max(Comparator.comparing(
-                        ServiceQuotation::getCustomerApprovedAt,
-                        Comparator.nullsFirst(Comparator.naturalOrder())))
-                .orElse(null);
-        if (approvedQuotation != null && hasReservedPartItems(approvedQuotation)) {
-            partsClient.releaseParts(id, new PartsReleaseRequest(
-                    approvedQuotation.getId(),
-                    approvedQuotation.getQuotationVersion(),
-                    "JOB_CARD_CANCELLED",
-                    reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim()));
-            approvedQuotation.setPartsReservedAt(null);
-            serviceQuotationRepository.saveAndFlush(approvedQuotation);
+        List<JobTask> tasks = jobTaskRepository.findByJobCardIdForUpdate(id);
+        if (tasks.stream().anyMatch(task -> "FINISHED".equals(task.getStatus()))) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_HAS_FINISHED_TASKS",
+                    "Không thể hủy Job Card đã có hạng mục hoàn thành.");
         }
+        List<ServiceQuotation> quotations = serviceQuotationRepository.findByJobCardIdForUpdate(id);
+        for (ServiceQuotation quotation : quotations) {
+            if (quotation.getPartsReservedAt() != null && hasReservedPartItems(quotation)) {
+                partsClient.releaseParts(id, new PartsReleaseRequest(
+                        quotation.getId(),
+                        quotation.getQuotationVersion(),
+                        "JOB_CARD_CANCELLED",
+                        reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim()));
+                quotation.setPartsReservedAt(null);
+            }
+            if (quotation.isCurrent()) {
+                quotation.setCurrent(false);
+            }
+        }
+        if (!quotations.isEmpty()) {
+            serviceQuotationRepository.saveAll(quotations);
+        }
+        for (JobTask task : tasks) {
+            if ("CANCELLED".equals(task.getStatus())) {
+                continue;
+            }
+            String oldStatus = task.getStatus();
+            UUID oldTechnicianId = task.getTechnicianId();
+            Short oldBayId = task.getBayId();
+            task.setStatus("CANCELLED");
+            task.setTechnicianId(null);
+            task.setBayId(null);
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            jobTaskRepository.save(task);
+            recordChange(jobCard, task, "TASK_CANCELLED", "status", oldStatus, "CANCELLED",
+                    "Hủy Job Card: " + (reason == null ? "" : reason.trim()), changedBy);
+            if (oldTechnicianId != null) {
+                recordChange(jobCard, task, "TASK_RESOURCE_RELEASED", "technician_id",
+                        oldTechnicianId.toString(), null, "Giải phóng KTV do hủy Job Card.", changedBy);
+            }
+            if (oldBayId != null) {
+                recordChange(jobCard, task, "TASK_RESOURCE_RELEASED", "bay_id",
+                        oldBayId.toString(), null, "Giải phóng khoang do hủy Job Card.", changedBy);
+            }
+        }
+        String oldStatus = jobCard.getStatus();
         jobCard.setStatus("CANCELLED");
         jobCard.setCancelledReason(reason == null || reason.isBlank()
                 ? "Cancelled by workshop staff" : reason.trim());
         jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "CANCELLED", changedBy);
+        recordChange(saved, null, "RO_CANCELLED", "status", oldStatus, "CANCELLED",
+                reason == null || reason.isBlank() ? "Hủy Job Card." : reason.trim(), changedBy);
         return saved;
     }
 
