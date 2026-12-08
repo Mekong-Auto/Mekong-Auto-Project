@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# =============================================================================
+# MEKONG AUTO 3S - LINUX POST-DEPLOY SMOKE TEST (SV10 DEVOPS)
+# Verifies internal 127.0.0.1 services + optional live HTTPS endpoints.
+# Usage:
+#   ./devops/scripts/smoke-test-linux.sh [--domain mekongauto3s.id.vn]
+# =============================================================================
+set -euo pipefail
+
+BASE_DOMAIN=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain)
+      BASE_DOMAIN="$2"
+      shift 2
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+PASS=0
+FAIL=0
+
+check_status() {
+  local name="$1"
+  local url="$2"
+  local expected="$3"
+  local extra_header="${4:-}"
+  local code
+  if [[ -n "$extra_header" ]]; then
+    code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 -H "$extra_header" "$url" || echo "000")
+  else
+    code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "$url" || echo "000")
+  fi
+  if [[ "$code" == "$expected" ]]; then
+    echo "  [PASS] $name -> HTTP $code"
+    PASS=$((PASS + 1))
+  else
+    echo "  [FAIL] $name -> expected HTTP $expected, got HTTP $code ($url)"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+echo "=== [1/3] Checking local 127.0.0.1 microservices ==="
+check_status "API Gateway /health" "http://127.0.0.1:8080/health" "200"
+check_status "Identity /api/v1/auth/health" "http://127.0.0.1:8081/api/v1/auth/health" "200"
+check_status "Identity JWKS" "http://127.0.0.1:8081/.well-known/jwks.json" "200"
+check_status "Sales /health" "http://127.0.0.1:8082/health" "200"
+check_status "Parts /api/v1/parts/health" "http://127.0.0.1:8085/api/v1/parts/health" "200"
+check_status "AI /health" "http://127.0.0.1:8000/health" "200"
+check_status "Workshop public recall" "http://127.0.0.1:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
+check_status "Customer Portal :5173" "http://127.0.0.1:5173/" "200"
+check_status "Staff Portal :5174" "http://127.0.0.1:5174/" "200"
+check_status "MinIO Workshop demo photo" "http://127.0.0.1:9000/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
+check_status "MinIO Sales private bucket blocked" "http://127.0.0.1:9000/mekong-sales-private/" "403"
+
+echo "=== [2/3] Checking real JWT Auth flow through local API Gateway ==="
+LOGIN_JSON=$(curl -sS --max-time 10 -X POST "http://127.0.0.1:8080/api/v1/auth/internal/login" \
+  -H "Content-Type: application/json" \
+  -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
+TOKEN=$(echo "$LOGIN_JSON" | jq -r '.data.accessToken // empty' 2>/dev/null || true)
+
+if [[ -n "$TOKEN" ]]; then
+  echo "  [PASS] Local JWT login sales.staff01 -> token issued"
+  PASS=$((PASS + 1))
+  check_status "Local Gateway -> Sales /leads with JWT" "http://127.0.0.1:8080/api/v1/sales/leads" "200" "Authorization: Bearer $TOKEN"
+else
+  echo "  [FAIL] Local JWT login sales.staff01 failed"
+  FAIL=$((FAIL + 1))
+fi
+
+if [[ -n "$BASE_DOMAIN" ]]; then
+  echo "=== [3/3] Checking live HTTPS endpoints (*.${BASE_DOMAIN}) ==="
+  check_status "HTTPS Root Customer Portal" "https://${BASE_DOMAIN}/" "200"
+  check_status "HTTPS Portal Subdomain" "https://portal.${BASE_DOMAIN}/" "200"
+  check_status "HTTPS Staff Portal" "https://staff.${BASE_DOMAIN}/" "200"
+  check_status "HTTPS API Gateway /health" "https://api.${BASE_DOMAIN}/health" "200"
+  check_status "HTTPS MinIO Workshop photo" "https://storage.${BASE_DOMAIN}/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
+  check_status "HTTPS MinIO Sales private blocked" "https://storage.${BASE_DOMAIN}/mekong-sales-private/" "403"
+
+  HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://api.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+    -H "Content-Type: application/json" \
+    -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
+  HTTPS_TOKEN=$(echo "$HTTPS_LOGIN" | jq -r '.data.accessToken // empty' 2>/dev/null || true)
+  if [[ -n "$HTTPS_TOKEN" ]]; then
+    echo "  [PASS] HTTPS JWT login sales.staff01 -> token issued"
+    PASS=$((PASS + 1))
+    check_status "HTTPS Gateway -> Sales /leads with JWT" "https://api.${BASE_DOMAIN}/api/v1/sales/leads" "200" "Authorization: Bearer $HTTPS_TOKEN"
+  else
+    echo "  [FAIL] HTTPS JWT login sales.staff01 failed"
+    FAIL=$((FAIL + 1))
+  fi
+else
+  echo "=== [3/3] Skipping live HTTPS check (--domain not provided) ==="
+fi
+
+echo "=== SMOKE TEST SUMMARY: PASS=${PASS}, FAIL=${FAIL} ==="
+if [[ "$FAIL" -gt 0 ]]; then
+  exit 1
+fi

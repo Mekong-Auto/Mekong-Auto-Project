@@ -1,0 +1,43 @@
+# =============================================================================
+# MEKONG AUTO 3S - CADDY REVERSE PROXY & AUTO-HTTPS (SV10 DEVOPS)
+# Domain: mekongauto3s.id.vn (Let's Encrypt TLS automatic on ports 80/443)
+# =============================================================================
+{
+	email {$CADDY_ACME_EMAIL:hienmx1853@ut.edu.vn}
+}
+
+# Customer Portal (root + portal subdomain)
+{$BASE_DOMAIN:mekongauto3s.id.vn}, portal.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	encode zstd gzip
+	reverse_proxy customer-portal:80
+}
+
+# Staff Portal
+staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	encode zstd gzip
+	reverse_proxy staff-portal:80
+}
+
+# API Gateway (REST API + WebSocket WSS /ws/service-progress & /ws-workshop)
+api.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy api-gateway:8080 {
+		flush_interval -1
+	}
+}
+
+# MinIO Object Storage (Workshop public photos; Sales private bucket stays 403)
+storage.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy minio:9000
+}
+
+# Grafana Monitoring Dashboard (active when monitoring profile is enabled)
+monitor.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	encode zstd gzip
+	reverse_proxy grafana:3000
+}
