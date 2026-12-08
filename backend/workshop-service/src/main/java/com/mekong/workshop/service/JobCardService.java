@@ -178,8 +178,24 @@ public class JobCardService {
         jobCard.setVin(appointment.getVin());
         jobCard.setCustomerId(appointment.getCustomerId());
         jobCard.setServiceType(toJobCardServiceType(appointment.getServiceType()));
+        jobCard.setInitialSymptoms(appendAppointmentNote(
+                jobCard.getInitialSymptoms(), appointment.getNote()));
         JobCard saved = create(jobCard, changedBy);
         return new JobCardIntakeResult(saved, true);
+    }
+
+    private String appendAppointmentNote(String initialSymptoms, String appointmentNote) {
+        String bookingNote = appointmentNote == null ? null : appointmentNote.trim();
+        if (bookingNote == null || bookingNote.isEmpty()) {
+            return initialSymptoms;
+        }
+        if (initialSymptoms == null || initialSymptoms.isBlank()) {
+            return bookingNote;
+        }
+        if (initialSymptoms.contains(bookingNote)) {
+            return initialSymptoms;
+        }
+        return initialSymptoms + "\nYêu cầu khách khi đặt lịch: " + bookingNote;
     }
 
     private String toJobCardServiceType(String appointmentServiceType) {

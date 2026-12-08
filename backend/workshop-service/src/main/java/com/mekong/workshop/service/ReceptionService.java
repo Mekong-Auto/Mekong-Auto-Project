@@ -175,11 +175,13 @@ public class ReceptionService {
                 "APPOINTMENT_VEHICLE_OWNER_MISMATCH", "Chủ xe của lịch hẹn không khớp hồ sơ xe.");
         requireNoOpenReception(vehicle.getVin());
 
-        String note = trimToNull(request.note());
+        String checkInNote = trimToNull(request.note());
         if ("PENDING_CONFIRMATION".equals(appointment.getStatus())) {
-            require(note != null, HttpStatus.BAD_REQUEST, "UNCONFIRMED_ARRIVAL_NOTE_REQUIRED",
+            require(checkInNote != null, HttpStatus.BAD_REQUEST, "UNCONFIRMED_ARRIVAL_NOTE_REQUIRED",
                     "Cần ghi chú khi tiếp nhận xe đến trước khi lịch được xác nhận.");
         }
+        String receptionNote = combineAppointmentAndCheckInNotes(
+                appointment.getNote(), checkInNote);
 
         String previousStatus = appointment.getStatus();
         if (!"ARRIVED".equals(previousStatus)) {
@@ -197,7 +199,7 @@ public class ReceptionService {
             history.setNewScheduledTime(appointment.getAppointmentDate());
             history.setActorIdentifier(authentication.getName());
             history.setActorRole(role);
-            history.setReason(note);
+            history.setReason(checkInNote);
             history.setChangedAt(now);
             appointmentHistoryRepository.save(history);
         } else if (appointment.getCheckedInAt() == null) {
@@ -206,9 +208,9 @@ public class ReceptionService {
         }
 
         Reception reception = newReception("APPOINTMENT", appointment.getId(), vehicle.getVin(),
-                appointment.getCustomerId(), note, authentication);
+                appointment.getCustomerId(), receptionNote, authentication);
         reception = receptionRepository.saveAndFlush(reception);
-        recordHistory(reception, "CREATED", null, reception.getStatus(), authentication, note);
+        recordHistory(reception, "CREATED", null, reception.getStatus(), authentication, checkInNote);
         for (AppointmentItem appointmentItem : appointmentItemRepository
                 .findByAppointmentIdOrderById(appointment.getId())) {
             ServiceRequestItem item = new ServiceRequestItem();
@@ -222,6 +224,17 @@ public class ReceptionService {
         }
         itemRepository.flush();
         return toResponse(reception);
+    }
+
+    private String combineAppointmentAndCheckInNotes(String appointmentNote, String checkInNote) {
+        String bookingNote = trimToNull(appointmentNote);
+        if (bookingNote == null) {
+            return checkInNote;
+        }
+        if (checkInNote == null || checkInNote.contains(bookingNote)) {
+            return checkInNote == null ? bookingNote : checkInNote;
+        }
+        return "Yêu cầu đặt lịch: " + bookingNote + "\nGhi chú tiếp nhận: " + checkInNote;
     }
 
     @Transactional

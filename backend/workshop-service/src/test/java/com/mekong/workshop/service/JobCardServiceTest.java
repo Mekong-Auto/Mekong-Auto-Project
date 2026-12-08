@@ -178,6 +178,7 @@ class JobCardServiceTest {
         appointment.setVin("RL4BZ3CDX00000001");
         appointment.setServiceType("RECALL");
         appointment.setStatus("ARRIVED");
+        appointment.setNote("[CHỈ KIỂM TRA]");
         WorkshopPersonnel advisor = personnel(advisorId, "SERVICE_ADVISOR");
         WorkshopPersonnel foreman = personnel(foremanId, "FOREMAN_QC");
         when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
@@ -205,6 +206,8 @@ class JobCardServiceTest {
         assertEquals("RECALL_SERVICE", result.jobCard().getServiceType());
         assertEquals(advisorId, result.jobCard().getServiceAdvisorId());
         assertEquals("INTAKE", result.jobCard().getStatus());
+        assertEquals("Brake check\nYêu cầu khách khi đặt lịch: [CHỈ KIỂM TRA]",
+                result.jobCard().getInitialSymptoms());
         assertEquals("ARRIVED", appointment.getStatus());
         org.junit.jupiter.api.Assertions.assertNull(appointment.getCheckedInAt());
         verify(appointmentRepository, never()).save(any());

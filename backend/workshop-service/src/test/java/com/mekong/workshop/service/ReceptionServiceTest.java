@@ -94,6 +94,7 @@ class ReceptionServiceTest {
     @Test
     void checkInTransitionsPendingAppointmentAndCreatesIndependentReception() {
         Appointment appointment = appointment("PENDING_CONFIRMATION");
+        appointment.setNote("[CHỈ KIỂM TRA]");
         when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID)).thenReturn(Optional.of(appointment));
         when(receptionRepository.findByAppointmentId(APPOINTMENT_ID)).thenReturn(Optional.empty());
         when(customerVehicleRepository.findByVinForUpdate(VIN)).thenReturn(Optional.of(vehicle()));
@@ -109,6 +110,9 @@ class ReceptionServiceTest {
         assertEquals("CHECKING", result.status());
         assertEquals("APPOINTMENT", result.receptionType());
         assertEquals(APPOINTMENT_ID, result.appointmentId());
+        assertEquals(
+                "Yêu cầu đặt lịch: [CHỈ KIỂM TRA]\nGhi chú tiếp nhận: Khách đến trước giờ xác nhận",
+                result.checkInNote());
         ArgumentCaptor<AppointmentHistory> history = ArgumentCaptor.forClass(AppointmentHistory.class);
         verify(appointmentHistoryRepository).save(history.capture());
         assertEquals("ARRIVED_UNCONFIRMED", history.getValue().getEventType());
