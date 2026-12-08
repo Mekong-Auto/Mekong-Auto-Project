@@ -4,6 +4,7 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardIntakeResult;
+import com.mekong.workshop.dto.JobCardFromReceptionRequest;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import jakarta.validation.Valid;
 
 import java.util.List;
 import java.util.UUID;
@@ -51,6 +53,17 @@ public class JobCardController {
             @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
         JobCardIntakeResult result = jobCardService.createFromAppointmentResult(
                 appointmentId, jobCard, authentication.getName());
+        HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
+    }
+
+    @PostMapping("/from-reception/{receptionId}")
+    public ResponseEntity<JobCardResponse> createFromReception(
+            @PathVariable(name = "receptionId") UUID receptionId,
+            @Valid @RequestBody(required = false) JobCardFromReceptionRequest request,
+            Authentication authentication) {
+        JobCardIntakeResult result = jobCardService.createFromReception(
+                receptionId, request == null ? null : request.foremanId(), authentication.getName());
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
     }

@@ -4,7 +4,11 @@ import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
+import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.Reception;
+import com.mekong.workshop.entity.ServiceRequestItem;
+import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsIssueItemDTO;
@@ -18,9 +22,12 @@ import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.repository.JobCardChangeLogRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.ReceptionRepository;
+import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
@@ -33,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
@@ -56,6 +64,9 @@ public class JobCardService {
     private RecallCampaignVinRepository recallCampaignVinRepository;
     private JobTaskRepository jobTaskRepository;
     private WorkshopPersonnelRepository workshopPersonnelRepository;
+    private ReceptionRepository receptionRepository;
+    private ServiceRequestItemRepository serviceRequestItemRepository;
+    private JobCardChangeLogRepository changeLogRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -91,6 +102,21 @@ public class JobCardService {
         this.workshopPersonnelRepository = repository;
     }
 
+    @Autowired
+    public void setReceptionRepository(ReceptionRepository repository) {
+        this.receptionRepository = repository;
+    }
+
+    @Autowired
+    public void setServiceRequestItemRepository(ServiceRequestItemRepository repository) {
+        this.serviceRequestItemRepository = repository;
+    }
+
+    @Autowired
+    public void setChangeLogRepository(JobCardChangeLogRepository repository) {
+        this.changeLogRepository = repository;
+    }
+
     @Transactional
     public JobCard create(JobCard jobCard) {
         return create(jobCard, "system");
@@ -99,6 +125,14 @@ public class JobCardService {
     @Transactional
     public JobCard create(JobCard jobCard, String changedBy) {
         validateVin(jobCard.getVin());
+        customerVehicleRepository.findByVinForUpdate(jobCard.getVin())
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe trong dữ liệu xưởng."));
+        jobCardRepository.findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
+                        jobCard.getVin(), List.of("COMPLETED", "CLOSED", "CANCELLED"))
+                .ifPresent(existing -> {
+                    throw openJobCardExists(existing);
+                });
         if (jobCard.getJobCardNumber() == null || jobCard.getJobCardNumber().isBlank()) {
             jobCard.setJobCardNumber("JC-" + LocalDateTime.now(VIETNAM_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE)
                     + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -137,9 +171,11 @@ public class JobCardService {
                             JobTask task = new JobTask();
                             task.setJobCardId(jobCard.getId());
                             task.setTaskName(campaign.getDefaultTaskName());
+                            task.setTaskType("RECALL");
                             task.setStandardLaborHours(java.math.BigDecimal.ZERO);
                             task.setHourlyRate(java.math.BigDecimal.ZERO);
                             task.setStatus("PENDING");
+                            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
                             jobTaskRepository.save(task);
                         }));
     }
@@ -171,6 +207,20 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_INVALID_STATE",
                     "Thông tin tiếp nhận xe không hợp lệ.");
         }
+        Reception reception = receptionRepository == null ? null
+                : receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                        appointmentId, "CANCELLED").orElse(null);
+        if (reception != null) {
+            jobCard.setReceptionId(reception.getId());
+            if (jobCard.getIntakeOdometer() == null) {
+                jobCard.setIntakeOdometer(reception.getOdometerAtReception());
+            }
+            if (jobCard.getFuelLevel() == null) {
+                jobCard.setFuelLevel(reception.getFuelLevel());
+            }
+            jobCard.setInitialSymptoms(appendReceptionNotes(
+                    jobCard.getInitialSymptoms(), reception));
+        }
         validateFuelLevel(jobCard.getFuelLevel());
         jobCard.setServiceAdvisorId(resolveServiceAdvisorId(changedBy));
         validateForeman(jobCard.getForemanId());
@@ -178,8 +228,255 @@ public class JobCardService {
         jobCard.setVin(appointment.getVin());
         jobCard.setCustomerId(appointment.getCustomerId());
         jobCard.setServiceType(toJobCardServiceType(appointment.getServiceType()));
+        jobCard.setInitialSymptoms(appendAppointmentNote(
+                jobCard.getInitialSymptoms(), appointment.getNote()));
         JobCard saved = create(jobCard, changedBy);
+        if (reception != null) {
+            createTasksFromReception(saved, reception, appointment.getServiceType(), changedBy);
+            recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
+                    reception.getId().toString(), "Gắn Reception khi tạo Job Card từ lịch hẹn.", changedBy);
+        }
         return new JobCardIntakeResult(saved, true);
+    }
+
+    @Transactional
+    public JobCardIntakeResult createFromReception(
+            UUID receptionId, UUID foremanId, String changedBy) {
+        if (receptionRepository == null || serviceRequestItemRepository == null) {
+            throw new IllegalStateException("Reception workflow dependencies are not configured");
+        }
+        Reception reception = receptionRepository.findByIdForUpdate(receptionId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "RECEPTION_NOT_FOUND",
+                        "Không tìm thấy phiếu tiếp nhận."));
+        if (!"RECEIVED".equals(reception.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "RECEPTION_NOT_RECEIVED",
+                    "Chỉ có thể tạo Job Card từ Reception đã chốt RECEIVED.");
+        }
+        JobCard existing = jobCardRepository
+                .findFirstByReceptionIdAndStatusNotInOrderByCreatedAtDesc(
+                        receptionId, List.of("COMPLETED", "CLOSED", "CANCELLED"))
+                .orElse(null);
+        if (existing != null) {
+            throw openJobCardExists(existing);
+        }
+
+        CustomerVehicle vehicle = customerVehicleRepository.findByVinForUpdate(reception.getVin())
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe của phiếu tiếp nhận."));
+        JobCard openByVin = jobCardRepository
+                .findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
+                        reception.getVin(), List.of("COMPLETED", "CLOSED", "CANCELLED"))
+                .orElse(null);
+        if (openByVin != null) {
+            throw openJobCardExists(openByVin);
+        }
+        List<ServiceRequestItem> requestItems =
+                serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setReceptionId(reception.getId());
+        jobCard.setVin(reception.getVin());
+        jobCard.setCustomerId(reception.getCustomerId());
+        jobCard.setServiceAdvisorId(resolveReceptionServiceAdvisor(reception, changedBy));
+        jobCard.setForemanId(resolveReceptionForeman(foremanId, changedBy));
+        jobCard.setIntakeOdometer(reception.getOdometerAtReception());
+        jobCard.setFuelLevel(reception.getFuelLevel());
+        jobCard.setIntakeImages("[]");
+        jobCard.setInitialSymptoms(appendReceptionNotes(null, reception));
+        jobCard.setServiceType(resolveReceptionServiceType(reception));
+
+        JobCard saved = create(jobCard, changedBy);
+        createTasksFromReception(saved, reception, resolveReceptionServiceType(reception), changedBy, requestItems);
+        recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
+                reception.getId().toString(), "Tạo Job Card từ Reception RECEIVED.", changedBy);
+        return new JobCardIntakeResult(saved, true);
+    }
+
+    private UUID resolveReceptionServiceAdvisor(Reception reception, String actor) {
+        if (workshopPersonnelRepository == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
+                    "Không thể xác định Cố vấn dịch vụ.");
+        }
+        try {
+            return resolveServiceAdvisorId(actor);
+        } catch (BusinessException actorIsNotAdvisor) {
+            try {
+                return resolveServiceAdvisorId(reception.getCreatedBy());
+            } catch (BusinessException receptionCreatorIsNotAdvisor) {
+                throw new BusinessException(HttpStatus.CONFLICT, "SERVICE_ADVISOR_REQUIRED",
+                        "Reception chưa được gắn với Cố vấn dịch vụ đang hoạt động.");
+            }
+        }
+    }
+
+    private UUID resolveReceptionForeman(UUID requestedForemanId, String actor) {
+        if (workshopPersonnelRepository == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "FOREMAN_INVALID",
+                    "Không thể xác định Quản đốc đang hoạt động.");
+        }
+        if (requestedForemanId != null) {
+            validateForeman(requestedForemanId);
+            return requestedForemanId;
+        }
+        try {
+            UUID actorForemanId = UUID.fromString(actor);
+            if (workshopPersonnelRepository
+                    .findByIdAndRoleCodeAndActiveTrue(actorForemanId, "FOREMAN_QC").isPresent()) {
+                return actorForemanId;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Login names are resolved through the active personnel fallback below.
+        }
+        return workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC")
+                .map(WorkshopPersonnel::getId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.CONFLICT, "FOREMAN_REQUIRED",
+                        "Cần có Quản đốc FOREMAN_QC đang hoạt động để mở Job Card."));
+    }
+
+    private String resolveReceptionServiceType(Reception reception) {
+        if (reception.getAppointmentId() == null || appointmentRepository == null) {
+            return "GENERAL_REPAIR";
+        }
+        return appointmentRepository.findById(reception.getAppointmentId())
+                .map(Appointment::getServiceType)
+                .map(this::toJobCardServiceType)
+                .orElse("GENERAL_REPAIR");
+    }
+
+    private String appendReceptionNotes(String initialSymptoms, Reception reception) {
+        List<String> notes = new java.util.ArrayList<>();
+        if (initialSymptoms != null && !initialSymptoms.isBlank()) {
+            notes.add(initialSymptoms.trim());
+        }
+        if (reception.getCheckInNote() != null && !reception.getCheckInNote().isBlank()) {
+            notes.add("Ghi chú tiếp nhận: " + reception.getCheckInNote().trim());
+        }
+        if (reception.getAdditionalDamageNote() != null && !reception.getAdditionalDamageNote().isBlank()) {
+            notes.add("Hư hỏng bổ sung: " + reception.getAdditionalDamageNote().trim());
+        }
+        if (reception.getInteriorNote() != null && !reception.getInteriorNote().isBlank()) {
+            notes.add("Ghi chú nội thất: " + reception.getInteriorNote().trim());
+        }
+        if (reception.getSafetyNote() != null && !reception.getSafetyNote().isBlank()) {
+            notes.add("Cảnh báo an toàn: " + reception.getSafetyNote().trim());
+        }
+        return String.join("\n", notes);
+    }
+
+    private void createTasksFromReception(
+            JobCard jobCard, Reception reception, String serviceType, String changedBy) {
+        createTasksFromReception(jobCard, reception, serviceType, changedBy,
+                serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(reception.getId()));
+    }
+
+    private void createTasksFromReception(
+            JobCard jobCard, Reception reception, String serviceType, String changedBy,
+            List<ServiceRequestItem> requestItems) {
+        boolean hasTask = false;
+        for (ServiceRequestItem item : requestItems) {
+            if ("CANCELLED".equals(item.getApprovalStatus()) || "REJECTED".equals(item.getApprovalStatus())) {
+                continue;
+            }
+            JobTask task = new JobTask();
+            task.setJobCardId(jobCard.getId());
+            task.setTaskName(item.getNameSnapshot().substring(0, Math.min(128, item.getNameSnapshot().length())));
+            task.setOperationCode("OPERATION".equals(item.getItemType()) ? item.getItemCode() : null);
+            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+            task.setHourlyRate(java.math.BigDecimal.ZERO);
+            task.setStatus("PENDING");
+            task.setTaskType(resolveTaskType(item.getItemType(), serviceType));
+            task.setApprovalStatus(resolveTaskApprovalStatus(item.getApprovalStatus()));
+            task.setSourceType("RECEPTION_REQUEST");
+            task.setSourceRequestItemId(item.getId());
+            task.setNotes(item.getDescription() == null ? item.getDiagnosisNote() : item.getDescription());
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            JobTask savedTask = jobTaskRepository.save(task);
+            recordChange(jobCard, savedTask, "TASK_CREATED", "source_request_item_id", null,
+                    item.getId().toString(), "Tạo task từ hạng mục Reception.", changedBy);
+            hasTask = true;
+        }
+        if (!hasTask && reception.getCheckInNote() != null
+                && (reception.getCheckInNote().toUpperCase(java.util.Locale.ROOT).contains("[CHỈ KIỂM TRA]")
+                        || reception.getCheckInNote().toUpperCase(java.util.Locale.ROOT).contains("INSPECTION"))) {
+            JobTask task = new JobTask();
+            task.setJobCardId(jobCard.getId());
+            task.setTaskName("Kiểm tra, chẩn đoán theo yêu cầu khách hàng");
+            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+            task.setHourlyRate(java.math.BigDecimal.ZERO);
+            task.setTaskType("DIAGNOSIS");
+            task.setApprovalStatus("NOT_REQUIRED");
+            task.setSourceType("RECEPTION_REQUEST");
+            task.setNotes(reception.getCheckInNote());
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            JobTask savedTask = jobTaskRepository.save(task);
+            recordChange(jobCard, savedTask, "TASK_CREATED", "task_type", null, "DIAGNOSIS",
+                    "Tạo task kiểm tra theo yêu cầu khách hàng.", changedBy);
+        }
+    }
+
+    private String resolveTaskType(String itemType, String serviceType) {
+        if ("RECALL".equals(serviceType) || "RECALL_SERVICE".equals(serviceType)) {
+            return "RECALL";
+        }
+        return switch (itemType) {
+            case "MAINTENANCE_PACKAGE", "OPERATION" -> "MAINTENANCE";
+            case "DIAGNOSTIC" -> "DIAGNOSIS";
+            default -> "REPAIR";
+        };
+    }
+
+    private String resolveTaskApprovalStatus(String status) {
+        if ("ACCEPTED".equals(status) || "APPROVED".equals(status)) {
+            return "APPROVED";
+        }
+        if ("PENDING_APPROVAL".equals(status)) {
+            return "PENDING_APPROVAL";
+        }
+        return "NOT_REQUIRED";
+    }
+
+    private void recordChange(
+            JobCard jobCard, JobTask task, String action, String field,
+            String oldValue, String newValue, String reason, String changedBy) {
+        if (changeLogRepository == null) {
+            return;
+        }
+        JobCardChangeLog change = new JobCardChangeLog();
+        change.setJobCardId(jobCard.getId());
+        change.setJobTaskId(task == null ? null : task.getId());
+        change.setActionType(action);
+        change.setFieldName(field);
+        change.setOldValue(oldValue);
+        change.setNewValue(newValue);
+        change.setReason(reason);
+        change.setChangedBy(changedBy == null || changedBy.isBlank() ? "system" : changedBy);
+        change.setChangedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        changeLogRepository.save(change);
+    }
+
+    private BusinessException openJobCardExists(JobCard existing) {
+        java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
+        details.put("jobCardId", existing.getId());
+        details.put("jobCardNumber", existing.getJobCardNumber());
+        details.put("receptionId", existing.getReceptionId());
+        details.put("vin", existing.getVin());
+        details.put("status", existing.getStatus());
+        return new BusinessException(HttpStatus.CONFLICT, "OPEN_JOB_CARD_EXISTS",
+                "Xe đã có Job Card đang mở.", details);
+    }
+
+    private String appendAppointmentNote(String initialSymptoms, String appointmentNote) {
+        String bookingNote = appointmentNote == null ? null : appointmentNote.trim();
+        if (bookingNote == null || bookingNote.isEmpty()) {
+            return initialSymptoms;
+        }
+        if (initialSymptoms == null || initialSymptoms.isBlank()) {
+            return bookingNote;
+        }
+        if (initialSymptoms.contains(bookingNote)) {
+            return initialSymptoms;
+        }
+        return initialSymptoms + "\nYêu cầu khách khi đặt lịch: " + bookingNote;
     }
 
     private String toJobCardServiceType(String appointmentServiceType) {

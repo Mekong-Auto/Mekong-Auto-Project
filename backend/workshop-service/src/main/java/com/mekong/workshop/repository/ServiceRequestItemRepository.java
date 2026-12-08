@@ -18,4 +18,8 @@ public interface ServiceRequestItemRepository extends JpaRepository<ServiceReque
     @Query("select item from ServiceRequestItem item where item.id = :id and item.receptionId = :receptionId")
     Optional<ServiceRequestItem> findByIdAndReceptionIdForUpdate(
             @Param("id") UUID id, @Param("receptionId") UUID receptionId);
+
+    @Query("select item.receptionId, count(item.id) from ServiceRequestItem item "
+            + "where item.receptionId in :receptionIds group by item.receptionId")
+    List<Object[]> countItemsByReceptionIds(@Param("receptionIds") List<UUID> receptionIds);
 }

@@ -10,12 +10,14 @@ import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.AppointmentHistory;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.Reception;
+import com.mekong.workshop.entity.ReceptionStatusHistory;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.AppointmentHistoryRepository;
 import com.mekong.workshop.repository.AppointmentItemRepository;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
 import com.mekong.workshop.repository.ReceptionIntakePhotoRepository;
 import com.mekong.workshop.repository.ReceptionRepository;
@@ -34,7 +36,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -45,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -61,6 +70,7 @@ class ReceptionServiceTest {
     @Mock private AppointmentHistoryRepository appointmentHistoryRepository;
     @Mock private AppointmentItemRepository appointmentItemRepository;
     @Mock private CustomerVehicleRepository customerVehicleRepository;
+    @Mock private JobCardRepository jobCardRepository;
     @Mock private ReceptionRepository receptionRepository;
     @Mock private ReceptionStatusHistoryRepository historyRepository;
     @Mock private ServiceRequestItemRepository itemRepository;
@@ -75,6 +85,7 @@ class ReceptionServiceTest {
 
     @BeforeEach
     void setUp() {
+        service.setJobCardRepository(jobCardRepository);
         lenient().when(resourceAvailabilityService.getServiceBays()).thenReturn(List.of(
                 new com.mekong.workshop.dto.ServiceBayAvailabilityDTO((short) 1, "A1", true, "AVAILABLE")));
         lenient().when(receptionRepository.nextReceptionCodeSequence()).thenReturn(123L);
@@ -94,8 +105,10 @@ class ReceptionServiceTest {
     @Test
     void checkInTransitionsPendingAppointmentAndCreatesIndependentReception() {
         Appointment appointment = appointment("PENDING_CONFIRMATION");
+        appointment.setNote("[CHỈ KIỂM TRA]");
         when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID)).thenReturn(Optional.of(appointment));
-        when(receptionRepository.findByAppointmentId(APPOINTMENT_ID)).thenReturn(Optional.empty());
+        when(receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                APPOINTMENT_ID, "CANCELLED")).thenReturn(Optional.empty());
         when(customerVehicleRepository.findByVinForUpdate(VIN)).thenReturn(Optional.of(vehicle()));
         when(receptionRepository.existsByVinAndStatusIn(VIN, List.of("CHECKING", "WAITING")))
                 .thenReturn(false);
@@ -109,11 +122,18 @@ class ReceptionServiceTest {
         assertEquals("CHECKING", result.status());
         assertEquals("APPOINTMENT", result.receptionType());
         assertEquals(APPOINTMENT_ID, result.appointmentId());
+        assertEquals(
+                "Yêu cầu đặt lịch: [CHỈ KIỂM TRA]\nGhi chú tiếp nhận: Khách đến trước giờ xác nhận",
+                result.checkInNote());
         ArgumentCaptor<AppointmentHistory> history = ArgumentCaptor.forClass(AppointmentHistory.class);
         verify(appointmentHistoryRepository).save(history.capture());
         assertEquals("ARRIVED_UNCONFIRMED", history.getValue().getEventType());
         assertEquals("Khách đến trước giờ xác nhận", history.getValue().getReason());
         verify(historyRepository).save(any());
+        ArgumentCaptor<ServiceRequestItem> diagnostic = ArgumentCaptor.forClass(ServiceRequestItem.class);
+        verify(itemRepository).save(diagnostic.capture());
+        assertEquals("DIAGNOSTIC", diagnostic.getValue().getItemType());
+        assertEquals("PENDING_APPROVAL", diagnostic.getValue().getApprovalStatus());
     }
 
     @Test
@@ -122,7 +142,8 @@ class ReceptionServiceTest {
         existing.setAppointmentId(APPOINTMENT_ID);
         when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
                 .thenReturn(Optional.of(appointment("ARRIVED")));
-        when(receptionRepository.findByAppointmentId(APPOINTMENT_ID)).thenReturn(Optional.of(existing));
+        when(receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                APPOINTMENT_ID, "CANCELLED")).thenReturn(Optional.of(existing));
 
         var result = service.checkIn(new ReceptionCheckInRequest(APPOINTMENT_ID, null),
                 staffAuthentication("SERVICE_ADVISOR"));
@@ -136,16 +157,20 @@ class ReceptionServiceTest {
     void checkInBlocksAnOpenReceptionForTheSameVehicle() {
         when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
                 .thenReturn(Optional.of(appointment("CONFIRMED")));
-        when(receptionRepository.findByAppointmentId(APPOINTMENT_ID)).thenReturn(Optional.empty());
+        when(receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                APPOINTMENT_ID, "CANCELLED")).thenReturn(Optional.empty());
         when(customerVehicleRepository.findByVinForUpdate(VIN)).thenReturn(Optional.of(vehicle()));
-        when(receptionRepository.existsByVinAndStatusIn(VIN, List.of("CHECKING", "WAITING")))
-                .thenReturn(true);
+        Reception openReception = reception("WAITING");
+        when(receptionRepository.findByVinAndStatusIn(VIN, List.of("CHECKING", "WAITING")))
+                .thenReturn(List.of(openReception));
 
         BusinessException exception = assertThrows(BusinessException.class,
                 () -> service.checkIn(new ReceptionCheckInRequest(APPOINTMENT_ID, null),
                         staffAuthentication("SERVICE_ADVISOR")));
 
         assertEquals("OPEN_RECEPTION_EXISTS", exception.getCode());
+        assertEquals(openReception.getId(), exception.getDetails().get("receptionId"));
+        assertEquals(openReception.getReceptionCode(), exception.getDetails().get("receptionNumber"));
         verify(appointmentRepository, never()).save(any());
     }
 
@@ -153,7 +178,8 @@ class ReceptionServiceTest {
     void pendingAppointmentCannotBeCheckedInWithoutAnAuditNote() {
         when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID))
                 .thenReturn(Optional.of(appointment("PENDING_CONFIRMATION")));
-        when(receptionRepository.findByAppointmentId(APPOINTMENT_ID)).thenReturn(Optional.empty());
+        when(receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                APPOINTMENT_ID, "CANCELLED")).thenReturn(Optional.empty());
         when(customerVehicleRepository.findByVinForUpdate(VIN)).thenReturn(Optional.of(vehicle()));
         when(receptionRepository.existsByVinAndStatusIn(VIN, List.of("CHECKING", "WAITING")))
                 .thenReturn(false);
@@ -197,14 +223,76 @@ class ReceptionServiceTest {
 
         var result = service.createWalkIn(new ReceptionWalkInRequest(
                         CUSTOMER_ID, VIN, "51A-123.45", "Customer", "0908111222",
-                        "Toyota", "Corolla Cross", "COROLLA-CROSS", (short) 2024, 12000,
+                        "Toyota", "Corolla Cross", "COROLLA_CROSS", (short) 2024, 12000,
                         List.of(), "Khách không đặt lịch"),
                 staffAuthentication("SERVICE_ADVISOR"));
 
         assertEquals("WALK_IN", result.receptionType());
         assertEquals(null, result.appointmentId());
         assertEquals("CHECKING", result.status());
-        verify(customerVehicleRepository).saveAndFlush(any(CustomerVehicle.class));
+        ArgumentCaptor<CustomerVehicle> vehicleCaptor = ArgumentCaptor.forClass(CustomerVehicle.class);
+        verify(customerVehicleRepository).saveAndFlush(vehicleCaptor.capture());
+        assertEquals("COROLLA-CROSS", vehicleCaptor.getValue().getModelCode());
+    }
+
+    @Test
+    void checkInAfterCancelledReceptionCreatesANewAuditedReception() {
+        Appointment appointment = appointment("ARRIVED");
+        Reception cancelled = reception("CANCELLED");
+        cancelled.setAppointmentId(APPOINTMENT_ID);
+        when(appointmentRepository.findByIdForUpdate(APPOINTMENT_ID)).thenReturn(Optional.of(appointment));
+        when(receptionRepository.findFirstByAppointmentIdAndStatusOrderByCreatedAtDesc(
+                APPOINTMENT_ID, "CANCELLED")).thenReturn(Optional.of(cancelled));
+        when(customerVehicleRepository.findByVinForUpdate(VIN)).thenReturn(Optional.of(vehicle()));
+        when(receptionRepository.existsByVinAndStatusIn(VIN, List.of("CHECKING", "WAITING")))
+                .thenReturn(false);
+        when(appointmentItemRepository.findByAppointmentIdOrderById(APPOINTMENT_ID)).thenReturn(List.of());
+
+        var result = service.checkIn(new ReceptionCheckInRequest(APPOINTMENT_ID, "Check-in lại"),
+                staffAuthentication("SERVICE_ADVISOR"));
+
+        assertEquals("CHECKING", result.status());
+        assertTrue(!cancelled.getId().equals(result.id()));
+        ArgumentCaptor<ReceptionStatusHistory> history =
+                ArgumentCaptor.forClass(ReceptionStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertEquals("REOPENED", history.getValue().getEventType());
+        assertTrue(history.getValue().getReason().contains(cancelled.getReceptionCode()));
+    }
+
+    @Test
+    void staffReceptionListReturnsPagedItemsWithBatchedCounts() {
+        Reception reception = reception("CHECKING");
+        when(receptionRepository.findAll(
+                org.mockito.ArgumentMatchers.<Specification<Reception>>any(),
+                org.mockito.ArgumentMatchers.<Pageable>any()))
+                .thenReturn(new PageImpl<>(List.of(reception), PageRequest.of(0, 20), 1));
+        when(customerVehicleRepository.findByVinIn(List.of(VIN))).thenReturn(List.of(vehicle()));
+        when(itemRepository.countItemsByReceptionIds(List.of(reception.getId())))
+                .thenReturn(java.util.Collections.singletonList(new Object[]{reception.getId(), 2L}));
+
+        var result = service.list("CHECKING,WAITING", LocalDate.now(), VIN, 1, 20,
+                staffAuthentication("SERVICE_ADVISOR"));
+
+        assertEquals(1, result.totalElements());
+        assertEquals(1, result.meta().total());
+        assertEquals(reception.getReceptionCode(), result.data().get(0).receptionNumber());
+        assertEquals(2L, result.data().get(0).itemCount());
+        assertEquals("51A12345", result.data().get(0).licensePlate());
+    }
+
+    @Test
+    void staffReceptionListAcceptsZeroBasedFirstPage() {
+        when(receptionRepository.findAll(
+                org.mockito.ArgumentMatchers.<Specification<Reception>>any(),
+                org.mockito.ArgumentMatchers.<Pageable>any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+
+        service.list(null, null, null, 0, 10, staffAuthentication("SERVICE_ADVISOR"));
+
+        verify(receptionRepository).findAll(
+                org.mockito.ArgumentMatchers.<Specification<Reception>>any(),
+                eq(PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"))));
     }
 
     @Test
@@ -258,9 +346,29 @@ class ReceptionServiceTest {
     }
 
     @Test
+    void receptionCannotBeFinalizedWithoutAnActiveServiceItem() {
+        Reception reception = reception("CHECKING");
+        when(receptionRepository.findByIdForUpdate(reception.getId())).thenReturn(Optional.of(reception));
+        when(itemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(reception.getId()))
+                .thenReturn(List.of());
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.receive(reception.getId(), receiveRequest(true),
+                        staffAuthentication("SERVICE_ADVISOR")));
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, exception.getStatus());
+        assertEquals("RECEPTION_ITEM_REQUIRED", exception.getCode());
+        verify(receptionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void receivedRecordsTheHandoverAndFreezesReceptionStatus() {
         Reception reception = reception("CHECKING");
         when(receptionRepository.findByIdForUpdate(reception.getId())).thenReturn(Optional.of(reception));
+        ServiceRequestItem item = new ServiceRequestItem();
+        item.setApprovalStatus("PENDING_APPROVAL");
+        when(itemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(reception.getId()))
+                .thenReturn(List.of(item));
 
         var result = service.receive(reception.getId(), receiveRequest(true),
                 staffAuthentication("SERVICE_ADVISOR"));

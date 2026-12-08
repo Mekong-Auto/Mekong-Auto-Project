@@ -108,6 +108,19 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void allowsDispatchingDiagnosisWhileRepairApprovalIsPending() {
+        task.setTaskType("DIAGNOSIS");
+        task.setApprovalStatus("PENDING_APPROVAL");
+        when(jobTaskRepository.save(task)).thenReturn(task);
+
+        JobTask assigned = jobTaskService.assign(jobCardId, taskId, null, null);
+
+        assertSame(task, assigned);
+        assertEquals("DISPATCHED", assigned.getStatus());
+        verify(jobTaskRepository).save(task);
+    }
+
+    @Test
     void allowsUpdatingTaskWithItsCurrentTechnicianAndBay() {
         UUID technicianId = UUID.randomUUID();
         Short bayId = 1;

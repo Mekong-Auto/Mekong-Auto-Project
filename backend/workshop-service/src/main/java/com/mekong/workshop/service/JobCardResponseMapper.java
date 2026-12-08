@@ -106,6 +106,8 @@ public class JobCardResponseMapper {
         return new JobCardResponse(
                 jobCard.getId(),
                 jobCard.getJobCardNumber(),
+                jobCard.getReceptionId(),
+                jobCard.getVehicleVariantId(),
                 jobCard.getVin(),
                 jobCard.getCustomerId(),
                 jobCard.getServiceAdvisorId(),

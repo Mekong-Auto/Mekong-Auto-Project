@@ -180,7 +180,7 @@ class AppointmentServiceTest {
     @Test
     void rejectsVehicleModelOutsideCanonicalCatalog() {
         CustomerVehicle vehicle = vehicle();
-        vehicle.setModelCode("VIOS");
+        vehicle.setModelCode("LANDCRUISER");
         when(customerVehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
 
         BusinessException exception = assertThrows(BusinessException.class,
