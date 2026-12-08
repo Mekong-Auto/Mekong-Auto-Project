@@ -86,6 +86,7 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/receptions/*/items/*/cancel",
                                 "/api/v1/services/receptions/*/start-checking",
+                                "/api/v1/services/receptions/*/waiting",
                                 "/api/v1/services/receptions/*/received",
                                 "/api/v1/services/receptions/*/cancel",
                                 "/api/v1/services/receptions/*/intake-images")
@@ -94,6 +95,8 @@ public class SecurityConfig {
                                 "/api/v1/services/receptions/*")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments/availability")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments/availability/day")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/appointments")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
@@ -295,18 +298,17 @@ public class SecurityConfig {
     }
 
     @Bean
-    CorsConfigurationSource corsConfigurationSource() {
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${workshop.cors.allowed-origins}") String allowedOrigins) {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(
-                "http://localhost:5173",
-                "http://localhost:5174",
-                "http://localhost:5175",
-                "http://127.0.0.1:5173",
-                "http://127.0.0.1:5174",
-                "http://127.0.0.1:5175",
-                "http://127.0.0.1:5176",
-                "http://localhost:8081",
-                "http://localhost:19006"));
+        List<String> origins = Arrays.stream(allowedOrigins.split(",", -1))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+        if (origins.isEmpty()) {
+            throw new IllegalStateException("Configure at least one workshop.cors.allowed-origins value");
+        }
+        configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
         configuration.setAllowCredentials(true);

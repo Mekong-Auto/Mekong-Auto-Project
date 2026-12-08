@@ -142,6 +142,12 @@ public class ReceptionController {
         return receptionService.startChecking(receptionId, authentication);
     }
 
+    @PostMapping("/{receptionId}/waiting")
+    public ReceptionResponseDTO returnToWaiting(@PathVariable UUID receptionId,
+                                                Authentication authentication) {
+        return receptionService.returnToWaiting(receptionId, authentication);
+    }
+
     @PostMapping("/{receptionId}/received")
     public ReceptionResponseDTO receive(@PathVariable UUID receptionId,
                                         @Valid @RequestBody ReceptionReceiveRequest request,

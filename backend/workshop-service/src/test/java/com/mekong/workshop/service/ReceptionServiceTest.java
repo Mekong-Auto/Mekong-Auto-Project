@@ -383,6 +383,33 @@ class ReceptionServiceTest {
     }
 
     @Test
+    void checkingReceptionCanReturnToWaitingAndWritesHistory() {
+        Reception reception = reception("CHECKING");
+        when(receptionRepository.findByIdForUpdate(reception.getId())).thenReturn(Optional.of(reception));
+        when(receptionRepository.saveAndFlush(reception)).thenReturn(reception);
+
+        var result = service.returnToWaiting(reception.getId(), staffAuthentication("SERVICE_ADVISOR"));
+
+        assertEquals("WAITING", result.status());
+        verify(historyRepository).save(org.mockito.ArgumentMatchers.argThat(history ->
+                "RETURNED_TO_WAITING".equals(history.getEventType())
+                        && "CHECKING".equals(history.getPreviousStatus())
+                        && "WAITING".equals(history.getNewStatus())));
+    }
+
+    @Test
+    void onlyCheckingReceptionCanReturnToWaiting() {
+        Reception reception = reception("RECEIVED");
+        when(receptionRepository.findByIdForUpdate(reception.getId())).thenReturn(Optional.of(reception));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.returnToWaiting(reception.getId(), staffAuthentication("SERVICE_ADVISOR")));
+
+        assertEquals("RECEPTION_NOT_CHECKING", exception.getCode());
+        verify(receptionRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void cancellingReceptionRevokesAnyPreviouslyAcceptedRepairAuthorization() {
         Reception reception = reception("CHECKING");
         ServiceRequestItem item = new ServiceRequestItem();
