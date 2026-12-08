@@ -18,7 +18,9 @@
 		not header Origin https://{$BASE_DOMAIN:mekongauto3s.id.vn}
 		not header Origin https://portal.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
-	respond @foreign_origin_customer "Forbidden origin" 403
+	handle @foreign_origin_customer {
+		respond "Forbidden origin" 403
+	}
 
 	@portal_preflight {
 		method OPTIONS
@@ -84,7 +86,9 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 		header Origin *
 		not header Origin https://staff.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
-	respond @foreign_origin_staff "Forbidden origin" 403
+	handle @foreign_origin_staff {
+		respond "Forbidden origin" 403
+	}
 
 	@staff_api {
 		path /api/v1/* /.well-known/jwks.json /ws-workshop* /ws/service-progress*
