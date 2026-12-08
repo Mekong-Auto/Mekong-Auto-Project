@@ -198,26 +198,39 @@ jobs:
 
           echo "Deploying IMAGE_TAG=${NEW_TAG} (previous_verified=${PREV_TAG:-none})..."
           export IMAGE_TAG="$NEW_TAG"
-          "${COMPOSE_CMD[@]}" pull
+          # Retry docker compose pull up to 3 times to absorb transient GHCR CDN timeouts
+          PULLED=0
+          for attempt in 1 2 3; do
+            if "${COMPOSE_CMD[@]}" pull; then
+              PULLED=1
+              break
+            fi
+            echo "Pull attempt ${attempt}/3 failed; retrying in 5s..."
+            sleep 5
+          done
+          if [ "$PULLED" != "1" ]; then
+            echo "ERROR: docker compose pull failed after 3 attempts." >&2
+            exit 1
+          fi
           "${COMPOSE_CMD[@]}" up -d --no-build --remove-orphans
 
-          # Smart readiness poll (up to 180s) for cold DB init + 6 Spring Boot services + Caddy Let's Encrypt TLS
+          # Smart readiness poll (up to 180s) via Docker health status + live Caddy HTTPS
           echo "Waiting for services & HTTPS (${BASE_DOMAIN}) to become ready (max 180s)..."
           READY=0
           for i in $(seq 1 36); do
-            c_gw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8080/health || echo 000)
-            c_id=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8081/api/v1/auth/health || echo 000)
-            c_sl=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8082/health || echo 000)
-            c_ws=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001 || echo 000)
-            c_pt=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8085/api/v1/parts/health || echo 000)
-            c_ai=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://127.0.0.1:8000/health || echo 000)
-            c_tls=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/health" || echo 000)
-            if [ "$c_gw" = "200" ] && [ "$c_id" = "200" ] && [ "$c_sl" = "200" ] && [ "$c_ws" = "200" ] && [ "$c_pt" = "200" ] && [ "$c_ai" = "200" ] && [ "$c_tls" = "200" ]; then
+            c_gw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/health" || echo 000)
+            c_id=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/auth/health" || echo 000)
+            c_pt=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/parts/health" || echo 000)
+            c_ws=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" || echo 000)
+            c_fe=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://${BASE_DOMAIN}/" || echo 000)
+            h_sl=$(docker inspect --format '{{.State.Health.Status}}' mekong-sales-service 2>/dev/null || echo missing)
+            h_ai=$(docker inspect --format '{{.State.Health.Status}}' mekong-ai-service 2>/dev/null || echo missing)
+            if [ "$c_gw" = "200" ] && [ "$c_id" = "200" ] && [ "$c_pt" = "200" ] && [ "$c_ws" = "200" ] && [ "$c_fe" = "200" ] && [ "$h_sl" = "healthy" ] && [ "$h_ai" = "healthy" ]; then
               echo "All services & HTTPS ready after $((i * 5))s."
               READY=1
               break
             fi
-            echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} sales=${c_sl} ws=${c_ws} parts=${c_pt} ai=${c_ai} https=${c_tls}"
+            echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} sales=${h_sl} ai=${h_ai}"
             sleep 5
           done
 
