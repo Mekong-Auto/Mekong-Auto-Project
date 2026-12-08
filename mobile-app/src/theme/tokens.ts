@@ -162,17 +162,40 @@ export const TYPOGRAPHY = {
     lineHeight: 17,
   },
   badge: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 11,
-    lineHeight: 15,
-    letterSpacing: 0.4,
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.2,
   },
   eyebrow: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 1.4,
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.8,
   },
+} as const;
+
+export const ICON_SIZES = {
+  sm: 16,
+  md: 20,
+  lg: 24,
+} as const;
+
+export const MOTION = {
+  pressDuration: 110,
+  stateDuration: 180,
+  entranceDuration: 220,
+  sheetDuration: 300,
+  pressScale: 0.97,
+  touchMinSize: 44,
+  maxFontScale: 1.35,
+} as const;
+
+export const HIT_SLOP = {
+  top: 8,
+  bottom: 8,
+  left: 8,
+  right: 8,
 } as const;
 
 export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {

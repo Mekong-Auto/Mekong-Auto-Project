@@ -2,8 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { EmptyStateCard } from './EmptyStateCard';
 import type { LuxuryReceiptData } from './LuxuryModal';
+import { SkeletonBox } from './MotionPrimitives';
 
 type HistoryItem = {
   receipt: LuxuryReceiptData;
@@ -55,7 +57,7 @@ export function SalesHistoryPanel({
         <Text style={styles.title} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
           <Text selectable style={styles.code}>{detail.code}</Text>
-          {detail.badgeText && <Text style={styles.badge}>{detail.badgeText}</Text>}
+          {detail.badgeText && <Text style={styles.badge} maxFontSizeMultiplier={MOTION.maxFontScale}>{detail.badgeText}</Text>}
         </View>
         <View style={styles.detailRow}>
           <Text style={styles.detailLabel}>{detail.primaryLabel}</Text>
@@ -109,7 +111,11 @@ export function SalesHistoryPanel({
     <View style={styles.panel}>
       <Text style={styles.title} accessibilityRole="header">{title}</Text>
       {loading ? (
-        <ActivityIndicator size="small" color={COLORS.brand600} accessibilityLabel="Đang tải lịch sử" />
+        <View style={{ gap: SPACING.sm }} accessibilityRole="progressbar" accessibilityLabel="Đang tải lịch sử">
+          <SkeletonBox height={52} radius={RADIUS.lg} />
+          <SkeletonBox height={76} radius={RADIUS.lg} />
+          <SkeletonBox height={76} radius={RADIUS.lg} />
+        </View>
       ) : error ? (
         <>
           <Text style={styles.caption} accessibilityLiveRegion="polite">{error}</Text>
@@ -118,7 +124,12 @@ export function SalesHistoryPanel({
           </TouchableOpacity>
         </>
       ) : items.length === 0 ? (
-        <Text style={styles.caption}>{emptyMessage}</Text>
+        <EmptyStateCard
+          compact
+          illustration="history"
+          title="Chưa có phiếu nào"
+          description={emptyMessage}
+        />
       ) : (
         <>
           <TextInput
@@ -142,7 +153,7 @@ export function SalesHistoryPanel({
               <View style={styles.itemContent}>
                 <View style={styles.recordHeader}>
                   <Text style={styles.customer}>{receipt.primaryValue}</Text>
-                  {receipt.badgeText && <Text style={styles.badge}>{receipt.badgeText}</Text>}
+                  {receipt.badgeText && <Text style={styles.badge} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
                 </View>
                 <Text style={styles.caption}>{summary}</Text>
                 <Text style={styles.listCode}>{receipt.code}</Text>
@@ -184,7 +195,7 @@ const styles = StyleSheet.create({
   badge: {
     color: COLORS.brand700, backgroundColor: COLORS.brand50,
     paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
-    fontSize: 10, fontFamily: FONTS.bold,
+    fontSize: 12, fontFamily: FONTS.bold,
   },
   customer: { flexShrink: 1, color: COLORS.navy, fontFamily: FONTS.bold, fontSize: 16 },
   caption: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19 },

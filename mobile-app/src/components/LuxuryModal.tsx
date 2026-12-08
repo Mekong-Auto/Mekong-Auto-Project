@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import * as haptics from '../utils/haptics';
 
 export type LuxuryModalType = 'success' | 'error' | 'confirm';
 
@@ -93,6 +94,9 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       setModalOptions(options);
       setVisible(true);
+      if (options.type === 'success') haptics.hapticSuccess?.();
+      else if (options.type === 'error') haptics.hapticError?.();
+      else haptics.hapticWarning?.();
       fadeAnim.setValue(0);
       scaleAnim.setValue(0.92);
 
@@ -376,7 +380,7 @@ const styles = StyleSheet.create({
   receiptCodeLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
   receiptCodeValue: { fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
   receiptBadge: { maxWidth: '100%', backgroundColor: COLORS.brand50, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 11, color: COLORS.brand700 },
+  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.brand700 },
   divider: { height: 1, backgroundColor: COLORS.line, marginVertical: SPACING.md },
   primaryBox: { gap: 3 },
   primaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },

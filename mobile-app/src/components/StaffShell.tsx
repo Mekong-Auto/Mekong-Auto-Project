@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
+import { hapticLight } from '../utils/haptics';
 
 const logo = require('../../assets/images/brand/logo-lockup.webp');
 
@@ -35,11 +36,15 @@ export function StaffHeader({
           accessibilityLabel="Đăng xuất"
           accessibilityState={{ disabled }}
           disabled={disabled}
-          onPress={onLogout}
+          hitSlop={HIT_SLOP}
+          onPress={() => {
+            hapticLight();
+            onLogout();
+          }}
           style={({ pressed }) => [styles.logout, (pressed || disabled) && styles.dimmed]}
         >
-          <Ionicons name="log-out-outline" size={17} color={COLORS.navy} />
-          <Text style={styles.logoutText}>Đăng xuất</Text>
+          <Ionicons name="log-out-outline" size={17} color={COLORS.navy} accessible={false} />
+          <Text style={styles.logoutText} maxFontSizeMultiplier={MOTION.maxFontScale}>Đăng xuất</Text>
         </Pressable>
       </View>
     </View>
@@ -60,11 +65,11 @@ export function StaffOverview({
   return (
     <View style={styles.overview}>
       <View style={styles.contextRow}>
-        <Text style={styles.context}>{context}</Text>
-        {status && <Text style={styles.statusText}>{status}</Text>}
+        <Text style={styles.context} maxFontSizeMultiplier={MOTION.maxFontScale}>{context}</Text>
+        {status && <Text style={styles.statusText} maxFontSizeMultiplier={MOTION.maxFontScale}>{status}</Text>}
       </View>
       <View style={styles.titleRow}>
-        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+        <Text accessibilityRole="header" style={styles.title} maxFontSizeMultiplier={MOTION.maxFontScale}>{title}</Text>
         {action}
       </View>
     </View>

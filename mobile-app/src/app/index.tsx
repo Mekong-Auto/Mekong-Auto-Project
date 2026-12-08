@@ -24,7 +24,8 @@ import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'ex
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
-import { AUTOMOTIVE, COLORS, FONTS, SPACING } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, SPACING } from '../theme/tokens';
+import { hapticMedium, hapticSelection, hapticSuccess } from '../utils/haptics';
 import { BrandIntro } from '../components/BrandIntro';
 import { MekongBrand } from '../components/StaffShell';
 import { useLuxuryModal } from '../components/LuxuryModal';
@@ -102,8 +103,10 @@ function StartControl({ onComplete, reducedMotion }: { onComplete: () => void; r
       },
       onPanResponderRelease: (_, gesture) => {
         if (Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) {
+          hapticMedium();
           onComplete();
         } else if (maxX > 0 && gesture.dx >= maxX * SWIPE_THRESHOLD) {
+          hapticMedium();
           if (reducedMotion) {
             onComplete();
             return;
@@ -253,7 +256,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         if (role === 'SERVICE_ADVISOR') await workshopIntakeService.verifyIdentityAccess();
         if (role === 'TECHNICIAN') await workshopTechnicianService.verifyIdentityAccess();
         const destination = staffRoles.find((item) => item.role === role);
-        if (destination) router.replace(destination.route);
+        if (destination) {
+          hapticSuccess();
+          router.replace(destination.route);
+        }
       } catch (error) {
         if (authenticated) await identitySession.signOut();
         showModal({
@@ -272,6 +278,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         } else {
           await workshopTechnicianService.signIn(cleanUser === 'tech' ? technicianUsername : cleanUser, password);
         }
+        hapticSuccess();
         router.replace(loginRole.route);
       } catch (error) {
         showModal({
@@ -283,6 +290,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         setSigningIn(false);
       }
     } else if (loginRole?.mode === 'demo' && cleanUser === loginRole.user && password === '123') {
+      hapticSuccess();
       router.replace(loginRole.route);
     } else {
       showModal({
@@ -380,6 +388,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                         isSelected && styles.quickRoleChipActive,
                       ]}
                       onPress={() => {
+                        hapticSelection();
                         setSelectedRole(item.role);
                         setUsername(item.mode === 'identity' ? '' : item.user);
                         setPassword(item.mode === 'demo' ? '123' : '');
@@ -389,8 +398,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                         name={item.icon}
                         size={19}
                         color={isSelected ? AUTH.accent : AUTH.muted}
+                        accessible={false}
                       />
                       <Text
+                        maxFontSizeMultiplier={MOTION.maxFontScale}
                         style={[
                           styles.quickRoleChipText,
                           isSelected && styles.quickRoleChipTextActive,
