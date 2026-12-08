@@ -29,8 +29,8 @@ export const COLORS = {
   brand50: '#eef4ff',
   brand200: '#bfd5fe',
   brand300: '#93b7fd',
-  brand600: '#2455eb',
-  brand700: '#1c43d8',
+  brand600: '#1e4fd6',
+  brand700: '#122d5e',
   mist: '#f5f6f8',
   mist2: '#eceef2',
   muted: '#626a76',
@@ -98,6 +98,13 @@ export const AUTOMOTIVE = {
   surfaceGradient: 'linear-gradient(165deg, #e1eefa 0%, #f5f8fb 43%, #edf2f8 100%)',
   stageGradient: 'linear-gradient(150deg, #f9fcff 0%, #d8e6f6 100%)',
   darkStageGradient: 'linear-gradient(147deg, #17365e 0%, #0b1930 100%)',
+  canopyGradient: 'linear-gradient(180deg, #080f20 0%, #0d203d 55%, #153158 100%)',
+  canopyGlass: 'rgba(23, 43, 70, 0.74)',
+  canopyGlassActive: 'rgba(36, 72, 117, 0.92)',
+  canopyLine: 'rgba(172, 199, 240, 0.22)',
+  canopyRim: 'rgba(216, 231, 245, 0.44)',
+  canopyMuted: '#bfcde2',
+  canopyAccent: '#adceff',
 } as const;
 
 export const SPACING = {

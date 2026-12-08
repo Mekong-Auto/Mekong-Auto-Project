@@ -315,7 +315,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           <SafeAreaView style={styles.fill}>
             <ScrollView style={styles.fill} contentContainerStyle={styles.welcomeScroll}
               showsVerticalScrollIndicator={false}>
-              <View style={styles.welcomeBrand}><MekongBrand width={143} tintColor={COLORS.white} /></View>
+              <View style={styles.welcomeBrand}><MekongBrand width={143} variant="dark" /></View>
               <View style={styles.heroContent}>
                 <Text accessibilityRole="header" accessibilityLabel="Vận hành đại lý 3S"
                   style={[styles.heroTitle, compact && styles.heroTitleCompact]}>
@@ -359,7 +359,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 onPress={() => changeStep('welcome')}>
                 <Ionicons name="arrow-back" size={21} color={COLORS.white} />
               </TouchableOpacity>
-              <MekongBrand width={126} tintColor={COLORS.white} />
+              <MekongBrand width={126} variant="dark" />
             </View>
 
             <Text accessibilityRole="header" accessibilityLabel="Đăng nhập nhân viên"

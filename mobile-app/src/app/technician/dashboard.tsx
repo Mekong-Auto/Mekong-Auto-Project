@@ -750,54 +750,54 @@ function TechnicianWorkScreen() {
             accessibilityLabel="Tải lại"
             accessibilityState={{ busy: refreshing, disabled: refreshing }}
             disabled={refreshing}
-            style={styles.textAction}
+            style={styles.canopyReloadBtn}
             onPress={() => {
               hapticSelection();
               onRefresh();
             }}
           >
-            <Ionicons name="refresh-outline" size={17} color={COLORS.brand700} accessible={false} />
-            <Text style={styles.actionLabel}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
+            <Ionicons name="refresh-outline" size={16} color={AUTOMOTIVE.canopyAccent} accessible={false} />
+            <Text style={styles.canopyReloadText}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
           </TouchableOpacity>
         }
-      />
-
-      <TodaySummaryBar
-        heading="Hôm nay tại khoang xưởng"
-        metrics={[
-          {
-            id: 'tech-waiting',
-            label: 'Chờ nhận',
-            value: countWaiting,
-            icon: 'time-outline',
-            tone: 'warning',
-            active: techTab === 'ACTIVE' && filter === 'WAITING',
-            onPress: () => {
-              setTechTab('ACTIVE');
-              changeFilter(filter === 'WAITING' ? 'ALL' : 'WAITING');
+      >
+        <TodaySummaryBar
+          heading="Hôm nay tại khoang xưởng"
+          metrics={[
+            {
+              id: 'tech-waiting',
+              label: 'Chờ nhận',
+              value: countWaiting,
+              icon: 'time-outline',
+              tone: 'warning',
+              active: techTab === 'ACTIVE' && filter === 'WAITING',
+              onPress: () => {
+                setTechTab('ACTIVE');
+                changeFilter(filter === 'WAITING' ? 'ALL' : 'WAITING');
+              },
             },
-          },
-          {
-            id: 'tech-progress',
-            label: 'Đang sửa',
-            value: countInProgress,
-            icon: 'construct-outline',
-            tone: 'brand',
-            active: techTab === 'ACTIVE' && filter === 'IN_PROGRESS',
-            onPress: () => {
-              setTechTab('ACTIVE');
-              changeFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS');
+            {
+              id: 'tech-progress',
+              label: 'Đang sửa',
+              value: countInProgress,
+              icon: 'construct-outline',
+              tone: 'brand',
+              active: techTab === 'ACTIVE' && filter === 'IN_PROGRESS',
+              onPress: () => {
+                setTechTab('ACTIVE');
+                changeFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS');
+              },
             },
-          },
-          {
-            id: 'tech-hours',
-            label: 'Giờ định mức',
-            value: `${totalLaborHours.toLocaleString('vi-VN')}h`,
-            icon: 'speedometer-outline',
-            tone: 'success',
-          },
-        ]}
-      />
+            {
+              id: 'tech-hours',
+              label: 'Giờ định mức',
+              value: `${totalLaborHours.toLocaleString('vi-VN')}h`,
+              icon: 'speedometer-outline',
+              tone: 'success',
+            },
+          ]}
+        />
+      </StaffOverview>
 
       {showDevDispatchDemo && techTab === 'ACTIVE' && (
         <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={handleSimulateRealtimeDispatch}>
@@ -848,7 +848,7 @@ function TechnicianWorkScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop />
       <StaffHeader onLogout={handleConfirmLogout} disabled={updatingId !== null} />
 
@@ -968,7 +968,7 @@ function TechnicianWorkScreen() {
                 accessibilityLabel={label}
               >
                 <View style={[styles.techTabIcon, selected && styles.techTabIconActive]}>
-                  <Ionicons name={icon} size={19} color={selected ? AUTOMOTIVE.blue : AUTOMOTIVE.steel} accessible={false} />
+                  <Ionicons name={icon} size={19} color={selected ? COLORS.white : AUTOMOTIVE.steel} accessible={false} />
                 </View>
                 <Text
                   style={[styles.techTabText, selected && styles.techTabTextActive]}
@@ -1297,7 +1297,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   techTabIconActive: {
-    backgroundColor: AUTOMOTIVE.active,
+    backgroundColor: AUTOMOTIVE.midnight,
   },
   techTabText: {
     textAlign: 'center',
@@ -1307,8 +1307,26 @@ const styles = StyleSheet.create({
     color: AUTOMOTIVE.steel,
   },
   techTabTextActive: {
-    color: AUTOMOTIVE.blue,
+    color: AUTOMOTIVE.midnight,
     fontFamily: FONTS.bold,
+  },
+  canopyReloadBtn: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: AUTOMOTIVE.canopyGlass,
+    borderWidth: 1,
+    borderColor: AUTOMOTIVE.canopyLine,
+    borderTopColor: AUTOMOTIVE.canopyRim,
+  },
+  canopyReloadText: {
+    fontFamily: FONTS.bold,
+    color: '#edf5ff',
+    fontSize: 12,
   },
   taskBlockedNotice: {
     marginTop: 12,

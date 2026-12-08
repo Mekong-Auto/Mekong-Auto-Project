@@ -2,7 +2,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
 import { MotionPressable } from './MotionPrimitives';
 
 export type SummaryTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
@@ -17,12 +17,32 @@ export interface SummaryMetric {
   onPress?: () => void;
 }
 
-const TONE_MAP: Record<SummaryTone, { tint: string; soft: string; border: string }> = {
-  brand: { tint: COLORS.brand600, soft: COLORS.brand50, border: COLORS.brand200 },
-  success: { tint: COLORS.success, soft: COLORS.successSoft, border: COLORS.successBg },
-  warning: { tint: COLORS.warning, soft: COLORS.warningSoft, border: COLORS.warningBg },
-  danger: { tint: COLORS.error, soft: COLORS.errorSoft, border: COLORS.errorBg },
-  neutral: { tint: AUTOMOTIVE.steel, soft: COLORS.mist, border: AUTOMOTIVE.border },
+const CANOPY_TONES: Record<SummaryTone, { tint: string; badgeBg: string; activeBorder: string }> = {
+  brand: {
+    tint: '#93c5fd',
+    badgeBg: 'rgba(59, 130, 246, 0.22)',
+    activeBorder: '#7cb3ff',
+  },
+  success: {
+    tint: '#6ee7b7',
+    badgeBg: 'rgba(16, 185, 129, 0.22)',
+    activeBorder: '#34d399',
+  },
+  warning: {
+    tint: '#fcd34d',
+    badgeBg: 'rgba(245, 158, 11, 0.24)',
+    activeBorder: '#fbbf24',
+  },
+  danger: {
+    tint: '#fca5a5',
+    badgeBg: 'rgba(239, 68, 68, 0.25)',
+    activeBorder: '#f87171',
+  },
+  neutral: {
+    tint: '#cbd5e1',
+    badgeBg: 'rgba(148, 163, 184, 0.2)',
+    activeBorder: '#93c5fd',
+  },
 };
 
 export function TodaySummaryBar({
@@ -41,21 +61,24 @@ export function TodaySummaryBar({
       </View>
       <View style={styles.grid}>
         {metrics.map((metric) => {
-          const tone = TONE_MAP[metric.tone ?? 'neutral'];
+          const tone = CANOPY_TONES[metric.tone ?? 'neutral'];
           const tileContent = (
             <View
               style={[
                 styles.tile,
-                SHADOWS.card,
-                metric.active && { borderColor: tone.tint, backgroundColor: tone.soft },
+                metric.active && {
+                  backgroundColor: AUTOMOTIVE.canopyGlassActive,
+                  borderColor: tone.activeBorder,
+                  borderTopColor: tone.activeBorder,
+                },
               ]}
             >
               <View style={styles.topRow}>
-                <View style={[styles.iconBadge, { backgroundColor: tone.soft }]}>
+                <View style={[styles.iconBadge, { backgroundColor: tone.badgeBg }]}>
                   <Ionicons name={metric.icon} size={15} color={tone.tint} accessible={false} />
                 </View>
                 <Text
-                  style={[styles.value, { color: metric.active ? tone.tint : AUTOMOTIVE.midnight }]}
+                  style={[styles.value, metric.active && { color: COLORS.white }]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.25}
                 >
@@ -63,7 +86,7 @@ export function TodaySummaryBar({
                 </Text>
               </View>
               <Text
-                style={styles.label}
+                style={[styles.label, metric.active && styles.labelActive]}
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
               >
@@ -106,21 +129,21 @@ export function TodaySummaryBar({
 
 const styles = StyleSheet.create({
   wrap: {
-    marginBottom: SPACING.md,
+    marginTop: 2,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: SPACING.xs + 2,
+    marginBottom: 8,
   },
   heading: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
     textTransform: 'uppercase',
-    color: AUTOMOTIVE.steel,
+    color: AUTOMOTIVE.canopyMuted,
   },
   grid: {
     flexDirection: 'row',
@@ -131,13 +154,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   tile: {
-    backgroundColor: COLORS.white,
+    backgroundColor: AUTOMOTIVE.canopyGlass,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: AUTOMOTIVE.canopyLine,
+    borderTopColor: AUTOMOTIVE.canopyRim,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
-    minHeight: 68,
+    minHeight: 70,
     justifyContent: 'space-between',
   },
   topRow: {
@@ -159,12 +183,16 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.4,
+    color: COLORS.white,
   },
   label: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
     lineHeight: 16,
-    color: COLORS.muted,
+    color: AUTOMOTIVE.canopyMuted,
     marginTop: 6,
+  },
+  labelActive: {
+    color: COLORS.white,
   },
 });

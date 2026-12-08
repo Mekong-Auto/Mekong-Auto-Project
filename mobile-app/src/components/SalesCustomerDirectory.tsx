@@ -193,7 +193,7 @@ export function SalesCustomerDirectory() {
       keyboardShouldPersistTaps="handled"
     >
       <StaffOverview title={selectedId ? 'Hồ sơ khách hàng' : 'Khách hàng'} context="Tư vấn bán hàng"
-        status={USE_MOCK_API ? 'Chế độ demo' : undefined} />
+        status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined} />
       {selectedId ? (
         <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
       ) : (

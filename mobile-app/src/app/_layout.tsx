@@ -68,7 +68,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <LuxuryModalProvider>
         <AuthInterceptorBridge>
           <Stack

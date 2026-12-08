@@ -747,7 +747,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const activeStep = !hasProfile ? 1 : intakeComplete || intakeOdometer.trim() ? 3 : 2;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop />
       <StaffHeader onLogout={handleConfirmLogout} disabled={submitting || pickingPhoto || creatingVehicle} />
 
@@ -773,41 +773,42 @@ export default function ServiceAdvisorIntakeScreen() {
           title={advisorTab === 'LOOKUP' ? 'Tra VIN & Hồ sơ xe' : advisorTab === 'INTAKE' ? 'Tiếp nhận dịch vụ' : 'Phiếu đã lưu'}
           context="Cố vấn dịch vụ"
           status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Dữ liệu mẫu'}
-        />
-        <TodaySummaryBar
-          heading="Tổng quan tiếp nhận"
-          metrics={[
-            {
-              id: 'vin-profile',
-              label: 'Hồ sơ xe',
-              value: vehicle ? '1' : '0',
-              icon: 'car-outline',
-              tone: vehicle ? 'brand' : 'neutral',
-              active: advisorTab === 'LOOKUP',
-              onPress: () => switchAdvisorTab('LOOKUP'),
-            },
-            {
-              id: 'recall-count',
-              label: 'Triệu hồi',
-              value: recallAlerts.length,
-              icon: 'warning-outline',
-              tone: recallAlerts.length > 0 ? 'danger' : 'success',
-              onPress: () => {
-                if (recallAlerts.length > 0) hapticWarning();
-                switchAdvisorTab('LOOKUP');
+        >
+          <TodaySummaryBar
+            heading="Tổng quan tiếp nhận"
+            metrics={[
+              {
+                id: 'vin-profile',
+                label: 'Hồ sơ xe',
+                value: vehicle ? '1' : '0',
+                icon: 'car-outline',
+                tone: vehicle ? 'brand' : 'neutral',
+                active: advisorTab === 'LOOKUP',
+                onPress: () => switchAdvisorTab('LOOKUP'),
               },
-            },
-            {
-              id: 'saved-intake',
-              label: 'Phiếu lưu',
-              value: receptions.length + savedCards.length,
-              icon: 'document-text-outline',
-              tone: 'brand',
-              active: advisorTab === 'SAVED',
-              onPress: () => switchAdvisorTab('SAVED'),
-            },
-          ]}
-        />
+              {
+                id: 'recall-count',
+                label: 'Triệu hồi',
+                value: recallAlerts.length,
+                icon: 'warning-outline',
+                tone: recallAlerts.length > 0 ? 'danger' : 'success',
+                onPress: () => {
+                  if (recallAlerts.length > 0) hapticWarning();
+                  switchAdvisorTab('LOOKUP');
+                },
+              },
+              {
+                id: 'saved-intake',
+                label: 'Phiếu lưu',
+                value: receptions.length + savedCards.length,
+                icon: 'document-text-outline',
+                tone: 'brand',
+                active: advisorTab === 'SAVED',
+                onPress: () => switchAdvisorTab('SAVED'),
+              },
+            ]}
+          />
+        </StaffOverview>
         <View style={styles.stepperBar}>
           {['Tra VIN', 'Hồ sơ xe', 'Lập phiếu'].map((label, index) => {
             const step = index + 1;
@@ -1542,7 +1543,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 accessibilityLabel={label}
               >
                 <View style={[styles.advisorTabIcon, selected && styles.advisorTabIconActive]}>
-                  <Ionicons name={icon} size={19} color={selected ? AUTOMOTIVE.blue : AUTOMOTIVE.steel} accessible={false} />
+                  <Ionicons name={icon} size={19} color={selected ? COLORS.white : AUTOMOTIVE.steel} accessible={false} />
                 </View>
                 <Text
                   style={[styles.advisorTabText, selected && styles.advisorTabTextActive]}
@@ -2404,7 +2405,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   advisorTabIconActive: {
-    backgroundColor: AUTOMOTIVE.active,
+    backgroundColor: AUTOMOTIVE.midnight,
   },
   advisorTabText: {
     textAlign: 'center',
@@ -2414,7 +2415,7 @@ const styles = StyleSheet.create({
     color: AUTOMOTIVE.steel,
   },
   advisorTabTextActive: {
-    color: AUTOMOTIVE.blue,
+    color: AUTOMOTIVE.midnight,
     fontFamily: FONTS.bold,
   },
 });

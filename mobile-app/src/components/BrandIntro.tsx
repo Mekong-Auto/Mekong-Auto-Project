@@ -66,7 +66,7 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
         opacity: logo,
         transform: [{ translateY: logo.interpolate({ inputRange: [0, 1], outputRange: [9, 0] }) }],
       }]}>
-        <MekongBrand width={Math.min(232, width * 0.61)} tintColor={COLORS.white} />
+        <MekongBrand width={Math.min(232, width * 0.61)} variant="dark" />
       </Animated.View>
       <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
         accessibilityLabel="Bỏ qua hoạt ảnh mở đầu" onPress={onFinish} />

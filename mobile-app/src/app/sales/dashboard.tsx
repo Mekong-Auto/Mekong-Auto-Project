@@ -1009,12 +1009,11 @@ function SalesWorkScreen() {
   const scheduledDriveCount = USE_MOCK_API ? history.testDrives.length : liveTestDrives.length;
 
   const salesTodayHeader = (
-    <>
-      <StaffOverview
-        title={activeTab === 'LEADS' ? 'Khách hàng & lái thử' : activeTab === 'INVENTORY' ? 'Kho xe theo VIN' : 'Báo giá'}
-        context="Tư vấn bán hàng"
-        status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
-      />
+    <StaffOverview
+      title={activeTab === 'LEADS' ? 'Khách hàng & lái thử' : activeTab === 'INVENTORY' ? 'Kho xe theo VIN' : 'Báo giá'}
+      context="Tư vấn bán hàng"
+      status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
+    >
       <TodaySummaryBar
         heading="Hôm nay tại Showroom"
         metrics={[
@@ -1052,11 +1051,11 @@ function SalesWorkScreen() {
           },
         ]}
       />
-    </>
+    </StaffOverview>
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop />
       <StaffHeader onLogout={handleConfirmLogout} disabled={submittingTD} />
 
@@ -1679,7 +1678,7 @@ function SalesWorkScreen() {
                 accessibilityLabel={label}
               >
                 <View style={[styles.tabIcon, selected && styles.tabIconActive]}>
-                  <Ionicons name={icon} size={19} color={selected ? AUTOMOTIVE.blue : AUTOMOTIVE.steel} accessible={false} />
+                  <Ionicons name={icon} size={19} color={selected ? COLORS.white : AUTOMOTIVE.steel} accessible={false} />
                 </View>
                 <Text style={[styles.tabText, selected && styles.tabTextActive]} maxFontSizeMultiplier={1.2} numberOfLines={1}>{label}</Text>
               </TouchableOpacity>
@@ -1757,9 +1756,9 @@ const styles = StyleSheet.create({
   tabBar: { flexDirection: 'row', paddingHorizontal: SPACING.xs, paddingVertical: SPACING.xs },
   tabItem: { flex: 1, minHeight: 58, gap: 3, paddingVertical: SPACING.xs, paddingHorizontal: 2, alignItems: 'center' },
   tabIcon: { minWidth: 44, minHeight: 32, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
-  tabIconActive: { backgroundColor: AUTOMOTIVE.active },
+  tabIconActive: { backgroundColor: AUTOMOTIVE.midnight },
   tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 12, lineHeight: 16, color: AUTOMOTIVE.steel },
-  tabTextActive: { color: AUTOMOTIVE.blue, fontFamily: FONTS.bold },
+  tabTextActive: { color: AUTOMOTIVE.midnight, fontFamily: FONTS.bold },
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   card: {
     backgroundColor: COLORS.white,
