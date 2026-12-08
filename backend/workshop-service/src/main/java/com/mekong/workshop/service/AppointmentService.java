@@ -1,34 +1,72 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import com.mekong.workshop.dto.AppointmentActionRequest;
+import com.mekong.workshop.dto.AppointmentAvailabilityDTO;
+import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
+import com.mekong.workshop.dto.AppointmentCreateRequest;
+import com.mekong.workshop.dto.AppointmentItemRequest;
+import com.mekong.workshop.dto.AppointmentItemResponseDTO;
+import com.mekong.workshop.dto.AppointmentRescheduleRequest;
+import com.mekong.workshop.dto.AppointmentResponseDTO;
 import com.mekong.workshop.entity.Appointment;
+import com.mekong.workshop.entity.AppointmentHistory;
+import com.mekong.workshop.entity.AppointmentItem;
+import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.MaintenancePackage;
+import com.mekong.workshop.entity.MaintenancePackageOperation;
+import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.entity.ServiceOperation;
+import com.mekong.workshop.entity.WorkshopBusinessHours;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.repository.AppointmentHistoryRepository;
+import com.mekong.workshop.repository.AppointmentItemRepository;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
-import com.mekong.workshop.exception.BusinessException;
-import com.mekong.workshop.entity.CustomerVehicle;
-import com.mekong.workshop.entity.ServiceBay;
-import com.mekong.workshop.dto.AppointmentResponseDTO;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
+import com.mekong.workshop.repository.ServiceOperationRepository;
+import com.mekong.workshop.repository.WorkshopBusinessHoursRepository;
+import com.mekong.workshop.repository.WorkshopHolidayRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.time.format.DateTimeFormatter;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 public class AppointmentService {
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final List<String> SLOT_STATUSES = List.of("BOOKED", "RESCHEDULED");
+    private static final int SLOT_MINUTES = 30;
+    private static final int MINIMUM_LEAD_MINUTES = 30;
+    private static final int NO_SHOW_GRACE_MINUTES = 15;
+    private static final Set<String> ACTIVE_STATUSES =
+            Set.of("PENDING_CONFIRMATION", "CONFIRMED", "ARRIVED");
+    private static final Set<String> VEHICLE_MODELS =
+            Set.of("COROLLA-CROSS", "COROLLA-ALTIS", "HILUX-REVO");
 
     @Autowired
     private AppointmentRepository appointmentRepository;
@@ -39,228 +77,598 @@ public class AppointmentService {
     @Autowired
     private ServiceBayRepository serviceBayRepository;
 
-    // Tạo lịch hẹn mới
-    @Transactional
-    public Appointment createAppointment(Appointment appointment) {
-        return createAppointment(appointment, null);
-    }
+    @Autowired
+    private AppointmentItemRepository appointmentItemRepository;
+
+    @Autowired
+    private AppointmentHistoryRepository appointmentHistoryRepository;
+
+    @Autowired
+    private MaintenancePackageRepository maintenancePackageRepository;
+
+    @Autowired
+    private MaintenancePackageOperationRepository maintenancePackageOperationRepository;
+
+    @Autowired
+    private ServiceOperationRepository serviceOperationRepository;
+
+    @Autowired
+    private WorkshopBusinessHoursRepository businessHoursRepository;
+
+    @Autowired
+    private WorkshopHolidayRepository holidayRepository;
+
+    @Autowired
+    private WorkshopPersonnelRepository workshopPersonnelRepository;
 
     @Transactional
-    public Appointment createAppointment(Appointment appointment, UUID customerId) {
-        if (appointment == null) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "APPOINTMENT_INVALID_STATE",
-                    "Thông tin lịch hẹn không hợp lệ.");
+    public AppointmentResponseDTO createAppointment(AppointmentCreateRequest request, Authentication authentication) {
+        require(request != null, HttpStatus.BAD_REQUEST, "APPOINTMENT_INVALID",
+                "Thông tin lịch hẹn không hợp lệ.");
+        String role = actorRole(authentication);
+        requireRole(role, "CUSTOMER", "SERVICE_ADVISOR");
+        UUID authenticatedCustomerId = WorkshopCustomerIdentity.customerId(authentication);
+        UUID customerId = "CUSTOMER".equals(role) ? authenticatedCustomerId : request.customerId();
+        require(customerId != null, HttpStatus.BAD_REQUEST, "CUSTOMER_ID_REQUIRED",
+                "Vui lòng chọn khách hàng cho lịch hẹn.");
+
+        String vin = normalizeVin(request.vin());
+        CustomerVehicle vehicle = validateVehicleOwnership(vin, customerId);
+        String modelCode = normalizeModel(vehicle.getModelCode());
+        require(modelCode != null && VEHICLE_MODELS.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED_VEHICLE_MODEL", "Xe không thuộc danh mục model được hỗ trợ đặt lịch.");
+        String serviceType = normalizeServiceType(request.serviceType());
+        ResolvedItems resolvedItems = resolveItems(request.items(), modelCode);
+        if (resolvedItems.hasPackage() && !"PERIODIC_MAINTENANCE".equals(serviceType)) {
+            throw business(HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
+                    "Gói bảo dưỡng chỉ áp dụng cho lịch bảo dưỡng định kỳ.");
         }
-        appointment.setId(null);
-        if (customerId != null) {
-            appointment.setCustomerId(customerId);
-            appointment.setServiceAdvisorId(null);
+
+        LocalDateTime requestedDate = request.appointmentDate();
+        validateSlotTime(requestedDate);
+        AvailabilityCheck availability = evaluateAvailability(
+                vin, requestedDate, resolvedItems.durationMinutes(), null, true);
+        requireAvailable(availability);
+
+        Appointment appointment = new Appointment();
+        appointment.setVin(vin);
+        appointment.setCustomerId(customerId);
+        appointment.setServiceAdvisorId("SERVICE_ADVISOR".equals(role)
+                ? resolveAdvisorId(authentication) : null);
+        appointment.setAppointmentDate(requestedDate);
+        appointment.setMileageMilestone(validateMileage(request.mileageMilestone()));
+        appointment.setServiceType(serviceType);
+        appointment.setStatus("CUSTOMER".equals(role) ? "PENDING_CONFIRMATION" : "CONFIRMED");
+        appointment.setNote(trimToNull(request.note()));
+        appointment.setLicensePlate(vehicle.getLicensePlate());
+        appointment.setAppointmentCode(generateAppointmentCode());
+        appointment.setEstimatedDurationMinutes(resolvedItems.durationMinutes());
+
+        Appointment saved = appointmentRepository.save(appointment);
+        for (ResolvedItem resolvedItem : resolvedItems.items()) {
+            AppointmentItem item = new AppointmentItem();
+            item.setAppointmentId(saved.getId());
+            item.setItemType(resolvedItem.type());
+            item.setItemCode(resolvedItem.code());
+            item.setNameSnapshot(resolvedItem.name());
+            item.setEstimatedDurationMinutes(resolvedItem.durationMinutes());
+            appointmentItemRepository.save(item);
         }
-        appointment.setStatus("BOOKED");
-        if (appointment.getAppointmentCode() == null || appointment.getAppointmentCode().isBlank()) {
-            appointment.setAppointmentCode("APT-" + LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).format(DateTimeFormatter.BASIC_ISO_DATE)
-                    + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT));
-        }
-        if (appointment.getCustomerId() == null) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "CUSTOMER_ID_REQUIRED",
-                    "Vui lòng cung cấp khách hàng cho lịch hẹn.");
-        }
-        if (appointment.getAppointmentDate() == null
-                || !appointment.getAppointmentDate().isAfter(LocalDateTime.now(VIETNAM_ZONE))) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "APPOINTMENT_PAST_DATE",
-                    "Thời gian hẹn phải nằm trong tương lai.");
-        }
-        validateSlot(appointment.getAppointmentDate());
-        if (!List.of("PERIODIC_MAINTENANCE", "RECALL", "GENERAL_REPAIR")
-                .contains(appointment.getServiceType())) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
-                    "Loại dịch vụ đặt hẹn không hợp lệ.");
-        }
-        if (appointment.getVin() == null || appointment.getVin().isBlank()) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "VIN_REQUIRED",
-                    "Vui lòng cung cấp số VIN.");
-        }
-        appointment.setVin(appointment.getVin().trim().toUpperCase(Locale.ROOT));
-        if (customerId != null) {
-            validateVinOwnership(appointment.getVin(), customerId);
-        } else {
-            validateVin(appointment.getVin());
-        }
-        ensureSlotAvailable(appointment.getAppointmentDate(), null);
-        return appointmentRepository.save(appointment);
+        record(saved, "CREATED", null, saved.getStatus(), null, saved.getAppointmentDate(),
+                authentication, null);
+        return toResponse(saved, vehicle, resolvedItems.items().stream()
+                .map(ResolvedItem::toResponse).toList());
     }
 
-    // Lấy danh sách toàn bộ lịch hẹn
-    public List<Appointment> getAllAppointments() {
-        return appointmentRepository.findAll();
+    @Transactional(readOnly = true)
+    public AppointmentAvailabilityDTO checkAvailability(
+            AppointmentAvailabilityRequest request, Authentication authentication) {
+        require(request != null, HttpStatus.BAD_REQUEST, "APPOINTMENT_INVALID",
+                "Thông tin kiểm tra khung giờ không hợp lệ.");
+        String role = actorRole(authentication);
+        requireRole(role, "CUSTOMER", "SERVICE_ADVISOR");
+        UUID customerId = "CUSTOMER".equals(role)
+                ? WorkshopCustomerIdentity.customerId(authentication) : request.customerId();
+        require(customerId != null, HttpStatus.BAD_REQUEST, "CUSTOMER_ID_REQUIRED",
+                "Vui lòng chọn khách hàng để kiểm tra khung giờ.");
+        String vin = normalizeVin(request.vin());
+        CustomerVehicle vehicle = validateVehicleOwnership(vin, customerId);
+        String modelCode = normalizeModel(vehicle.getModelCode());
+        require(modelCode != null && VEHICLE_MODELS.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED_VEHICLE_MODEL", "Xe không thuộc danh mục model được hỗ trợ đặt lịch.");
+        ResolvedItems items = resolveItems(request.items(), modelCode);
+        validateSlotTime(request.appointmentDate());
+
+        AvailabilityCheck check = evaluateAvailability(
+                vin, request.appointmentDate(), items.durationMinutes(), null, false);
+        return new AppointmentAvailabilityDTO(request.appointmentDate(), items.durationMinutes(),
+                check.capacity(), check.maxOccupied(), check.status(), check.reason());
     }
 
-    // Lấy danh sách lịch hẹn theo số VIN xe
-    public List<Appointment> getAppointmentsByVin(String vin) {
-        return appointmentRepository.findByVin(vin);
+    private void requireStaff(Authentication authentication, String... allowedRoles) {
+        requireRole(actorRole(authentication), allowedRoles);
     }
 
+    private void requireRole(String role, String... allowedRoles) {
+        if (!List.of(allowedRoles).contains(role)) {
+            throw business(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Vai trò không được phép thực hiện thao tác lịch hẹn này.");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AppointmentResponseDTO> getByCustomerId(UUID customerId, Pageable pageable) {
+        if (customerId == null) {
+            throw business(HttpStatus.FORBIDDEN, "CUSTOMER_ID_REQUIRED",
+                    "Tài khoản khách hàng chưa được liên kết với chủ xe.");
+        }
+        Page<Appointment> page = appointmentRepository.findByCustomerId(customerId, pageable);
+        return new PageImpl<>(toResponses(page.getContent()), pageable, page.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
     public List<AppointmentResponseDTO> getAppointmentViews(String vin) {
         List<Appointment> appointments = vin == null || vin.isBlank()
                 ? appointmentRepository.findAll()
-                : appointmentRepository.findByVin(vin.trim().toUpperCase(Locale.ROOT));
-        if (appointments.isEmpty()) {
-            return List.of();
-        }
-        Map<String, CustomerVehicle> vehiclesByVin = customerVehicleRepository.findByVinIn(
-                        appointments.stream().map(Appointment::getVin).distinct().toList())
-                .stream().collect(Collectors.toMap(CustomerVehicle::getVin, Function.identity()));
-        return appointments.stream().map(appointment -> {
-            CustomerVehicle vehicle = vehiclesByVin.get(appointment.getVin());
-            String vehicleModel = vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel();
-            return new AppointmentResponseDTO(
-                    appointment.getId(), appointment.getVin(), appointment.getCustomerId(),
-                    appointment.getServiceAdvisorId(), appointment.getAppointmentDate(),
-                    appointment.getMileageMilestone(), appointment.getServiceType(), appointment.getStatus(),
-                    appointment.getNote(), appointment.getLicensePlate(), appointment.getAppointmentCode(),
-                    appointment.getCheckedInAt(),
-                    vehicle == null ? null : vehicle.getCustomerName(),
-                    vehicle == null ? null : vehicle.getCustomerPhone(), vehicleModel);
-        }).toList();
+                : appointmentRepository.findByVin(normalizeVin(vin));
+        return toResponses(appointments);
     }
 
-    public Page<Appointment> getByCustomerId(UUID customerId, Pageable pageable) {
-        if (customerId == null) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "CUSTOMER_ID_REQUIRED",
-                    "Tài khoản khách hàng chưa được liên kết với chủ xe.");
+    @Transactional(readOnly = true)
+    public List<AppointmentHistory> getHistory(UUID id, Authentication authentication) {
+        Appointment appointment = appointmentRepository.findById(id)
+                .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
+                        "Không tìm thấy lịch hẹn."));
+        String role = actorRole(authentication);
+        if ("CUSTOMER".equals(role)) {
+            UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+            if (!appointment.getCustomerId().equals(customerId)) {
+                throw business(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND", "Không tìm thấy lịch hẹn.");
+            }
         }
-        return appointmentRepository.findByCustomerId(customerId, pageable);
+        return appointmentHistoryRepository.findByAppointmentIdOrderByChangedAtAscIdAsc(id);
     }
 
     @Transactional
-    public Appointment cancel(UUID id, UUID customerId) {
+    public AppointmentResponseDTO confirm(UUID id, Authentication authentication) {
+        requireStaff(authentication, "SERVICE_ADVISOR");
         Appointment appointment = findForUpdate(id);
-        if (customerId == null || !customerId.equals(appointment.getCustomerId())) {
-            throw appointmentNotFound();
+        appointment.setServiceAdvisorId(resolveAdvisorId(authentication));
+        transition(appointment, "PENDING_CONFIRMATION", "CONFIRMED", "CONFIRMED",
+                authentication, null);
+        return responseAfterSave(appointment);
+    }
+
+    @Transactional
+    public AppointmentResponseDTO markArrived(UUID id, Authentication authentication) {
+        requireStaff(authentication, "SERVICE_ADVISOR", "FOREMAN_QC");
+        Appointment appointment = findForUpdate(id);
+        transition(appointment, "CONFIRMED", "ARRIVED", "ARRIVED", authentication, null);
+        appointment.setCheckedInAt(LocalDateTime.now(VIETNAM_ZONE));
+        return responseAfterSave(appointment);
+    }
+
+    @Transactional
+    public AppointmentResponseDTO markNoShow(
+            UUID id, AppointmentActionRequest request, Authentication authentication) {
+        requireStaff(authentication, "SERVICE_ADVISOR", "FOREMAN_QC");
+        Appointment appointment = findForUpdate(id);
+        String reason = requiredReason(request == null ? null : request.reason(), "NO_SHOW_REASON_REQUIRED");
+        require("CONFIRMED".equals(appointment.getStatus()), HttpStatus.CONFLICT,
+                "APPOINTMENT_INVALID_STATE", "Chỉ lịch đã xác nhận mới được đánh dấu NO_SHOW.");
+        require(!LocalDateTime.now(VIETNAM_ZONE).isBefore(
+                        appointment.getAppointmentDate().plusMinutes(NO_SHOW_GRACE_MINUTES)),
+                HttpStatus.CONFLICT, "NO_SHOW_TOO_EARLY",
+                "Chỉ được đánh dấu NO_SHOW sau giờ hẹn ít nhất 15 phút.");
+        transition(appointment, "CONFIRMED", "NO_SHOW", "NO_SHOW", authentication, reason);
+        return responseAfterSave(appointment);
+    }
+
+    @Transactional
+    public AppointmentResponseDTO cancel(
+            UUID id, AppointmentActionRequest request, Authentication authentication) {
+        Appointment appointment = findForUpdate(id);
+        String role = actorRole(authentication);
+        requireRole(role, "CUSTOMER", "SERVICE_ADVISOR");
+        String reason = request == null || request.reason() == null || request.reason().isBlank()
+                ? "Cancelled by " + role + " through appointment API"
+                : requiredReason(request.reason(), "CANCEL_REASON_REQUIRED");
+        require(Set.of("PENDING_CONFIRMATION", "CONFIRMED").contains(appointment.getStatus()),
+                HttpStatus.CONFLICT, "APPOINTMENT_INVALID_STATE",
+                "Chỉ lịch đang chờ xác nhận hoặc đã xác nhận mới được hủy.");
+        if ("CUSTOMER".equals(role)) {
+            UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+            if (!appointment.getCustomerId().equals(customerId)) {
+                throw business(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND", "Không tìm thấy lịch hẹn.");
+            }
         }
-        rejectArrived(appointment);
-        if (!"BOOKED".equals(appointment.getStatus())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "APPOINTMENT_INVALID_STATE",
-                    "Chỉ lịch hẹn đang BOOKED mới được hủy.");
-        }
+        String previousStatus = appointment.getStatus();
         appointment.setStatus("CANCELLED");
-        return appointmentRepository.save(appointment);
+        appointmentRepository.save(appointment);
+        record(appointment, "CANCELLED", previousStatus, "CANCELLED",
+                appointment.getAppointmentDate(), appointment.getAppointmentDate(), authentication, reason);
+        return responseAfterSave(appointment);
     }
 
     @Transactional
-    public Appointment updateStatus(UUID id, String status) {
+    public AppointmentResponseDTO reschedule(
+            UUID id, AppointmentRescheduleRequest request, Authentication authentication) {
         Appointment appointment = findForUpdate(id);
-        rejectArrived(appointment);
-        if (status == null || status.isBlank()) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "APPOINTMENT_INVALID_STATE",
-                    "Trạng thái lịch hẹn là bắt buộc.");
+        require(request != null, HttpStatus.BAD_REQUEST, "APPOINTMENT_DATE_REQUIRED",
+                "Thời gian hẹn mới là bắt buộc.");
+        String role = actorRole(authentication);
+        requireRole(role, "CUSTOMER", "SERVICE_ADVISOR");
+        String reason = request == null || request.reason() == null || request.reason().isBlank()
+                ? "Rescheduled by " + role + " through appointment API"
+                : requiredReason(request.reason(), "RESCHEDULE_REASON_REQUIRED");
+        if ("CUSTOMER".equals(role)) {
+            UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+            if (!appointment.getCustomerId().equals(customerId)) {
+                throw business(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND", "Không tìm thấy lịch hẹn.");
+            }
         }
-        String normalizedStatus = status.toUpperCase(Locale.ROOT);
-        if (!List.of("CANCELLED", "RESCHEDULED").contains(normalizedStatus)) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "APPOINTMENT_INVALID_STATE",
-                    "Trạng thái lịch hẹn chỉ được là CANCELLED hoặc RESCHEDULED.");
-        }
-        if ("CANCELLED".equals(appointment.getStatus())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "APPOINTMENT_CANCELLED",
-                    "Lịch hẹn đã hủy không thể thay đổi.");
-        }
-        appointment.setStatus(normalizedStatus);
-        return appointmentRepository.save(appointment);
+        require(Set.of("PENDING_CONFIRMATION", "CONFIRMED").contains(appointment.getStatus()),
+                HttpStatus.CONFLICT, "APPOINTMENT_INVALID_STATE",
+                "Chỉ lịch đang chờ xác nhận hoặc đã xác nhận mới được đổi lịch.");
+        LocalDateTime newDate = request.appointmentDate();
+        validateSlotTime(newDate);
+        List<ServiceBay> activeBays = serviceBayRepository.lockActiveBays();
+        AvailabilityCheck availability = evaluateAvailability(
+                appointment.getVin(), newDate, appointment.getEstimatedDurationMinutes(), id, activeBays);
+        requireAvailable(availability);
+
+        LocalDateTime oldDate = appointment.getAppointmentDate();
+        appointment.setAppointmentDate(newDate);
+        appointmentRepository.save(appointment);
+        record(appointment, "RESCHEDULED", appointment.getStatus(), appointment.getStatus(),
+                oldDate, newDate, authentication, reason);
+        return responseAfterSave(appointment);
     }
 
-    @Transactional
-    public Appointment reschedule(UUID id, LocalDateTime appointmentDate) {
-        Appointment appointment = findForUpdate(id);
-        if (!List.of("BOOKED", "RESCHEDULED").contains(appointment.getStatus())) {
-            rejectArrived(appointment);
-            throw new BusinessException(HttpStatus.CONFLICT, "APPOINTMENT_INVALID_STATE",
-                    "Chỉ lịch BOOKED hoặc RESCHEDULED mới được đổi lịch.");
+    private void transition(Appointment appointment, String expected, String target,
+                            String eventType, Authentication authentication, String reason) {
+        require(expected.equals(appointment.getStatus()), HttpStatus.CONFLICT,
+                "APPOINTMENT_INVALID_STATE", "Không thể chuyển lịch hẹn từ trạng thái hiện tại.");
+        String previousStatus = appointment.getStatus();
+        appointment.setStatus(target);
+        appointmentRepository.save(appointment);
+        record(appointment, eventType, previousStatus, target,
+                appointment.getAppointmentDate(), appointment.getAppointmentDate(), authentication, reason);
+    }
+
+    private AvailabilityCheck evaluateAvailability(
+            String vin, LocalDateTime appointmentDate, int durationMinutes, UUID excludedId, boolean lockBays) {
+        List<ServiceBay> bays = lockBays
+                ? serviceBayRepository.lockActiveBays()
+                : serviceBayRepository.findAll().stream().filter(ServiceBay::isActive).toList();
+        return evaluateAvailability(vin, appointmentDate, durationMinutes, excludedId, bays);
+    }
+
+    private AvailabilityCheck evaluateAvailability(
+            String vin, LocalDateTime appointmentDate, int durationMinutes, UUID excludedId,
+            List<ServiceBay> activeBays) {
+        LocalDateTime now = LocalDateTime.now(VIETNAM_ZONE);
+        if (appointmentDate == null || appointmentDate.isBefore(now.plusMinutes(MINIMUM_LEAD_MINUTES))) {
+            return unavailable(durationMinutes, activeBays.size(), "MINIMUM_LEAD_TIME");
         }
-        if (appointmentDate == null || !appointmentDate.isAfter(LocalDateTime.now(VIETNAM_ZONE))) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "APPOINTMENT_PAST_DATE",
-                    "Thời gian hẹn phải nằm trong tương lai.");
+        if (!isInsideBusinessHours(appointmentDate, durationMinutes)) {
+            return unavailable(durationMinutes, activeBays.size(), "OUTSIDE_BUSINESS_HOURS");
         }
-        validateSlot(appointmentDate);
-        ensureSlotAvailable(appointmentDate, id);
-        appointment.setAppointmentDate(appointmentDate);
-        appointment.setStatus("RESCHEDULED");
-        return appointmentRepository.save(appointment);
+        if (holidayRepository.existsById(appointmentDate.toLocalDate())) {
+            return unavailable(durationMinutes, activeBays.size(), "WORKSHOP_HOLIDAY");
+        }
+        if (activeBays.isEmpty()) {
+            return unavailable(durationMinutes, 0, "WORKSHOP_NOT_READY");
+        }
+
+        LocalDateTime end = appointmentDate.plusMinutes(durationMinutes);
+        if (appointmentRepository.existsOverlappingAppointmentForVin(
+                vin, appointmentDate, end, List.copyOf(ACTIVE_STATUSES), excludedId)) {
+            return unavailable(durationMinutes, activeBays.size(), "VEHICLE_ALREADY_BOOKED");
+        }
+        int maxOccupied = 0;
+        for (LocalDateTime slot = appointmentDate; slot.isBefore(end); slot = slot.plusMinutes(SLOT_MINUTES)) {
+            long occupied = appointmentRepository.countOverlappingAppointments(
+                    slot, slot.plusMinutes(SLOT_MINUTES), List.copyOf(ACTIVE_STATUSES), excludedId);
+            maxOccupied = Math.max(maxOccupied, (int) occupied);
+            if (occupied >= activeBays.size()) {
+                return new AvailabilityCheck("FULL", "SLOT_FULL", activeBays.size(), maxOccupied, durationMinutes);
+            }
+        }
+        return new AvailabilityCheck("AVAILABLE", null, activeBays.size(), maxOccupied, durationMinutes);
+    }
+
+    private AvailabilityCheck unavailable(int durationMinutes, int capacity, String reason) {
+        return new AvailabilityCheck("UNAVAILABLE", reason, capacity, 0, durationMinutes);
+    }
+
+    private boolean isInsideBusinessHours(LocalDateTime start, int durationMinutes) {
+        short weekday = (short) start.getDayOfWeek().getValue();
+        WorkshopBusinessHours hours = businessHoursRepository.findById(weekday).orElse(null);
+        if (hours == null || !hours.isOpen() || hours.getOpenAt() == null || hours.getCloseAt() == null) {
+            return false;
+        }
+        LocalDateTime end = start.plusMinutes(durationMinutes);
+        return !start.toLocalTime().isBefore(hours.getOpenAt())
+                && !end.toLocalTime().isAfter(hours.getCloseAt())
+                && start.toLocalDate().equals(end.toLocalDate());
+    }
+
+    private void requireAvailable(AvailabilityCheck availability) {
+        if ("AVAILABLE".equals(availability.status())) {
+            return;
+        }
+        if ("SLOT_FULL".equals(availability.reason())
+                || "VEHICLE_ALREADY_BOOKED".equals(availability.reason())) {
+            throw business(HttpStatus.CONFLICT, availability.reason(),
+                    "Khung giờ bị trùng hoặc đã đủ công suất. Vui lòng chọn giờ khác.");
+        }
+        HttpStatus status = "WORKSHOP_NOT_READY".equals(availability.reason())
+                ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNPROCESSABLE_ENTITY;
+        throw business(status, availability.reason(), "Khung giờ không khả dụng theo lịch hoạt động của xưởng.");
+    }
+
+    private ResolvedItems resolveItems(List<AppointmentItemRequest> requestedItems, String modelCode) {
+        if (requestedItems == null || requestedItems.isEmpty()) {
+            return new ResolvedItems(List.of(), SLOT_MINUTES, false);
+        }
+        require(requestedItems.size() <= 20, HttpStatus.BAD_REQUEST,
+                "TOO_MANY_APPOINTMENT_ITEMS", "Một lịch hẹn không được vượt quá 20 hạng mục.");
+
+        List<ResolvedItem> resolved = new ArrayList<>();
+        Set<String> selectedOperationCodes = new HashSet<>();
+        int totalDuration = 0;
+        for (AppointmentItemRequest requested : requestedItems) {
+            require(requested != null && requested.type() != null && requested.code() != null
+                            && !requested.code().isBlank(),
+                    HttpStatus.BAD_REQUEST, "INVALID_APPOINTMENT_ITEM", "Hạng mục đặt lịch không hợp lệ.");
+            String type = requested.type().trim().toUpperCase(Locale.ROOT);
+            String code = requested.code().trim().toUpperCase(Locale.ROOT);
+            if ("MAINTENANCE_PACKAGE".equals(type)) {
+                MaintenancePackage maintenancePackage = maintenancePackageRepository
+                        .findByCodeIgnoreCaseAndActiveTrue(code)
+                        .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "MAINTENANCE_PACKAGE_NOT_FOUND",
+                                "Không tìm thấy gói bảo dưỡng đang hoạt động."));
+                List<MaintenancePackageOperation> links =
+                        maintenancePackageOperationRepository
+                                .findByMaintenancePackageIdOrderBySortOrderAscOperationIdAsc(
+                                        maintenancePackage.getId());
+                List<UUID> operationIds = links.stream().map(MaintenancePackageOperation::getOperationId)
+                        .toList();
+                List<ServiceOperation> operations = serviceOperationRepository.findAllById(operationIds).stream()
+                        .filter(ServiceOperation::isActive)
+                        .filter(operation -> operation.getModel() == null
+                                || modelCode.equalsIgnoreCase(operation.getModel()))
+                        .toList();
+                require(!operations.isEmpty(), HttpStatus.UNPROCESSABLE_ENTITY, "PACKAGE_NOT_APPLICABLE",
+                        "Gói bảo dưỡng không có thao tác phù hợp với model xe.");
+                int packageDuration = operations.stream().mapToInt(this::operationDurationMinutes).sum();
+                for (ServiceOperation operation : operations) {
+                    require(selectedOperationCodes.add(operation.getOperationCode()), HttpStatus.BAD_REQUEST,
+                            "DUPLICATE_APPOINTMENT_OPERATION", "Không được chọn trùng thao tác dịch vụ.");
+                }
+                int duration = roundUpToSlot(Math.max(SLOT_MINUTES, packageDuration));
+                resolved.add(new ResolvedItem("MAINTENANCE_PACKAGE", code, maintenancePackage.getName(), duration));
+                totalDuration += duration;
+            } else if ("OPERATION".equals(type)) {
+                ServiceOperation operation = serviceOperationRepository
+                        .findByOperationCodeAndActiveTrue(code)
+                        .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_NOT_FOUND",
+                                "Không tìm thấy thao tác dịch vụ đang hoạt động."));
+                require(operation.getModel() == null || modelCode.equalsIgnoreCase(operation.getModel()),
+                        HttpStatus.UNPROCESSABLE_ENTITY, "OPERATION_NOT_APPLICABLE",
+                        "Thao tác dịch vụ không áp dụng cho model xe đã chọn.");
+                require(selectedOperationCodes.add(operation.getOperationCode()), HttpStatus.BAD_REQUEST,
+                        "DUPLICATE_APPOINTMENT_OPERATION", "Không được chọn trùng thao tác dịch vụ.");
+                int duration = operationDurationMinutes(operation);
+                resolved.add(new ResolvedItem("OPERATION", code, operation.getName(), duration));
+                totalDuration += duration;
+            } else {
+                throw business(HttpStatus.BAD_REQUEST, "INVALID_APPOINTMENT_ITEM_TYPE",
+                        "Loại hạng mục chỉ được là MAINTENANCE_PACKAGE hoặc OPERATION.");
+            }
+        }
+        return new ResolvedItems(List.copyOf(resolved), roundUpToSlot(totalDuration),
+                resolved.stream().anyMatch(item -> "MAINTENANCE_PACKAGE".equals(item.type())));
+    }
+
+    private int operationDurationMinutes(ServiceOperation operation) {
+        BigDecimal minutes = operation.getStandardLaborHours().multiply(BigDecimal.valueOf(60));
+        return Math.max(SLOT_MINUTES, minutes.setScale(0, RoundingMode.CEILING).intValueExact());
+    }
+
+    private int roundUpToSlot(int minutes) {
+        return ((minutes + SLOT_MINUTES - 1) / SLOT_MINUTES) * SLOT_MINUTES;
+    }
+
+    private CustomerVehicle validateVehicleOwnership(String vin, UUID customerId) {
+        CustomerVehicle vehicle = customerVehicleRepository.findById(vin)
+                .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe trong dữ liệu xưởng."));
+        if (!customerId.equals(vehicle.getCustomerId())) {
+            throw business(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                    "Không tìm thấy xe này trong tài khoản của bạn.");
+        }
+        return vehicle;
+    }
+
+    private String normalizeVin(String vin) {
+        require(vin != null && !vin.isBlank(), HttpStatus.BAD_REQUEST, "VIN_REQUIRED",
+                "Vui lòng cung cấp số VIN.");
+        String normalized = vin.trim().toUpperCase(Locale.ROOT);
+        require(normalized.matches("[A-HJ-NPR-Z0-9]{17}"), HttpStatus.BAD_REQUEST,
+                "INVALID_VIN_FORMAT", "VIN phải gồm đúng 17 ký tự hợp lệ.");
+        return normalized;
+    }
+
+    private String normalizeModel(String model) {
+        return model == null ? null : model.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String normalizeServiceType(String serviceType) {
+        String normalized = serviceType == null ? "" : serviceType.trim().toUpperCase(Locale.ROOT);
+        require(Set.of("PERIODIC_MAINTENANCE", "GENERAL_REPAIR", "RECALL").contains(normalized),
+                HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
+                "Loại lịch hẹn chỉ được là PERIODIC_MAINTENANCE, GENERAL_REPAIR hoặc RECALL.");
+        return normalized;
+    }
+
+    private Integer validateMileage(Integer mileage) {
+        require(mileage == null || mileage >= 0, HttpStatus.BAD_REQUEST, "INVALID_MILEAGE",
+                "Số km hiện tại không được âm.");
+        return mileage;
+    }
+
+    private void validateSlotTime(LocalDateTime appointmentDate) {
+        require(appointmentDate != null, HttpStatus.BAD_REQUEST, "APPOINTMENT_DATE_REQUIRED",
+                "Thời gian hẹn là bắt buộc.");
+        int minute = appointmentDate.getMinute();
+        require((minute == 0 || minute == 30) && appointmentDate.getSecond() == 0
+                        && appointmentDate.getNano() == 0,
+                HttpStatus.BAD_REQUEST, "INVALID_SLOT", "Khung giờ chỉ nhận phút 00 hoặc 30.");
+    }
+
+    private String generateAppointmentCode() {
+        return "APT-" + LocalDate.now(VIETNAM_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE)
+                + "-" + UUID.randomUUID().toString().substring(0, 16).toUpperCase(Locale.ROOT);
+    }
+
+    private UUID resolveAdvisorId(Authentication authentication) {
+        String identity = authentication.getName();
+        try {
+            UUID personnelId = UUID.fromString(identity);
+            return workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(personnelId, "SERVICE_ADVISOR")
+                    .map(personnel -> personnel.getId())
+                    .orElseThrow(() -> business(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
+                            "Tài khoản không phải cố vấn dịch vụ đang hoạt động."));
+        } catch (IllegalArgumentException notUuid) {
+            String username = "advisor".equalsIgnoreCase(identity) ? "service.advisor" : identity;
+            return workshopPersonnelRepository
+                    .findByLoginUsernameAndRoleCodeAndActiveTrue(username, "SERVICE_ADVISOR")
+                    .map(personnel -> personnel.getId())
+                    .orElseThrow(() -> business(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
+                            "Không thể xác định cố vấn dịch vụ đang hoạt động."));
+        }
+    }
+
+    private String actorRole(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw business(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED",
+                    "Vui lòng đăng nhập để thực hiện thao tác.");
+        }
+        return authentication.getAuthorities().stream()
+                .map(authority -> authority.getAuthority())
+                .filter(authority -> authority.startsWith("ROLE_"))
+                .map(authority -> authority.substring("ROLE_".length()))
+                .filter(Set.of("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC")::contains)
+                .findFirst()
+                .orElseThrow(() -> business(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "Vai trò không được phép thao tác lịch hẹn."));
+    }
+
+    private String requiredReason(String reason, String code) {
+        require(reason != null && !reason.isBlank(), HttpStatus.BAD_REQUEST, code,
+                "Lý do là bắt buộc.");
+        String trimmed = reason.trim();
+        require(trimmed.length() <= 1000, HttpStatus.BAD_REQUEST, code,
+                "Lý do không được vượt quá 1000 ký tự.");
+        return trimmed;
+    }
+
+    private String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private Appointment findForUpdate(UUID id) {
-        return appointmentRepository.findByIdForUpdate(id).orElseThrow(this::appointmentNotFound);
+        return appointmentRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
+                        "Không tìm thấy lịch hẹn."));
     }
 
-    private BusinessException appointmentNotFound() {
-        return new BusinessException(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
-                "Không tìm thấy lịch hẹn.");
+    private AppointmentResponseDTO responseAfterSave(Appointment appointment) {
+        return toResponse(appointment, appointmentVehicle(appointment), itemResponses(appointment.getId()));
     }
 
-    private void rejectArrived(Appointment appointment) {
-        if ("ARRIVED".equals(appointment.getStatus())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "APPOINTMENT_INVALID_STATE",
-                    "Xe đã đến xưởng nên lịch hẹn không thể hủy hoặc đổi lịch.");
+    private CustomerVehicle appointmentVehicle(Appointment appointment) {
+        return customerVehicleRepository.findById(appointment.getVin()).orElse(null);
+    }
+
+    private List<AppointmentResponseDTO> toResponses(List<Appointment> appointments) {
+        if (appointments.isEmpty()) {
+            return List.of();
+        }
+        Map<String, CustomerVehicle> vehicles = customerVehicleRepository.findByVinIn(
+                        appointments.stream().map(Appointment::getVin).distinct().toList())
+                .stream().collect(Collectors.toMap(CustomerVehicle::getVin, Function.identity()));
+        Map<UUID, List<AppointmentItemResponseDTO>> items = appointmentItemRepository
+                .findByAppointmentIdInOrderByAppointmentIdAscIdAsc(
+                        appointments.stream().map(Appointment::getId).toList())
+                .stream().collect(Collectors.groupingBy(AppointmentItem::getAppointmentId,
+                        Collectors.mapping(this::itemResponse, Collectors.toList())));
+        return appointments.stream().map(appointment -> toResponse(appointment,
+                vehicles.get(appointment.getVin()), items.getOrDefault(appointment.getId(), List.of()))).toList();
+    }
+
+    private AppointmentResponseDTO toResponse(
+            Appointment appointment, CustomerVehicle vehicle, List<AppointmentItemResponseDTO> items) {
+        return new AppointmentResponseDTO(
+                appointment.getId(), appointment.getVin(), appointment.getCustomerId(),
+                appointment.getServiceAdvisorId(), appointment.getAppointmentDate(),
+                appointment.getMileageMilestone(), appointment.getServiceType(), appointment.getStatus(),
+                appointment.getNote(), appointment.getLicensePlate(), appointment.getAppointmentCode(),
+                appointment.getCheckedInAt(), vehicle == null ? null : vehicle.getCustomerName(),
+                vehicle == null ? null : vehicle.getCustomerPhone(),
+                vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel(),
+                appointment.getEstimatedDurationMinutes(), items);
+    }
+
+    private List<AppointmentItemResponseDTO> itemResponses(UUID appointmentId) {
+        return appointmentItemRepository.findByAppointmentIdOrderById(appointmentId).stream()
+                .map(this::itemResponse).toList();
+    }
+
+    private AppointmentItemResponseDTO itemResponse(AppointmentItem item) {
+        return new AppointmentItemResponseDTO(item.getItemType(), item.getItemCode(),
+                item.getNameSnapshot(), item.getEstimatedDurationMinutes());
+    }
+
+    private void record(Appointment appointment, String eventType, String previousStatus, String newStatus,
+                       LocalDateTime previousTime, LocalDateTime newTime,
+                       Authentication authentication, String reason) {
+        AppointmentHistory history = new AppointmentHistory();
+        history.setAppointmentId(appointment.getId());
+        history.setEventType(eventType);
+        history.setPreviousStatus(previousStatus);
+        history.setNewStatus(newStatus);
+        history.setPreviousScheduledTime(previousTime);
+        history.setNewScheduledTime(newTime);
+        history.setActorIdentifier(authentication.getName());
+        history.setActorRole(actorRole(authentication));
+        history.setReason(reason);
+        history.setChangedAt(LocalDateTime.now(VIETNAM_ZONE));
+        appointmentHistoryRepository.save(history);
+    }
+
+    private void require(boolean condition, HttpStatus status, String code, String message) {
+        if (!condition) {
+            throw business(status, code, message);
         }
     }
 
-    private void validateSlot(LocalDateTime appointmentDate) {
-        int minute = appointmentDate.getMinute();
-        if ((minute != 0 && minute != 30) || appointmentDate.getSecond() != 0
-                || appointmentDate.getNano() != 0) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_SLOT",
-                    "Khung giờ chỉ nhận phút 00 hoặc 30.");
+    private BusinessException business(HttpStatus status, String code, String message) {
+        return new BusinessException(status, code, message);
+    }
+
+    private record ResolvedItem(String type, String code, String name, int durationMinutes) {
+        AppointmentItemResponseDTO toResponse() {
+            return new AppointmentItemResponseDTO(type, code, name, durationMinutes);
         }
     }
 
-    private void ensureSlotAvailable(LocalDateTime appointmentDate, UUID excludedAppointmentId) {
-        if (serviceBayRepository == null) {
-            return;
-        }
-        List<ServiceBay> activeBays = serviceBayRepository.lockActiveBays();
-        long capacity = activeBays.size();
-        if (capacity == 0) {
-            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "WORKSHOP_NOT_READY",
-                    "Xưởng hiện chưa có khoang dịch vụ hoạt động. Vui lòng liên hệ quản trị viên.");
-        }
-        LocalDateTime slotStart = appointmentDate.withSecond(0).withNano(0);
-        LocalDateTime slotEnd = slotStart.plusMinutes(30);
-        long activeAppointments = excludedAppointmentId == null
-                ? appointmentRepository.countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndStatusIn(
-                        slotStart, slotEnd, SLOT_STATUSES)
-                : appointmentRepository
-                        .countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndIdNotAndStatusIn(
-                                slotStart, slotEnd, excludedAppointmentId, SLOT_STATUSES);
-        if (activeAppointments >= capacity) {
-            throw new BusinessException(HttpStatus.CONFLICT, "SLOT_FULL",
-                    "Khung giờ bạn chọn đã đầy. Vui lòng chọn khung giờ khác.");
-        }
+    private record ResolvedItems(List<ResolvedItem> items, int durationMinutes, boolean hasPackage) {
     }
 
-    private void validateVin(String vin) {
-        if (vin == null || vin.isBlank()) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "VIN_REQUIRED", "Vui lòng cung cấp số VIN.");
-        }
-        if (vin == null || !vin.matches("[A-HJ-NPR-Z0-9]{17}")) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_VIN_FORMAT",
-                    "VIN phải gồm đúng 17 ký tự hợp lệ.");
-        }
-        if (!customerVehicleRepository.existsById(vin)) {
-            throw new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
-                    "Không tìm thấy xe trong dữ liệu xưởng.");
-        }
-    }
-
-    private void validateVinOwnership(String vin, UUID customerId) {
-        if (vin == null || !vin.matches("[A-HJ-NPR-Z0-9]{17}")) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_VIN_FORMAT",
-                    "VIN phải gồm đúng 17 ký tự hợp lệ.");
-        }
-        CustomerVehicle vehicle = customerVehicleRepository.findById(vin)
-                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
-                        "Không tìm thấy xe này trong tài khoản của bạn."));
-        if (!customerId.equals(vehicle.getCustomerId())) {
-            throw new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
-                    "Không tìm thấy xe này trong tài khoản của bạn.");
-        }
+    private record AvailabilityCheck(
+            String status, String reason, int capacity, int maxOccupied, int durationMinutes) {
     }
 }

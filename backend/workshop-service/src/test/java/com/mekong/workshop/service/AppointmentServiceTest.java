@@ -1,306 +1,461 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.dto.AppointmentActionRequest;
+import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
+import com.mekong.workshop.dto.AppointmentCreateRequest;
+import com.mekong.workshop.dto.AppointmentItemRequest;
+import com.mekong.workshop.dto.AppointmentRescheduleRequest;
 import com.mekong.workshop.entity.Appointment;
+import com.mekong.workshop.entity.AppointmentHistory;
 import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.MaintenancePackage;
+import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.entity.ServiceOperation;
+import com.mekong.workshop.entity.WorkshopBusinessHours;
+import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.repository.AppointmentHistoryRepository;
+import com.mekong.workshop.repository.AppointmentItemRepository;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
-import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.repository.ServiceOperationRepository;
+import com.mekong.workshop.repository.WorkshopBusinessHoursRepository;
+import com.mekong.workshop.repository.WorkshopHolidayRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AppointmentServiceTest {
+    private static final UUID CUSTOMER_ID =
+            UUID.fromString("11111111-1111-4111-8111-111111111201");
+    private static final String VIN = "RL4BZ3CDX00000001";
 
-    @Mock
-    private AppointmentRepository appointmentRepository;
-
-    @Mock
-    private CustomerVehicleRepository customerVehicleRepository;
-
-    @Mock
-    private ServiceBayRepository serviceBayRepository;
+    @Mock private AppointmentRepository appointmentRepository;
+    @Mock private CustomerVehicleRepository customerVehicleRepository;
+    @Mock private ServiceBayRepository serviceBayRepository;
+    @Mock private AppointmentItemRepository appointmentItemRepository;
+    @Mock private AppointmentHistoryRepository appointmentHistoryRepository;
+    @Mock private MaintenancePackageRepository maintenancePackageRepository;
+    @Mock private MaintenancePackageOperationRepository maintenancePackageOperationRepository;
+    @Mock private ServiceOperationRepository serviceOperationRepository;
+    @Mock private WorkshopBusinessHoursRepository businessHoursRepository;
+    @Mock private WorkshopHolidayRepository holidayRepository;
+    @Mock private WorkshopPersonnelRepository workshopPersonnelRepository;
 
     @InjectMocks
     private AppointmentService appointmentService;
 
-    private final UUID customerId = UUID.randomUUID();
-    private final String vin = "RL4BZ3CDX00000001";
-
-    @Test
-    void createAppointmentRejectsInvalidVinAsBadRequest() {
-        Appointment appointment = new Appointment();
-        appointment.setCustomerId(customerId);
-        appointment.setAppointmentDate(futureSlot());
-        appointment.setServiceType("GENERAL_REPAIR");
-        appointment.setVin("I2345678901234567");
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class, () -> appointmentService.createAppointment(appointment));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        verifyNoInteractions(customerVehicleRepository);
-        verify(appointmentRepository, never()).save(appointment);
-    }
-
-    @Test
-    void customerCreateUsesAuthenticatedCustomerAndRequiresVehicleOwnership() {
-        UUID forgedCustomerId = UUID.randomUUID();
-        Appointment appointment = new Appointment();
-        appointment.setId(UUID.randomUUID());
-        appointment.setCustomerId(forgedCustomerId);
-        appointment.setVin(vin);
-        appointment.setAppointmentDate(futureSlot());
-        appointment.setServiceType("GENERAL_REPAIR");
-        appointment.setStatus("ARRIVED");
-        appointment.setServiceAdvisorId(UUID.randomUUID());
-        CustomerVehicle vehicle = new CustomerVehicle();
-        vehicle.setVin(vin);
-        vehicle.setCustomerId(customerId);
-        when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
-        when(serviceBayRepository.lockActiveBays()).thenReturn(List.of(mock(ServiceBay.class)));
-        when(appointmentRepository.countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndStatusIn(
-                any(LocalDateTime.class), any(LocalDateTime.class), anyList())).thenReturn(0L);
-        when(appointmentRepository.save(appointment)).thenReturn(appointment);
-
-        Appointment created = appointmentService.createAppointment(appointment, customerId);
-
-        assertEquals(customerId, created.getCustomerId());
-        assertEquals("BOOKED", created.getStatus());
-        assertNull(created.getServiceAdvisorId());
-        assertNull(created.getId());
-        verify(appointmentRepository).save(appointment);
-    }
-
-    @Test
-    void customerCannotBookVehicleOwnedByAnotherCustomer() {
-        Appointment appointment = new Appointment();
-        appointment.setVin(vin);
-        appointment.setAppointmentDate(futureSlot());
-        appointment.setServiceType("GENERAL_REPAIR");
-        CustomerVehicle vehicle = new CustomerVehicle();
-        vehicle.setVin(vin);
-        vehicle.setCustomerId(UUID.randomUUID());
-        when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> appointmentService.createAppointment(appointment, customerId));
-
-        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
-        verify(appointmentRepository, never()).save(any());
-    }
-
-    @Test
-    void customerCanCancelTheirBookedAppointment() {
-        UUID appointmentId = UUID.randomUUID();
-        Appointment appointment = new Appointment();
-        appointment.setId(appointmentId);
-        appointment.setCustomerId(customerId);
-        appointment.setStatus("BOOKED");
-        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
-        when(appointmentRepository.save(appointment)).thenReturn(appointment);
-
-        Appointment cancelled = appointmentService.cancel(appointmentId, customerId);
-
-        assertEquals("CANCELLED", cancelled.getStatus());
-        verify(appointmentRepository).save(appointment);
-    }
-
-    @Test
-    void customerCannotCancelAnotherCustomersAppointment() {
-        UUID appointmentId = UUID.randomUUID();
-        Appointment appointment = new Appointment();
-        appointment.setId(appointmentId);
-        appointment.setCustomerId(UUID.randomUUID());
-        appointment.setStatus("BOOKED");
-        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> appointmentService.cancel(appointmentId, customerId));
-
-        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
-        verify(appointmentRepository, never()).save(any());
-    }
-
-    @Test
-    void customerCannotCancelAppointmentThatIsNotBooked() {
-        UUID appointmentId = UUID.randomUUID();
-        Appointment appointment = new Appointment();
-        appointment.setId(appointmentId);
-        appointment.setCustomerId(customerId);
-        appointment.setStatus("RESCHEDULED");
-        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> appointmentService.cancel(appointmentId, customerId));
-
-        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
-        verify(appointmentRepository, never()).save(any());
-    }
-
-    @Test
-    void customerBookingReturnsSlotFullAtBayCapacity() {
-        Appointment appointment = new Appointment();
-        appointment.setVin(vin);
-        appointment.setAppointmentDate(futureSlot().withMinute(30));
-        appointment.setServiceType("GENERAL_REPAIR");
-        CustomerVehicle vehicle = new CustomerVehicle();
-        vehicle.setVin(vin);
-        vehicle.setCustomerId(customerId);
-        when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
-        when(serviceBayRepository.lockActiveBays()).thenReturn(List.of(mock(ServiceBay.class), mock(ServiceBay.class)));
-        when(appointmentRepository.countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndStatusIn(
-                any(LocalDateTime.class), any(LocalDateTime.class), anyList())).thenReturn(2L);
-
-        BusinessException exception = assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(appointment, customerId));
-
-        assertEquals("SLOT_FULL", exception.getCode());
-        verify(appointmentRepository, never()).save(any());
-    }
-
-    @Test
-    void customerBookingReturnsWorkshopNotReadyWhenNoActiveBays() {
-        Appointment appointment = new Appointment();
-        appointment.setVin(vin);
-        appointment.setAppointmentDate(futureSlot().withMinute(30));
-        appointment.setServiceType("GENERAL_REPAIR");
-        CustomerVehicle vehicle = new CustomerVehicle();
-        vehicle.setVin(vin);
-        vehicle.setCustomerId(customerId);
-        when(customerVehicleRepository.findById(vin)).thenReturn(Optional.of(vehicle));
-        when(serviceBayRepository.lockActiveBays()).thenReturn(List.of());
-
-        BusinessException exception = assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(appointment, customerId));
-
-        assertEquals("WORKSHOP_NOT_READY", exception.getCode());
-        verify(appointmentRepository, never()).save(any());
-    }
-
-    @Test
-    void createRejectsMinutesOutsideHalfHourSlotsWithCode() {
-        Appointment appointment = new Appointment();
-        appointment.setCustomerId(customerId);
-        appointment.setAppointmentDate(futureSlot().withMinute(15));
-        appointment.setServiceType("GENERAL_REPAIR");
-        appointment.setVin(vin);
-
-        BusinessException exception = assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(appointment));
-
-        assertEquals("INVALID_SLOT", exception.getCode());
-        verifyNoInteractions(appointmentRepository);
-    }
-
-    @Test
-    void rescheduleValidatesCapacityAndKeepsAppointmentCode() {
-        UUID id = UUID.randomUUID();
-        LocalDateTime newDate = futureSlot().plusDays(2).withMinute(30);
-        Appointment appointment = new Appointment();
-        appointment.setId(id);
-        appointment.setStatus("BOOKED");
-        appointment.setAppointmentCode("APT-KEEP-001");
-        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
-        when(serviceBayRepository.lockActiveBays()).thenReturn(List.of(mock(ServiceBay.class)));
-        when(appointmentRepository
-                .countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndIdNotAndStatusIn(
-                        any(LocalDateTime.class), any(LocalDateTime.class), eq(id), anyList()))
+    @BeforeEach
+    void setUp() {
+        lenient().when(appointmentRepository.save(any(Appointment.class))).thenAnswer(invocation -> {
+            Appointment appointment = invocation.getArgument(0);
+            if (appointment.getId() == null) {
+                appointment.setId(UUID.randomUUID());
+            }
+            return appointment;
+        });
+        lenient().when(customerVehicleRepository.findById(VIN))
+                .thenReturn(Optional.of(vehicle()));
+        lenient().when(serviceBayRepository.lockActiveBays())
+                .thenReturn(List.of(new ServiceBay()));
+        ServiceBay availabilityBay = activeBay();
+        lenient().when(serviceBayRepository.findAll()).thenReturn(List.of(availabilityBay));
+        lenient().when(appointmentRepository.existsOverlappingAppointmentForVin(
+                eq(VIN), any(LocalDateTime.class), any(LocalDateTime.class), anyList(), eq(null)))
+                .thenReturn(false);
+        lenient().when(appointmentRepository.countOverlappingAppointments(
+                any(LocalDateTime.class), any(LocalDateTime.class), anyList(), eq(null)))
                 .thenReturn(0L);
-        when(appointmentRepository.save(appointment)).thenReturn(appointment);
-
-        Appointment updated = appointmentService.reschedule(id, newDate);
-
-        assertEquals(newDate, updated.getAppointmentDate());
-        assertEquals("RESCHEDULED", updated.getStatus());
-        assertEquals("APT-KEEP-001", updated.getAppointmentCode());
+        lenient().when(holidayRepository.existsById(any(LocalDate.class))).thenReturn(false);
+        for (short weekday = 1; weekday <= 7; weekday++) {
+            WorkshopBusinessHours hours = new WorkshopBusinessHours();
+            hours.setWeekday(weekday);
+            hours.setOpen(weekday != 7);
+            hours.setOpenAt(weekday == 7 ? null : LocalTime.of(8, 0));
+            hours.setCloseAt(weekday == 7 ? null : LocalTime.of(17, 30));
+            lenient().when(businessHoursRepository.findById(weekday)).thenReturn(Optional.of(hours));
+        }
     }
 
     @Test
-    void rescheduleRejectsFullSlotAndInvalidMinute() {
-        UUID id = UUID.randomUUID();
-        Appointment appointment = new Appointment();
-        appointment.setId(id);
-        appointment.setStatus("RESCHEDULED");
-        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
-        when(serviceBayRepository.lockActiveBays()).thenReturn(List.of(mock(ServiceBay.class)));
-        when(appointmentRepository
-                .countByAppointmentDateGreaterThanEqualAndAppointmentDateLessThanAndIdNotAndStatusIn(
-                        any(LocalDateTime.class), any(LocalDateTime.class), eq(id), anyList()))
-                .thenReturn(1L);
+    void customerBookingStartsPendingAndSnapshotsCatalogDuration() {
+        ServiceOperation operation = operation("BRAKE_INSPECTION", "COROLLA-ALTIS", "0.50");
+        when(serviceOperationRepository.findByOperationCodeAndActiveTrue("BRAKE_INSPECTION"))
+                .thenReturn(Optional.of(operation));
+        AppointmentCreateRequest request = request(List.of(new AppointmentItemRequest("OPERATION",
+                "BRAKE_INSPECTION")), futureSlot());
 
-        BusinessException full = assertThrows(BusinessException.class,
-                () -> appointmentService.reschedule(id, futureSlot().plusDays(1)));
-        assertEquals("SLOT_FULL", full.getCode());
+        var result = appointmentService.createAppointment(request, customerAuthentication());
+
+        assertEquals("PENDING_CONFIRMATION", result.status());
+        assertEquals(30, result.estimatedDurationMinutes());
+        assertEquals("BRAKE_INSPECTION", result.items().get(0).code());
+        verify(appointmentItemRepository).save(any());
+        verify(appointmentHistoryRepository).save(any(AppointmentHistory.class));
+    }
+
+    @Test
+    void customerCanBookRecallServiceType() {
+        AppointmentCreateRequest request = new AppointmentCreateRequest(
+                VIN, CUSTOMER_ID, futureSlot(), 15000, "RECALL", "Recall inspection", null, List.of());
+
+        var result = appointmentService.createAppointment(request, customerAuthentication());
+
+        assertEquals("RECALL", result.serviceType());
+        assertEquals("PENDING_CONFIRMATION", result.status());
+    }
+
+    @Test
+    void customerAppointmentPageUsesBatchVehicleAndItemLookups() {
+        UUID appointmentId = UUID.randomUUID();
+        Pageable pageable = PageRequest.of(0, 10);
+        Appointment appointment = appointment(appointmentId, "CONFIRMED");
+        when(appointmentRepository.findByCustomerId(CUSTOMER_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(appointment), pageable, 1));
+        when(customerVehicleRepository.findByVinIn(List.of(VIN))).thenReturn(List.of(vehicle()));
+        when(appointmentItemRepository.findByAppointmentIdInOrderByAppointmentIdAscIdAsc(
+                List.of(appointmentId))).thenReturn(List.of());
+
+        var result = appointmentService.getByCustomerId(CUSTOMER_ID, pageable);
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals(appointmentId, result.getContent().get(0).id());
+        verify(customerVehicleRepository).findByVinIn(List.of(VIN));
+        verify(appointmentItemRepository)
+                .findByAppointmentIdInOrderByAppointmentIdAscIdAsc(List.of(appointmentId));
+        verify(customerVehicleRepository, never()).findById(VIN);
+        verify(appointmentItemRepository, never()).findByAppointmentIdOrderById(appointmentId);
+    }
+
+    @Test
+    void advisorBookingStartsConfirmedAndUsesAuthenticatedPersonnelIdentity() {
+        UUID advisorId = UUID.randomUUID();
+        WorkshopPersonnel advisor = new WorkshopPersonnel(advisorId, "Advisor", "SERVICE_ADVISOR", "advisor.login");
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "advisor.login", "SERVICE_ADVISOR")).thenReturn(Optional.of(advisor));
+        AppointmentCreateRequest request = request(List.of(), futureSlot());
+
+        var result = appointmentService.createAppointment(request, advisorAuthentication());
+
+        assertEquals("CONFIRMED", result.status());
+        assertEquals(advisorId, result.serviceAdvisorId());
+        assertEquals(30, result.estimatedDurationMinutes());
+    }
+
+    @Test
+    void rejectsVehicleModelOutsideCanonicalCatalog() {
+        CustomerVehicle vehicle = vehicle();
+        vehicle.setModelCode("VIOS");
+        when(customerVehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(request(List.of(), futureSlot()),
+                        customerAuthentication()));
+
+        assertEquals("UNSUPPORTED_VEHICLE_MODEL", exception.getCode());
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    void rejectsBookingOutsideWorkingHoursAndInsideLeadTime() {
+        BusinessException outsideHours = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(
+                        request(List.of(), futureSlot().withHour(17).withMinute(30)),
+                        customerAuthentication()));
+        assertEquals("OUTSIDE_BUSINESS_HOURS", outsideHours.getCode());
+
+        BusinessException leadTime = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(
+                        request(List.of(), LocalDateTime.now(VIETNAM_ZONE).plusMinutes(15)
+                                .withSecond(0).withNano(0).withMinute(0)),
+                        customerAuthentication()));
+        assertEquals("MINIMUM_LEAD_TIME", leadTime.getCode());
+    }
+
+    @Test
+    void rejectsHolidayAndNonHalfHourAppointmentTimes() {
+        when(holidayRepository.existsById(futureSlot().toLocalDate())).thenReturn(true);
+        var holiday = appointmentService.checkAvailability(
+                new AppointmentAvailabilityRequest(VIN, null, futureSlot(), List.of()),
+                customerAuthentication());
+        assertEquals("UNAVAILABLE", holiday.status());
+        assertEquals("WORKSHOP_HOLIDAY", holiday.reason());
 
         BusinessException invalidSlot = assertThrows(BusinessException.class,
-                () -> appointmentService.reschedule(id, futureSlot().plusDays(1).withMinute(45)));
+                () -> appointmentService.createAppointment(
+                        request(List.of(), futureSlot().withMinute(15)), customerAuthentication()));
         assertEquals("INVALID_SLOT", invalidSlot.getCode());
     }
 
     @Test
-    void arrivedAppointmentsCannotBeCancelledOrRescheduled() {
-        UUID id = UUID.randomUUID();
-        Appointment appointment = new Appointment();
-        appointment.setId(id);
-        appointment.setCustomerId(customerId);
-        appointment.setStatus("ARRIVED");
-        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+    void maintenancePackageDurationUsesOnlyOperationsApplicableToVehicleModel() {
+        UUID packageId = UUID.randomUUID();
+        UUID altisOperationId = UUID.randomUUID();
+        UUID crossOperationId = UUID.randomUUID();
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setId(packageId);
+        maintenancePackage.setCode("MAINT-10000");
+        maintenancePackage.setName("Bảo dưỡng 10.000 km");
+        when(maintenancePackageRepository.findByCodeIgnoreCaseAndActiveTrue("MAINT-10000"))
+                .thenReturn(Optional.of(maintenancePackage));
+        MaintenancePackageOperation altisLink = packageLink(packageId, altisOperationId, 10);
+        MaintenancePackageOperation crossLink = packageLink(packageId, crossOperationId, 20);
+        when(maintenancePackageOperationRepository
+                .findByMaintenancePackageIdOrderBySortOrderAscOperationIdAsc(packageId))
+                .thenReturn(List.of(altisLink, crossLink));
+        ServiceOperation altisOperation = operation("ALTIS_AC_CHECK", "COROLLA-ALTIS", "0.50");
+        altisOperation.setId(altisOperationId);
+        ServiceOperation crossOperation = operation("CROSS_UNDERBODY", "COROLLA-CROSS", "3.00");
+        crossOperation.setId(crossOperationId);
+        when(serviceOperationRepository.findAllById(List.of(altisOperationId, crossOperationId)))
+                .thenReturn(List.of(altisOperation, crossOperation));
+        AppointmentCreateRequest request = new AppointmentCreateRequest(
+                VIN, CUSTOMER_ID, futureSlot(), 10000, "PERIODIC_MAINTENANCE", null, null,
+                List.of(new AppointmentItemRequest("MAINTENANCE_PACKAGE", "MAINT-10000")));
 
-        BusinessException cancel = assertThrows(BusinessException.class,
-                () -> appointmentService.cancel(id, customerId));
-        BusinessException reschedule = assertThrows(BusinessException.class,
-                () -> appointmentService.reschedule(id, futureSlot()));
+        var result = appointmentService.createAppointment(request, customerAuthentication());
 
-        assertEquals("APPOINTMENT_INVALID_STATE", cancel.getCode());
-        assertEquals("APPOINTMENT_INVALID_STATE", reschedule.getCode());
+        assertEquals(30, result.estimatedDurationMinutes());
+        assertEquals(30, result.items().get(0).estimatedDurationMinutes());
+    }
+
+    @Test
+    void rejectsDuplicateVehicleBookingAndSlotAtCapacity() {
+        when(appointmentRepository.existsOverlappingAppointmentForVin(
+                eq(VIN), any(LocalDateTime.class), any(LocalDateTime.class), anyList(), eq(null)))
+                .thenReturn(true);
+        BusinessException vehicleConflict = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(request(List.of(), futureSlot()),
+                        customerAuthentication()));
+        assertEquals(HttpStatus.CONFLICT, vehicleConflict.getStatus());
+        assertEquals("VEHICLE_ALREADY_BOOKED", vehicleConflict.getCode());
+
+        when(appointmentRepository.existsOverlappingAppointmentForVin(
+                eq(VIN), any(LocalDateTime.class), any(LocalDateTime.class), anyList(), eq(null)))
+                .thenReturn(false);
+        when(appointmentRepository.countOverlappingAppointments(
+                any(LocalDateTime.class), any(LocalDateTime.class), anyList(), eq(null)))
+                .thenReturn(1L);
+        BusinessException full = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(request(List.of(), futureSlot()),
+                        customerAuthentication()));
+        assertEquals(HttpStatus.CONFLICT, full.getStatus());
+        assertEquals("SLOT_FULL", full.getCode());
+    }
+
+    @Test
+    void availabilityReportsFullWithoutAttemptingAWrite() {
+        when(appointmentRepository.countOverlappingAppointments(
+                any(LocalDateTime.class), any(LocalDateTime.class), anyList(), eq(null)))
+                .thenReturn(1L);
+        var result = appointmentService.checkAvailability(
+                new AppointmentAvailabilityRequest(VIN, null, futureSlot(), List.of()),
+                customerAuthentication());
+
+        assertEquals("FULL", result.status());
+        assertEquals("SLOT_FULL", result.reason());
+        assertEquals(1, result.capacity());
         verify(appointmentRepository, never()).save(any());
     }
 
     @Test
-    void appointmentListEnrichesCustomerAndVehicleDisplayFields() {
+    void rescheduleKeepsStateAndAuditsOldAndNewTime() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime oldDate = futureSlot();
+        LocalDateTime newDate = oldDate.plusDays(2);
         Appointment appointment = new Appointment();
-        appointment.setVin(vin);
-        appointment.setCustomerId(customerId);
+        appointment.setId(id);
+        appointment.setVin(VIN);
+        appointment.setCustomerId(CUSTOMER_ID);
+        appointment.setStatus("CONFIRMED");
+        appointment.setAppointmentDate(oldDate);
+        appointment.setEstimatedDurationMinutes(30);
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        var result = appointmentService.reschedule(id,
+                new AppointmentRescheduleRequest(newDate, "Khách đề nghị đổi giờ"), customerAuthentication());
+
+        assertEquals("CONFIRMED", result.status());
+        assertEquals(newDate, result.appointmentDate());
+        verify(appointmentHistoryRepository).save(org.mockito.ArgumentMatchers.argThat(history ->
+                "RESCHEDULED".equals(history.getEventType())
+                        && oldDate.equals(history.getPreviousScheduledTime())
+                        && newDate.equals(history.getNewScheduledTime())
+                        && "Khách đề nghị đổi giờ".equals(history.getReason())));
+    }
+
+    @Test
+    void customerCannotRescheduleAnotherOwnersAppointment() {
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "CONFIRMED");
+        appointment.setCustomerId(UUID.randomUUID());
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.reschedule(id,
+                        new AppointmentRescheduleRequest(futureSlot().plusDays(1), "Change"),
+                        customerAuthentication()));
+
+        assertEquals("APPOINTMENT_NOT_FOUND", exception.getCode());
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    void cancelRequiresReasonAndPersistsCancelledState() {
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "PENDING_CONFIRMATION");
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        var result = appointmentService.cancel(id, new AppointmentActionRequest("Khách đổi kế hoạch"),
+                customerAuthentication());
+
+        assertEquals("CANCELLED", result.status());
+        verify(appointmentHistoryRepository).save(any(AppointmentHistory.class));
+    }
+
+    @Test
+    void noShowCannotBeMarkedBeforeGracePeriod() {
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "CONFIRMED");
+        appointment.setAppointmentDate(LocalDateTime.now(VIETNAM_ZONE).minusMinutes(10));
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.markNoShow(id, new AppointmentActionRequest("Không đến"),
+                        advisorAuthentication()));
+
+        assertEquals("NO_SHOW_TOO_EARLY", exception.getCode());
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    void confirmsAndArrivesOnlyThroughValidTransitions() {
+        UUID id = UUID.randomUUID();
+        UUID advisorId = UUID.randomUUID();
+        Appointment appointment = appointment(id, "PENDING_CONFIRMATION");
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "advisor.login", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(new WorkshopPersonnel(
+                        advisorId, "Advisor", "SERVICE_ADVISOR", "advisor.login")));
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        var confirmed = appointmentService.confirm(id, advisorAuthentication());
+        assertEquals("CONFIRMED", confirmed.status());
+
+        var arrived = appointmentService.markArrived(id, advisorAuthentication());
+        assertEquals("ARRIVED", arrived.status());
+        org.junit.jupiter.api.Assertions.assertNotNull(arrived.checkedInAt());
+
+        BusinessException cannotConfirmTwice = assertThrows(BusinessException.class,
+                () -> appointmentService.confirm(id, advisorAuthentication()));
+        assertEquals("APPOINTMENT_INVALID_STATE", cannotConfirmTwice.getCode());
+    }
+
+    private AppointmentCreateRequest request(List<AppointmentItemRequest> items, LocalDateTime date) {
+        return new AppointmentCreateRequest(VIN, CUSTOMER_ID, date, 15000,
+                "GENERAL_REPAIR", "Brake check", null, items);
+    }
+
+    private Appointment appointment(UUID id, String status) {
+        Appointment appointment = new Appointment();
+        appointment.setId(id);
+        appointment.setVin(VIN);
+        appointment.setCustomerId(CUSTOMER_ID);
+        appointment.setStatus(status);
         appointment.setAppointmentDate(futureSlot());
-        when(appointmentRepository.findAll()).thenReturn(List.of(appointment));
+        appointment.setEstimatedDurationMinutes(30);
+        return appointment;
+    }
+
+    private CustomerVehicle vehicle() {
         CustomerVehicle vehicle = new CustomerVehicle();
-        vehicle.setVin(vin);
-        vehicle.setCustomerName("Nguyễn Văn An");
-        vehicle.setCustomerPhone("0908111222");
+        vehicle.setVin(VIN);
+        vehicle.setCustomerId(CUSTOMER_ID);
         vehicle.setBrand("Toyota");
-        vehicle.setModel("Vios");
-        when(customerVehicleRepository.findByVinIn(List.of(vin))).thenReturn(List.of(vehicle));
+        vehicle.setModel("Corolla Altis");
+        vehicle.setModelCode("COROLLA-ALTIS");
+        vehicle.setLicensePlate("51A-TEST01");
+        return vehicle;
+    }
 
-        var result = appointmentService.getAppointmentViews(null);
+    private ServiceBay activeBay() {
+        ServiceBay bay = org.mockito.Mockito.mock(ServiceBay.class);
+        lenient().when(bay.isActive()).thenReturn(true);
+        return bay;
+    }
 
-        assertEquals(1, result.size());
-        assertEquals("Nguyễn Văn An", result.get(0).customerName());
-        assertEquals("0908111222", result.get(0).customerPhone());
-        assertEquals("Toyota Vios", result.get(0).vehicleModel());
+    private ServiceOperation operation(String code, String model, String hours) {
+        ServiceOperation operation = new ServiceOperation();
+        operation.setOperationCode(code);
+        operation.setName("Test operation");
+        operation.setModel(model);
+        operation.setActive(true);
+        operation.setStandardLaborHours(new BigDecimal(hours));
+        operation.setDefaultHourlyRate(BigDecimal.valueOf(350000));
+        return operation;
+    }
+
+    private MaintenancePackageOperation packageLink(UUID packageId, UUID operationId, int sortOrder) {
+        MaintenancePackageOperation link = new MaintenancePackageOperation();
+        link.setMaintenancePackageId(packageId);
+        link.setOperationId(operationId);
+        link.setSortOrder(sortOrder);
+        return link;
+    }
+
+    private UsernamePasswordAuthenticationToken customerAuthentication() {
+        return UsernamePasswordAuthenticationToken.authenticated("customer", "password", List.of(
+                new SimpleGrantedAuthority("ROLE_CUSTOMER"),
+                new SimpleGrantedAuthority("CUSTOMER_ID_" + CUSTOMER_ID)));
+    }
+
+    private UsernamePasswordAuthenticationToken advisorAuthentication() {
+        return UsernamePasswordAuthenticationToken.authenticated("advisor.login", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
     }
 
     private LocalDateTime futureSlot() {
-        return LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
-                .plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        LocalDate date = LocalDate.now(VIETNAM_ZONE).plusDays(1);
+        while (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            date = date.plusDays(1);
+        }
+        return date.atTime(10, 0);
     }
+
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 }
