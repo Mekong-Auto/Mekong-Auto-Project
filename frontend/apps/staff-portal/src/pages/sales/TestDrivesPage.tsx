@@ -647,6 +647,7 @@ export function TestDrivesPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Đăng ký lịch lái thử"
+        fitViewport
         footer={
           <>
             <Button variant="ghost" onClick={() => setCreateOpen(false)}>
