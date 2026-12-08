@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -160,6 +161,7 @@ class JobCardServiceTest {
                 ArgumentCaptor.forClass(com.mekong.workshop.entity.JobTask.class);
         verify(jobTaskRepository).save(captor.capture());
         assertEquals("Recall brake inspection", captor.getValue().getTaskName());
+        assertEquals("RECALL", captor.getValue().getTaskType());
         assertEquals(0, captor.getValue().getHourlyRate().signum());
     }
 
@@ -256,11 +258,63 @@ class JobCardServiceTest {
         ArgumentCaptor<JobTask> task = ArgumentCaptor.forClass(JobTask.class);
         verify(jobTaskRepository).save(task.capture());
         assertEquals("DIAGNOSIS", task.getValue().getTaskType());
+        assertNull(task.getValue().getOperationCode());
         assertEquals("PENDING_APPROVAL", task.getValue().getApprovalStatus());
         assertEquals("RECEPTION_REQUEST", task.getValue().getSourceType());
         assertEquals(item.getId(), task.getValue().getSourceRequestItemId());
         verify(statusHistoryRepository).save(any(JobCardStatusHistory.class));
         verify(changeLogRepository, org.mockito.Mockito.atLeastOnce()).save(any());
+    }
+
+    @Test
+    void createFromReceptionDoesNotMapMaintenancePackageCodeToOperationCode() {
+        JobTask task = createReceptionTask("MAINTENANCE_PACKAGE", "MAINT-10000");
+
+        assertNull(task.getOperationCode());
+    }
+
+    @Test
+    void createFromReceptionKeepsOperationCodeForOperationItems() {
+        JobTask task = createReceptionTask("OPERATION", "BRAKE-INSPECTION");
+
+        assertEquals("BRAKE-INSPECTION", task.getOperationCode());
+    }
+
+    private JobTask createReceptionTask(String itemType, String itemCode) {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("RECEIVED");
+        reception.setVin("RL4BZ3CDX00000001");
+        reception.setCustomerId(UUID.randomUUID());
+        reception.setCreatedBy("service.advisor");
+        reception.setOdometerAtReception(12000);
+        reception.setFuelLevel("HALF");
+
+        ServiceRequestItem item = new ServiceRequestItem();
+        item.setId(UUID.randomUUID());
+        item.setItemType(itemType);
+        item.setItemCode(itemCode);
+        item.setNameSnapshot("Reception item test");
+        item.setApprovalStatus("ACCEPTED");
+
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of(item));
+        when(customerVehicleRepository.existsById(reception.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "FOREMAN_QC")));
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
+
+        jobCardService.createFromReception(receptionId, null, "service.advisor");
+
+        ArgumentCaptor<JobTask> task = ArgumentCaptor.forClass(JobTask.class);
+        verify(jobTaskRepository).save(task.capture());
+        return task.getValue();
     }
 
     @Test

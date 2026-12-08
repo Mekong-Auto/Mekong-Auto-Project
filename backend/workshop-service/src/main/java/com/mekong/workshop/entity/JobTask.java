@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
@@ -14,6 +16,7 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Entity
@@ -22,6 +25,7 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class JobTask {
+    private static final ZoneId WORKSHOP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -81,4 +85,16 @@ public class JobTask {
 
     @Transient
     private String bayNumber;
+
+    @PrePersist
+    void setUpdatedAtOnCreate() {
+        if (updatedAt == null) {
+            updatedAt = OffsetDateTime.now(WORKSHOP_ZONE);
+        }
+    }
+
+    @PreUpdate
+    void setUpdatedAtOnUpdate() {
+        updatedAt = OffsetDateTime.now(WORKSHOP_ZONE);
+    }
 }

@@ -171,6 +171,7 @@ public class JobCardService {
                             JobTask task = new JobTask();
                             task.setJobCardId(jobCard.getId());
                             task.setTaskName(campaign.getDefaultTaskName());
+                            task.setTaskType("RECALL");
                             task.setStandardLaborHours(java.math.BigDecimal.ZERO);
                             task.setHourlyRate(java.math.BigDecimal.ZERO);
                             task.setStatus("PENDING");
@@ -379,7 +380,7 @@ public class JobCardService {
             JobTask task = new JobTask();
             task.setJobCardId(jobCard.getId());
             task.setTaskName(item.getNameSnapshot().substring(0, Math.min(128, item.getNameSnapshot().length())));
-            task.setOperationCode(item.getItemCode());
+            task.setOperationCode("OPERATION".equals(item.getItemType()) ? item.getItemCode() : null);
             task.setStandardLaborHours(java.math.BigDecimal.ZERO);
             task.setHourlyRate(java.math.BigDecimal.ZERO);
             task.setStatus("PENDING");

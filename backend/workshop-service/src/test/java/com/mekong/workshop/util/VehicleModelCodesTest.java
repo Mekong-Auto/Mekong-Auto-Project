@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VehicleModelCodesTest {
@@ -16,5 +17,7 @@ class VehicleModelCodesTest {
                 "VIOS", "FORTUNER", "INNOVA-CROSS", "VELOZ-CROSS")));
         assertEquals("COROLLA-CROSS", VehicleModelCodes.normalize(" corolla_cross "));
         assertEquals("HILUX", VehicleModelCodes.normalize("hilux-revo"));
+        assertNull(VehicleModelCodes.normalize(""));
+        assertNull(VehicleModelCodes.normalize("   "));
     }
 }

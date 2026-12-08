@@ -12,7 +12,7 @@ public final class VehicleModelCodes {
     }
 
     public static String normalize(String value) {
-        if (value == null) {
+        if (value == null || value.isBlank()) {
             return null;
         }
         String normalized = value.trim().toUpperCase(Locale.ROOT).replace('_', '-');

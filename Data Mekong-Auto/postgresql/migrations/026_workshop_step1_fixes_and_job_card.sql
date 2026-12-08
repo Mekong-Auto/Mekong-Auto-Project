@@ -78,6 +78,16 @@ WHERE UPPER(BTRIM(model_code)) IN ('HILUX-REVO', 'COROLLA_CROSS');
 DELETE FROM public.maintenance_package_model_prices
 WHERE UPPER(BTRIM(model_code)) IN ('HILUX-REVO', 'COROLLA_CROSS');
 
+UPDATE public.maintenance_packages package
+SET estimated_cost = prices.average_estimated_cost
+FROM (
+    SELECT maintenance_package_id, ROUND(AVG(estimated_cost), 2) AS average_estimated_cost
+    FROM public.maintenance_package_model_prices
+    GROUP BY maintenance_package_id
+) prices
+WHERE package.id = prices.maintenance_package_id
+  AND package.code IN ('MAINT-5000', 'MAINT-10000', 'MAINT-20000', 'MAINT-40000');
+
 UPDATE public.maintenance_package_model_parts
 SET catalog_model_code = CASE UPPER(REPLACE(BTRIM(catalog_model_code), '_', '-'))
     WHEN 'HILUX-REVO' THEN 'HILUX'
