@@ -19,7 +19,7 @@ import java.util.UUID;
 @Service
 public class MinioStorageService {
 
-    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png");
+    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
     public static final long MAX_IMAGE_SIZE_BYTES = 5L * 1024 * 1024;
     private static final byte[] PNG_SIGNATURE = {
             (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
@@ -50,7 +50,7 @@ public class MinioStorageService {
     private StoredPhoto upload(String objectPrefix, MultipartFile file) {
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType.toLowerCase(Locale.ROOT))) {
-            throw new IllegalArgumentException("Only jpg and png images are supported");
+            throw new IllegalArgumentException("Only jpg, png, and webp images are supported");
         }
         if (file.isEmpty() || file.getSize() > MAX_IMAGE_SIZE_BYTES) {
             throw new IllegalArgumentException("Image must be non-empty and no larger than 5 MB");

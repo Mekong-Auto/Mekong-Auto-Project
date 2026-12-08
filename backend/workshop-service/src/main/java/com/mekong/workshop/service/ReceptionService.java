@@ -595,6 +595,21 @@ public class ReceptionService {
     }
 
     @Transactional
+    public ReceptionResponseDTO returnToWaiting(UUID receptionId, Authentication authentication) {
+        requireStaff(authentication);
+        Reception reception = findReceptionForUpdate(receptionId);
+        require("CHECKING".equals(reception.getStatus()), HttpStatus.CONFLICT,
+                "RECEPTION_NOT_CHECKING", "Chỉ Reception đang CHECKING mới có thể chuyển về WAITING.");
+        String previousStatus = reception.getStatus();
+        reception.setStatus("WAITING");
+        reception.setUpdatedAt(now());
+        reception = receptionRepository.saveAndFlush(reception);
+        recordHistory(reception, "RETURNED_TO_WAITING", previousStatus,
+                reception.getStatus(), authentication, null);
+        return toResponse(reception);
+    }
+
+    @Transactional
     public ReceptionResponseDTO receive(
             UUID receptionId, ReceptionReceiveRequest request, Authentication authentication) {
         requireStaff(authentication);

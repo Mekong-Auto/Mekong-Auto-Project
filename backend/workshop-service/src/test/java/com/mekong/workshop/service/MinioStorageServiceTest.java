@@ -37,6 +37,20 @@ class MinioStorageServiceTest {
     }
 
     @Test
+    void uploadsWebpImageWhenDeclaredTypeMatchesRiffSignature() throws Exception {
+        MinioClient client = mock(MinioClient.class);
+        MinioStorageService service = new MinioStorageService(client, "mekong-workshop", "http://localhost:9000");
+        MockMultipartFile file = new MockMultipartFile(
+                "files", "vehicle.webp", "image/webp", validWebp());
+
+        MinioStorageService.StoredPhoto stored = service.uploadReception(UUID.randomUUID(), file);
+
+        assertEquals("image/webp", stored.contentType());
+        org.junit.jupiter.api.Assertions.assertTrue(stored.objectKey().endsWith(".webp"));
+        verify(client).putObject(any(PutObjectArgs.class));
+    }
+
+    @Test
     void rejectsNonImageFilesBeforeCallingStorage() {
         MinioClient client = mock(MinioClient.class);
         MinioStorageService service = new MinioStorageService(client, "mekong-workshop", "http://localhost:9000");
@@ -97,5 +111,12 @@ class MinioStorageServiceTest {
     private byte[] validPng() {
         return Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");
+    }
+
+    private byte[] validWebp() {
+        return new byte[] {
+                'R', 'I', 'F', 'F', 12, 0, 0, 0, 'W', 'E', 'B', 'P',
+                'V', 'P', '8', ' ', 0, 0, 0, 0
+        };
     }
 }

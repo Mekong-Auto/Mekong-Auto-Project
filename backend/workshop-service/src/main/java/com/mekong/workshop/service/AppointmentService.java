@@ -4,6 +4,8 @@ import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.dto.AppointmentActionRequest;
 import com.mekong.workshop.dto.AppointmentAvailabilityDTO;
 import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityDTO;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentCreateRequest;
 import com.mekong.workshop.dto.AppointmentItemRequest;
 import com.mekong.workshop.dto.AppointmentItemResponseDTO;
@@ -31,7 +33,9 @@ import com.mekong.workshop.repository.WorkshopBusinessHoursRepository;
 import com.mekong.workshop.repository.WorkshopHolidayRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.util.VehicleModelCodes;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -43,6 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -63,9 +68,14 @@ public class AppointmentService {
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final int SLOT_MINUTES = 30;
     private static final int MINIMUM_LEAD_MINUTES = 30;
-    private static final int NO_SHOW_GRACE_MINUTES = 15;
     private static final Set<String> ACTIVE_STATUSES =
             Set.of("PENDING_CONFIRMATION", "CONFIRMED", "ARRIVED");
+    @Value("${workshop.appointment.no-show-grace-minutes:15}")
+    private int noShowGraceMinutes = 15;
+
+    @Value("${workshop.appointment.arrival-tolerance-minutes:15}")
+    private int arrivalToleranceMinutes = 15;
+
     @Autowired
     private AppointmentRepository appointmentRepository;
 
@@ -98,6 +108,13 @@ public class AppointmentService {
 
     @Autowired
     private WorkshopPersonnelRepository workshopPersonnelRepository;
+
+    @PostConstruct
+    void validateTimingConfiguration() {
+        if (noShowGraceMinutes < 0 || arrivalToleranceMinutes < 0) {
+            throw new IllegalStateException("Workshop appointment timing thresholds must be non-negative");
+        }
+    }
 
     @Transactional
     public AppointmentResponseDTO createAppointment(AppointmentCreateRequest request, Authentication authentication) {
@@ -183,6 +200,49 @@ public class AppointmentService {
                 check.capacity(), check.maxOccupied(), check.status(), check.reason());
     }
 
+    @Transactional(readOnly = true)
+    public AppointmentDayAvailabilityDTO checkDayAvailability(
+            AppointmentDayAvailabilityRequest request, Authentication authentication) {
+        require(request != null, HttpStatus.BAD_REQUEST, "APPOINTMENT_INVALID",
+                "Thông tin kiểm tra khung giờ không hợp lệ.");
+        String role = actorRole(authentication);
+        requireRole(role, "CUSTOMER", "SERVICE_ADVISOR");
+        UUID customerId = "CUSTOMER".equals(role)
+                ? WorkshopCustomerIdentity.customerId(authentication) : request.customerId();
+        require(customerId != null, HttpStatus.BAD_REQUEST, "CUSTOMER_ID_REQUIRED",
+                "Vui lòng chọn khách hàng để kiểm tra khung giờ.");
+        String vin = normalizeVin(request.vin());
+        CustomerVehicle vehicle = validateVehicleOwnership(vin, customerId);
+        String modelCode = normalizeModel(vehicle.getModelCode());
+        require(modelCode != null && VehicleModelCodes.SUPPORTED.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
+                "UNSUPPORTED_VEHICLE_MODEL", "Xe không thuộc danh mục model được hỗ trợ đặt lịch.");
+        ResolvedItems items = resolveItems(request.items(), modelCode);
+        short weekday = (short) request.date().getDayOfWeek().getValue();
+        WorkshopBusinessHours hours = businessHoursRepository.findById(weekday).orElse(null);
+        if (hours == null || !hours.isOpen() || hours.getOpenAt() == null || hours.getCloseAt() == null) {
+            return new AppointmentDayAvailabilityDTO(request.date(), SLOT_MINUTES, List.of());
+        }
+
+        List<ServiceBay> activeBays = serviceBayRepository.findAll().stream()
+                .filter(ServiceBay::isActive).toList();
+        int openMinute = hours.getOpenAt().getHour() * 60 + hours.getOpenAt().getMinute();
+        int closeMinute = hours.getCloseAt().getHour() * 60 + hours.getCloseAt().getMinute();
+        int firstSlotMinute = ((openMinute + SLOT_MINUTES - 1) / SLOT_MINUTES) * SLOT_MINUTES;
+        List<AppointmentAvailabilityDTO> slots = new ArrayList<>();
+        for (int slotMinute = firstSlotMinute;
+             slotMinute + SLOT_MINUTES <= closeMinute;
+             slotMinute += SLOT_MINUTES) {
+            LocalDateTime appointmentDate = request.date().atTime(
+                    LocalTime.of(slotMinute / 60, slotMinute % 60));
+            AvailabilityCheck check = evaluateAvailability(
+                    vin, appointmentDate, items.durationMinutes(), null, activeBays);
+            slots.add(new AppointmentAvailabilityDTO(
+                    appointmentDate, items.durationMinutes(), check.capacity(), check.maxOccupied(),
+                    check.status(), check.reason()));
+        }
+        return new AppointmentDayAvailabilityDTO(request.date(), SLOT_MINUTES, slots);
+    }
+
     private void requireStaff(Authentication authentication, String... allowedRoles) {
         requireRole(actorRole(authentication), allowedRoles);
     }
@@ -241,8 +301,24 @@ public class AppointmentService {
     public AppointmentResponseDTO markArrived(UUID id, Authentication authentication) {
         requireStaff(authentication, "SERVICE_ADVISOR", "FOREMAN_QC");
         Appointment appointment = findForUpdate(id);
-        transition(appointment, "CONFIRMED", "ARRIVED", "ARRIVED", authentication, null);
-        appointment.setCheckedInAt(LocalDateTime.now(VIETNAM_ZONE));
+        require("CONFIRMED".equals(appointment.getStatus()), HttpStatus.CONFLICT,
+                "APPOINTMENT_INVALID_STATE", "Chỉ lịch đã xác nhận mới được check-in.");
+        String previousStatus = appointment.getStatus();
+        LocalDateTime arrivedAt = LocalDateTime.now(VIETNAM_ZONE);
+        long offsetMinutes = Duration.between(appointment.getAppointmentDate(), arrivedAt).toMinutes();
+        int earlyMinutes = Math.toIntExact(Math.max(0, -offsetMinutes));
+        int lateMinutes = Math.toIntExact(Math.max(0, offsetMinutes));
+        String punctualityStatus = earlyMinutes > arrivalToleranceMinutes ? "EARLY"
+                : lateMinutes > arrivalToleranceMinutes ? "LATE" : "ON_TIME";
+
+        appointment.setStatus("ARRIVED");
+        appointment.setCheckedInAt(arrivedAt);
+        appointment.setEarlyMinutes(earlyMinutes);
+        appointment.setLateMinutes(lateMinutes);
+        appointment.setPunctualityStatus(punctualityStatus);
+        appointmentRepository.save(appointment);
+        record(appointment, "ARRIVED", previousStatus, "ARRIVED",
+                appointment.getAppointmentDate(), appointment.getAppointmentDate(), authentication, null);
         return responseAfterSave(appointment);
     }
 
@@ -252,13 +328,15 @@ public class AppointmentService {
         requireStaff(authentication, "SERVICE_ADVISOR", "FOREMAN_QC");
         Appointment appointment = findForUpdate(id);
         String reason = requiredReason(request == null ? null : request.reason(), "NO_SHOW_REASON_REQUIRED");
-        require("CONFIRMED".equals(appointment.getStatus()), HttpStatus.CONFLICT,
-                "APPOINTMENT_INVALID_STATE", "Chỉ lịch đã xác nhận mới được đánh dấu NO_SHOW.");
+        String previousStatus = appointment.getStatus();
+        require(Set.of("PENDING_CONFIRMATION", "CONFIRMED").contains(previousStatus), HttpStatus.CONFLICT,
+                "APPOINTMENT_INVALID_STATE",
+                "Chỉ lịch đang chờ xác nhận hoặc đã xác nhận mới được đánh dấu NO_SHOW.");
         require(!LocalDateTime.now(VIETNAM_ZONE).isBefore(
-                        appointment.getAppointmentDate().plusMinutes(NO_SHOW_GRACE_MINUTES)),
+                        appointment.getAppointmentDate().plusMinutes(noShowGraceMinutes)),
                 HttpStatus.CONFLICT, "NO_SHOW_TOO_EARLY",
-                "Chỉ được đánh dấu NO_SHOW sau giờ hẹn ít nhất 15 phút.");
-        transition(appointment, "CONFIRMED", "NO_SHOW", "NO_SHOW", authentication, reason);
+                "Chỉ được đánh dấu NO_SHOW sau giờ hẹn ít nhất " + noShowGraceMinutes + " phút.");
+        transition(appointment, previousStatus, "NO_SHOW", "NO_SHOW", authentication, reason);
         return responseAfterSave(appointment);
     }
 
@@ -617,7 +695,8 @@ public class AppointmentService {
                 appointment.getCheckedInAt(), vehicle == null ? null : vehicle.getCustomerName(),
                 vehicle == null ? null : vehicle.getCustomerPhone(),
                 vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel(),
-                appointment.getEstimatedDurationMinutes(), items);
+                appointment.getEstimatedDurationMinutes(), items, appointment.getCheckedInAt(),
+                appointment.getEarlyMinutes(), appointment.getLateMinutes(), appointment.getPunctualityStatus());
     }
 
     private List<AppointmentItemResponseDTO> itemResponses(UUID appointmentId) {
@@ -643,6 +722,9 @@ public class AppointmentService {
         history.setActorIdentifier(authentication.getName());
         history.setActorRole(actorRole(authentication));
         history.setReason(reason);
+        history.setEarlyMinutes(appointment.getEarlyMinutes());
+        history.setLateMinutes(appointment.getLateMinutes());
+        history.setPunctualityStatus(appointment.getPunctualityStatus());
         history.setChangedAt(LocalDateTime.now(VIETNAM_ZONE));
         appointmentHistoryRepository.save(history);
     }
