@@ -209,6 +209,12 @@ export interface CreateTestDriveRequest {
   licenseImageUrl: string;
 }
 
+export interface PatchTestDriveRequest {
+  vin?: string;
+  appointmentDate?: string;
+  licenseImageUrl?: string;
+}
+
 export interface LicenseImageUploadResponse {
   imageId: string;
   licenseImageUrl: string;

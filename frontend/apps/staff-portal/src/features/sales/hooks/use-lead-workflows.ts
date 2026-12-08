@@ -5,6 +5,7 @@ import {
   createTestDrive,
   listLeadTestDrives,
   listTestDrives,
+  patchTestDrive,
   uploadTestDriveLicenseImage,
   updateTestDriveFeedback,
   updateTestDriveStatus,
@@ -13,6 +14,7 @@ import type {
   CreateQuotationRequest,
   CreateTestDriveRequest,
   LicenseImageUploadResponse,
+  PatchTestDriveRequest,
   TestDriveStatus,
 } from '../types';
 
@@ -45,6 +47,28 @@ export function useCreateTestDrive() {
         throw new Error('Cần phiên đăng nhập Sales API để đặt lịch lái thử.');
       }
       return createTestDrive(request, session.accessToken);
+    },
+    onSuccess: async (appointment) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: testDriveListKey(user?.id) }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'lead-test-drives', user?.id, appointment.leadId],
+        }),
+      ]);
+    },
+  });
+}
+
+export function usePatchTestDrive() {
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, request }: { id: string; request: PatchTestDriveRequest }) => {
+      if (!session?.accessToken || session.accessToken.startsWith('demo.')) {
+        throw new Error('Cần phiên đăng nhập Sales API để chỉnh sửa lịch lái thử.');
+      }
+      return patchTestDrive(id, request, session.accessToken);
     },
     onSuccess: async (appointment) => {
       await Promise.all([

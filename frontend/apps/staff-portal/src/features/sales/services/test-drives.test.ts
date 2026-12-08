@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const salesApi = vi.hoisted(() => ({
+  blob: vi.fn(),
   get: vi.fn(),
   multipart: vi.fn(),
   patch: vi.fn(),
@@ -8,6 +9,7 @@ const salesApi = vi.hoisted(() => ({
 }));
 
 vi.mock('./sales-api', () => ({
+  getSalesApiBlob: salesApi.blob,
   getSalesApi: salesApi.get,
   postMultipartSalesApi: salesApi.multipart,
   patchSalesApi: salesApi.patch,
@@ -17,6 +19,8 @@ vi.mock('./sales-api', () => ({
 
 import {
   listTestDrives,
+  getTestDriveLicenseImage,
+  patchTestDrive,
   updateTestDriveFeedback,
   updateTestDriveStatus,
   uploadTestDriveLicenseImage,
@@ -25,6 +29,7 @@ import {
 describe('test drive API service', () => {
   beforeEach(() => {
     salesApi.get.mockReset();
+    salesApi.blob.mockReset();
     salesApi.multipart.mockReset();
     salesApi.patch.mockReset();
     salesApi.post.mockReset();
@@ -76,6 +81,34 @@ describe('test drive API service', () => {
     expect(body.get('file')).toBe(file);
   });
 
+  it('loads the protected GPLX endpoint using the embedded Lead and image IDs', async () => {
+    const image = new Blob(['image bytes'], { type: 'image/jpeg' });
+    salesApi.blob.mockResolvedValue(image);
+
+    await expect(
+      getTestDriveLicenseImage(
+        'lead-1',
+        'https://sales.example/api/v1/sales/test-drives/license-images/lead-1/image-1',
+        'token',
+      ),
+    ).resolves.toBe(image);
+    expect(salesApi.blob).toHaveBeenCalledWith(
+      'test-drives/license-images/lead-1/image-1',
+      'token',
+    );
+  });
+
+  it('rejects GPLX URLs that do not match the associated Lead', async () => {
+    await expect(
+      getTestDriveLicenseImage(
+        'lead-1',
+        'https://sales.example/api/v1/sales/test-drives/license-images/lead-2/image-1',
+        'token',
+      ),
+    ).rejects.toThrow('Đường dẫn ảnh giấy phép lái xe không hợp lệ.');
+    expect(salesApi.blob).not.toHaveBeenCalled();
+  });
+
   it('uses the backend status and feedback endpoints', async () => {
     salesApi.patch
       .mockResolvedValueOnce({ data: { id: 'appointment-1', status: 'COMPLETED' } })
@@ -95,6 +128,22 @@ describe('test drive API service', () => {
       'test-drives/appointment-1/feedback',
       'token',
       { feedbackNotes: 'Khách hài lòng.' },
+    );
+  });
+
+  it('updates only supported schedule fields through the backend patch endpoint', async () => {
+    salesApi.patch.mockResolvedValue({ data: { id: 'appointment-1' } });
+
+    await patchTestDrive(
+      'appointment-1',
+      { vin: 'MR2KUAA94N0040869', appointmentDate: '2030-01-01T09:00:00Z' },
+      'token',
+    );
+
+    expect(salesApi.patch).toHaveBeenCalledWith(
+      'test-drives/appointment-1',
+      'token',
+      { vin: 'MR2KUAA94N0040869', appointmentDate: '2030-01-01T09:00:00Z' },
     );
   });
 });

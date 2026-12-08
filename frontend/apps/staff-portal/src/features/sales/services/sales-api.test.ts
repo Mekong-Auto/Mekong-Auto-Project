@@ -12,7 +12,7 @@ vi.mock('@mekong/api-client', () => ({
   },
 }));
 
-import { getSalesApi, SalesApiError } from './sales-api';
+import { getSalesApi, getSalesApiBlob, SalesApiError } from './sales-api';
 import {
   convertLeadToCustomer,
   createLead,
@@ -70,6 +70,29 @@ describe('Sales API client', () => {
       message: null,
       meta: null,
     });
+  });
+
+  it('fetches protected image content with the Sales bearer token', async () => {
+    const image = new Blob(['image bytes'], { type: 'image/jpeg' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Content-Type': 'image/jpeg' }),
+        blob: async () => image,
+      }),
+    );
+
+    await expect(getSalesApiBlob('test-drives/license-images/lead-1/image-1', 'token')).resolves.toBe(
+      image,
+    );
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toBe(
+      'http://localhost:8082/api/v1/sales/test-drives/license-images/lead-1/image-1',
+    );
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token');
+    expect(new Headers(init?.headers).get('Accept')).toBe('image/jpeg,image/png');
   });
 
   it('uses the conversion endpoint and returns the existing linked Customer result', async () => {

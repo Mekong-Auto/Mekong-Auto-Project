@@ -20,6 +20,50 @@ export async function getSalesApi<T>(
   return requestSalesApi<T>(path, accessToken, params);
 }
 
+export async function getSalesApiBlob(path: string, accessToken: string): Promise<Blob> {
+  if (accessToken.startsWith('demo.')) {
+    throw new SalesApiError('Phiên Staff Portal hiện tại là phiên demo, chưa có token đăng nhập Sales API hợp lệ.');
+  }
+
+  const baseUrl = apiEndpoints.sales
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1\/sales$/, '');
+  const url = new URL(
+    `${baseUrl}/api/v1/sales/${path.replace(/^\/+/, '')}`,
+    window.location.origin,
+  );
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'image/jpeg,image/png',
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    let message = `Sales API trả về lỗi HTTP ${response.status}.`;
+    let code: string | undefined;
+    if (body) {
+      try {
+        const payload: unknown = JSON.parse(body);
+        if (payload && typeof payload === 'object') {
+          if ('message' in payload && typeof payload.message === 'string') message = payload.message;
+          if ('code' in payload && typeof payload.code === 'string') code = payload.code;
+        }
+      } catch {
+        message = body;
+      }
+    }
+    throw new SalesApiError(message, response.status, code);
+  }
+
+  const contentType = response.headers.get('Content-Type')?.split(';')[0].trim();
+  if (contentType !== 'image/jpeg' && contentType !== 'image/png') {
+    throw new SalesApiError('Sales API trả về ảnh giấy phép lái xe không đúng định dạng.');
+  }
+  return response.blob();
+}
+
 export async function postSalesApi<T>(
   path: string,
   accessToken: string,

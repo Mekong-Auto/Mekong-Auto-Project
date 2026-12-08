@@ -1,4 +1,5 @@
 import {
+  getSalesApiBlob,
   getSalesApi,
   patchSalesApi,
   postMultipartSalesApi,
@@ -8,6 +9,7 @@ import {
 import type {
   CreateTestDriveRequest,
   LicenseImageUploadResponse,
+  PatchTestDriveRequest,
   PaginationMeta,
   TestDriveResponse,
   TestDriveStatus,
@@ -87,6 +89,22 @@ export async function createTestDrive(
   return payload.data;
 }
 
+export async function patchTestDrive(
+  id: string,
+  request: PatchTestDriveRequest,
+  accessToken: string,
+): Promise<TestDriveResponse> {
+  const payload = await patchSalesApi<TestDriveResponse>(
+    `test-drives/${encodeURIComponent(id)}`,
+    accessToken,
+    request,
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về lịch lái thử vừa cập nhật không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
 export async function uploadTestDriveLicenseImage(
   leadId: string,
   file: File,
@@ -111,6 +129,36 @@ export async function uploadTestDriveLicenseImage(
     throw new SalesApiError('Sales API trả về ảnh giấy phép lái xe không đúng cấu trúc mong đợi.');
   }
   return payload.data;
+}
+
+export async function getTestDriveLicenseImage(
+  leadId: string,
+  licenseImageUrl: string,
+  accessToken: string,
+): Promise<Blob> {
+  let url: URL;
+  try {
+    url = new URL(licenseImageUrl);
+  } catch {
+    throw new SalesApiError('Đường dẫn ảnh giấy phép lái xe không hợp lệ.');
+  }
+  const segments = url.pathname.split('/').filter(Boolean);
+  const imageId = segments.pop();
+  const imageLeadId = segments.pop();
+  const namespace = segments.slice(-2);
+  if (
+    !imageId ||
+    imageLeadId !== leadId ||
+    namespace[0] !== 'test-drives' ||
+    namespace[1] !== 'license-images'
+  ) {
+    throw new SalesApiError('Đường dẫn ảnh giấy phép lái xe không hợp lệ.');
+  }
+
+  return getSalesApiBlob(
+    `test-drives/license-images/${encodeURIComponent(leadId)}/${encodeURIComponent(imageId)}`,
+    accessToken,
+  );
 }
 
 export async function updateTestDriveStatus(
