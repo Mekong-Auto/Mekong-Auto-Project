@@ -15,6 +15,7 @@ import {
   Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Reanimated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
@@ -34,7 +35,7 @@ import {
 } from '../../services/socketService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
-import { AutomotiveBackdrop, FloatingDock } from '../../components/AutomotiveSurface';
+import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
@@ -90,6 +91,13 @@ function TechnicianWorkScreen() {
   }>();
   const [techTab, setTechTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
+  const scrollY = useSharedValue(0);
+  const canopyHeight = useSharedValue(216);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.set(event.contentOffset.y);
+    },
+  });
   const latestTaskRequest = useRef(0);
   const statusUpdateLock = useRef(false);
 
@@ -497,6 +505,7 @@ function TechnicianWorkScreen() {
 
   const switchTechTab = (next: 'ACTIVE' | 'HISTORY') => {
     hapticSelection();
+    scrollY.set(0);
     setTechTab(next);
     if (next === 'HISTORY') changeFilter('FINISHED');
     else if (filter === 'FINISHED') changeFilter('ALL');
@@ -744,6 +753,8 @@ function TechnicianWorkScreen() {
         title={techTab === 'ACTIVE' ? 'Việc được giao' : 'Lịch sử hoàn thành'}
         context="Kỹ thuật viên"
         status={socketLabel}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
         action={
           <TouchableOpacity
             accessibilityRole="button"
@@ -756,7 +767,7 @@ function TechnicianWorkScreen() {
               onRefresh();
             }}
           >
-            <Ionicons name="refresh-outline" size={16} color={AUTOMOTIVE.canopyAccent} accessible={false} />
+            <Ionicons name="refresh-outline" size={16} color={COLORS.white} accessible={false} />
             <Text style={styles.canopyReloadText}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
           </TouchableOpacity>
         }
@@ -847,10 +858,20 @@ function TechnicianWorkScreen() {
     </View>
   );
 
+  const techTitle = techTab === 'ACTIVE' ? 'Việc được giao' : 'Lịch sử hoàn thành';
+  const techCompactSubtitle = `${countWaiting} chờ · ${countInProgress} đang sửa · ${totalLaborHours.toLocaleString('vi-VN')}h`;
+
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop />
-      <StaffHeader onLogout={handleConfirmLogout} disabled={updatingId !== null} />
+      <StaffHeader
+        onLogout={handleConfirmLogout}
+        disabled={updatingId !== null}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+        compactTitle={techTitle}
+        compactSubtitle={techCompactSubtitle}
+      />
 
       {realtimeToast && (
         <Animated.View
@@ -883,12 +904,14 @@ function TechnicianWorkScreen() {
           <DashboardSkeletonList variant="task" count={3} />
         </ScrollView>
       ) : (
-        <FlatList
+        <Reanimated.FlatList
           ref={scrollView}
           data={displayedTasks}
           keyExtractor={(item) => item.task_id}
           renderItem={renderTaskCard}
           ListHeaderComponent={listHeader}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           ListEmptyComponent={
             loadError ? undefined : (
               <EmptyStateCard
@@ -950,37 +973,14 @@ function TechnicianWorkScreen() {
       )}
 
       <FloatingDock>
-        <View style={styles.techTabBar} accessibilityRole="tablist">
-          {(
-            [
-              { id: 'ACTIVE', label: 'Khoang xưởng', icon: 'construct-outline' },
-              { id: 'HISTORY', label: 'Đã hoàn thành', icon: 'checkmark-done-outline' },
-            ] as const
-          ).map(({ id, label, icon }) => {
-            const selected = techTab === id;
-            return (
-              <TouchableOpacity
-                key={id}
-                style={styles.techTabItem}
-                onPress={() => switchTechTab(id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={label}
-              >
-                <View style={[styles.techTabIcon, selected && styles.techTabIconActive]}>
-                  <Ionicons name={icon} size={19} color={selected ? COLORS.white : AUTOMOTIVE.steel} accessible={false} />
-                </View>
-                <Text
-                  style={[styles.techTabText, selected && styles.techTabTextActive]}
-                  maxFontSizeMultiplier={1.2}
-                  numberOfLines={1}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <AnimatedDockTabs
+          tabs={[
+            { id: 'ACTIVE', label: 'Khoang xưởng', icon: 'construct-outline' },
+            { id: 'HISTORY', label: 'Đã hoàn thành', icon: 'checkmark-done-outline' },
+          ] as const}
+          activeId={techTab}
+          onSelect={switchTechTab}
+        />
       </FloatingDock>
 
       <ImageViewer
@@ -1311,21 +1311,20 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
   },
   canopyReloadBtn: {
-    minHeight: 40,
+    minHeight: 38,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: SPACING.md,
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
-    backgroundColor: AUTOMOTIVE.canopyGlass,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.canopyLine,
-    borderTopColor: AUTOMOTIVE.canopyRim,
+    borderColor: 'rgba(255, 255, 255, 0.26)',
   },
   canopyReloadText: {
     fontFamily: FONTS.bold,
-    color: '#edf5ff',
+    color: COLORS.white,
     fontSize: 12,
   },
   taskBlockedNotice: {

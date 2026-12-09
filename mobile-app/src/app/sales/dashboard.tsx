@@ -15,6 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
@@ -35,7 +36,7 @@ import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryM
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
-import { AutomotiveBackdrop, FloatingDock } from '../../components/AutomotiveSurface';
+import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock } from '../../components/AutomotiveSurface';
 import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
@@ -156,7 +157,14 @@ export default function SalesDashboardScreen() {
 function SalesWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
+  const scrollY = useSharedValue(0);
+  const canopyHeight = useSharedValue(216);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.set(event.contentOffset.y);
+    },
+  });
   const [activeTab, setActiveTab] = useState<SalesTab>('LEADS');
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<ReturnType<typeof salesService.getDemoSalesHistory>>({
@@ -232,6 +240,7 @@ function SalesWorkScreen() {
 
   const handleSwitchTab = (nextTab: SalesTab) => {
     hapticSelection();
+    scrollY.set(0);
     cancelLicenseRead();
     cancelVinSelection();
     setVinHoldSelection(null);
@@ -269,6 +278,7 @@ function SalesWorkScreen() {
 
   const openHistory = (tab: SalesHistoryTab) => {
     hapticSelection();
+    scrollY.set(0);
     void loadHistory(tab);
     setActiveTab(tab);
     setShowHistory(true);
@@ -1008,11 +1018,24 @@ function SalesWorkScreen() {
   );
   const scheduledDriveCount = USE_MOCK_API ? history.testDrives.length : liveTestDrives.length;
 
+  const salesScreenTitle =
+    activeTab === 'CUSTOMERS'
+      ? 'Khách hàng'
+      : activeTab === 'LEADS'
+      ? 'Khách hàng & lái thử'
+      : activeTab === 'INVENTORY'
+      ? 'Kho xe theo VIN'
+      : 'Báo giá';
+
+  const salesCompactSubtitle = `${countHot} nóng · ${availableVinCount} sẵn kho · ${scheduledDriveCount} lái thử`;
+
   const salesTodayHeader = (
     <StaffOverview
-      title={activeTab === 'LEADS' ? 'Khách hàng & lái thử' : activeTab === 'INVENTORY' ? 'Kho xe theo VIN' : 'Báo giá'}
+      title={salesScreenTitle}
       context="Tư vấn bán hàng"
       status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
+      scrollY={scrollY}
+      canopyHeight={canopyHeight}
     >
       <TodaySummaryBar
         heading="Hôm nay tại Showroom"
@@ -1057,14 +1080,21 @@ function SalesWorkScreen() {
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop />
-      <StaffHeader onLogout={handleConfirmLogout} disabled={submittingTD} />
+      <StaffHeader
+        onLogout={handleConfirmLogout}
+        disabled={submittingTD}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+        compactTitle={salesScreenTitle}
+        compactSubtitle={salesCompactSubtitle}
+      />
 
       {activeTab === 'CUSTOMERS' ? (
-        <SalesCustomerDirectory />
+        <SalesCustomerDirectory scrollY={scrollY} canopyHeight={canopyHeight} onScroll={onScroll} />
       ) : loading ? (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           <StaffOverview
-            title={activeTab === 'LEADS' ? 'Khách hàng & lái thử' : activeTab === 'INVENTORY' ? 'Kho xe theo VIN' : 'Báo giá'}
+            title={salesScreenTitle}
             context="Tư vấn bán hàng"
           />
           <DashboardSkeletonList variant={activeTab === 'INVENTORY' ? 'inventory' : 'lead'} count={3} />
@@ -1092,11 +1122,14 @@ function SalesWorkScreen() {
           refreshing={refreshing}
           onRefresh={onRefresh}
           formatMoney={formatMoney}
+          onScroll={onScroll}
         />
       ) : (
-        <ScrollView
+        <Animated.ScrollView
           style={{ flex: 1 }}
           ref={scrollRef}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           automaticallyAdjustKeyboardInsets
@@ -1117,16 +1150,20 @@ function SalesWorkScreen() {
           {activeTab === 'LEADS' && !showHistory && testDriveCar && (
             <View style={styles.featuredVehicle}>
               <View style={styles.featuredCopy}>
-                <Text style={styles.featuredLabel}>Xe lái thử</Text>
+                <View style={styles.featuredBadge}>
+                  <Text style={styles.featuredLabel}>Xe lái thử</Text>
+                </View>
                 <Text style={styles.featuredTitle} accessibilityRole="header">{testDriveCar.model_name}</Text>
                 <Text style={styles.featuredTrim}>{testDriveCar.variant_name}</Text>
               </View>
-              <VehicleThumbnail
-                imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
-                modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
-                color={testDriveCar.color}
-                style={styles.featuredImage}
-              />
+              <View style={styles.featuredStage}>
+                <VehicleThumbnail
+                  imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
+                  modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
+                  color={testDriveCar.color}
+                  style={styles.featuredImage}
+                />
+              </View>
               <MotionPressable
                 haptic="light"
                 accessibilityRole="button"
@@ -1135,7 +1172,7 @@ function SalesWorkScreen() {
                 onPress={() => handleSwitchTab('INVENTORY')}
               >
                 <Text style={styles.featuredActionText}>Xem kho VIN</Text>
-                <Ionicons name="arrow-forward" color={AUTOMOTIVE.midnight} size={18} accessible={false} />
+                <Ionicons name="arrow-forward" color={COLORS.white} size={18} accessible={false} />
               </MotionPressable>
             </View>
           )}
@@ -1661,30 +1698,11 @@ function SalesWorkScreen() {
               </MotionPressable>
             </View>
           )}
-        </ScrollView>
+        </Animated.ScrollView>
       )}
 
       <FloatingDock>
-        <View style={styles.tabBar} accessibilityRole="tablist">
-          {SALES_TABS.map(({ id, label, icon }) => {
-            const selected = activeTab === id;
-            return (
-              <TouchableOpacity
-                key={id}
-                style={styles.tabItem}
-                onPress={() => handleSwitchTab(id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={label}
-              >
-                <View style={[styles.tabIcon, selected && styles.tabIconActive]}>
-                  <Ionicons name={icon} size={19} color={selected ? COLORS.white : AUTOMOTIVE.steel} accessible={false} />
-                </View>
-                <Text style={[styles.tabText, selected && styles.tabTextActive]} maxFontSizeMultiplier={1.2} numberOfLines={1}>{label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <AnimatedDockTabs tabs={SALES_TABS} activeId={activeTab} onSelect={handleSwitchTab} />
       </FloatingDock>
 
       <SalesLeadCreateModal
@@ -1719,20 +1737,38 @@ const styles = StyleSheet.create({
     borderRadius: AUTOMOTIVE.panelRadius,
     overflow: 'hidden',
     marginBottom: SPACING.lg,
-    backgroundColor: AUTOMOTIVE.midnight,
-    backgroundImage: AUTOMOTIVE.darkStageGradient,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.card,
   },
-  featuredCopy: { gap: 3, paddingHorizontal: SPACING.xl, paddingTop: SPACING.lg },
-  featuredLabel: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.brand200 },
-  featuredTitle: { fontFamily: FONTS.extraBold, fontSize: 25, lineHeight: 32, color: COLORS.white },
-  featuredTrim: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18, color: COLORS.navyMuted },
-  featuredImage: { aspectRatio: 2.65, maxHeight: 210, marginHorizontal: SPACING.lg, marginTop: SPACING.sm },
+  featuredCopy: { gap: 4, paddingHorizontal: SPACING.lg, paddingTop: SPACING.lg },
+  featuredBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.brand50,
+    marginBottom: 2,
+  },
+  featuredLabel: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.brand700 },
+  featuredTitle: { fontFamily: FONTS.extraBold, fontSize: 24, lineHeight: 30, letterSpacing: -0.6, color: COLORS.ink },
+  featuredTrim: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18, color: '#44433F' },
+  featuredStage: {
+    marginHorizontal: SPACING.md,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.bg,
+  },
+  featuredImage: { aspectRatio: 2.55, maxHeight: 196, marginHorizontal: SPACING.md },
   featuredAction: {
     flexDirection: 'row', alignSelf: 'stretch', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md,
-    minHeight: 48, marginHorizontal: SPACING.lg, marginBottom: SPACING.lg, paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md,
+    minHeight: 48, marginHorizontal: SPACING.md, marginBottom: SPACING.md, paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm, backgroundColor: COLORS.ink, borderRadius: RADIUS.pill,
   },
-  featuredActionText: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 14, color: AUTOMOTIVE.midnight },
+  featuredActionText: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 14, color: COLORS.white },
   historyNav: {
     flexDirection: 'row',
     borderWidth: 1,

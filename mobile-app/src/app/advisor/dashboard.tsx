@@ -15,6 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
@@ -43,7 +44,7 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview } from '../../components/StaffShell';
-import { AutomotiveBackdrop, FloatingDock, VehicleStage } from '../../components/AutomotiveSurface';
+import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, VehicleStage } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { WorkshopQuotationsScreen } from '../../components/WorkshopQuotationsScreen';
@@ -97,7 +98,14 @@ export default function ServiceAdvisorIntakeScreen() {
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [advisorTab, setAdvisorTab] = useState<'LOOKUP' | 'INTAKE' | 'SAVED'>('LOOKUP');
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
+  const scrollY = useSharedValue(0);
+  const canopyHeight = useSharedValue(216);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.set(event.contentOffset.y);
+    },
+  });
   const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
   const [missingVin, setMissingVin] = useState<string | null>(null);
   const [creatingVehicle, setCreatingVehicle] = useState(false);
@@ -155,6 +163,7 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const switchAdvisorTab = (next: 'LOOKUP' | 'INTAKE' | 'SAVED') => {
     hapticSelection();
+    scrollY.set(0);
     setAdvisorTab(next);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
@@ -746,13 +755,30 @@ export default function ServiceAdvisorIntakeScreen() {
   const hasProfile = !!vehicle && vehicle.vin === vinInput.trim().toUpperCase();
   const activeStep = !hasProfile ? 1 : intakeComplete || intakeOdometer.trim() ? 3 : 2;
 
+  const advisorTitle =
+    advisorTab === 'LOOKUP'
+      ? 'Tra VIN & Hồ sơ xe'
+      : advisorTab === 'INTAKE'
+      ? 'Tiếp nhận dịch vụ'
+      : 'Phiếu đã lưu';
+  const advisorCompactSubtitle = `${vehicle ? vehicle.license_plate : 'Chờ tra VIN'} · ${recallAlerts.length} triệu hồi`;
+
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop />
-      <StaffHeader onLogout={handleConfirmLogout} disabled={submitting || pickingPhoto || creatingVehicle} />
+      <StaffHeader
+        onLogout={handleConfirmLogout}
+        disabled={submitting || pickingPhoto || creatingVehicle}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+        compactTitle={advisorTitle}
+        compactSubtitle={advisorCompactSubtitle}
+      />
 
-      <ScrollView
+      <Animated.ScrollView
         ref={scrollRef}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         automaticallyAdjustKeyboardInsets
@@ -770,9 +796,11 @@ export default function ServiceAdvisorIntakeScreen() {
         }
       >
         <StaffOverview
-          title={advisorTab === 'LOOKUP' ? 'Tra VIN & Hồ sơ xe' : advisorTab === 'INTAKE' ? 'Tiếp nhận dịch vụ' : 'Phiếu đã lưu'}
+          title={advisorTitle}
           context="Cố vấn dịch vụ"
           status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Dữ liệu mẫu'}
+          scrollY={scrollY}
+          canopyHeight={canopyHeight}
         >
           <TodaySummaryBar
             heading="Tổng quan tiếp nhận"
@@ -1521,41 +1549,18 @@ export default function ServiceAdvisorIntakeScreen() {
             </MotionPressable>
           </View>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <FloatingDock>
-        <View style={styles.advisorTabBar} accessibilityRole="tablist">
-          {(
-            [
-              { id: 'LOOKUP', label: 'Tra VIN', icon: 'scan-outline' },
-              { id: 'INTAKE', label: 'Tiếp nhận', icon: 'clipboard-outline' },
-              { id: 'SAVED', label: 'Phiếu đã lưu', icon: 'document-text-outline' },
-            ] as const
-          ).map(({ id, label, icon }) => {
-            const selected = advisorTab === id;
-            return (
-              <TouchableOpacity
-                key={id}
-                style={styles.advisorTabItem}
-                onPress={() => switchAdvisorTab(id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={label}
-              >
-                <View style={[styles.advisorTabIcon, selected && styles.advisorTabIconActive]}>
-                  <Ionicons name={icon} size={19} color={selected ? COLORS.white : AUTOMOTIVE.steel} accessible={false} />
-                </View>
-                <Text
-                  style={[styles.advisorTabText, selected && styles.advisorTabTextActive]}
-                  maxFontSizeMultiplier={1.2}
-                  numberOfLines={1}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <AnimatedDockTabs
+          tabs={[
+            { id: 'LOOKUP', label: 'Tra VIN', icon: 'scan-outline' },
+            { id: 'INTAKE', label: 'Tiếp nhận', icon: 'clipboard-outline' },
+            { id: 'SAVED', label: 'Phiếu đã lưu', icon: 'document-text-outline' },
+          ] as const}
+          activeId={advisorTab}
+          onSelect={switchAdvisorTab}
+        />
       </FloatingDock>
 
       <ImageViewer

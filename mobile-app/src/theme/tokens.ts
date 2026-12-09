@@ -2,15 +2,13 @@
 import { Platform, ViewStyle } from 'react-native';
 
 /**
- * Design Tokens Mekong Auto 3S — đồng bộ 1:1 với bộ nhận diện của Customer Portal
- * (frontend/apps/customer-portal/src/styles.css):
+ * Design Tokens Mekong Auto 3S — Obsidian Carbon & Warm Porcelain (Porsche / Polestar Editorial)
  *
- *   ink    #0a0c10  (text chính)        brand-600 #2455eb  (accent)
- *   mist   #f5f6f8  (nền)               line      #e5e7eb  (viền)
- *   muted  #626a76  (text phụ)          success   #059669 · warning #d97706 · error #dc2626
- *
- * Surfaces are compact for staff workflows on phones.
- * Manrope dùng một font family riêng cho mỗi độ đậm để hiển thị đồng nhất trên iOS và Android.
+ *   Obsidian Carbon  #0E0F11 / #18191D  (dark matte canopy, auth hero, primary CTA)
+ *   Warm Porcelain   #F6F5F2 / #FFFFFF  (daylight field workspace — zero blue-slate tint)
+ *   Stone Hairline   #E5E3DD            (crisp architectural borders)
+ *   Charcoal Muted   #63625E            (secondary readable text)
+ *   Brand Cobalt     #1D4ED8            (surgical 5–8% Mekong Auto logo accent)
  */
 
 export const FONTS = {
@@ -22,59 +20,59 @@ export const FONTS = {
 } as const;
 
 export const COLORS = {
-  // --- Bảng màu gốc Customer Portal ---
-  ink: '#0a0c10',
-  ink2: '#14171d',
-  ink3: '#1f242c',
-  brand50: '#eef4ff',
-  brand200: '#bfd5fe',
-  brand300: '#93b7fd',
-  brand600: '#1e4fd6',
-  brand700: '#122d5e',
-  mist: '#f5f6f8',
-  mist2: '#eceef2',
-  muted: '#626a76',
-  line: '#e5e7eb',
+  // --- Obsidian Carbon & Warm Porcelain Core ---
+  ink: '#111113',
+  ink2: '#1C1D21',
+  ink3: '#2A2B30',
+  brand50: '#EFF4FF',
+  brand200: '#C7D8FE',
+  brand300: '#93B4FD',
+  brand600: '#1D4ED8', // Surgical Mekong brand accent (links, active dots, logo)
+  brand700: '#111113', // Primary Obsidian CTA surface (editorial, zero AI blue wash)
+  mist: '#F6F5F2',     // Warm Porcelain canvas
+  mist2: '#ECEAE4',    // Warm Stone subtle pill
+  muted: '#63625E',    // Warm Charcoal muted text
+  line: '#E5E3DD',     // Warm Stone hairline border
 
-  // --- Alias tương thích 100% với các màn hình & component hiện tại ---
-  text: '#0a0c10',
-  white: '#ffffff',
-  blue: '#2455eb',
-  bg: '#f5f6f8',
-  placeholder: '#687386',
-  pillSurface: '#eceef2',
+  // --- Backwards-compatible aliases across all screens ---
+  text: '#111113',
+  white: '#FFFFFF',
+  blue: '#1D4ED8',
+  bg: '#F6F5F2',
+  placeholder: '#7A7873',
+  pillSurface: '#ECEAE4',
 
-  surface: '#ffffff',
-  surfaceSubtle: '#f8fafc',
-  inputBg: '#ffffff',
-  border: '#e5e7eb',
-  borderInput: '#e5e7eb',
-  brandBlue: '#2455eb',
-  brandBlueSoft: '#eef4ff',
-  brandBlueBorder: '#bfd5fe',
+  surface: '#FFFFFF',
+  surfaceSubtle: '#FAF9F6',
+  inputBg: '#FFFFFF',
+  border: '#E5E3DD',
+  borderInput: '#DFDDD6',
+  brandBlue: '#1D4ED8',
+  brandBlueSoft: '#EFF4FF',
+  brandBlueBorder: '#C7D8FE',
 
-  success: '#059669',
-  successStrong: '#047857',
-  successBg: '#d1fae5',
-  successSoft: '#ecfdf5',
+  success: '#047857',
+  successStrong: '#065F46',
+  successBg: '#D1FAE5',
+  successSoft: '#ECFDF5',
 
-  error: '#dc2626',
-  errorBright: '#ef4444',
-  errorBg: '#fee2e2',
-  errorSoft: '#fef2f2',
+  error: '#DC2626',
+  errorBright: '#EF4444',
+  errorBg: '#FEE2E2',
+  errorSoft: '#FEF2F2',
 
-  warning: '#b45309',
-  warningBright: '#d97706',
-  warningBg: '#fef3c7',
-  warningSoft: '#fffbeb',
+  warning: '#B45309',
+  warningBright: '#D97706',
+  warningBg: '#FEF3C7',
+  warningSoft: '#FFFBEB',
 
-  info: '#0284c7',
-  infoBg: '#e0f2fe',
+  info: '#0369A1',
+  infoBg: '#E0F2FE',
 
-  backdrop: 'rgba(10, 12, 16, 0.58)',
-  navy: '#142343',
-  navyLine: '#314465',
-  navyMuted: '#c7d5ef',
+  backdrop: 'rgba(14, 15, 17, 0.62)',
+  navy: '#18191D',
+  navyLine: '#2E3036',
+  navyMuted: '#A1A1AA',
 } as const;
 
 export const STAFF_CONTENT: ViewStyle = {
@@ -84,27 +82,27 @@ export const STAFF_CONTENT: ViewStyle = {
 };
 
 export const AUTOMOTIVE = {
-  midnight: '#0b1930',
-  authBackground: '#080f20',
-  steel: '#41566f',
-  canvas: '#edf2f8',
-  border: '#d7e2ef',
-  glass: 'rgba(250, 253, 255, 0.92)',
-  glassHighlight: '#ffffff',
-  active: '#e5efff',
-  blue: '#174abe',
-  stage: '#e4edf8',
+  midnight: '#111113',
+  authBackground: '#0E0F11',
+  steel: '#63625E',
+  canvas: '#F6F5F2',
+  border: '#E5E3DD',
+  glass: 'rgba(255, 255, 255, 0.94)',
+  glassHighlight: '#FFFFFF',
+  active: '#ECEAE4',
+  blue: '#1D4ED8',
+  stage: '#EFECE6',
   panelRadius: 22,
-  surfaceGradient: 'linear-gradient(165deg, #e1eefa 0%, #f5f8fb 43%, #edf2f8 100%)',
-  stageGradient: 'linear-gradient(150deg, #f9fcff 0%, #d8e6f6 100%)',
-  darkStageGradient: 'linear-gradient(147deg, #17365e 0%, #0b1930 100%)',
-  canopyGradient: 'linear-gradient(180deg, #080f20 0%, #0d203d 55%, #153158 100%)',
-  canopyGlass: 'rgba(23, 43, 70, 0.74)',
-  canopyGlassActive: 'rgba(36, 72, 117, 0.92)',
-  canopyLine: 'rgba(172, 199, 240, 0.22)',
-  canopyRim: 'rgba(216, 231, 245, 0.44)',
-  canopyMuted: '#bfcde2',
-  canopyAccent: '#adceff',
+  surfaceGradient: 'linear-gradient(180deg, #F6F5F2 0%, #F2F0EB 100%)',
+  stageGradient: 'linear-gradient(155deg, #FAF9F6 0%, #ECEAE4 100%)',
+  darkStageGradient: 'linear-gradient(150deg, #1E2026 0%, #0E0F11 100%)',
+  canopyGradient: 'linear-gradient(180deg, #0E0F11 0%, #15161A 58%, #1C1E23 100%)',
+  canopyGlass: 'rgba(255, 255, 255, 0.07)',
+  canopyGlassActive: 'rgba(255, 255, 255, 0.16)',
+  canopyLine: 'rgba(255, 255, 255, 0.12)',
+  canopyRim: 'rgba(255, 255, 255, 0.24)',
+  canopyMuted: '#A1A1AA',
+  canopyAccent: '#E4E4E7',
 } as const;
 
 export const SPACING = {
@@ -123,8 +121,8 @@ export const RADIUS = {
   md: 14,
   lg: 16,
   xl: 20,
-  card: 16,
-  modal: 20,
+  card: 18,
+  modal: 24,
   pill: 999,
   round: 999,
 } as const;
@@ -134,19 +132,19 @@ export const TYPOGRAPHY = {
     fontFamily: FONTS.extraBold,
     fontSize: 32,
     lineHeight: 38,
-    letterSpacing: -0.6,
+    letterSpacing: -0.7,
   },
   h1: {
     fontFamily: FONTS.extraBold,
     fontSize: 26,
     lineHeight: 32,
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
   h2: {
     fontFamily: FONTS.extraBold,
     fontSize: 19,
     lineHeight: 25,
-    letterSpacing: -0.2,
+    letterSpacing: -0.25,
   },
   h3: {
     fontFamily: FONTS.bold,
@@ -208,30 +206,30 @@ export const HIT_SLOP = {
 export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
   card: Platform.select({
     ios: {
-      shadowColor: '#0a0c10',
+      shadowColor: '#0E0F11',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.05,
-      shadowRadius: 6,
+      shadowOpacity: 0.04,
+      shadowRadius: 8,
     },
     android: { elevation: 1 },
     default: {},
   }) as ViewStyle,
   modal: Platform.select({
     ios: {
-      shadowColor: '#0a0c10',
+      shadowColor: '#0E0F11',
       shadowOffset: { width: 0, height: 14 },
-      shadowOpacity: 0.18,
+      shadowOpacity: 0.16,
       shadowRadius: 28,
     },
-    android: { elevation: 12 },
+    android: { elevation: 10 },
     default: {},
   }) as ViewStyle,
   floating: Platform.select({
     ios: {
-      shadowColor: '#2455eb',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.24,
-      shadowRadius: 14,
+      shadowColor: '#0E0F11',
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.12,
+      shadowRadius: 18,
     },
     android: { elevation: 6 },
     default: {},

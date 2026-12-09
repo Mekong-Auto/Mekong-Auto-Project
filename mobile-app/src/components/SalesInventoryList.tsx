@@ -3,7 +3,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useCallback, type ReactElement } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Platform,
   RefreshControl,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, { type ScrollHandlerProcessed } from 'react-native-reanimated';
 import {
   AUTOMOTIVE,
   COLORS,
@@ -87,6 +87,7 @@ export interface SalesInventoryListProps {
   refreshing: boolean;
   onRefresh: () => void;
   formatMoney: (value: number) => string;
+  onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
 }
 
 export function SalesInventoryList({
@@ -108,6 +109,7 @@ export function SalesInventoryList({
   refreshing,
   onRefresh,
   formatMoney,
+  onScroll,
 }: SalesInventoryListProps) {
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
 
@@ -337,12 +339,14 @@ export function SalesInventoryList({
   );
 
   return (
-    <FlatList
+    <Animated.FlatList
       data={inventoryError ? [] : inventory}
       keyExtractor={(item) => item.vin}
       renderItem={renderItem}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={listEmpty}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"

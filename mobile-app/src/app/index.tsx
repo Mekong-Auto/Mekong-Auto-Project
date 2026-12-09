@@ -1,11 +1,8 @@
 // src/app/index.tsx
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  Animated,
-  Easing,
   Keyboard,
   KeyboardAvoidingView,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -16,152 +13,447 @@ import {
   TouchableOpacity,
   useWindowDimensions,
   View,
-  type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useReducedMotion } from 'react-native-reanimated';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, SPACING } from '../theme/tokens';
-import { hapticMedium, hapticSelection, hapticSuccess } from '../utils/haptics';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS } from '../theme/tokens';
 import { BrandIntro } from '../components/BrandIntro';
 import { MekongBrand } from '../components/StaffShell';
+import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
 import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
 import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
+import { hapticError, hapticMedium, hapticSelection, hapticSuccess } from '../utils/haptics';
 
-const HERO_IMAGE = require('../../assets/images/brand/hilux-midnight.webp');
+const SHOWROOM_MODELS = [
+  {
+    id: 'hilux',
+    label: 'Hilux',
+    caption: 'HILUX ADVENTURE 4x4 · SHOWROOM 3S',
+    image: require('../../assets/images/catalog/cutout-hiluxadv-3u5.webp'),
+  },
+  {
+    id: 'cross',
+    label: 'Corolla Cross',
+    caption: 'COROLLA CROSS 1.8 HEV · SHOWROOM 3S',
+    image: require('../../assets/images/catalog/cutout-cross2026-218.webp'),
+  },
+  {
+    id: 'camry',
+    label: 'Camry HEV',
+    caption: 'CAMRY 2.5 HEV · SHOWROOM 3S',
+    image: require('../../assets/images/catalog/cutout-camry2026-089.webp'),
+  },
+] as const;
+
+const SHOWROOM_HORIZON_BLUR = require('../../assets/images/brand/showroom-horizon-blur.webp');
+const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 type Step = 'welcome' | 'login';
 let hasVisitedAuth = false;
 
-const AUTH = {
-  background: AUTOMOTIVE.authBackground,
-  panel: 'rgba(23, 43, 70, 0.65)',
-  input: 'rgba(4, 14, 30, 0.55)',
-  line: 'rgba(172, 199, 240, 0.25)',
-  rim: 'rgba(192, 212, 247, 0.48)',
-  muted: '#bfcde2',
-  accent: '#adceff',
-  silver: '#d8e7f5',
-  silverEdge: '#edf5ff',
-  selected: '#244875',
-};
-const nativeGlass = Platform.OS === 'ios' && isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
-const nativeMotion = Platform.OS !== 'web';
-const webBlur = Platform.OS === 'web' ? ({ backdropFilter: 'blur(22px)' } as ViewStyle) : undefined;
 const subscribeToStartupPreference = () => () => {};
 const serverMotionPreference = () => false;
 
-const THUMB_SIZE = 44;
-const TRACK_PADDING = 5;
-const SWIPE_MARKERS = [0, 1, 2, 3];
-const SWIPE_THRESHOLD = 0.8;
 const technicianUsername = USE_WORKSHOP_TECH_API ? 'technician' : 'tech';
 const staffRoles = [
-  { role: 'SERVICE_ADVISOR', user: 'advisor', label: 'Cố vấn', icon: 'clipboard-outline', route: '/advisor/dashboard',
-    mode: USE_IDENTITY_WORKSHOP ? 'identity' : USE_WORKSHOP_INTAKE_API ? 'workshop' : 'demo' },
-  { role: 'TECHNICIAN', user: technicianUsername, label: 'Kỹ thuật viên', icon: 'construct-outline', route: '/technician/dashboard',
-    mode: USE_IDENTITY_WORKSHOP ? 'identity' : USE_WORKSHOP_TECH_API ? 'workshop' : 'demo' },
-  { role: 'CAR_SALES_STAFF', user: 'sales', label: 'Bán hàng', icon: 'car-sport-outline', route: '/sales/dashboard',
-    mode: USE_MOCK_API ? 'demo' : 'identity' },
+  {
+    role: 'SERVICE_ADVISOR',
+    user: 'advisor',
+    label: 'Cố vấn',
+    fullLabel: 'Cố vấn dịch vụ',
+    icon: 'clipboard-outline',
+    route: '/advisor/dashboard',
+    mode: USE_IDENTITY_WORKSHOP ? 'identity' : USE_WORKSHOP_INTAKE_API ? 'workshop' : 'demo',
+  },
+  {
+    role: 'TECHNICIAN',
+    user: technicianUsername,
+    label: 'Kỹ thuật',
+    fullLabel: 'Kỹ thuật viên',
+    icon: 'construct-outline',
+    route: '/technician/dashboard',
+    mode: USE_IDENTITY_WORKSHOP ? 'identity' : USE_WORKSHOP_TECH_API ? 'workshop' : 'demo',
+  },
+  {
+    role: 'CAR_SALES_STAFF',
+    user: 'sales',
+    label: 'Bán hàng',
+    fullLabel: 'Tư vấn bán hàng',
+    icon: 'car-sport-outline',
+    route: '/sales/dashboard',
+    mode: USE_MOCK_API ? 'demo' : 'identity',
+  },
 ] as const;
 const identityRoles = staffRoles.filter(({ mode }) => mode === 'identity').map(({ role }) => role);
 
 function roleForUsername(username: string) {
-  return staffRoles.find(({ user, role }) => user === username ||
-    (role === 'SERVICE_ADVISOR' && username === 'service.advisor') ||
-    (role === 'TECHNICIAN' && ['tech', 'tech.staff01', 'tech.staff02'].includes(username)));
+  return staffRoles.find(
+    ({ user, role }) =>
+      user === username ||
+      (role === 'SERVICE_ADVISOR' && username === 'service.advisor') ||
+      (role === 'TECHNICIAN' && ['tech', 'tech.staff01', 'tech.staff02'].includes(username)),
+  );
 }
 
-function StartControl({ onComplete, reducedMotion }: { onComplete: () => void; reducedMotion: boolean }) {
-  const [trackWidth, setTrackWidth] = useState(0);
-  const [translateX] = useState(() => new Animated.Value(0));
-  const maxX = Math.max(trackWidth - THUMB_SIZE - TRACK_PADDING * 2, 0);
+/**
+ * Diagonal metallic gloss shimmer beam sweeping smoothly across CTA pill buttons.
+ */
+function ButtonGlossSweep({
+  tone,
+  reducedMotion,
+}: {
+  tone: 'onDark' | 'onLight';
+  reducedMotion: boolean;
+}) {
+  const sheenX = useSharedValue(-160);
 
-  const panResponder = useMemo(() => {
-    const springBack = () => {
-      if (reducedMotion) {
-        translateX.setValue(0);
-        return;
-      }
-      Animated.spring(translateX, {
-        toValue: 0,
-        useNativeDriver: nativeMotion,
-        bounciness: 6,
-      }).start();
-    };
+  useEffect(() => {
+    if (reducedMotion) return;
+    sheenX.set(-160);
+    sheenX.set(
+      withDelay(
+        600,
+        withRepeat(
+          withSequence(
+            withTiming(460, { duration: 1250, easing: Easing.inOut(Easing.quad) }),
+            withDelay(2000, withTiming(-160, { duration: 0 })),
+          ),
+          -1,
+          false,
+        ),
+      ),
+    );
+  }, [reducedMotion, sheenX]);
 
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_, gesture) => {
-        translateX.setValue(Math.min(Math.max(gesture.dx, 0), maxX));
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) {
-          hapticMedium();
-          onComplete();
-        } else if (maxX > 0 && gesture.dx >= maxX * SWIPE_THRESHOLD) {
-          hapticMedium();
-          if (reducedMotion) {
-            onComplete();
-            return;
-          }
-          Animated.timing(translateX, {
-            toValue: maxX,
-            duration: 120,
-            useNativeDriver: nativeMotion,
-          }).start(({ finished }) => {
-            if (finished) onComplete();
-          });
-        } else {
-          springBack();
-        }
-      },
-      onPanResponderTerminate: springBack,
-    });
-  }, [maxX, onComplete, reducedMotion, translateX]);
+  const sweepStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: sheenX.get() }, { skewX: '-22deg' }],
+  }));
 
-  const cueOpacity = translateX.interpolate({
-    inputRange: [0, maxX || 1],
-    outputRange: [0.85, 0],
-    extrapolate: 'clamp',
-  });
+  if (reducedMotion) return null;
 
   return (
-    <View onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Đăng nhập nhân viên"
-        accessibilityHint="Chạm hoặc vuốt sang phải để mở màn hình đăng nhập"
-        onPress={onComplete}
-        style={({ pressed }) => [styles.swipeTrack, pressed && styles.swipePressed]}
-      >
-        <View pointerEvents="none" style={[styles.trackMaterial, webBlur]} />
-        <Animated.View style={[styles.swipeCue, { opacity: cueOpacity }]} pointerEvents="none">
-          {SWIPE_MARKERS.map((marker) => (
-            <Ionicons key={marker} name="chevron-forward" size={12} color={AUTH.silver} />
-          ))}
-        </Animated.View>
-        <View pointerEvents="none" style={styles.swipeTarget}>
-          <Ionicons name="checkmark" size={18} color={AUTH.silverEdge} />
-        </View>
-      </Pressable>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.btnGlossTrack,
+        tone === 'onDark' ? styles.btnGlossOnDark : styles.btnGlossOnLight,
+        sweepStyle,
+      ]}
+    />
+  );
+}
 
-      <View style={styles.swipeThumbPosition} pointerEvents="box-none">
-        <Animated.View
+/**
+ * Aura-style expanding Login logo reveal (Screen_Recording_2026-12-09_125452.mp4):
+ * Emblem appears centered first, then smoothly glides left as "MekongAuto" slides
+ * out cleanly from behind it.
+ */
+function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
+  const emblemOp = useSharedValue(reducedMotion ? 1 : 0);
+  const emblemScale = useSharedValue(reducedMotion ? 1 : 0.86);
+  const wordWidth = useSharedValue(reducedMotion ? 168 : 0);
+  const wordGap = useSharedValue(reducedMotion ? 10 : 0);
+  const wordX = useSharedValue(reducedMotion ? 0 : -18);
+  const wordOp = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      emblemOp.set(1);
+      emblemScale.set(1);
+      wordWidth.set(168);
+      wordGap.set(10);
+      wordX.set(0);
+      wordOp.set(1);
+      return;
+    }
+    emblemOp.set(withTiming(1, { duration: 280, easing: EASE_OUT }));
+    emblemScale.set(withSpring(1, { duration: 420, dampingRatio: 0.82 }));
+    wordWidth.set(withDelay(240, withTiming(168, { duration: 540, easing: EASE_OUT })));
+    wordGap.set(withDelay(240, withTiming(10, { duration: 460, easing: EASE_OUT })));
+    wordX.set(withDelay(260, withTiming(0, { duration: 520, easing: EASE_OUT })));
+    wordOp.set(withDelay(280, withTiming(1, { duration: 420, easing: EASE_OUT })));
+  }, [emblemOp, emblemScale, reducedMotion, wordGap, wordOp, wordWidth, wordX]);
+
+  const emblemStyle = useAnimatedStyle(() => ({
+    opacity: emblemOp.get(),
+    transform: [{ scale: emblemScale.get() }],
+  }));
+
+  const wordClipStyle = useAnimatedStyle(() => ({
+    width: wordWidth.get(),
+    marginLeft: wordGap.get(),
+  }));
+
+  const wordTextStyle = useAnimatedStyle(() => ({
+    opacity: wordOp.get(),
+    transform: [{ translateX: wordX.get() }],
+  }));
+
+  return (
+    <View style={styles.auraBrandRow} accessible accessibilityLabel="Mekong Auto 3S">
+      <Animated.View style={emblemStyle}>
+        <Image
+          source={EMBLEM_DARK}
+          style={styles.auraEmblemImg}
+          contentFit="contain"
           accessible={false}
-          importantForAccessibility="no-hide-descendants"
-          style={[styles.swipeThumb, { transform: [{ translateX }] }]}
-          {...panResponder.panHandlers}
-        >
-          <Ionicons name="car-sport-outline" size={22} color={AUTH.background} />
+        />
+      </Animated.View>
+      <Animated.View style={[styles.auraWordClip, wordClipStyle]}>
+        <Animated.View style={[styles.auraWordInner, wordTextStyle]}>
+          <Text style={styles.auraWordWhite} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            Mekong
+          </Text>
+          <Text style={styles.auraWordCobalt} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            Auto
+          </Text>
+        </Animated.View>
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * Real Automotive Showroom Depth Stage (Hilux / Corolla Cross / Camry HEV).
+ * Strictly limited to 2 background depth layers behind the sharp foreground vehicle:
+ *   1. Distant 24px Gaussian-blurred architectural horizon backdrop (opacity 0.22) with delayed parallax.
+ *   2. Soft same-tone monochrome radial glow centered behind the car (diameter <= 50% viewport width, ~8% brighter than #0A0B0E).
+ */
+function ShowroomTurntableStage({ reducedMotion }: { reducedMotion: boolean }) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const current = SHOWROOM_MODELS[activeIdx];
+
+  const carX = useSharedValue(reducedMotion ? 0 : 34);
+  const carOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const breathScale = useSharedValue(1);
+  const depthOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const horizonParallaxX = useSharedValue(0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      depthOpacity.set(1);
+      return;
+    }
+    depthOpacity.set(withDelay(120, withTiming(1, { duration: 520, easing: EASE_OUT })));
+    breathScale.set(
+      withRepeat(
+        withSequence(
+          withTiming(1.02, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
+          withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
+        ),
+        -1,
+        false,
+      ),
+    );
+  }, [breathScale, depthOpacity, reducedMotion]);
+
+  useEffect(() => {
+    const targetHorizonX = (1 - activeIdx) * 14; // +14px (Hilux), 0px (Cross), -14px (Camry)
+    if (reducedMotion) {
+      carX.set(0);
+      carOpacity.set(1);
+      horizonParallaxX.set(targetHorizonX);
+      return;
+    }
+    carX.set(34);
+    carOpacity.set(0);
+    carX.set(withSpring(0, { duration: 540, dampingRatio: 0.85 }));
+    carOpacity.set(withTiming(1, { duration: 400, easing: EASE_OUT }));
+
+    // Distant blurred horizon shifts subtly and ~1 beat slower than the vehicle for true depth parallax
+    horizonParallaxX.set(
+      withDelay(
+        120,
+        withTiming(targetHorizonX, {
+          duration: 960,
+          easing: Easing.bezier(0.22, 1, 0.36, 1),
+        }),
+      ),
+    );
+  }, [activeIdx, carOpacity, carX, horizonParallaxX, reducedMotion]);
+
+  const carStyle = useAnimatedStyle(() => ({
+    opacity: carOpacity.get(),
+    transform: [{ translateX: carX.get() }, { scale: breathScale.get() }],
+  }));
+
+  const horizonStyle = useAnimatedStyle(() => ({
+    opacity: depthOpacity.get() * 0.22,
+    transform: [{ translateX: horizonParallaxX.get() }],
+  }));
+
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: depthOpacity.get(),
+  }));
+
+  return (
+    <View style={styles.turntableSection}>
+      <View style={styles.turntableVisual}>
+        {/* Layer 1: Distant heavily blurred (24px Gaussian) minimal horizon silhouette (opacity 22%) with slow parallax */}
+        <Animated.View style={[styles.horizonLayerWrap, horizonStyle]} pointerEvents="none">
+          <Image
+            source={SHOWROOM_HORIZON_BLUR}
+            style={styles.horizonLayerImg}
+            contentFit="cover"
+            accessible={false}
+          />
+        </Animated.View>
+
+        {/* Layer 2: Same-tone soft radial glow (<= 50% width, ~8% brighter) + sleek showroom turntable rings */}
+        <Animated.View style={[StyleSheet.absoluteFill, glowStyle]} pointerEvents="none">
+          <Svg width="100%" height="100%" viewBox="0 0 360 240" preserveAspectRatio="xMidYMid meet">
+            <Defs>
+              <RadialGradient id="sameToneHalo" cx="50%" cy="46%" rx="24%" ry="36%">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.09" />
+                <Stop offset="48%" stopColor="#FFFFFF" stopOpacity="0.035" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </RadialGradient>
+              <RadialGradient id="floorPool" cx="50%" cy="50%" rx="50%" ry="50%">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.11" />
+                <Stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.03" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </RadialGradient>
+              <LinearGradient id="arcStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.02" />
+                <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.34" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.02" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="360" height="240" fill="url(#sameToneHalo)" />
+            <Ellipse cx="180" cy="196" rx="160" ry="28" fill="url(#floorPool)" />
+            <Ellipse
+              cx="180"
+              cy="196"
+              rx="162"
+              ry="28"
+              fill="none"
+              stroke="url(#arcStroke)"
+              strokeWidth="1.2"
+            />
+            <Ellipse
+              cx="180"
+              cy="196"
+              rx="126"
+              ry="17"
+              fill="none"
+              stroke="rgba(255,255,255,0.08)"
+              strokeWidth="1"
+            />
+          </Svg>
+        </Animated.View>
+
+        {/* Foreground: Crisp sharp studio vehicle photograph */}
+        <Animated.View style={[styles.turntableCarWrap, carStyle]}>
+          <Image
+            source={current.image}
+            style={styles.turntableCarImg}
+            contentFit="contain"
+            accessibilityLabel={current.caption}
+            accessible
+          />
         </Animated.View>
       </View>
+
+      <Text style={styles.turntableCaption} maxFontSizeMultiplier={1.15}>
+        {current.caption}
+      </Text>
+
+      {/* Interactive model switcher */}
+      <View style={styles.modelPillRow} accessibilityRole="tablist">
+        {SHOWROOM_MODELS.map((model, idx) => {
+          const selected = idx === activeIdx;
+          return (
+            <Pressable
+              key={model.id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                hapticSelection();
+                setActiveIdx(idx);
+              }}
+              style={[styles.modelPill, selected && styles.modelPillActive]}
+            >
+              <Text
+                style={[styles.modelPillText, selected && styles.modelPillTextActive]}
+                maxFontSizeMultiplier={1.15}
+              >
+                {model.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Full-screen "Đang đăng nhập…" -> "Chào mừng trở lại" orbital emblem interstitial (video_2.mp4).
+ */
+function SigningInOverlay({
+  phase,
+  reducedMotion,
+}: {
+  phase: 'signing' | 'welcome';
+  reducedMotion: boolean;
+}) {
+  const spin = useSharedValue(0);
+  const pulse = useSharedValue(0.95);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    spin.set(withRepeat(withTiming(360, { duration: 1800, easing: Easing.linear }), -1, false));
+    pulse.set(
+      withRepeat(
+        withSequence(
+          withTiming(1.04, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0.96, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+        ),
+        -1,
+        false,
+      ),
+    );
+  }, [pulse, reducedMotion, spin]);
+
+  const orbitStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spin.get()}deg` }],
+  }));
+
+  const emblemStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulse.get() }],
+  }));
+
+  return (
+    <View style={styles.signingOverlay} accessibilityLiveRegion="polite">
+      <View style={styles.signingCenter}>
+        <Animated.View style={[styles.signingOrbit, orbitStyle]} pointerEvents="none">
+          <View style={styles.signingSparkleTop} />
+          <View style={styles.signingSparkleBottom} />
+        </Animated.View>
+        <Animated.View style={emblemStyle}>
+          <Image source={EMBLEM_DARK} style={styles.signingEmblem} contentFit="contain" accessible={false} />
+        </Animated.View>
+      </View>
+      <Text style={styles.signingLabel}>
+        {phase === 'welcome' ? 'Chào mừng trở lại' : 'Đang đăng nhập…'}
+      </Text>
     </View>
   );
 }
@@ -174,81 +466,186 @@ export default function AuthRoute() {
 
 function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const devicePrefersReducedMotion = useReducedMotion();
-  // Use the same first render on the web server and during hydration.
-  const reducedMotion = useSyncExternalStore(subscribeToStartupPreference, () => devicePrefersReducedMotion, serverMotionPreference);
+  const reducedMotion = useSyncExternalStore(
+    subscribeToStartupPreference,
+    () => devicePrefersReducedMotion,
+    serverMotionPreference,
+  );
   const [step, setStep] = useState<Step>(initialStep);
-  const [showIntro, setShowIntro] = useState(() => initialStep === 'welcome' && !hasVisitedAuth && !reducedMotion);
+  const [showIntro, setShowIntro] = useState(
+    () => initialStep === 'welcome' && !hasVisitedAuth && !reducedMotion,
+  );
   const introVisible = showIntro && !reducedMotion;
-  const [sceneProgress] = useState(() => new Animated.Value(1));
-  const departure = useRef<Animated.CompositeAnimation | null>(null);
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<MobileStaffRole>();
   const [showPassword, setShowPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [authOverlayPhase, setAuthOverlayPhase] = useState<'signing' | 'welcome' | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
+  const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const { width, height } = useWindowDimensions();
-  const compact = width < 360 || height < 700;
+  const compact = width < 360 || height < 720;
 
-  const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+  // UI-thread Reanimated values for staggered Welcome choreography, rising Login sheet & error shake
+  const welcomeBrandOp = useSharedValue(reducedMotion ? 1 : 0);
+  const welcomeTitleY = useSharedValue(reducedMotion ? 0 : 22);
+  const welcomeTitleOp = useSharedValue(reducedMotion ? 1 : 0);
+  const welcomeCtaY = useSharedValue(reducedMotion ? 0 : 22);
+  const welcomeCtaOp = useSharedValue(reducedMotion ? 1 : 0);
+  const arrowNudge = useSharedValue(0);
+
+  const sheetY = useSharedValue(reducedMotion ? 0 : 28);
+  const sheetOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const shakeX = useSharedValue(0);
+
   const inferredRole = roleForUsername(username.trim().toLowerCase());
   const loginRole = staffRoles.find(({ role }) => role === selectedRole) ?? inferredRole;
-  const loginHint = loginRole?.mode === 'identity' ? 'Dùng tài khoản nhân viên do nhóm cấp.'
-    : loginRole?.mode === 'workshop' ? 'Dùng mật khẩu Workshop của tài khoản này.'
-    : loginRole?.mode === 'demo' ? 'Tài khoản demo dùng mật khẩu 123.' : 'Chọn vai trò hoặc nhập tài khoản của bạn.';
-
-  useEffect(() => { hasVisitedAuth = true; }, []);
-  const finishIntro = useCallback(() => setShowIntro(false), []);
 
   useEffect(() => {
-    if (reducedMotion) return;
-    const arrival = Animated.timing(sceneProgress, {
-      toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: nativeMotion,
-    });
-    arrival.start();
-    return () => arrival.stop();
-  }, [reducedMotion, sceneProgress, step]);
+    hasVisitedAuth = true;
+  }, []);
 
-  useEffect(() => () => departure.current?.stop(), []);
-
-  const changeStep = useCallback((next: Step) => {
-    if (next === step || departure.current) return;
-    if (next === 'welcome') Keyboard.dismiss();
+  useEffect(() => {
+    if (step !== 'welcome' || introVisible) return;
     if (reducedMotion) {
-      setStep(next);
+      welcomeBrandOp.set(1);
+      welcomeTitleY.set(0);
+      welcomeTitleOp.set(1);
+      welcomeCtaY.set(0);
+      welcomeCtaOp.set(1);
+      arrowNudge.set(0);
       return;
     }
-    const animation = Animated.timing(sceneProgress, {
-      toValue: 0, duration: 115, easing: Easing.in(Easing.quad), useNativeDriver: nativeMotion,
-    });
-    departure.current = animation;
-    animation.start(({ finished }) => {
-      departure.current = null;
-      if (finished) setStep(next);
-    });
-  }, [reducedMotion, sceneProgress, step]);
-  const openLogin = useCallback(() => changeStep('login'), [changeStep]);
-  const sceneMotion = {
-    opacity: sceneProgress,
-    transform: [{ translateY: sceneProgress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
-  };
+    welcomeBrandOp.set(0);
+    welcomeTitleY.set(22);
+    welcomeTitleOp.set(0);
+    welcomeCtaY.set(22);
+    welcomeCtaOp.set(0);
+
+    welcomeBrandOp.set(withTiming(1, { duration: 420, easing: EASE_OUT }));
+    welcomeTitleOp.set(withDelay(80, withTiming(1, { duration: 460, easing: EASE_OUT })));
+    welcomeTitleY.set(withDelay(80, withTiming(0, { duration: 520, easing: EASE_OUT })));
+    welcomeCtaOp.set(withDelay(260, withTiming(1, { duration: 460, easing: EASE_OUT })));
+    welcomeCtaY.set(withDelay(260, withTiming(0, { duration: 520, easing: EASE_OUT })));
+    arrowNudge.set(
+      withDelay(
+        800,
+        withRepeat(
+          withSequence(
+            withTiming(4, { duration: 750, easing: Easing.inOut(Easing.sin) }),
+            withTiming(0, { duration: 750, easing: Easing.inOut(Easing.sin) }),
+          ),
+          -1,
+          false,
+        ),
+      ),
+    );
+  }, [
+    arrowNudge,
+    introVisible,
+    reducedMotion,
+    step,
+    welcomeBrandOp,
+    welcomeCtaOp,
+    welcomeCtaY,
+    welcomeTitleOp,
+    welcomeTitleY,
+  ]);
+
+  useEffect(() => {
+    if (step !== 'login') return;
+    if (reducedMotion) {
+      sheetY.set(0);
+      sheetOpacity.set(1);
+      return;
+    }
+    sheetY.set(28);
+    sheetOpacity.set(0);
+    sheetY.set(withTiming(0, { duration: MOTION.sheetDuration, easing: EASE_OUT }));
+    sheetOpacity.set(withTiming(1, { duration: 240, easing: EASE_OUT }));
+  }, [reducedMotion, sheetOpacity, sheetY, step]);
+
+  const finishIntro = useCallback(() => setShowIntro(false), []);
+
+  const triggerShake = useCallback(() => {
+    hapticError();
+    if (reducedMotion) return;
+    shakeX.set(
+      withSequence(
+        withTiming(-8, { duration: 55 }),
+        withTiming(8, { duration: 55 }),
+        withTiming(-6, { duration: 55 }),
+        withTiming(6, { duration: 55 }),
+        withTiming(0, { duration: 55 }),
+      ),
+    );
+  }, [reducedMotion, shakeX]);
+
+  const welcomeBrandStyle = useAnimatedStyle(() => ({
+    opacity: welcomeBrandOp.get(),
+  }));
+
+  const welcomeTitleStyle = useAnimatedStyle(() => ({
+    opacity: welcomeTitleOp.get(),
+    transform: [{ translateY: welcomeTitleY.get() }],
+  }));
+
+  const welcomeCtaStyle = useAnimatedStyle(() => ({
+    opacity: welcomeCtaOp.get(),
+    transform: [{ translateY: welcomeCtaY.get() }],
+  }));
+
+  const arrowNudgeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: arrowNudge.get() }],
+  }));
+
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: sheetOpacity.get(),
+    transform: [{ translateY: sheetY.get() }],
+  }));
+
+  const formShakeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shakeX.get() }],
+  }));
+
+  const completeSignIn = useCallback(
+    async (route: '/advisor/dashboard' | '/technician/dashboard' | '/sales/dashboard') => {
+      setAuthOverlayPhase('welcome');
+      hapticSuccess();
+      await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 80 : 460));
+      router.replace(route);
+    },
+    [reducedMotion, router],
+  );
 
   const handleLogin = async () => {
     if (signingIn) return;
     const cleanUser = username.trim().toLowerCase();
-    if (!cleanUser || !password.trim()) {
-      showModal({
-        type: 'error',
-        title: 'Thiếu thông tin đăng nhập',
-        message: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu để truy cập hệ thống Mekong Auto 3S.',
-      });
+    const nextErrors: { username?: string; password?: string } = {};
+    if (!cleanUser) nextErrors.username = 'Vui lòng nhập tài khoản nhân viên.';
+    if (!password.trim()) nextErrors.password = 'Vui lòng nhập mật khẩu.';
+    if (nextErrors.username || nextErrors.password) {
+      setFieldErrors(nextErrors);
+      triggerShake();
       return;
     }
+    setFieldErrors({});
+    Keyboard.dismiss();
 
-    const allowedRoles = loginRole ? (loginRole.mode === 'identity' ? [loginRole.role] : []) : identityRoles;
+    const allowedRoles = loginRole
+      ? loginRole.mode === 'identity'
+        ? [loginRole.role]
+        : []
+      : identityRoles;
+
     if (allowedRoles.length) {
       setSigningIn(true);
+      setAuthOverlayPhase('signing');
       let authenticated = false;
       try {
         const role = await identitySession.signIn(username, password, allowedRoles);
@@ -256,12 +653,11 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         if (role === 'SERVICE_ADVISOR') await workshopIntakeService.verifyIdentityAccess();
         if (role === 'TECHNICIAN') await workshopTechnicianService.verifyIdentityAccess();
         const destination = staffRoles.find((item) => item.role === role);
-        if (destination) {
-          hapticSuccess();
-          router.replace(destination.route);
-        }
+        if (destination) await completeSignIn(destination.route);
       } catch (error) {
         if (authenticated) await identitySession.signOut();
+        setAuthOverlayPhase(null);
+        triggerShake();
         showModal({
           type: 'error',
           title: authenticated ? 'Không thể vào Workshop' : 'Không thể đăng nhập nhân viên',
@@ -272,15 +668,20 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       }
     } else if (loginRole?.mode === 'workshop' && inferredRole?.role === loginRole.role) {
       setSigningIn(true);
+      setAuthOverlayPhase('signing');
       try {
         if (loginRole.role === 'SERVICE_ADVISOR') {
           await workshopIntakeService.signIn(cleanUser, password);
         } else {
-          await workshopTechnicianService.signIn(cleanUser === 'tech' ? technicianUsername : cleanUser, password);
+          await workshopTechnicianService.signIn(
+            cleanUser === 'tech' ? technicianUsername : cleanUser,
+            password,
+          );
         }
-        hapticSuccess();
-        router.replace(loginRole.route);
+        await completeSignIn(loginRole.route);
       } catch (error) {
+        setAuthOverlayPhase(null);
+        triggerShake();
         showModal({
           type: 'error',
           title: 'Không thể đăng nhập Workshop',
@@ -290,200 +691,298 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         setSigningIn(false);
       }
     } else if (loginRole?.mode === 'demo' && cleanUser === loginRole.user && password === '123') {
-      hapticSuccess();
-      router.replace(loginRole.route);
+      setSigningIn(true);
+      setAuthOverlayPhase('signing');
+      await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 60 : 380));
+      await completeSignIn(loginRole.route);
     } else {
+      triggerShake();
       showModal({
         type: 'error',
         title: 'Xác thực không thành công',
-        message:
-          'Kiểm tra lại tài khoản, mật khẩu và vai trò đã chọn.',
+        message: 'Kiểm tra lại tài khoản, mật khẩu và vai trò đã chọn.',
       });
     }
   };
 
   if (step === 'welcome') {
+    // Render ONLY ONE screen at a time: while splash intro is active, do NOT mount Welcome underneath.
+    if (introVisible) {
+      return (
+        <View style={styles.container}>
+          <StatusBar barStyle="light-content" />
+          <BrandIntro onFinish={finishIntro} />
+        </View>
+      );
+    }
+
     return (
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
-        <Animated.View style={[styles.welcomeFrame, sceneMotion]}
-          accessibilityElementsHidden={introVisible}
-          importantForAccessibility={introVisible ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={introVisible ? 'none' : 'auto'}>
-          <Image source={HERO_IMAGE} style={styles.fullPhoto} contentFit="cover" accessible={false} />
-          <View style={styles.heroShade} pointerEvents="none" />
+
+        <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
-            <ScrollView style={styles.fill} contentContainerStyle={styles.welcomeScroll}
-              showsVerticalScrollIndicator={false}>
-              <View style={styles.welcomeBrand}><MekongBrand width={143} variant="dark" /></View>
-              <View style={styles.heroContent}>
-                <Text accessibilityRole="header" accessibilityLabel="Vận hành đại lý 3S"
-                  style={[styles.heroTitle, compact && styles.heroTitleCompact]}>
-                  {'Vận hành\n'}<Text style={styles.heroTitleAccent}>đại lý 3S</Text>
+            <ScrollView
+              style={styles.fill}
+              contentContainerStyle={styles.welcomeScroll}
+              showsVerticalScrollIndicator={false}
+            >
+              <Animated.View style={[styles.welcomeBrand, welcomeBrandStyle]}>
+                <MekongBrand width={144} variant="dark" />
+              </Animated.View>
+
+              <Animated.View style={[styles.heroContent, welcomeTitleStyle]}>
+                <Text
+                  accessibilityRole="header"
+                  accessibilityLabel="Mekong Auto — Vận hành chuẩn 3S"
+                  style={[styles.heroTitle, compact && styles.heroTitleCompact]}
+                >
+                  {'Mekong Auto\n'}
+                  <Text style={styles.heroTitleMuted}>Vận hành chuẩn 3S</Text>
                 </Text>
-                <Text style={styles.heroSub}>Tiếp nhận xe, theo dõi công việc tại xưởng và tư vấn bán hàng.</Text>
-              </View>
-              <View style={styles.welcomeActions}>
-                <StartControl onComplete={openLogin} reducedMotion={reducedMotion} />
-              </View>
+              </Animated.View>
+
+              <ShowroomTurntableStage reducedMotion={reducedMotion} />
+
+              <Animated.View style={[styles.welcomeBottom, welcomeCtaStyle]}>
+                <View style={styles.getStartedRow}>
+                  <MotionPressable
+                    haptic="medium"
+                    style={styles.getStartedMainFlex}
+                    contentStyle={styles.getStartedBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Bắt đầu đăng nhập nhân viên"
+                    onPress={() => {
+                      hapticMedium();
+                      setStep('login');
+                    }}
+                  >
+                    <ButtonGlossSweep tone="onLight" reducedMotion={reducedMotion} />
+                    <Text style={styles.getStartedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                      Bắt đầu ngay
+                    </Text>
+                  </MotionPressable>
+
+                  <MotionPressable
+                    haptic="medium"
+                    contentStyle={styles.getStartedCircle}
+                    accessibilityRole="button"
+                    accessibilityLabel="Mở màn hình đăng nhập"
+                    onPress={() => {
+                      hapticMedium();
+                      setStep('login');
+                    }}
+                  >
+                    <Animated.View style={arrowNudgeStyle}>
+                      <Ionicons name="arrow-forward" size={20} color={COLORS.white} accessible={false} />
+                    </Animated.View>
+                  </MotionPressable>
+                </View>
+              </Animated.View>
             </ScrollView>
           </SafeAreaView>
-        </Animated.View>
-        {introVisible && <BrandIntro onFinish={finishIntro} />}
+        </View>
       </View>
     );
   }
 
   return (
-    <Animated.View style={[styles.container, sceneMotion]}>
+    <View style={styles.container}>
       <StatusBar barStyle="light-content" />
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <View style={styles.loginPhoto}>
-          <Image source={HERO_IMAGE} style={styles.fullPhoto} contentFit="cover"
-            contentPosition={{ top: '100%' }} blurRadius={nativeGlass ? 0 : 9} accessible={false} />
-          <View style={styles.loginShade} />
+      <View style={styles.loginTopMeshWrap}>
+        {/* Pure Obsidian Black to Platinum-White Mist SVG mesh gradient (zero navy tint) */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
+            <Defs>
+              <LinearGradient id="loginBase" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0%" stopColor="#08090B" />
+                <Stop offset="52%" stopColor="#17181C" />
+                <Stop offset="100%" stopColor="#3B3E46" />
+              </LinearGradient>
+              <RadialGradient id="loginOrbL" cx="18%" cy="94%" rx="60%" ry="58%">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                <Stop offset="60%" stopColor="#D4D4D8" stopOpacity="0.08" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </RadialGradient>
+              <RadialGradient id="loginOrbR" cx="84%" cy="82%" rx="50%" ry="52%">
+                <Stop offset="0%" stopColor="#F4F4F5" stopOpacity="0.22" />
+                <Stop offset="100%" stopColor="#F4F4F5" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect x="0" y="0" width="400" height="280" fill="url(#loginBase)" />
+            <Rect x="0" y="0" width="400" height="280" fill="url(#loginOrbL)" />
+            <Rect x="0" y="0" width="400" height="280" fill="url(#loginOrbR)" />
+          </Svg>
         </View>
-      </View>
-      <SafeAreaView style={styles.fill}>
-        <KeyboardAvoidingView
-          style={styles.fill}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+
+        <SafeAreaView
+          edges={['top', 'left', 'right']}
+          style={[
+            styles.loginTopSafe,
+            compact
+              ? styles.loginTopSafeCompact
+              : { paddingBottom: Math.max(88, Math.round(height * 0.115)) },
+          ]}
         >
+          <View style={styles.loginTopBar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Quay lại màn chào"
+              hitSlop={HIT_SLOP}
+              style={({ pressed }) => [styles.backCircleBtn, pressed && { opacity: 0.7 }]}
+              onPress={() => {
+                Keyboard.dismiss();
+                hapticSelection();
+                setStep('welcome');
+              }}
+            >
+              <Ionicons name="arrow-back" size={20} color={COLORS.white} accessible={false} />
+            </Pressable>
+            <View style={styles.loginHeaderSpacer} />
+          </View>
+          <View
+            style={[
+              styles.loginBrandCenter,
+              compact
+                ? styles.loginBrandCenterCompact
+                : { marginTop: Math.max(54, Math.round(height * 0.072)) },
+            ]}
+          >
+            <AuraLoginBrandReveal reducedMotion={reducedMotion} />
+          </View>
+        </SafeAreaView>
+      </View>
+
+      <KeyboardAvoidingView
+        style={styles.fill}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Animated.View style={[styles.loginSheet, sheetAnimatedStyle]}>
           <ScrollView
-            contentContainerStyle={styles.loginScroll}
+            contentContainerStyle={styles.loginSheetScroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.loginNav}>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Quay lại" style={styles.skipBtn}
-                onPress={() => changeStep('welcome')}>
-                <Ionicons name="arrow-back" size={21} color={COLORS.white} />
-              </TouchableOpacity>
-              <MekongBrand width={126} variant="dark" />
-            </View>
-
-            <Text accessibilityRole="header" accessibilityLabel="Đăng nhập nhân viên"
-              style={[styles.loginHeading, compact && styles.loginHeadingCompact]}>
-              {'Đăng nhập\n'}<Text style={styles.heroTitleAccent}>nhân viên</Text>
+            <Text
+              accessibilityRole="header"
+              style={styles.sheetHeading}
+              maxFontSizeMultiplier={MOTION.maxFontScale}
+            >
+              Chào mừng trở lại
             </Text>
-            <View style={styles.loginCard}>
-              {nativeGlass && (
-                <GlassView style={styles.glassMaterial} glassEffectStyle="regular" colorScheme="dark"
-                  pointerEvents="none" />
+            <Text style={styles.sheetSub}>
+              Đăng nhập để tiếp tục vận hành đại lý Mekong Auto 3S.
+            </Text>
+
+            <Animated.View style={[styles.formBlock, formShakeStyle]}>
+              <View
+                style={[
+                  styles.inputShell,
+                  focusedField === 'username' && styles.inputShellFocused,
+                  Boolean(fieldErrors.username) && styles.inputShellError,
+                ]}
+              >
+                <Ionicons
+                  accessible={false}
+                  name="person-outline"
+                  size={19}
+                  color={
+                    fieldErrors.username
+                      ? COLORS.error
+                      : focusedField === 'username'
+                      ? COLORS.ink
+                      : COLORS.muted
+                  }
+                />
+                <TextInput
+                  style={styles.sheetInput}
+                  accessibilityLabel="Tài khoản nhân viên"
+                  autoComplete="username"
+                  placeholder="Mã nhân viên / Tài khoản"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  onFocus={() => setFocusedField('username')}
+                  onBlur={() => setFocusedField(null)}
+                  placeholderTextColor={COLORS.placeholder}
+                  value={username}
+                  onChangeText={(value) => {
+                    setUsername(value);
+                    if (fieldErrors.username) setFieldErrors((prev) => ({ ...prev, username: undefined }));
+                  }}
+                />
+              </View>
+              {!!fieldErrors.username && (
+                <Text style={styles.fieldErrorText} accessibilityLiveRegion="polite">
+                  {fieldErrors.username}
+                </Text>
               )}
-              <View style={[styles.glassMaterial, styles.glassTint, webBlur]} pointerEvents="none" />
-              <Text style={styles.subtitle}>Chọn vai trò</Text>
-              <View style={styles.quickRoleRow}>
-                {staffRoles.map((item) => {
-                  const isSelected = loginRole?.role === item.role;
-                  return (
-                    <TouchableOpacity
-                      key={item.user}
-                      accessibilityRole="button"
-                      accessibilityLabel={item.label}
-                      disabled={signingIn}
-                      accessibilityState={{ selected: isSelected }}
-                      style={[
-                        styles.quickRoleChip,
-                        isSelected && styles.quickRoleChipActive,
-                      ]}
-                      onPress={() => {
-                        hapticSelection();
-                        setSelectedRole(item.role);
-                        setUsername(item.mode === 'identity' ? '' : item.user);
-                        setPassword(item.mode === 'demo' ? '123' : '');
-                      }}
-                    >
-                      <Ionicons
-                        name={item.icon}
-                        size={19}
-                        color={isSelected ? AUTH.accent : AUTH.muted}
-                        accessible={false}
-                      />
-                      <Text
-                        maxFontSizeMultiplier={MOTION.maxFontScale}
-                        style={[
-                          styles.quickRoleChipText,
-                          isSelected && styles.quickRoleChipTextActive,
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+
+              <View
+                style={[
+                  styles.inputShell,
+                  focusedField === 'password' && styles.inputShellFocused,
+                  Boolean(fieldErrors.password) && styles.inputShellError,
+                ]}
+              >
+                <Ionicons
+                  accessible={false}
+                  name="lock-closed-outline"
+                  size={19}
+                  color={
+                    fieldErrors.password
+                      ? COLORS.error
+                      : focusedField === 'password'
+                      ? COLORS.ink
+                      : COLORS.muted
+                  }
+                />
+                <TextInput
+                  style={styles.sheetInput}
+                  accessibilityLabel="Mật khẩu"
+                  autoComplete="password"
+                  placeholder="Mật khẩu"
+                  secureTextEntry={!showPassword}
+                  onFocus={() => setFocusedField('password')}
+                  onBlur={() => setFocusedField(null)}
+                  placeholderTextColor={COLORS.placeholder}
+                  value={password}
+                  onChangeText={(value) => {
+                    setPassword(value);
+                    if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                  }}
+                  onSubmitEditing={handleLogin}
+                  returnKeyType="go"
+                />
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  hitSlop={HIT_SLOP}
+                  style={styles.eyeBtn}
+                  onPress={() => setShowPassword((prev) => !prev)}
+                >
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={COLORS.muted}
+                  />
+                </TouchableOpacity>
               </View>
+              {!!fieldErrors.password && (
+                <Text style={styles.fieldErrorText} accessibilityLiveRegion="polite">
+                  {fieldErrors.password}
+                </Text>
+              )}
 
-              <View style={styles.fieldGroup}>
-                <View style={[styles.inputBox, focusedField === 'username' && styles.inputFocused]}>
-                  <Ionicons accessible={false} name="person-outline" size={20} color={AUTH.accent} />
-                  <View style={styles.fieldText}>
-                    <Text style={styles.label}>Mã nhân viên / Tài khoản</Text>
-                    <TextInput
-                      style={styles.input}
-                      accessibilityLabel="Tài khoản"
-                      autoComplete="username"
-                      placeholder="Nhập tên tài khoản"
-                      autoCorrect={false}
-                      onFocus={() => setFocusedField('username')}
-                      onBlur={() => setFocusedField(null)}
-                      placeholderTextColor={AUTH.muted}
-                      value={username}
-                      onChangeText={setUsername}
-                      autoCapitalize="none"
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.inputDivider} />
-                <View style={[styles.inputBox, focusedField === 'password' && styles.inputFocused]}>
-                  <Ionicons accessible={false} name="lock-closed-outline" size={20} color={AUTH.accent} />
-                  <View style={styles.fieldText}>
-                    <Text style={styles.label}>Mật khẩu</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Nhập mật khẩu"
-                      onFocus={() => setFocusedField('password')}
-                      onBlur={() => setFocusedField(null)}
-                      returnKeyType="go"
-                      placeholderTextColor={AUTH.muted}
-                      accessibilityLabel="Mật khẩu"
-                      autoComplete="current-password"
-                      onSubmitEditing={handleLogin}
-                      secureTextEntry={!showPassword}
-                      value={password}
-                      onChangeText={setPassword}
-                      autoCapitalize="none"
-                    />
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => setShowPassword(!showPassword)}
-                    style={styles.passwordToggle}
-                    accessibilityRole="button"
-                    accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  >
-                    <Ionicons
-                      name={showPassword ? 'eye-outline' : 'eye-off-outline'}
-                      size={18}
-                      color={AUTH.muted}
-                    />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View style={styles.formHelp}>
-                <Text style={styles.loginHint} accessibilityLiveRegion="polite">{loginHint}</Text>
+              <View style={styles.forgotRow}>
                 <TouchableOpacity
                   accessibilityRole="button"
                   style={styles.forgotBtn}
                   onPress={() =>
                     showModal({
                       type: 'confirm',
-                      title: 'Cấp lại mật khẩu nội bộ',
-                      message: loginRole?.mode === 'workshop'
-                        ? 'Liên hệ người phụ trách Workshop để cấp lại mật khẩu.'
-                        : loginRole?.mode === 'demo' ? 'Tài khoản demo dùng mật khẩu 123.'
-                        : 'Liên hệ Quản trị hệ thống của Mekong Auto 3S để cấp lại mật khẩu nhân viên.',
+                      title: 'Khôi phục mật khẩu nhân viên',
+                      message:
+                        'Mật khẩu tài khoản nội bộ được đặt lại trực tiếp bởi Quản trị hệ thống trên Admin Portal.',
                       actions: [{ label: 'Đã hiểu', variant: 'primary' }],
                     })
                   }
@@ -492,18 +991,74 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
-                style={[styles.signInBtn, signingIn && styles.signInBusy]}
-                activeOpacity={0.85}
-                onPress={handleLogin}
+              <MotionPressable
+                haptic="medium"
+                contentStyle={styles.signInPillBtn}
+                disabled={signingIn}
                 accessibilityRole="button"
                 accessibilityLabel={signingIn ? 'Đang xác thực' : 'Đăng nhập'}
                 accessibilityState={{ disabled: signingIn, busy: signingIn }}
-                disabled={signingIn}
+                onPress={handleLogin}
               >
-                <Text style={styles.signInText}>{signingIn ? 'Đang xác thực…' : 'Đăng nhập'}</Text>
-                <Ionicons name="arrow-forward" size={20} color={AUTH.background} />
-              </TouchableOpacity>
+                <ButtonGlossSweep tone="onDark" reducedMotion={reducedMotion} />
+                <Text style={styles.signInPillText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                  {signingIn ? 'Đang xác thực…' : 'Đăng nhập'}
+                </Text>
+              </MotionPressable>
+            </Animated.View>
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>hoặc chọn nhanh vai trò</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            {/* 3 Role Selection Pills replacing social logins per user request */}
+            <View style={styles.roleStack}>
+              {staffRoles.map((item) => {
+                const isSelected = loginRole?.role === item.role;
+                return (
+                  <MotionPressable
+                    key={item.role}
+                    haptic="selection"
+                    disabled={signingIn}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.fullLabel}
+                    accessibilityState={{ selected: isSelected }}
+                    contentStyle={[
+                      styles.roleRowBtn,
+                      isSelected && styles.roleRowBtnActive,
+                    ]}
+                    onPress={() => {
+                      setFieldErrors({});
+                      setSelectedRole(item.role);
+                      setUsername(item.mode === 'identity' ? '' : item.user);
+                      setPassword(item.mode === 'demo' ? '123' : '');
+                    }}
+                  >
+                    <View style={[styles.roleIconWrap, isSelected && styles.roleIconWrapActive]}>
+                      <Ionicons
+                        name={item.icon}
+                        size={18}
+                        color={isSelected ? COLORS.white : COLORS.ink}
+                        accessible={false}
+                      />
+                    </View>
+                    <Text
+                      style={[styles.roleRowLabel, isSelected && styles.roleRowLabelActive]}
+                      maxFontSizeMultiplier={MOTION.maxFontScale}
+                    >
+                      {item.fullLabel}
+                    </Text>
+                    <Ionicons
+                      name={isSelected ? 'checkmark-circle' : 'chevron-forward'}
+                      size={18}
+                      color={isSelected ? COLORS.white : COLORS.placeholder}
+                      accessible={false}
+                    />
+                  </MotionPressable>
+                );
+              })}
             </View>
 
             <View style={styles.signUpRow}>
@@ -525,15 +1080,19 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               </TouchableOpacity>
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </Animated.View>
+        </Animated.View>
+      </KeyboardAvoidingView>
+
+      {authOverlayPhase && (
+        <SigningInOverlay phase={authOverlayPhase} reducedMotion={reducedMotion} />
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  container: { flex: 1, backgroundColor: AUTH.background },
+  container: { flex: 1, backgroundColor: '#0A0B0E' },
   welcomeFrame: {
     flex: 1,
     width: '100%',
@@ -541,243 +1100,455 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     overflow: 'hidden',
   },
-  fullPhoto: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
-  heroShade: {
-    ...StyleSheet.absoluteFill,
-    backgroundImage: 'linear-gradient(to bottom, rgba(5,12,27,0.12) 0%, rgba(8,18,38,0.1) 40%, transparent 58%, rgba(8,15,32,0.12) 74%, #080f20 100%)',
-  },
   welcomeScroll: {
     flexGrow: 1,
-    paddingHorizontal: 26,
-    paddingTop: 24,
-    paddingBottom: 23,
+    paddingHorizontal: 24,
+    paddingTop: 22,
+    paddingBottom: 28,
   },
-  welcomeBrand: { alignSelf: 'flex-start', paddingVertical: 4 },
-  heroContent: { marginTop: 43, maxWidth: 460 },
+  welcomeBrand: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  heroContent: {
+    marginTop: 34,
+    alignItems: 'center',
+  },
   heroTitle: {
-    fontSize: 57,
-    lineHeight: 61,
-    letterSpacing: -2.8,
-    fontFamily: FONTS.semibold,
+    fontSize: 35,
+    lineHeight: 42,
+    letterSpacing: -1.2,
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
+    textAlign: 'center',
   },
-  heroTitleCompact: { fontSize: 47, lineHeight: 51, letterSpacing: -2 },
-  heroTitleAccent: { color: AUTH.accent },
-  heroSub: {
-    marginTop: SPACING.lg,
-    maxWidth: 305,
-    fontSize: 15,
-    lineHeight: 23,
-    fontFamily: FONTS.medium,
-    color: '#d2def0',
+  heroTitleCompact: {
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.9,
   },
-  welcomeActions: { marginTop: 'auto', paddingTop: 120, width: 166, alignSelf: 'center' },
-  swipeTrack: {
-    minHeight: THUMB_SIZE + TRACK_PADDING * 2 + 2,
-    borderRadius: 30,
-    borderWidth: 1,
-    borderColor: AUTH.line,
-    borderTopColor: AUTH.rim,
+  heroTitleMuted: {
+    color: '#A1A1AA',
+  },
+  turntableSection: {
+    flex: 1,
+    minHeight: 310,
     justifyContent: 'center',
-    overflow: 'hidden',
+    alignItems: 'center',
+    paddingVertical: 14,
   },
-  trackMaterial: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(141, 164, 192, 0.25)' },
-  swipePressed: { borderColor: AUTH.silverEdge, opacity: 0.86 },
-  swipeCue: {
-    ...StyleSheet.absoluteFill,
+  turntableVisual: {
+    width: '100%',
+    height: 240,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    overflow: 'visible',
+  },
+  horizonLayerWrap: {
+    position: 'absolute',
+    left: -52,
+    right: -52,
+    top: 10,
+    bottom: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  horizonLayerImg: {
+    width: '100%',
+    height: '100%',
+  },
+  turntableCarWrap: {
+    width: '100%',
+    height: 200,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  turntableCarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  turntableCaption: {
+    marginTop: 6,
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    color: '#A1A1AA',
+    textAlign: 'center',
+  },
+  modelPillRow: {
+    marginTop: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
-  swipeTarget: {
-    position: 'absolute',
-    right: TRACK_PADDING - 1,
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: THUMB_SIZE / 2,
+  modelPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
-    borderColor: AUTH.rim,
-    backgroundColor: 'rgba(189, 205, 223, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  modelPillActive: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.white,
+  },
+  modelPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: '#D4D4D8',
+  },
+  modelPillTextActive: {
+    color: COLORS.ink,
+  },
+  welcomeBottom: {
+    marginTop: 'auto',
+    paddingTop: 18,
+  },
+  getStartedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  getStartedMainFlex: { flex: 1 },
+  btnGlossTrack: {
+    position: 'absolute',
+    top: -16,
+    bottom: -16,
+    width: 68,
+  },
+  btnGlossOnDark: {
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  btnGlossOnLight: {
+    backgroundColor: 'rgba(17, 17, 19, 0.085)',
+  },
+  getStartedBtn: {
+    minHeight: 56,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.white,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  swipeThumbPosition: {
-    position: 'absolute',
-    left: TRACK_PADDING,
-    top: 0,
-    bottom: 0,
-    justifyContent: 'center',
-  },
-  swipeThumb: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: THUMB_SIZE / 2,
-    backgroundColor: AUTH.silver,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: AUTH.silverEdge,
-  },
-  loginPhoto: {
-    height: '67%',
-    width: '100%',
-    maxWidth: 620,
-    alignSelf: 'center',
+    paddingHorizontal: 24,
     overflow: 'hidden',
   },
-  loginShade: {
-    ...StyleSheet.absoluteFill,
-    backgroundImage: 'linear-gradient(to bottom, #080f20 0%, rgba(8,15,32,0.43) 33%, rgba(8,15,32,0.55) 62%, #080f20 100%)',
+  getStartedText: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 16,
+    color: COLORS.ink,
+    letterSpacing: -0.2,
   },
-  loginScroll: {
-    flexGrow: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
+  getStartedCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 18,
   },
-  loginNav: {
+
+  // --- Video 2 Login Screen (Obsidian-to-Cobalt Mesh Top + Rising White Rounded Sheet) ---
+  loginTopMeshWrap: {
+    position: 'relative',
+    backgroundColor: '#0A0B0E',
+    overflow: 'hidden',
+  },
+  loginTopSafe: {
+    paddingBottom: 68,
+  },
+  loginTopSafeCompact: {
+    paddingBottom: 46,
+  },
+  loginTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.md,
-    marginBottom: 25,
+    paddingHorizontal: 20,
+    paddingTop: 10,
   },
-  skipBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  backCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
     borderWidth: 1,
-    borderColor: AUTH.line,
-    backgroundColor: 'rgba(20, 39, 66, 0.58)',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loginHeading: {
-    fontFamily: FONTS.semibold,
-    fontSize: 47,
-    lineHeight: 50,
-    letterSpacing: -1.9,
-    color: COLORS.white,
-    marginHorizontal: 4,
-    marginBottom: 21,
-  },
-  loginHeadingCompact: { fontSize: 39, lineHeight: 43, marginBottom: 16 },
-  loginCard: {
-    borderRadius: 26,
-    borderWidth: 1,
-    borderColor: AUTH.line,
-    borderTopColor: AUTH.rim,
-    padding: 15,
-    overflow: 'hidden',
-  },
-  glassMaterial: { ...StyleSheet.absoluteFill, borderRadius: 25 },
-  glassTint: { backgroundColor: AUTH.panel },
-  subtitle: {
+  loginHeaderSpacer: { width: 44 },
+  loginBrandCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 44,
     marginBottom: 8,
-    marginLeft: 3,
+  },
+  loginBrandCenterCompact: {
+    marginTop: 22,
+    marginBottom: 4,
+  },
+  auraBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  auraEmblemImg: {
+    width: 44,
+    height: 31,
+  },
+  auraWordClip: {
+    overflow: 'hidden',
+    justifyContent: 'center',
+  },
+  auraWordInner: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    width: 168,
+  },
+  auraWordWhite: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 27,
+    lineHeight: 32,
+    letterSpacing: -0.8,
+    color: COLORS.white,
+  },
+  auraWordCobalt: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 27,
+    lineHeight: 32,
+    letterSpacing: -0.8,
+    color: '#60A5FA',
+  },
+  loginSheet: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    marginTop: -24,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    overflow: 'hidden',
+    ...SHADOWS.modal,
+  },
+  loginSheetScroll: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    paddingBottom: 22,
+  },
+  sheetHeading: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.6,
+    color: COLORS.ink,
+  },
+  sheetSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.muted,
+    marginTop: 4,
+    marginBottom: 20,
+  },
+  formBlock: { gap: 10 },
+  inputShell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: COLORS.mist,
+    borderWidth: 1.5,
+    borderColor: COLORS.line,
+  },
+  inputShellFocused: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.ink,
+  },
+  inputShellError: {
+    backgroundColor: COLORS.errorSoft,
+    borderColor: COLORS.error,
+  },
+  sheetInput: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
+    color: COLORS.ink,
+    paddingVertical: 10,
+  },
+  eyeBtn: {
+    width: 44,
+    height: 44,
+    marginRight: -8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fieldErrorText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.error,
+    marginTop: -4,
+    marginLeft: 4,
+  },
+  forgotRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: -2,
+  },
+  forgotBtn: {
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  forgotText: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.white,
+    color: COLORS.brand600,
   },
-  quickRoleRow: {
-    flexDirection: 'row',
-    gap: 3,
-    marginBottom: 17,
-    padding: 3,
-    backgroundColor: AUTH.input,
-    borderWidth: 1,
-    borderColor: AUTH.line,
-    borderRadius: 17,
-  },
-  quickRoleChip: {
-    flex: 1,
-    minHeight: 59,
-    minWidth: 0,
+  signInPillBtn: {
+    minHeight: 54,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.ink,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 3,
-    paddingVertical: 5,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  quickRoleChipActive: { backgroundColor: AUTH.selected, borderColor: '#6396e1' },
-  quickRoleChipText: { fontFamily: FONTS.bold, fontSize: 12, textAlign: 'center', color: AUTH.muted },
-  quickRoleChipTextActive: { color: COLORS.white },
-  fieldGroup: {
-    backgroundColor: AUTH.input,
-    borderWidth: 1,
-    borderColor: AUTH.line,
-    borderRadius: 17,
+    marginTop: 4,
     overflow: 'hidden',
+    ...SHADOWS.floating,
   },
-  inputBox: {
+  signInPillText: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 16,
+    color: COLORS.white,
+    letterSpacing: -0.2,
+  },
+  dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 65,
-    paddingLeft: 12,
-    paddingRight: 4,
-    gap: 9,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    borderRadius: 14,
+    gap: 12,
+    marginVertical: 18,
   },
-  inputFocused: { borderColor: AUTH.accent, backgroundColor: 'rgba(41, 87, 158, 0.35)' },
-  inputDivider: { height: 1, backgroundColor: AUTH.line, marginHorizontal: 12 },
-  fieldText: { flex: 1, minWidth: 0, paddingVertical: 6 },
-  label: { fontFamily: FONTS.semibold, fontSize: 12, color: '#e2ebfb' },
-  input: {
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: COLORS.line,
+  },
+  dividerText: {
     fontFamily: FONTS.medium,
-    fontSize: 16,
-    lineHeight: 22,
-    minHeight: 29,
-    paddingVertical: 1,
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+  roleStack: {
+    gap: 9,
+  },
+  roleRowBtn: {
+    minHeight: 48,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  roleRowBtnActive: {
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
+  },
+  roleIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleIconWrapActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  roleRowLabel: {
+    flex: 1,
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.ink,
+  },
+  roleRowLabelActive: {
     color: COLORS.white,
   },
-  passwordToggle: { width: 44, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
-  formHelp: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    paddingLeft: 3,
-    paddingTop: 4,
-  },
-  loginHint: { flexGrow: 1, flexBasis: 117, fontFamily: FONTS.medium, color: AUTH.muted, fontSize: 12, lineHeight: 17 },
-  forgotBtn: { minHeight: 44, justifyContent: 'center', marginLeft: 'auto' },
-  forgotText: { fontFamily: FONTS.bold, fontSize: 12, color: AUTH.accent },
-  signInBtn: {
-    minHeight: 55,
-    marginTop: 4,
-    paddingHorizontal: 16,
-    paddingVertical: SPACING.sm,
-    borderRadius: 15,
-    backgroundColor: AUTH.silver,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-    borderWidth: 1,
-    borderColor: AUTH.silverEdge,
-  },
-  signInBusy: { opacity: 0.72 },
-  signInText: { flexShrink: 1, fontFamily: FONTS.extraBold, color: AUTH.background, fontSize: 15 },
   signUpRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    columnGap: 4,
-    marginTop: 10,
+    marginTop: 'auto',
+    paddingTop: 18,
   },
-  signUpHint: { fontFamily: FONTS.medium, fontSize: 12, color: AUTH.muted, textAlign: 'center' },
-  contactBtn: { minHeight: 44, justifyContent: 'center' },
-  signUpLink: { fontFamily: FONTS.bold, fontSize: 12, color: AUTH.accent },
+  signUpHint: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: COLORS.muted,
+  },
+  contactBtn: {
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  signUpLink: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.brand600,
+  },
+
+  // --- Full-screen Signing-In Interstitial (video_2.mp4) ---
+  signingOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: AUTOMOTIVE.authBackground,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 18,
+    zIndex: 50,
+  },
+  signingCenter: {
+    width: 112,
+    height: 112,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signingOrbit: {
+    position: 'absolute',
+    width: 112,
+    height: 112,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  signingSparkleTop: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.white,
+  },
+  signingSparkleBottom: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.brand300,
+  },
+  signingEmblem: {
+    width: 64,
+    height: 52,
+  },
+  signingLabel: {
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
+    color: '#E4E4E7',
+    letterSpacing: 0.2,
+  },
 });

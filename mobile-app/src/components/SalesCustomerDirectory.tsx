@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
@@ -156,11 +157,19 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-export function SalesCustomerDirectory() {
+export function SalesCustomerDirectory({
+  scrollY,
+  canopyHeight,
+  onScroll,
+}: {
+  scrollY?: SharedValue<number>;
+  canopyHeight?: SharedValue<number>;
+  onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
+} = {}) {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState<Query>({ text: '', page: 1, sort: 'createdAt,desc' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scroll = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
 
   function search(text: string) {
     Keyboard.dismiss();
@@ -184,16 +193,23 @@ export function SalesCustomerDirectory() {
   }
 
   return (
-    <ScrollView
+    <Animated.ScrollView
       ref={scroll}
       style={styles.scroll}
       contentContainerStyle={styles.content}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       keyboardShouldPersistTaps="handled"
     >
-      <StaffOverview title={selectedId ? 'Hồ sơ khách hàng' : 'Khách hàng'} context="Tư vấn bán hàng"
-        status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined} />
+      <StaffOverview
+        title={selectedId ? 'Hồ sơ khách hàng' : 'Khách hàng'}
+        context="Tư vấn bán hàng"
+        status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+      />
       {selectedId ? (
         <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
       ) : (
@@ -228,7 +244,7 @@ export function SalesCustomerDirectory() {
           <CustomerResults key={JSON.stringify(query)} query={query} onOpen={openCustomer} onClear={clear} onPage={changePage} />
         </>
       )}
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 

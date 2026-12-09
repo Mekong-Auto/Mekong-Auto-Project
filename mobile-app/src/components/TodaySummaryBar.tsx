@@ -2,7 +2,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
 import { MotionPressable } from './MotionPrimitives';
 
 export type SummaryTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
@@ -17,31 +17,35 @@ export interface SummaryMetric {
   onPress?: () => void;
 }
 
-const CANOPY_TONES: Record<SummaryTone, { tint: string; badgeBg: string; activeBorder: string }> = {
+/**
+ * High-contrast frosted glass semantic tones over the Obsidian-to-Cobalt Mesh Canopy.
+ * Every label uses crisp ice-white (#EFF5FF / #FFFFFF) for quick outdoor readability.
+ */
+const MESH_TONES: Record<SummaryTone, { tint: string; badgeBg: string; activeBorder: string }> = {
   brand: {
-    tint: '#93c5fd',
-    badgeBg: 'rgba(59, 130, 246, 0.22)',
-    activeBorder: '#7cb3ff',
+    tint: '#DBEAFE',
+    badgeBg: 'rgba(59, 130, 246, 0.34)',
+    activeBorder: '#FFFFFF',
   },
   success: {
-    tint: '#6ee7b7',
-    badgeBg: 'rgba(16, 185, 129, 0.22)',
-    activeBorder: '#34d399',
+    tint: '#A7F3D0',
+    badgeBg: 'rgba(16, 185, 129, 0.32)',
+    activeBorder: '#6EE7B7',
   },
   warning: {
-    tint: '#fcd34d',
-    badgeBg: 'rgba(245, 158, 11, 0.24)',
-    activeBorder: '#fbbf24',
+    tint: '#FDE68A',
+    badgeBg: 'rgba(245, 158, 11, 0.34)',
+    activeBorder: '#FCD34D',
   },
   danger: {
-    tint: '#fca5a5',
-    badgeBg: 'rgba(239, 68, 68, 0.25)',
-    activeBorder: '#f87171',
+    tint: '#FECACA',
+    badgeBg: 'rgba(239, 68, 68, 0.34)',
+    activeBorder: '#FCA5A5',
   },
   neutral: {
-    tint: '#cbd5e1',
-    badgeBg: 'rgba(148, 163, 184, 0.2)',
-    activeBorder: '#93c5fd',
+    tint: '#F1F5F9',
+    badgeBg: 'rgba(255, 255, 255, 0.18)',
+    activeBorder: '#FFFFFF',
   },
 };
 
@@ -61,15 +65,16 @@ export function TodaySummaryBar({
       </View>
       <View style={styles.grid}>
         {metrics.map((metric) => {
-          const tone = CANOPY_TONES[metric.tone ?? 'neutral'];
+          const tone = MESH_TONES[metric.tone ?? 'neutral'];
           const tileContent = (
             <View
               style={[
                 styles.tile,
                 metric.active && {
-                  backgroundColor: AUTOMOTIVE.canopyGlassActive,
+                  backgroundColor: 'rgba(255, 255, 255, 0.24)',
                   borderColor: tone.activeBorder,
                   borderTopColor: tone.activeBorder,
+                  borderWidth: 1.5,
                 },
               ]}
             >
@@ -78,7 +83,7 @@ export function TodaySummaryBar({
                   <Ionicons name={metric.icon} size={15} color={tone.tint} accessible={false} />
                 </View>
                 <Text
-                  style={[styles.value, metric.active && { color: COLORS.white }]}
+                  style={styles.value}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.25}
                 >
@@ -129,7 +134,7 @@ export function TodaySummaryBar({
 
 const styles = StyleSheet.create({
   wrap: {
-    marginTop: 2,
+    marginTop: 4,
   },
   headerRow: {
     flexDirection: 'row',
@@ -141,9 +146,9 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: AUTOMOTIVE.canopyMuted,
+    color: '#F4F4F5',
   },
   grid: {
     flexDirection: 'row',
@@ -154,14 +159,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   tile: {
-    backgroundColor: AUTOMOTIVE.canopyGlass,
+    backgroundColor: 'rgba(255, 255, 255, 0.13)',
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.canopyLine,
-    borderTopColor: AUTOMOTIVE.canopyRim,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderTopColor: 'rgba(255, 255, 255, 0.34)',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
-    minHeight: 70,
+    minHeight: 72,
     justifyContent: 'space-between',
   },
   topRow: {
@@ -179,8 +184,8 @@ const styles = StyleSheet.create({
   },
   value: {
     fontFamily: FONTS.extraBold,
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 21,
+    lineHeight: 25,
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.4,
     color: COLORS.white,
@@ -189,10 +194,11 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     fontSize: 12,
     lineHeight: 16,
-    color: AUTOMOTIVE.canopyMuted,
+    color: '#FAFAFA',
     marginTop: 6,
   },
   labelActive: {
+    fontFamily: FONTS.bold,
     color: COLORS.white,
   },
 });
