@@ -74,6 +74,7 @@ jobs:
           docker compose -f devops/docker/docker-compose.yml config -q
           docker compose -f devops/docker/docker-compose.yml --profile frontend config -q
           docker compose -f devops/docker/docker-compose.yml -f devops/docker/docker-compose.server.yml --profile frontend config -q
+          docker compose -f devops/docker/docker-compose.yml -f devops/docker/docker-compose.server.yml -f devops/docker/docker-compose.server-build.yml --profile frontend config -q
           docker compose -f devops/docker/docker-compose.yml --profile pending config -q
 
       - name: Validate Caddyfile Syntax
