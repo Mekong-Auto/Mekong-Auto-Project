@@ -18,17 +18,25 @@ import {
   CarFront,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Gauge,
   RefreshCw,
   Wrench,
   X,
 } from 'lucide-react';
-import { cancelAppointment, listMyAppointments, type CustomerAppointment } from '../services/bookings';
+import {
+  cancelAppointment,
+  listMyAppointments,
+  rescheduleAppointment,
+  type CustomerAppointment,
+} from '../services/bookings';
 import { describeApiError } from '../lib/api-error';
 import { formatDateTime, formatNumber } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
+import { DatePicker } from '../components/ui/DatePicker';
+import { TimeSlotPicker, TIME_SLOTS } from '../components/ui/TimeSlotPicker';
 import { cn } from '../lib/cn';
 
 type BadgeTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
@@ -42,13 +50,14 @@ const FILTERS: { value: CalendarFilter; label: string; icon: typeof CalendarDays
 ];
 
 const statusMeta: Record<string, { label: string; tone: BadgeTone; dot: string }> = {
-  BOOKED: { label: 'Đã đặt lịch', tone: 'brand', dot: 'bg-brand-500' },
+  PENDING_CONFIRMATION: { label: 'Chờ xưởng xác nhận', tone: 'warning', dot: 'bg-amber-500' },
+  CONFIRMED: { label: 'Đã xác nhận', tone: 'brand', dot: 'bg-brand-500' },
   ARRIVED: { label: 'Xe đã đến xưởng', tone: 'success', dot: 'bg-emerald-500' },
-  RESCHEDULED: { label: 'Đã dời lịch', tone: 'warning', dot: 'bg-amber-500' },
+  NO_SHOW: { label: 'Không đến', tone: 'danger', dot: 'bg-red-400' },
   CANCELLED: { label: 'Đã huỷ', tone: 'danger', dot: 'bg-red-400' },
 };
 
-const LEGEND = ['BOOKED', 'ARRIVED', 'RESCHEDULED', 'CANCELLED'];
+const LEGEND = ['PENDING_CONFIRMATION', 'CONFIRMED', 'ARRIVED', 'NO_SHOW', 'CANCELLED'];
 
 const serviceTypeLabel: Record<string, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
@@ -93,6 +102,11 @@ export function MyBookingsPage() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [rescheduleTarget, setRescheduleTarget] = useState<CustomerAppointment | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('');
+  const [rescheduleReason, setRescheduleReason] = useState('');
+  const [rescheduling, setRescheduling] = useState(false);
 
   const serviceAppointments = useMemo(() => data ?? [], [data]);
   const visibleAppointments = filter === 'test-drive' ? NO_TEST_DRIVES : serviceAppointments;
@@ -156,6 +170,42 @@ export function MyBookingsPage() {
       setActionError(describeApiError(nextError, 'Không huỷ được lịch hẹn, vui lòng thử lại.'));
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  const openReschedule = (appointment: CustomerAppointment) => {
+    const start = appointment.appointmentDate.slice(11, 16);
+    setActionError('');
+    setRescheduleDate(appointment.appointmentDate.slice(0, 10));
+    setRescheduleSlot(TIME_SLOTS.find((slot) => slot.startsWith(start)) ?? TIME_SLOTS[0]);
+    setRescheduleReason('');
+    setRescheduleTarget(appointment);
+  };
+
+  const submitReschedule = async () => {
+    if (!rescheduleTarget) return;
+    if (!rescheduleDate || !rescheduleSlot) {
+      setActionError('Chọn ngày và khung giờ mới trước khi xác nhận.');
+      return;
+    }
+    if (new Date(`${rescheduleDate}T00:00:00`).getDay() === 0) {
+      setActionError('Chủ nhật xưởng nghỉ. Vui lòng chọn ngày khác.');
+      return;
+    }
+    setRescheduling(true);
+    setActionError('');
+    try {
+      await rescheduleAppointment(rescheduleTarget.id, {
+        date: rescheduleDate,
+        timeSlot: rescheduleSlot,
+        reason: rescheduleReason,
+      });
+      await refetch();
+      setRescheduleTarget(null);
+    } catch (nextError) {
+      setActionError(describeApiError(nextError, 'Không đổi được giờ hẹn, vui lòng chọn khung khác.'));
+    } finally {
+      setRescheduling(false);
     }
   };
 
@@ -487,7 +537,7 @@ export function MyBookingsPage() {
                   {selectedAppointments.map((appointment) => {
                     const status = metaOf(appointment.status);
                     const canCancel =
-                      appointment.status === 'BOOKED' || appointment.status === 'RESCHEDULED';
+                      appointment.status === 'PENDING_CONFIRMATION' || appointment.status === 'CONFIRMED';
 
                     return (
                       <li
@@ -518,17 +568,27 @@ export function MyBookingsPage() {
                             <span />
                           )}
                           {canCancel ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActionError('');
-                                setConfirmingId(appointment.id);
-                              }}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
-                            >
-                              <X size={12} />
-                              Huỷ lịch
-                            </button>
+                            <span className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openReschedule(appointment)}
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-700"
+                              >
+                                <Clock3 size={12} />
+                                Đổi giờ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActionError('');
+                                  setConfirmingId(appointment.id);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                              >
+                                <X size={12} />
+                                Huỷ lịch
+                              </button>
+                            </span>
                           ) : null}
                         </div>
 
@@ -603,6 +663,76 @@ export function MyBookingsPage() {
                 onClick={() => cancel(confirmTarget)}
               >
                 {cancellingId === confirmTarget.id ? 'Đang huỷ…' : 'Huỷ lịch'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {rescheduleTarget ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Đổi giờ hẹn"
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-ink/45 p-4 backdrop-blur-[2px] sm:items-center"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setRescheduleTarget(null);
+          }}
+        >
+          <div className="fade-in w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[15px] font-extrabold text-ink">Đổi giờ hẹn</h3>
+                <p className="mt-1 text-[12px] text-muted">
+                  VIN <span className="font-mono font-semibold text-ink">{rescheduleTarget.vin}</span> ·{' '}
+                  {formatDateTime(rescheduleTarget.appointmentDate)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                aria-label="Đóng"
+                className="grid size-7 place-items-center rounded-full text-muted transition-colors hover:bg-mist hover:text-ink"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-3">
+              <div>
+                <p className="mb-1.5 text-[12px] font-semibold text-ink-2">Ngày mới</p>
+                <DatePicker
+                  label="Ngày mới"
+                  min={format(new Date(), 'yyyy-MM-dd')}
+                  value={rescheduleDate}
+                  onChange={setRescheduleDate}
+                />
+              </div>
+              <div>
+                <p className="mb-1.5 text-[12px] font-semibold text-ink-2">Khung giờ mới</p>
+                <TimeSlotPicker value={rescheduleSlot} onChange={setRescheduleSlot} />
+              </div>
+              <textarea
+                value={rescheduleReason}
+                onChange={(event) => setRescheduleReason(event.target.value)}
+                rows={2}
+                placeholder="Lý do đổi giờ (không bắt buộc)"
+                className="w-full rounded-xl border border-line px-3 py-2 text-[13px] text-ink outline-none focus:border-ink/40"
+              />
+            </div>
+
+            {actionError ? (
+              <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700">
+                {actionError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex gap-2">
+              <Button variant="outline" size="md" full onClick={() => setRescheduleTarget(null)}>
+                Giữ lịch cũ
+              </Button>
+              <Button size="md" full disabled={rescheduling} onClick={submitReschedule}>
+                {rescheduling ? 'Đang đổi…' : 'Xác nhận đổi giờ'}
               </Button>
             </div>
           </div>

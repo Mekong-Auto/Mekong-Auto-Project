@@ -1,4 +1,4 @@
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '@mekong/auth';
 import type { AuthSession } from '@mekong/types';
@@ -10,13 +10,15 @@ import { Logo } from '../components/site/Logo';
 export function LoginPage() {
   const { signIn, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from ?? '/customer/repair-tracking';
   const [email, setEmail] = useState(demoCustomer.email);
   const [password, setPassword] = useState('mekong2026');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
   if (isAuthenticated) {
-    return <Navigate to="/customer/repair-tracking" replace />;
+    return <Navigate to={from} replace />;
   }
 
   const handleLogin = (event: FormEvent) => {
@@ -39,7 +41,7 @@ export function LoginPage() {
     };
 
     signIn(session);
-    navigate('/customer/repair-tracking');
+    navigate(from, { replace: true });
   };
 
   return (

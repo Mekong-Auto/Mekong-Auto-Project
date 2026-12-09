@@ -7,6 +7,22 @@ import { staffWorkshopHttp } from './http-client';
 
 export type StaffServiceType = 'PERIODIC_MAINTENANCE' | 'RECALL' | 'GENERAL_REPAIR';
 
+/** Luồng migration 021: PENDING_CONFIRMATION → CONFIRMED → ARRIVED; nhánh CANCELLED/NO_SHOW. */
+export type StaffAppointmentStatus =
+  | 'PENDING_CONFIRMATION'
+  | 'CONFIRMED'
+  | 'ARRIVED'
+  | 'CANCELLED'
+  | 'NO_SHOW';
+
+/** Hạng mục khách chọn khi đặt lịch (gói bảo dưỡng/thao tác); BE tự tính thời lượng. */
+export interface StaffAppointmentItem {
+  type: string;
+  code?: string | null;
+  name?: string | null;
+  estimatedDurationMinutes?: number | null;
+}
+
 export interface StaffAppointment {
   id: string;
   vin: string;
@@ -15,7 +31,7 @@ export interface StaffAppointment {
   appointmentDate: string;
   mileageMilestone?: number | null;
   serviceType: string;
-  status: string;
+  status: StaffAppointmentStatus;
   note?: string | null;
   licensePlate?: string | null;
   appointmentCode?: string | null;
@@ -23,6 +39,38 @@ export interface StaffAppointment {
   customerName?: string | null;
   customerPhone?: string | null;
   vehicleModel?: string | null;
+  estimatedDurationMinutes?: number | null;
+  items?: StaffAppointmentItem[];
+}
+
+export interface StaffAppointmentHistoryEntry {
+  id: string;
+  eventType: string;
+  previousStatus?: string | null;
+  newStatus?: string | null;
+  previousScheduledTime?: string | null;
+  newScheduledTime?: string | null;
+  actorIdentifier?: string | null;
+  actorRole?: string | null;
+  reason?: string | null;
+  changedAt: string;
+}
+
+/** `status`: AVAILABLE | FULL | UNAVAILABLE; `reason` mã lý do BE trả (SLOT_FULL, VEHICLE_ALREADY_BOOKED, WORKSHOP_NOT_READY…). */
+export interface StaffAppointmentAvailability {
+  appointmentDate: string;
+  estimatedDurationMinutes: number;
+  capacity: number;
+  occupiedCapacity: number;
+  status: 'AVAILABLE' | 'FULL' | 'UNAVAILABLE';
+  reason?: string | null;
+}
+
+export interface StaffAppointmentAvailabilityPayload {
+  vin: string;
+  customerId?: string;
+  appointmentDate: string;
+  items?: { type: string; code: string }[];
 }
 
 export interface StaffJobCardStatusHistory {
@@ -301,7 +349,7 @@ export interface CreateStaffAppointmentPayload {
   licensePlate?: string;
   mileageMilestone?: number;
   note?: string;
-  serviceAdvisorId?: string;
+  items?: { type: string; code: string }[];
 }
 
 /** Lịch hẹn của toàn xưởng (BE tự giới hạn theo customer nếu tài khoản là customer). */
@@ -315,13 +363,49 @@ export async function createStaffAppointment(payload: CreateStaffAppointmentPayl
   return data;
 }
 
-export async function updateStaffAppointmentStatus(
+/** Kiểm tra khung giờ trước khi đặt/đổi lịch; BE trả capacity, thời lượng dự kiến và lý do nếu không khả dụng. */
+export async function checkStaffAppointmentAvailability(
+  payload: StaffAppointmentAvailabilityPayload,
+): Promise<StaffAppointmentAvailability> {
+  const { data } = await staffWorkshopHttp.post<StaffAppointmentAvailability>(
+    '/appointments/availability',
+    payload,
+  );
+  return data;
+}
+
+/** Duyệt lịch khách tự đặt: PENDING_CONFIRMATION → CONFIRMED. */
+export async function confirmStaffAppointment(appointmentId: string): Promise<StaffAppointment> {
+  const { data } = await staffWorkshopHttp.patch<StaffAppointment>(`/appointments/${appointmentId}/confirm`);
+  return data;
+}
+
+/** Đánh dấu xe đã đến: CONFIRMED → ARRIVED (thường dùng khi bỏ qua bước tiếp nhận). */
+export async function markStaffAppointmentArrived(appointmentId: string): Promise<StaffAppointment> {
+  const { data } = await staffWorkshopHttp.patch<StaffAppointment>(`/appointments/${appointmentId}/arrived`);
+  return data;
+}
+
+/** Chỉ CONFIRMED và sau giờ hẹn ≥ 15 phút; lý do bắt buộc. */
+export async function markStaffAppointmentNoShow(
   appointmentId: string,
-  status: 'RESCHEDULED' | 'CANCELLED',
+  reason: string,
 ): Promise<StaffAppointment> {
-  const { data } = await staffWorkshopHttp.patch<StaffAppointment>(`/appointments/${appointmentId}/status`, null, {
-    params: { status },
+  const { data } = await staffWorkshopHttp.patch<StaffAppointment>(`/appointments/${appointmentId}/no-show`, {
+    reason,
   });
+  return data;
+}
+
+/** BE bắt buộc reason không rỗng dù body optional; FE gửi lý do mặc định khi bỏ trống. */
+export async function cancelStaffAppointment(
+  appointmentId: string,
+  reason?: string,
+): Promise<StaffAppointment> {
+  const { data } = await staffWorkshopHttp.patch<StaffAppointment>(
+    `/appointments/${appointmentId}/cancel`,
+    { reason: reason?.trim() || 'Cố vấn huỷ lịch hẹn' },
+  );
   return data;
 }
 
@@ -329,10 +413,21 @@ export async function updateStaffAppointmentStatus(
 export async function rescheduleStaffAppointment(
   appointmentId: string,
   appointmentDate: string,
+  reason?: string,
 ): Promise<StaffAppointment> {
   const { data } = await staffWorkshopHttp.patch<StaffAppointment>(`/appointments/${appointmentId}/schedule`, {
     appointmentDate,
+    ...(reason?.trim() ? { reason: reason.trim() } : {}),
   });
+  return data;
+}
+
+export async function getStaffAppointmentHistory(
+  appointmentId: string,
+): Promise<StaffAppointmentHistoryEntry[]> {
+  const { data } = await staffWorkshopHttp.get<StaffAppointmentHistoryEntry[]>(
+    `/appointments/${appointmentId}/history`,
+  );
   return data;
 }
 
@@ -642,3 +737,298 @@ export async function updateStaffWarrantyClaimStatus(
   );
   return data;
 }
+
+/* ------------------------------------------------------------------ */
+/* Tiếp nhận xe (migration 022) — /api/v1/services/receptions          */
+/* ------------------------------------------------------------------ */
+
+/** WAITING = xưởng hết khoang, chỉ sang CHECKING khi còn chỗ (BE kiểm công suất). */
+export type StaffReceptionStatus = 'CHECKING' | 'WAITING' | 'RECEIVED' | 'CANCELLED';
+
+export type StaffReceptionItemType =
+  | 'MAINTENANCE_PACKAGE'
+  | 'OPERATION'
+  | 'REPAIR'
+  | 'DIAGNOSTIC'
+  | 'PARTS'
+  | 'OUT_OF_SCOPE';
+
+export type StaffReceptionDiagnosisStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+
+export type StaffReceptionApprovalStatus = 'PENDING_APPROVAL' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
+
+export interface StaffReceptionPhoto {
+  id: string;
+  photoUrl: string;
+  contentType?: string | null;
+  createdAt: string;
+}
+
+export interface StaffReceptionItem {
+  id: string;
+  itemType: string;
+  itemCode?: string | null;
+  name?: string | null;
+  description?: string | null;
+  diagnosisStatus: StaffReceptionDiagnosisStatus;
+  diagnosisNote?: string | null;
+  approvalStatus: StaffReceptionApprovalStatus;
+  repairAuthorized: boolean;
+  approvalReason?: string | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+}
+
+export interface StaffReception {
+  id: string;
+  receptionCode: string;
+  receptionType: 'APPOINTMENT' | 'WALK_IN';
+  appointmentId?: string | null;
+  vin: string;
+  customerId?: string | null;
+  status: StaffReceptionStatus;
+  checkInNote?: string | null;
+  handedOverBy?: string | null;
+  safetyWarningFlag: boolean;
+  safetyNote?: string | null;
+  exteriorChecklist: string[];
+  interiorNote?: string | null;
+  odometerAtReception?: number | null;
+  fuelLevel?: string | null;
+  additionalDamageNote?: string | null;
+  customerAcknowledged: boolean;
+  customerAcknowledgedBy?: string | null;
+  customerAcknowledgedAt?: string | null;
+  receivedAt?: string | null;
+  receivedBy?: string | null;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
+  cancellationReason?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt?: string | null;
+  items: StaffReceptionItem[];
+  photos: StaffReceptionPhoto[];
+}
+
+export interface StaffReceptionHistoryEntry {
+  id: string;
+  eventType: string;
+  previousStatus?: string | null;
+  newStatus?: string | null;
+  actorIdentifier?: string | null;
+  actorRole?: string | null;
+  reason?: string | null;
+  changedAt: string;
+}
+
+export interface StaffReceptionAppointmentLookup {
+  appointmentId: string;
+  appointmentCode?: string | null;
+  vin: string;
+  licensePlate?: string | null;
+  customerId?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  scheduledTime: string;
+  status: StaffAppointmentStatus;
+}
+
+/** BE yêu cầu đúng một trong ba tiêu chí tra cứu. */
+export interface StaffReceptionLookupParams {
+  appointmentCode?: string;
+  phone?: string;
+  licensePlate?: string;
+}
+
+export interface StaffReceptionItemPayload {
+  itemType: StaffReceptionItemType;
+  itemCode?: string;
+  name?: string;
+  description?: string;
+}
+
+export interface CreateStaffWalkInReceptionPayload {
+  customerId: string;
+  vin: string;
+  licensePlate: string;
+  customerName?: string;
+  customerPhone?: string;
+  brand?: string;
+  model?: string;
+  modelCode?: string;
+  productionYear?: number;
+  currentMileage?: number;
+  items?: StaffReceptionItemPayload[];
+  note?: string;
+}
+
+export interface UpdateStaffReceptionVehiclePayload {
+  licensePlate: string;
+  brand?: string;
+  model?: string;
+  variant?: string;
+  color?: string;
+  modelCode?: string;
+  productionYear?: number;
+  currentMileage?: number;
+  customerName?: string;
+  customerPhone?: string;
+}
+
+export interface ReceiveStaffReceptionPayload {
+  handedOverBy: string;
+  odometerAtReception: number;
+  fuelLevel: StaffFuelLevel;
+  exteriorChecklist: string[];
+  interiorNote?: string;
+  additionalDamageNote?: string;
+  safetyWarningFlag: boolean;
+  safetyNote?: string;
+  customerAcknowledged: boolean;
+}
+
+/** Tra lịch hẹn có thể tiếp nhận (PENDING_CONFIRMATION/CONFIRMED/ARRIVED) theo mã, SĐT hoặc biển số. */
+export async function lookupStaffReceptionAppointments(
+  params: StaffReceptionLookupParams,
+): Promise<StaffReceptionAppointmentLookup[]> {
+  const { data } = await staffWorkshopHttp.get<StaffReceptionAppointmentLookup[]>(
+    '/receptions/appointments/lookup',
+    { params },
+  );
+  return data;
+}
+
+/** Idempotent theo appointment: gọi lại trả Reception đã mở. Lịch chưa xác nhận bắt buộc có `note`. */
+export async function checkInStaffReception(payload: {
+  appointmentId: string;
+  note?: string;
+}): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>('/receptions/check-in', payload);
+  return data;
+}
+
+/** Khách đến không đặt lịch; BE tạo hồ sơ xe nếu VIN chưa có. */
+export async function createStaffWalkInReception(
+  payload: CreateStaffWalkInReceptionPayload,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>('/receptions/walk-ins', payload);
+  return data;
+}
+
+export async function getStaffReception(receptionId: string): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.get<StaffReception>(`/receptions/${receptionId}`);
+  return data;
+}
+
+export async function getStaffReceptionHistory(
+  receptionId: string,
+): Promise<StaffReceptionHistoryEntry[]> {
+  const { data } = await staffWorkshopHttp.get<StaffReceptionHistoryEntry[]>(
+    `/receptions/${receptionId}/history`,
+  );
+  return data;
+}
+
+/** Chỉ thêm được khi Reception đang CHECKING/RECEIVED. */
+export async function addStaffReceptionItem(
+  receptionId: string,
+  payload: StaffReceptionItemPayload,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>(
+    `/receptions/${receptionId}/items`,
+    payload,
+  );
+  return data;
+}
+
+export async function updateStaffReceptionItemDiagnosis(
+  receptionId: string,
+  itemId: string,
+  payload: { status: StaffReceptionDiagnosisStatus; note?: string },
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.patch<StaffReception>(
+    `/receptions/${receptionId}/items/${itemId}/diagnosis`,
+    payload,
+  );
+  return data;
+}
+
+/** Huỷ hạng mục (bắt buộc lý do); trả toàn bộ Reception sau cập nhật. */
+export async function cancelStaffReceptionItem(
+  receptionId: string,
+  itemId: string,
+  reason: string,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>(
+    `/receptions/${receptionId}/items/${itemId}/cancel`,
+    { reason },
+  );
+  return data;
+}
+
+export async function updateStaffReceptionVehicle(
+  receptionId: string,
+  payload: UpdateStaffReceptionVehiclePayload,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.patch<StaffReception>(
+    `/receptions/${receptionId}/vehicle`,
+    payload,
+  );
+  return data;
+}
+
+/** WAITING → CHECKING; BE trả 409 WORKSHOP_AT_CAPACITY nếu vẫn hết khoang. */
+export async function startStaffReceptionChecking(receptionId: string): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>(
+    `/receptions/${receptionId}/start-checking`,
+  );
+  return data;
+}
+
+/** Chốt tiếp nhận: CHECKING → RECEIVED, cần khách đã xác nhận bàn giao. */
+export async function receiveStaffReception(
+  receptionId: string,
+  payload: ReceiveStaffReceptionPayload,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>(
+    `/receptions/${receptionId}/received`,
+    payload,
+  );
+  return data;
+}
+
+export async function cancelStaffReception(
+  receptionId: string,
+  reason: string,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.post<StaffReception>(
+    `/receptions/${receptionId}/cancel`,
+    { reason },
+  );
+  return data;
+}
+
+/** Ảnh hiện trạng tiếp nhận: JPEG/PNG, ≤5 MiB/ảnh, tối đa 10 ảnh (BE kiểm lại). */
+export async function uploadStaffReceptionImages(
+  receptionId: string,
+  files: File[],
+): Promise<StaffReceptionPhoto[]> {
+  const form = new FormData();
+  files.forEach((file) => form.append('files', file));
+  const { data } = await staffWorkshopHttp.post<StaffReceptionPhoto[]>(
+    `/receptions/${receptionId}/intake-images`,
+    form,
+  );
+  return data;
+}
+
+export async function listStaffReceptionImages(
+  receptionId: string,
+): Promise<StaffReceptionPhoto[]> {
+  const { data } = await staffWorkshopHttp.get<StaffReceptionPhoto[]>(
+    `/receptions/${receptionId}/intake-images`,
+  );
+  return data;
+}
+

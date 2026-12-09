@@ -18,6 +18,17 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   VEHICLE_NOT_FOUND: 'Không tìm thấy VIN này trong hồ sơ xe của xưởng.',
   JOB_CARD_CANCELLED: 'Lệnh sửa chữa đã hủy nên không thể thao tác tiếp.',
   CSAT_ALREADY_EXISTS: 'Lệnh sửa chữa này đã được khách đánh giá.',
+  OPEN_RECEPTION_EXISTS:
+    'Xe này đang có phiếu tiếp nhận mở (đang kiểm tra hoặc chờ khoang) nên không check-in thêm. Mỗi xe chỉ mở một phiếu tại một thời điểm — mở phiếu đang có để tiếp tục.',
+  RECEPTION_NOT_FOUND: 'Không tìm thấy phiếu tiếp nhận (có thể đã bị xoá). Tải lại danh sách rồi thử lại.',
+  RECEPTION_CLOSED: 'Phiếu tiếp nhận đã chốt hoặc đã huỷ nên không thao tác tiếp được.',
+  RECEPTION_INVALID_STATE: 'Phiếu không ở trạng thái phù hợp cho thao tác này. Tải lại trang rồi thử lại.',
+  RECEPTION_NOT_OPEN: 'Chỉ phiếu đang kiểm tra hoặc chờ khoang mới thao tác được.',
+  RECEPTION_NOT_WAITING: 'Phiếu không còn ở trạng thái chờ khoang.',
+  RECEPTION_ODOMETER: 'Số km tiếp nhận không hợp lệ.',
+  RECEPTION_DIAGNOSIS_NOT_ALLOWED: 'Không sửa được chẩn đoán khi phiếu đã chốt tiếp nhận.',
+  RECEPTION_HANDOVER_REQUIRED: 'Cần nhập người bàn giao xe cho phiếu tiếp nhận.',
+  RECEPTION_FORBIDDEN: 'Bạn không có quyền thao tác phiếu tiếp nhận này.',
   DATA_CONFLICT:
     'Không lưu được báo giá do xung đột dữ liệu phía máy chủ (lỗi hệ thống, không phải thao tác của bạn). Báo bộ phận kỹ thuật.',
 };

@@ -11,12 +11,14 @@ import { VinLookupPage } from '../pages/VinLookupPage';
 import { PartsCatalogPage } from '../pages/PartsCatalogPage';
 import { RepairTrackingPage } from '../pages/RepairTrackingPage';
 import { MyBookingsPage } from '../pages/MyBookingsPage';
+import { InWorkshopPage } from '../pages/InWorkshopPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { GaragePage } from '../pages/GaragePage';
 import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { RequireAuth } from '../components/auth/RequireAuth';
 
 /** Toàn bộ route của Customer Portal — khớp bảng route trong FRONTEND_TEAM_CONVENTION §9. */
 export const customerRoutes: RouteObject[] = [
@@ -32,7 +34,7 @@ export const customerRoutes: RouteObject[] = [
       { path: '/customer/vehicles/camry-hev', element: <Navigate to="/customer/vehicles/camry" replace /> },
       { path: '/customer/vehicles/:modelCode', element: <VehicleDetailPage /> },
       { path: '/customer/test-drives', element: <TestDrivePage /> },
-      { path: '/customer/service-bookings', element: <ServiceBookingPage /> },
+      { path: '/customer/service-bookings', element: <RequireAuth><ServiceBookingPage /></RequireAuth> },
       { path: '/customer/service-prices', element: <ServicePricePage /> },
       { path: '/customer/vin-lookup', element: <VinLookupPage /> },
       { path: '/customer/parts', element: <PartsCatalogPage /> },
@@ -45,6 +47,7 @@ export const customerRoutes: RouteObject[] = [
     children: [
       { path: '/customer/garage', element: <GaragePage /> },
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
+      { path: '/customer/in-workshop', element: <InWorkshopPage /> },
       { path: '/customer/appointments', element: <MyBookingsPage /> },
       { path: '/customer/warranty', element: <WarrantyPage /> },
       { path: '/customer/warranty-claims', element: <WarrantyClaimsPage /> },

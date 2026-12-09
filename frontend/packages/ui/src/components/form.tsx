@@ -75,7 +75,7 @@ export function SearchInput({
 }
 
 const SLOT_START_MINUTES = 8 * 60;
-const SLOT_END_MINUTES = 18 * 60;
+const SLOT_END_MINUTES = 17 * 60 + 30;
 const SLOT_STEP_MINUTES = 30;
 const SLOT_PAGE_SIZE = 15;
 
@@ -85,7 +85,7 @@ function hhmm(totalMinutes: number) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
-/** Khung giờ 08:00–18:00, mỗi khung 30 phút — cùng bộ khung với trang đặt lịch của Customer. */
+/** Khung giờ 08:00–17:30, mỗi khung 30 phút — khớp giờ đóng cửa xưởng (17:30). */
 export const TIME_SLOTS = Array.from(
   { length: (SLOT_END_MINUTES - SLOT_START_MINUTES) / SLOT_STEP_MINUTES },
   (_, index) => {

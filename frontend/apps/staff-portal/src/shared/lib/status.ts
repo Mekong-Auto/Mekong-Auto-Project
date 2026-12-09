@@ -66,7 +66,9 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   // Payment
   CONFIRMED: { label: 'Đã xác nhận', tone: 'success' },
 
-  // Appointment
+  // Appointment (migration 021; CONFIRMED dùng chung nhãn với Payment)
+  PENDING_CONFIRMATION: { label: 'Chờ xác nhận', tone: 'warn' },
+  NO_SHOW: { label: 'Không đến', tone: 'danger' },
   BOOKED: { label: 'Đã đặt', tone: 'brand' },
   ARRIVED: { label: 'Đã đến', tone: 'success' },
   RESCHEDULED: { label: 'Đã đổi lịch', tone: 'warn' },

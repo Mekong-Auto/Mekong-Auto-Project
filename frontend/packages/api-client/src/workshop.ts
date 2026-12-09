@@ -121,18 +121,30 @@ export async function listWarrantyClaims(vin: string): Promise<WorkshopWarrantyC
   return data;
 }
 
-export interface CreateAppointmentPayload {
+export interface AppointmentAvailabilityPayload {
   vin: string;
-  customerId: string;
-  serviceAdvisorId?: string;
+  customerId?: string;
   appointmentDate: string;
-  mileageMilestone?: number;
-  serviceType: 'PERIODIC_MAINTENANCE' | 'RECALL' | 'GENERAL_REPAIR';
-  status?: string;
+  items?: { type: string; code: string }[];
 }
 
-/** BE hiện chưa cho CUSTOMER gọi API này (xem WORKSHOP_SERVICE_SPEC.md mục 4.1 và WORKSHOP_CUSTOMER_GAPS.md G2). */
-export async function createAppointment(payload: CreateAppointmentPayload): Promise<unknown> {
-  const { data } = await workshopHttp.post('/appointments', payload);
+/** `status`: AVAILABLE | FULL | UNAVAILABLE; `reason` là mã lý do BE (SLOT_FULL, WORKSHOP_NOT_READY…). */
+export interface AppointmentAvailability {
+  appointmentDate: string;
+  estimatedDurationMinutes: number;
+  capacity: number;
+  occupiedCapacity: number;
+  status: 'AVAILABLE' | 'FULL' | 'UNAVAILABLE';
+  reason?: string | null;
+}
+
+/** Kiểm tra khung giờ trước khi đặt lịch; không chặn cứng — BE vẫn kiểm lại khi tạo. */
+export async function checkAppointmentAvailability(
+  payload: AppointmentAvailabilityPayload,
+): Promise<AppointmentAvailability> {
+  const { data } = await workshopHttp.post<AppointmentAvailability>(
+    '/appointments/availability',
+    payload,
+  );
   return data;
 }

@@ -12,6 +12,12 @@ const CODE_MESSAGES: Record<string, string> = {
     'Khung giờ bạn chọn đã đầy. Vui lòng chọn khung giờ khác hoặc liên hệ hotline 1900 6868.',
   CSAT_ALREADY_EXISTS: 'Bạn đã đánh giá lệnh sửa chữa này rồi.',
   VEHICLE_NOT_FOUND: 'Không tìm thấy xe này trong tài khoản của bạn.',
+  UNSUPPORTED_VEHICLE_MODEL:
+    'Dòng xe này chưa được hỗ trợ đặt lịch trực tuyến. Vui lòng chọn xe khác hoặc gọi hotline 1900 6868 để được đặt hộ.',
+  ITEM_ALREADY_DECIDED: 'Hạng mục đã được duyệt hoặc huỷ trước đó. Vui lòng làm mới trang để xem trạng thái mới.',
+  RECEPTION_CLOSED: 'Phiếu tiếp nhận đã đóng nên không duyệt hạng mục được nữa.',
+  REJECTION_REASON_REQUIRED: 'Cần ghi lý do từ chối để xưởng tư vấn phương án khác.',
+  CUSTOMER_APPROVAL_REQUIRED: 'Chỉ chủ xe đăng nhập mới được duyệt hạng mục này.',
 };
 
 export function getApiErrorCode(error: unknown): string | undefined {

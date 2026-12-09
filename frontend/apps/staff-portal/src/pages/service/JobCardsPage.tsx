@@ -37,7 +37,7 @@ function VehicleCell({ vin }: { vin: string }) {
 export function JobCardsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  // Tiếp nhận xe (tạo Job Card) là việc của cố vấn dịch vụ — không phải quyền xem Job Card.
+  // Tiếp nhận xe là việc của cố vấn dịch vụ — không phải quyền xem Job Card.
   const canIntake = user?.permissions.includes('APPOINTMENT_MANAGE') ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
@@ -122,7 +122,7 @@ export function JobCardsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             title="Chưa có lệnh sửa chữa"
-            sub={canIntake ? 'Tạo Job Card từ màn Tiếp nhận xe để bắt đầu.' : 'Chưa có lệnh sửa chữa nào trong hệ thống.'}
+            sub={canIntake ? 'Tiếp nhận xe để mở phiếu Reception; Job Card cần API BE bổ sung sau bước chốt tiếp nhận.' : 'Chưa có lệnh sửa chữa nào trong hệ thống.'}
             action={
               canIntake ? (
                 <Link to="/staff/service/reception">
