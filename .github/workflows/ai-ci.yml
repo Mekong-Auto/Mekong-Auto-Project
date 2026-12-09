@@ -2,6 +2,7 @@ name: AI & Data CI - Python 3.12 & scikit-learn 1.7.2
 
 on:
   push:
+    branches: [develop, main]
     paths:
       - 'ai-service/**'
       - '.github/workflows/ai-ci.yml'

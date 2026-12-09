@@ -10,6 +10,11 @@ on:
         required: false
         default: false
         type: boolean
+      force_build_all:
+        description: 'Force rebuild all 9 Docker images (ignores path change detection)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -25,70 +30,172 @@ env:
   BASE_DOMAIN: mekongauto3s.id.vn
 
 jobs:
+  detect-changes:
+    name: Smart CD - Detect Changed Services
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.detect.outputs.should_deploy }}
+      changed_matrix: ${{ steps.detect.outputs.changed_matrix }}
+      unchanged_services: ${{ steps.detect.outputs.unchanged_services }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify Changed Services & Infrastructure
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SKIP_BUILD: ${{ github.event.inputs.skip_build || 'false' }}
+          FORCE_ALL: ${{ github.event.inputs.force_build_all || 'false' }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          ALL_SERVICES = [
+              {"service": "ai-service", "context": "./ai-service", "dockerfile": "./ai-service/Dockerfile", "build_args": ""},
+              {"service": "api-gateway", "context": "./backend", "dockerfile": "./backend/api-gateway/Dockerfile", "build_args": ""},
+              {"service": "identity-service", "context": "./backend", "dockerfile": "./backend/identity-service/Dockerfile", "build_args": ""},
+              {"service": "parts-service", "context": "./backend", "dockerfile": "./backend/parts-service/Dockerfile", "build_args": ""},
+              {"service": "sales-service", "context": "./backend", "dockerfile": "./backend/sales-service/Dockerfile", "build_args": ""},
+              {"service": "workshop-service", "context": "./backend", "dockerfile": "./backend/workshop-service/Dockerfile", "build_args": ""},
+              {
+                  "service": "customer-portal",
+                  "context": "./frontend",
+                  "dockerfile": "./devops/docker/frontend.server.Dockerfile",
+                  "build_args": "\n".join([
+                      "PORTAL_APP=customer-portal",
+                      "VITE_AUTH_API_URL=https://mekongauto3s.id.vn",
+                      "VITE_SALES_API_URL=https://mekongauto3s.id.vn",
+                      "VITE_VEHICLE_API_URL=https://mekongauto3s.id.vn",
+                      "VITE_WORKSHOP_API_URL=https://mekongauto3s.id.vn",
+                      "VITE_PARTS_API_URL=https://mekongauto3s.id.vn",
+                      "VITE_FINANCE_API_URL=https://mekongauto3s.id.vn",
+                      "VITE_WS_URL=wss://mekongauto3s.id.vn",
+                  ]),
+              },
+              {
+                  "service": "staff-portal",
+                  "context": "./frontend",
+                  "dockerfile": "./devops/docker/frontend.server.Dockerfile",
+                  "build_args": "\n".join([
+                      "PORTAL_APP=staff-portal",
+                      "VITE_AUTH_API_URL=https://staff.mekongauto3s.id.vn",
+                      "VITE_SALES_API_URL=https://staff.mekongauto3s.id.vn",
+                      "VITE_VEHICLE_API_URL=https://staff.mekongauto3s.id.vn",
+                      "VITE_WORKSHOP_API_URL=https://staff.mekongauto3s.id.vn",
+                      "VITE_PARTS_API_URL=https://staff.mekongauto3s.id.vn",
+                      "VITE_FINANCE_API_URL=https://staff.mekongauto3s.id.vn",
+                      "VITE_WS_URL=wss://staff.mekongauto3s.id.vn",
+                  ]),
+              },
+              {
+                  "service": "mobile-web",
+                  "context": "./mobile-app",
+                  "dockerfile": "./devops/docker/mobile-web.server.Dockerfile",
+                  "build_args": "\n".join([
+                      "EXPO_PUBLIC_USE_MOCK_API=true",
+                      "EXPO_PUBLIC_USE_MOCK_SOCKET=true",
+                      "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",
+                      "EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress",
+                  ]),
+              },
+          ]
+
+          event = os.environ["EVENT_NAME"]
+          skip_build = os.environ.get("SKIP_BUILD", "false").lower() == "true"
+          force_all = os.environ.get("FORCE_ALL", "false").lower() == "true"
+
+          if event == "workflow_dispatch":
+              should_deploy = True
+              if skip_build:
+                  changed_names = set()
+              else:
+                  changed_names = {s["service"] for s in ALL_SERVICES} if force_all else {s["service"] for s in ALL_SERVICES}
+              infra_changed = True
+          else:
+              before = os.environ.get("BEFORE_SHA", "")
+              head = os.environ["HEAD_SHA"]
+              changed_files = None
+              if before and before != "0" * 40:
+                  check = subprocess.run(["git", "cat-file", "-e", f"{before}^{{commit}}"], capture_output=True)
+                  if check.returncode == 0:
+                      diff = subprocess.run(["git", "diff", "--name-only", before, head], capture_output=True, text=True)
+                      if diff.returncode == 0:
+                          changed_files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+
+              if changed_files is None:
+                  changed_names = {s["service"] for s in ALL_SERVICES}
+                  infra_changed = True
+              else:
+                  changed_names = set()
+                  infra_changed = False
+                  for f in changed_files:
+                      if f.startswith("ai-service/"):
+                          changed_names.add("ai-service")
+                      elif f in ("backend/pom.xml", "backend/.dockerignore") or f.startswith("backend/common-library/"):
+                          changed_names.update(["api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service"])
+                      elif f.startswith("backend/api-gateway/"):
+                          changed_names.add("api-gateway")
+                      elif f.startswith("backend/identity-service/"):
+                          changed_names.add("identity-service")
+                      elif f.startswith("backend/parts-service/"):
+                          changed_names.add("parts-service")
+                      elif f.startswith("backend/sales-service/"):
+                          changed_names.add("sales-service")
+                      elif f.startswith("backend/workshop-service/"):
+                          changed_names.add("workshop-service")
+                      elif f.startswith("frontend/") or f == "devops/docker/frontend.server.Dockerfile":
+                          changed_names.update(["customer-portal", "staff-portal"])
+                      elif f.startswith("mobile-app/") or f == "devops/docker/mobile-web.server.Dockerfile":
+                          changed_names.add("mobile-web")
+
+                      if (
+                          f.startswith("devops/docker/")
+                          or f.startswith("devops/caddy/")
+                          or f.startswith("devops/mockoon/")
+                          or f == "devops/scripts/smoke-test-linux.sh"
+                          or f.startswith("Data Mekong-Auto/postgresql/")
+                          or f == ".github/workflows/cd-deploy-dev.yml"
+                      ):
+                          infra_changed = True
+
+              should_deploy = bool(changed_names) or infra_changed
+
+          changed_matrix = [s for s in ALL_SERVICES if s["service"] in changed_names]
+          unchanged_services = [s["service"] for s in ALL_SERVICES if s["service"] not in changed_names]
+
+          print("should_deploy:", should_deploy)
+          print("changed_services:", [s["service"] for s in changed_matrix])
+          print("unchanged_services:", unchanged_services)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"should_deploy={'true' if should_deploy else 'false'}\n")
+              fh.write(f"changed_matrix={json.dumps(changed_matrix, separators=(',', ':'))}\n")
+              fh.write(f"unchanged_services={' '.join(unchanged_services)}\n")
+
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as sf:
+                  sf.write("### Smart CD Change Detection\n")
+                  sf.write(f"- Deploy required: **`{should_deploy}`**\n")
+                  sf.write(f"- Rebuild images ({len(changed_matrix)}): `{', '.join(s['service'] for s in changed_matrix) or 'none'}`\n")
+                  sf.write(f"- Reuse `:develop` via manifest re-tag ({len(unchanged_services)}): `{', '.join(unchanged_services) or 'none'}`\n")
+          PY
+
   build-and-push:
     name: Push GHCR (${{ matrix.service }})
-    if: ${{ github.event.inputs.skip_build != 'true' }}
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.should_deploy == 'true' && needs.detect-changes.outputs.changed_matrix != '[]' && github.event.inputs.skip_build != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - service: ai-service
-            context: ./ai-service
-            dockerfile: ./ai-service/Dockerfile
-            build_args: ""
-          - service: api-gateway
-            context: ./backend
-            dockerfile: ./backend/api-gateway/Dockerfile
-            build_args: ""
-          - service: identity-service
-            context: ./backend
-            dockerfile: ./backend/identity-service/Dockerfile
-            build_args: ""
-          - service: parts-service
-            context: ./backend
-            dockerfile: ./backend/parts-service/Dockerfile
-            build_args: ""
-          - service: sales-service
-            context: ./backend
-            dockerfile: ./backend/sales-service/Dockerfile
-            build_args: ""
-          - service: workshop-service
-            context: ./backend
-            dockerfile: ./backend/workshop-service/Dockerfile
-            build_args: ""
-          - service: customer-portal
-            context: ./frontend
-            dockerfile: ./devops/docker/frontend.server.Dockerfile
-            build_args: |
-              PORTAL_APP=customer-portal
-              VITE_AUTH_API_URL=https://mekongauto3s.id.vn
-              VITE_SALES_API_URL=https://mekongauto3s.id.vn
-              VITE_VEHICLE_API_URL=https://mekongauto3s.id.vn
-              VITE_WORKSHOP_API_URL=https://mekongauto3s.id.vn
-              VITE_PARTS_API_URL=https://mekongauto3s.id.vn
-              VITE_FINANCE_API_URL=https://mekongauto3s.id.vn
-              VITE_WS_URL=wss://mekongauto3s.id.vn
-          - service: staff-portal
-            context: ./frontend
-            dockerfile: ./devops/docker/frontend.server.Dockerfile
-            build_args: |
-              PORTAL_APP=staff-portal
-              VITE_AUTH_API_URL=https://staff.mekongauto3s.id.vn
-              VITE_SALES_API_URL=https://staff.mekongauto3s.id.vn
-              VITE_VEHICLE_API_URL=https://staff.mekongauto3s.id.vn
-              VITE_WORKSHOP_API_URL=https://staff.mekongauto3s.id.vn
-              VITE_PARTS_API_URL=https://staff.mekongauto3s.id.vn
-              VITE_FINANCE_API_URL=https://staff.mekongauto3s.id.vn
-              VITE_WS_URL=wss://staff.mekongauto3s.id.vn
-          - service: mobile-web
-            context: ./mobile-app
-            dockerfile: ./devops/docker/mobile-web.server.Dockerfile
-            build_args: |
-              EXPO_PUBLIC_USE_MOCK_API=true
-              EXPO_PUBLIC_USE_MOCK_SOCKET=true
-              EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1
-              EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress
+        include: ${{ fromJson(needs.detect-changes.outputs.changed_matrix) }}
 
     steps:
       - name: Checkout Code
@@ -117,10 +224,40 @@ jobs:
           cache-from: type=gha,scope=cd-${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=cd-${{ matrix.service }},ignore-error=true
 
+  retag-unchanged:
+    name: Alias Unchanged GHCR Images to sha-${{ github.sha }}
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.should_deploy == 'true' && needs.detect-changes.outputs.unchanged_services != '' && github.event.inputs.skip_build != 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Re-tag Unchanged Services (Zero Rebuild, Atomic Rollback Tag)
+        env:
+          UNCHANGED_SERVICES: ${{ needs.detect-changes.outputs.unchanged_services }}
+          TARGET_TAG: sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for svc in $UNCHANGED_SERVICES; do
+            src="${REGISTRY}/${IMAGE_OWNER}/mekong-${svc}:develop"
+            dst="${REGISTRY}/${IMAGE_OWNER}/mekong-${svc}:${TARGET_TAG}"
+            echo "Aliasing ${src} -> ${dst}..."
+            docker buildx imagetools create -t "$dst" "$src"
+          done
+
   deploy-to-azure:
     name: Deploy & Verify on Azure VM (with Auto-Rollback)
-    needs: build-and-push
-    if: always() && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped')
+    needs: [detect-changes, build-and-push, retag-unchanged]
+    if: ${{ always() && needs.detect-changes.outputs.should_deploy == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
 
     steps:
