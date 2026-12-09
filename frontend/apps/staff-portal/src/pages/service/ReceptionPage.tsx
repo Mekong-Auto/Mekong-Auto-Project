@@ -212,6 +212,26 @@ function existingJobCardId(error: unknown): string | null {
   return typeof body.details?.jobCardId === 'string' ? body.details.jobCardId : null;
 }
 
+interface OpenConflict {
+  receptionId: string;
+  receptionNumber?: string;
+  jobCardId?: string;
+}
+
+function openConflictFromError(error: unknown): OpenConflict | null {
+  if (!(error instanceof ApiError)) return null;
+  const body = error.details as {
+    code?: unknown;
+    details?: { receptionId?: unknown; receptionNumber?: unknown; jobCardId?: unknown };
+  } | undefined;
+  if (body?.code !== 'OPEN_RECEPTION_EXISTS' || typeof body.details?.receptionId !== 'string') return null;
+  return {
+    receptionId: body.details.receptionId,
+    receptionNumber: typeof body.details.receptionNumber === 'string' ? body.details.receptionNumber : undefined,
+    jobCardId: typeof body.details.jobCardId === 'string' ? body.details.jobCardId : undefined,
+  };
+}
+
 export function ReceptionPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -247,6 +267,7 @@ export function ReceptionPage() {
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [openConflict, setOpenConflict] = useState<OpenConflict | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
   const flashMessage = (message: string) => {
@@ -359,7 +380,10 @@ export function ReceptionPage() {
 
   const checkInMutation = useMutation({
     mutationFn: (input: { appointmentId: string; note?: string }) => checkInStaffReception(input),
-    onMutate: () => setActionError(''),
+    onMutate: () => {
+      setActionError('');
+      setOpenConflict(null);
+    },
     onSuccess: (next) => {
       setCheckInTarget(null);
       setLookupParams(null);
@@ -367,25 +391,30 @@ export function ReceptionPage() {
       queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
       queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       openReception(next);
-      flashMessage(
-        next.status === 'CANCELLED'
-          ? `Lịch hẹn đã có phiếu ${next.receptionCode} bị huỷ — chưa thể check-in lại. Báo quản đốc để mở phiếu mới.`
-          : `Đã tạo phiếu tiếp nhận ${next.receptionCode}.`,
-      );
+      flashMessage(`Đã tạo phiếu tiếp nhận ${next.receptionCode}.`);
     },
-    onError: onMutationError('Không check-in được lịch hẹn.'),
+    onError: (error) => {
+      setActionError(describeWorkshopError(error, 'Không check-in được lịch hẹn.'));
+      setOpenConflict(openConflictFromError(error));
+    },
   });
 
   const walkInMutation = useMutation({
     mutationFn: (payload: CreateStaffWalkInReceptionPayload) => createStaffWalkInReception(payload),
-    onMutate: () => setActionError(''),
+    onMutate: () => {
+      setActionError('');
+      setOpenConflict(null);
+    },
     onSuccess: (next) => {
       setWalkIn(EMPTY_WALK_IN);
       queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       openReception(next);
       flashMessage(`Đã tạo phiếu tiếp nhận ${next.receptionCode} cho khách vãng lai.`);
     },
-    onError: onMutationError('Không tạo được phiếu tiếp nhận.'),
+    onError: (error) => {
+      setActionError(describeWorkshopError(error, 'Không tạo được phiếu tiếp nhận.'));
+      setOpenConflict(openConflictFromError(error));
+    },
   });
 
   const addItemMutation = useMutation({
@@ -541,7 +570,9 @@ export function ReceptionPage() {
         ? { appointmentCode: value }
         : lookupMode === 'phone'
           ? { phone: value }
-          : { licensePlate: value };
+          : lookupMode === 'vin'
+            ? { vin: value.toUpperCase() }
+            : { licensePlate: value };
     setLookupParams(params);
   };
 
@@ -680,8 +711,38 @@ export function ReceptionPage() {
       ) : null}
 
       {actionError ? (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] font-semibold text-red-700">
-          <TriangleAlert size={15} className="mt-0.5 shrink-0" /> {actionError}
+        <div className="flex flex-wrap items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] font-semibold text-red-700">
+          <TriangleAlert size={15} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 flex-1">{actionError}</span>
+          {openConflict ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const target = openConflict.receptionId;
+                setOpenConflict(null);
+                setActionError('');
+                setReceptionId(target);
+                navigate(`/staff/service/reception?receptionId=${target}`, { replace: true });
+              }}
+            >
+              Mở phiếu đang có{openConflict.receptionNumber ? ` · ${openConflict.receptionNumber}` : ''}
+            </Button>
+          ) : null}
+          {openConflict?.jobCardId ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const target = openConflict.jobCardId;
+                setOpenConflict(null);
+                setActionError('');
+                navigate(`/staff/service/job-cards/${target}`);
+              }}
+            >
+              Tới Job Card đang mở
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -925,6 +986,7 @@ export function ReceptionPage() {
                       <option value="appointmentCode">Mã lịch hẹn</option>
                       <option value="phone">Số điện thoại khách</option>
                       <option value="licensePlate">Biển số xe</option>
+                      <option value="vin">Số VIN</option>
                     </Select>
                   </Field>
                   <Field
@@ -934,7 +996,9 @@ export function ReceptionPage() {
                         ? 'Ví dụ APT-20261208-AB12CD'
                         : lookupMode === 'phone'
                           ? 'Ví dụ 0909123456'
-                          : 'Ví dụ 60A-123.45'
+                          : lookupMode === 'vin'
+                            ? '17 ký tự, không có I/O/Q'
+                            : 'Ví dụ 60A-123.45'
                     }
                   >
                     <Input
@@ -943,7 +1007,11 @@ export function ReceptionPage() {
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') submitLookup();
                       }}
-                      placeholder={lookupMode === 'licensePlate' ? '60A-123.45' : ''}
+                      maxLength={lookupMode === 'vin' ? 17 : undefined}
+                      className={lookupMode === 'vin' ? 'font-mono uppercase' : undefined}
+                      placeholder={
+                        lookupMode === 'licensePlate' ? '60A-123.45' : lookupMode === 'vin' ? '17 ký tự VIN' : ''
+                      }
                     />
                   </Field>
                   <Button onClick={submitLookup} disabled={!lookupValue.trim() || lookupQuery.isFetching}>
@@ -1476,7 +1544,7 @@ export function ReceptionPage() {
                       <input
                         type="file"
                         multiple
-                        accept="image/jpeg,image/png"
+                        accept="image/jpeg,image/png,image/webp"
                         onChange={(event) => onPickPhotos(event.target.files)}
                         className="text-[11px] file:mr-2 file:rounded-full file:border-0 file:bg-mist file:px-3 file:py-1.5 file:text-[11px] file:font-bold file:text-ink"
                       />

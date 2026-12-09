@@ -841,6 +841,7 @@ export interface StaffReceptionLookupParams {
   appointmentCode?: string;
   phone?: string;
   licensePlate?: string;
+  vin?: string;
 }
 
 export interface StaffReceptionItemPayload {
