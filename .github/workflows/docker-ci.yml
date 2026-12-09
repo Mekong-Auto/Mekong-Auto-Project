@@ -1,7 +1,8 @@
-name: Docker & DevOps CI - Compose Validate & Image Build
+name: Docker & DevOps CI - Compose, Caddy & Smart Image Build
 
 on:
   push:
+    branches: [develop, main]
     paths:
       - 'devops/**'
       - 'ai-service/Dockerfile'
@@ -22,6 +23,8 @@ on:
       - 'frontend/package-lock.json'
       - 'frontend/apps/customer-portal/nginx.conf'
       - 'frontend/apps/staff-portal/nginx.conf'
+      - 'mobile-app/package.json'
+      - 'mobile-app/package-lock.json'
       - '.github/workflows/docker-ci.yml'
   pull_request:
     paths:
@@ -44,6 +47,8 @@ on:
       - 'frontend/package-lock.json'
       - 'frontend/apps/customer-portal/nginx.conf'
       - 'frontend/apps/staff-portal/nginx.conf'
+      - 'mobile-app/package.json'
+      - 'mobile-app/package-lock.json'
       - '.github/workflows/docker-ci.yml'
   workflow_dispatch:
 
@@ -53,23 +58,54 @@ concurrency:
 
 jobs:
   validate-config:
-    name: Validate Docker Compose & Mockoon OEM
+    name: Validate Compose, Caddyfile, Scripts & Mockoon OEM
     runs-on: ubuntu-latest
+    outputs:
+      services_matrix: ${{ steps.detect.outputs.services_matrix }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Validate docker-compose.yml (Default, Frontend & Pending Profiles)
+      - name: Validate docker-compose.yml (All Profiles & Server Override)
         run: |
           docker compose -f devops/docker/docker-compose.yml config -q
           docker compose -f devops/docker/docker-compose.yml --profile frontend config -q
           docker compose -f devops/docker/docker-compose.yml -f devops/docker/docker-compose.server.yml --profile frontend config -q
           docker compose -f devops/docker/docker-compose.yml --profile pending config -q
 
+      - name: Validate Caddyfile Syntax
+        run: |
+          docker run --rm \
+            -v "$PWD/devops/caddy:/etc/caddy:ro" \
+            caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate Linux Shell Scripts & LF Line Endings
+        run: |
+          sh -n devops/docker/database-init.sh
+          for script in devops/scripts/*.sh; do
+            [ -f "$script" ] || continue
+            bash -n "$script"
+          done
+          python3 - <<'PY'
+          import pathlib, sys
+          targets = [
+              pathlib.Path("devops/caddy/Caddyfile"),
+              pathlib.Path("devops/docker/database-init.sh"),
+              *sorted(pathlib.Path("devops/scripts").glob("*.sh")),
+          ]
+          bad = [str(p) for p in targets if p.exists() and b"\r\n" in p.read_bytes()]
+          if bad:
+              print("ERROR: CRLF line endings found in Linux files:", bad, file=sys.stderr)
+              sys.exit(1)
+          print(f"LF line endings check PASSED ({len(targets)} files)")
+          PY
+
       - name: Validate Mockoon OEM JSON & 17-char VIN Standard
         run: |
-          python3 -c "
+          python3 - <<'PY'
           import json
           data = json.load(open('devops/mockoon/oem-factory-mock.json', encoding='utf-8'))
           routes = {r['endpoint']: r for r in data['routes']}
@@ -80,48 +116,94 @@ jobs:
           incoming = json.loads(routes['incoming-vehicles']['responses'][0]['body'])
           assert all(len(v['vin']) == 17 for v in incoming), 'Invalid incoming VIN length'
           print('Mockoon OEM validation PASSED (50 recall VINs + incoming VINs all 17 chars)')
-          "
+          PY
+
+      - name: Detect Dockerfiles Requiring Build Verification
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          ALL_SERVICES = [
+              {"service": "ai-service", "context": "./ai-service", "dockerfile": "./ai-service/Dockerfile", "build_args": ""},
+              {"service": "api-gateway", "context": "./backend", "dockerfile": "./backend/api-gateway/Dockerfile", "build_args": ""},
+              {"service": "identity-service", "context": "./backend", "dockerfile": "./backend/identity-service/Dockerfile", "build_args": ""},
+              {"service": "parts-service", "context": "./backend", "dockerfile": "./backend/parts-service/Dockerfile", "build_args": ""},
+              {"service": "sales-service", "context": "./backend", "dockerfile": "./backend/sales-service/Dockerfile", "build_args": ""},
+              {"service": "workshop-service", "context": "./backend", "dockerfile": "./backend/workshop-service/Dockerfile", "build_args": ""},
+              {"service": "customer-portal", "context": "./frontend", "dockerfile": "./frontend/Dockerfile", "build_args": "PORTAL_APP=customer-portal"},
+              {"service": "staff-portal", "context": "./frontend", "dockerfile": "./frontend/Dockerfile", "build_args": "PORTAL_APP=staff-portal"},
+              {"service": "mobile-web", "context": "./mobile-app", "dockerfile": "./devops/docker/mobile-web.server.Dockerfile", "build_args": ""},
+          ]
+
+          event = os.environ["EVENT_NAME"]
+          if event == "workflow_dispatch":
+              selected = ALL_SERVICES
+          else:
+              changed = None
+              if event == "pull_request":
+                  base = os.environ["BASE_REF"]
+                  subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", base], check=False)
+                  res = subprocess.run(["git", "diff", "--name-only", f"origin/{base}...HEAD"], capture_output=True, text=True)
+                  if res.returncode == 0:
+                      changed = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+              else:
+                  before = os.environ.get("BEFORE_SHA", "")
+                  head = os.environ["HEAD_SHA"]
+                  if before and before != "0" * 40:
+                      res = subprocess.run(["git", "diff", "--name-only", before, head], capture_output=True, text=True)
+                      if res.returncode == 0:
+                          changed = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+              if changed is None or any(f == ".github/workflows/docker-ci.yml" for f in changed):
+                  selected = ALL_SERVICES
+              else:
+                  names = set()
+                  for f in changed:
+                      if f.startswith("ai-service/"):
+                          names.add("ai-service")
+                      elif f in ("backend/pom.xml", "backend/.dockerignore") or f.startswith("backend/common-library/"):
+                          names.update(["api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service"])
+                      elif f.startswith("backend/api-gateway/"):
+                          names.add("api-gateway")
+                      elif f.startswith("backend/identity-service/"):
+                          names.add("identity-service")
+                      elif f.startswith("backend/parts-service/"):
+                          names.add("parts-service")
+                      elif f.startswith("backend/sales-service/"):
+                          names.add("sales-service")
+                      elif f.startswith("backend/workshop-service/"):
+                          names.add("workshop-service")
+                      elif f.startswith("frontend/"):
+                          names.update(["customer-portal", "staff-portal"])
+                      elif f == "devops/docker/frontend.server.Dockerfile":
+                          names.add("customer-portal-server")
+                      elif f.startswith("mobile-app/") or f == "devops/docker/mobile-web.server.Dockerfile":
+                          names.add("mobile-web")
+                  server_fe = {"service": "customer-portal-server", "context": "./frontend", "dockerfile": "./devops/docker/frontend.server.Dockerfile", "build_args": "PORTAL_APP=customer-portal"}
+                  pool = ALL_SERVICES + ([server_fe] if "customer-portal-server" in names else [])
+                  selected = [s for s in pool if s["service"] in names]
+
+          matrix_json = json.dumps(selected, separators=(",", ":"))
+          print("Selected Docker builds:", [s["service"] for s in selected])
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"services_matrix={matrix_json}\n")
+          PY
 
   build-images:
-    name: Build Docker Images (${{ matrix.service }})
+    name: Build Docker Image (${{ matrix.service }})
     runs-on: ubuntu-latest
     needs: validate-config
+    if: ${{ needs.validate-config.outputs.services_matrix != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - service: ai-service
-            context: ./ai-service
-            dockerfile: ./ai-service/Dockerfile
-            build_args: ""
-          - service: api-gateway
-            context: ./backend
-            dockerfile: ./backend/api-gateway/Dockerfile
-            build_args: ""
-          - service: identity-service
-            context: ./backend
-            dockerfile: ./backend/identity-service/Dockerfile
-            build_args: ""
-          - service: parts-service
-            context: ./backend
-            dockerfile: ./backend/parts-service/Dockerfile
-            build_args: ""
-          - service: sales-service
-            context: ./backend
-            dockerfile: ./backend/sales-service/Dockerfile
-            build_args: ""
-          - service: workshop-service
-            context: ./backend
-            dockerfile: ./backend/workshop-service/Dockerfile
-            build_args: ""
-          - service: customer-portal
-            context: ./frontend
-            dockerfile: ./frontend/Dockerfile
-            build_args: "PORTAL_APP=customer-portal"
-          - service: staff-portal
-            context: ./frontend
-            dockerfile: ./frontend/Dockerfile
-            build_args: "PORTAL_APP=staff-portal"
+        include: ${{ fromJson(needs.validate-config.outputs.services_matrix) }}
 
     steps:
       - name: Checkout Code

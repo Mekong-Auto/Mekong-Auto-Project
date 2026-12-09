@@ -1,0 +1,398 @@
+name: Database & Hibernate CI - PostgreSQL 17 Migration Gate
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'Data Mekong-Auto/postgresql/**'
+      - 'devops/docker/database-init.sh'
+      - 'backend/pom.xml'
+      - 'backend/common-library/**'
+      - 'backend/identity-service/**'
+      - 'backend/sales-service/**'
+      - 'backend/workshop-service/**'
+      - '.github/workflows/db-migration-ci.yml'
+  pull_request:
+    paths:
+      - 'Data Mekong-Auto/postgresql/**'
+      - 'devops/docker/database-init.sh'
+      - 'backend/pom.xml'
+      - 'backend/common-library/**'
+      - 'backend/identity-service/**'
+      - 'backend/sales-service/**'
+      - 'backend/workshop-service/**'
+      - '.github/workflows/db-migration-ci.yml'
+  workflow_dispatch:
+    inputs:
+      validate_all_services:
+        description: 'Run Hibernate ddl-auto=validate for identity, sales and workshop services'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect-scope:
+    name: Detect SQL & Hibernate Validation Scope
+    runs-on: ubuntu-latest
+    outputs:
+      hibernate_services: ${{ steps.scope.outputs.hibernate_services }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Affected Database Services
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          VALIDATE_ALL: ${{ github.event.inputs.validate_all_services || 'true' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          ALL_SERVICES = ["identity-service", "sales-service", "workshop-service"]
+          event = os.environ["EVENT_NAME"]
+
+          if event == "workflow_dispatch":
+              selected = ALL_SERVICES if os.environ.get("VALIDATE_ALL", "true").lower() == "true" else []
+          else:
+              changed = None
+              if event == "pull_request":
+                  base = os.environ["BASE_REF"]
+                  subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", base], check=False)
+                  res = subprocess.run(["git", "diff", "--name-only", f"origin/{base}...HEAD"], capture_output=True, text=True)
+                  if res.returncode == 0:
+                      changed = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+              else:
+                  before = os.environ.get("BEFORE_SHA", "")
+                  head = os.environ["HEAD_SHA"]
+                  if before and before != "0" * 40:
+                      res = subprocess.run(["git", "diff", "--name-only", before, head], capture_output=True, text=True)
+                      if res.returncode == 0:
+                          changed = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+              if changed is None:
+                  selected = ALL_SERVICES
+              else:
+                  picked = set()
+                  for f in changed:
+                      if f in (
+                          "devops/docker/database-init.sh",
+                          ".github/workflows/db-migration-ci.yml",
+                          "backend/pom.xml",
+                          "Data Mekong-Auto/postgresql/00_create_databases.sql",
+                      ) or f.startswith("backend/common-library/"):
+                          picked.update(ALL_SERVICES)
+                      if (
+                          f.startswith("backend/identity-service/src/main/")
+                          or f == "backend/identity-service/pom.xml"
+                          or f == "Data Mekong-Auto/postgresql/01_identity.sql"
+                          or (f.startswith("Data Mekong-Auto/postgresql/migrations/") and "identity" in f)
+                      ):
+                          picked.add("identity-service")
+                      if (
+                          f.startswith("backend/sales-service/src/main/")
+                          or f == "backend/sales-service/pom.xml"
+                          or f == "Data Mekong-Auto/postgresql/03_sales.sql"
+                          or (f.startswith("Data Mekong-Auto/postgresql/migrations/") and "sales" in f)
+                      ):
+                          picked.add("sales-service")
+                      if (
+                          f.startswith("backend/workshop-service/src/main/")
+                          or f == "backend/workshop-service/pom.xml"
+                          or f == "Data Mekong-Auto/postgresql/04_workshop.sql"
+                          or f.startswith("Data Mekong-Auto/postgresql/workshop_")
+                          or (f.startswith("Data Mekong-Auto/postgresql/migrations/") and "workshop" in f)
+                      ):
+                          picked.add("workshop-service")
+                  selected = [svc for svc in ALL_SERVICES if svc in picked]
+
+          matrix_json = json.dumps(selected, separators=(",", ":"))
+          print("Selected Hibernate ddl-auto=validate services:", selected)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"hibernate_services={matrix_json}\n")
+          PY
+
+  pg17-migration-gate:
+    name: Tier 1 - PostgreSQL 17 Fresh x2 & Upgrade Replay x2
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_pg17_password_2026
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure PostgreSQL Client & Validate database-init.sh
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          sh -n devops/docker/database-init.sh
+          python3 -c '
+          import pathlib, sys
+          raw = pathlib.Path("devops/docker/database-init.sh").read_bytes()
+          if b"\r\n" in raw:
+              print("ERROR: devops/docker/database-init.sh contains CRLF", file=sys.stderr)
+              sys.exit(1)
+          print("database-init.sh syntax & LF check PASSED")
+          '
+
+      - name: Scenario A - Fresh PostgreSQL 17 Init (Run #1) + Restart Replay (Run #2)
+        env:
+          PGHOST: 127.0.0.1
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          PGPASSWORD: ci_pg17_password_2026
+          APP_ENV: development
+          MINIO_PUBLIC_URL: http://localhost:9000
+          PGOPTIONS: '-c client_min_messages=warning'
+        run: |
+          set -euo pipefail
+          export SCRIPTS_DIR="$PWD/Data Mekong-Auto/postgresql"
+
+          echo "=== [Scenario A / Run #1] Fresh DB initialization ==="
+          sh devops/docker/database-init.sh | tee /tmp/fresh-run1.log
+
+          echo "=== [Scenario A / Run #2] Restart replay idempotency ==="
+          sh devops/docker/database-init.sh | tee /tmp/fresh-run2.log
+
+          for db in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
+            grep -q "\[preflight\] ${db} state=EXISTING" /tmp/fresh-run2.log || {
+              echo "ERROR: Expected ${db} state=EXISTING on Run #2!" >&2
+              exit 1
+            }
+          done
+          echo "SCENARIO_A_FRESH_X2=PASS"
+
+      - name: Scenario B - Upgrade from Base Branch to PR Head (Run #1 + Replay #2)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PGHOST: 127.0.0.1
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          PGPASSWORD: ci_pg17_password_2026
+          APP_ENV: development
+          MINIO_PUBLIC_URL: http://localhost:9000
+          PGOPTIONS: '-c client_min_messages=warning'
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+
+          for db in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS ${db} WITH (FORCE);"
+          done
+
+          rm -rf /tmp/base-db-init
+          mkdir -p /tmp/base-db-init
+          git archive "origin/${BASE_REF}" -- "Data Mekong-Auto/postgresql" "devops/docker/database-init.sh" | tar -x -C /tmp/base-db-init
+
+          echo "=== [Scenario B / Step 0] Initialize existing volume using base (${BASE_REF}) ==="
+          SCRIPTS_DIR="/tmp/base-db-init/Data Mekong-Auto/postgresql" sh /tmp/base-db-init/devops/docker/database-init.sh
+
+          echo "=== [Scenario B / Run #1] Upgrade existing volume with PR head ==="
+          SCRIPTS_DIR="$PWD/Data Mekong-Auto/postgresql" sh devops/docker/database-init.sh | tee /tmp/upgrade-run1.log
+
+          echo "=== [Scenario B / Run #2] Replay restart after upgrade ==="
+          SCRIPTS_DIR="$PWD/Data Mekong-Auto/postgresql" sh devops/docker/database-init.sh | tee /tmp/upgrade-run2.log
+
+          for db in mekong_identity mekong_sales mekong_vehicle mekong_workshop mekong_parts mekong_finance; do
+            grep -q "\[preflight\] ${db} state=EXISTING" /tmp/upgrade-run2.log || {
+              echo "ERROR: Expected ${db} state=EXISTING on upgrade replay!" >&2
+              exit 1
+            }
+          done
+          echo "SCENARIO_B_UPGRADE_X2=PASS"
+
+      - name: Write Tier 1 Summary
+        if: always()
+        run: |
+          {
+            echo "### PostgreSQL 17 Migration Gate (Tier 1)"
+            echo "- Fresh DB Init + Restart Replay (6 databases): **executed**"
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              echo "- Base (\`${{ github.base_ref }}\`) -> PR Upgrade + Restart Replay: **executed**"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  hibernate-ddl-validate:
+    name: Tier 2 - Hibernate ddl-auto=validate (${{ matrix.service }})
+    needs: [detect-scope, pg17-migration-gate]
+    if: ${{ needs.detect-scope.outputs.hibernate_services != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.detect-scope.outputs.hibernate_services) }}
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_pg17_password_2026
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Initialize PostgreSQL 17 Schema
+        env:
+          PGHOST: 127.0.0.1
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          PGPASSWORD: ci_pg17_password_2026
+          APP_ENV: development
+          MINIO_PUBLIC_URL: http://localhost:9000
+          PGOPTIONS: '-c client_min_messages=warning'
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          SCRIPTS_DIR="$PWD/Data Mekong-Auto/postgresql" sh devops/docker/database-init.sh
+
+      - name: Package ${{ matrix.service }} JAR (Skip Unit Tests)
+        run: |
+          cd backend
+          mvn -B -ntp -pl "${{ matrix.service }}" -am package -DskipTests
+
+      - name: Boot ${{ matrix.service }} Against PostgreSQL 17 (ddl-auto=validate)
+        env:
+          SERVICE: ${{ matrix.service }}
+          SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+          JAVA_TOOL_OPTIONS: '-Xmx512m'
+        run: |
+          set -euo pipefail
+          JAR_PATH="$(find "backend/${SERVICE}/target" -maxdepth 1 -type f -name '*.jar' ! -name '*.original' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
+          if [ -z "$JAR_PATH" ]; then
+            echo "ERROR: Packaged JAR not found for ${SERVICE}" >&2
+            exit 1
+          fi
+          echo "Booting ${JAR_PATH} with spring.jpa.hibernate.ddl-auto=validate..."
+
+          case "$SERVICE" in
+            identity-service)
+              SERVER_PORT=8081 \
+              SPRING_PROFILES_ACTIVE=dev \
+              SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:5432/mekong_identity" \
+              SPRING_DATASOURCE_USERNAME="postgres" \
+              SPRING_DATASOURCE_PASSWORD="ci_pg17_password_2026" \
+              REDIS_HOST="127.0.0.1" \
+              REDIS_PORT="6379" \
+              java -jar "$JAR_PATH" > /tmp/boot.log 2>&1 &
+              PROBE_URL="http://127.0.0.1:8081/api/v1/auth/health"
+              EXPECTED_CODES="200"
+              ;;
+            sales-service)
+              SALES_PORT=8082 \
+              SERVER_ADDRESS="127.0.0.1" \
+              SPRING_PROFILES_ACTIVE=dev \
+              SALES_SECURITY_DEV_AUTH_ENABLED=true \
+              SALES_DB_URL="jdbc:postgresql://127.0.0.1:5432/mekong_sales" \
+              SALES_DB_USERNAME="postgres" \
+              SALES_DB_PASSWORD="ci_pg17_password_2026" \
+              LOGGING_LEVEL_ORG_HIBERNATE_TOOL_SCHEMA=ERROR \
+              java -jar "$JAR_PATH" > /tmp/boot.log 2>&1 &
+              PROBE_URL="http://127.0.0.1:8082/health"
+              EXPECTED_CODES="200"
+              ;;
+            workshop-service)
+              SERVER_PORT=8084 \
+              SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:5432/mekong_workshop" \
+              SPRING_DATASOURCE_USERNAME="postgres" \
+              SPRING_DATASOURCE_PASSWORD="ci_pg17_password_2026" \
+              WORKSHOP_JWT_JWK_SET_URI="" \
+              java -jar "$JAR_PATH" > /tmp/boot.log 2>&1 &
+              PROBE_URL="http://127.0.0.1:8084/"
+              EXPECTED_CODES="200 401"
+              ;;
+            *)
+              echo "ERROR: Unsupported service ${SERVICE}" >&2
+              exit 1
+              ;;
+          esac
+
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+
+          READY=0
+          for i in $(seq 1 45); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "ERROR: ${SERVICE} terminated unexpectedly during startup (Hibernate ddl-auto=validate or config error)!" >&2
+              cat /tmp/boot.log >&2
+              exit 1
+            fi
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 "$PROBE_URL" || echo "000")
+            for ok in $EXPECTED_CODES; do
+              if [ "$code" = "$ok" ]; then
+                READY=1
+                break
+              fi
+            done
+            if [ "$READY" = "1" ]; then
+              echo "${SERVICE} booted cleanly against PostgreSQL 17 with ddl-auto=validate (HTTP ${code} after $((i * 2))s)."
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$READY" != "1" ]; then
+            echo "ERROR: ${SERVICE} failed to become ready within 90s!" >&2
+            cat /tmp/boot.log >&2
+            exit 1
+          fi
+
+          kill "$APP_PID" 2>/dev/null || true
+          wait "$APP_PID" 2>/dev/null || true
+          echo "- \`${SERVICE}\` Hibernate \`ddl-auto=validate\` on PostgreSQL 17: **PASS**" >> "$GITHUB_STEP_SUMMARY"
