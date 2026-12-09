@@ -37,7 +37,8 @@ public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotati
                 quotation.totalLaborCost, quotation.totalPartsCost, quotation.taxAmount,
                 quotation.grandTotal, quotation.createdAt, quotation.sentAt,
                 quotation.customerApprovedAt, quotation.customerRejectedAt,
-                quotation.partsReservedAt, quotation.rejectionReason)
+                quotation.partsReservedAt, quotation.rejectionReason,
+                quotation.approvedBy, quotation.approvalChannel, quotation.approvedAt)
             FROM ServiceQuotation quotation
             JOIN JobCard card ON card.id = quotation.jobCardId
             LEFT JOIN CustomerVehicle vehicle ON vehicle.vin = card.vin

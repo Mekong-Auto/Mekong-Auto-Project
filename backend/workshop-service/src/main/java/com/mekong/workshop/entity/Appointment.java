@@ -46,6 +46,9 @@ public class Appointment {
     @Column(name = "appointment_type", nullable = false, length = 24)
     private String serviceType;
 
+    @Column(name = "request_mode", length = 24)
+    private String requestMode;
+
     @Column(nullable = false, length = 24)
     private String status;
 

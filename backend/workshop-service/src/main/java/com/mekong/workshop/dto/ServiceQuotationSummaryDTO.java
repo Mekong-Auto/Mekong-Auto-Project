@@ -25,5 +25,8 @@ public record ServiceQuotationSummaryDTO(
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime customerApprovedAt,
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime customerRejectedAt,
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime partsReservedAt,
-        String rejectionReason) {
+        String rejectionReason,
+        UUID approvedBy,
+        String approvalChannel,
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime approvedAt) {
 }

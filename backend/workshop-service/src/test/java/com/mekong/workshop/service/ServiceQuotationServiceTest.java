@@ -8,6 +8,7 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -16,7 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -27,7 +30,8 @@ class ServiceQuotationServiceTest {
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
     private final ServiceQuotationService service = new ServiceQuotationService(
             quotationRepository, jobTaskRepository, jobCardRepository, new ObjectMapper(),
-            mock(PartsClient.class), mock(JobCardStatusHistoryRepository.class));
+            mock(PartsClient.class), mock(JobCardStatusHistoryRepository.class),
+            mock(WorkshopPersonnelRepository.class), mock(IdentityCustomerClient.class));
 
     @Test
     void quotationTotalsExcludeCancelledAndRejectedTasks() {
@@ -51,6 +55,34 @@ class ServiceQuotationServiceTest {
         assertEquals(new BigDecimal("200.00"), quotation.getTotalLaborCost());
         assertEquals(new BigDecimal("25.00"), quotation.getTaxAmount());
         assertEquals(new BigDecimal("275.00"), quotation.getGrandTotal());
+    }
+
+    @Test
+    void deactivatesAndFlushesPreviousCurrentQuotationBeforeSavingNewVersion() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        jobCard.setStatus("INTAKE");
+        ServiceQuotation current = new ServiceQuotation();
+        current.setId(UUID.randomUUID());
+        current.setJobCardId(jobCardId);
+        current.setQuotationVersion(4);
+        current.setCurrent(true);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(current));
+        when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
+        when(quotationRepository.save(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ServiceQuotation quotation = service.generate(
+                jobCardId, BigDecimal.ZERO, BigDecimal.ZERO);
+
+        assertFalse(current.isCurrent());
+        assertEquals(5, quotation.getQuotationVersion());
+        org.mockito.InOrder order = inOrder(quotationRepository);
+        order.verify(quotationRepository).saveAllAndFlush(List.of(current));
+        order.verify(quotationRepository).save(quotation);
     }
 
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {
