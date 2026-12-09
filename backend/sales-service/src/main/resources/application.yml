@@ -27,6 +27,10 @@ spring:
     hibernate:
       ddl-auto: validate
 
+identity:
+  service:
+      base-url: ${IDENTITY_SERVICE_BASE_URL:http://identity-service:8081}
+
 # Prevent framework diagnostics from printing Customer payloads, queries or bind values.
 logging:
   level:
@@ -39,6 +43,12 @@ logging:
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
 
 sales:
+  ai-scoring:
+    enabled: ${SALES_AI_SCORING_ENABLED:true}
+    base-url: ${AI_SERVICE_URL:http://ai-service:8000}
+    connect-timeout-ms: ${SALES_AI_CONNECT_TIMEOUT_MS:500}
+    read-timeout-ms: ${SALES_AI_READ_TIMEOUT_MS:1500}
+    supported-model-ids: ${SALES_AI_SUPPORTED_MODEL_IDS:1,2,3}
   features:
     test-drives-enabled: false
     quotations-enabled: false
@@ -51,6 +61,7 @@ sales:
     analytics-enabled: false
     customer-progress-enabled: false
     license-image-storage-enabled: ${SALES_LICENSE_IMAGE_STORAGE_ENABLED:false}
+    promotions-enabled: false
   license-storage:
     endpoint: ${SALES_LICENSE_STORAGE_ENDPOINT:}
     bucket: ${SALES_LICENSE_STORAGE_BUCKET:mekong-sales-private}

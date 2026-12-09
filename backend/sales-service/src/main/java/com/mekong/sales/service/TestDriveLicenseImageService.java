@@ -62,9 +62,6 @@ public class TestDriveLicenseImageService {
                 ? leads.findByLeadIdAndAssignedSalesStaffId(leadId, actor.userId())
                 : leads.findById(leadId);
         Lead lead = leadOpt.orElseThrow(LeadNotFoundException::new);
-        if (lead.getCustomerId() == null) {
-            throw new TestDriveException(422, "LEAD_WITHOUT_CUSTOMER");
-        }
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new TestDriveException(422, "LEAD_NOT_ELIGIBLE_FOR_TEST_DRIVE");
         }

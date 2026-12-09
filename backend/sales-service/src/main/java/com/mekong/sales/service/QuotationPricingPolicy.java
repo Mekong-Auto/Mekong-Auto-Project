@@ -27,10 +27,15 @@ public class QuotationPricingPolicy {
         return discount.compareTo(base.multiply(properties.staffDiscountLimitPercent().movePointLeft(2))) > 0;
     }
     private static BigDecimal money(BigDecimal value) {
-        if (value == null) throw new QuotationException(400, "INVALID_REQUEST");
+        if (value == null || value.signum() < 0 || value.compareTo(MAX) > 0) {
+            throw new QuotationException(400, "INVALID_REQUEST");
+        }
+        if (value.signum() == 0) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
         BigDecimal normalized = value.stripTrailingZeros();
         if (normalized.scale() < 0) normalized = normalized.setScale(0);
-        if (normalized.scale() > 2 || normalized.signum() < 0 || normalized.compareTo(MAX) > 0) {
+        if (normalized.scale() > 2) {
             throw new QuotationException(400, "INVALID_REQUEST");
         }
         return normalized.setScale(2, RoundingMode.HALF_UP);

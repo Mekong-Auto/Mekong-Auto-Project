@@ -1,11 +1,29 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import type { PartSummaryDTO } from '@mekong/types';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import type { CurrentUser, PartSummaryDTO } from '@mekong/types';
 import { PartOrderModal } from '../PartOrderModal';
 import { isValidVietnameseMobilePhone } from '../../lib/part-order-validation';
+import * as partsService from '../../services/parts';
+
+const mockUseAuth = vi.fn();
+
+vi.mock('@mekong/auth', () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+const loggedInCustomer: CurrentUser = {
+  id: '11111111-1111-4111-8111-111111111201',
+  username: 'kh.nguyenvanan',
+  displayName: 'Nguyễn Văn An',
+  email: 'nguyenvanan.bh@gmail.com',
+  phone: '0908111222',
+  userType: 'CUSTOMER',
+  roles: ['CUSTOMER'],
+  permissions: [],
+};
 
 const mockPart: PartSummaryDTO = {
   partId: 'part-001',
@@ -21,7 +39,43 @@ const mockPart: PartSummaryDTO = {
   status: 'ACTIVE',
 };
 
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+  };
+}
+
 describe('PartOrderModal & Vietnamese phone validation', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
+    mockUseAuth.mockReturnValue({
+      session: null,
+      user: null,
+      isAuthenticated: false,
+      isInitializing: false,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+      signOutAll: vi.fn(),
+    });
+  });
+
   afterEach(() => {
     cleanup();
   });
@@ -82,7 +136,7 @@ describe('PartOrderModal & Vietnamese phone validation', () => {
     expect(screen.getByText(/Đầu số không đúng quy chuẩn di động Việt Nam hiện nay/i)).toBeDefined();
   });
 
-  it('submits successfully when all fields and 10-digit Vietnamese phone are valid', () => {
+  it('prompts guest user to log in before submitting an order', () => {
     render(<PartOrderModal part={mockPart} initialOrderType="service" onClose={vi.fn()} />);
 
     const today = new Date();
@@ -106,7 +160,150 @@ describe('PartOrderModal & Vietnamese phone validation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận đặt phụ tùng/i }));
 
-    expect(screen.getByText('Yêu cầu đã được tiếp nhận!')).toBeDefined();
+    expect(screen.getByRole('alert').textContent).toContain('Vui lòng đăng nhập tài khoản khách hàng');
+    expect(screen.queryByText('Yêu cầu đã được tiếp nhận!')).toBeNull();
+  });
+
+  it('auto-fills logged-in customer info by default and submits to backend API', async () => {
+    const createSpy = vi.spyOn(partsService, 'createCustomerPartOrder').mockResolvedValue({
+      orderId: 'ord-001',
+      orderNumber: 'PTORD-20261207-ABC123',
+      customerId: loggedInCustomer.id,
+      partId: mockPart.partId,
+      partNumber: mockPart.partNumber,
+      partName: mockPart.partName,
+      unitPrice: mockPart.retailPrice,
+      quantity: 1,
+      totalAmount: mockPart.retailPrice,
+      orderType: 'PICKUP',
+      contactName: 'Nguyễn Văn An',
+      contactPhone: '0908111222',
+      vehicleInfo: 'Camry 60A-123.45',
+      appointmentDate: null,
+      notes: null,
+      status: 'PENDING',
+      cancelReason: null,
+      createdAt: '2026-12-07T06:00:00Z',
+      updatedAt: '2026-12-07T06:00:00Z',
+    });
+
+    mockUseAuth.mockReturnValue({
+      session: { accessToken: 'tok', user: loggedInCustomer },
+      user: loggedInCustomer,
+      isAuthenticated: true,
+      isInitializing: false,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+      signOutAll: vi.fn(),
+    });
+
+    render(<PartOrderModal part={mockPart} initialOrderType="pickup" onClose={vi.fn()} />);
+
+    const nameInput = screen.getByLabelText(/Họ và tên của bạn/i) as HTMLInputElement;
+    const phoneInput = screen.getByLabelText(/Số điện thoại/i) as HTMLInputElement;
+    expect(nameInput.value).toBe('Nguyễn Văn An');
+    expect(phoneInput.value).toBe('0908111222');
+    expect(nameInput.readOnly).toBe(true);
+    expect(phoneInput.readOnly).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/Biển số \/ Dòng xe/i), {
+      target: { value: 'Camry 60A-123.45' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận đặt phụ tùng/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Yêu cầu đã được tiếp nhận!')).toBeDefined();
+    });
+    expect(createSpy).toHaveBeenCalledWith(
+      'tok',
+      expect.objectContaining({
+        customerId: loggedInCustomer.id,
+        partId: mockPart.partId,
+        contactName: 'Nguyễn Văn An',
+        contactPhone: '0908111222',
+        vehicleInfo: 'Camry 60A-123.45',
+      }),
+    );
+    expect(screen.getByText(/PTORD-20261207-ABC123/)).toBeDefined();
+    expect(screen.getByText('0908111222')).toBeDefined();
+  });
+
+  it('allows adding custom recipient contact, saving it, and switching back to default account', async () => {
+    vi.spyOn(partsService, 'createCustomerPartOrder').mockResolvedValue({
+      orderId: 'ord-002',
+      orderNumber: 'PTORD-20261207-XYZ999',
+      customerId: loggedInCustomer.id,
+      partId: mockPart.partId,
+      partNumber: mockPart.partNumber,
+      partName: mockPart.partName,
+      unitPrice: mockPart.retailPrice,
+      quantity: 1,
+      totalAmount: mockPart.retailPrice,
+      orderType: 'PICKUP',
+      contactName: 'Trần Thị Bình',
+      contactPhone: '0912345678',
+      vehicleInfo: 'Vios 51H-999.88',
+      appointmentDate: null,
+      notes: null,
+      status: 'PENDING',
+      cancelReason: null,
+      createdAt: '2026-12-07T06:00:00Z',
+      updatedAt: '2026-12-07T06:00:00Z',
+    });
+
+    mockUseAuth.mockReturnValue({
+      session: { accessToken: 'tok', user: loggedInCustomer },
+      user: loggedInCustomer,
+      isAuthenticated: true,
+      isInitializing: false,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+      signOutAll: vi.fn(),
+    });
+
+    const { rerender } = render(
+      <PartOrderModal part={mockPart} initialOrderType="pickup" onClose={vi.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Thêm tên & SĐT khác/i }));
+
+    const nameInput = screen.getByLabelText(/Họ và tên của bạn/i) as HTMLInputElement;
+    const phoneInput = screen.getByLabelText(/Số điện thoại/i) as HTMLInputElement;
+    expect(nameInput.value).toBe('');
+    expect(phoneInput.value).toBe('');
+    expect(nameInput.readOnly).toBe(false);
+    expect(phoneInput.readOnly).toBe(false);
+
+    fireEvent.change(nameInput, { target: { value: 'Trần Thị Bình' } });
+    fireEvent.change(phoneInput, { target: { value: '0912345678' } });
+    fireEvent.change(screen.getByLabelText(/Biển số \/ Dòng xe/i), {
+      target: { value: 'Vios 51H-999.88' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận đặt phụ tùng/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Yêu cầu đã được tiếp nhận!')).toBeDefined();
+    });
     expect(screen.getByText('0912345678')).toBeDefined();
+
+    // Reopen modal for another part: defaults back to account, and saved contact appears as selectable chip
+    const anotherPart = { ...mockPart, partId: 'part-002', partNumber: 'PT-000002' };
+    rerender(<PartOrderModal part={anotherPart} initialOrderType="pickup" onClose={vi.fn()} />);
+
+    expect((screen.getByLabelText(/Họ và tên của bạn/i) as HTMLInputElement).value).toBe(
+      'Nguyễn Văn An',
+    );
+    const savedChip = screen.getByRole('button', { name: /^Trần Thị Bình/i });
+    fireEvent.click(savedChip);
+    expect((screen.getByLabelText(/Họ và tên của bạn/i) as HTMLInputElement).value).toBe(
+      'Trần Thị Bình',
+    );
+    expect((screen.getByLabelText(/Số điện thoại/i) as HTMLInputElement).value).toBe('0912345678');
+
+    fireEvent.click(screen.getByRole('button', { name: /Mặc định: Nguyễn Văn An/i }));
+    expect((screen.getByLabelText(/Họ và tên của bạn/i) as HTMLInputElement).value).toBe(
+      'Nguyễn Văn An',
+    );
+    expect((screen.getByLabelText(/Số điện thoại/i) as HTMLInputElement).value).toBe('0908111222');
   });
 });

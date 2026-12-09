@@ -1,0 +1,20 @@
+$kind: http-request
+name: "14. [REGRESSION BUG-AUTH-04] Gửi JWT chữ ký giả vào /logout bị bỏ qua an toàn"
+description: "Gửi JWT tự bịa (chữ ký fakesig, exp 2099) vào /logout không gây lỗi 500 và không đầu độc phiên hợp lệ khác."
+url: "{{gateway_base_url}}/api/v1/auth/customer/logout"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: "Bearer eyJhbGciOiJSUzI1NiJ9.eyJqdGkiOiJxYS1yZWdyZXNzaW9uLWZvcmdlZCIsImV4cCI6NDA3MDkwODgwMH0.chu_ky_gia_mao"
+body:
+  type: json
+  content: "{}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('BUG-AUTH-04 Regression - /logout xử lý an toàn JWT giả (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 14000

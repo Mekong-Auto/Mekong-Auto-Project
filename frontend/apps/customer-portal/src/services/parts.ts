@@ -1,7 +1,10 @@
 import type { PartDetailDTO, PartsPageResponse, PartSummaryDTO, PartQueryParams } from '@mekong/types';
 import { env } from '@mekong/config';
 
-const API_BASE = `${env.partsApiUrl || 'http://localhost:8085'}/api/v1/parts`;
+const rawPartsApiUrl = (env.partsApiUrl || 'http://localhost:8085')
+  .replace(/\/+$/, '')
+  .replace(/\/api\/v1\/parts$/, '');
+const API_BASE = `${rawPartsApiUrl}/api/v1/parts`;
 
 /**
  * Lấy danh mục phụ tùng phân trang & tìm kiếm trực tiếp từ Backend API (parts-service)
@@ -180,4 +183,171 @@ export function getPartImageUrl(partName?: string): string {
   }
 
   return '/images/parts/toyota-box.svg';
+}
+
+export type CustomerPartOrderType = 'SERVICE' | 'PICKUP';
+export type CustomerPartOrderStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+
+export interface CustomerPartOrderDTO {
+  orderId: string;
+  orderNumber: string;
+  customerId: string;
+  partId: string;
+  partNumber: string;
+  partName: string;
+  unitPrice: number;
+  quantity: number;
+  totalAmount: number;
+  orderType: CustomerPartOrderType;
+  contactName: string;
+  contactPhone: string;
+  vehicleInfo: string;
+  appointmentDate?: string | null;
+  notes?: string | null;
+  status: CustomerPartOrderStatus;
+  cancelReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCustomerPartOrderPayload {
+  customerId?: string;
+  partId: string;
+  quantity: number;
+  orderType: CustomerPartOrderType;
+  contactName: string;
+  contactPhone: string;
+  vehicleInfo: string;
+  appointmentDate?: string;
+  notes?: string;
+}
+
+export interface UpdateCustomerPartOrderPayload {
+  quantity: number;
+  orderType: CustomerPartOrderType;
+  contactName: string;
+  contactPhone: string;
+  vehicleInfo: string;
+  appointmentDate?: string;
+  notes?: string;
+}
+
+const CUSTOMER_ORDERS_BASE = `${API_BASE}/customer-orders`;
+
+async function requestCustomerOrders<T>(
+  url: string,
+  options: RequestInit,
+  accessToken?: string,
+  customerId?: string,
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    ...(customerId ? { 'X-Customer-Id': customerId } : {}),
+  };
+
+  try {
+    const res = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers,
+    });
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      const serverMessage =
+        json && typeof json.message === 'string' && json.message.trim()
+          ? json.message
+          : `Máy chủ phụ tùng trả về mã lỗi ${res.status}`;
+      throw new Error(serverMessage);
+    }
+
+    if (json && 'data' in json) {
+      return json.data as T;
+    }
+    throw new Error('Định dạng phản hồi từ máy chủ phụ tùng không hợp lệ.');
+  } catch (err: unknown) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Kết nối tới máy chủ phụ tùng quá thời gian chờ (Timeout).');
+    }
+    if (
+      err instanceof Error &&
+      (err.message.includes('Failed to fetch') ||
+        err.message.includes('NetworkError') ||
+        err.message.includes('Load failed'))
+    ) {
+      throw new Error(
+        `Không thể kết nối đến máy chủ phụ tùng (${CUSTOMER_ORDERS_BASE}). Vui lòng kiểm tra backend parts-service (cổng 8085).`,
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function createCustomerPartOrder(
+  accessToken: string,
+  payload: CreateCustomerPartOrderPayload,
+): Promise<CustomerPartOrderDTO> {
+  return requestCustomerOrders<CustomerPartOrderDTO>(
+    CUSTOMER_ORDERS_BASE,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    accessToken,
+    payload.customerId,
+  );
+}
+
+export async function listMyCustomerPartOrders(
+  accessToken: string,
+  customerId?: string,
+): Promise<CustomerPartOrderDTO[]> {
+  const query = customerId ? `?customerId=${encodeURIComponent(customerId)}` : '';
+  return requestCustomerOrders<CustomerPartOrderDTO[]>(
+    `${CUSTOMER_ORDERS_BASE}/mine${query}`,
+    { method: 'GET' },
+    accessToken,
+    customerId,
+  );
+}
+
+export async function updateCustomerPartOrder(
+  accessToken: string,
+  orderId: string,
+  payload: UpdateCustomerPartOrderPayload,
+  customerId?: string,
+): Promise<CustomerPartOrderDTO> {
+  return requestCustomerOrders<CustomerPartOrderDTO>(
+    `${CUSTOMER_ORDERS_BASE}/${encodeURIComponent(orderId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+    accessToken,
+    customerId,
+  );
+}
+
+export async function cancelCustomerPartOrder(
+  accessToken: string,
+  orderId: string,
+  cancelReason?: string,
+  customerId?: string,
+): Promise<CustomerPartOrderDTO> {
+  return requestCustomerOrders<CustomerPartOrderDTO>(
+    `${CUSTOMER_ORDERS_BASE}/${encodeURIComponent(orderId)}/cancel`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(cancelReason?.trim() ? { cancelReason: cancelReason.trim() } : {}),
+    },
+    accessToken,
+    customerId,
+  );
 }

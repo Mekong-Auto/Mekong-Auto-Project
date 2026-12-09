@@ -75,7 +75,7 @@ class TestDriveServiceTest {
     }
     @Test void leadEligibilityAndPastDateAreRejected() {
         lead.setCustomerId(null);
-        assertCode(() -> service.create(request()), "LEAD_WITHOUT_CUSTOMER"); lead.setCustomerId(customerId);
+        lead.setCustomerId(customerId);
         for (LeadStatus status : List.of(LeadStatus.WON, LeadStatus.LOST)) {
             lead.setStatus(status); assertCode(() -> service.create(request()), "LEAD_NOT_ELIGIBLE_FOR_TEST_DRIVE");
         }
@@ -254,6 +254,17 @@ class TestDriveServiceTest {
         legacyReq.setLicenseImageUrl("https://cdn.example.com/legacy-dl.jpg");
         verifiedService.create(legacyReq);
         verifyNoInteractions(storage);
+    }
+
+    @Test void unassignedLeadRejectsManagerWithLeadUnassignedAndHidesFromStaff() {
+        lead.setAssignedSalesStaffId(null);
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
+        assertCode(() -> service.create(request()), "LEAD_UNASSIGNED");
+        verifyNoInteractions(vehicles, appointments);
+
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        assertThatThrownBy(() -> service.create(request())).isInstanceOf(LeadNotFoundException.class);
+        verifyNoInteractions(vehicles, appointments);
     }
 
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, String code) {

@@ -41,15 +41,18 @@ class ContractServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final VinReservationRepository reservations = mock(VinReservationRepository.class);
     private final BankLoanDossierRepository bankLoanDossiers = mock(BankLoanDossierRepository.class);
+    private final VehicleHandoverRepository handovers = mock(VehicleHandoverRepository.class);
+    private final VinReservationLockRepository locks = mock(VinReservationLockRepository.class);
     private final OffsetDateTime now = OffsetDateTime.parse("2026-11-23T00:00:01.123456Z");
     private final ContractService service = new ContractService(contracts, items, quotes, leads, reservations, customers, actors,
-            new ContractMapper(), new ContractPricingPolicy(), numbers, em, jdbc, tx, bankLoanDossiers);
+            new ContractMapper(), new ContractPricingPolicy(), numbers, em, jdbc, tx, bankLoanDossiers, handovers, locks);
     private final UUID a = UUID.randomUUID(), b = UUID.randomUUID(), q = UUID.randomUUID(), l = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID(), contractId = UUID.randomUUID();
     private final SalesQuotation quotation = new SalesQuotation();
     private final UUID reservationId = UUID.randomUUID();
     private VinReservation reservation;
     private final CreateContractRequest request = new CreateContractRequest();
+    private Lead lead;
 
     @BeforeEach void setup() {
         when(actors.current()).thenAnswer(invocation -> {
@@ -73,7 +76,7 @@ class ContractServiceTest {
         quotation.setRegistrationFeeEstimated(new BigDecimal("2.00"));
         quotation.setInsuranceEstimated(new BigDecimal("1.01"));
         quotation.setTotalAmount(new BigDecimal("98.00"));
-        var lead = new Lead();
+        lead = new Lead();
         lead.setStatus(LeadStatus.NEW);
         lead.setCustomerId(customerId);
         lead.setAssignedSalesStaffId(b);
@@ -82,6 +85,7 @@ class ContractServiceTest {
             return Optional.of(quotation);
         });
         when(leads.findById(l)).thenReturn(Optional.of(lead));
+        when(leads.lockById(l)).thenReturn(Optional.of(lead));
         when(numbers.next(2026, 0)).thenReturn(new ContractNumberGenerator.Number(2026, 201, "HDMB-2026-0201"));
         when(numbers.next(2026, 201)).thenReturn(new ContractNumberGenerator.Number(2026, 202, "HDMB-2026-0202"));
         when(numbers.next(eq(2026), intThat(i -> i >= 202))).thenAnswer(invocation -> {
@@ -342,6 +346,218 @@ class ContractServiceTest {
         verifyNoInteractions(items);
     }
 
+    @Test void signEnforcesServiceRolesOwnershipAndLockOrderAcrossAllowedStatuses() {
+        for (String forbidden : List.of("FINANCE_CASHIER", "GENERAL_MANAGER", "SYSTEM_ADMIN", "CUSTOMER")) {
+            when(actors.current()).thenReturn(new CurrentActor(a, Set.of(forbidden)));
+            assertThatThrownBy(() -> service.sign(contractId))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        }
+        verifyNoInteractions(locks, contracts, handovers);
+
+        when(actors.current()).thenReturn(new CurrentActor(a, Set.of("CAR_SALES_STAFF")));
+        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(404);
+            assertThat(e.getCode()).isEqualTo("CONTRACT_NOT_FOUND");
+        });
+
+        reservation.confirmDeposit(UUID.randomUUID());
+        org.springframework.test.util.ReflectionTestUtils.setField(reservation, "expiresAt", now.minusDays(1));
+        for (ContractStatus status : List.of(ContractStatus.DRAFT, ContractStatus.DEPOSITED,
+                ContractStatus.DISBURSED, ContractStatus.FULLY_PAID)) {
+            lead.setStatus(LeadStatus.NEW);
+            var contract = new SalesContract("HDMB-2026-0200", reservation, customerId,
+                    ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("100.00"));
+            org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
+            org.springframework.test.util.ReflectionTestUtils.setField(contract, "contractStatus", status);
+            doReturn(Optional.of(contract)).when(contracts).lockByIdAndOwner(contractId, a);
+            when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
+            when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
+            when(contracts.saveAndFlush(contract)).thenReturn(contract);
+            when(items.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
+
+            var signed = service.sign(contractId);
+            assertThat(signed.signedAt()).isEqualTo(now);
+            assertThat(signed.contractStatus()).isEqualTo(status);
+            assertThat(signed.paidAmount()).isEqualByComparingTo("0.00");
+        }
+
+        clearInvocations(locks, contracts, handovers, reservations, jdbc, em);
+        var managerContract = new SalesContract("HDMB-2026-0201", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("100.00"));
+        lead.setStatus(LeadStatus.NEW);
+        org.springframework.test.util.ReflectionTestUtils.setField(managerContract, "id", contractId);
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
+        when(contracts.lockById(contractId)).thenReturn(Optional.of(managerContract));
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
+        when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
+        when(contracts.saveAndFlush(managerContract)).thenReturn(managerContract);
+
+        service.sign(contractId);
+        var order = inOrder(locks, contracts, handovers, reservations, jdbc, em, leads);
+        order.verify(locks).configureTimeout();
+        order.verify(contracts).lockById(contractId);
+        order.verify(handovers).lockByContractId(contractId);
+        order.verify(reservations).lockById(reservationId);
+        order.verify(jdbc).queryForObject(eq("SELECT clock_timestamp()"),
+                org.mockito.ArgumentMatchers.<RowMapper<OffsetDateTime>>any());
+        order.verify(contracts).saveAndFlush(managerContract);
+        order.verify(em).refresh(managerContract);
+        order.verify(leads).lockById(l);
+        order.verify(leads).saveAndFlush(lead);
+    }
+
+    @Test void signBlocksCancelledHandoverCompletedUnconfirmedDepositAndMismatch() {
+        var cancelled = new SalesContract("HDMB-2026-0202", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("100.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(cancelled, "id", contractId);
+        org.springframework.test.util.ReflectionTestUtils.setField(cancelled, "contractStatus", ContractStatus.CANCELLED);
+        cancelled.sign(now.minusHours(1));
+        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(cancelled));
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(422);
+            assertThat(e.getCode()).isEqualTo("CONTRACT_CANCELLED");
+        });
+
+        var active = new SalesContract("HDMB-2026-0203", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("100.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(active, "id", contractId);
+        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(active));
+
+        var completedHandover = mock(VehicleHandover.class);
+        when(completedHandover.getStatus()).thenReturn(HandoverStatus.COMPLETED);
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(completedHandover));
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(422);
+            assertThat(e.getCode()).isEqualTo("HANDOVER_ALREADY_COMPLETED");
+        });
+
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
+        when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation)); // still PENDING_DEPOSIT
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(422);
+            assertThat(e.getCode()).isEqualTo("DEPOSIT_NOT_CONFIRMED");
+        });
+
+        var mismatched = new VinReservation("RKLBA0BE4N1004345", l, q, a, VinHoldType.STOCK_HOLD, now.plusDays(1));
+        mismatched.confirmDeposit(UUID.randomUUID());
+        when(reservations.lockById(reservationId)).thenReturn(Optional.of(mismatched));
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(422);
+            assertThat(e.getCode()).isEqualTo("CONTRACT_RESERVATION_MISMATCH");
+        });
+    }
+
+    @Test void signReplayIsNoOpEvenAfterHandoverAndSecondCallNeverOverwritesFirstTimestamp() {
+        var firstSignedAt = OffsetDateTime.parse("2026-11-20T08:00:00Z");
+        var signedContract = new SalesContract("HDMB-2026-0204", reservation, customerId,
+                ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("100.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(signedContract, "id", contractId);
+        org.springframework.test.util.ReflectionTestUtils.setField(signedContract, "contractStatus", ContractStatus.FULLY_PAID);
+        signedContract.sign(firstSignedAt);
+        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(signedContract));
+        when(items.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
+
+        clearInvocations(handovers, reservations, contracts, jdbc, em);
+        var first = service.sign(contractId);
+        var second = service.sign(contractId);
+
+        assertThat(first.signedAt()).isEqualTo(firstSignedAt);
+        assertThat(second.signedAt()).isEqualTo(firstSignedAt);
+        verifyNoInteractions(handovers, reservations, jdbc);
+        verify(contracts, never()).saveAndFlush(any());
+        verify(em, never()).refresh(any());
+    }
+
+    @Test void patchAfterSignRejectsMethodChangeAndKeepsNoOpWithoutFlush() {
+        var signedDraft = new SalesContract("HDMB-2026-0205", reservation, customerId,
+                ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("100.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(signedDraft, "id", contractId);
+        signedDraft.sign(now.minusHours(2));
+        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(signedDraft));
+
+        var change = new PatchContractRequest();
+        change.setPaymentMethodExpected("CASH");
+        assertThatThrownBy(() -> service.patch(contractId, change)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(422);
+            assertThat(e.getCode()).isEqualTo("CONTRACT_ALREADY_SIGNED");
+        });
+        verify(contracts, never()).flush();
+
+        var same = new PatchContractRequest();
+        same.setPaymentMethodExpected("BANK_TRANSFER");
+        service.patch(contractId, same);
+        service.patch(contractId, new PatchContractRequest());
+        verify(contracts, never()).flush();
+    }
+
+    @Test void signTranslatesLockTimeoutTo503AndRollsBackOnWriteFailure() {
+        reservation.confirmDeposit(UUID.randomUUID());
+        var contract = new SalesContract("HDMB-2026-0206", reservation, customerId,
+                ContractPaymentMethod.CASH, new BigDecimal("100.00"));
+        org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
+        when(contracts.lockByIdAndOwner(contractId, a)).thenThrow(
+                new org.springframework.dao.CannotAcquireLockException("timeout", new SQLException("lock", "55P03")));
+        int rollbacksBefore = tx.rollbacks;
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(503);
+            assertThat(e.getCode()).isEqualTo("CONTRACT_LOCK_TIMEOUT");
+        });
+        assertThat(tx.rollbacks).isEqualTo(rollbacksBefore + 1);
+
+        doReturn(Optional.of(contract)).when(contracts).lockByIdAndOwner(contractId, a);
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
+        when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
+        when(contracts.saveAndFlush(contract)).thenThrow(new RuntimeException("db write error"));
+        assertThatThrownBy(() -> service.sign(contractId)).isInstanceOf(RuntimeException.class);
+        assertThat(tx.rollbacks).isEqualTo(rollbacksBefore + 2);
+    }
+
+    @Test void createAttachesPromotionIdToVehicleItemWithoutDoubleDiscountAndHandlesSetNull() throws Exception {
+        UUID promoId = UUID.randomUUID();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("TMV-2026");
+        quotation.setPromotionDiscountAmount(new BigDecimal("5.01"));
+        quotation.setPromotionAppliedAt(now.minusHours(1));
+        quotation.setPromotionSnapshot(json.readTree("{\"schemaVersion\":1}"));
+
+        @SuppressWarnings("unchecked")
+        var itemsCaptor = org.mockito.ArgumentCaptor.forClass((Class<List<SalesContractItem>>) (Class<?>) List.class);
+        var response = service.create(request);
+        verify(items).saveAllAndFlush(itemsCaptor.capture());
+
+        assertThat(response.totalPrice()).isEqualByComparingTo("96.00");
+        var savedVehicle = itemsCaptor.getValue().stream()
+                .filter(i -> i.getItemType() == ContractItemType.VEHICLE)
+                .findFirst().orElseThrow();
+        assertThat(savedVehicle.getPromotionId()).isEqualTo(promoId);
+        assertThat(savedVehicle.getDiscountAmount()).isEqualByComparingTo("5.01");
+        assertThat(savedVehicle.getLineTotal()).isEqualByComparingTo("94.99");
+
+        quotation.setPromotionId(null);
+        clearInvocations(items);
+        service.create(request);
+        verify(items).saveAllAndFlush(itemsCaptor.capture());
+        var setNullVehicle = itemsCaptor.getValue().stream()
+                .filter(i -> i.getItemType() == ContractItemType.VEHICLE)
+                .findFirst().orElseThrow();
+        assertThat(setNullVehicle.getPromotionId()).isNull();
+        assertThat(setNullVehicle.getLineTotal()).isEqualByComparingTo("94.99");
+    }
+
+    @Test void createRejectsUnassignedLeadWith422LeadUnassigned() {
+        var unassignedLead = new Lead();
+        unassignedLead.setStatus(LeadStatus.NEW);
+        unassignedLead.setCustomerId(customerId);
+        unassignedLead.setAssignedSalesStaffId(null);
+        when(leads.findById(l)).thenReturn(Optional.of(unassignedLead));
+
+        assertCode("LEAD_UNASSIGNED", 422);
+        verify(contracts, never()).saveAndFlush(any());
+        verifyNoInteractions(items);
+    }
+
     private void assertCode(String code, int status) {
         assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(ContractException.class,
                 error -> {
@@ -360,7 +576,9 @@ class ContractServiceTest {
         @Override protected Object doGetTransaction() { return new Object(); }
         @Override protected void doBegin(Object transaction, TransactionDefinition definition) {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            assertThat(definition.getPropagationBehavior()).isIn(
+                    TransactionDefinition.PROPAGATION_REQUIRES_NEW,
+                    TransactionDefinition.PROPAGATION_REQUIRED);
             begins++;
         }
         @Override protected void doCommit(DefaultTransactionStatus status) { commits++; }

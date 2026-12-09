@@ -6,6 +6,7 @@ import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.JobCardPartStatus;
 import com.mekong.parts.dto.PartPurchaseOrderStatus;
 import com.mekong.parts.dto.PartReservationStatus;
+import com.mekong.parts.dto.backorder.PartBackorderCancelRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderCreateRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemRequestDTO;
 import com.mekong.parts.dto.backorder.PartBackorderItemResponseDTO;
@@ -280,6 +281,57 @@ public class PartBackorderServiceImpl implements PartBackorderService {
     }
 
     /**
+     * Hủy đơn đặt hàng bù (Backorder) khi phụ tùng chưa về kho (Case B: DRAFT hoặc ORDERED_FACTORY).
+     * Hỗ trợ Idempotent khi đơn đã ở trạng thái CANCELLED.
+     * Từ chối (409 Conflict) nếu đơn đã chuyển sang IN_TRANSIT hoặc RECEIVED, hoặc không phải Backorder.
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PartBackorderResponseDTO cancelBackorder(UUID poId, PartBackorderCancelRequestDTO request) {
+        if (poId == null) {
+            throw new IllegalArgumentException("poId không được để trống");
+        }
+
+        PartPurchaseOrder po = purchaseOrderRepository.findByIdForUpdate(poId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn đặt hàng bù với ID: " + poId));
+
+        boolean isBackorder = po.getItems() != null && po.getItems().stream()
+                .anyMatch(it -> it.getTargetJobCardId() != null || it.getTargetPartRequestId() != null);
+        if (!isBackorder) {
+            throw new PartBackorderConflictException(
+                    "Đơn đặt hàng " + po.getPoNumber() + " là đơn nhập kho thông thường (Stock Replenishment), không phải Backorder theo Job Card.");
+        }
+
+        if (po.getOrderStatus() == PartPurchaseOrderStatus.CANCELLED) {
+            log.info("Đơn Backorder {} đã ở trạng thái CANCELLED, trả về kết quả Idempotent", po.getPoNumber());
+            return mapToResponse(po, null);
+        }
+
+        if (po.getOrderStatus() == PartPurchaseOrderStatus.IN_TRANSIT
+                || po.getOrderStatus() == PartPurchaseOrderStatus.RECEIVED) {
+            throw new PartBackorderConflictException(
+                    "Không thể hủy đơn Backorder " + po.getPoNumber() + " đang ở trạng thái "
+                            + po.getOrderStatus() + " vì hàng đã/đang được giao về kho.");
+        }
+
+        String rawReason = request != null ? request.getCancelReason() : null;
+        String trimmedReason = (rawReason != null && !rawReason.trim().isEmpty()) ? rawReason.trim() : null;
+        if (trimmedReason != null && trimmedReason.length() > 500) {
+            throw new IllegalArgumentException("Lý do hủy đơn Backorder không được vượt quá 500 ký tự");
+        }
+
+        po.setOrderStatus(PartPurchaseOrderStatus.CANCELLED);
+        po.setCancelledAt(LocalDateTime.now(ZoneOffset.UTC));
+        po.setCancelReason(trimmedReason);
+
+        PartPurchaseOrder saved = purchaseOrderRepository.save(po);
+        log.info("Đã hủy đơn Backorder {} (poId={}, cancelledBy={}, reason={})",
+                saved.getPoNumber(), saved.getPoId(),
+                request != null ? request.getCancelledBy() : null, trimmedReason);
+        return mapToResponse(saved, null);
+    }
+
+    /**
      * Nhận hàng từ đơn Backorder về kho (hỗ trợ nhận từng phần hoặc toàn bộ).
      * Áp dụng khóa bi quan có thứ tự chống Deadlock, tính lại giá vốn bình quân gia quyền và ghi nhận stock transaction.
      */
@@ -331,6 +383,10 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn đặt hàng PO với ID: " + poId));
 
         // Kiểm tra tính hợp lệ của trạng thái đơn hàng
+        if (po.getOrderStatus() == PartPurchaseOrderStatus.CANCELLED) {
+            throw new PartBackorderConflictException(
+                    "Đơn đặt hàng bù đã bị hủy (CANCELLED), không thể nhận hàng vào kho.");
+        }
         if (po.getOrderStatus() == PartPurchaseOrderStatus.DRAFT) {
             throw new IllegalStateException(
                     "Không thể nhận hàng cho đơn đặt hàng đang ở trạng thái DRAFT. Đơn phải được gửi sang hãng (ORDERED_FACTORY hoặc IN_TRANSIT) trước khi nhận kho.");
@@ -996,6 +1052,8 @@ public class PartBackorderServiceImpl implements PartBackorderService {
                 .totalQuantityOrdered(totalOrdered)
                 .totalQuantityReceived(totalReceived)
                 .createdAt(po.getCreatedAt())
+                .cancelledAt(po.getCancelledAt())
+                .cancelReason(po.getCancelReason())
                 .items(itemDTOs)
                 .build();
     }

@@ -22,7 +22,7 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             """;
 
     private static final String FIND_BY_VARIANT = """
-            SELECT v.variant_id, v.model_id, v.variant_name, m.model_name, v.listed_price
+            SELECT v.variant_id, v.model_id, v.variant_name, m.model_name, m.model_code, v.listed_price
             FROM public.vehicle_variants v
             JOIN public.vehicle_models m ON m.model_id = v.model_id
             WHERE v.variant_id = ?
@@ -71,7 +71,7 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             try (var rows = lookup.executeQuery()) {
                 if (!rows.next()) return Optional.empty();
                 return Optional.of(new VehicleVariantInfo(rows.getInt(1), rows.getInt(2), rows.getString(3),
-                        rows.getString(4), rows.getBigDecimal(5)));
+                        rows.getString(4), rows.getString(5), rows.getBigDecimal(6)));
             }
         }
     }

@@ -97,6 +97,15 @@ public class SecurityConfig {
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/sales/contracts", "/api/v1/sales/contracts/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/promotions", "/api/v1/sales/promotions/**")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/promotions", "/api/v1/sales/promotions/**")
+                        .hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH,
+                                "/api/v1/sales/promotions/**")
+                        .hasRole("SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/quotations/*/approve", "/api/v1/sales/quotations/*/reject")
                         .hasRole("SALES_MANAGER")
@@ -136,7 +145,8 @@ public class SecurityConfig {
                                 "/api/v1/sales/leads/*/assignment").hasRole("SALES_MANAGER")
                         .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/leads").equals(request.getRequestURI())
-                                && request.getParameterMap().containsKey("assignedSalesStaffId"))
+                                && (request.getParameterMap().containsKey("assignedSalesStaffId")
+                                || request.getParameterMap().containsKey("unassignedOnly")))
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/leads", "/api/v1/sales/leads/**")

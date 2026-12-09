@@ -51,13 +51,15 @@ class QuotationControllerIntegrationTest {
     @MockitoBean LeadAssignmentRepository assignments;
     @MockitoBean TestDriveRepository appointments;
     @MockitoBean TestDriveLockRepository locks;
+    @MockitoBean PromotionRepository promotions;
+    @MockitoBean com.mekong.sales.service.PromotionService promotionService;
     @MockitoBean QuotationRepository quotations;
     @MockitoBean QuotationService service;
     @MockitoBean com.mekong.sales.client.VehicleClient vehicle;
     private final String create="{\"leadId\":\""+ID+"\",\"variantId\":1,\"basePrice\":100}";
     @BeforeEach void setup() {
         BigDecimal max=new BigDecimal("9999999999999.99"),zero=new BigDecimal("0.00");
-        var response=new QuotationResponse(ID,ID,UUID.fromString(USER),1,max,zero,zero,zero,max,false,QuotationApprovalStatus.DRAFT,null,null,"BG-2026-0202",1,zero,null,null,null,null);
+        var response=new QuotationResponse(ID,ID,UUID.fromString(USER),1,max,zero,zero,zero,max,false,QuotationApprovalStatus.DRAFT,null,null,"BG-2026-0202",1,zero,null,null,null,null,null,null,null,null,null);
         when(service.create(any())).thenReturn(response);when(service.get(any())).thenReturn(response);when(service.patch(any(),any())).thenReturn(response);
         when(service.submit(any())).thenReturn(response);when(service.approve(any())).thenReturn(response);when(service.reject(any(),any())).thenReturn(response);
         when(service.list(any())).thenReturn(new ApiResponse<>(List.of(response),null,new PaginationMeta(1,20,1,1)));
@@ -132,6 +134,7 @@ class QuotationControllerIntegrationTest {
         when(actor.current()).thenReturn(new com.mekong.sales.security.CurrentActor(UUID.fromString(USER), Set.of("CAR_SALES_STAFF")));
         var lead = new Lead();
         lead.setStatus(LeadStatus.NEW);
+        lead.setAssignedSalesStaffId(UUID.fromString(USER));
         when(leads.findByLeadIdAndAssignedSalesStaffId(ID, UUID.fromString(USER))).thenReturn(Optional.of(lead));
         @SuppressWarnings("unchecked")
         org.springframework.beans.factory.ObjectProvider<com.mekong.sales.client.VehicleClient> provider =
@@ -143,7 +146,9 @@ class QuotationControllerIntegrationTest {
         var codes = mock(com.mekong.sales.service.QuotationCodeGenerator.class);
         var actual = new QuotationService(quotations, leads, actor, new com.mekong.sales.mapper.QuotationMapper(),
                 new com.mekong.sales.service.QuotationPricingPolicy(new com.mekong.sales.config.QuotationProperties(BigDecimal.ZERO)),
-                java.time.Clock.systemUTC(), entityManager, provider, codes, transactionManager);
+                java.time.Clock.systemUTC(), entityManager, provider, codes, transactionManager,
+                promotions, new com.mekong.sales.service.PromotionEligibilityPolicy(),
+                new com.mekong.sales.service.PromotionPricingPolicy(), mapper);
         when(service.create(any())).thenAnswer(call -> actual.create(call.getArgument(0)));
         var response = mvc.perform(auth(post(BASE), "CAR_SALES_STAFF").contentType("application/json").content(create))
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("VEHICLE_SERVICE_UNAVAILABLE"))

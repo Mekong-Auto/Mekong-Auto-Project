@@ -93,7 +93,7 @@ public class TestDriveService {
     private static Lead eligibleLead(Optional<Lead> result, CurrentActor actor) {
         Lead lead = result.filter(row -> !restricted(actor) || actor.userId().equals(row.getAssignedSalesStaffId()))
                 .orElseThrow(LeadNotFoundException::new);
-        if (lead.getCustomerId() == null) throw new TestDriveException(422, "LEAD_WITHOUT_CUSTOMER");
+        if (lead.getAssignedSalesStaffId() == null) throw new TestDriveException(422, "LEAD_UNASSIGNED");
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new TestDriveException(422, "LEAD_NOT_ELIGIBLE_FOR_TEST_DRIVE");
         }
@@ -108,10 +108,12 @@ public class TestDriveService {
         UUID owner = restricted(actor) ? actor.userId() : null;
         if (owner != null && request.isStaffProvided()) throw new AccessDeniedException("Staff filter not allowed");
         var page = appointments.findAll(TestDriveSpecifications.filter(request, owner), request.pageable());
-        var ids = page.getContent().stream().map(TestDriveAppointment::getCustomerId).collect(Collectors.toSet());
+        var ids = page.getContent().stream().map(TestDriveAppointment::getCustomerId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<UUID, Customer> summaries = ids.isEmpty() ? Map.of() : customers.findAllById(ids).stream()
                 .collect(Collectors.toMap(Customer::getCustomerId, Function.identity()));
-        return new ApiResponse<>(page.getContent().stream().map(a -> mapper.response(a, summaries.get(a.getCustomerId()), properties.slotMinutes())).toList(), null,
+        return new ApiResponse<>(page.getContent().stream().map(a -> mapper.response(a,
+                a.getCustomerId() == null ? null : summaries.get(a.getCustomerId()), properties.slotMinutes())).toList(), null,
                 new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
     }
     public TestDriveResponse patch(UUID id, PatchTestDriveRequest request) {
@@ -223,7 +225,9 @@ public class TestDriveService {
                 .orElseThrow(() -> new TestDriveException(404, "TEST_DRIVE_NOT_FOUND"));
     }
     private TestDriveResponse response(TestDriveAppointment appointment) {
-        return mapper.response(appointment, customers.findById(appointment.getCustomerId()).orElse(null), properties.slotMinutes());
+        Customer customer = appointment.getCustomerId() == null
+                ? null : customers.findById(appointment.getCustomerId()).orElse(null);
+        return mapper.response(appointment, customer, properties.slotMinutes());
     }
     private static boolean restricted(CurrentActor actor) {
         return !actor.roles().contains("SALES_MANAGER") && !actor.roles().contains("GENERAL_MANAGER");

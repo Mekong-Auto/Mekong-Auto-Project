@@ -28,7 +28,8 @@ public class GlobalExceptionHandler {
         HttpStatus status = exception.getStatus();
         return ResponseEntity.status(status)
                 .body(error(status.value(), exception.getCode(),
-                        exception.getReason() == null ? exception.getMessage() : exception.getReason()));
+                        exception.getReason() == null ? exception.getMessage() : exception.getReason(),
+                        exception.getDetails()));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -45,6 +46,13 @@ public class GlobalExceptionHandler {
             org.springframework.web.HttpRequestMethodNotSupportedException exception) {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
                 .body(error(405, "METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ."));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> handleUnsupportedMediaType(
+            org.springframework.web.HttpMediaTypeNotSupportedException exception) {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(error(415, "UNSUPPORTED_MEDIA_TYPE", "Kiểu nội dung của request không được hỗ trợ."));
     }
 
     @ExceptionHandler({
@@ -83,8 +91,12 @@ public class GlobalExceptionHandler {
     }
 
     private ApiError error(int status, String code, String message) {
+        return error(status, code, message, null);
+    }
+
+    private ApiError error(int status, String code, String message, java.util.Map<String, Object> details) {
         return new ApiError(status, code, message,
-                OffsetDateTime.now(VIETNAM_ZONE));
+                OffsetDateTime.now(VIETNAM_ZONE), details);
     }
 
     private String defaultCode(int status) {

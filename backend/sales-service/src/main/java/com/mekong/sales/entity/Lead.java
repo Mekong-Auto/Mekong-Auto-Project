@@ -18,10 +18,18 @@ public class Lead {
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "lead_id", nullable = false, updatable = false)
     private UUID leadId;
-    @Column(name = "customer_id", updatable = false)
+    @Column(name = "customer_id")
     private UUID customerId;
-    @Column(name = "assigned_sales_staff_id", nullable = false)
+    @Column(name = "assigned_sales_staff_id")
     private UUID assignedSalesStaffId;
+    @Column(name = "contact_full_name", length = 160)
+    private String contactFullName;
+    @Column(name = "contact_phone", length = 20)
+    private String contactPhone;
+    @Column(name = "contact_email", length = 128)
+    private String contactEmail;
+    @Column(name = "contact_address", length = 500)
+    private String contactAddress;
     @Enumerated(EnumType.STRING) @Column(name = "source", nullable = false, length = 32)
     private LeadSource source;
     @Column(name = "interested_model_id", nullable = false)
@@ -33,6 +41,13 @@ public class Lead {
     private BigDecimal aiScore;
     @Enumerated(EnumType.STRING) @Column(name = "ai_classification", nullable = false, length = 8)
     private AiClassification aiClassification;
+    @Column(name = "ai_scoring_status", nullable = false, length = 32)
+    private String aiScoringStatus = "NOT_SCORED";
+    @Column(name = "ai_model_version", length = 120)
+    private String aiModelVersion;
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
+    @Column(name = "ai_scored_at", columnDefinition = "TIMESTAMPTZ")
+    private OffsetDateTime aiScoredAt;
     @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
     @Column(name = "last_contact_date", columnDefinition = "TIMESTAMPTZ")
     private OffsetDateTime lastContactDate;
@@ -59,6 +74,11 @@ public class Lead {
     private String lostReason;
     @Column(name = "created_by", updatable = false)
     private UUID createdBy;
+    @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
+    @Column(name = "customer_converted_at", columnDefinition = "TIMESTAMPTZ")
+    private OffsetDateTime customerConvertedAt;
+    @Column(name = "customer_converted_by")
+    private UUID customerConvertedBy;
 
     public String getLeadCode() { return leadCode; }
     public void setLeadCode(String value) { leadCode = value; }
@@ -72,12 +92,24 @@ public class Lead {
     public void setLostReason(String value) { lostReason = value; }
     public UUID getCreatedBy() { return createdBy; }
     public void setCreatedBy(UUID value) { createdBy = value; }
+    public OffsetDateTime getCustomerConvertedAt() { return customerConvertedAt; }
+    public void setCustomerConvertedAt(OffsetDateTime value) { customerConvertedAt = value; }
+    public UUID getCustomerConvertedBy() { return customerConvertedBy; }
+    public void setCustomerConvertedBy(UUID value) { customerConvertedBy = value; }
 
     public UUID getLeadId() { return leadId; }
     public UUID getCustomerId() { return customerId; }
     public void setCustomerId(UUID value) { customerId = value; }
     public UUID getAssignedSalesStaffId() { return assignedSalesStaffId; }
     public void setAssignedSalesStaffId(UUID value) { assignedSalesStaffId = value; }
+    public String getContactFullName() { return contactFullName; }
+    public void setContactFullName(String value) { contactFullName = value; }
+    public String getContactPhone() { return contactPhone; }
+    public void setContactPhone(String value) { contactPhone = value; }
+    public String getContactEmail() { return contactEmail; }
+    public void setContactEmail(String value) { contactEmail = value; }
+    public String getContactAddress() { return contactAddress; }
+    public void setContactAddress(String value) { contactAddress = value; }
     public LeadSource getSource() { return source; }
     public void setSource(LeadSource value) { source = value; }
     public Integer getInterestedModelId() { return interestedModelId; }
@@ -88,6 +120,33 @@ public class Lead {
     public void setAiScore(BigDecimal value) { aiScore = value; }
     public AiClassification getAiClassification() { return aiClassification; }
     public void setAiClassification(AiClassification value) { aiClassification = value; }
+    public String getAiScoringStatus() { return aiScoringStatus; }
+    public String getAiModelVersion() { return aiModelVersion; }
+    public OffsetDateTime getAiScoredAt() { return aiScoredAt; }
+    public void recordInitialScoring(com.mekong.sales.client.LeadScoringResult result, OffsetDateTime scoredAt) {
+        boolean validScored = result != null
+                && result.status() == com.mekong.sales.client.LeadScoringResult.Status.SCORED
+                && result.score() != null
+                && result.score().signum() >= 0
+                && result.score().compareTo(new BigDecimal("100.00")) <= 0
+                && result.temperature() != null
+                && result.modelVersion() != null
+                && !result.modelVersion().isBlank();
+        if (validScored) {
+            aiScoringStatus = com.mekong.sales.client.LeadScoringResult.Status.SCORED.name();
+            aiModelVersion = result.modelVersion();
+            aiScoredAt = scoredAt;
+            aiScore = result.score();
+            aiClassification = result.temperature();
+        } else {
+            aiScoringStatus = (result == null || result.status() == null
+                    || result.status() == com.mekong.sales.client.LeadScoringResult.Status.SCORED)
+                    ? com.mekong.sales.client.LeadScoringResult.Status.INVALID_RESPONSE.name()
+                    : result.status().name();
+            aiModelVersion = null;
+            aiScoredAt = null;
+        }
+    }
     public OffsetDateTime getLastContactDate() { return lastContactDate; }
     public void setLastContactDate(OffsetDateTime value) { lastContactDate = value; }
     public OffsetDateTime getNextFollowUpDate() { return nextFollowUpDate; }

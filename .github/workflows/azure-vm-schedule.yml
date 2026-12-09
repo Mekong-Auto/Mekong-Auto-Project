@@ -1,0 +1,69 @@
+name: Azure VM Schedule - Auto Stop 00:00 & Start 07:00 VN
+
+on:
+  schedule:
+    # 17:00 UTC = 00:00 Asia/Ho_Chi_Minh (Deallocate VM to stop compute billing)
+    - cron: '0 17 * * *'
+    # 00:00 UTC = 07:00 Asia/Ho_Chi_Minh (Start VM for team dev/test)
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Manual VM action'
+        required: true
+        default: 'status'
+        type: choice
+        options:
+          - start
+          - stop
+          - status
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-vm-schedule
+  cancel-in-progress: false
+
+jobs:
+  manage-vm:
+    name: Manage Azure VM (${{ github.event.inputs.action || github.event.schedule }})
+    runs-on: ubuntu-latest
+    env:
+      RESOURCE_GROUP: rg-mekong-auto-dev
+      VM_NAME: vm-mekong-auto-dev
+
+    steps:
+      - name: Determine target action
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ACTION="${{ github.event.inputs.action }}"
+          elif [ "${{ github.event.schedule }}" = "0 17 * * *" ]; then
+            ACTION="stop"
+          else
+            ACTION="start"
+          fi
+          echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved action: ${ACTION}"
+
+      - name: Login to Azure (Service Principal)
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Execute VM action
+        run: |
+          ACTION="${{ steps.resolve.outputs.action }}"
+          if [ "$ACTION" = "start" ]; then
+            echo "Starting VM ${VM_NAME} in ${RESOURCE_GROUP}..."
+            az vm start --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+          elif [ "$ACTION" = "stop" ]; then
+            echo "Deallocating VM ${VM_NAME} in ${RESOURCE_GROUP} (stops compute billing)..."
+            az vm deallocate --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+          fi
+          az vm get-instance-view \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$VM_NAME" \
+            --query "{name:name, powerState:instanceView.statuses[?starts_with(code,'PowerState/')].displayStatus | [0]}" \
+            -o table

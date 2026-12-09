@@ -1,5 +1,6 @@
 package com.mekong.sales;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.sales.entity.ContractItemType;
 import com.mekong.sales.entity.SalesContractItem;
 import com.mekong.sales.entity.SalesQuotation;
@@ -267,6 +268,46 @@ class ContractItemSnapshotPolicyTest {
         SalesQuotation mismatch = quotation("QT-MISMATCH", 1, "100.00", "10.00", "20.00", "5.00", "30.00");
         assertInconsistent(() -> ContractItemSnapshotPolicy.createSnapshot(
                 contractId, mismatch, new BigDecimal("145.00")));
+    }
+
+    @Test
+    void attachesPromotionIdToVehicleItemWithoutDoubleDiscountAndHandlesZeroAndSetNull() throws Exception {
+        UUID contractId = UUID.randomUUID();
+        UUID promoId = UUID.randomUUID();
+        var mapper = new ObjectMapper();
+
+        SalesQuotation withPromo = quotation("QT-PROMO", 1, "873000000.00", "15000000.00", "0.00", "0.00", "0.00");
+        withPromo.setPromotionId(promoId);
+        withPromo.setPromotionDiscountAmount(new BigDecimal("15000000.00"));
+        withPromo.setPromotionSnapshot(mapper.readTree("{\"schemaVersion\":1}"));
+
+        List<SalesContractItem> promoItems = ContractItemSnapshotPolicy.createSnapshot(
+                contractId, withPromo, new BigDecimal("858000000.00"));
+        assertThat(promoItems).hasSize(1);
+        assertThat(promoItems.get(0).getItemType()).isEqualTo(ContractItemType.VEHICLE);
+        assertThat(promoItems.get(0).getPromotionId()).isEqualTo(promoId);
+        assertThat(promoItems.get(0).getDiscountAmount()).isEqualTo(new BigDecimal("15000000.00"));
+        assertThat(promoItems.get(0).getLineTotal()).isEqualTo(new BigDecimal("858000000.00"));
+
+        SalesQuotation zeroPromo = quotation("QT-PROMO-0", 1, "873000000.00", "0.00", "0.00", "0.00", "0.00");
+        zeroPromo.setPromotionId(promoId);
+        zeroPromo.setPromotionDiscountAmount(new BigDecimal("0.00"));
+        zeroPromo.setPromotionSnapshot(mapper.readTree("{\"schemaVersion\":1}"));
+        List<SalesContractItem> zeroItems = ContractItemSnapshotPolicy.createSnapshot(
+                contractId, zeroPromo, new BigDecimal("873000000.00"));
+        assertThat(zeroItems).hasSize(1);
+        assertThat(zeroItems.get(0).getPromotionId()).isEqualTo(promoId);
+        assertThat(zeroItems.get(0).getLineTotal()).isEqualTo(new BigDecimal("873000000.00"));
+
+        SalesQuotation setNullPromo = quotation("QT-PROMO-SETNULL", 1, "873000000.00", "15000000.00", "0.00", "0.00", "0.00");
+        setNullPromo.setPromotionId(null);
+        setNullPromo.setPromotionDiscountAmount(new BigDecimal("15000000.00"));
+        setNullPromo.setPromotionSnapshot(mapper.readTree("{\"schemaVersion\":1}"));
+        List<SalesContractItem> setNullItems = ContractItemSnapshotPolicy.createSnapshot(
+                contractId, setNullPromo, new BigDecimal("858000000.00"));
+        assertThat(setNullItems).hasSize(1);
+        assertThat(setNullItems.get(0).getPromotionId()).isNull();
+        assertThat(setNullItems.get(0).getLineTotal()).isEqualTo(new BigDecimal("858000000.00"));
     }
 
     private static void assertInconsistent(org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {

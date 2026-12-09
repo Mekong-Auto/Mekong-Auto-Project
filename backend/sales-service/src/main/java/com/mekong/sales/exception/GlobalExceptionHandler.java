@@ -61,6 +61,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> quotation(QuotationException exception, HttpServletRequest request) {
         return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
     }
+    @ExceptionHandler(PromotionException.class)
+    public ResponseEntity<ApiErrorResponse> promotion(PromotionException exception, HttpServletRequest request) {
+        return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
+    }
     @ExceptionHandler(TestDriveException.class)
     public ResponseEntity<ApiErrorResponse> testDrive(TestDriveException exception, HttpServletRequest request) {
         return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
@@ -84,6 +88,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(LeadActivityException.class)
     public ResponseEntity<ApiErrorResponse> leadActivity(LeadActivityException exception, HttpServletRequest request) {
+        return response(422, exception.getCode(), exception.getMessage(), Map.of(), request);
+    }
+
+    @ExceptionHandler(LeadConversionException.class)
+    public ResponseEntity<ApiErrorResponse> leadConversion(LeadConversionException exception, HttpServletRequest request) {
         return response(422, exception.getCode(), exception.getMessage(), Map.of(), request);
     }
 

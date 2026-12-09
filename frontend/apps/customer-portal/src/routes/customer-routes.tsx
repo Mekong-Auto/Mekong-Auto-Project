@@ -15,8 +15,12 @@ import { InWorkshopPage } from '../pages/InWorkshopPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { GaragePage } from '../pages/GaragePage';
+import { PartOrdersPage } from '../pages/PartOrdersPage';
 import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
+import { RegisterPage } from '../pages/RegisterPage';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
+import { AccountPage } from '../pages/AccountPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { RequireAuth } from '../components/auth/RequireAuth';
 
@@ -24,6 +28,8 @@ import { RequireAuth } from '../components/auth/RequireAuth';
 export const customerRoutes: RouteObject[] = [
   { path: '/', element: <Navigate to="/customer" replace /> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/parts', element: <Navigate to="/customer/parts" replace /> },
 
   {
@@ -49,9 +55,11 @@ export const customerRoutes: RouteObject[] = [
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
       { path: '/customer/in-workshop', element: <InWorkshopPage /> },
       { path: '/customer/appointments', element: <MyBookingsPage /> },
+      { path: '/customer/part-appointments', element: <PartOrdersPage /> },
       { path: '/customer/warranty', element: <WarrantyPage /> },
       { path: '/customer/warranty-claims', element: <WarrantyClaimsPage /> },
       { path: '/customer/reviews', element: <ReviewPage /> },
+      { path: '/customer/account', element: <AccountPage /> },
     ],
   },
 ];

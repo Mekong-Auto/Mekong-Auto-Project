@@ -28,19 +28,24 @@
   - **Giới hạn RAM chống tràn bộ nhớ:** Gắn `mem_limit: 512m` (riêng `api-gateway` `384m`) và `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0` cho toàn bộ 7 dịch vụ Java + `ai-service`.
   - **Ghim phiên bản ảnh Docker cố định (`@sha256:...`):** Ghim cố định digest của `minio`, `mockoon-oem` và `adminer` để tránh thay đổi bất ngờ trước ngày bảo vệ.
   - Khắc phục triệt để lỗi khởi động sai thứ tự (**Race Condition**): các dịch vụ Backend chỉ bật sau khi `postgres` khỏe (`service_healthy`) **và** `database-init` chạy tạo bảng xong (`service_completed_successfully`); thêm `healthcheck` & `restart: unless-stopped`.
-  - Gắn `profiles: ["pending"]` cho 4 dịch vụ khung rỗng chưa có code (`api-gateway`, `identity-service`, `vehicle-service`, `finance-service`) để lệnh `docker compose up --build -d` mặc định chạy xanh 100% các phần đã hoàn thiện.
+  - Gắn `profiles: ["pending"]` cho 2 dịch vụ khung rỗng chưa có code (`vehicle-service`, `finance-service`) và `profiles: ["frontend"]` cho 2 cổng web (`customer-portal`, `staff-portal`) để lệnh mặc định khởi chạy xanh 100% các backend đã hoàn thiện.
 
 ### 1.4. Nâng cấp 5 luồng CI/CD tự động trên GitHub Actions
 - **[.github/workflows/frontend-ci.yml](../.github/workflows/frontend-ci.yml):** Thay "CI giả" bằng kiểm tra thật cho cả **Web Frontend** (`npm ci` có cache, `type-check`, `vitest`, `build` cả 3 portal, cảnh báo `lint`) và **Mobile App** (`npm ci`, chạy 2 file test tự động `.cjs`, cảnh báo `lint`).
-- **[.github/workflows/docker-ci.yml](../.github/workflows/docker-ci.yml):** Tạo mới workflow tự động kiểm tra `docker compose config`, kiểm tra chuẩn 17 ký tự VIN của Mockoon và build thử 4 Docker image (`ai-service`, `sales-service`, `parts-service`, `workshop-service`) với Buildx cache (`ignore-error=true` để PR từ nhánh riêng không bị lỗi quyền ghi cache của Organization).
+- **[.github/workflows/docker-ci.yml](../.github/workflows/docker-ci.yml):** Tự động kiểm tra `docker compose config` (cả 3 profile: mặc định, `frontend`, `pending`), kiểm tra chuẩn 17 ký tự VIN của Mockoon và build thử **8 Docker image** (`ai-service`, `api-gateway`, `identity-service`, `sales-service`, `parts-service`, `workshop-service`, `customer-portal`, `staff-portal`) với Buildx cache (`ignore-error=true`).
 - **[backend-ci.yml](../.github/workflows/backend-ci.yml), [ai-ci.yml](../.github/workflows/ai-ci.yml), [parts-ci.yml](../.github/workflows/parts-ci.yml):** Giữ nguyên bộ test của nhóm, bổ sung `concurrency` (tự hủy lần chạy cũ khi push liên tiếp), quét động mọi file migration mới và `workflow_dispatch` (nút chạy tay trên GitHub Actions).
 
 ### 1.5. Bộ Script Vận hành, Kịch bản Tải k6 & Bộ Mẫu hỗ trợ đồng đội
 - **[devops/scripts/start-infra.ps1](scripts/start-infra.ps1):** Bật nhanh chỉ phần hạ tầng nền (6 CSDL, Redis, MinIO + `minio-init`, Adminer, Mockoon) cho các bạn Dev code trên máy cá nhân.
 - **[devops/scripts/start-sales-https-tunnel.ps1](scripts/start-sales-https-tunnel.ps1):** Mở đường hầm HTTPS có chứng chỉ TLS tin cậy (Cloudflare Quick Tunnel qua Docker) trỏ vào `sales-service:8082` để điện thoại thật kiểm thử luồng ảnh GPLX (P21) qua `SALES_LICENSE_STORAGE_PUBLIC_ORIGIN`.
-- **[devops/scripts/smoke-test.ps1](scripts/smoke-test.ps1):** Tự động kiểm tra sức khỏe 11 điểm trên toàn hệ thống (gồm kiểm tra chặn `403` anonymous trên bucket private `mekong-sales-private`) và in bảng PASS/FAIL kèm thời gian phản hồi.
+- **[devops/scripts/smoke-test.ps1](scripts/smoke-test.ps1):** Tự động kiểm tra sức khỏe toàn hệ thống (6 DB, Redis, MinIO private bucket `403`, Adminer, Mockoon OEM, AI, Identity + JWKS, API Gateway + chặn `401`, luồng sống `Login -> Gateway -> Sales Leads`, Parts, Workshop và tùy chọn `-IncludeFrontend` kiểm tra `5173`/`5174` + chống popup `WWW-Authenticate`).
 - **[devops/scripts/backup-db.ps1](scripts/backup-db.ps1) & [devops/scripts/restore-db.ps1](scripts/restore-db.ps1):** Sao lưu và khôi phục 1 hoặc cả 6 CSDL PostgreSQL 17, dùng `pg_dump -f` + `docker cp` + `psql -f` để bảo toàn 100% tiếng Việt UTF-8 trên Windows, có tự dọn bản cũ và bước xác nhận `YES` chống ghi đè nhầm.
-- **[devops/k6/tc_conc_01_hold_vin.js](k6/tc_conc_01_hold_vin.js):** Kịch bản tải đồng thời 20 luồng ảo (`20 VUs`) giữ cùng 1 mã VIN kiểm chứng chống Race Condition (`EVD_02`: `1 lệnh 2xx` + `19 lệnh 409 Conflict`).
+- **Bộ 4 kịch bản kiểm thử đồng thời & chịu tải k6 (`EVD_02`):**
+  - [devops/k6/tc_conc_01_hold_vin.js](k6/tc_conc_01_hold_vin.js): 20 VUs tranh chấp giữ cùng 1 mã VIN trên `sales-service` (`1 × 201` + `19 × 409`).
+  - [devops/k6/tc_conc_02_workshop_intake_slot.js](k6/tc_conc_02_workshop_intake_slot.js): 30 VUs khóa công suất 25 khoang (`lockActiveBays`) + 20 VUs tiếp nhận Job Card trùng lịch hẹn (`1 × 201` + `19 × 200`).
+  - [devops/k6/tc_conc_03_parts_stock_race.js](k6/tc_conc_03_parts_stock_race.js): 25 VUs tranh chấp mua 1 đơn vị tồn cuối POS trên `parts-service` (`1 × 201` + `24 × 409`, tồn cuối `= 0`).
+  - [devops/k6/tc_perf_01_gateway_auth_load.js](k6/tc_perf_01_gateway_auth_load.js): 50 VUs chịu tải API Gateway `:8080` + RS256 JWKS + 4 Microservices (`p(95) < 500 ms`, lỗi `< 1%`).
+- **Bộ báo cáo bằng chứng QA (`qa-reports/`):** [evd_01_postman_report.md](../qa-reports/evd_01_postman_report.md), [evd_02_k6_report.md](../qa-reports/evd_02_k6_report.md), [EVD_03_BUG_TRACKER.md](../qa-reports/EVD_03_BUG_TRACKER.md) và [evd_04_backup_restore_report.md](../qa-reports/evd_04_backup_restore_report.md).
 - **[devops/templates/](templates/):** Bộ file mẫu `java-service.Dockerfile.template` và `application-service.yml.template` giúp 5 dịch vụ Backend sắp hoàn thiện ghép vào Docker chỉ trong 30 giây.
 
 ---
@@ -55,10 +60,14 @@
 | MinIO (Lưu ảnh S3) | `mekong-minio` | `9000` / `9001` | `http://localhost:9000/minio/health/live` | Đang hoạt động (`healthy`) |
 | Mockoon OEM Factory | `mekong-mockoon-oem` | `3001` | `http://localhost:3001/api/v1/oem/recalls` | Đang hoạt động (`healthy`) |
 | AI Service (FastAPI) | `mekong-ai-service` | `8000` | `http://localhost:8000/` | Đang hoạt động (`healthy`) |
+| API Gateway (Spring Cloud) | `mekong-api-gateway` | `8080` | `http://localhost:8080/health` | Đang hoạt động (`healthy`) |
+| Identity Service (JWT/Auth) | `mekong-identity-service` | `8081` | `http://localhost:8081/api/v1/auth/health` | Đang hoạt động (`healthy`) |
 | Sales Service | `mekong-sales-service` | `8082` | `http://localhost:8082/health` | Đang hoạt động (`healthy`) |
-| Parts Service | `mekong-parts-service` | `8085` | `http://localhost:8085/api/v1/parts/health` | Đang hoạt động (`healthy`) |
 | Workshop Service | `mekong-workshop-service` | `8084` | `http://localhost:8084/` | Đang hoạt động (`healthy`) |
-| 4 dịch vụ chờ code | `api-gateway`, `identity`, `vehicle`, `finance` | `8080`, `8081`, `8083`, `8086` | Profile `pending` | Sẵn sàng gỡ `pending` khi có code |
+| Parts Service | `mekong-parts-service` | `8085` | `http://localhost:8085/api/v1/parts/health` | Đang hoạt động (`healthy`) |
+| Customer Portal (Nginx) | `mekong-customer-portal` | `5173` | `http://localhost:5173/login` | Profile `frontend` (`healthy`) |
+| Staff Portal (Nginx) | `mekong-staff-portal` | `5174` | `http://localhost:5174/login` | Profile `frontend` (`healthy`) |
+| 2 dịch vụ chờ code | `vehicle-service`, `finance-service` | `8083`, `8086` | Profile `pending` | Sẵn sàng gỡ `pending` khi có code |
 
 ---
 
@@ -74,7 +83,11 @@ Copy-Item devops/docker/.env.example devops/docker/.env
 
 ### Bước 2: Khởi chạy toàn bộ hệ thống Staging bằng 1 lệnh
 ```powershell
+# Khởi chạy toàn bộ Backend + AI + API Gateway + Identity + Hạ tầng:
 docker compose -f devops/docker/docker-compose.yml up --build -d
+
+# Khởi chạy đầy đủ kèm cả Customer Portal (5173) và Staff Portal (5174):
+docker compose -f devops/docker/docker-compose.yml --profile frontend up --build -d
 ```
 *(Nếu bạn là Dev chỉ cần bật **CSDL + Redis + MinIO + Mockoon** để code trên IntelliJ/VS Code mà không cần build Java/AI Docker, chỉ cần chạy):*
 ```powershell
@@ -84,10 +97,13 @@ powershell -ExecutionPolicy Bypass -File .\devops\scripts\start-infra.ps1
 ### Bước 3: Kiểm tra trạng thái container, chạy Smoke Test & Kiểm thử tải k6 (`EVD_02`)
 ```powershell
 docker compose -f devops/docker/docker-compose.yml ps -a
-powershell -ExecutionPolicy Bypass -File .\devops\scripts\smoke-test.ps1
+powershell -ExecutionPolicy Bypass -File .\devops\scripts\smoke-test.ps1 -IncludeFrontend
 
-# Chạy 1 lệnh k6 kiểm chứng chống trùng VIN trực tiếp trên sales-service (8082):
+# Chạy toàn bộ 4 kịch bản k6 đồng thời & chịu tải (EVD_02):
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_01_hold_vin.js
+docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_02_workshop_intake_slot.js
+docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_03_parts_stock_race.js
+docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_perf_01_gateway_auth_load.js
 ```
 
 ### Bước 4: Xem nhật ký (Logs) khi cần kiểm tra lỗi
@@ -157,9 +173,9 @@ powershell -ExecutionPolicy Bypass -File .\devops\scripts\backup-db.ps1
 
 ---
 
-## PHẦN 5. HƯỚNG DẪN GHÉP DỊCH VỤ MỚI CHO ĐỒNG ĐỘI (KHI 4 BACKEND CÒN LẠI CODE XONG)
+## PHẦN 5. HƯỚNG DẪN GHÉP DỊCH VỤ MỚI CHO ĐỒNG ĐỘI (KHI 2 BACKEND CÒN LẠI CODE XONG)
 
-Khi các bạn phụ trách `api-gateway`, `identity-service`, `vehicle-service`, `finance-service` hoàn thiện code:
+Khi các bạn phụ trách `vehicle-service` (`8083`) và `finance-service` (`8086`) hoàn thiện code:
 1. Copy `devops/templates/application-service.yml.template` vào `backend/<ten-dich-vu>/src/main/resources/application.yml` và điền đúng cổng + tên DB theo bảng trong file mẫu.
 2. Copy `devops/templates/java-service.Dockerfile.template` vào `backend/<ten-dich-vu>/Dockerfile` và thay `<SERVICE_NAME>`, `<PORT>`, `<HEALTH_PATH>`.
 3. Mở `devops/docker/docker-compose.yml`, xóa dòng `profiles: ["pending"]` ở dịch vụ tương ứng.
@@ -179,13 +195,17 @@ Khi các bạn phụ trách `api-gateway`, `identity-service`, `vehicle-service`
 
 ---
 
-## PHẦN 7. KẾT QUẢ KIỂM CHỨNG THỰC TẾ (CẬP NHẬT 26/11/2026)
+## PHẦN 7. KẾT QUẢ KIỂM CHỨNG THỰC TẾ (CẬP NHẬT 01/12/2026)
 
 - **AI Service (`pytest tests/ -v`):** `10/10 PASSED` (`5.57s`).
-- **Backend Java (`mvn -B test`):** `BUILD SUCCESS` trên toàn bộ module hiện hành (`sales-service`, `parts-service`, `workshop-service`, `common-library`).
-- **Web Frontend:** `type-check` PASS, `vitest` 11/11 PASS, `build` cả 3 portal PASS.
-- **Docker Compose & Container sống thực tế (sau PR #54–#61):** **10/10 container hoạt động ổn định và rất nhẹ** (`postgres`, `database-init` Exited 0 tự nạp sạch 6 CSDL v2 + migrations `001..016` + seed `02_seed_data.sql`, `redis`, `minio`, `mockoon-oem`, `adminer`, `ai-service`, `sales-service`, `parts-service`, `workshop-service` đều `healthy`; `smoke-test.ps1` đạt **10/10 PASS**).
-- **Kiểm thử đồng thời `grafana/k6` (`EVD_02` — `TC_CONC_01`):** 20 VUs bắn đồng loạt vào `POST /api/v1/sales/vin-reservations` giữ xe `RKLBB0BE7P0046258` đạt tuyệt đối **1 lệnh `201 Created` + 19 lệnh `409 Conflict` + 0 lỗi 5xx** (`p(95) = 315.04 ms`).
-- **Backup & Restore thực tế:** Sao lưu thành công 6/6 CSDL (`mekong_parts` 1.222 KB, tổng 6 file đầy đủ) và khôi phục thành công `mekong_parts` (`RESTORE_EXIT=0`, đủ `6.000` mã phụ tùng nguyên vẹn tiếng Việt UTF-8).
-- **GitHub Actions YAML:** Hợp lệ 5/5 workflow (`ai-ci`, `backend-ci`, `frontend-ci`, `parts-ci`, `docker-ci`).
-- **Postman Collection Suites:** Chạy đạt **100% PASS** trên toàn bộ dịch vụ sống (`AI` 8/8 + `Sim02` 9/9 + `E2E Sales` 11/11 + `E2E Workshop/Parts` 18/18 + `RBAC` 8/10 nhóm vai trò sống + mục `7.2` & `9.2` trên `sales-service`).
+- **Backend Java (`mvn -B test`, JDK 21):** `BUILD SUCCESS` trên toàn bộ module hiện hành — `api-gateway` (`7/7`), `identity-service` (`9/9`), `sales-service` (`436/436`), `workshop-service` (`141/141`), `parts-service` & `common-library`.
+- **Web Frontend & Mobile:** `type-check` `11/11` PASS, `vitest` `93/93` PASS, `build` `3/3` portal PASS; Mobile `33/33` unit tests PASS.
+- **Docker Compose & Container sống thực tế (sau PR #76 & PR #77):** Toàn bộ hạ tầng + 6 dịch vụ ứng dụng (`ai-service`, `api-gateway`, `identity-service`, `sales-service`, `workshop-service`, `parts-service`) + 2 cổng Frontend (`customer-portal`, `staff-portal`, profile `frontend`) đều `healthy`, `database-init` tự nạp sạch 6 CSDL + migrations `001..018`.
+- **Kiểm thử đồng thời & chịu tải `grafana/k6` (`EVD_02` — 4/4 PASS):**
+  - `TC_CONC_01` (Sales VIN lock, 20 VUs, JWT thật): **1 × `201` + 19 × `409` + 0 lỗi** (`p(95) = 119.12 ms`).
+  - `TC_CONC_02` (Workshop PR #76 qua Gateway `:8080`, JWT thật): Slot Lock 30 VUs/25 khoang **25 × `200` + 5 × `409`** (`p(95) = 276.03 ms`); Idempotent Intake 20 VUs **1 × `201` + 19 × `200`** (`p(95) = 119.16 ms`).
+  - `TC_CONC_03` (Parts POS Stock Race qua Gateway `:8080`, 25 VUs vs 1 chiếc): **1 × `201` + 24 × `409` + 0 lỗi**, tồn cuối `= 0` (`p(95) = 117.50 ms`).
+  - `TC_PERF_01` (API Gateway + 4 Microservices, 50 VUs / 25s): **9,960 requests (`389.5 req/s`)**, tỷ lệ lỗi **`0.00%`**, `avg = 77.61 ms`, **`p(95) = 140.36 ms`** (`< 500 ms` SLA).
+- **Backup & Restore UTF-8 thực tế (`EVD_04`):** Sao lưu thành công 6/6 CSDL (`8,210.22 KB`), khôi phục đối chiếu khớp **100% số dòng & MD5 tiếng Việt UTF-8** trên `mekong_identity` (14), `mekong_parts` (6,002), `mekong_sales` (424) và ghi đè trực tiếp `mekong_finance` (`EXIT 0`).
+- **GitHub Actions YAML:** Hợp lệ 5/5 workflow (`ai-ci`, `backend-ci`, `frontend-ci`, `parts-ci`, `docker-ci` build 8 image & validate 3 profile).
+- **Postman Collection Suites (`EVD_01` — 115/115 assertions PASS):** `Auth_Gateway_Security` (**17/17**), `AI_LeadScoring` (**8/8**), `Sim02_Recall_Backorder_Claim` (**9/9**), `E2E_VIN_Lifecycle` (**33/33**, JWT thật + PR #76), `RBAC_11Roles` (**48/48 sống**, JWT thật + PR #76; chỉ `7.1` chờ `vehicle-service:8083`).

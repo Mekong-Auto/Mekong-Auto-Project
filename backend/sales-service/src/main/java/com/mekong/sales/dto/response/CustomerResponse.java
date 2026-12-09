@@ -7,6 +7,7 @@ import java.util.UUID;
 public class CustomerResponse {
     private final UUID id;
     private final UUID userId;
+    private final UUID salesStaffId;
     private final String identityNumber;
     private final String fullName;
     private final String phone;
@@ -17,11 +18,12 @@ public class CustomerResponse {
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
 
-    public CustomerResponse(UUID id, UUID userId, String identityNumber, String fullName, String phone,
+    public CustomerResponse(UUID id, UUID userId, UUID salesStaffId, String identityNumber, String fullName, String phone,
             String email, String address, PreferredContactMethod preferredContactMethod, boolean consentMarketing,
             OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         this.id = id;
         this.userId = userId;
+        this.salesStaffId = salesStaffId;
         this.identityNumber = identityNumber;
         this.fullName = fullName;
         this.phone = phone;
@@ -34,6 +36,7 @@ public class CustomerResponse {
     }
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
+    public UUID getSalesStaffId() { return salesStaffId; }
     public String getIdentityNumber() { return identityNumber; }
     public String getFullName() { return fullName; }
     public String getPhone() { return phone; }

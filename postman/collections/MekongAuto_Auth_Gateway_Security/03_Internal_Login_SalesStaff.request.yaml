@@ -1,0 +1,39 @@
+$kind: http-request
+name: "03. [POSITIVE] Đăng nhập Cổng Nội bộ (sales.staff01) và kiểm tra JWT Claims"
+description: "Đăng nhập qua Gateway bằng mật khẩu seed MekongAuto@2026, xác minh role, defaultRoute và audience gồm mekong-sales, mekong-3s, mekong-workshop."
+url: "{{gateway_base_url}}/api/v1/auth/internal/login"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "sales.staff01",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('AUTH-03 - Đăng nhập nội bộ thành công, đủ claims và 3 audience chuẩn 3S', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.accessToken).to.be.a('string').and.not.empty;
+          pm.expect(data.refreshToken).to.be.a('string').and.not.empty;
+          pm.expect(data.user.roles).to.include('CAR_SALES_STAFF');
+          pm.expect(data.user.defaultRoute).to.eql('/staff/sales/leads');
+
+          var parts = data.accessToken.split('.');
+          var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+          while (b64.length % 4) { b64 += '='; }
+          var payload = JSON.parse(atob(b64));
+          pm.expect(payload.aud).to.include('mekong-sales');
+          pm.expect(payload.aud).to.include('mekong-3s');
+          pm.expect(payload.aud).to.include('mekong-workshop');
+
+          pm.collectionVariables.set('staff_access_token', data.accessToken);
+          pm.collectionVariables.set('staff_refresh_token', data.refreshToken);
+      });
+    language: text/javascript
+order: 3000

@@ -9,7 +9,10 @@ import com.mekong.sales.repository.*;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockTimeoutException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import java.sql.SQLException;
 import java.util.Objects;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -41,14 +44,18 @@ public class ContractService {
     private final ContractPricingPolicy pricing;
     private final ContractNumberGenerator numbers;
     private final BankLoanDossierRepository bankLoanDossiers;
+    private final VehicleHandoverRepository handovers;
+    private final VinReservationLockRepository locks;
     private final EntityManager entityManager;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate createAttempt;
+    private final TransactionTemplate signWrites;
 
     public ContractService(ContractRepository contracts, ContractItemRepository items, QuotationRepository quotations,
             LeadRepository leads, VinReservationRepository reservations, CustomerRepository customers, CurrentActorProvider actors, ContractMapper mapper,
             ContractPricingPolicy pricing, ContractNumberGenerator numbers, EntityManager entityManager, JdbcTemplate jdbc,
-            PlatformTransactionManager transactions, BankLoanDossierRepository bankLoanDossiers) {
+            PlatformTransactionManager transactions, BankLoanDossierRepository bankLoanDossiers,
+            VehicleHandoverRepository handovers, VinReservationLockRepository locks) {
         this.contracts = contracts;
         this.items = items;
         this.quotations = quotations;
@@ -60,11 +67,15 @@ public class ContractService {
         this.pricing = pricing;
         this.numbers = numbers;
         this.bankLoanDossiers = bankLoanDossiers;
+        this.handovers = handovers;
+        this.locks = locks;
         this.entityManager = entityManager;
         this.jdbc = jdbc;
         this.createAttempt = new TransactionTemplate(transactions);
         createAttempt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         createAttempt.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.signWrites = new TransactionTemplate(transactions);
+        signWrites.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     public ContractResponse create(CreateContractRequest request) {
@@ -116,6 +127,9 @@ public class ContractService {
             throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
         }
         Lead lead = leads.findById(reservation.getLeadId()).orElseThrow(LeadNotFoundException::new);
+        if (lead.getAssignedSalesStaffId() == null) {
+            throw new ContractException(422, "LEAD_UNASSIGNED");
+        }
         if (lead.getStatus() == LeadStatus.WON || lead.getStatus() == LeadStatus.LOST) {
             throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
         }
@@ -180,6 +194,9 @@ public class ContractService {
         if (contract.getContractStatus() != ContractStatus.DRAFT) throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
         var method = request.getPaymentMethodExpected();
         if (method != null && method != contract.getPaymentMethodExpected()) {
+            if (contract.getSignedAt() != null) {
+                throw new ContractException(422, "CONTRACT_ALREADY_SIGNED");
+            }
             if (contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
                     && bankLoanDossiers.existsByContractIdAndStatusNotIn(id,
                             List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED))) {
@@ -190,6 +207,74 @@ public class ContractService {
             entityManager.refresh(contract);
         }
         return detail(contract);
+    }
+
+    public ContractResponse sign(UUID id) {
+        var actor = actors.current();
+        if (!actor.roles().contains("CAR_SALES_STAFF") && !actor.roles().contains("SALES_MANAGER")) {
+            throw new AccessDeniedException("Contract signing permission required");
+        }
+        try {
+            return signWrites.execute(status -> signLocked(id, actor));
+        } catch (RuntimeException failure) {
+            throw translateLockTimeout(failure);
+        }
+    }
+
+    private ContractResponse signLocked(UUID id, CurrentActor actor) {
+        locks.configureTimeout();
+        var contract = (staffOnly(actor) ? contracts.lockByIdAndOwner(id, actor.userId()) : contracts.lockById(id))
+                .orElseThrow(() -> new ContractException(404, "CONTRACT_NOT_FOUND"));
+        if (contract.getContractStatus() == ContractStatus.CANCELLED) {
+            throw new ContractException(422, "CONTRACT_CANCELLED");
+        }
+        if (contract.getSignedAt() != null) {
+            markLeadWon(contract, true);
+            return detail(contract);
+        }
+        var handover = handovers.lockByContractId(contract.getId());
+        if (handover.filter(row -> row.getStatus() == HandoverStatus.COMPLETED).isPresent()) {
+            throw new ContractException(422, "HANDOVER_ALREADY_COMPLETED");
+        }
+        if (contract.getReservationId() == null) {
+            throw new ContractException(422, "DEPOSIT_NOT_CONFIRMED");
+        }
+        var reservation = reservations.lockById(contract.getReservationId())
+                .orElseThrow(() -> new ContractException(422, "DEPOSIT_NOT_CONFIRMED"));
+        if (reservation.getStatus() != VinReservationStatus.LOCKED || reservation.getDepositId() == null) {
+            throw new ContractException(422, "DEPOSIT_NOT_CONFIRMED");
+        }
+        if (!contract.getVin().equals(reservation.getVin())
+                || !contract.getLeadId().equals(reservation.getLeadId())) {
+            throw new ContractException(422, "CONTRACT_RESERVATION_MISMATCH");
+        }
+        contract.sign(databaseTime());
+        var saved = contracts.saveAndFlush(contract);
+        entityManager.refresh(saved);
+        markLeadWon(contract, false);
+        return detail(saved);
+    }
+
+    private void markLeadWon(SalesContract contract, boolean signedReplay) {
+        Lead lead = leads.lockById(contract.getLeadId()).orElseThrow(LeadNotFoundException::new);
+        if (lead.getStatus() == LeadStatus.LOST || (!signedReplay && lead.getStatus() == LeadStatus.WON)) {
+            throw new ContractException(422, "LEAD_NOT_ELIGIBLE_FOR_CONTRACT");
+        }
+        if (lead.getStatus() != LeadStatus.WON) {
+            lead.setStatus(LeadStatus.WON);
+            leads.saveAndFlush(lead);
+        }
+    }
+
+    private static RuntimeException translateLockTimeout(RuntimeException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof LockTimeoutException
+                    || cause instanceof PessimisticLockingFailureException
+                    || (cause instanceof SQLException sql && "55P03".equals(sql.getSQLState()))) {
+                return new ContractException(503, "CONTRACT_LOCK_TIMEOUT");
+            }
+        }
+        return failure;
     }
 
     private SalesContract find(UUID id, boolean lock) {

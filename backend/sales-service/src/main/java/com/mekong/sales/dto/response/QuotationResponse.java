@@ -1,5 +1,6 @@
 package com.mekong.sales.dto.response;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.mekong.sales.entity.QuotationApprovalStatus;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -10,6 +11,7 @@ public record QuotationResponse(UUID id, UUID leadId, UUID salesStaffId, Integer
         BigDecimal totalAmount, boolean requiresManagerApproval, QuotationApprovalStatus approvalStatus,
         OffsetDateTime createdAt, OffsetDateTime updatedAt, String quotationCode, int versionNo,
         BigDecimal accessoriesAmount, OffsetDateTime validUntil, UUID approvedByManagerId,
-        OffsetDateTime approvedAt, String rejectionReason) {
+        OffsetDateTime approvedAt, String rejectionReason, UUID promotionId, String promotionCodeSnapshot,
+        BigDecimal promotionDiscountAmount, OffsetDateTime promotionAppliedAt, JsonNode promotionSnapshot) {
     @Override public String toString() { return "QuotationResponse"; }
 }

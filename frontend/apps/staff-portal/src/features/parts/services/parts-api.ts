@@ -515,10 +515,14 @@ export async function fetchPurchaseOrders(
   query.set('size', String(size));
   if (sort) query.set('sort', sort);
 
-  return request<PartsPageResponse<PartPurchaseOrderResponseDTO>>(
-    `/purchase-orders?${query.toString()}`,
-    { method: 'GET' },
-  );
+  const raw = await request<
+    PartsPageResponse<PartPurchaseOrderResponseDTO> & { number?: number }
+  >(`/purchase-orders?${query.toString()}`, { method: 'GET' });
+
+  return {
+    ...raw,
+    page: raw.page ?? raw.number ?? 0,
+  };
 }
 
 /**
@@ -694,5 +698,100 @@ export async function fetchCounterSales(
   return request<PartsPageResponse<CounterSaleSummaryResponseDTO>>(
     `/counter-sales?${query.toString()}`,
     { method: 'GET' },
+  );
+}
+
+// ============================================================================
+// 8. Lịch hẹn lắp đặt & đơn đặt phụ tùng của khách hàng
+// ============================================================================
+
+export type StaffCustomerPartOrderType = 'SERVICE' | 'PICKUP';
+export type StaffCustomerPartOrderStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+
+export interface StaffCustomerPartOrderDTO {
+  orderId: string;
+  orderNumber: string;
+  customerId: string;
+  partId: string;
+  partNumber: string;
+  partName: string;
+  unitPrice: number;
+  quantity: number;
+  totalAmount: number;
+  orderType: StaffCustomerPartOrderType;
+  contactName: string;
+  contactPhone: string;
+  vehicleInfo: string;
+  appointmentDate?: string | null;
+  notes?: string | null;
+  status: StaffCustomerPartOrderStatus;
+  cancelReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffCustomerPartOrderQueryParams {
+  status?: StaffCustomerPartOrderStatus | '';
+  orderType?: StaffCustomerPartOrderType | '';
+  keyword?: string;
+}
+
+function buildAuthHeaders(accessToken?: string): Record<string, string> {
+  return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+}
+
+export async function fetchCustomerPartOrders(
+  params: StaffCustomerPartOrderQueryParams = {},
+  accessToken?: string,
+): Promise<StaffCustomerPartOrderDTO[]> {
+  const query = new URLSearchParams();
+  if (params.status) query.set('status', params.status);
+  if (params.orderType) query.set('orderType', params.orderType);
+  if (params.keyword?.trim()) query.set('keyword', params.keyword.trim());
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return request<StaffCustomerPartOrderDTO[]>(`/customer-orders${suffix}`, {
+    method: 'GET',
+    headers: buildAuthHeaders(accessToken),
+  });
+}
+
+export async function confirmCustomerPartOrder(
+  orderId: string,
+  accessToken?: string,
+): Promise<StaffCustomerPartOrderDTO> {
+  return request<StaffCustomerPartOrderDTO>(
+    `/customer-orders/${encodeURIComponent(orderId)}/confirm`,
+    {
+      method: 'PATCH',
+      headers: buildAuthHeaders(accessToken),
+    },
+  );
+}
+
+export async function completeCustomerPartOrder(
+  orderId: string,
+  accessToken?: string,
+): Promise<StaffCustomerPartOrderDTO> {
+  return request<StaffCustomerPartOrderDTO>(
+    `/customer-orders/${encodeURIComponent(orderId)}/complete`,
+    {
+      method: 'PATCH',
+      headers: buildAuthHeaders(accessToken),
+    },
+  );
+}
+
+export async function staffCancelCustomerPartOrder(
+  orderId: string,
+  cancelReason?: string,
+  accessToken?: string,
+): Promise<StaffCustomerPartOrderDTO> {
+  return request<StaffCustomerPartOrderDTO>(
+    `/customer-orders/${encodeURIComponent(orderId)}/staff-cancel`,
+    {
+      method: 'PATCH',
+      headers: buildAuthHeaders(accessToken),
+      body: JSON.stringify(cancelReason?.trim() ? { cancelReason: cancelReason.trim() } : {}),
+    },
   );
 }

@@ -5,6 +5,8 @@ import com.mekong.workshop.dto.AppointmentActionRequest;
 import com.mekong.workshop.dto.AppointmentAvailabilityDTO;
 import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentCreateRequest;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityDTO;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentHistoryResponseDTO;
 import com.mekong.workshop.dto.AppointmentRescheduleRequest;
 import com.mekong.workshop.dto.AppointmentResponseDTO;
@@ -44,6 +46,13 @@ public class AppointmentController {
             @Valid @RequestBody AppointmentAvailabilityRequest request,
             Authentication authentication) {
         return appointmentService.checkAvailability(request, authentication);
+    }
+
+    @PostMapping("/availability/day")
+    public AppointmentDayAvailabilityDTO checkDayAvailability(
+            @Valid @RequestBody AppointmentDayAvailabilityRequest request,
+            Authentication authentication) {
+        return appointmentService.checkDayAvailability(request, authentication);
     }
 
     @PostMapping

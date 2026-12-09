@@ -181,6 +181,52 @@ class SalesAnalyticsServiceTest {
         assertEquals(3, response.classifications().size());
     }
 
+    @Test
+    void repositoryExcludesNullStaffInStaffConversionAndIncludesAllLeadsInClassification() {
+        var em = mock(jakarta.persistence.EntityManager.class);
+        var countQuery = mock(jakarta.persistence.Query.class);
+        var listQuery = mock(jakarta.persistence.Query.class);
+        var classQuery = mock(jakarta.persistence.Query.class);
+        var sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        when(em.createNativeQuery(sqlCaptor.capture()))
+                .thenReturn(countQuery, listQuery, classQuery);
+        when(countQuery.getSingleResult()).thenReturn(1L);
+        UUID staffId = UUID.randomUUID();
+        when(listQuery.getResultList()).thenReturn(List.<Object[]>of(new Object[]{staffId, 2L, 1L, 0L}));
+        when(classQuery.getResultList()).thenReturn(List.<Object[]>of(new Object[]{"COLD", 3L, 1L, 0L}));
+
+        var repo = new com.mekong.sales.repository.SalesAnalyticsRepository(em);
+        var from = OffsetDateTime.parse("2026-10-01T00:00:00Z");
+        var to = OffsetDateTime.parse("2026-10-02T00:00:00Z");
+
+        assertEquals(1L, repo.countStaffInCohort(from, to));
+        assertEquals(1, repo.findStaffConversion(from, to, "salesStaffId", "asc", 10, 0).size());
+        assertEquals(1, repo.findLeadClassification(from, to).size());
+
+        List<String> executedSql = sqlCaptor.getAllValues();
+        assertTrue(executedSql.get(0).contains("l.assigned_sales_staff_id IS NOT NULL"));
+        assertTrue(executedSql.get(1).contains("l.assigned_sales_staff_id IS NOT NULL"));
+        assertFalse(executedSql.get(2).contains("assigned_sales_staff_id IS NOT NULL"));
+    }
+
+    @Test
+    void staffConversionSkipsPageQueryWhenOnlyUnassignedLeadsExistWhileClassificationStillCountsThem() {
+        var staffReq = staffRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z");
+        when(repository.countStaffInCohort(any(), any())).thenReturn(0L);
+
+        var staffRes = service.getStaffConversion(staffReq);
+        assertTrue(staffRes.data().isEmpty());
+        assertEquals(0L, staffRes.meta().total());
+        verify(repository, never()).findStaffConversion(any(), any(), any(), any(), anyInt(), anyLong());
+
+        when(repository.findLeadClassification(any(), any())).thenReturn(List.of(
+                new LeadClassificationRow(AiClassification.WARM, 4L, 1L, 0L)));
+        var classRes = service.getLeadClassification(rangeRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"));
+        assertEquals(4L, classRes.totalLeads());
+        assertEquals(new BigDecimal("25.00"), classRes.overallConversionRate());
+    }
+
     private static AnalyticsRangeRequest rangeRequest(String from, String to) {
         var request = new AnalyticsRangeRequest();
         request.setFrom(from);

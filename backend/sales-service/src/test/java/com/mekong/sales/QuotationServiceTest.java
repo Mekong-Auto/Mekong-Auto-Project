@@ -30,7 +30,11 @@ class QuotationServiceTest {
     private final QuotationCodeGenerator codes = mock(QuotationCodeGenerator.class);
     private final org.springframework.transaction.PlatformTransactionManager transactions =
             mock(org.springframework.transaction.PlatformTransactionManager.class);
-    private final QuotationService service=new QuotationService(quotations,leads,actors,new QuotationMapper(),pricing,clock,entityManager,vehicles,codes,transactions);
+    private final PromotionRepository promotions = mock(PromotionRepository.class);
+    private final PromotionEligibilityPolicy promotionEligibility = new PromotionEligibilityPolicy();
+    private final PromotionPricingPolicy promotionPricing = new PromotionPricingPolicy();
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    private final QuotationService service=new QuotationService(quotations,leads,actors,new QuotationMapper(),pricing,clock,entityManager,vehicles,codes,transactions,promotions,promotionEligibility,promotionPricing,objectMapper);
     private final UUID owner=UUID.randomUUID(),leadId=UUID.randomUUID(),id=UUID.randomUUID();
     private SalesQuotation quotation; private Lead lead;
     @BeforeEach void setup() {
@@ -41,7 +45,7 @@ class QuotationServiceTest {
         when(leads.findByLeadIdAndAssignedSalesStaffId(leadId, owner)).thenReturn(Optional.of(lead));
         when(vehicles.getIfAvailable()).thenReturn(vehicle);
         when(vehicle.findVariantById(1)).thenReturn(Optional.of(new com.mekong.sales.client.VehicleVariantInfo(
-                1, 1, "Variant", "Model", new BigDecimal("999.00"))));
+                1, 1, "Variant", "Model", "COROLLA-CROSS", new BigDecimal("999.00"))));
         when(codes.nextCode(2026)).thenReturn("BG-2026-0202");
         when(transactions.getTransaction(any())).thenAnswer(call -> new org.springframework.transaction.support.SimpleTransactionStatus());
         doAnswer(call -> {
@@ -77,6 +81,109 @@ class QuotationServiceTest {
         order.verify(quotations).saveAndFlush(any());
         order.verify(entityManager).refresh(any());
         verify(leads,never()).save(any());
+    }
+
+    @Test void createAndPatchKeepExpandedVariant32WithoutRemappingOrChangingMoney() throws Exception {
+        var veloz = new com.mekong.sales.client.VehicleVariantInfo(32, 8,
+                "Veloz Cross CVT - Bạc Ánh Tím", "Toyota Veloz Cross", "VELOZ-CROSS",
+                new BigDecimal("638000000.00"));
+        when(vehicle.findVariantById(32)).thenReturn(Optional.of(veloz));
+        lead.setInterestedModelId(8);
+        var request = objectMapper.readValue("{\"leadId\":\"" + leadId
+                + "\",\"variantId\":32,\"basePrice\":638000000.00}", CreateQuotationRequest.class);
+
+        var created = service.create(request);
+
+        assertThat(created.variantId()).isEqualTo(32);
+        assertThat(created.basePrice()).isEqualTo(new BigDecimal("638000000.00"));
+        assertThat(created.totalAmount()).isEqualTo(new BigDecimal("638000000.00"));
+        var saved = org.mockito.ArgumentCaptor.forClass(SalesQuotation.class);
+        verify(quotations).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getVariantId()).isEqualTo(32);
+        assertThat(saved.getValue().getLeadId()).isEqualTo(leadId);
+        verify(leads).lockByIdAndOwner(leadId, owner);
+
+        clearInvocations(quotations, vehicle);
+        var patch = objectMapper.readValue("{\"variantId\":32,\"basePrice\":638000000.00}", PatchQuotationRequest.class);
+        var patched = service.patch(id, patch);
+        assertThat(patched.variantId()).isEqualTo(32);
+        assertThat(quotation.getVariantId()).isEqualTo(32);
+        assertThat(patched.totalAmount()).isEqualTo(new BigDecimal("637999995.00"));
+        verify(vehicle).findVariantById(32);
+        verify(quotations).saveAndFlush(quotation);
+        verify(quotations, never()).lockById(any());
+    }
+
+    @Test void expandedCatalogLookupFailureDoesNotSaveOrRemapToLegacyVariant() throws Exception {
+        when(vehicle.findVariantById(32)).thenReturn(Optional.empty());
+        var request = objectMapper.readValue("{\"leadId\":\"" + leadId
+                + "\",\"variantId\":32,\"basePrice\":638000000.00}", CreateQuotationRequest.class);
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(QuotationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(404);
+                    assertThat(e.getCode()).isEqualTo("VARIANT_NOT_FOUND");
+                });
+        verify(vehicle).findVariantById(32);
+        verify(vehicle, never()).findVariantById(1);
+        verifyNoInteractions(transactions);
+        verify(quotations, never()).saveAndFlush(any());
+    }
+
+    @Test void expandedVariantPromotionUsesVehicleModelCodeAndReplayKeepsTheSnapshot() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setVariantId(32);
+        quotation.setBasePrice(new BigDecimal("638000000.00"));
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        quotation.setTotalAmount(new BigDecimal("638000000.00"));
+        when(vehicle.findVariantById(32)).thenReturn(Optional.of(new com.mekong.sales.client.VehicleVariantInfo(
+                32, 8, "Veloz Cross CVT - Bạc Ánh Tím", "Toyota Veloz Cross", "VELOZ-CROSS",
+                new BigDecimal("638000000.00"))));
+        Promotion promotion = activePromotion(promoId, "VELOZ-32", new BigDecimal("10000000.00"));
+        var terms = (com.fasterxml.jackson.databind.node.ObjectNode) promotion.getTerms();
+        terms.putArray("applicable_variants").add(32);
+        terms.putArray("applicable_models").add("VELOZ-CROSS");
+        when(promotions.lockById(promoId)).thenReturn(Optional.of(promotion));
+
+        var applied = service.applyPromotion(id, promoId);
+
+        assertThat(applied.variantId()).isEqualTo(32);
+        assertThat(applied.promotionSnapshot().path("variantId").asInt()).isEqualTo(32);
+        assertThat(applied.promotionSnapshot().path("modelCode").asText()).isEqualTo("VELOZ-CROSS");
+        assertThat(applied.promotionSnapshot().path("basePrice").decimalValue()).isEqualByComparingTo("638000000.00");
+        assertThat(applied.discountAmount()).isEqualTo(new BigDecimal("10000000.00"));
+        assertThat(applied.totalAmount()).isEqualTo(new BigDecimal("628000000.00"));
+        assertThat(applied.promotionSnapshot().path("termsApplied").path("applicable_variants").get(0).asInt()).isEqualTo(32);
+        verify(quotations).saveAndFlush(quotation);
+
+        var snapshot = applied.promotionSnapshot().deepCopy();
+        clearInvocations(vehicle, promotions, quotations, entityManager);
+        var replay = service.applyPromotion(id, promoId);
+        assertThat(replay.promotionSnapshot()).isEqualTo(snapshot);
+        assertThat(replay.updatedAt()).isEqualTo(applied.updatedAt());
+        assertThat(replay.totalAmount()).isEqualTo(new BigDecimal("628000000.00"));
+        verifyNoInteractions(vehicle, promotions);
+        verify(quotations, never()).saveAndFlush(any());
+        verify(entityManager, never()).refresh(any());
+    }
+
+    @Test void expandedVariantStillRejectsPromotionForAnotherModelWithoutSaving() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setVariantId(32);
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        when(vehicle.findVariantById(32)).thenReturn(Optional.of(new com.mekong.sales.client.VehicleVariantInfo(
+                32, 8, "Veloz Cross CVT - Bạc Ánh Tím", "Toyota Veloz Cross", "VELOZ-CROSS",
+                new BigDecimal("638000000.00"))));
+        Promotion promotion = activePromotion(promoId, "WRONG-MODEL", new BigDecimal("10.00"));
+        var terms = (com.fasterxml.jackson.databind.node.ObjectNode) promotion.getTerms();
+        terms.putArray("applicable_variants").add(32);
+        terms.putArray("applicable_models").add("VIOS");
+        when(promotions.lockById(promoId)).thenReturn(Optional.of(promotion));
+
+        assertThatThrownBy(() -> service.applyPromotion(id, promoId))
+                .isInstanceOfSatisfying(PromotionException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("PROMOTION_NOT_APPLICABLE"));
+        assertThat(quotation.getPromotionSnapshot()).isNull();
+        verify(quotations, never()).saveAndFlush(any());
     }
     @Test void managerCreatesForLeadOwnerAndTerminalLeadIs422() throws Exception {
         when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(),Set.of("SALES_MANAGER")));
@@ -128,7 +235,7 @@ class QuotationServiceTest {
     }
     @Test void submitAtZeroPercentCanTurnOldFalseFlagIntoPendingAndRejectsIneligibleLead() {
         var zero=new QuotationService(quotations,leads,actors,new QuotationMapper(),
-                new QuotationPricingPolicy(new QuotationProperties(BigDecimal.ZERO)),clock,entityManager,vehicles,codes,transactions);
+                new QuotationPricingPolicy(new QuotationProperties(BigDecimal.ZERO)),clock,entityManager,vehicles,codes,transactions,promotions,promotionEligibility,promotionPricing,objectMapper);
         when(leads.findById(leadId)).thenReturn(Optional.of(lead));
         quotation.setRequiresManagerApproval(false);
         var response=zero.submit(id);assertThat(response.approvalStatus()).isEqualTo(QuotationApprovalStatus.PENDING);
@@ -181,5 +288,279 @@ class QuotationServiceTest {
         assertThat(rejection.approvedAt()).isNull();
         assertThat(rejection.approvedByManagerId()).isNull();
         verify(quotations,atLeast(4)).lockById(id);
+    }
+
+    @Test void applyPromotionSetsAllFiveFieldsAndReplaySkipsPromotionLockAndVehicle() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        Promotion promo = activePromotion(promoId, "PROMO-2026", new BigDecimal("10.00"));
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(quotation));
+        when(promotions.lockById(promoId)).thenReturn(Optional.of(promo));
+        when(quotations.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var applied = service.applyPromotion(id, promoId);
+        assertThat(applied.promotionId()).isEqualTo(promoId);
+        assertThat(applied.promotionCodeSnapshot()).isEqualTo("PROMO-2026");
+        assertThat(applied.promotionDiscountAmount()).isEqualByComparingTo("10.00");
+        assertThat(applied.promotionAppliedAt()).isEqualTo(java.time.OffsetDateTime.now(clock));
+        assertThat(applied.promotionSnapshot()).isNotNull();
+        assertThat(applied.discountAmount()).isEqualByComparingTo("10.00");
+
+        clearInvocations(promotions, vehicle, quotations);
+        var replayed = service.applyPromotion(id, promoId);
+        assertThat(replayed.promotionId()).isEqualTo(promoId);
+        verifyNoInteractions(promotions, vehicle);
+        verify(quotations, never()).saveAndFlush(any());
+    }
+
+    @Test void applyPromotionRejectsManualDiscountAndConcurrentVariantRetriesExhausted() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setDiscountAmount(new BigDecimal("5.00"));
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(quotation));
+        assertThatThrownBy(() -> service.applyPromotion(id, promoId))
+                .isInstanceOfSatisfying(QuotationException.class, e -> assertThat(e.getCode()).isEqualTo("MANUAL_DISCOUNT_PRESENT"));
+
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        clearInvocations(vehicle);
+        SalesQuotation lockedWithDifferentVariant = new SalesQuotation();
+        org.springframework.test.util.ReflectionTestUtils.setField(lockedWithDifferentVariant, "id", id);
+        lockedWithDifferentVariant.setLeadId(leadId);
+        lockedWithDifferentVariant.setSalesStaffId(owner);
+        lockedWithDifferentVariant.setVariantId(2);
+        lockedWithDifferentVariant.setBasePrice(new BigDecimal("100.00"));
+        lockedWithDifferentVariant.setDiscountAmount(new BigDecimal("0.00"));
+        lockedWithDifferentVariant.setRegistrationFeeEstimated(new BigDecimal("0.00"));
+        lockedWithDifferentVariant.setInsuranceEstimated(new BigDecimal("0.00"));
+        lockedWithDifferentVariant.setAccessoriesAmount(new BigDecimal("0.00"));
+        lockedWithDifferentVariant.setTotalAmount(new BigDecimal("100.00"));
+        lockedWithDifferentVariant.setApprovalStatus(QuotationApprovalStatus.DRAFT);
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(lockedWithDifferentVariant));
+        assertThatThrownBy(() -> service.applyPromotion(id, promoId))
+                .isInstanceOfSatisfying(PromotionException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(503);
+                    assertThat(e.getCode()).isEqualTo("PROMOTION_CONCURRENT_MODIFICATION");
+                });
+        verify(vehicle, times(3)).findVariantById(1);
+    }
+
+    @Test void removePromotionResetsAllFiveFieldsAndNoOpPreservesManualDiscount() {
+        quotation.setDiscountAmount(new BigDecimal("12.00"));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(quotation));
+        var noOp = service.removePromotion(id);
+        assertThat(noOp.discountAmount()).isEqualByComparingTo("12.00");
+        verify(quotations, never()).saveAndFlush(any());
+
+        UUID promoId = UUID.randomUUID();
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-2026");
+        quotation.setPromotionDiscountAmount(new BigDecimal("12.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+        quotation.setTotalAmount(new BigDecimal("88.00"));
+        quotation.setRequiresManagerApproval(true);
+        when(quotations.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        var removed = service.removePromotion(id);
+        assertThat(removed.promotionId()).isNull();
+        assertThat(removed.promotionCodeSnapshot()).isNull();
+        assertThat(removed.promotionDiscountAmount()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(removed.promotionAppliedAt()).isNull();
+        assertThat(removed.promotionSnapshot()).isNull();
+        assertThat(removed.discountAmount()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(removed.totalAmount()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(removed.requiresManagerApproval()).isFalse();
+    }
+
+    @Test void removePromotionClearsZeroDiscountSnapshotAndDetachedNullFkSnapshot() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setDiscountAmount(new BigDecimal("0.00"));
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-ZERO");
+        quotation.setPromotionDiscountAmount(new BigDecimal("0.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(quotation));
+        when(quotations.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var zeroRemoved = service.removePromotion(id);
+        assertThat(zeroRemoved.promotionId()).isNull();
+        assertThat(zeroRemoved.promotionSnapshot()).isNull();
+        assertThat(zeroRemoved.promotionDiscountAmount()).isEqualTo(new BigDecimal("0.00"));
+
+        quotation.setPromotionId(null);
+        quotation.setPromotionCodeSnapshot("PROMO-DETACHED");
+        quotation.setPromotionDiscountAmount(new BigDecimal("15.00"));
+        quotation.setDiscountAmount(new BigDecimal("15.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+        var detachedRemoved = service.removePromotion(id);
+        assertThat(detachedRemoved.promotionId()).isNull();
+        assertThat(detachedRemoved.promotionCodeSnapshot()).isNull();
+        assertThat(detachedRemoved.promotionDiscountAmount()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(detachedRemoved.promotionAppliedAt()).isNull();
+        assertThat(detachedRemoved.promotionSnapshot()).isNull();
+        assertThat(detachedRemoved.discountAmount()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(detachedRemoved.totalAmount()).isEqualTo(new BigDecimal("100.00"));
+    }
+
+    @Test void patchRejectsLockedPriceOrVariantWhenSnapshotPresentWithoutCallingVehicle() throws Exception {
+        UUID promoId = UUID.randomUUID();
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-2026");
+        quotation.setPromotionDiscountAmount(new BigDecimal("10.00"));
+        quotation.setDiscountAmount(new BigDecimal("10.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(quotation));
+
+        PatchQuotationRequest changeVariant = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readValue("{\"variantId\":2}", PatchQuotationRequest.class);
+        assertThatThrownBy(() -> service.patch(id, changeVariant))
+                .isInstanceOfSatisfying(QuotationException.class, e -> assertThat(e.getCode()).isEqualTo("QUOTATION_PROMOTION_LOCKED"));
+        verifyNoInteractions(vehicle);
+
+        PatchQuotationRequest sameValues = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readValue("{\"variantId\":1,\"basePrice\":100.00,\"discountAmount\":10.00}", PatchQuotationRequest.class);
+        service.patch(id, sameValues);
+        verify(quotations, never()).saveAndFlush(any());
+    }
+
+    @Test void submitRejectsNonDraftWithSnapshotBeforeCallingVehicleOrPromotion() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-EXPIRED");
+        quotation.setPromotionDiscountAmount(new BigDecimal("10.00"));
+        quotation.setDiscountAmount(new BigDecimal("10.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(vehicle.findVariantById(1)).thenThrow(new IllegalStateException("vehicle down"));
+
+        for (QuotationApprovalStatus nonDraft : List.of(
+                QuotationApprovalStatus.PENDING,
+                QuotationApprovalStatus.APPROVED,
+                QuotationApprovalStatus.REJECTED)) {
+            quotation.setApprovalStatus(nonDraft);
+            assertThatThrownBy(() -> service.submit(id))
+                    .isInstanceOf(QuotationTransitionException.class);
+        }
+        verifyNoInteractions(vehicle, promotions);
+    }
+
+    @Test void submitRejectsWhenStatusChangedBetweenPrecheckAndLockBeforeLockingPromotion() {
+        UUID promoId = UUID.randomUUID();
+        quotation.setApprovalStatus(QuotationApprovalStatus.DRAFT);
+        quotation.setPromotionId(promoId);
+        quotation.setPromotionCodeSnapshot("PROMO-2026");
+        quotation.setPromotionDiscountAmount(new BigDecimal("10.00"));
+        quotation.setDiscountAmount(new BigDecimal("10.00"));
+        quotation.setPromotionAppliedAt(java.time.OffsetDateTime.now(clock));
+        quotation.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+
+        SalesQuotation lockedApproved = new SalesQuotation();
+        org.springframework.test.util.ReflectionTestUtils.setField(lockedApproved, "id", id);
+        lockedApproved.setLeadId(leadId);
+        lockedApproved.setSalesStaffId(owner);
+        lockedApproved.setVariantId(1);
+        lockedApproved.setBasePrice(new BigDecimal("100.00"));
+        lockedApproved.setDiscountAmount(new BigDecimal("10.00"));
+        lockedApproved.setRegistrationFeeEstimated(new BigDecimal("0.00"));
+        lockedApproved.setInsuranceEstimated(new BigDecimal("0.00"));
+        lockedApproved.setAccessoriesAmount(new BigDecimal("0.00"));
+        lockedApproved.setTotalAmount(new BigDecimal("90.00"));
+        lockedApproved.setApprovalStatus(QuotationApprovalStatus.APPROVED);
+        lockedApproved.setPromotionId(promoId);
+        lockedApproved.setPromotionSnapshot(objectMapper.createObjectNode().put("promotionId", promoId.toString()));
+
+        when(quotations.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.of(quotation));
+        when(quotations.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(lockedApproved));
+
+        assertThatThrownBy(() -> service.submit(id))
+                .isInstanceOf(QuotationTransitionException.class);
+        verify(vehicle, times(1)).findVariantById(1);
+        verifyNoInteractions(promotions);
+    }
+
+    @Test void pricingPolicyAndQuotationFieldsRejectExtremeExponentsAndKeepMoneyContract() throws Exception {
+        for (String bad : List.of("1e1000000", "-1e1000000", "1e-1000000", "1.001")) {
+            BigDecimal bd = new BigDecimal(bad);
+            assertThatThrownBy(() -> pricing.calculate(bd, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO))
+                    .isInstanceOf(QuotationException.class);
+        }
+        var ok = pricing.calculate(new BigDecimal("100.000"), new BigDecimal("0E+1000000"), BigDecimal.ZERO, BigDecimal.ZERO);
+        assertThat(ok.basePrice()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(ok.discountAmount()).isEqualTo(new BigDecimal("0.00"));
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertThatThrownBy(() -> mapper.readValue("{\"basePrice\":1e1000000}", PatchQuotationRequest.class))
+                .isInstanceOf(com.fasterxml.jackson.databind.JsonMappingException.class);
+        var validPatch = mapper.readValue("{\"basePrice\":100.000,\"discountAmount\":0E+1000000}", PatchQuotationRequest.class);
+        assertThat(validPatch.getBasePrice()).isEqualByComparingTo("100");
+        assertThat(validPatch.getDiscountAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test void createRejectsUnassignedLeadBeforeSideEffectsAndAllowsAssignedLeadWithoutCustomer() {
+        Lead unassigned = new Lead();
+        org.springframework.test.util.ReflectionTestUtils.setField(unassigned, "leadId", leadId);
+        unassigned.setStatus(LeadStatus.NEW);
+        unassigned.setAssignedSalesStaffId(null);
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
+        when(leads.findById(leadId)).thenReturn(Optional.of(unassigned));
+
+        var req = new CreateQuotationRequest();
+        req.setLeadId(leadId.toString());
+        req.setVariantId(com.fasterxml.jackson.databind.node.IntNode.valueOf(1));
+        req.setBasePrice(new BigDecimal("100.00"));
+        req.setDiscountAmount(new BigDecimal("0.00"));
+        req.setRegistrationFeeEstimated(new BigDecimal("0.00"));
+        req.setInsuranceEstimated(new BigDecimal("0.00"));
+        req.setAccessoriesAmount(new BigDecimal("0.00"));
+
+        assertThatThrownBy(() -> service.create(req))
+                .isInstanceOfSatisfying(QuotationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(422);
+                    assertThat(e.getCode()).isEqualTo("LEAD_UNASSIGNED");
+                });
+        verifyNoInteractions(vehicle, quotations);
+
+        // Once assigned, quotation creation succeeds even when customerId is null
+        Lead assignedNoCustomer = new Lead();
+        org.springframework.test.util.ReflectionTestUtils.setField(assignedNoCustomer, "leadId", leadId);
+        assignedNoCustomer.setStatus(LeadStatus.NEW);
+        assignedNoCustomer.setCustomerId(null);
+        assignedNoCustomer.setAssignedSalesStaffId(owner);
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        when(leads.findByLeadIdAndAssignedSalesStaffId(leadId, owner)).thenReturn(Optional.of(assignedNoCustomer));
+        when(leads.lockByIdAndOwner(leadId, owner)).thenReturn(Optional.of(assignedNoCustomer));
+        when(quotations.saveAndFlush(any(SalesQuotation.class))).thenAnswer(inv -> {
+            SalesQuotation q = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(q, "id", UUID.randomUUID());
+            return q;
+        });
+
+        var created = service.create(req);
+        assertThat(created.leadId()).isEqualTo(leadId);
+        assertThat(created.salesStaffId()).isEqualTo(owner);
+    }
+
+    private Promotion activePromotion(UUID promoId, String code, BigDecimal value) {
+        Promotion p = new Promotion();
+        org.springframework.test.util.ReflectionTestUtils.setField(p, "id", promoId);
+        p.setPromotionCode(code);
+        p.setPromotionName("Promo");
+        p.setDiscountType(PromotionDiscountType.AMOUNT);
+        p.setDiscountValue(value);
+        p.setStartAt(java.time.OffsetDateTime.parse("2026-11-01T00:00:00Z"));
+        p.setEndAt(java.time.OffsetDateTime.parse("2026-12-01T00:00:00Z"));
+        var terms = objectMapper.createObjectNode();
+        terms.put("schema_version", 1);
+        terms.putArray("applicable_variants").add(1);
+        terms.putArray("applicable_models").add("COROLLA-CROSS");
+        p.setTerms(terms);
+        p.setStatus(PromotionStatus.ACTIVE);
+        p.setCreatedBy(owner);
+        return p;
     }
 }

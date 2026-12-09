@@ -1,6 +1,17 @@
 -- Compatible with both Identity v2 (BAN_GIAM_DOC..CNTT, VARCHAR(64)) and legacy (SALES..ADMIN, VARCHAR(32)).
 BEGIN;
 
+DO $$
+BEGIN
+    IF current_database() <> 'mekong_identity' THEN
+        RAISE EXCEPTION '001_identity.sql must run on database mekong_identity (actual: %)', current_database();
+    END IF;
+
+    IF to_regclass('public.users') IS NULL THEN
+        RAISE EXCEPTION '001_identity.sql requires existing table public.users; run 01_identity.sql first on a fresh database';
+    END IF;
+END $$;
+
 ALTER TABLE public.users
     ADD COLUMN IF NOT EXISTS department VARCHAR(64) NULL,
     ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;

@@ -6,8 +6,13 @@ import com.mekong.sales.entity.LeadSource;
 import com.mekong.sales.entity.LeadPriority;
 import java.math.BigDecimal;
 import com.mekong.sales.security.CurrentActor;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.util.Locale;
 import java.util.UUID;
 
 public class CreateLeadRequest {
@@ -19,13 +24,60 @@ public class CreateLeadRequest {
     private BigDecimal budgetMin;
     private BigDecimal budgetMax;
     private LeadPriority priority;
+    private String contactFullName;
+    private String contactPhone;
+    private String contactEmail;
+    private String contactAddress;
 
     public BigDecimal getBudgetMin() { return budgetMin; }
     public BigDecimal getBudgetMax() { return budgetMax; }
     public LeadPriority getPriority() { return priority; }
+    public UUID getCustomerId() { return customerId; }
+    public void setCustomerId(String value) {
+        customerId = value == null ? null : CurrentActor.parseUserId(value);
+    }
 
-    @NotNull public UUID getCustomerId() { return customerId; }
-    public void setCustomerId(String value) { customerId = value == null ? null : CurrentActor.parseUserId(value); }
+    @Size(max = 160)
+    public String getContactFullName() { return contactFullName; }
+    public void setContactFullName(String value) {
+        contactFullName = value == null ? null : checked(value.strip());
+    }
+
+    @Size(max = 20)
+    @Pattern(regexp = "^\\+?[0-9]{9,15}$", message = "must contain 9 to 15 digits with an optional leading +")
+    public String getContactPhone() { return contactPhone; }
+    public void setContactPhone(String value) {
+        contactPhone = value == null ? null : checked(value.strip());
+    }
+
+    @Email
+    @Size(max = 128)
+    public String getContactEmail() { return contactEmail; }
+    public void setContactEmail(String value) {
+        String normalized = optional(value);
+        contactEmail = normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
+    }
+
+    @Size(max = 500)
+    public String getContactAddress() { return contactAddress; }
+    public void setContactAddress(String value) {
+        contactAddress = optional(value);
+    }
+
+    @AssertTrue(message = "customerId or contactFullName and contactPhone are required")
+    public boolean isContactPresent() {
+        return customerId != null || (contactFullName != null && !contactFullName.isBlank()
+                && contactPhone != null && !contactPhone.isBlank());
+    }
+
+    private static String checked(String value) {
+        if (value.indexOf(0) >= 0) throw new IllegalArgumentException("Invalid text value");
+        return value;
+    }
+
+    private static String optional(String value) {
+        return value == null || value.isBlank() ? null : checked(value.strip());
+    }
     public UUID getAssignedSalesStaffId() { return assignedSalesStaffId; }
     public void setAssignedSalesStaffId(String value) {
         assignedProvided = true;
