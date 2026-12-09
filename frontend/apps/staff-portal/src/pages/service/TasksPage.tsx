@@ -11,9 +11,10 @@ import {
   updateStaffJobTaskStatus,
   type StaffJobTask,
 } from '@mekong/api-client';
-import { Badge, Button, Card, EmptyState, PageHeader, Segmented } from '@mekong/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'WORKING' | 'TODO' | 'DONE';
@@ -41,6 +42,7 @@ export function TasksPage() {
   // Cập nhật tiến độ hạng mục là việc của KTV; quản đốc/cố vấn chỉ theo dõi.
   const canExecute = user?.roles.includes('TECHNICIAN') ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
+  const [search, setSearch] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,13 +67,16 @@ export function TasksPage() {
       tasks
         .filter((task) => {
           const allowed = IN_FILTER[filter];
-          return allowed === null || allowed.includes(task.status);
+          const matchStatus = allowed === null || allowed.includes(task.status);
+          const job = jobById.get(task.jobCardId);
+          const text = `${task.taskName} ${task.technicianName ?? ''} ${task.bayNumber ?? ''} ${job?.jobCardNumber ?? ''} ${job?.vin ?? ''}`.toLowerCase();
+          return matchStatus && text.includes(search.toLowerCase());
         })
         .sort((a, b) => {
           const order: Record<string, number> = { IN_PROGRESS: 0, PAUSED: 1, DISPATCHED: 2, PENDING: 3, FINISHED: 4 };
           return (order[a.status] ?? 9) - (order[b.status] ?? 9);
         }),
-    [tasks, filter],
+    [tasks, filter, search, jobById],
   );
 
   const notify = (message: string) => {
@@ -133,16 +138,33 @@ export function TasksPage() {
         </div>
       ) : null}
 
-      <Segmented
-        value={filter}
-        onChange={setFilter}
-        items={[
-          { id: 'ALL', label: 'Tất cả', count: counts.ALL },
-          { id: 'WORKING', label: 'Đang làm', count: counts.WORKING },
-          { id: 'TODO', label: 'Chưa bắt đầu', count: counts.TODO },
-          { id: 'DONE', label: 'Hoàn thành', count: counts.DONE },
-        ]}
-      />
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Tìm hạng mục, KTV, số lệnh, VIN…"
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          {search ? (
+            <Button variant="ghost" size="sm" onClick={() => setSearch('')}>
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: counts.ALL },
+              { id: 'WORKING', label: 'Đang làm', count: counts.WORKING },
+              { id: 'TODO', label: 'Chưa bắt đầu', count: counts.TODO },
+              { id: 'DONE', label: 'Hoàn thành', count: counts.DONE },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       {tasksQuery.isPending ? (
         <Card>

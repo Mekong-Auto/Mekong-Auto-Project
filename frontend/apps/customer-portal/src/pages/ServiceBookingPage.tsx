@@ -233,6 +233,11 @@ export function ServiceBookingPage() {
   };
 
   const submit = () => {
+    // BE chưa có trường hình thức (BE-P3-39); ghi tiền tố vào note để staff đọc và lọc được.
+    // Tiền tố [Chỉ kiểm tra] khớp heuristic ReceptionService.isInspectionRequest (không phân biệt hoa/thường).
+    const noteText = isCheckRequest
+      ? [`[${requestModeInfo.name}]`, note.trim()].filter(Boolean).join(' ')
+      : note.trim();
     mutation.mutate({
       serviceType: service.apiType,
       packageKm: serviceType === 'maintenance' ? pkg.km : undefined,
@@ -240,7 +245,7 @@ export function ServiceBookingPage() {
       plate: plate.trim() || undefined,
       date,
       timeSlot: slot,
-      note: note.trim() || undefined,
+      note: noteText || undefined,
       items: bookingItems,
     });
   };

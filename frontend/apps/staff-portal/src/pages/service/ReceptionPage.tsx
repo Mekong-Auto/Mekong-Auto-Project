@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Camera,
@@ -14,21 +14,27 @@ import {
   RefreshCcw,
   Search,
   TriangleAlert,
+  Undo2,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import {
   addStaffReceptionItem,
+  ApiError,
   cancelStaffReception,
   cancelStaffReceptionItem,
   checkInStaffReception,
+  createStaffJobCardFromReception,
   createStaffWalkInReception,
   describeWorkshopError,
   getStaffReception,
   getStaffReceptionHistory,
   getStaffVehicle,
   listStaffAppointments,
+  listStaffReceptions,
   lookupStaffReceptionAppointments,
   receiveStaffReception,
+  returnStaffReceptionToWaiting,
   startStaffReceptionChecking,
   updateStaffReceptionItemDiagnosis,
   updateStaffReceptionVehicle,
@@ -42,6 +48,7 @@ import {
   type StaffReceptionDiagnosisStatus,
   type StaffReceptionItem,
   type StaffReceptionItemType,
+  type StaffReceptionListItem,
   type StaffReceptionLookupParams,
   type StaffReceptionStatus,
   type UpdateStaffReceptionVehiclePayload,
@@ -189,41 +196,20 @@ const EMPTY_VEHICLE = {
   customerPhone: '',
 };
 
-interface RecentReception {
-  id: string;
-  code: string;
-  vin: string;
-  savedAt: string;
-}
+const LIST_PAGE_SIZE = 8;
+const LIST_STATUS_OPTIONS: { value: '' | StaffReceptionStatus; label: string }[] = [
+  { value: '', label: 'Mọi trạng thái' },
+  { value: 'WAITING', label: 'Chờ khoang' },
+  { value: 'CHECKING', label: 'Đang kiểm tra' },
+  { value: 'RECEIVED', label: 'Đã tiếp nhận' },
+  { value: 'CANCELLED', label: 'Đã huỷ' },
+];
 
-const RECENT_RECEPTIONS_KEY = 'mekong.workshop.recentReceptions.v1';
-const RECENT_RECEPTIONS_LIMIT = 8;
-
-function readRecentReceptions(): RecentReception[] {
-  try {
-    const raw = window.localStorage.getItem(RECENT_RECEPTIONS_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (entry): entry is RecentReception =>
-        Boolean(entry) &&
-        typeof (entry as RecentReception).id === 'string' &&
-        typeof (entry as RecentReception).code === 'string' &&
-        typeof (entry as RecentReception).vin === 'string' &&
-        typeof (entry as RecentReception).savedAt === 'string',
-    );
-  } catch {
-    return [];
-  }
-}
-
-function writeRecentReceptions(rows: RecentReception[]) {
-  try {
-    window.localStorage.setItem(RECENT_RECEPTIONS_KEY, JSON.stringify(rows));
-  } catch {
-    /* localStorage bị chặn thì bỏ qua — danh sách chỉ là tiện ích. */
-  }
+function existingJobCardId(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const body = error.details as { code?: unknown; details?: { jobCardId?: unknown } } | undefined;
+  if (body?.code !== 'OPEN_JOB_CARD_EXISTS') return null;
+  return typeof body.details?.jobCardId === 'string' ? body.details.jobCardId : null;
 }
 
 export function ReceptionPage() {
@@ -234,7 +220,13 @@ export function ReceptionPage() {
   const deepLinkReceptionId = searchParams.get('receptionId');
 
   const [receptionId, setReceptionId] = useState<string | null>(deepLinkReceptionId);
-  const [recentReceptions, setRecentReceptions] = useState<RecentReception[]>(readRecentReceptions);
+  const [listFilter, setListFilter] = useState<{ status: '' | StaffReceptionStatus; date: string; vin: string }>({
+    status: '',
+    date: '',
+    vin: '',
+  });
+  const [listPage, setListPage] = useState(1);
+  const [listVinDraft, setListVinDraft] = useState('');
   const [tab, setTab] = useState<'appointment' | 'walkin'>('appointment');
   const [lookupMode, setLookupMode] = useState<keyof StaffReceptionLookupParams>('appointmentCode');
   const [lookupValue, setLookupValue] = useState('');
@@ -288,21 +280,23 @@ export function ReceptionPage() {
   });
   const reception = receptionQuery.data ?? null;
 
-  useEffect(() => {
-    if (!reception) return;
-    setRecentReceptions((current) => {
-      if (current.some((row) => row.id === reception.id)) return current;
-      const entry: RecentReception = {
-        id: reception.id,
-        code: reception.receptionCode,
-        vin: reception.vin,
-        savedAt: new Date().toISOString(),
-      };
-      const rows = [entry, ...current].slice(0, RECENT_RECEPTIONS_LIMIT);
-      writeRecentReceptions(rows);
-      return rows;
-    });
-  }, [reception]);
+  const listQuery = useQuery({
+    queryKey: ['staff-receptions', listFilter, listPage],
+    queryFn: () =>
+      listStaffReceptions({
+        ...(listFilter.status ? { status: listFilter.status } : {}),
+        ...(listFilter.date ? { date: listFilter.date } : {}),
+        ...(listFilter.vin.trim() ? { vin: listFilter.vin.trim().toUpperCase() } : {}),
+        page: listPage,
+        size: LIST_PAGE_SIZE,
+      }),
+    enabled: !receptionId,
+    retry: false,
+    staleTime: 20_000,
+  });
+  const receptionRows = listQuery.data?.data ?? [];
+  const listTotal = listQuery.data?.totalElements ?? 0;
+  const listPageCount = Math.max(1, Math.ceil(listTotal / LIST_PAGE_SIZE));
 
   const historyQuery = useQuery({
     queryKey: ['staff-reception-history', receptionId],
@@ -351,37 +345,8 @@ export function ReceptionPage() {
   };
 
   const openReception = (next: StaffReception) => {
-    const entry: RecentReception = {
-      id: next.id,
-      code: next.receptionCode,
-      vin: next.vin,
-      savedAt: new Date().toISOString(),
-    };
-    setRecentReceptions((current) => {
-      const rows = [entry, ...current.filter((row) => row.id !== entry.id)].slice(0, RECENT_RECEPTIONS_LIMIT);
-      writeRecentReceptions(rows);
-      return rows;
-    });
     setReceptionId(next.id);
     navigate(`/staff/service/reception?receptionId=${next.id}`, { replace: true });
-  };
-
-  const recentStatusQueries = useQueries({
-    queries: recentReceptions.map((entry) => ({
-      queryKey: ['staff-reception', entry.id],
-      queryFn: () => getStaffReception(entry.id),
-      enabled: !receptionId,
-      retry: false,
-      staleTime: 30_000,
-    })),
-  });
-
-  const forgetRecentReception = (id: string) => {
-    setRecentReceptions((current) => {
-      const rows = current.filter((row) => row.id !== id);
-      writeRecentReceptions(rows);
-      return rows;
-    });
   };
 
   const backToIntake = () => {
@@ -400,6 +365,7 @@ export function ReceptionPage() {
       setLookupParams(null);
       setLookupValue('');
       queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       openReception(next);
       flashMessage(
         next.status === 'CANCELLED'
@@ -415,6 +381,7 @@ export function ReceptionPage() {
     onMutate: () => setActionError(''),
     onSuccess: (next) => {
       setWalkIn(EMPTY_WALK_IN);
+      queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       openReception(next);
       flashMessage(`Đã tạo phiếu tiếp nhận ${next.receptionCode} cho khách vãng lai.`);
     },
@@ -486,9 +453,43 @@ export function ReceptionPage() {
       setReceiveOpen(false);
       setReceiveForm(EMPTY_RECEIVE);
       queryClient.invalidateQueries({ queryKey: ['staff-appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       flashMessage(`Đã chốt tiếp nhận ${next.receptionCode}.`);
     },
     onError: onMutationError('Không chốt được tiếp nhận.'),
+  });
+
+  const returnWaitingMutation = useMutation({
+    mutationFn: () => returnStaffReceptionToWaiting(receptionId!),
+    onMutate: () => setActionError(''),
+    onSuccess: (next) => {
+      applyReception(next);
+      queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
+      flashMessage(`Đã trả phiếu ${next.receptionCode} về chờ khoang.`);
+    },
+    onError: onMutationError('Không trả phiếu về chờ khoang được.'),
+  });
+
+  // BE chỉ mở Job Card từ Reception RECEIVED; xe đã có lệnh mở thì 409 kèm jobCardId để chuyển tới.
+  const fromReceptionMutation = useMutation({
+    mutationFn: () => createStaffJobCardFromReception(receptionId!),
+    onMutate: () => setActionError(''),
+    onSuccess: (jobCard) => {
+      queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
+      flashMessage(`Đã mở Job Card ${jobCard.jobCardNumber}.`);
+      navigate(`/staff/service/job-cards/${jobCard.id}`);
+    },
+    onError: (error) => {
+      const openId = existingJobCardId(error);
+      if (openId) {
+        queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
+        flashMessage('Xe đã có Job Card đang mở — chuyển tới lệnh đó.');
+        navigate(`/staff/service/job-cards/${openId}`);
+        return;
+      }
+      setActionError(describeWorkshopError(error, 'Không mở được lệnh sửa chữa từ phiếu này.'));
+    },
   });
 
   const cancelReceptionMutation = useMutation({
@@ -498,6 +499,7 @@ export function ReceptionPage() {
       applyReception(next);
       setCancelReceptionOpen(false);
       setCancelReceptionReason('');
+      queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       flashMessage(`Đã huỷ phiếu ${next.receptionCode}.`);
     },
     onError: onMutationError('Không huỷ được phiếu tiếp nhận.'),
@@ -742,51 +744,148 @@ export function ReceptionPage() {
             </Card>
           ) : null}
 
-          {recentReceptions.length ? (
-            <Card>
-              <CardHead
-                title="Phiếu tiếp nhận gần đây trên máy này"
-                sub="Lưu cục bộ để mở lại phiếu đã tạo; BE chưa có API liệt kê phiếu đang mở (BE-P3-22)."
-              />
-              <ul className="grid gap-2 p-4">
-                {recentReceptions.map((entry, index) => {
-                  const statusQuery = recentStatusQueries[index];
-                  const status = statusQuery?.data ? RECEPTION_STATUS[statusQuery.data.status] : null;
-                  return (
-                    <li
-                      key={entry.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3"
+          <Card>
+            <CardHead
+              title="Phiếu tiếp nhận"
+              sub={`${listTotal} phiếu · mới nhất trước`}
+              action={
+                <Button size="sm" variant="ghost" onClick={() => listQuery.refetch()} disabled={listQuery.isFetching}>
+                  <RefreshCcw size={13} className={listQuery.isFetching ? 'animate-spin' : undefined} /> Làm mới
+                </Button>
+              }
+            />
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+              <div className="w-40">
+                <Select
+                  value={listFilter.status}
+                  onChange={(event) => {
+                    setListPage(1);
+                    setListFilter((current) => ({ ...current, status: event.target.value as '' | StaffReceptionStatus }));
+                  }}
+                >
+                  {LIST_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="w-40">
+                <Input
+                  type="date"
+                  value={listFilter.date}
+                  onChange={(event) => {
+                    setListPage(1);
+                    setListFilter((current) => ({ ...current, date: event.target.value }));
+                  }}
+                />
+              </div>
+              <div className="flex min-w-52 flex-1 items-center gap-2">
+                <Input
+                  value={listVinDraft}
+                  placeholder="VIN…"
+                  className="font-mono"
+                  onChange={(event) => setListVinDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return;
+                    setListPage(1);
+                    setListFilter((current) => ({ ...current, vin: listVinDraft }));
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setListPage(1);
+                    setListFilter((current) => ({ ...current, vin: listVinDraft }));
+                  }}
+                >
+                  <Search size={13} /> Tìm
+                </Button>
+                {listFilter.status || listFilter.date || listFilter.vin ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setListVinDraft('');
+                      setListPage(1);
+                      setListFilter({ status: '', date: '', vin: '' });
+                    }}
+                  >
+                    Bỏ lọc
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            {listQuery.isPending ? (
+              <p className="px-4 py-8 text-center text-[11.5px] text-muted">Đang tải danh sách phiếu…</p>
+            ) : listQuery.isError ? (
+              <p className="flex flex-col items-center gap-2 px-4 py-8 text-center text-[11.5px] text-red-600">
+                {describeWorkshopError(listQuery.error, 'Không tải được danh sách phiếu tiếp nhận.')}
+                <Button size="sm" variant="outline" onClick={() => listQuery.refetch()}>
+                  Thử lại
+                </Button>
+              </p>
+            ) : receptionRows.length === 0 ? (
+              <p className="px-4 py-8 text-center text-[11.5px] text-muted">
+                Không có phiếu phù hợp bộ lọc. Xoá bộ lọc hoặc check-in lịch hẹn bên dưới.
+              </p>
+            ) : (
+              <ul className="divide-y divide-line/70">
+                {receptionRows.map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-extrabold text-ink">
+                        <span className="font-mono">{row.receptionNumber}</span>
+                        <Badge tone={RECEPTION_STATUS[row.status].tone}>{RECEPTION_STATUS[row.status].label}</Badge>
+                        <span className="text-[10px] font-semibold text-muted">
+                          {row.type === 'WALK_IN' ? 'Khách vãng lai' : 'Từ lịch hẹn'}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-muted">
+                        VIN {row.vin}
+                        {row.licensePlate ? ` · ${row.licensePlate}` : ''}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-muted">
+                        {row.customerName ?? 'Chưa có tên khách'}
+                        {row.customerPhone ? ` · ${row.customerPhone}` : ''} · {row.itemCount} hạng mục ·{' '}
+                        {formatDateTime(row.createdAt)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setReceptionId(row.id);
+                        navigate(`/staff/service/reception?receptionId=${row.id}`, { replace: true });
+                      }}
                     >
-                      <div className="min-w-0">
-                        <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-extrabold text-ink">
-                          {entry.code}
-                          {status ? <Badge tone={status.tone}>{status.label}</Badge> : null}
-                          {statusQuery?.isError ? <Badge tone="neutral">Không mở được</Badge> : null}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[10.5px] text-muted">
-                          VIN {entry.vin} · mở lúc {formatDateTime(entry.savedAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setReceptionId(entry.id);
-                            navigate(`/staff/service/reception?receptionId=${entry.id}`, { replace: true });
-                          }}
-                        >
-                          Mở phiếu
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => forgetRecentReception(entry.id)}>
-                          Ẩn
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
+                      Mở phiếu
+                    </Button>
+                  </li>
+                ))}
               </ul>
-            </Card>
-          ) : null}
+            )}
+            {listPageCount > 1 ? (
+              <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[11px] text-muted">
+                <span>
+                  Trang {listPage}/{listPageCount}
+                </span>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" disabled={listPage <= 1} onClick={() => setListPage((page) => page - 1)}>
+                    Trước
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={listPage >= listPageCount}
+                    onClick={() => setListPage((page) => page + 1)}
+                  >
+                    Sau
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </Card>
 
           <Card>
             <div className="flex gap-1 border-b border-line px-4 pt-3">
@@ -1081,6 +1180,21 @@ export function ReceptionPage() {
                 }}
               >
                 <CheckCircle2 size={13} /> Chốt tiếp nhận
+              </Button>
+            ) : null}
+            {reception.status === 'CHECKING' ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => returnWaitingMutation.mutate()}
+                disabled={returnWaitingMutation.isPending}
+              >
+                <Undo2 size={13} /> {returnWaitingMutation.isPending ? 'Đang trả…' : 'Trả về chờ khoang'}
+              </Button>
+            ) : null}
+            {reception.status === 'RECEIVED' ? (
+              <Button size="sm" onClick={() => fromReceptionMutation.mutate()} disabled={fromReceptionMutation.isPending}>
+                <Wrench size={13} /> {fromReceptionMutation.isPending ? 'Đang mở…' : 'Mở lệnh sửa chữa'}
               </Button>
             ) : null}
             {(reception.status === 'CHECKING' || reception.status === 'WAITING') ? (
@@ -1420,9 +1534,8 @@ export function ReceptionPage() {
 
               <p className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-muted">
                 <Camera size={12} className="mt-0.5 shrink-0" />
-                BE chưa có API liệt kê phiếu đang mở (BE-P3-22) — phiếu vừa tạo được lưu tại “Phiếu tiếp nhận gần
-                đây” phía trên; check-in lại đúng lịch hẹn đã đi (idempotent) cũng trả về phiếu đang mở. Mỗi VIN chỉ
-                mở một phiếu tại một thời điểm.
+                Danh sách phiếu phía trên lấy từ workshop-service (lọc theo trạng thái/ngày/VIN). Check-in lại đúng
+                lịch hẹn đã đi (idempotent) cũng trả về phiếu đang mở. Mỗi VIN chỉ mở một phiếu tại một thời điểm.
               </p>
             </div>
           </div>

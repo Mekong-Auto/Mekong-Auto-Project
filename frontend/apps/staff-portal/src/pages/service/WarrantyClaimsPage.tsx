@@ -24,6 +24,7 @@ import {
 } from '@mekong/ui';
 import { formatDate, formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'PAID';
@@ -36,6 +37,8 @@ export function WarrantyClaimsPage() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -54,10 +57,13 @@ export function WarrantyClaimsPage() {
     () =>
       claims.filter((row) => {
         const matchFilter = filter === 'ALL' || row.status === filter;
+        const claimDay = row.claimDate?.slice(0, 10) ?? '';
+        const matchFrom = !fromDay || (claimDay !== '' && claimDay >= fromDay);
+        const matchTo = !toDay || (claimDay !== '' && claimDay <= toDay);
         const text = `${row.id} ${row.vin} ${row.customerName ?? ''} ${row.issueDescription ?? ''}`.toLowerCase();
-        return matchFilter && text.includes(query.toLowerCase());
+        return matchFilter && matchFrom && matchTo && text.includes(query.toLowerCase());
       }),
-    [claims, filter, query],
+    [claims, filter, fromDay, toDay, query],
   );
 
   const notify = (message: string) => {
@@ -148,20 +154,50 @@ export function WarrantyClaimsPage() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Tìm mã hồ sơ, VIN, khách…" className="w-full sm:w-80" />
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: claims.length },
-            { id: 'SUBMITTED', label: 'Chờ gửi' },
-            { id: 'UNDER_REVIEW', label: 'Đang duyệt' },
-            { id: 'APPROVED', label: 'Được duyệt' },
-            { id: 'PAID', label: 'Đã trả' },
-          ]}
-        />
-      </div>
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm mã hồ sơ, VIN, khách…"
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          <div className="w-40">
+            <Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} aria-label="Từ ngày" />
+          </div>
+          <span className="text-[11.5px] font-semibold text-muted">→</span>
+          <div className="w-40">
+            <Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} aria-label="Đến ngày" />
+          </div>
+          {filter !== 'ALL' || query || fromDay || toDay ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setFilter('ALL');
+                setQuery('');
+                setFromDay('');
+                setToDay('');
+              }}
+            >
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: claims.length },
+              { id: 'SUBMITTED', label: 'Chờ gửi' },
+              { id: 'UNDER_REVIEW', label: 'Đang duyệt' },
+              { id: 'APPROVED', label: 'Được duyệt' },
+              { id: 'PAID', label: 'Đã trả' },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       <Card>
         {claimsQuery.isPending ? (

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Gauge, RefreshCw } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Gauge, Plus, RefreshCw } from 'lucide-react';
 import {
+  createStaffMaintenancePackage,
   describeWorkshopError,
   listStaffMaintenancePackages,
   listStaffMaintenanceReminders,
@@ -16,13 +17,19 @@ import {
   DataTable,
   Drawer,
   EmptyState,
+  Field,
+  Input,
+  Modal,
   PageHeader,
   SearchInput,
   Segmented,
+  Select,
+  Textarea,
   buttonClass,
 } from '@mekong/ui';
 import { formatDate, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
 
 type Tab = 'REMINDERS' | 'PACKAGES';
 
@@ -36,10 +43,24 @@ function parseItems(raw: string | null | undefined): string[] {
   }
 }
 
+const EMPTY_PACKAGE_FORM = {
+  code: '',
+  name: '',
+  mileageMilestone: '',
+  description: '',
+  estimatedCost: '',
+  items: '',
+  active: 'true',
+};
+
 export function MaintenancePage() {
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>('REMINDERS');
   const [query, setQuery] = useState('');
   const [selectedPackage, setSelectedPackage] = useState<StaffMaintenancePackage | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [packageForm, setPackageForm] = useState(EMPTY_PACKAGE_FORM);
+  const [packageError, setPackageError] = useState('');
 
   const remindersQuery = useQuery({
     queryKey: ['staff-maintenance-reminders'],
@@ -55,6 +76,49 @@ export function MaintenancePage() {
   const rows = remindersQuery.data ?? [];
   const packages = packagesQuery.data ?? [];
 
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createStaffMaintenancePackage({
+        code: packageForm.code.trim().toUpperCase(),
+        name: packageForm.name.trim(),
+        mileageMilestone: Number(packageForm.mileageMilestone),
+        ...(packageForm.description.trim() ? { description: packageForm.description.trim() } : {}),
+        ...(packageForm.estimatedCost.trim() ? { estimatedCost: Number(packageForm.estimatedCost) } : {}),
+        recommendedItems: packageForm.items
+          .split(/[\n;]+/)
+          .map((item) => item.trim())
+          .filter(Boolean),
+        active: packageForm.active === 'true',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-maintenance-packages'] });
+      setPackageForm(EMPTY_PACKAGE_FORM);
+      setPackageError('');
+      setCreateOpen(false);
+    },
+    onError: (error) => {
+      setPackageError(describeWorkshopError(error, 'Không tạo được gói bảo dưỡng. Kiểm tra mã/mốc km.'));
+    },
+  });
+
+  const submitPackage = () => {
+    setPackageError('');
+    if (packageForm.code.trim().length < 2 || packageForm.name.trim().length < 2) {
+      setPackageError('Nhập mã và tên gói (ít nhất 2 ký tự).');
+      return;
+    }
+    const milestone = Number(packageForm.mileageMilestone);
+    if (!Number.isFinite(milestone) || milestone <= 0) {
+      setPackageError('Mốc bảo dưỡng phải là số km lớn hơn 0.');
+      return;
+    }
+    if (packageForm.estimatedCost.trim() && !Number.isFinite(Number(packageForm.estimatedCost))) {
+      setPackageError('Giá gói không hợp lệ.');
+      return;
+    }
+    createMutation.mutate();
+  };
+
   const visibleReminders = useMemo(
     () =>
       rows.filter((row) => {
@@ -62,6 +126,15 @@ export function MaintenancePage() {
         return text.includes(query.toLowerCase());
       }),
     [rows, query],
+  );
+
+  const visiblePackages = useMemo(
+    () =>
+      packages.filter((row) => {
+        const text = `${row.name} ${row.code} ${row.mileageMilestone}`.toLowerCase();
+        return text.includes(query.toLowerCase());
+      }),
+    [packages, query],
   );
 
   const overdue = rows.filter((row) => row.status === 'OVERDUE').length;
@@ -92,22 +165,47 @@ export function MaintenancePage() {
             >
               <RefreshCw size={15} className={loading ? 'animate-spin' : undefined} /> Làm mới
             </Button>
+            <Button
+              onClick={() => {
+                setPackageForm(EMPTY_PACKAGE_FORM);
+                setPackageError('');
+                setCreateOpen(true);
+              }}
+            >
+              <Plus size={15} /> Tạo gói
+            </Button>
           </>
         }
       />
 
-      <Segmented
-        value={tab}
-        onChange={setTab}
-        items={[
-          { id: 'REMINDERS', label: 'Nhắc khách', count: rows.length },
-          { id: 'PACKAGES', label: 'Gói bảo dưỡng', count: packages.length },
-        ]}
-      />
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder={tab === 'REMINDERS' ? 'Tìm khách, biển số, VIN…' : 'Tìm tên gói, mã, mốc km…'}
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          {query ? (
+            <Button variant="ghost" size="sm" onClick={() => setQuery('')}>
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: 'REMINDERS', label: 'Nhắc khách', count: rows.length },
+              { id: 'PACKAGES', label: 'Gói bảo dưỡng', count: packages.length },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       {tab === 'REMINDERS' ? (
         <>
-          <SearchInput value={query} onChange={setQuery} placeholder="Tìm khách, biển số, VIN…" className="w-full sm:w-80" />
           <Card>
             {remindersQuery.isPending ? (
               <div className="flex items-center justify-center gap-3 p-10 text-[12px] font-semibold text-muted">
@@ -230,9 +328,11 @@ export function MaintenancePage() {
             />
           ) : packages.length === 0 ? (
             <EmptyState title="Chưa có gói bảo dưỡng" sub="Danh mục gói đang trống trong workshop-service." />
+          ) : visiblePackages.length === 0 ? (
+            <EmptyState title="Không tìm thấy gói phù hợp" sub="Xoá từ khoá để xem toàn bộ danh mục." />
           ) : (
             <DataTable
-              rows={packages}
+              rows={visiblePackages}
               rowKey={(row) => row.id}
               onRowClick={(row) => setSelectedPackage(row)}
               columns={[
@@ -309,6 +409,90 @@ export function MaintenancePage() {
           <EmptyState title="Chưa chọn gói" sub="Chọn một dòng trong bảng để xem hạng mục." />
         )}
       </Drawer>
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Tạo gói bảo dưỡng"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+              Đóng
+            </Button>
+            <Button onClick={submitPackage} disabled={createMutation.isPending}>
+              {createMutation.isPending ? 'Đang lưu…' : 'Lưu gói'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Mã gói">
+            <Input
+              value={packageForm.code}
+              className="font-mono"
+              placeholder="MAINT-10K"
+              onChange={(event) => setPackageForm((current) => ({ ...current, code: event.target.value }))}
+            />
+          </Field>
+          <Field label="Mốc bảo dưỡng (km)">
+            <Input
+              inputMode="numeric"
+              value={packageForm.mileageMilestone}
+              placeholder="10000"
+              onChange={(event) =>
+                setPackageForm((current) => ({ ...current, mileageMilestone: event.target.value }))
+              }
+            />
+          </Field>
+          <Field label="Tên gói" className="sm:col-span-2">
+            <Input
+              value={packageForm.name}
+              placeholder="Bảo dưỡng 10.000 km"
+              onChange={(event) => setPackageForm((current) => ({ ...current, name: event.target.value }))}
+            />
+          </Field>
+          <Field label="Giá gói (VND)">
+            <Input
+              inputMode="numeric"
+              value={packageForm.estimatedCost}
+              placeholder="1500000"
+              onChange={(event) =>
+                setPackageForm((current) => ({ ...current, estimatedCost: event.target.value }))
+              }
+            />
+          </Field>
+          <Field label="Trạng thái">
+            <Select
+              value={packageForm.active}
+              onChange={(event) => setPackageForm((current) => ({ ...current, active: event.target.value }))}
+            >
+              <option value="true">Đang bán</option>
+              <option value="false">Ngừng bán</option>
+            </Select>
+          </Field>
+          <Field label="Hạng mục (mỗi dòng một mục)" className="sm:col-span-2">
+            <Textarea
+              value={packageForm.items}
+              placeholder={'Thay dầu động cơ\nThay lọc gió\nKiểm tra phanh'}
+              onChange={(event) => setPackageForm((current) => ({ ...current, items: event.target.value }))}
+            />
+          </Field>
+          <Field label="Mô tả" className="sm:col-span-2">
+            <Textarea
+              value={packageForm.description}
+              onChange={(event) => setPackageForm((current) => ({ ...current, description: event.target.value }))}
+            />
+          </Field>
+        </div>
+        {packageError ? (
+          <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+            {packageError}
+          </p>
+        ) : null}
+        <p className="mt-2 text-[10.5px] text-muted">
+          Gói mới dùng ngay khi khách đặt lịch; BE kiểm tra mã/thời lượng trùng khi lưu.
+        </p>
+      </Modal>
     </div>
   );
 }

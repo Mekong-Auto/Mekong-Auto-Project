@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CarFront, CheckCircle2, Megaphone, Plus, Send } from 'lucide-react';
+import { CarFront, CheckCircle2, Megaphone, Plus, Search, Send, TriangleAlert } from 'lucide-react';
 import {
+  checkStaffRecallByVin,
   createStaffRecallCampaign,
   describeWorkshopError,
   inviteStaffRecallVins,
   listStaffRecallCampaigns,
   listStaffRecallVins,
+  type StaffRecallCheck,
 } from '@mekong/api-client';
 import {
   Badge,
@@ -44,6 +46,8 @@ const EMPTY_FORM = {
   vins: '',
 };
 
+const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
+
 export function RecallCampaignsPage() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -53,6 +57,9 @@ export function RecallCampaignsPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [vinCheck, setVinCheck] = useState('');
+  const [vinResult, setVinResult] = useState<StaffRecallCheck | null>(null);
+  const [vinError, setVinError] = useState('');
 
   const campaignsQuery = useQuery({
     queryKey: ['staff-recall-campaigns'],
@@ -94,6 +101,29 @@ export function RecallCampaignsPage() {
   const refreshVins = () => {
     void queryClient.invalidateQueries({ queryKey: ['staff-recall-vins', effectiveId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-recall-campaigns'] });
+  };
+
+  const vinCheckMutation = useMutation({
+    mutationFn: (vin: string) => checkStaffRecallByVin(vin),
+    onSuccess: (result) => {
+      setVinResult(result);
+      setVinError('');
+    },
+    onError: (mutationError) => {
+      setVinResult(null);
+      setVinError(describeWorkshopError(mutationError, 'Không tra được VIN. Kiểm tra lại 17 ký tự.'));
+    },
+  });
+
+  const submitVinCheck = () => {
+    const vin = vinCheck.trim().toUpperCase();
+    setVinError('');
+    if (!VIN_RE.test(vin)) {
+      setVinResult(null);
+      setVinError('VIN phải đúng 17 ký tự (không dùng I, O, Q).');
+      return;
+    }
+    vinCheckMutation.mutate(vin);
   };
 
   const inviteMutation = useMutation({
@@ -166,6 +196,56 @@ export function RecallCampaignsPage() {
           {error}
         </div>
       ) : null}
+
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-extrabold tracking-wide text-muted uppercase">Tra VIN theo chiến dịch</span>
+          <div className="w-64">
+            <Input
+              value={vinCheck}
+              placeholder="17 ký tự VIN"
+              className="font-mono uppercase"
+              onChange={(event) => setVinCheck(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') submitVinCheck();
+              }}
+            />
+          </div>
+          <Button variant="outline" size="sm" onClick={submitVinCheck} disabled={vinCheckMutation.isPending}>
+            <Search size={13} /> {vinCheckMutation.isPending ? 'Đang tra…' : 'Kiểm tra'}
+          </Button>
+          {vinResult ? (
+            vinResult.recallFound ? (
+              <Badge tone="danger">
+                <TriangleAlert size={11} /> Thuộc {vinResult.campaigns.length} chiến dịch
+              </Badge>
+            ) : (
+              <Badge tone="success">
+                <CheckCircle2 size={11} /> Không thuộc chiến dịch nào
+              </Badge>
+            )
+          ) : null}
+        </div>
+        {vinError ? <p className="mt-2 text-[11px] font-semibold text-red-600">{vinError}</p> : null}
+        {vinResult?.recallFound ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {vinResult.campaigns.map((campaign) => (
+              <button
+                key={campaign.id}
+                type="button"
+                onClick={() => setSelectedId(campaign.id)}
+                className="rounded-lg border border-line px-2.5 py-1 text-left text-[10.5px] transition-colors hover:border-ink/30"
+              >
+                <span className="font-mono text-muted">{campaign.campaignCode}</span> ·{' '}
+                <span className="font-bold text-ink">{campaign.title}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {vinResult && !vinResult.recallFound ? (
+          <p className="mt-2 text-[10.5px] text-muted">Xe không nằm trong danh sách VIN bị ảnh hưởng.</p>
+        ) : null}
+      </Card>
 
       <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
         <Card className="self-start">

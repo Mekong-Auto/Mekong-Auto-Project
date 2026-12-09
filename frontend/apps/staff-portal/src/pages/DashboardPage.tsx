@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   describeWorkshopError,
+  getStaffDashboardSummary,
   getStaffServiceBays,
   listStaffJobCards,
   listStaffMaintenanceReminders,
@@ -21,7 +22,7 @@ import {
 } from '@mekong/api-client';
 import { Badge, Card, CardHead, PageHeader, Progress, StatCard, buttonClass } from '@mekong/ui';
 import type { Tone } from '@mekong/ui';
-import { formatDate } from '@mekong/ui';
+import { formatDate, formatVND } from '@mekong/ui';
 import { statusOf } from '../shared/lib/status';
 import { cn } from '@mekong/ui';
 
@@ -37,6 +38,9 @@ export function DashboardPage() {
   const { user } = useAuth();
   const role = user?.roles[0];
   const can = (permission: string) => user?.permissions.includes(permission) ?? false;
+  // BE chỉ mở /dashboard/summary cho cố vấn và quản đốc.
+  const canViewSummary =
+    user?.roles.some((item) => item === 'SERVICE_ADVISOR' || item === 'FOREMAN_QC') ?? false;
 
   const jobsQuery = useQuery({
     queryKey: ['staff-job-cards'],
@@ -56,6 +60,12 @@ export function DashboardPage() {
   const remindersQuery = useQuery({
     queryKey: ['staff-maintenance-reminders'],
     queryFn: () => listStaffMaintenanceReminders(),
+    staleTime: 60_000,
+  });
+  const summaryQuery = useQuery({
+    queryKey: ['staff-dashboard-summary'],
+    queryFn: () => getStaffDashboardSummary(),
+    enabled: canViewSummary,
     staleTime: 60_000,
   });
 
@@ -311,6 +321,43 @@ export function DashboardPage() {
               )}
             </div>
           </Card>
+
+          {canViewSummary ? (
+            <Card>
+              <CardHead title="Hiệu quả dịch vụ" sub="Toàn bộ dữ liệu xưởng" />
+              {summaryQuery.isPending ? (
+                <p className="px-4 py-5 text-center text-[11.5px] text-muted">Đang tải…</p>
+              ) : summaryQuery.isError ? (
+                <p className="px-4 py-5 text-center text-[11.5px] text-red-600">
+                  {describeWorkshopError(summaryQuery.error, 'Không tải được tổng hợp.')}
+                </p>
+              ) : summaryQuery.data ? (
+                <div className="grid grid-cols-2 gap-2 p-4">
+                  <div className="rounded-xl border border-line p-2.5">
+                    <p className="text-[10px] tracking-wide text-muted uppercase">Doanh thu</p>
+                    <p className="mt-0.5 font-extrabold tabular-nums text-ink">
+                      {formatVND(summaryQuery.data.totalRevenue)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-line p-2.5">
+                    <p className="text-[10px] tracking-wide text-muted uppercase">CSAT trung bình</p>
+                    <p className="mt-0.5 font-extrabold tabular-nums text-ink">
+                      {summaryQuery.data.csatCount > 0
+                        ? `${summaryQuery.data.averageCsat.toFixed(1)}/5`
+                        : 'Chưa có'}
+                      <span className="ml-1 text-[10px] font-semibold text-muted">
+                        {summaryQuery.data.csatCount} đánh giá
+                      </span>
+                    </p>
+                  </div>
+                  <div className="col-span-2 flex items-center justify-between rounded-xl border border-line p-2.5 text-[11px]">
+                    <span className="text-muted">Tổng lệnh sửa chữa</span>
+                    <span className="font-extrabold tabular-nums text-ink">{summaryQuery.data.totalJobCards}</span>
+                  </div>
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
 
           <Card>
             <CardHead title="Lối tắt" sub="Theo vai trò của bạn" />

@@ -20,12 +20,14 @@ import {
   DataTable,
   Drawer,
   EmptyState,
+  Input,
   PageHeader,
   SearchInput,
   Segmented,
 } from '@mekong/ui';
 import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
 import { Can } from '../../app/guards';
 import { QuotationComposer } from '../../features/service/quotation/QuotationComposer';
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
@@ -40,6 +42,8 @@ export function QuotationsPage() {
   const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState<StaffQuotation | null>(null);
@@ -69,10 +73,13 @@ export function QuotationsPage() {
     () =>
       rows.filter((row) => {
         const matchFilter = filter === 'ALL' || row.status === filter;
+        const createdDay = row.createdAt?.slice(0, 10) ?? '';
+        const matchFrom = !fromDay || (createdDay !== '' && createdDay >= fromDay);
+        const matchTo = !toDay || (createdDay !== '' && createdDay <= toDay);
         const text = `${row.quotationId} ${row.jobCardNumber} ${row.vin} ${row.customerName ?? ''}`.toLowerCase();
-        return matchFilter && text.includes(query.toLowerCase());
+        return matchFilter && matchFrom && matchTo && text.includes(query.toLowerCase());
       }),
-    [rows, filter, query],
+    [rows, filter, fromDay, toDay, query],
   );
 
   const selected = rows.find((row) => row.quotationId === selectedId) ?? null;
@@ -198,20 +205,50 @@ export function QuotationsPage() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Tìm báo giá, số lệnh, VIN, khách…" className="w-full sm:w-80" />
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: rows.length },
-            ...(canQuote ? [{ id: 'DRAFT' as Filter, label: 'Nháp' }] : []),
-            { id: 'SENT_TO_CUSTOMER', label: 'Chờ duyệt' },
-            { id: 'APPROVED', label: 'Đã duyệt' },
-            { id: 'REJECTED', label: 'Từ chối' },
-          ]}
-        />
-      </div>
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm báo giá, số lệnh, VIN, khách…"
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          <div className="w-40">
+            <Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} aria-label="Từ ngày" />
+          </div>
+          <span className="text-[11.5px] font-semibold text-muted">→</span>
+          <div className="w-40">
+            <Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} aria-label="Đến ngày" />
+          </div>
+          {filter !== 'ALL' || query || fromDay || toDay ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setFilter('ALL');
+                setQuery('');
+                setFromDay('');
+                setToDay('');
+              }}
+            >
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: rows.length },
+              ...(canQuote ? [{ id: 'DRAFT' as Filter, label: 'Nháp' }] : []),
+              { id: 'SENT_TO_CUSTOMER', label: 'Chờ duyệt' },
+              { id: 'APPROVED', label: 'Đã duyệt' },
+              { id: 'REJECTED', label: 'Từ chối' },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       <Card>
         {loading ? (

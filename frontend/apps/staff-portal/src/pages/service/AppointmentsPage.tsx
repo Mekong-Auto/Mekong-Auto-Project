@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BellOff,
   BellRing,
   CalendarPlus,
   CheckCircle2,
@@ -21,6 +22,7 @@ import {
   describeWorkshopError,
   cancelStaffAppointment,
   checkStaffAppointmentAvailability,
+  checkStaffAppointmentDayAvailability,
   confirmStaffAppointment,
   createStaffAppointment,
   getStaffAppointmentHistory,
@@ -55,17 +57,78 @@ import {
 } from '@mekong/ui';
 import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
+import {
+  activeReminderMark,
+  clearAppointmentReminded,
+  markAppointmentReminded,
+  type AppointmentReminderMark,
+  useAppointmentReminderMarks,
+} from './appointment-reminders';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'NEEDS_REMINDER' | StaffAppointmentStatus;
 
-const SERVICE_TYPES: { value: StaffServiceType; label: string }[] = [
+// "Sửa chữa chung" và "Kiểm tra – sửa chữa theo yêu cầu" cùng serviceType GENERAL_REPAIR,
+// khác nhau ở tiền tố note (BE-P3-39) — giữ 4 lựa chọn như cổng khách.
+type ServiceChoice = 'PERIODIC_MAINTENANCE' | 'GENERAL_REPAIR' | 'CHECK_REQUEST' | 'RECALL';
+
+const SERVICE_TYPES: { value: ServiceChoice; label: string }[] = [
   { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
-  { value: 'RECALL', label: 'Xử lý triệu hồi' },
   { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung' },
+  { value: 'CHECK_REQUEST', label: 'Kiểm tra – sửa chữa theo yêu cầu' },
+  { value: 'RECALL', label: 'Triệu hồi / Bảo hành' },
 ];
 
-const SERVICE_TYPE_LABEL = Object.fromEntries(SERVICE_TYPES.map((item) => [item.value, item.label]));
+const SERVICE_TYPE_LABEL: Record<StaffServiceType, string> = {
+  PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
+  GENERAL_REPAIR: 'Sửa chữa chung',
+  RECALL: 'Xử lý triệu hồi',
+};
+
+// BE chưa có trường hình thức (BE-P3-39); form khách ghi tiền tố vào note nên staff đọc từ đó.
+type BookingMode = 'INSPECTION' | 'REPAIR_REQUEST';
+
+const BOOKING_MODE_LABEL: Record<BookingMode, string> = {
+  INSPECTION: 'Chỉ kiểm tra',
+  REPAIR_REQUEST: 'Sửa chữa theo yêu cầu',
+};
+
+function bookingModeOf(row: StaffAppointment): BookingMode | null {
+  // BE nhận tiền tố không phân biệt hoa/thường (ReceptionService.isInspectionRequest).
+  const note = row.note?.toUpperCase() ?? '';
+  if (note.includes('[CHỈ KIỂM TRA]')) return 'INSPECTION';
+  if (note.includes('[SỬA CHỮA THEO YÊU CẦU]')) return 'REPAIR_REQUEST';
+  return null;
+}
+
+function serviceLabelOf(row: StaffAppointment): string {
+  const mode = bookingModeOf(row);
+  return mode ? BOOKING_MODE_LABEL[mode] : SERVICE_TYPE_LABEL[row.serviceType as StaffServiceType] ?? row.serviceType;
+}
+
+function noteBodyOf(note: string | null | undefined): string {
+  return note?.replace(/^\[(chỉ kiểm tra|sửa chữa theo yêu cầu)\]\s*/i, '') ?? '';
+}
+
+type ServiceFilter = 'ALL' | 'PERIODIC_MAINTENANCE' | 'GENERAL_REPAIR' | BookingMode | 'RECALL';
+
+const SERVICE_FILTERS: { value: ServiceFilter; label: string }[] = [
+  { value: 'ALL', label: 'Tất cả dịch vụ' },
+  { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
+  { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung' },
+  { value: 'INSPECTION', label: BOOKING_MODE_LABEL.INSPECTION },
+  { value: 'REPAIR_REQUEST', label: BOOKING_MODE_LABEL.REPAIR_REQUEST },
+  { value: 'RECALL', label: 'Xử lý triệu hồi' },
+];
+
+function matchesServiceFilter(row: StaffAppointment, serviceFilter: ServiceFilter): boolean {
+  if (serviceFilter === 'ALL') return true;
+  const mode = bookingModeOf(row);
+  if (serviceFilter === 'INSPECTION' || serviceFilter === 'REPAIR_REQUEST') return mode === serviceFilter;
+  if (serviceFilter === 'GENERAL_REPAIR') return row.serviceType === 'GENERAL_REPAIR' && !mode;
+  return row.serviceType === serviceFilter;
+}
 
 const STATUS_ORDER: Record<StaffAppointmentStatus, number> = {
   PENDING_CONFIRMATION: 0,
@@ -128,7 +191,8 @@ const EMPTY_FORM = {
   customerId: '',
   vin: '',
   plate: '',
-  serviceType: 'PERIODIC_MAINTENANCE' as StaffServiceType,
+  serviceChoice: 'PERIODIC_MAINTENANCE' as ServiceChoice,
+  bookingMode: 'INSPECTION' as BookingMode,
   packageCode: '',
   scheduleDate: defaultDate(),
   timeSlot: DEFAULT_SLOT,
@@ -142,8 +206,13 @@ function isToday(value: string): boolean {
 
 type ReminderState = { minutesUntilStart: number; overdue: boolean };
 
-function reminderState(row: StaffAppointment, now: number): ReminderState | null {
+function reminderState(
+  row: StaffAppointment,
+  now: number,
+  marks: Record<string, AppointmentReminderMark>,
+): ReminderState | null {
   if (row.status !== 'PENDING_CONFIRMATION' && row.status !== 'CONFIRMED') return null;
+  if (activeReminderMark(marks, row.id, row.appointmentDate)) return null;
   const start = new Date(row.appointmentDate).getTime();
   if (new Date(start).toDateString() !== new Date(now).toDateString()) return null;
   const diff = start - now;
@@ -169,6 +238,7 @@ export function AppointmentsPage() {
   });
 
   const [filter, setFilter] = useState<Filter>('ALL');
+  const [serviceFilter, setServiceFilter] = useState<ServiceFilter>('ALL');
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -189,6 +259,7 @@ export function AppointmentsPage() {
   const [rescheduleSlot, setRescheduleSlot] = useState(DEFAULT_SLOT);
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
+  const reminderMarks = useAppointmentReminderMarks();
 
   const appointments = useMemo(() => appointmentsQuery.data ?? [], [appointmentsQuery.data]);
   const selected = selectedId ? appointments.find((row) => row.id === selectedId) ?? null : null;
@@ -238,23 +309,24 @@ export function AppointmentsPage() {
           filter === 'ALL'
             ? true
             : filter === 'NEEDS_REMINDER'
-              ? Boolean(reminderState(row, now))
+              ? Boolean(reminderState(row, now, reminderMarks))
               : row.status === filter;
         const matchDay = !day || row.appointmentDate.slice(0, 10) === day;
+        const matchService = matchesServiceFilter(row, serviceFilter);
         const text =
           `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.customerName ?? ''} ${row.customerPhone ?? ''} ${row.vehicleModel ?? ''} ${row.note ?? ''}`.toLowerCase();
-        return matchStatus && matchDay && text.includes(search.toLowerCase());
+        return matchStatus && matchService && matchDay && text.includes(search.toLowerCase());
       }),
-    [sorted, filter, day, search, now],
+    [sorted, filter, serviceFilter, day, search, now, reminderMarks],
   );
 
   const reminderRows = useMemo(
     () =>
       sorted.flatMap((row) => {
-        const state = reminderState(row, now);
+        const state = reminderState(row, now, reminderMarks);
         return state ? [{ row, state }] : [];
       }),
-    [sorted, now],
+    [sorted, now, reminderMarks],
   );
   const reminderCount = reminderRows.length;
   const reminderOverdueCount = reminderRows.filter((item) => item.state.overdue).length;
@@ -386,7 +458,7 @@ export function AppointmentsPage() {
       : '';
 
   const createItems =
-    form.serviceType === 'PERIODIC_MAINTENANCE' && form.packageCode
+    form.serviceChoice === 'PERIODIC_MAINTENANCE' && form.packageCode
       ? [{ type: 'MAINTENANCE_PACKAGE', code: form.packageCode }]
       : undefined;
 
@@ -414,28 +486,68 @@ export function AppointmentsPage() {
     retry: false,
   });
 
+  const createDayAvailability = useQuery({
+    queryKey: [
+      'staff-appointment-day-availability',
+      normalizedVin,
+      form.customerId.trim(),
+      form.scheduleDate,
+      form.packageCode,
+    ],
+    queryFn: () =>
+      checkStaffAppointmentDayAvailability({
+        vin: normalizedVin,
+        ...(form.customerId.trim() ? { customerId: form.customerId.trim() } : {}),
+        date: form.scheduleDate,
+        ...(createItems ? { items: createItems } : {}),
+      }),
+    enabled:
+      createOpen && customerIdValid && normalizedVin.length === 17 && Boolean(form.scheduleDate),
+    retry: false,
+  });
+
+  const dayOpenSlots = Array.from(
+    new Set(
+      (createDayAvailability.data?.slots ?? [])
+        .filter((slot) => slot.status === 'AVAILABLE')
+        .map((slot) => TIME_SLOTS.find((label) => label.startsWith(slot.appointmentDate.slice(11, 16))))
+        .filter((label): label is string => Boolean(label)),
+    ),
+  );
+
   const createSlotBlocked =
     createAvailability.data?.status === 'FULL' || createAvailability.data?.status === 'UNAVAILABLE';
+
+  // BE chưa có trường hình thức (BE-P3-39); chỉ lựa chọn "Kiểm tra – sửa chữa theo yêu cầu"
+  // mới ghi tiền tố vào note, "Sửa chữa chung" thường không có tiền tố.
+  const isCheckRequest = form.serviceChoice === 'CHECK_REQUEST';
+  const noteRequired = isCheckRequest && form.bookingMode === 'REPAIR_REQUEST';
 
   const canCreate =
     customerIdValid &&
     normalizedVin.length === 17 &&
     Boolean(scheduledAt) &&
     new Date(scheduledAt).getTime() > Date.now() &&
-    !createSlotBlocked;
+    !createSlotBlocked &&
+    (!noteRequired || Boolean(form.note.trim()));
 
   const submitCreate = () => {
     if (!canCreate) return;
+    const noteText = isCheckRequest
+      ? `[${BOOKING_MODE_LABEL[form.bookingMode]}] ${form.note.trim()}`.trim()
+      : form.note.trim();
+    const apiServiceType: StaffServiceType =
+      form.serviceChoice === 'CHECK_REQUEST' ? 'GENERAL_REPAIR' : form.serviceChoice;
     createMutation.mutate({
       vin: normalizedVin,
       customerId: form.customerId.trim(),
       appointmentDate: scheduledAt,
-      serviceType: form.serviceType,
+      serviceType: apiServiceType,
       ...(form.plate.trim() || vehicleQuery.data?.licensePlate
         ? { licensePlate: form.plate.trim() || vehicleQuery.data?.licensePlate || undefined }
         : {}),
       ...(form.mileageMilestone ? { mileageMilestone: Number(form.mileageMilestone) } : {}),
-      ...(form.note.trim() ? { note: form.note.trim() } : {}),
+      ...(noteText ? { note: noteText } : {}),
       ...(createItems ? { items: createItems } : {}),
     });
   };
@@ -461,6 +573,9 @@ export function AppointmentsPage() {
   const canScheduleOrCancel = Boolean(
     selected && ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(selected.status),
   );
+  const selectedMark = selected
+    ? activeReminderMark(reminderMarks, selected.id, selected.appointmentDate)
+    : null;
 
   const availabilityBanner = (
     query: typeof createAvailability,
@@ -590,6 +705,16 @@ export function AppointmentsPage() {
                       <PhoneCall size={12} /> {row.customerPhone}
                     </a>
                   ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      markAppointmentReminded(row.id, row.appointmentDate, user?.displayName);
+                      flashMessage(`Đã đánh dấu nhắc khách lịch ${formatTime(row.appointmentDate)}.`);
+                    }}
+                  >
+                    <BellRing size={12} /> Đã nhắc
+                  </Button>
                   <Button size="sm" variant="ghost" onClick={() => setSelectedId(row.id)}>
                     Mở lịch
                   </Button>
@@ -624,47 +749,66 @@ export function AppointmentsPage() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder="Tìm mã lịch, VIN, biển số, khách…"
-          className="w-full sm:w-80"
-        />
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: appointments.length },
-            { id: 'NEEDS_REMINDER', label: 'Cần nhắc', count: reminderCount || undefined, tone: 'danger' },
-            { id: 'PENDING_CONFIRMATION', label: 'Chờ xác nhận' },
-            { id: 'CONFIRMED', label: 'Đã xác nhận' },
-            { id: 'ARRIVED', label: 'Đã đến' },
-            { id: 'NO_SHOW', label: 'Không đến' },
-            { id: 'CANCELLED', label: 'Đã huỷ' },
-          ]}
-        />
-        <Input
-          type="date"
-          value={day}
-          onChange={(event) => setDay(event.target.value)}
-          className="w-auto"
-          aria-label="Lọc theo ngày"
-        />
-        {day || filter !== 'ALL' || search ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setDay('');
-              setFilter('ALL');
-              setSearch('');
-            }}
-          >
-            Bỏ lọc
-          </Button>
-        ) : null}
-      </div>
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Tìm mã lịch, VIN, biển số, khách…"
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          <div className="w-44">
+            <Select
+              value={serviceFilter}
+              onChange={(event) => setServiceFilter(event.target.value as ServiceFilter)}
+              aria-label="Lọc theo dịch vụ"
+            >
+              {SERVICE_FILTERS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="w-40">
+            <Input
+              type="date"
+              value={day}
+              onChange={(event) => setDay(event.target.value)}
+              aria-label="Lọc theo ngày"
+            />
+          </div>
+          {day || filter !== 'ALL' || serviceFilter !== 'ALL' || search ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDay('');
+                setFilter('ALL');
+                setServiceFilter('ALL');
+                setSearch('');
+              }}
+            >
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: appointments.length },
+              { id: 'NEEDS_REMINDER', label: 'Cần nhắc', count: reminderCount || undefined, tone: 'danger' },
+              { id: 'PENDING_CONFIRMATION', label: 'Chờ xác nhận' },
+              { id: 'CONFIRMED', label: 'Đã xác nhận' },
+              { id: 'ARRIVED', label: 'Đã đến' },
+              { id: 'NO_SHOW', label: 'Không đến' },
+              { id: 'CANCELLED', label: 'Đã huỷ' },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       {appointmentsQuery.isPending ? (
         <Card className="flex items-center justify-center gap-3 p-10 text-[12px] font-semibold text-muted">
@@ -724,7 +868,8 @@ export function AppointmentsPage() {
                 key: 'time',
                 header: 'Thời gian',
                 render: (row) => {
-                  const state = reminderState(row, now);
+                  const state = reminderState(row, now, reminderMarks);
+                  const mark = activeReminderMark(reminderMarks, row.id, row.appointmentDate);
                   return (
                     <div>
                       <p className="font-bold text-ink tabular-nums">{formatTime(row.appointmentDate)}</p>
@@ -732,7 +877,12 @@ export function AppointmentsPage() {
                         {formatDate(row.appointmentDate)}
                         {row.estimatedDurationMinutes ? ` · ${durationLabel(row.estimatedDurationMinutes)}` : ''}
                       </p>
-                      {state ? (
+                      {mark ? (
+                        <p className="mt-0.5 text-[10.5px] font-semibold text-emerald-700">
+                          Đã nhắc {formatTime(new Date(mark.at).toISOString())}
+                          {mark.by ? ` · ${mark.by}` : ''}
+                        </p>
+                      ) : state ? (
                         <p
                           className={cn(
                             'mt-0.5 text-[10.5px] font-extrabold tabular-nums',
@@ -760,9 +910,19 @@ export function AppointmentsPage() {
               },
               {
                 key: 'service',
-                header: 'Dịch vụ',
+                header: 'Dịch vụ · Yêu cầu khách',
                 render: (row) => (
-                  <span className="text-[11.5px]">{SERVICE_TYPE_LABEL[row.serviceType] ?? row.serviceType}</span>
+                  <div className="max-w-[240px]">
+                    <p className="text-[11.5px]">{serviceLabelOf(row)}</p>
+                    {noteBodyOf(row.note) ? (
+                      <p
+                        className="mt-0.5 line-clamp-2 text-[10.5px] text-muted"
+                        title={noteBodyOf(row.note)}
+                      >
+                        “{noteBodyOf(row.note)}”
+                      </p>
+                    ) : null}
+                  </div>
                 ),
               },
               {
@@ -806,6 +966,29 @@ export function AppointmentsPage() {
                 >
                   <UserCheck size={14} /> {confirmMutation.isPending ? 'Đang xác nhận…' : 'Xác nhận lịch'}
                 </Button>
+              ) : null}
+              {canManage && ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(selected.status) ? (
+                selectedMark ? (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      clearAppointmentReminded(selected.id);
+                      flashMessage('Đã bỏ đánh dấu nhắc khách.');
+                    }}
+                  >
+                    <BellOff size={14} /> Bỏ đánh dấu nhắc
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      markAppointmentReminded(selected.id, selected.appointmentDate, user?.displayName);
+                      flashMessage('Đã đánh dấu nhắc khách.');
+                    }}
+                  >
+                    <BellRing size={14} /> Đã nhắc khách
+                  </Button>
+                )
               ) : null}
               {canManage && selected.status === 'CONFIRMED' ? (
                 <Button
@@ -887,9 +1070,15 @@ export function AppointmentsPage() {
                 ['VIN', selected.vin],
                 ['Dòng xe', selected.vehicleModel ?? '—'],
                 ['Biển số', selected.licensePlate ?? '—'],
-                ['Dịch vụ', SERVICE_TYPE_LABEL[selected.serviceType] ?? selected.serviceType],
+                ['Dịch vụ', serviceLabelOf(selected)],
                 ['Mốc km', selected.mileageMilestone ? `${selected.mileageMilestone} km` : '—'],
                 ['Giờ vào xưởng', selected.checkedInAt ? formatDateTime(selected.checkedInAt) : '—'],
+                [
+                  'Nhắc khách',
+                  selectedMark
+                    ? `${formatTime(new Date(selectedMark.at).toISOString())}${selectedMark.by ? ` · ${selectedMark.by}` : ''}`
+                    : '—',
+                ],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-line p-2.5">
                   <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
@@ -897,6 +1086,13 @@ export function AppointmentsPage() {
                 </div>
               ))}
             </div>
+
+            {selectedMark ? (
+              <p className="text-[10.5px] leading-relaxed text-muted">
+                Đánh dấu nhắc tạm trên trình duyệt này để lịch không lặp lại trong “Cần nhắc”; BE chưa có
+                API nhắc khách.
+              </p>
+            ) : null}
 
             {selected.items?.length ? (
               <div className="rounded-xl border border-line p-3">
@@ -926,9 +1122,12 @@ export function AppointmentsPage() {
               <p className="mt-0.5 font-mono text-[10.5px] break-all text-muted select-all">{selected.customerId}</p>
             </div>
 
-            {selected.note ? (
-              <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.note}</div>
-            ) : null}
+            <div className="rounded-xl bg-mist p-3">
+              <p className="text-[10px] tracking-wide text-muted uppercase">Yêu cầu của khách</p>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-ink-3">
+                {noteBodyOf(selected.note) || 'Khách không ghi chú thêm.'}
+              </p>
+            </div>
 
             <div className="rounded-xl border border-line p-3">
               <p className="flex items-center gap-1.5 text-[10px] tracking-wide text-muted uppercase">
@@ -1198,13 +1397,14 @@ export function AppointmentsPage() {
           ) : null}
           <Field label="Dịch vụ" required>
             <Select
-              value={form.serviceType}
+              value={form.serviceChoice}
               onChange={(event) => {
-                const nextType = event.target.value as StaffServiceType;
+                const nextChoice = event.target.value as ServiceChoice;
                 setForm({
                   ...form,
-                  serviceType: nextType,
-                  packageCode: nextType === 'PERIODIC_MAINTENANCE' ? form.packageCode : '',
+                  serviceChoice: nextChoice,
+                  packageCode: nextChoice === 'PERIODIC_MAINTENANCE' ? form.packageCode : '',
+                  ...(nextChoice === 'CHECK_REQUEST' ? {} : { bookingMode: 'INSPECTION' as BookingMode }),
                 });
               }}
             >
@@ -1215,7 +1415,24 @@ export function AppointmentsPage() {
               ))}
             </Select>
           </Field>
-          {form.serviceType === 'PERIODIC_MAINTENANCE' ? (
+          {form.serviceChoice === 'CHECK_REQUEST' ? (
+            <Field
+              label="Hình thức"
+              required
+              hint="Chỉ kiểm tra báo lỗi, hoặc sửa đúng hạng mục khách yêu cầu."
+            >
+              <Select
+                value={form.bookingMode}
+                onChange={(event) =>
+                  setForm({ ...form, bookingMode: event.target.value as BookingMode })
+                }
+              >
+                <option value="INSPECTION">{BOOKING_MODE_LABEL.INSPECTION}</option>
+                <option value="REPAIR_REQUEST">{BOOKING_MODE_LABEL.REPAIR_REQUEST}</option>
+              </Select>
+            </Field>
+          ) : null}
+          {form.serviceChoice === 'PERIODIC_MAINTENANCE' ? (
             <Field label="Gói bảo dưỡng (tuỳ chọn)" hint="Gói sẽ được chuyển sang phiếu tiếp nhận">
               <Select
                 value={form.packageCode}
@@ -1250,6 +1467,37 @@ export function AppointmentsPage() {
               className="max-w-[220px]"
             />
           </Field>
+          {form.scheduleDate ? (
+            <div className="-mt-1 flex flex-wrap items-center gap-1.5 sm:col-span-2">
+              <span className="text-[10.5px] font-semibold text-muted">
+                {createDayAvailability.isPending ? 'Đang xem chỗ trống cả ngày…' : 'Giờ còn trống hôm này:'}
+              </span>
+              {createDayAvailability.isError ? (
+                <span className="text-[10.5px] font-semibold text-amber-700">
+                  Không tải được gợi ý giờ.
+                </span>
+              ) : createDayAvailability.data && dayOpenSlots.length === 0 ? (
+                <span className="text-[10.5px] font-semibold text-red-600">Ngày này đã kín lịch.</span>
+              ) : (
+                dayOpenSlots.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setForm({ ...form, timeSlot: slot })}
+                    title={slot}
+                    className={cn(
+                      'rounded-lg border px-2 py-1 text-[10.5px] font-bold transition-colors',
+                      form.timeSlot === slot
+                        ? 'border-ink bg-ink text-white'
+                        : 'border-line hover:border-ink/30',
+                    )}
+                  >
+                    {slot.split(' – ')[0]}
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
           <Field
             label="Khung giờ"
             required
@@ -1267,13 +1515,27 @@ export function AppointmentsPage() {
               Thời gian hẹn phải ở tương lai.
             </p>
           ) : null}
-          <Field label="Ghi chú" className="sm:col-span-2">
+          <Field
+            label={noteRequired ? 'Hạng mục khách yêu cầu' : 'Ghi chú'}
+            required={noteRequired}
+            className="sm:col-span-2"
+            hint={noteRequired ? 'Nêu rõ hạng mục cần sửa để xưởng không làm phát sinh ngoài yêu cầu.' : undefined}
+          >
             <Textarea
               value={form.note}
               onChange={(event) => setForm({ ...form, note: event.target.value })}
-              placeholder="Yêu cầu của khách, hiện tượng cần kiểm tra…"
+              placeholder={
+                noteRequired
+                  ? 'Ví dụ: thay má phanh trước, xử lý tiếng kêu gầm…'
+                  : 'Yêu cầu của khách, hiện tượng cần kiểm tra…'
+              }
             />
           </Field>
+          {noteRequired && !form.note.trim() ? (
+            <p className="-mt-2 text-[10.5px] font-semibold text-red-600 sm:col-span-2">
+              Vui lòng nêu hạng mục khách muốn sửa chữa.
+            </p>
+          ) : null}
         </div>
         {createMutation.error ? (
           <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-700">

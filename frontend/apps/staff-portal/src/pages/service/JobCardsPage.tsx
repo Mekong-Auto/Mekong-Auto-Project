@@ -4,9 +4,17 @@ import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { describeWorkshopError, getStaffVehicle, listStaffJobCards, type StaffJobCard } from '@mekong/api-client';
-import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, Segmented, buttonClass } from '@mekong/ui';
+import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, Segmented, Select, buttonClass } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
+
+const JOB_SERVICE_LABEL: Record<string, string> = {
+  PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
+  GENERAL_REPAIR: 'Sửa chữa chung',
+  RECALL_SERVICE: 'Triệu hồi / bảo hành',
+  RECALL: 'Triệu hồi / bảo hành',
+};
 
 type Filter = 'ALL' | 'INTAKE' | 'WORKING' | 'QC' | 'PAYMENT' | 'DONE';
 
@@ -41,6 +49,8 @@ export function JobCardsPage() {
   const canIntake = user?.permissions.includes('APPOINTMENT_MANAGE') ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
+  const [service, setService] = useState('ALL');
+  const [advisor, setAdvisor] = useState('ALL');
 
   const jobCardsQuery = useQuery({
     queryKey: ['staff-job-cards'],
@@ -52,14 +62,27 @@ export function JobCardsPage() {
     [jobCardsQuery.data],
   );
 
+  const serviceOptions = useMemo(
+    () => [...new Set(jobCards.map((job) => job.serviceType))].sort((a, b) => a.localeCompare(b)),
+    [jobCards],
+  );
+  const advisorOptions = useMemo(
+    () =>
+      [...new Set(jobCards.flatMap((job) => (job.advisorName ? [job.advisorName] : [])))]
+        .sort((a, b) => a.localeCompare(b, 'vi')),
+    [jobCards],
+  );
+
   const rows = useMemo(
     () =>
       jobCards.filter((job) => {
         const matchFilter = filter === 'ALL' || IN_FILTER[filter].includes(job.status);
+        const matchService = service === 'ALL' || job.serviceType === service;
+        const matchAdvisor = advisor === 'ALL' || (job.advisorName ?? '') === advisor;
         const text = `${job.jobCardNumber} ${job.vin} ${job.advisorName ?? ''}`.toLowerCase();
-        return matchFilter && text.includes(query.toLowerCase());
+        return matchFilter && matchService && matchAdvisor && text.includes(query.toLowerCase());
       }),
-    [jobCards, filter, query],
+    [jobCards, filter, service, advisor, query],
   );
 
   const working = jobCards.filter((job) => job.status === 'IN_PROGRESS').length;
@@ -87,21 +110,64 @@ export function JobCardsPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Tìm số lệnh, VIN, cố vấn…" className="w-full sm:w-80" />
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: jobCards.length },
-            { id: 'INTAKE', label: 'Tiếp nhận' },
-            { id: 'WORKING', label: 'Đang làm' },
-            { id: 'QC', label: 'QC' },
-            { id: 'PAYMENT', label: 'Chờ thu' },
-            { id: 'DONE', label: 'Hoàn tất' },
-          ]}
-        />
-      </div>
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm số lệnh, VIN, cố vấn…"
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          <div className="w-44">
+            <Select value={service} onChange={(event) => setService(event.target.value)} aria-label="Lọc theo dịch vụ">
+              <option value="ALL">Tất cả dịch vụ</option>
+              {serviceOptions.map((value) => (
+                <option key={value} value={value}>
+                  {JOB_SERVICE_LABEL[value] ?? value}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="w-48">
+            <Select value={advisor} onChange={(event) => setAdvisor(event.target.value)} aria-label="Lọc theo cố vấn">
+              <option value="ALL">Tất cả cố vấn</option>
+              {advisorOptions.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {service !== 'ALL' || advisor !== 'ALL' || filter !== 'ALL' || query ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setService('ALL');
+                setAdvisor('ALL');
+                setFilter('ALL');
+                setQuery('');
+              }}
+            >
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: jobCards.length },
+              { id: 'INTAKE', label: 'Tiếp nhận' },
+              { id: 'WORKING', label: 'Đang làm' },
+              { id: 'QC', label: 'QC' },
+              { id: 'PAYMENT', label: 'Chờ thu' },
+              { id: 'DONE', label: 'Hoàn tất' },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       <Card>
         {jobCardsQuery.isPending ? (
@@ -122,7 +188,7 @@ export function JobCardsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             title="Chưa có lệnh sửa chữa"
-            sub={canIntake ? 'Tiếp nhận xe để mở phiếu Reception; Job Card cần API BE bổ sung sau bước chốt tiếp nhận.' : 'Chưa có lệnh sửa chữa nào trong hệ thống.'}
+            sub={canIntake ? 'Chốt tiếp nhận xe (RECEIVED) rồi bấm "Mở lệnh sửa chữa" trong phiếu để tạo Job Card.' : 'Chưa có lệnh sửa chữa nào trong hệ thống.'}
             action={
               canIntake ? (
                 <Link to="/staff/service/reception">
