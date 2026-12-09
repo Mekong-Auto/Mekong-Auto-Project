@@ -31,6 +31,20 @@ export const workshopHttp = axios.create({
   headers: { Accept: 'application/json' },
 });
 
+let workshopAccessToken: string | undefined;
+
+/** Gắn JWT của khách cho các API workshop; gọi lại khi đăng nhập/đăng xuất/refresh token. */
+export function setWorkshopAccessToken(token?: string | null): void {
+  workshopAccessToken = token && !token.startsWith('demo') ? token : undefined;
+}
+
+workshopHttp.interceptors.request.use((config) => {
+  if (workshopAccessToken && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${workshopAccessToken}`;
+  }
+  return config;
+});
+
 /**
  * Client tra cứu công khai (chỉ triệu hồi).
  * Base URL `/api/public` — proxy dùng tài khoản dịch vụ, không lộ credential ra browser.

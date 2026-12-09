@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthSession, CurrentUser } from '@mekong/types';
-import { apiEndpoints } from '@mekong/api-client';
+import { apiEndpoints, setWorkshopAccessToken } from '@mekong/api-client';
 import { permissionsForRoles } from './permissions';
 import { getDefaultRouteForRoles } from './roles';
 import { logoutAllSessions, refreshWithCookie, type AuthPortalScope } from './auth-api';
@@ -84,12 +84,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshOnce(hint)
       .then((restored) => {
         if (!cancelled) {
+          // Gắn token trước khi setSession để request của trang con không chạy trước interceptor.
+          setWorkshopAccessToken(restored.accessToken);
           setSession(normalizeSession(restored));
         }
       })
       .catch(() => {
         if (!cancelled) {
           persistPortalHint(null);
+          setWorkshopAccessToken(undefined);
           setSession(null);
         }
       })
@@ -108,12 +111,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const normalized = normalizeSession(next);
     const portal: AuthPortalScope = normalized.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
     persistPortalHint(portal);
+    setWorkshopAccessToken(normalized.accessToken);
     setSession(normalized);
   }, []);
 
   const signOut = useCallback(async () => {
     const current = session;
     persistPortalHint(null);
+    setWorkshopAccessToken(undefined);
     setSession(null);
 
     if (current?.accessToken && !current.accessToken.startsWith('demo')) {
@@ -137,6 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOutAll = useCallback(async () => {
     const current = session;
     persistPortalHint(null);
+    setWorkshopAccessToken(undefined);
     setSession(null);
 
     if (current?.accessToken && !current.accessToken.startsWith('demo')) {
