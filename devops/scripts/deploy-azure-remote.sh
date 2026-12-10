@@ -70,7 +70,7 @@ for src_dir in ai-service backend frontend mobile-app; do
   fi
 done
 
-sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
+sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
 chmod +x devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
 
 PREV_TAG=""
@@ -97,7 +97,9 @@ done
 COMPOSE_RUN_CMD=(docker compose
   -f devops/docker/docker-compose.yml
   -f devops/docker/docker-compose.server.yml
+  -f devops/docker/docker-compose.monitoring.yml
   --profile frontend
+  --profile monitoring
   --env-file devops/docker/.env)
 
 COMPOSE_BUILD_CMD=(docker compose
@@ -130,10 +132,16 @@ else
 fi
 
 echo "=== [5/6] Starting updated containers & reloading Caddy ==="
+# Clear any expired GitHub Actions GHCR token so public ghcr.io images (e.g., cadvisor) pull cleanly
+docker logout ghcr.io >/dev/null 2>&1 || true
 "${COMPOSE_RUN_CMD[@]}" up -d --no-build --remove-orphans
 
 if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then
   docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+fi
+
+if docker ps --format '{{.Names}}' | grep -qx 'mekong-prometheus'; then
+  docker exec mekong-prometheus wget -qO- --post-data='' http://127.0.0.1:9090/-/reload >/dev/null 2>&1 || true
 fi
 
 echo "=== [6/6] Waiting for services & running live HTTPS smoke test ==="
@@ -145,14 +153,16 @@ for i in $(seq 1 36); do
   c_ws=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" || echo 000)
   c_fe=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://${BASE_DOMAIN}/" || echo 000)
   c_mw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://app.${BASE_DOMAIN}/" || echo 000)
+  c_gr=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://monitor.${BASE_DOMAIN}/api/health" || echo 000)
   h_sl=$(docker inspect --format '{{.State.Health.Status}}' mekong-sales-service 2>/dev/null || echo missing)
   h_ai=$(docker inspect --format '{{.State.Health.Status}}' mekong-ai-service 2>/dev/null || echo missing)
-  if [[ "$c_gw" == "200" && "$c_id" == "200" && "$c_pt" == "200" && "$c_ws" == "200" && "$c_fe" == "200" && "$c_mw" == "200" && "$h_sl" == "healthy" && "$h_ai" == "healthy" ]]; then
-    echo "All services & HTTPS ready after $((i * 5))s."
+  h_pr=$(docker inspect --format '{{.State.Health.Status}}' mekong-prometheus 2>/dev/null || echo missing)
+  if [[ "$c_gw" == "200" && "$c_id" == "200" && "$c_pt" == "200" && "$c_ws" == "200" && "$c_fe" == "200" && "$c_mw" == "200" && "$c_gr" == "200" && "$h_sl" == "healthy" && "$h_ai" == "healthy" && "$h_pr" == "healthy" ]]; then
+    echo "All services, HTTPS & Monitoring ready after $((i * 5))s."
     READY=1
     break
   fi
-  echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} app=${c_mw} sales=${h_sl} ai=${h_ai}"
+  echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} app=${c_mw} mon=${c_gr} sales=${h_sl} ai=${h_ai} prom=${h_pr}"
   sleep 5
 done
 

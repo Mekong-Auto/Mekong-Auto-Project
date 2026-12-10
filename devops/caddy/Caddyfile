@@ -4,6 +4,7 @@
 # =============================================================================
 {
 	email {$CADDY_ACME_EMAIL:hienmx1853@ut.edu.vn}
+	metrics
 }
 
 # Customer Portal (root + portal subdomain)
@@ -150,4 +151,9 @@ storage.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 monitor.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	encode zstd gzip
 	reverse_proxy grafana:3000
+}
+
+# Internal read-only Prometheus metrics endpoint (private mekong-net only; port 2020 not published)
+:2020 {
+	metrics /metrics
 }
