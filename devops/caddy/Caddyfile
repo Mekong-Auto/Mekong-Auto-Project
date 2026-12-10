@@ -122,6 +122,12 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	}
 }
 
+# Mobile Web App (iOS Safari / PWA Add-to-Home-Screen)
+app.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	encode zstd gzip
+	reverse_proxy mobile-web:80
+}
+
 # API Gateway (REST API + WebSocket WSS /ws/service-progress & /ws-workshop)
 api.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	request_body {

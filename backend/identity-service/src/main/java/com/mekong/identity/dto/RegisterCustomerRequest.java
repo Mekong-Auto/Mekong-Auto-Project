@@ -16,7 +16,7 @@ public record RegisterCustomerRequest(
         String email,
 
         @NotBlank(message = "Số điện thoại không được để trống")
-        @Pattern(regexp = "^0[0-9]{9,10}$", message = "Số điện thoại phải gồm 10-11 chữ số và bắt đầu bằng 0")
+        @Size(max = 32, message = "Số điện thoại không hợp lệ")
         String phone,
 
         @NotBlank(message = "Mật khẩu không được để trống")

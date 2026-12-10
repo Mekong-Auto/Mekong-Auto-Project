@@ -8,4 +8,7 @@ import java.util.UUID;
 
 public interface AppointmentHistoryRepository extends JpaRepository<AppointmentHistory, UUID> {
     List<AppointmentHistory> findByAppointmentIdOrderByChangedAtAscIdAsc(UUID appointmentId);
+
+    java.util.Optional<AppointmentHistory> findFirstByAppointmentIdAndEventTypeOrderByChangedAtDescIdDesc(
+            UUID appointmentId, String eventType);
 }

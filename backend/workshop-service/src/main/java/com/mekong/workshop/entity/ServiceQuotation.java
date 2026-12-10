@@ -49,6 +49,16 @@ public class ServiceQuotation {
     @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime customerApprovedAt;
 
+    @Column(name = "approved_by")
+    private UUID approvedBy;
+
+    @Column(name = "approval_channel", length = 16)
+    private String approvalChannel;
+
+    @Column(name = "approved_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime approvedAt;
+
     @Column(name = "sent_at")
     @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime sentAt;

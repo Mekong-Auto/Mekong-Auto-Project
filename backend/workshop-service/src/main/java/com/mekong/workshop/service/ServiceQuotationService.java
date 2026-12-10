@@ -11,6 +11,8 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import org.springframework.stereotype.Service;
@@ -41,19 +43,25 @@ public class ServiceQuotationService {
     private final ObjectMapper objectMapper;
     private final PartsClient partsClient;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
+    private final WorkshopPersonnelRepository personnelRepository;
+    private final IdentityCustomerClient identityCustomerClient;
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
                                    JobCardRepository jobCardRepository,
                                    ObjectMapper objectMapper,
                                    PartsClient partsClient,
-                                   JobCardStatusHistoryRepository statusHistoryRepository) {
+                                   JobCardStatusHistoryRepository statusHistoryRepository,
+                                   WorkshopPersonnelRepository personnelRepository,
+                                   IdentityCustomerClient identityCustomerClient) {
         this.quotationRepository = quotationRepository;
         this.jobTaskRepository = jobTaskRepository;
         this.jobCardRepository = jobCardRepository;
         this.objectMapper = objectMapper;
         this.partsClient = partsClient;
         this.statusHistoryRepository = statusHistoryRepository;
+        this.personnelRepository = personnelRepository;
+        this.identityCustomerClient = identityCustomerClient;
     }
 
 
@@ -83,13 +91,16 @@ public class ServiceQuotationService {
             legacyApproved.setStatus("DRAFT");
             legacyApproved.setCurrent(true);
             legacyApproved.setCustomerApprovedAt(null);
+            legacyApproved.setApprovedBy(null);
+            legacyApproved.setApprovalChannel(null);
+            legacyApproved.setApprovedAt(null);
             legacyApproved.setRejectionReason(null);
             legacyApproved.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
             return quotationRepository.save(legacyApproved);
         }
         previous.forEach(existing -> existing.setCurrent(false));
         if (!previous.isEmpty()) {
-            quotationRepository.saveAll(previous);
+            quotationRepository.saveAllAndFlush(previous);
         }
         ServiceQuotation quotation = new ServiceQuotation();
         int nextVersion = previous.stream()
@@ -157,7 +168,39 @@ public class ServiceQuotationService {
     }
 
     @org.springframework.transaction.annotation.Transactional
-    public ServiceQuotation approve(UUID quotationId, UUID customerId) {
+    public ServiceQuotation approveAsActor(
+            UUID quotationId, Authentication authentication, String authorization) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Không xác định được người duyệt báo giá.");
+        }
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        boolean serviceAdvisor = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_SERVICE_ADVISOR".equals(authority.getAuthority()));
+        if (customerId == null && !serviceAdvisor) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Chỉ khách hàng hoặc Cố vấn dịch vụ được duyệt báo giá.");
+        }
+        UUID approverId = customerId == null ? resolveStaffApproverId(authentication) : customerId;
+        return approve(quotationId, customerId, approverId, customerId == null ? "COUNTER" : "PORTAL",
+                authorization);
+    }
+
+    private UUID resolveStaffApproverId(Authentication authentication) {
+        try {
+            return UUID.fromString(authentication.getName());
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            return personnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                            authentication.getName(), "SERVICE_ADVISOR")
+                    .map(com.mekong.workshop.entity.WorkshopPersonnel::getId)
+                    .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN,
+                            "QUOTATION_APPROVER_ID_UNRESOLVED",
+                            "Không thể liên kết tài khoản Cố vấn dịch vụ với mã nhân sự."));
+        }
+    }
+
+    private ServiceQuotation approve(
+            UUID quotationId, UUID customerId, UUID approvedBy, String approvalChannel, String authorization) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
         lockJobCardForQuotation(quotation.getJobCardId());
@@ -169,6 +212,7 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
                     "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
         }
+        assertCounterMayAct(quotation, customerId == null, authorization);
         List<QuotationPart> quotationParts = readParts(quotation);
         if (quotationParts.isEmpty() && quotation.getTotalPartsCost().signum() > 0) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
@@ -189,6 +233,9 @@ public class ServiceQuotationService {
         quotation.setStatus("APPROVED");
         LocalDateTime approvedAt = LocalDateTime.now(VIETNAM_ZONE);
         quotation.setCustomerApprovedAt(approvedAt);
+        quotation.setApprovedBy(approvedBy);
+        quotation.setApprovalChannel(approvalChannel);
+        quotation.setApprovedAt(approvedAt);
         quotation.setPartsReservedAt(reserved ? approvedAt : null);
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         try {
@@ -329,7 +376,24 @@ public class ServiceQuotationService {
     }
 
     @Transactional
-    public ServiceQuotation reject(UUID quotationId, String reason, UUID customerId) {
+    public ServiceQuotation rejectAsActor(
+            UUID quotationId, String reason, Authentication authentication, String authorization) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Không xác định được người thực hiện.");
+        }
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        boolean serviceAdvisor = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_SERVICE_ADVISOR".equals(authority.getAuthority()));
+        if (customerId == null && !serviceAdvisor) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Chỉ khách hàng hoặc Cố vấn dịch vụ được từ chối báo giá.");
+        }
+        return reject(quotationId, reason, customerId, customerId == null, authorization);
+    }
+
+    private ServiceQuotation reject(
+            UUID quotationId, String reason, UUID customerId, boolean counter, String authorization) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
         lockJobCardForQuotation(quotation.getJobCardId());
@@ -341,6 +405,9 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
                     "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
         }
+        if (counter) {
+            assertCounterMayAct(quotation, true, authorization);
+        }
         quotation.setStatus("REJECTED");
         quotation.setRejectionReason(reason == null || reason.isBlank()
                 ? "Rejected by customer" : reason.trim());
@@ -351,6 +418,22 @@ public class ServiceQuotationService {
                 customerId == null ? "system" : customerId.toString()));
         markAsCurrent(quotation);
         return quotationRepository.save(quotation);
+    }
+
+    private void assertCounterMayAct(
+            ServiceQuotation quotation, boolean counter, String authorization) {
+        if (!counter || !"SENT_TO_CUSTOMER".equals(quotation.getStatus())) {
+            return;
+        }
+        UUID customerId = jobCardRepository.findById(quotation.getJobCardId())
+                .map(com.mekong.workshop.entity.JobCard::getCustomerId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (identityCustomerClient.hasPortalAccount(customerId, authorization)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "CUSTOMER_ACTION_REQUIRED",
+                    "Khách hàng có tài khoản portal; vui lòng yêu cầu khách duyệt hoặc từ chối trên portal.",
+                    java.util.Map.of("customerId", customerId));
+        }
     }
 
     private void markAsCurrent(ServiceQuotation quotation) {

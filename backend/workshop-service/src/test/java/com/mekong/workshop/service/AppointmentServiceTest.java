@@ -6,8 +6,11 @@ import com.mekong.workshop.dto.AppointmentDayAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentCreateRequest;
 import com.mekong.workshop.dto.AppointmentItemRequest;
 import com.mekong.workshop.dto.AppointmentRescheduleRequest;
+import com.mekong.workshop.dto.AppointmentReminderRequest;
+import com.mekong.workshop.dto.AppointmentRequestMode;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.AppointmentHistory;
+import com.mekong.workshop.entity.AppointmentReminder;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.MaintenancePackage;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
@@ -19,6 +22,7 @@ import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.AppointmentHistoryRepository;
 import com.mekong.workshop.repository.AppointmentItemRepository;
 import com.mekong.workshop.repository.AppointmentRepository;
+import com.mekong.workshop.repository.AppointmentReminderRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
@@ -51,6 +55,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -72,6 +77,7 @@ class AppointmentServiceTest {
     @Mock private ServiceBayRepository serviceBayRepository;
     @Mock private AppointmentItemRepository appointmentItemRepository;
     @Mock private AppointmentHistoryRepository appointmentHistoryRepository;
+    @Mock private AppointmentReminderRepository appointmentReminderRepository;
     @Mock private MaintenancePackageRepository maintenancePackageRepository;
     @Mock private MaintenancePackageOperationRepository maintenancePackageOperationRepository;
     @Mock private ServiceOperationRepository serviceOperationRepository;
@@ -143,7 +149,33 @@ class AppointmentServiceTest {
     }
 
     @Test
+    void inspectionRequestRequiresModeAndAddsCatalogInspectionFee() {
+        BusinessException missingMode = assertThrows(BusinessException.class,
+                () -> appointmentService.createAppointment(new AppointmentCreateRequest(
+                        VIN, CUSTOMER_ID, futureSlot(), 15000, "GENERAL_REPAIR", "inspection", null,
+                        List.of()), customerAuthentication()));
+        assertEquals("REQUEST_MODE_REQUIRED", missingMode.getCode());
+
+        ServiceOperation fee = operation("INSPECTION_FEE", null, "1.00");
+        when(serviceOperationRepository.findByOperationCodeAndActiveTrue("INSPECTION_FEE"))
+                .thenReturn(Optional.of(fee));
+        AppointmentCreateRequest inspection = new AppointmentCreateRequest(
+                VIN, CUSTOMER_ID, futureSlot(), 15000, "GENERAL_REPAIR", "inspection", null,
+                List.of(), AppointmentRequestMode.INSPECTION);
+
+        var result = appointmentService.createAppointment(inspection, customerAuthentication());
+
+        assertEquals("INSPECTION", result.requestMode());
+        assertEquals("INSPECTION_FEE", result.items().get(0).code());
+        assertEquals(60, result.estimatedDurationMinutes());
+    }
+
+    @Test
     void customerAppointmentPageUsesBatchVehicleAndItemLookups() {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                appointmentService, "noShowGraceMinutes", 23);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                appointmentService, "arrivalToleranceMinutes", 7);
         UUID appointmentId = UUID.randomUUID();
         Pageable pageable = PageRequest.of(0, 10);
         Appointment appointment = appointment(appointmentId, "CONFIRMED");
@@ -157,6 +189,8 @@ class AppointmentServiceTest {
 
         assertEquals(1, result.getTotalElements());
         assertEquals(appointmentId, result.getContent().get(0).id());
+        assertEquals(23, result.getContent().get(0).noShowGraceMinutes());
+        assertEquals(7, result.getContent().get(0).arrivalToleranceMinutes());
         verify(customerVehicleRepository).findByVinIn(List.of(VIN));
         verify(appointmentItemRepository)
                 .findByAppointmentIdInOrderByAppointmentIdAscIdAsc(List.of(appointmentId));
@@ -472,9 +506,66 @@ class AppointmentServiceTest {
         assertEquals("LATE", arrived.punctualityStatus());
     }
 
+    @Test
+    void reminderPersistsHistoryAndReturnsReminderMetadata() {
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "CONFIRMED");
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+        var summary = org.mockito.Mockito.mock(
+                com.mekong.workshop.repository.AppointmentReminderSummary.class);
+        when(summary.getLastRemindedAt()).thenReturn(LocalDateTime.now(VIETNAM_ZONE));
+        when(summary.getLastRemindedBy()).thenReturn("advisor.login");
+        when(summary.getLastReminderResult()).thenReturn("CONFIRMED");
+        when(summary.getReminderCount()).thenReturn(1L);
+        when(appointmentReminderRepository.findSummariesByAppointmentIds(List.of(id)))
+                .thenReturn(List.of(summary));
+
+        var response = appointmentService.remind(id, new AppointmentReminderRequest(
+                AppointmentReminderRequest.Channel.PHONE,
+                AppointmentReminderRequest.Result.CONFIRMED,
+                "Đã xác nhận"), advisorAuthentication());
+
+        assertEquals(1, response.reminderCount());
+        assertEquals("advisor.login", response.lastRemindedBy());
+        assertFalse(response.reminderDue());
+        verify(appointmentReminderRepository).save(org.mockito.ArgumentMatchers.argThat(reminder ->
+                reminder.getAppointmentId().equals(id)
+                        && "PHONE".equals(reminder.getChannel())
+                        && "CONFIRMED".equals(reminder.getResult())));
+        verify(appointmentHistoryRepository).save(org.mockito.ArgumentMatchers.argThat(history ->
+                "REMINDED".equals(history.getEventType())));
+    }
+
+    @Test
+    void reminderIsBlockedWithinConfiguredGraceWindowWithPreviousActorDetails() {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                appointmentService, "reminderGraceMinutes", 90);
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "PENDING_CONFIRMATION");
+        AppointmentReminder previous = new AppointmentReminder();
+        previous.setAppointmentId(id);
+        previous.setRemindedAt(LocalDateTime.now(VIETNAM_ZONE).minusMinutes(5));
+        previous.setRemindedBy("advisor.before");
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+        when(appointmentReminderRepository.findFirstByAppointmentIdOrderByRemindedAtDescIdDesc(id))
+                .thenReturn(Optional.of(previous));
+        when(appointmentHistoryRepository
+                .findFirstByAppointmentIdAndEventTypeOrderByChangedAtDescIdDesc(id, "RESCHEDULED"))
+                .thenReturn(Optional.empty());
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.remind(id, new AppointmentReminderRequest(
+                        AppointmentReminderRequest.Channel.SMS,
+                        AppointmentReminderRequest.Result.NO_ANSWER, null), advisorAuthentication()));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("REMINDER_RECENT", exception.getCode());
+        assertEquals("advisor.before", exception.getDetails().get("lastRemindedBy"));
+    }
+
     private AppointmentCreateRequest request(List<AppointmentItemRequest> items, LocalDateTime date) {
         return new AppointmentCreateRequest(VIN, CUSTOMER_ID, date, 15000,
-                "GENERAL_REPAIR", "Brake check", null, items);
+                "GENERAL_REPAIR", "Brake check", null, items, AppointmentRequestMode.REPAIR_ON_REQUEST);
     }
 
     private Appointment appointment(UUID id, String status) {
