@@ -147,10 +147,12 @@ services:
       - GF_SMTP_FROM_ADDRESS=${GRAFANA_SMTP_FROM_ADDRESS:-hienmx2005@gmail.com}
       - GF_SMTP_FROM_NAME=Mekong Auto 3S Monitor
       - GF_SMTP_STARTTLS_POLICY=MandatoryStartTLS
+      - GF_EMAILS_TEMPLATES_PATTERN=emails/*.html, emails/*.txt, mekong-emails/*.html, mekong-emails/*.txt
     volumes:
       - ../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ../monitoring/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
+      - ../monitoring/grafana/emails:/usr/share/grafana/public/mekong-emails:ro
       - ../monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     depends_on:

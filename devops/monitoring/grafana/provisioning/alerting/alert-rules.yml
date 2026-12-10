@@ -7,14 +7,16 @@ groups:
     interval: 30s
     rules:
       - uid: mekong-core-container-down
-        title: Mekong Core Container Down (< 14 running)
+        title: Container cốt lõi dừng hoạt động (< 14 container)
         condition: C
         for: 30s
         noDataState: Alerting
         execErrState: Alerting
         annotations:
-          summary: "Một hoặc nhiều container cốt lõi Mekong Auto 3S đã dừng hoạt động!"
-          description: "Số container ứng dụng cốt lõi đang hoạt động (container_last_seen < 30s) giảm xuống dưới 14 (hiện tại: {{ $values.B.Value }}). Kiểm tra ngay trên Azure VM bằng `docker ps -a`."
+          summary: "Một hoặc nhiều container cốt lõi của Mekong Auto 3S đã ngừng chạy."
+          description: "Số container ứng dụng đang hoạt động giảm xuống còn {{ printf \"%.0f\" $values.B.Value }}/14."
+          resolved_summary: "Toàn bộ 14/14 container ứng dụng cốt lõi đã khởi động và hoạt động ổn định trở lại."
+          action: "Đăng nhập Azure VM và chạy `docker ps -a` để xem container nào vừa dừng."
         labels:
           severity: critical
           project: mekong-auto-3s
@@ -65,14 +67,16 @@ groups:
               type: threshold
 
       - uid: mekong-scrape-target-down
-        title: Prometheus Scrape Target Down (up == 0)
+        title: Mất kết nối dịch vụ giám sát (Prometheus Target)
         condition: C
         for: 1m
         noDataState: Alerting
         execErrState: Alerting
         annotations:
-          summary: "Target giám sát {{ $labels.job }} ({{ $labels.instance }}) bị mất kết nối!"
-          description: "Prometheus không thu thập được metric từ target {{ $labels.job }} quá 1 phút."
+          summary: "Prometheus không thu thập được dữ liệu từ dịch vụ {{ $labels.job }}."
+          description: "Target {{ $labels.job }} ({{ $labels.instance }}) mất kết nối liên tục quá 1 phút."
+          resolved_summary: "Kết nối thu thập chỉ số từ dịch vụ {{ $labels.job }} đã phục hồi bình thường."
+          action: "Kiểm tra container exporter/Caddy tương ứng trên Azure VM bằng `docker ps -a`."
         labels:
           severity: critical
           project: mekong-auto-3s
@@ -123,14 +127,16 @@ groups:
               type: threshold
 
       - uid: mekong-vm-ram-high
-        title: Azure VM RAM Usage > 85%
+        title: RAM máy chủ Azure VM vượt ngưỡng 85%
         condition: C
         for: 5m
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: "RAM máy chủ Azure VM vượt ngưỡng 85%!"
-          description: "Mức sử dụng RAM thực tế trên Azure VM vượt 85% liên tục quá 5 phút (hiện tại: {{ $values.B.Value }}%). Kiểm tra `docker stats --no-stream`."
+          summary: "Bộ nhớ RAM máy chủ Azure VM vượt ngưỡng an toàn 85%."
+          description: "Mức sử dụng RAM thực tế đạt {{ printf \"%.1f\" $values.B.Value }}% liên tục quá 5 phút."
+          resolved_summary: "Mức sử dụng RAM máy chủ Azure VM đã hạ xuống dưới ngưỡng an toàn (< 85%)."
+          action: "Mở Grafana hoặc chạy `docker stats --no-stream` để kiểm tra container chiếm nhiều RAM."
         labels:
           severity: warning
           project: mekong-auto-3s
@@ -181,14 +187,16 @@ groups:
               type: threshold
 
       - uid: mekong-vm-disk-high
-        title: Azure VM Disk Root (/) > 85%
+        title: Dung lượng ổ đĩa Azure VM vượt ngưỡng 85%
         condition: C
         for: 5m
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: "Ổ đĩa gốc (/) của Azure VM vượt ngưỡng 85%!"
-          description: "Dung lượng ổ đĩa root vượt 85% (hiện tại: {{ $values.B.Value }}%). Kiểm tra Docker image cache (`docker system df`) và thư mục backup."
+          summary: "Ổ đĩa gốc (/) trên máy chủ Azure VM đã đầy quá 85%."
+          description: "Dung lượng ổ đĩa hiện đang sử dụng {{ printf \"%.1f\" $values.B.Value }}%."
+          resolved_summary: "Dung lượng ổ đĩa gốc (/) máy chủ Azure VM đã trở lại mức an toàn (< 85%)."
+          action: "Chạy `docker system df` và dọn image cũ hoặc kiểm tra thư mục `/opt/mekong-auto/backups`."
         labels:
           severity: warning
           project: mekong-auto-3s
@@ -239,14 +247,16 @@ groups:
               type: threshold
 
       - uid: mekong-https-5xx-spike
-        title: HTTPS 5xx Error Rate > 5% (Caddy)
+        title: Tỷ lệ lỗi máy chủ HTTP 5xx vượt 5%
         condition: C
         for: 2m
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: "Tỷ lệ lỗi HTTP 5xx qua Caddy vượt 5%!"
-          description: "Tỷ lệ phản hồi 5xx trên các tên miền *.mekongauto3s.id.vn vượt 5% liên tục 2 phút (hiện tại: {{ $values.B.Value }}%)."
+          summary: "Tỷ lệ phản hồi lỗi máy chủ HTTP 5xx qua cổng HTTPS vượt 5%."
+          description: "Tỷ lệ lỗi 5xx đạt {{ printf \"%.1f\" $values.B.Value }}% liên tục trong 2 phút."
+          resolved_summary: "Tỷ lệ lỗi máy chủ HTTP 5xx qua Caddy đã giảm về mức an toàn (< 5%)."
+          action: "Kiểm tra log API Gateway và microservice bị lỗi trên máy chủ Azure VM."
         labels:
           severity: critical
           project: mekong-auto-3s
