@@ -4,6 +4,8 @@
 # =============================================================================
 {
 	email {$CADDY_ACME_EMAIL:hienmx1853@ut.edu.vn}
+	admin :2019
+	metrics
 }
 
 # Customer Portal (root + portal subdomain)

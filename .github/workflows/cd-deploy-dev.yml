@@ -158,6 +158,7 @@ jobs:
                           f.startswith("devops/docker/")
                           or f.startswith("devops/caddy/")
                           or f.startswith("devops/mockoon/")
+                          or f.startswith("devops/monitoring/")
                           or f == "devops/scripts/smoke-test-linux.sh"
                           or f.startswith("Data Mekong-Auto/postgresql/")
                           or f == ".github/workflows/cd-deploy-dev.yml"
@@ -338,7 +339,9 @@ jobs:
           COMPOSE_CMD=(docker compose
             -f devops/docker/docker-compose.yml
             -f devops/docker/docker-compose.server.yml
+            -f devops/docker/docker-compose.monitoring.yml
             --profile frontend
+            --profile monitoring
             --env-file devops/docker/.env)
 
           echo "Deploying IMAGE_TAG=${NEW_TAG} (previous_verified=${PREV_TAG:-none})..."

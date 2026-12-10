@@ -74,7 +74,13 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     mekong-customer-portal \
     mekong-staff-portal \
     mekong-mobile-web \
-    mekong-caddy; do
+    mekong-caddy \
+    mekong-prometheus \
+    mekong-grafana \
+    mekong-node-exporter \
+    mekong-cadvisor \
+    mekong-redis-exporter \
+    mekong-postgres-exporter; do
     check_container_healthy "$c"
   done
 
@@ -84,6 +90,8 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Staff Portal" "https://staff.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Mobile Web (iOS PWA)" "https://app.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Mobile Web Manifest" "https://app.${BASE_DOMAIN}/manifest.json" "200"
+  check_status "HTTPS Grafana Monitoring /api/health" "https://monitor.${BASE_DOMAIN}/api/health" "200"
+  check_status "HTTPS Grafana Auth Enforced (/api/org)" "https://monitor.${BASE_DOMAIN}/api/org" "401"
   check_status "HTTPS API Gateway /health" "https://api.${BASE_DOMAIN}/health" "200"
   check_status "HTTPS Identity /api/v1/auth/health" "https://api.${BASE_DOMAIN}/api/v1/auth/health" "200"
   check_status "HTTPS Identity JWKS" "https://api.${BASE_DOMAIN}/.well-known/jwks.json" "200"
@@ -126,6 +134,28 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     echo "  [FAIL] HTTPS Same-Origin Customer JWT login kh.nguyenvanan failed"
     FAIL=$((FAIL + 1))
   fi
+
+  echo "=== [4/4] Checking Prometheus active scrape targets ==="
+  PROM_JOBS=(prometheus node-exporter cadvisor redis-exporter postgres-exporter caddy)
+  PROM_TARGETS=""
+  for attempt in $(seq 1 6); do
+    PROM_TARGETS=$(docker exec mekong-prometheus wget -qO- "http://127.0.0.1:9090/api/v1/targets" 2>/dev/null || true)
+    UP_COUNT=$(echo "$PROM_TARGETS" | jq '[.data.activeTargets[] | select(.health == "up")] | length' 2>/dev/null || echo 0)
+    if [[ "$UP_COUNT" -ge "${#PROM_JOBS[@]}" ]]; then
+      break
+    fi
+    sleep 5
+  done
+  for job in "${PROM_JOBS[@]}"; do
+    job_health=$(echo "$PROM_TARGETS" | jq -r --arg j "$job" '[.data.activeTargets[] | select(.labels.job == $j) | .health][0] // "missing"' 2>/dev/null || echo "missing")
+    if [[ "$job_health" == "up" ]]; then
+      echo "  [PASS] Prometheus target ${job} -> up"
+      PASS=$((PASS + 1))
+    else
+      echo "  [FAIL] Prometheus target ${job} -> ${job_health}"
+      FAIL=$((FAIL + 1))
+    fi
+  done
 else
   echo "=== [1/2] Checking local 127.0.0.1 microservices ==="
   check_status "API Gateway /health" "http://127.0.0.1:8080/health" "200"

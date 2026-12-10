@@ -141,7 +141,7 @@ try {
                     $sqlChanged = $true
                     $infraChanged = $true
                 }
-                if ($f -like "devops/docker/*" -or $f -like "devops/caddy/*" -or $f -like "devops/mockoon/*" -or $f -like "devops/scripts/*.sh") {
+                if ($f -like "devops/docker/*" -or $f -like "devops/caddy/*" -or $f -like "devops/mockoon/*" -or $f -like "devops/monitoring/*" -or $f -like "devops/scripts/*.sh") {
                     $infraChanged = $true
                 }
             }

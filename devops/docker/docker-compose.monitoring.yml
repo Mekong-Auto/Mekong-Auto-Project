@@ -1,0 +1,159 @@
+# =============================================================================
+# MEKONG AUTO 3S - OBSERVABILITY & MONITORING STACK (SV10 DEVOPS)
+# Stack: Prometheus + Grafana + Node Exporter + cAdvisor + Redis Exporter + Postgres Exporter
+# Security: No internal exporter/Prometheus ports are published to the host.
+#           Grafana is exposed ONLY through Caddy Auto-HTTPS (https://monitor.<BASE_DOMAIN>).
+# Resource budget: ~768 MB mem_limit sum (~280-350 MB actual RSS on Azure B2ms 8 GiB RAM).
+#
+# Usage (Azure server):
+#   docker compose -f devops/docker/docker-compose.yml \
+#     -f devops/docker/docker-compose.server.yml \
+#     -f devops/docker/docker-compose.monitoring.yml \
+#     --profile frontend --profile monitoring --env-file devops/docker/.env up -d --no-build
+# =============================================================================
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: mekong-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 256m
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--storage.tsdb.retention.size=2GB"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - mekong-net
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: mekong-node-exporter
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 48m
+    pid: host
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|run|var/lib/docker/.+)($|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro,rslave
+    networks:
+      - mekong-net
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: mekong-cadvisor
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    privileged: true
+    mem_limit: 128m
+    command:
+      - "--housekeeping_interval=10s"
+      - "--docker_only=true"
+      - "--store_container_labels=false"
+      - "--disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,process,referenced_memory,resctrl,sched,tcp,udp"
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - mekong-net
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.66.0-alpine
+    container_name: mekong-redis-exporter
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 32m
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9121/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks:
+      - mekong-net
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    container_name: mekong-postgres-exporter
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 48m
+    environment:
+      - DATA_SOURCE_URI=postgres:5432/${POSTGRES_DB:-postgres}?sslmode=disable
+      - DATA_SOURCE_USER=${POSTGRES_USER:-postgres}
+      - DATA_SOURCE_PASS=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mekong-net
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: mekong-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      - TZ=Asia/Ho_Chi_Minh
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-MekongMonitor2026!ChangeMe}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_SERVER_DOMAIN=monitor.${BASE_DOMAIN:-mekongauto3s.id.vn}
+      - GF_SERVER_ROOT_URL=https://monitor.${BASE_DOMAIN:-mekongauto3s.id.vn}
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/dashboards/mekong-overview.json
+    volumes:
+      - ../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    networks:
+      - mekong-net
+
+volumes:
+  prometheus_data:
+  grafana_data:
