@@ -187,7 +187,7 @@ export interface TestDriveResponse {
   id: string;
   leadId: string;
   customerId: string;
-  customer: {
+  customer?: {
     id: string;
     fullName: string;
     phone: string;

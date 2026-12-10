@@ -16,7 +16,6 @@ function appointment(
     id,
     leadId: `lead-${id}`,
     customerId: `customer-${id}`,
-    customer: null,
     salesStaffId,
     vin: 'MR2KUAA94N0040869',
     appointmentDate,
