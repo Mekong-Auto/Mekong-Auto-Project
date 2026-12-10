@@ -144,6 +144,15 @@ if docker ps --format '{{.Names}}' | grep -qx 'mekong-prometheus'; then
   docker exec mekong-prometheus wget -qO- --post-data='' http://127.0.0.1:9090/-/reload >/dev/null 2>&1 || true
 fi
 
+if docker ps --format '{{.Names}}' | grep -qx 'mekong-grafana'; then
+  G_U=$(grep -E '^GRAFANA_ADMIN_USER=' devops/docker/.env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || echo admin)
+  G_P=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' devops/docker/.env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true)
+  if [[ -n "$G_P" ]]; then
+    curl -sS -o /dev/null -X POST --max-time 8 -u "${G_U}:${G_P}" "https://monitor.${BASE_DOMAIN}/api/admin/provisioning/alerting/reload" || true
+    curl -sS -o /dev/null -X POST --max-time 8 -u "${G_U}:${G_P}" "https://monitor.${BASE_DOMAIN}/api/admin/provisioning/dashboards/reload" || true
+  fi
+fi
+
 echo "=== [6/6] Waiting for services & running live HTTPS smoke test ==="
 READY=0
 for i in $(seq 1 36); do
@@ -155,14 +164,17 @@ for i in $(seq 1 36); do
   c_mw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://app.${BASE_DOMAIN}/" || echo 000)
   c_gr=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://monitor.${BASE_DOMAIN}/api/health" || echo 000)
   h_sl=$(docker inspect --format '{{.State.Health.Status}}' mekong-sales-service 2>/dev/null || echo missing)
+  h_ws=$(docker inspect --format '{{.State.Health.Status}}' mekong-workshop-service 2>/dev/null || echo missing)
+  h_pt=$(docker inspect --format '{{.State.Health.Status}}' mekong-parts-service 2>/dev/null || echo missing)
   h_ai=$(docker inspect --format '{{.State.Health.Status}}' mekong-ai-service 2>/dev/null || echo missing)
   h_pr=$(docker inspect --format '{{.State.Health.Status}}' mekong-prometheus 2>/dev/null || echo missing)
-  if [[ "$c_gw" == "200" && "$c_id" == "200" && "$c_pt" == "200" && "$c_ws" == "200" && "$c_fe" == "200" && "$c_mw" == "200" && "$c_gr" == "200" && "$h_sl" == "healthy" && "$h_ai" == "healthy" && "$h_pr" == "healthy" ]]; then
+  h_gr=$(docker inspect --format '{{.State.Health.Status}}' mekong-grafana 2>/dev/null || echo missing)
+  if [[ "$c_gw" == "200" && "$c_id" == "200" && "$c_pt" == "200" && "$c_ws" == "200" && "$c_fe" == "200" && "$c_mw" == "200" && "$c_gr" == "200" && "$h_sl" == "healthy" && "$h_ws" == "healthy" && "$h_pt" == "healthy" && "$h_ai" == "healthy" && "$h_pr" == "healthy" && "$h_gr" == "healthy" ]]; then
     echo "All services, HTTPS & Monitoring ready after $((i * 5))s."
     READY=1
     break
   fi
-  echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} app=${c_mw} mon=${c_gr} sales=${h_sl} ai=${h_ai} prom=${h_pr}"
+  echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt}/${h_pt} ws=${c_ws}/${h_ws} fe=${c_fe} app=${c_mw} mon=${c_gr}/${h_gr} sales=${h_sl} ai=${h_ai} prom=${h_pr}"
   sleep 5
 done
 
