@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <title>{{ Subject .Subject .TemplateData "{{ .Title }}" }}</title>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+{{- $firingCount := len .Alerts.Firing -}}
+{{- $resolvedCount := len .Alerts.Resolved -}}
+{{- $isFiring := gt $firingCount 0 -}}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f1f5f9;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 4px 14px rgba(15,23,42,0.06);">
+          <!-- Header Banner -->
+          <tr>
+            <td style="background-color:{{ if $isFiring }}#b91c1c{{ else }}#047857{{ end }};padding:22px 28px;color:#ffffff;">
+              <div style="font-size:11px;letter-spacing:1.2px;text-transform:uppercase;opacity:0.9;font-weight:700;">
+                MEKONG AUTO 3S · GIÁM SÁT HẠ TẦNG AZURE VM
+              </div>
+              <div style="font-size:21px;font-weight:700;margin-top:6px;line-height:1.3;">
+                {{ if $isFiring }}CẢNH BÁO SỰ CỐ HỆ THỐNG ({{ $firingCount }}){{ else }}HỆ THỐNG ĐÃ PHỤC HỒI BÌNH THƯỜNG{{ end }}
+              </div>
+              <div style="font-size:13px;margin-top:6px;opacity:0.92;">
+                {{ if $isFiring }}Phát hiện chỉ số vượt ngưỡng an toàn — vui lòng kiểm tra sớm.{{ else }}Toàn bộ cảnh báo trước đó đã trở về trạng thái an toàn.{{ end }}
+              </div>
+            </td>
+          </tr>
+
+          <!-- Firing Section -->
+          {{- if gt $firingCount 0 }}
+          <tr>
+            <td style="padding:22px 28px 8px 28px;">
+              <div style="font-size:13px;font-weight:700;color:#b91c1c;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:12px;">
+                Danh sách sự cố đang kích hoạt ({{ $firingCount }})
+              </div>
+              {{- range .Alerts.Firing }}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #fecaca;background-color:#fef2f2;border-radius:8px;margin-bottom:14px;">
+                <tr>
+                  <td style="padding:14px 16px;">
+                    <div style="font-size:15px;font-weight:700;color:#991b1b;margin-bottom:10px;">
+                      {{ .Labels.alertname }}
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="4" border="0" style="font-size:13px;line-height:1.5;color:#1e293b;">
+                      <tr>
+                        <td width="130" style="color:#64748b;font-weight:600;vertical-align:top;">Mức độ:</td>
+                        <td>
+                          <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#ffffff;background-color:{{ if eq .Labels.severity "critical" }}#dc2626{{ else }}#d97706{{ end }};">
+                            {{ if eq .Labels.severity "critical" }}KHẨN CẤP (Critical){{ else }}CẢNH BÁO (Warning){{ end }}
+                          </span>
+                        </td>
+                      </tr>
+                      {{- if .Annotations.summary }}
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Tình trạng:</td>
+                        <td style="font-weight:600;color:#0f172a;">{{ .Annotations.summary }}</td>
+                      </tr>
+                      {{- end }}
+                      {{- if .Annotations.description }}
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Chi tiết:</td>
+                        <td>{{ .Annotations.description }}</td>
+                      </tr>
+                      {{- end }}
+                      {{- if .Annotations.action }}
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Hướng xử lý:</td>
+                        <td style="color:#0f172a;">{{ .Annotations.action }}</td>
+                      </tr>
+                      {{- end }}
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Phát hiện lúc:</td>
+                        <td>{{ .StartsAt.Local.Format "02/01/2006 15:04:05" }} (Giờ VN)</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+              {{- end }}
+            </td>
+          </tr>
+          {{- end }}
+
+          <!-- Resolved Section -->
+          {{- if gt $resolvedCount 0 }}
+          <tr>
+            <td style="padding:22px 28px 8px 28px;">
+              <div style="font-size:13px;font-weight:700;color:#047857;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:12px;">
+                Cảnh báo đã được khắc phục ({{ $resolvedCount }})
+              </div>
+              {{- range .Alerts.Resolved }}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #a7f3d0;background-color:#ecfdf5;border-radius:8px;margin-bottom:14px;">
+                <tr>
+                  <td style="padding:14px 16px;">
+                    <div style="font-size:15px;font-weight:700;color:#065f46;margin-bottom:10px;">
+                      {{ .Labels.alertname }}
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="4" border="0" style="font-size:13px;line-height:1.5;color:#1e293b;">
+                      <tr>
+                        <td width="130" style="color:#64748b;font-weight:600;vertical-align:top;">Trạng thái:</td>
+                        <td>
+                          <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#ffffff;background-color:#059669;">
+                            ĐÃ PHỤC HỒI — AN TOÀN
+                          </span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Kết quả:</td>
+                        <td style="font-weight:600;color:#0f172a;">
+                          {{- if .Annotations.resolved_summary -}}{{ .Annotations.resolved_summary }}{{- else -}}Chỉ số hệ thống đã quay lại ngưỡng hoạt động bình thường.{{- end -}}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Bắt đầu sự cố:</td>
+                        <td>{{ .StartsAt.Local.Format "02/01/2006 15:04:05" }} (Giờ VN)</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;font-weight:600;vertical-align:top;">Phục hồi lúc:</td>
+                        <td>{{ .EndsAt.Local.Format "02/01/2006 15:04:05" }} (Giờ VN)</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+              {{- end }}
+            </td>
+          </tr>
+          {{- end }}
+
+          <!-- Action Buttons -->
+          <tr>
+            <td style="padding:8px 28px 24px 28px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="padding-right:10px;">
+                    <a href="https://monitor.mekongauto3s.id.vn" target="_blank" rel="noopener" style="display:inline-block;background-color:#0f172a;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 16px;border-radius:6px;">
+                      Mở Bảng giám sát Grafana
+                    </a>
+                  </td>
+                  <td>
+                    <a href="https://monitor.mekongauto3s.id.vn/alerting/list" target="_blank" rel="noopener" style="display:inline-block;background-color:#ffffff;color:#0f172a;text-decoration:none;font-size:13px;font-weight:600;padding:9px 16px;border-radius:6px;border:1px solid #cbd5e1;">
+                      Xem danh sách Cảnh báo
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:14px 28px;font-size:12px;color:#64748b;line-height:1.5;">
+              Email được gửi tự động bởi <strong>Mekong Auto 3S Monitoring (Prometheus + Grafana)</strong> · Phụ trách SV10 QA/DevOps · Máy chủ Azure VM <code>85.211.181.252</code>.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

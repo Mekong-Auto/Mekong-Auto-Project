@@ -8,5 +8,7 @@ contactPoints:
         type: email
         settings:
           addresses: ${ALERT_EMAIL_TO}
-          singleEmail: false
+          singleEmail: true
+          subject: '{{ template "mekong.email.subject" . }}'
+          message: '{{ template "mekong.email.message" . }}'
         disableResolveMessage: false
