@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { FilePlus2 } from 'lucide-react';
 import { quotes as seed } from '../../data/mock';
-import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
+import { Badge, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatCompact, formatDate, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
-import { useNavigate } from 'react-router-dom';
 
 type Filter = 'ALL' | 'DRAFT' | 'SENT' | 'APPROVED' | 'EXPIRED';
 
 export function QuotesPage() {
-  const navigate = useNavigate();
   const [rows] = useState(seed);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
@@ -33,11 +32,12 @@ export function QuotesPage() {
         title="Báo giá xe"
         sub="Báo giá gồm giá niêm yết, chiết khấu và chi phí lăn bánh theo tham số đại lý."
         actions={
-          <>
-            <Button onClick={() => navigate('/staff/sales/quotes/new')}>
+          <Link
+            to="/staff/sales/quotes/new"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 text-[12px] font-bold text-white shadow-sm transition hover:bg-brand-800"
+          >
               <FilePlus2 size={15} /> Tạo báo giá
-            </Button>
-          </>
+          </Link>
         }
       />
 

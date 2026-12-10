@@ -1,115 +1,118 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useAuth } from '@mekong/auth';
+import { Badge, Button, Card, PageHeader, formatVND } from '@mekong/ui';
 import {
   ArrowLeft,
   BadgeCheck,
+  Calculator,
   CarFront,
-  Check,
   ChevronDown,
-  ClipboardList,
+  CircleAlert,
   FileCheck2,
   FilePlus2,
   Info,
   Search,
   ShieldCheck,
   UserRound,
+  X,
 } from 'lucide-react';
-import { useAuth } from '@mekong/auth';
-import { Button, Card, PageHeader, formatVND } from '@mekong/ui';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useCreateLeadQuotation, useSubmitLeadQuotation } from '../../features/sales/hooks/use-lead-workflows';
-import { useLeads } from '../../features/sales/hooks/use-leads';
-import { getVehicleModels } from '../../features/sales/services/vehicle-models';
-import type { CreateQuotationRequest, LeadListFilters, LeadResponse } from '../../features/sales/types';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  useCreateLeadQuotation,
+  useSubmitLeadQuotation,
+} from '../../features/sales/hooks/use-lead-workflows';
+import { useLead, useLeads } from '../../features/sales/hooks/use-leads';
+import type {
+  CreateQuotationRequest,
+  LeadListFilters,
+  LeadResponse,
+  QuotationResponse,
+} from '../../features/sales/types';
 
-const LEAD_FILTERS: LeadListFilters = {
-  page: 1,
-  pageSize: 100,
-  q: '',
-  status: '',
-  source: '',
-  priority: '',
-  overdue: false,
-  sort: 'createdAt,desc',
-};
-
+const MAX_AMOUNT = 9_999_999_999_999.99;
+const MAX_VARIANT_ID = 2_147_483_647;
 const fieldClass =
-  'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition placeholder:text-muted/70 focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
-const MAX_QUOTATION_AMOUNT = 9_999_999_999_999.99;
+  'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition placeholder:text-muted/70 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-slate-50';
+const EMPTY_LEADS: LeadResponse[] = [];
 
 function localDateTime(value: Date): string {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function amountValue(value: string): number {
+function currency(value: string): number {
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
 }
 
-function customerName(lead: LeadResponse): string {
+function leadName(lead: LeadResponse): string {
   return lead.customer?.fullName ?? lead.contactFullName ?? 'Chưa có tên khách hàng';
 }
 
-function customerPhone(lead: LeadResponse): string {
+function leadPhone(lead: LeadResponse): string {
   return lead.customer?.phone ?? lead.contactPhone ?? 'Chưa có số điện thoại';
 }
 
-function quoteError(error: unknown): string {
+function apiError(error: unknown): string {
   return error instanceof Error ? error.message : 'Không thể lưu báo giá. Vui lòng thử lại.';
 }
 
-function SectionTitle({
+function Section({
   step,
-  icon,
   title,
   description,
+  icon,
+  children,
 }: {
-  step: string;
-  icon: ReactNode;
+  step: number;
   title: string;
   description: string;
+  icon: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <div className="mb-5 flex items-start gap-3">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-700 px-1 text-[10px] font-extrabold text-white">
-            {step}
-          </span>
-          <h2 className="text-[15px] font-extrabold text-ink">{title}</h2>
+    <Card className="overflow-hidden">
+      <div className="flex items-start gap-3 border-b border-line/70 px-4 py-4 sm:px-5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[10px] font-extrabold text-white">
+              {step}
+            </span>
+            <h2 className="text-[14px] font-extrabold text-ink">{title}</h2>
+          </div>
+          <p className="mt-1 text-[11px] leading-5 text-muted">{description}</p>
         </div>
-        <p className="mt-1 text-[11.5px] leading-5 text-muted">{description}</p>
       </div>
-    </div>
+      <div className="p-4 sm:p-5">{children}</div>
+    </Card>
   );
 }
 
-function AmountField({
+function MoneyField({
   label,
   value,
   onChange,
   required = false,
-  helper,
+  hint,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
-  helper?: string;
+  hint?: string;
 }) {
   return (
     <label className="block min-w-0 text-[11.5px] font-bold text-ink">
       {label}
       {required ? <span className="ml-1 text-red-600">*</span> : null}
-      <div className="relative mt-1.5">
+      <div className="relative">
         <input
           required={required}
           type="number"
           min="0"
-          max={MAX_QUOTATION_AMOUNT}
+          max={MAX_AMOUNT}
           step="0.01"
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -120,521 +123,712 @@ function AmountField({
           ₫
         </span>
       </div>
-      {helper ? <span className="mt-1 block text-[10.5px] font-normal text-muted">{helper}</span> : null}
+      {hint ? <span className="mt-1 block text-[10.5px] font-normal text-muted">{hint}</span> : null}
     </label>
+  );
+}
+
+function QuotePreview({
+  lead,
+  modelName,
+  variantId,
+  basePrice,
+  discountAmount,
+  accessoriesAmount,
+  insuranceEstimated,
+  registrationFeeEstimated,
+  total,
+  validUntil,
+  onClose,
+}: {
+  lead: LeadResponse | null;
+  modelName: string;
+  variantId: string;
+  basePrice: number;
+  discountAmount: number;
+  accessoriesAmount: number;
+  insuranceEstimated: number;
+  registrationFeeEstimated: number;
+  total: number;
+  validUntil: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="quote-preview-title"
+        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
+      >
+        <header className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700">Mekong Auto</p>
+            <h2 id="quote-preview-title" className="mt-1 text-lg font-extrabold text-ink">
+              Xem trước báo giá
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng xem trước"
+            onClick={onClose}
+            className="rounded-lg p-2 text-muted transition hover:bg-slate-100 hover:text-ink"
+          >
+            <X size={18} />
+          </button>
+        </header>
+        <div className="space-y-5 p-5 sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-[11px] text-muted">Mã báo giá</p>
+              <p className="mt-1 font-mono text-sm font-bold text-brand-700">Sinh tự động khi lưu</p>
+            </div>
+            <Badge tone="brand">Bản xem trước</Badge>
+          </div>
+          <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Khách hàng</p>
+              <p className="mt-1 text-[13px] font-bold text-ink">{lead ? leadName(lead) : 'Chưa chọn Lead'}</p>
+              <p className="mt-1 text-[11px] text-muted">{lead ? leadPhone(lead) : ''}</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Xe báo giá</p>
+              <p className="mt-1 text-[13px] font-bold text-ink">{modelName || 'Chưa nhập dòng xe'}</p>
+              <p className="mt-1 text-[11px] text-muted">
+                {variantId ? `Mã phiên bản: ${variantId}` : 'Chưa nhập mã phiên bản'}
+              </p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {[
+              ['Giá niêm yết', basePrice],
+              ['Chiết khấu', -discountAmount],
+              ['Phụ kiện', accessoriesAmount],
+              ['Bảo hiểm dự kiến', insuranceEstimated],
+              ['Lệ phí đăng ký dự kiến', registrationFeeEstimated],
+            ].map(([label, amount]) => (
+              <div key={label} className="flex justify-between gap-4 text-[12px]">
+                <span className="text-muted">{label}</span>
+                <span className="font-semibold tabular-nums text-ink">
+                  {Number(amount) < 0 ? `−${formatVND(Math.abs(Number(amount)))}` : formatVND(Number(amount))}
+                </span>
+              </div>
+            ))}
+            <div className="flex items-center justify-between gap-4 border-t border-line pt-4">
+              <span className="text-[13px] font-extrabold text-ink">Tổng dự kiến</span>
+              <span className="text-xl font-black tabular-nums text-brand-700">{formatVND(total)}</span>
+            </div>
+          </div>
+          <div className="rounded-xl border border-brand-100 bg-brand-50/70 p-3 text-[11px] leading-5 text-brand-900">
+            Báo giá có hiệu lực đến {validUntil || 'ngày được xác nhận khi tạo'}. Các khoản đăng ký là ước tính;
+            tình trạng xe và VIN cần được xác nhận riêng.
+          </div>
+          <p className="text-[10.5px] leading-5 text-muted">
+            Đây là bản xem trước trên màn hình. API hiện tại chưa lưu ghi chú/điều khoản tùy chỉnh và chưa gửi báo giá
+            trực tiếp cho khách hàng.
+          </p>
+        </div>
+      </section>
+    </div>
   );
 }
 
 export function CreateQuotePage() {
   const { session } = useAuth();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialLeadId = searchParams.get('leadId') ?? '';
-  const canUseSalesApi = Boolean(session?.accessToken && !session.accessToken.startsWith('demo.'));
-  const leadsQuery = useLeads(LEAD_FILTERS, canUseSalesApi);
-  const vehicleModelsQuery = useQuery({
-    queryKey: ['vehicle-catalog', 'models', 'quotation'],
-    queryFn: ({ signal }) => getVehicleModels(session?.accessToken ?? '', signal),
-    enabled: Boolean(session?.accessToken && !session.accessToken.startsWith('demo.')),
-  });
-
-  const [leadId, setLeadId] = useState(initialLeadId);
+  const apiReady = Boolean(session?.accessToken && !session.accessToken.startsWith('demo.'));
   const [leadSearch, setLeadSearch] = useState('');
-  const [modelId, setModelId] = useState('');
+  const filters = useMemo<LeadListFilters>(
+    () => ({
+      page: 1,
+      pageSize: 100,
+      q: leadSearch.trim(),
+      status: '',
+      source: '',
+      priority: '',
+      overdue: false,
+      sort: 'createdAt,desc',
+    }),
+    [leadSearch],
+  );
+  const leadsQuery = useLeads(filters, apiReady);
+  const [selectedLead, setSelectedLead] = useState<LeadResponse | null>(null);
+  const leadIdFromUrl = searchParams.get('leadId');
+  const linkedLeadQuery = useLead(leadIdFromUrl, apiReady);
+  const today = localDateTime(new Date()).slice(0, 10);
   const [variantId, setVariantId] = useState('');
+  const [modelName, setModelName] = useState('');
   const [basePrice, setBasePrice] = useState('');
   const [discountAmount, setDiscountAmount] = useState('0');
-  const [accessoriesAmount, setAccessoriesAmount] = useState('0');
-  const [insuranceEstimated, setInsuranceEstimated] = useState('0');
   const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState('0');
-  const [validUntil, setValidUntil] = useState(
+  const [insuranceEstimated, setInsuranceEstimated] = useState('0');
+  const [accessoriesAmountInput, setAccessoriesAmountInput] = useState('0');
+  const [validUntil, setValidUntil] = useState(() =>
     localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
   );
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [submitError, setSubmitError] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [savedDraft, setSavedDraft] = useState<{ id: string; code: string; fingerprint: string } | null>(null);
+  const [completedQuote, setCompletedQuote] = useState<QuotationResponse | null>(null);
 
-  const selectedLead = leadsQuery.data?.items.find((lead) => lead.id === leadId) ?? null;
-  const models = vehicleModelsQuery.data ?? [];
-  const filteredLeads = useMemo(() => {
-    const query = leadSearch.trim().toLocaleLowerCase();
-    return (leadsQuery.data?.items ?? []).filter((lead) => {
-      const eligible = lead.status !== 'WON' && lead.status !== 'LOST' && lead.assignedSalesStaffId;
-      if (!eligible) return false;
-      if (!query) return true;
-      return [customerName(lead), customerPhone(lead), lead.leadCode]
-        .some((value) => value.toLocaleLowerCase().includes(query));
-    });
-  }, [leadSearch, leadsQuery.data?.items]);
-
-  const createMutation = useCreateLeadQuotation(leadId || null);
-  const submitMutation = useSubmitLeadQuotation(leadId || null);
-
-  const price = amountValue(basePrice);
-  const discount = amountValue(discountAmount);
-  const accessories = amountValue(accessoriesAmount);
-  const insurance = amountValue(insuranceEstimated);
-  const registration = amountValue(registrationFeeEstimated);
-  const vehicleNet = Math.max(price - discount, 0);
-  const total = vehicleNet + accessories + insurance + registration;
-  const expiryMin = localDateTime(new Date(Date.now() + 60_000));
-  const selectedModel = models.find((model) => String(model.id) === modelId);
-  const busy = createMutation.isPending || submitMutation.isPending;
-
+  const leads = leadsQuery.data?.items ?? EMPTY_LEADS;
+  const selectableLeads = useMemo(
+    () =>
+      leads.filter(
+        (lead) =>
+          lead.assignedSalesStaffId &&
+          lead.status !== 'WON' &&
+          lead.status !== 'LOST',
+      ),
+    [leads],
+  );
   useEffect(() => {
-    if (selectedLead?.interestedModelId && !modelId) {
-      setModelId(String(selectedLead.interestedModelId));
-    }
-  }, [modelId, selectedLead]);
+    if (!leadIdFromUrl || selectedLead) return;
+    const linkedLead = leads.find((lead) => lead.id === leadIdFromUrl);
+    if (linkedLead) setSelectedLead(linkedLead);
+  }, [leadIdFromUrl, leads, selectedLead]);
+  useEffect(() => {
+    if (!selectedLead && linkedLeadQuery.data) setSelectedLead(linkedLeadQuery.data);
+  }, [linkedLeadQuery.data, selectedLead]);
 
-  const onLeadChange = (nextLeadId: string) => {
-    setLeadId(nextLeadId);
-    const nextLead = leadsQuery.data?.items.find((lead) => lead.id === nextLeadId);
-    setModelId(nextLead?.interestedModelId ? String(nextLead.interestedModelId) : '');
-    setError('');
-    setSuccess('');
-  };
+  const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
+  const submitMutation = useSubmitLeadQuotation(selectedLead?.id ?? null);
+  const accessoriesAmount = currency(accessoriesAmountInput);
+  const price = currency(basePrice);
+  const discount = currency(discountAmount);
+  const registration = currency(registrationFeeEstimated);
+  const insurance = currency(insuranceEstimated);
+  const amountInputsValid = [
+    basePrice,
+    discountAmount,
+    registrationFeeEstimated,
+    insuranceEstimated,
+    accessoriesAmountInput,
+  ]
+    .map(Number)
+    .every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_AMOUNT);
+  const vehicleAfterDiscount = Math.max(0, price - discount);
+  const total = vehicleAfterDiscount + accessoriesAmount + registration + insurance;
+  const isPending = createMutation.isPending || submitMutation.isPending;
+  const canSave =
+    Boolean(selectedLead) &&
+    Number.isInteger(Number(variantId)) &&
+    Number(variantId) > 0 &&
+    Number(variantId) <= MAX_VARIANT_ID &&
+    price > 0 &&
+    discount <= price &&
+    amountInputsValid &&
+    [price, discount, registration, insurance, accessoriesAmount].every(
+      (amount) => Number.isFinite(amount) && amount <= MAX_AMOUNT,
+    ) &&
+    total <= MAX_AMOUNT;
 
-  const buildRequest = (): CreateQuotationRequest | null => {
-    const id = Number(variantId);
-    const expiry = new Date(validUntil);
-    if (!selectedLead) {
-      setError('Vui lòng chọn Lead đang được phân công cho bạn.');
-      return null;
+  const createRequest = (): CreateQuotationRequest => {
+    const expiry = validUntil ? new Date(validUntil) : null;
+    if (expiry && (Number.isNaN(expiry.getTime()) || expiry <= new Date())) {
+      throw new Error('Ngày hết hiệu lực phải nằm trong tương lai.');
     }
-    if (!Number.isInteger(id) || id < 1) {
-      setError('Nhập mã phiên bản xe hợp lệ từ danh mục Vehicle.');
-      return null;
+    if (!selectedLead) throw new Error('Vui lòng chọn Lead đang được phụ trách.');
+    if (
+      !Number.isInteger(Number(variantId)) ||
+      Number(variantId) < 1 ||
+      Number(variantId) > MAX_VARIANT_ID
+    ) {
+      throw new Error('Vui lòng nhập mã phiên bản xe hợp lệ.');
     }
     if (price <= 0 || discount > price) {
-      setError('Giá niêm yết phải lớn hơn 0 và chiết khấu không được vượt quá giá xe.');
-      return null;
+      throw new Error('Giá xe phải lớn hơn 0 và chiết khấu không được vượt giá xe.');
     }
-    if ([price, discount, accessories, insurance, registration].some((amount) => amount < 0)) {
-      setError('Các khoản tiền không được là số âm.');
-      return null;
+    if (!amountInputsValid) {
+      throw new Error('Các khoản tiền phải là số hợp lệ, không âm và nằm trong giới hạn cho phép.');
     }
-    if (
-      [price, discount, accessories, insurance, registration].some(
-        (amount) =>
-          amount > MAX_QUOTATION_AMOUNT ||
-          Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-8,
-      )
-    ) {
-      setError('Mỗi khoản tiền tối đa 9.999.999.999.999,99 VNĐ và chỉ hỗ trợ tối đa 2 số lẻ.');
-      return null;
+    if (![price, discount, registration, insurance, accessoriesAmount].every(
+      (amount) => Number.isFinite(amount) && amount <= MAX_AMOUNT,
+    )) {
+      throw new Error('Một hoặc nhiều khoản tiền vượt giới hạn cho phép.');
     }
-    if (!validUntil || Number.isNaN(expiry.getTime()) || expiry <= new Date()) {
-      setError('Ngày hết hiệu lực phải nằm trong tương lai.');
-      return null;
+    if (total > MAX_AMOUNT) {
+      throw new Error('Tổng báo giá vượt giới hạn cho phép.');
     }
     return {
       leadId: selectedLead.id,
-      variantId: id,
+      variantId: Number(variantId),
       basePrice: price,
       discountAmount: discount,
-      accessoriesAmount: accessories,
-      insuranceEstimated: insurance,
+      accessoriesAmount,
       registrationFeeEstimated: registration,
-      validUntil: expiry.toISOString(),
+      insuranceEstimated: insurance,
+      ...(expiry ? { validUntil: expiry.toISOString() } : {}),
     };
   };
 
-  const save = async (submitForProcessing: boolean) => {
+  const saveQuote = async (sendForApproval: boolean) => {
     setError('');
-    setSuccess('');
-    const request = buildRequest();
-    if (!request) return;
+    setSubmitError('');
+    let request: CreateQuotationRequest;
     try {
-      const fingerprint = JSON.stringify(request);
-      const quotation =
-        savedDraft?.fingerprint === fingerprint
-          ? { id: savedDraft.id, quotationCode: savedDraft.code }
-          : await createMutation.mutateAsync(request);
-      setSavedDraft({ id: quotation.id, code: quotation.quotationCode, fingerprint });
-      if (!submitForProcessing) {
-        setSuccess(`Đã lưu báo giá ${quotation.quotationCode} ở trạng thái nháp.`);
+      request = createRequest();
+    } catch (cause) {
+      setError(apiError(cause));
+      return;
+    }
+    try {
+      const created = await createMutation.mutateAsync(request);
+      if (!sendForApproval) {
+        setCompletedQuote(created);
         return;
       }
-      const submitted = await submitMutation.mutateAsync(quotation.id);
-      setSavedDraft(null);
-      setSuccess(
-        submitted.requiresManagerApproval
-          ? `Báo giá ${submitted.quotationCode} đã được chuyển quản lý duyệt.`
-          : `Báo giá ${submitted.quotationCode} đã qua bước duyệt theo chính sách hệ thống.`,
-      );
+      try {
+        const submitted = await submitMutation.mutateAsync(created.id);
+        setCompletedQuote(submitted);
+      } catch (cause) {
+        setCompletedQuote(created);
+        setSubmitError(
+          `Báo giá ${created.quotationCode} đã được lưu nháp, nhưng chưa trình duyệt được: ${apiError(cause)}`,
+        );
+      }
     } catch (cause) {
-      setError(quoteError(cause));
+      setError(apiError(cause));
     }
   };
 
-  const leadError = leadsQuery.error ? quoteError(leadsQuery.error) : '';
+  const onSaveDraft = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void saveQuote(false);
+  };
+
+  const startAnotherQuote = () => {
+    setCompletedQuote(null);
+    setError('');
+    setSubmitError('');
+    setSelectedLead(null);
+    setLeadSearch('');
+    setVariantId('');
+    setModelName('');
+    setBasePrice('');
+    setDiscountAmount('0');
+    setRegistrationFeeEstimated('0');
+    setInsuranceEstimated('0');
+    setAccessoriesAmountInput('0');
+  };
 
   return (
-    <div className="min-h-full bg-slate-50/60 pb-24">
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 lg:px-8">
-        <PageHeader
-          eyebrow="Kinh doanh · Báo giá"
-          title="Tạo báo giá mới"
-          sub="Chọn khách hàng, cấu hình xe và kiểm tra tổng chi phí dự kiến trước khi lưu."
-          actions={
-            <Button type="button" variant="outline" onClick={() => navigate('/staff/sales/quotes')}>
-              <ArrowLeft size={15} /> Quay lại
-            </Button>
-          }
-        />
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 pb-8">
+      <PageHeader
+        eyebrow="Kinh doanh · Báo giá"
+        title="Tạo báo giá mới"
+        sub="Chọn khách hàng, cấu hình xe và kiểm tra tổng chi phí dự kiến trước khi lưu."
+        actions={
+          <>
+            <Link
+              to="/staff/sales/quotes"
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-[11.5px] font-bold text-ink transition hover:bg-slate-50"
+            >
+              <ArrowLeft size={14} /> Quay lại
+            </Link>
+            {completedQuote ? (
+              <Button onClick={startAnotherQuote}>
+                <FilePlus2 size={14} /> Tạo báo giá khác
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
-        <div className="grid gap-2 sm:grid-cols-4">
-          {[
-            ['01', 'Khách hàng'],
-            ['02', 'Thông tin xe'],
-            ['03', 'Giá & chi phí'],
-            ['04', 'Xác nhận'],
-          ].map(([step, label], index) => (
-            <div key={step} className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2.5">
-              <span className={`grid h-7 w-7 place-items-center rounded-full text-[10px] font-extrabold ${index < 3 ? 'bg-brand-700 text-white' : 'bg-brand-50 text-brand-700'}`}>
-                {index < 3 ? <Check size={14} /> : step}
-              </span>
-              <span className="text-[11.5px] font-bold text-ink">{label}</span>
-              {index < 3 ? <span className="ml-auto hidden h-px flex-1 bg-line sm:block" /> : null}
-            </div>
-          ))}
-        </div>
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-white p-2 sm:grid-cols-4">
+        {[
+          ['01', 'Khách hàng'],
+          ['02', 'Thông tin xe'],
+          ['03', 'Chi tiết giá'],
+          ['04', 'Xác nhận'],
+        ].map(([step, title], index) => (
+          <div
+            key={step}
+            className={`flex items-center gap-2 rounded-xl px-3 py-2.5 ${
+              index === 0 ? 'bg-brand-50 text-brand-800' : 'text-muted'
+            }`}
+          >
+            <span
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                index === 0 ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {step}
+            </span>
+            <span className="text-[11px] font-bold">{title}</span>
+          </div>
+        ))}
+      </div>
 
-        <form
-          className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save(false);
-          }}
+      {completedQuote ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3"
         >
-          <div className="space-y-4">
-            <Card className="p-5 sm:p-6">
-              <SectionTitle
-                step="1"
-                icon={<UserRound size={18} />}
-                title="Thông tin khách hàng"
-                description="Chỉ chọn Lead được phân công; thông tin liên hệ được lấy tự động."
-              />
-              {leadError ? <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-[12px] text-red-700">{leadError}</p> : null}
-                      {!canUseSalesApi ? (
-                        <p role="alert" className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
-                          Cần đăng nhập bằng tài khoản Sales thật để tải Lead và tạo báo giá.
-                        </p>
-                      ) : null}
-              {leadsQuery.isLoading ? (
-                <p className="rounded-xl bg-slate-50 px-4 py-3 text-[12px] text-muted">Đang tải Lead được phân công…</p>
-              ) : (
-                <>
-                  <label className="relative block">
-                    <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+          <div className="flex items-start gap-3">
+            <BadgeCheck size={19} className="mt-0.5 shrink-0 text-emerald-700" />
+            <div>
+              <p className="text-[13px] font-extrabold text-emerald-900">
+                Báo giá {completedQuote.quotationCode} đã được{' '}
+                {completedQuote.approvalStatus === 'DRAFT' ? 'lưu nháp' : 'trình xử lý'}.
+              </p>
+              <p className="mt-1 text-[11px] text-emerald-800">
+                Trạng thái: {completedQuote.approvalStatus}
+                {completedQuote.requiresManagerApproval ? ' · Cần quản lý phê duyệt' : ''}
+              </p>
+            </div>
+          </div>
+          <Button size="sm" variant="outline" onClick={startAnotherQuote}>
+            Tạo báo giá khác
+          </Button>
+        </div>
+      ) : null}
+
+      {error || submitError ? (
+        <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] leading-5 text-red-800">
+          <CircleAlert size={16} className="mt-0.5 shrink-0" />
+          <span>{error || submitError}</span>
+        </div>
+      ) : null}
+
+      <form onSubmit={onSaveDraft} className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Section
+            step={1}
+            title="Thông tin khách hàng"
+            description="Chọn khách hàng, thông tin sẽ được tự động lấy từ hồ sơ."
+            icon={<UserRound size={17} />}
+          >
+            {selectedLead ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-brand-50/60 p-3.5">
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-brand-700 shadow-sm">
+                    <UserRound size={16} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-[13px] font-extrabold text-ink">{leadName(selectedLead)}</p>
+                      <Badge tone="brand">{selectedLead.leadCode}</Badge>
+                    </div>
+                    <p className="mt-1 text-[11px] text-muted">
+                      {leadPhone(selectedLead)}
+                      {selectedLead.customer?.email || selectedLead.contactEmail
+                        ? ` · ${selectedLead.customer?.email ?? selectedLead.contactEmail}`
+                        : ''}
+                    </p>
+                    {selectedLead.contactAddress ? (
+                      <p className="mt-1 text-[11px] text-muted">{selectedLead.contactAddress}</p>
+                    ) : null}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedLead(null);
+                    setLeadSearch('');
+                    setError('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-brand-800 transition hover:bg-white"
+                >
+                  Đổi Lead <ChevronDown size={13} />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <label className="relative block text-[11.5px] font-bold text-ink">
+                    Tìm khách hàng / Lead
+                    <Search size={15} className="absolute left-3 top-[37px] text-muted" />
                     <input
                       value={leadSearch}
                       onChange={(event) => setLeadSearch(event.target.value)}
-                      className={`${fieldClass} pl-10`}
-                      placeholder="Tìm theo tên, số điện thoại hoặc mã Lead"
-                      aria-label="Tìm khách hàng hoặc Lead"
+                      className={`${fieldClass} pl-9`}
+                      placeholder="Tên, số điện thoại hoặc mã Lead..."
+                      autoComplete="off"
                     />
                   </label>
-                  <label className="mt-3 block text-[11px] font-bold text-ink">
+                  <label className="block text-[11.5px] font-bold text-ink">
                     Khách hàng / Lead <span className="text-red-600">*</span>
-                    <span className="relative mt-1.5 block">
+                    <span className="relative block">
                       <select
                         required
-                        value={leadId}
-                        onChange={(event) => onLeadChange(event.target.value)}
+                        value=""
+                        disabled={!apiReady || leadsQuery.isLoading || selectableLeads.length === 0}
+                        onChange={(event) => {
+                          const lead = selectableLeads.find((item) => item.id === event.target.value);
+                          if (lead) {
+                            setSelectedLead(lead);
+                            setError('');
+                          }
+                        }}
                         className={`${fieldClass} appearance-none pr-10`}
                       >
-                        <option value="">Chọn Lead đang phụ trách</option>
-                        {filteredLeads.map((lead) => (
+                        <option value="">
+                          {leadsQuery.isLoading ? 'Đang tải danh sách Lead...' : 'Chọn Lead đang phụ trách'}
+                        </option>
+                        {selectableLeads.map((lead) => (
                           <option key={lead.id} value={lead.id}>
-                            {customerName(lead)} · {lead.leadCode}
+                            {leadName(lead)} · {lead.leadCode} · {leadPhone(lead)}
                           </option>
                         ))}
                       </select>
-                      <ChevronDown size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-muted" />
+                      <ChevronDown
+                        size={15}
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted"
+                      />
                     </span>
                   </label>
-                  {selectedLead ? (
-                    <div className="mt-3 grid gap-2 rounded-xl border border-brand-100 bg-brand-50/60 p-4 sm:grid-cols-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Khách hàng</p>
-                        <p className="mt-1 text-[13px] font-extrabold text-ink">{customerName(selectedLead)}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Số điện thoại</p>
-                        <p className="mt-1 text-[13px] font-semibold text-ink">{customerPhone(selectedLead)}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã Lead</p>
-                        <p className="mt-1 text-[12px] font-semibold text-brand-700">{selectedLead.leadCode}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Email</p>
-                        <p className="mt-1 truncate text-[12px] font-medium text-ink">
-                          {selectedLead.customer?.email ?? selectedLead.contactEmail ?? 'Chưa cập nhật'}
-                        </p>
-                      </div>
-                    </div>
-                  ) : null}
-                  {!leadsQuery.isLoading && !leadsQuery.isError && filteredLeads.length === 0 ? (
-                    <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800">
-                      Không tìm thấy Lead phù hợp đang được phân công.
-                    </p>
-                  ) : null}
-                </>
-              )}
-            </Card>
-
-            <Card className="p-5 sm:p-6">
-              <SectionTitle
-                step="2"
-                icon={<CarFront size={19} />}
-                title="Thông tin xe"
-                description="Báo giá gắn với phiên bản xe; chưa cần chọn VIN hoặc giữ xe."
-              />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-[11.5px] font-bold text-ink">
-                  Dòng xe quan tâm
-                  <span className="relative mt-1.5 block">
-                    <select
-                      value={modelId}
-                      onChange={(event) => setModelId(event.target.value)}
-                      className={`${fieldClass} appearance-none pr-10`}
-                    >
-                      <option value="">Chọn dòng xe</option>
-                      {models.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.manufacturer} {model.modelName} · {model.segment}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-muted" />
-                  </span>
-                </label>
-                <label className="block text-[11.5px] font-bold text-ink">
-                  Mã phiên bản xe <span className="text-red-600">*</span>
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={variantId}
-                    onChange={(event) => setVariantId(event.target.value)}
-                    className={fieldClass}
-                    placeholder="Nhập mã phiên bản"
-                  />
-                </label>
-              </div>
-              {selectedModel ? (
-                <div className="mt-3 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-[11px] text-muted">
-                  <CarFront size={15} className="shrink-0 text-brand-700" />
-                  Đang chọn {selectedModel.manufacturer} {selectedModel.modelName}. Mã phiên bản được kiểm tra bởi Sales API.
                 </div>
-              ) : null}
-              {vehicleModelsQuery.error ? (
-                <p role="alert" className="mt-2 text-[11px] text-red-700">
-                  Không tải được danh mục dòng xe: {quoteError(vehicleModelsQuery.error)}
+                {!apiReady ? (
+                  <p className="mt-2 text-[10.5px] text-muted">Đăng nhập Sales API để tìm Lead.</p>
+                ) : leadIdFromUrl && linkedLeadQuery.isError ? (
+                  <p role="alert" className="mt-2 text-[11px] text-red-700">
+                    Không tải được Lead được liên kết: {apiError(linkedLeadQuery.error)}
+                  </p>
+                ) : leadsQuery.isError ? (
+                  <p role="alert" className="mt-2 text-[11px] text-red-700">
+                    {apiError(leadsQuery.error)}
+                  </p>
+                ) : selectableLeads.length === 0 && !leadsQuery.isLoading ? (
+                  <p className="mt-2 text-[10.5px] text-muted">
+                    {leadSearch.trim()
+                      ? 'Không tìm thấy Lead phù hợp trong phạm vi được cấp.'
+                      : 'Không có Lead đang hoạt động được giao cho bạn.'}
+                  </p>
+                ) : null}
+                <p className="mt-2 text-[10.5px] text-muted">
+                  Chỉ hiển thị Lead đang hoạt động và đã được phân công; backend sẽ kiểm tra lại quyền sở hữu khi lưu.
                 </p>
-              ) : null}
-              <div className="mt-3 flex gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-[11px] leading-5 text-blue-900">
-                <Info size={15} className="mt-0.5 shrink-0" />
-                Danh mục phiên bản/VIN chưa được cung cấp cho màn hình này; không chọn VIN ở bước báo giá. Phiên bản sẽ được backend kiểm tra khi lưu.
-              </div>
-            </Card>
+              </>
+            )}
+          </Section>
 
-            <Card className="p-5 sm:p-6">
-              <SectionTitle
-                step="3"
-                icon={<ClipboardList size={18} />}
-                title="Giá bán và chi phí"
-                description="Nhập các khoản dự kiến; hệ thống tính tổng ngay và backend áp dụng chính sách duyệt."
-              />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <AmountField label="Giá niêm yết" required value={basePrice} onChange={setBasePrice} />
-                <AmountField
-                  label="Chiết khấu"
-                  value={discountAmount}
-                  onChange={setDiscountAmount}
-                  helper="Backend sẽ kiểm tra hạn mức khi trình duyệt."
-                />
-                <AmountField label="Tổng phụ kiện" value={accessoriesAmount} onChange={setAccessoriesAmount} />
-                <AmountField label="Bảo hiểm dự kiến" value={insuranceEstimated} onChange={setInsuranceEstimated} />
-                <AmountField
-                  label="Lệ phí đăng ký dự kiến"
-                  value={registrationFeeEstimated}
-                  onChange={setRegistrationFeeEstimated}
-                  helper="Khoản thu hộ – chi hộ, tạm tính."
-                />
-              </div>
-              <div className="mt-4 flex gap-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-[11px] leading-5 text-amber-900">
-                <Info size={15} className="mt-0.5 shrink-0" />
-                API hiện lưu tổng phụ kiện, bảo hiểm và lệ phí; chưa nhận danh sách từng món, màu xe, số lượng, ghi chú hay điều khoản tùy chỉnh.
-              </div>
-            </Card>
-
-            <Card className="p-5 sm:p-6">
-              <SectionTitle
-                step="4"
-                icon={<FileCheck2 size={18} />}
-                title="Hiệu lực và xác nhận"
-                description="Ngày hết hiệu lực được lưu cùng báo giá. Có thể lưu nháp hoặc gửi qua quy trình duyệt của backend."
-              />
-              <label className="block max-w-sm text-[11.5px] font-bold text-ink">
-                Báo giá có hiệu lực đến <span className="text-red-600">*</span>
+          <Section
+            step={2}
+            title="Thông tin xe"
+            description="Nhập dòng xe quan tâm và mã phiên bản để lập báo giá."
+            icon={<CarFront size={18} />}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-[11.5px] font-bold text-ink">
+                Dòng xe quan tâm
                 <input
-                  required
-                  type="datetime-local"
-                  min={expiryMin}
-                  value={validUntil}
-                  onChange={(event) => setValidUntil(event.target.value)}
+                  value={modelName}
+                  onChange={(event) => setModelName(event.target.value)}
                   className={fieldClass}
+                  placeholder="Chọn dòng xe"
                 />
               </label>
-              <p className="mt-3 text-[10.5px] leading-5 text-muted">
-                Hạn mức chiết khấu và trạng thái duyệt được quyết định bởi Sales API; giao diện không tự phê duyệt thay quản lý.
-              </p>
-            </Card>
-          </div>
+              <label className="block text-[11.5px] font-bold text-ink">
+                Mã phiên bản xe <span className="text-red-600">*</span>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  max={MAX_VARIANT_ID}
+                  step="1"
+                  value={variantId}
+                  onChange={(event) => setVariantId(event.target.value)}
+                  className={fieldClass}
+                  placeholder="ID phiên bản trong danh mục"
+                />
+              </label>
+            </div>
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-[10.5px] leading-5 text-blue-900">
+              <Info size={15} className="mt-0.5 shrink-0 text-brand-700" />
+              Danh mục xe và phiên bản chưa được cung cấp trong Sales API; nhập mã phiên bản theo danh mục hiện có.
+            </div>
+          </Section>
 
-          <aside className="space-y-4 xl:sticky xl:top-5">
-            <Card className="overflow-hidden">
-              <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-5 py-5 text-white">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-200">Mekong Auto</p>
-                    <h2 className="mt-1 text-[17px] font-extrabold">Tổng kết báo giá</h2>
-                  </div>
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10">
-                    <FilePlus2 size={20} />
-                  </span>
-                </div>
+          <Section
+            step={3}
+            title="Chi tiết giá bán và chi phí"
+            description="Nhập các khoản dự kiến để hệ thống tự động tính tổng báo giá."
+            icon={<Calculator size={17} />}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <MoneyField
+                label="Giá niêm yết"
+                value={basePrice}
+                onChange={setBasePrice}
+                required
+              />
+              <MoneyField
+                label="Chiết khấu"
+                value={discountAmount}
+                onChange={setDiscountAmount}
+                hint="Backend xác định hạn mức và yêu cầu duyệt."
+              />
+            </div>
+            <div className="my-4 rounded-xl bg-slate-50 p-3.5">
+              <div className="flex items-center justify-between gap-3 text-[11px]">
+                <span className="text-muted">Giá xe sau chiết khấu</span>
+                <span className="font-extrabold tabular-nums text-brand-700">{formatVND(vehicleAfterDiscount)}</span>
               </div>
-              <div className="space-y-4 p-5">
-                <div className="flex justify-between gap-3 text-[11.5px]">
-                  <span className="text-muted">Khách hàng</span>
-                  <span className="max-w-[190px] truncate text-right font-bold text-ink">
-                    {selectedLead ? customerName(selectedLead) : 'Chưa chọn'}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-3 text-[11.5px]">
-                  <span className="text-muted">Xe / phiên bản</span>
-                  <span className="max-w-[190px] truncate text-right font-bold text-ink">
-                    {selectedModel?.modelName ?? (variantId ? `Phiên bản #${variantId}` : 'Chưa chọn')}
-                  </span>
-                </div>
-                <div className="h-px bg-line" />
-                <SummaryLine label="Giá xe sau chiết khấu" value={vehicleNet} />
-                <SummaryLine label="Phụ kiện" value={accessories} />
-                <SummaryLine label="Bảo hiểm" value={insurance} />
-                <SummaryLine label="Lệ phí đăng ký" value={registration} />
-                <div className="rounded-xl bg-blue-50 px-4 py-3.5">
-                  <p className="text-[10.5px] font-bold text-blue-900">TỔNG DỰ KIẾN KHÁCH THANH TOÁN</p>
-                  <p className="mt-1 text-right text-[22px] font-black tracking-tight text-blue-800">{formatVND(total)}</p>
-                </div>
-                <p className="rounded-lg bg-slate-50 px-3 py-2 text-[10.5px] leading-5 text-muted">
-                  Tạm tính, chưa bao gồm các khoản chưa chọn hoặc chưa được API hỗ trợ.
+            </div>
+
+            <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+              <MoneyField
+                label="Tổng phụ kiện"
+                value={accessoriesAmountInput}
+                onChange={setAccessoriesAmountInput}
+              />
+              <MoneyField
+                label="Bảo hiểm dự kiến"
+                value={insuranceEstimated}
+                onChange={setInsuranceEstimated}
+              />
+              <MoneyField
+                label="Lệ phí đăng ký dự kiến"
+                value={registrationFeeEstimated}
+                onChange={setRegistrationFeeEstimated}
+              />
+            </div>
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-[10.5px] leading-5 text-amber-900">
+              <Info size={15} className="mt-0.5 shrink-0" />
+              Phí đăng ký và bảo hiểm là ước tính do nhân viên nhập; xác nhận số tiền thực tế theo địa phương và lựa chọn của khách.
+            </div>
+          </Section>
+
+          <Section
+            step={4}
+            title="Hiệu lực và xác nhận"
+            description="Kiểm tra thời hạn áp dụng của báo giá trước khi lưu hoặc trình duyệt."
+            icon={<FileCheck2 size={17} />}
+          >
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,240px)_1fr]">
+              <label className="block text-[11.5px] font-bold text-ink">
+                Ngày hết hiệu lực
+                <input
+                  type="date"
+                  min={today}
+                  value={validUntil.slice(0, 10)}
+                  onChange={(event) =>
+                    setValidUntil(event.target.value ? `${event.target.value}T23:59` : '')
+                  }
+                  className={fieldClass}
+                />
+                <span className="mt-1 block text-[10px] font-normal text-muted">
+                  Báo giá hết hiệu lực sau ngày đã chọn.
+                </span>
+              </label>
+              <div className="rounded-xl border border-line bg-slate-50/80 p-3.5">
+                <p className="flex items-center gap-2 text-[11px] font-extrabold text-ink">
+                  <ShieldCheck size={15} className="text-brand-700" /> Lưu ý trước khi gửi
+                </p>
+                <ul className="mt-2 space-y-1.5 text-[10.5px] leading-5 text-muted">
+                  <li>• Giá và chương trình có thể thay đổi theo chính sách.</li>
+                  <li>• Lệ phí đăng ký là tạm tính.</li>
+                  <li>• Chính sách chiết khấu sẽ được kiểm tra khi trình duyệt.</li>
+                </ul>
+              </div>
+            </div>
+          </Section>
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
+          <Card className="overflow-hidden">
+            <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-brand-900 px-5 py-5 text-white">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-200">Mekong Auto</p>
+              <h2 className="mt-1 text-lg font-extrabold">Tổng kết báo giá</h2>
+              <p className="mt-1 text-[11px] text-slate-300">Dự toán cập nhật theo thông tin bên trái</p>
+            </div>
+            <div className="space-y-3 p-4">
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Khách hàng</span>
+                <span className="max-w-[65%] truncate text-right font-semibold text-ink">
+                  {selectedLead ? leadName(selectedLead) : 'Chưa chọn'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 border-b border-line pb-3 text-[11px]">
+                <span className="text-muted">Xe / phiên bản</span>
+                <span className="max-w-[65%] truncate text-right font-semibold text-ink">
+                  {modelName || variantId
+                    ? `${modelName || 'Xe'}${variantId ? ` · ${variantId}` : ''}`
+                    : 'Chưa chọn'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Giá xe sau chiết khấu</span>
+                <span className="font-bold tabular-nums text-ink">{formatVND(vehicleAfterDiscount)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Phụ kiện</span>
+                <span className="font-bold tabular-nums text-ink">{formatVND(accessoriesAmount)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Bảo hiểm</span>
+                <span className="font-bold tabular-nums text-ink">{formatVND(insurance)}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Lệ phí đăng ký</span>
+                <span className="font-bold tabular-nums text-ink">{formatVND(registration)}</span>
+              </div>
+              <div className="rounded-xl border border-brand-100 bg-brand-50 px-3.5 py-3">
+                <p className="text-[10px] font-bold text-brand-800">TỔNG DỰ KIẾN KHÁCH THANH TOÁN</p>
+                <p className="mt-1 text-right text-2xl font-black tabular-nums tracking-tight text-brand-800">
+                  {formatVND(total)}
                 </p>
               </div>
-            </Card>
-
-            <Card className="space-y-2 p-4">
-              <h3 className="mb-3 flex items-center gap-2 text-[12px] font-extrabold text-ink">
-                <ShieldCheck size={16} className="text-brand-700" /> Thao tác báo giá
-              </h3>
-              <Button type="button" variant="outline" className="w-full justify-center" onClick={() => setPreviewOpen(true)}>
+              <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-[10px] leading-5 text-muted">
+                <Info size={14} className="mt-0.5 shrink-0 text-brand-700" />
+                Tổng trên là dự kiến. Backend tính và lưu giá xe, chiết khấu, phụ kiện, bảo hiểm và lệ phí.
+              </div>
+            </div>
+          </Card>
+          <Card className="p-4">
+            <h2 className="mb-3 text-[12px] font-extrabold text-ink">Thao tác báo giá</h2>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full justify-center"
+                disabled={!selectedLead || !price}
+                onClick={() => setPreviewOpen(true)}
+              >
                 Xem trước báo giá
               </Button>
-              <Button type="button" className="w-full justify-center" disabled={busy || leadsQuery.isLoading} onClick={() => void save(false)}>
+              <Button
+                type="submit"
+                className="w-full justify-center"
+                disabled={isPending || Boolean(completedQuote) || !canSave}
+              >
                 <FilePlus2 size={15} />
-                {createMutation.isPending ? 'Đang lưu nháp…' : 'Lưu báo giá nháp'}
+                {createMutation.isPending ? 'Đang lưu nháp…' : 'Lưu bản nháp'}
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                className="w-full justify-center border-brand-700 text-brand-800 hover:bg-brand-50"
-                disabled={busy || leadsQuery.isLoading}
-                onClick={() => void save(true)}
+                className="w-full justify-center"
+                disabled={isPending || Boolean(completedQuote) || !canSave}
+                onClick={() => void saveQuote(true)}
               >
-                <BadgeCheck size={15} />
-                {busy ? 'Đang xử lý…' : 'Trình duyệt báo giá'}
-              </Button>
-              <p className="px-1 pt-1 text-center text-[10px] leading-4 text-muted">
-                Gửi khách qua email chưa được hỗ trợ bởi API hiện tại.
-              </p>
-              {error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[11px] text-red-700">{error}</p> : null}
-              {success ? <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">{success}</p> : null}
-            </Card>
-          </aside>
-        </form>
-
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 px-4 py-3 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] backdrop-blur sm:px-6">
-          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">
-            <div className="hidden min-w-0 sm:block">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Tổng dự kiến</p>
-              <p className="truncate text-[15px] font-extrabold text-brand-800">{formatVND(total)}</p>
-            </div>
-            <div className="ml-auto flex gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => navigate('/staff/sales/quotes')}>
-                Hủy
-              </Button>
-              <Button type="button" size="sm" disabled={busy} onClick={() => void save(false)}>
-                {busy ? 'Đang xử lý…' : 'Lưu nháp'}
+                <ShieldCheck size={15} />
+                {submitMutation.isPending ? 'Đang trình duyệt…' : 'Trình duyệt báo giá'}
               </Button>
             </div>
-          </div>
-        </div>
-      </div>
+            <p className="mt-3 text-center text-[10px] leading-4 text-muted">
+              Yêu cầu phê duyệt được xác định theo chính sách chiết khấu của hệ thống.
+            </p>
+          </Card>
+        </aside>
+      </form>
 
       {previewOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
-          <section role="dialog" aria-modal="true" aria-labelledby="quote-preview-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700">Mekong Auto · Dự thảo</p>
-                <h2 id="quote-preview-title" className="mt-1 text-xl font-black text-ink">Xem trước báo giá</h2>
-              </div>
-              <button type="button" aria-label="Đóng xem trước" onClick={() => setPreviewOpen(false)} className="rounded-lg p-2 text-muted hover:bg-slate-100">×</button>
-            </div>
-            <div className="mt-5 space-y-3 rounded-xl border border-line p-4">
-              <PreviewLine label="Khách hàng" value={selectedLead ? customerName(selectedLead) : 'Chưa chọn khách hàng'} />
-              <PreviewLine label="Số điện thoại" value={selectedLead ? customerPhone(selectedLead) : '—'} />
-              <PreviewLine label="Dòng xe" value={selectedModel?.modelName ?? 'Chưa chọn'} />
-              <PreviewLine label="Mã phiên bản" value={variantId || 'Chưa nhập'} />
-              <div className="h-px bg-line" />
-              <PreviewLine label="Giá xe sau chiết khấu" value={formatVND(vehicleNet)} />
-              <PreviewLine label="Phụ kiện · Bảo hiểm · Đăng ký" value={formatVND(accessories + insurance + registration)} />
-              <div className="flex items-center justify-between rounded-lg bg-blue-50 px-3 py-3">
-                <span className="text-[12px] font-extrabold text-blue-950">Tổng dự kiến</span>
-                <span className="text-[16px] font-black text-blue-800">{formatVND(total)}</span>
-              </div>
-              <p className="text-[10px] leading-4 text-muted">Giá và các khoản phí chỉ là ước tính, chịu chính sách duyệt và thời hạn hiệu lực của hệ thống.</p>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <Button type="button" onClick={() => setPreviewOpen(false)}>Tiếp tục chỉnh sửa</Button>
-            </div>
-          </section>
-        </div>
+        <QuotePreview
+          lead={selectedLead}
+          modelName={modelName}
+          variantId={variantId}
+          basePrice={price}
+          discountAmount={discount}
+          accessoriesAmount={accessoriesAmount}
+          insuranceEstimated={insurance}
+          registrationFeeEstimated={registration}
+          total={total}
+          validUntil={validUntil ? new Date(validUntil).toLocaleDateString('vi-VN') : ''}
+          onClose={() => setPreviewOpen(false)}
+        />
       ) : null}
-    </div>
-  );
-}
-
-function SummaryLine({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex items-center justify-between gap-3 text-[11.5px]">
-      <span className="text-muted">{label}</span>
-      <span className="font-bold tabular-nums text-ink">{formatVND(value)}</span>
-    </div>
-  );
-}
-
-function PreviewLine({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4 text-[11.5px]">
-      <span className="text-muted">{label}</span>
-      <span className="text-right font-semibold text-ink">{value}</span>
     </div>
   );
 }
