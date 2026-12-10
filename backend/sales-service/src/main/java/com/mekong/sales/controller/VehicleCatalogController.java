@@ -5,6 +5,7 @@ import com.mekong.sales.dto.response.ApiResponse;
 import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
 import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/sales/vehicle-catalog")
+@ConditionalOnProperty(prefix = "sales.vehicle", name = "dev-jdbc-enabled", havingValue = "true")
 public class VehicleCatalogController {
     private static final String READ = "hasAnyRole('CAR_SALES_STAFF','SALES_MANAGER','GENERAL_MANAGER')";
 
