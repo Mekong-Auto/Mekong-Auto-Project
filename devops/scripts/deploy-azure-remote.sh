@@ -70,8 +70,8 @@ for src_dir in ai-service backend frontend mobile-app; do
   fi
 done
 
-sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
-chmod +x devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
+sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/scripts/*.py devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
+chmod +x devops/docker/database-init.sh devops/scripts/*.sh devops/scripts/*.py 2>/dev/null || true
 
 PREV_TAG=""
 if [[ -f .current_image_tag ]]; then
@@ -178,6 +178,12 @@ if [[ "$READY" == "1" ]] && ./devops/scripts/smoke-test-linux.sh --domain "$BASE
 else
   echo "SMOKE TEST FAILED for ${NEW_TAG}!" >&2
   "${COMPOSE_RUN_CMD[@]}" ps || true
+  if [[ -f devops/scripts/send-gmail-alert.py ]] && command -v python3 >/dev/null 2>&1; then
+    python3 devops/scripts/send-gmail-alert.py \
+      --env-file devops/docker/.env \
+      --subject "[Mekong Auto 3S] [ROLLBACK] Deploy Azure VM bị hoàn tác (${NEW_TAG})" \
+      --body "Deploy bản ${NEW_TAG} không vượt qua HTTPS smoke test và đang tự động rollback về ${PREV_TAG:-none}. Thời điểm: $(date '+%Y-%m-%d %H:%M:%S %Z')" || true
+  fi
   if [[ -n "$PREV_TAG" && "$PREV_TAG" != "$NEW_TAG" ]]; then
     echo "Rolling back to previous verified tag: ${PREV_TAG}..." >&2
     export IMAGE_TAG="$PREV_TAG"

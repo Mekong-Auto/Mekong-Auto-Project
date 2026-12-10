@@ -1,0 +1,297 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: Mekong Auto 3S Infrastructure & SLA
+    folder: Mekong Auto 3S
+    interval: 30s
+    rules:
+      - uid: mekong-core-container-down
+        title: Mekong Core Container Down (< 14 running)
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "Một hoặc nhiều container cốt lõi Mekong Auto 3S đã dừng hoạt động!"
+          description: "Số container ứng dụng cốt lõi đang chạy (qua cAdvisor) giảm xuống dưới 14 (hiện tại: {{ $values.B.Value }}). Kiểm tra ngay trên Azure VM bằng `docker ps -a`."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'count(container_memory_working_set_bytes{name=~"mekong-(postgres-17|redis|minio|mockoon-oem|ai-service|identity-service|sales-service|parts-service|workshop-service|api-gateway|customer-portal|staff-portal|mobile-web|caddy)"})'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 14
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-scrape-target-down
+        title: Prometheus Scrape Target Down (up == 0)
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "Target giám sát {{ $labels.job }} ({{ $labels.instance }}) bị mất kết nối!"
+          description: "Prometheus không thu thập được metric từ target {{ $labels.job }} quá 1 phút."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: up
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 1
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-vm-ram-high
+        title: Azure VM RAM Usage > 85%
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "RAM máy chủ Azure VM vượt ngưỡng 85%!"
+          description: "Mức sử dụng RAM thực tế trên Azure VM vượt 85% liên tục quá 5 phút (hiện tại: {{ $values.B.Value }}%). Kiểm tra `docker stats --no-stream`."
+        labels:
+          severity: warning
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 85
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-vm-disk-high
+        title: Azure VM Disk Root (/) > 85%
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Ổ đĩa gốc (/) của Azure VM vượt ngưỡng 85%!"
+          description: "Dung lượng ổ đĩa root vượt 85% (hiện tại: {{ $values.B.Value }}%). Kiểm tra Docker image cache (`docker system df`) và thư mục backup."
+        labels:
+          severity: warning
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '(1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay|squashfs|rootfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay|squashfs|rootfs"})) * 100'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 85
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-https-5xx-spike
+        title: HTTPS 5xx Error Rate > 5% (Caddy)
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Tỷ lệ lỗi HTTP 5xx qua Caddy vượt 5%!"
+          description: "Tỷ lệ phản hồi 5xx trên các tên miền *.mekongauto3s.id.vn vượt 5% liên tục 2 phút (hiện tại: {{ $values.B.Value }}%)."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '100 * ((sum(rate(caddy_http_request_duration_seconds_count{code=~"5.."}[2m])) or vector(0)) / clamp_min(sum(rate(caddy_http_request_duration_seconds_count[2m])) or vector(1), 0.001))'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 5
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
