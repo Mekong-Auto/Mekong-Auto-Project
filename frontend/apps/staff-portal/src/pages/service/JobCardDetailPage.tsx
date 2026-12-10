@@ -1,17 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Ban,
+  CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   History,
   Image as ImageIcon,
+  ListChecks,
   PackageSearch,
   Pencil,
+  Plus,
   Send,
+  ShieldCheck,
   Star,
   Wrench,
 } from 'lucide-react';
@@ -55,8 +60,29 @@ import {
 } from '../../features/service/quotation/quotation-utils';
 import { QuotationComposer } from '../../features/service/quotation/QuotationComposer';
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
-
-const FLOW = ['INTAKE', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS', 'QC_PENDING', 'QC_PASSED', 'PAYMENT_PENDING', 'COMPLETED', 'CLOSED'];
+import {
+  FLOW_LANE_META,
+  REQUEST_MODE_LABEL,
+  REQUEST_MODE_OPTIONS,
+  deriveLane,
+  diagnosisNotes,
+  diagnosisStateOf,
+  diagnosisTasksOf,
+  encodeDiagnosisBrief,
+  encodeFlowMeta,
+  flowStages,
+  handoffChecklist,
+  isDiagnosisTask,
+  parseFindingLines,
+  parseFlowMeta,
+  promisedAtOf,
+  quotationSendGuard,
+  stageIndex,
+  suggestRequestMode,
+  tasksNeedingCatalogPrice,
+  type FlowMeta,
+  type RequestMode,
+} from '../../features/service/workflow/reception-flow';
 
 /** BE chặn sửa/huỷ Job Card ở các trạng thái này (JobCardService.updateDetails/cancel). */
 const LOCKED_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING'];
@@ -130,9 +156,23 @@ export function JobCardDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [taskEdit, setTaskEdit] = useState<StaffJobTask | null>(null);
-  const [taskEditForm, setTaskEditForm] = useState({ taskName: '', standardLaborHours: '', notes: '' });
+  const [taskEditForm, setTaskEditForm] = useState({
+    taskName: '',
+    standardLaborHours: '',
+    notes: '',
+    operationCode: '',
+  });
   const [taskCancel, setTaskCancel] = useState<StaffJobTask | null>(null);
   const [taskCancelReason, setTaskCancelReason] = useState('');
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffForm, setHandoffForm] = useState({
+    requestMode: 'INSPECT_THEN_REPAIR' as RequestMode,
+    promisedAt: '',
+    advisorNote: '',
+    keyReceived: true,
+  });
+  const [findingsDraft, setFindingsDraft] = useState('');
+  const [findingsError, setFindingsError] = useState('');
 
   const jobQuery = useQuery({
     queryKey: ['staff-job-card', id],
@@ -215,6 +255,17 @@ export function JobCardDetailPage() {
   const finishedCount = tasks.filter((task) => task.status === 'FINISHED').length;
   const defaultRate = tasks[0]?.hourlyRate ?? 200000;
   const assignableTasks = tasks.filter((task) => task.status === 'PENDING' || task.status === 'DISPATCHED');
+  const diagnosisSignature = diagnosisTasksOf(tasks)
+    .map((task) => `${task.id}:${task.status}:${task.notes ?? ''}`)
+    .join('|');
+
+  // Kết quả kiểm tra nằm trong ghi chú hạng mục DIAGNOSIS; đồng bộ lại khi BE trả bản mới
+  // (KTV/quản đốc cập nhật) để cố vấn lập báo giá trên đúng dữ liệu.
+  useEffect(() => {
+    setFindingsDraft(diagnosisNotes(tasksQuery.data ?? []));
+    setFindingsError('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diagnosisSignature]);
 
   const notify = (message: string) => {
     setFlash(message);
@@ -228,6 +279,11 @@ export function JobCardDetailPage() {
 
   const sendMutation = useMutation({
     mutationFn: async (quotation: StaffQuotation) => {
+      // Cổng FE: chặn gửi báo giá khi hạng mục còn 0 giờ/0đ (BE sẽ tính tiền công = 0).
+      const guard = quotationSendGuard(tasksQuery.data ?? []);
+      if (guard.blockers.length > 0) {
+        throw new Error(guard.blockers[0]);
+      }
       const sent = await sendStaffQuotation(quotation.id);
       if (jobQuery.data?.status === 'INTAKE') {
         await updateStaffJobCardStatus(id, 'QUOTED');
@@ -239,7 +295,13 @@ export function JobCardDetailPage() {
       notify(`Đã gửi báo giá v${sent.quotationVersion} cho khách — chờ khách duyệt trên cổng khách hàng.`);
     },
     onError: (error) => {
-      notify(describeWorkshopError(error, 'Không gửi được báo giá. Tải lại trang rồi thử lại.'));
+      notify(
+        error instanceof ApiError
+          ? describeWorkshopError(error, 'Không gửi được báo giá. Tải lại trang rồi thử lại.')
+          : error instanceof Error
+            ? error.message
+            : 'Không gửi được báo giá. Tải lại trang rồi thử lại.',
+      );
     },
   });
 
@@ -333,12 +395,15 @@ export function JobCardDetailPage() {
   };
 
   const editMutation = useMutation({
-    mutationFn: () =>
-      updateStaffJobCard(id, {
+    mutationFn: () => {
+      // Giữ khối marker luồng (hình thức/hẹn trả/bàn giao) khi cố vấn sửa triệu chứng gốc.
+      const meta = parseFlowMeta(jobQuery.data?.initialSymptoms).meta;
+      return updateStaffJobCard(id, {
         ...(editForm.intakeOdometer.trim() ? { intakeOdometer: Number(editForm.intakeOdometer) } : {}),
         fuelLevel: editForm.fuelLevel,
-        initialSymptoms: editForm.initialSymptoms.trim(),
-      }),
+        initialSymptoms: encodeFlowMeta(editForm.initialSymptoms.trim(), meta),
+      });
+    },
     onSuccess: (updated) => {
       queryClient.setQueryData(['staff-job-card', id], updated);
       void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
@@ -383,16 +448,23 @@ export function JobCardDetailPage() {
       taskName: task.taskName,
       standardLaborHours: String(task.standardLaborHours),
       notes: task.notes ?? '',
+      operationCode: task.operationCode ?? '',
     });
   };
 
   const taskUpdateMutation = useMutation({
     mutationFn: () =>
-      updateStaffJobCardTask(id, taskEdit!.id, {
-        taskName: taskEditForm.taskName.trim(),
-        standardLaborHours: Number(taskEditForm.standardLaborHours),
-        notes: taskEditForm.notes.trim(),
-      }),
+      updateStaffJobCardTask(
+        id,
+        taskEdit!.id,
+        taskEditForm.operationCode
+          ? { operationCode: taskEditForm.operationCode, notes: taskEditForm.notes.trim() }
+          : {
+              taskName: taskEditForm.taskName.trim(),
+              standardLaborHours: Number(taskEditForm.standardLaborHours),
+              notes: taskEditForm.notes.trim(),
+            },
+      ),
     onSuccess: () => {
       setTaskEdit(null);
       void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
@@ -406,6 +478,10 @@ export function JobCardDetailPage() {
 
   const submitTaskEdit = () => {
     setTaskError('');
+    if (taskEditForm.operationCode) {
+      taskUpdateMutation.mutate();
+      return;
+    }
     if (taskEditForm.taskName.trim().length < 2) {
       setTaskError('Tên hạng mục phải có ít nhất 2 ký tự.');
       return;
@@ -430,6 +506,163 @@ export function JobCardDetailPage() {
     onError: (error) => {
       notify(jobCardErrorMessage(error, 'Không huỷ được hạng mục.'));
     },
+  });
+
+  /* ----- Luồng cố vấn sau tiếp nhận: bàn giao, kiểm tra, chuẩn hoá giá, ghi nhận duyệt ----- */
+
+  const saveHandoffMutation = useMutation({
+    mutationFn: () => {
+      const current = jobQuery.data;
+      if (!current) throw new Error('Job Card chưa tải xong.');
+      const mode = handoffForm.requestMode;
+      const meta: FlowMeta = {
+        requestMode: mode,
+        lane: deriveLane(current.serviceType, mode),
+        promisedAt: handoffForm.promisedAt,
+        advisorNote: handoffForm.advisorNote.trim(),
+        keyReceived: handoffForm.keyReceived,
+        handedOffAt: new Date().toISOString(),
+      };
+      return updateStaffJobCard(id, { initialSymptoms: encodeFlowMeta(current.initialSymptoms, meta) });
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
+      setHandoffOpen(false);
+      notify('Đã lưu hình thức xử lý, hẹn trả và ghi chú bàn giao.');
+    },
+    onError: (error) => notify(jobCardErrorMessage(error, 'Không lưu được thông tin bàn giao.')),
+  });
+
+  const createDiagnosisMutation = useMutation({
+    mutationFn: () => {
+      const current = jobQuery.data;
+      if (!current) throw new Error('Job Card chưa tải xong.');
+      const parsed = parseFlowMeta(current.initialSymptoms);
+      const mode = parsed.meta.requestMode ?? suggestRequestMode(current.serviceType, parsed.body, true);
+      return createStaffJobTask(id, {
+        taskName: 'Kiểm tra, chẩn đoán theo yêu cầu khách hàng',
+        standardLaborHours: 0,
+        hourlyRate: 0,
+        taskType: 'DIAGNOSIS',
+        approvalStatus: 'NOT_REQUIRED',
+        sourceType: 'ADVISOR_ADDED',
+        notes: encodeDiagnosisBrief({
+          requestMode: mode,
+          symptoms: parsed.body,
+          checks: ['Đọc lỗi OBD', 'Chạy thử theo triệu chứng', 'Nâng gầm / kiểm tra trực quan'],
+          note: parsed.meta.advisorNote,
+        }),
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      refreshJobCard();
+      notify('Đã tạo việc kiểm tra — quản đốc giao KTV, kết quả nhập ở ô "Kết quả kiểm tra".');
+    },
+    onError: (error) => notify(jobCardErrorMessage(error, 'Không tạo được hạng mục kiểm tra.')),
+  });
+
+  const normalizeLaborMutation = useMutation({
+    mutationFn: async () => {
+      const targets = tasksNeedingCatalogPrice(tasksQuery.data ?? []);
+      let done = 0;
+      for (const task of targets) {
+        if (!task.operationCode) continue;
+        await updateStaffJobCardTask(id, task.id, { operationCode: task.operationCode });
+        done += 1;
+      }
+      return { done, total: targets.length };
+    },
+    onSuccess: ({ done, total }) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      refreshJobCard();
+      notify(`Đã đồng bộ giờ công/đơn giá cho ${done}/${total} hạng mục theo danh mục thao tác.`);
+    },
+    onError: (error) =>
+      notify(jobCardErrorMessage(error, 'Đồng bộ giá bị dừng giữa chừng — kiểm tra lại danh mục thao tác.')),
+  });
+
+  const saveFindingsMutation = useMutation({
+    mutationFn: () => {
+      const text = findingsDraft.trim();
+      if (!text) throw new Error('Nhập kết quả kiểm tra trước khi lưu.');
+      const diagnosis = diagnosisTasksOf(tasksQuery.data ?? []);
+      if (diagnosis.length > 0) {
+        const target = diagnosis[0];
+        if (target.status === 'FINISHED') {
+          throw new Error('Hạng mục kiểm tra đã hoàn thành — tạo hạng mục kiểm tra mới rồi nhập kết quả.');
+        }
+        return updateStaffJobCardTask(id, target.id, { notes: text });
+      }
+      return createStaffJobTask(id, {
+        taskName: 'Kết quả kiểm tra xe',
+        standardLaborHours: 0,
+        hourlyRate: 0,
+        taskType: 'DIAGNOSIS',
+        approvalStatus: 'NOT_REQUIRED',
+        sourceType: 'ADVISOR_ADDED',
+        notes: text,
+      });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      refreshJobCard();
+      notify('Đã lưu kết quả kiểm tra để lập báo giá.');
+    },
+    onError: (error) => {
+      setFindingsError(
+        error instanceof ApiError
+          ? jobCardErrorMessage(error, 'Không lưu được kết quả kiểm tra.')
+          : error instanceof Error
+            ? error.message
+            : 'Không lưu được kết quả kiểm tra.',
+      );
+    },
+  });
+
+  const createFromFindingsMutation = useMutation({
+    mutationFn: async () => {
+      const findings = parseFindingLines(findingsDraft);
+      if (findings.length === 0) throw new Error('Mỗi dòng cần tên hạng mục (ít nhất 2 ký tự).');
+      const fallbackRate = (tasksQuery.data ?? []).find((task) => task.hourlyRate > 0)?.hourlyRate ?? 200000;
+      let created = 0;
+      for (const finding of findings) {
+        await createStaffJobTask(id, {
+          taskName: finding.name.slice(0, 128),
+          standardLaborHours: finding.hours ?? 1,
+          hourlyRate: finding.rate ?? fallbackRate,
+          taskType: 'REPAIR',
+          approvalStatus: 'NOT_REQUIRED',
+          sourceType: 'DIAGNOSIS_FINDING',
+          notes: `Từ kết quả kiểm tra: ${finding.raw}`,
+        });
+        created += 1;
+      }
+      return created;
+    },
+    onSuccess: (created) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      refreshJobCard();
+      notify(`Đã tạo ${created} hạng mục từ kết quả kiểm tra — rà soát giờ công rồi lập báo giá.`);
+    },
+    onError: (error) => {
+      setFindingsError(
+        error instanceof Error ? error.message : 'Không tạo được hạng mục từ kết quả kiểm tra.',
+      );
+    },
+  });
+
+  const recordApprovalMutation = useMutation({
+    mutationFn: () => updateStaffJobCardStatus(id, 'CUSTOMER_APPROVED'),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-quotations', id] });
+      refreshJobCard();
+      notify('Đã ghi nhận khách duyệt — hồ sơ sang quản đốc phân công KTV/khoang.');
+    },
+    onError: (error) => notify(jobCardErrorMessage(error, 'Không chuyển được sang Khách đã duyệt.')),
   });
 
   if (jobQuery.isPending) {
@@ -459,7 +692,6 @@ export function JobCardDetailPage() {
 
   const job = jobQuery.data;
   const vehicle = vehicleQuery.data;
-  const activeStep = FLOW.indexOf(job.status);
   const cancelled = job.status === 'CANCELLED';
   const photos = job.intakePhotos ?? [];
   const history = historyQuery.data ?? [];
@@ -467,6 +699,26 @@ export function JobCardDetailPage() {
   const changeLogs = logsQuery.data ?? [];
   const backorders = backordersQuery.data ?? [];
   const myCsat = (csatQuery.data ?? []).find((item) => item.jobCardId === id) ?? null;
+
+  // Luồng cố vấn: hình thức xử lý + làn + bước hiện tại suy ra từ marker/hạng mục.
+  const flow = parseFlowMeta(job.initialSymptoms);
+  const flowMeta = flow.meta;
+  const requestMode: RequestMode =
+    flowMeta.requestMode ?? suggestRequestMode(job.serviceType, flow.body, tasks.length > 0);
+  const lane = flowMeta.lane ?? deriveLane(job.serviceType, requestMode);
+  const laneMeta = FLOW_LANE_META[lane];
+  const diagnosisState = diagnosisStateOf(tasks);
+  const stages = flowStages(lane);
+  const activeStep = stageIndex({ status: job.status, lane, diagnosisState });
+  const promisedAt = promisedAtOf(job, flowMeta);
+  const checks = handoffChecklist({ job, symptoms: flow.body, meta: flowMeta, tasks, lane });
+  const failedChecks = checks.filter((check) => !check.ok);
+  const guard = quotationSendGuard(tasks);
+  const normalizeTargets = tasksNeedingCatalogPrice(tasks);
+  // Chỉ ghi nhận "khách đã duyệt" khi báo giá hiện hành thực sự được duyệt (tránh chuyển sớm).
+  const approvalReady =
+    Boolean(currentQuotation) &&
+    ['APPROVED', 'PARTIALLY_APPROVED'].includes(String(currentQuotation?.status ?? ''));
 
   return (
     <div className="flex flex-col gap-5">
@@ -495,7 +747,7 @@ export function JobCardDetailPage() {
                     setEditForm({
                       intakeOdometer: job.intakeOdometer != null ? String(job.intakeOdometer) : '',
                       fuelLevel: (job.fuelLevel as StaffFuelLevel | null) ?? 'HALF',
-                      initialSymptoms: job.initialSymptoms ?? '',
+                      initialSymptoms: flow.body,
                     });
                     editMutation.reset();
                     setEditOpen(true);
@@ -530,6 +782,149 @@ export function JobCardDetailPage() {
         </div>
       ) : null}
 
+      <Card>
+        <CardHead
+          title="Luồng cố vấn xử lý"
+          sub={laneMeta.summary}
+          action={<Badge tone={laneMeta.tone}>{laneMeta.label}</Badge>}
+        />
+        <div className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {stages.map((stage, index) => {
+                const done = index < activeStep;
+                const current = index === activeStep;
+                return (
+                  <span
+                    key={stage.id}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-bold',
+                      done && 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                      current && 'border-ink bg-ink text-white',
+                      !done && !current && 'border-line bg-white text-muted',
+                    )}
+                  >
+                    {done ? '✓' : index + 1}. {stage.label}
+                  </span>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+              <span>
+                Hình thức: <strong className="text-ink">{REQUEST_MODE_LABEL[requestMode]}</strong>
+              </span>
+              <span>
+                Hẹn trả:{' '}
+                <strong className="text-ink">{promisedAt ? formatDateTime(promisedAt) : 'chưa chốt'}</strong>
+              </span>
+              <span>
+                Kiểm tra:{' '}
+                <strong className="text-ink">
+                  {!laneMeta.needsInspection
+                    ? 'không cần trước báo giá'
+                    : diagnosisState === 'DONE'
+                      ? 'đã có kết quả'
+                      : diagnosisState === 'WAITING'
+                        ? 'đang chờ KTV'
+                        : 'chưa tạo việc'}
+                </strong>
+              </span>
+            </div>
+            {flowMeta.advisorNote || flowMeta.keyReceived ? (
+              <p className="mt-2 rounded-lg bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+                Bàn giao: {flowMeta.advisorNote?.trim() || '—'}
+                {flowMeta.keyReceived ? ' · đã nhận chìa khóa/giấy tờ xe' : ''}
+              </p>
+            ) : null}
+            {guard.warnings.length > 0 ? (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] font-semibold text-amber-800">
+                {guard.warnings[0]}
+              </p>
+            ) : null}
+            {failedChecks.length > 0 ? (
+              <p className="mt-1.5 text-[10.5px] text-muted">
+                Checklist bàn giao còn {failedChecks.length} mục:{' '}
+                {failedChecks.map((check) => check.label).join(', ')}.
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[10.5px] font-semibold text-emerald-700">
+                Checklist bàn giao đã đủ — sẵn sàng giao quản đốc sau khi khách duyệt.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {canUpdate && editable ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setHandoffForm({
+                    requestMode,
+                    promisedAt: flowMeta.promisedAt ?? '',
+                    advisorNote: flowMeta.advisorNote ?? '',
+                    keyReceived: flowMeta.keyReceived ?? true,
+                  });
+                  saveHandoffMutation.reset();
+                  setHandoffOpen(true);
+                }}
+              >
+                <CalendarClock size={13} /> Sửa bàn giao / hẹn trả
+              </Button>
+            ) : null}
+            {editable && laneMeta.needsInspection && diagnosisState === 'NONE' ? (
+              <Button
+                size="sm"
+                onClick={() => createDiagnosisMutation.mutate()}
+                disabled={createDiagnosisMutation.isPending}
+              >
+                <ClipboardCheck size={13} />{' '}
+                {createDiagnosisMutation.isPending ? 'Đang tạo…' : 'Tạo việc kiểm tra cho KTV'}
+              </Button>
+            ) : null}
+            {editable && normalizeTargets.length > 0 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => normalizeLaborMutation.mutate()}
+                disabled={normalizeLaborMutation.isPending}
+              >
+                <ListChecks size={13} />{' '}
+                {normalizeLaborMutation.isPending
+                  ? 'Đang đồng bộ…'
+                  : `Đồng bộ giá ${normalizeTargets.length} hạng mục`}
+              </Button>
+            ) : null}
+            {job.status === 'QUOTED' && canUpdate && approvalReady ? (
+              <Button
+                size="sm"
+                onClick={() => recordApprovalMutation.mutate()}
+                disabled={recordApprovalMutation.isPending}
+              >
+                <ShieldCheck size={13} />{' '}
+                {recordApprovalMutation.isPending ? 'Đang chuyển…' : 'Ghi nhận khách đã duyệt'}
+              </Button>
+            ) : null}
+            {job.status === 'QUOTED' && canUpdate && !approvalReady ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] font-semibold text-amber-800">
+                Đang chờ khách duyệt báo giá trên cổng khách hàng. Khi khách duyệt, bấm «Ghi nhận khách đã duyệt» để
+                chuyển quản đốc phân công.
+              </p>
+            ) : null}
+            {job.status === 'CUSTOMER_APPROVED' ? (
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[10.5px] font-semibold text-emerald-800">
+                Đã sẵn sàng — quản đốc phân công KTV/khoang rồi kéo sang Thi công.
+              </p>
+            ) : null}
+            {job.status === 'QUOTED' && guard.pendingApprovalTasks.length > 0 ? (
+              <p className="text-[10.5px] text-amber-700">
+                Còn {guard.pendingApprovalTasks.length} hạng mục chờ khách duyệt trên phiếu tiếp nhận — BE sẽ chặn phân
+                công tới khi khách duyệt.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </Card>
+
       <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)_280px]">
         {/* Cột trái: tình trạng tiếp nhận + xe + khách + lịch sử */}
         <div className="flex flex-col gap-4">
@@ -539,8 +934,9 @@ export function JobCardDetailPage() {
               {[
                 ['Số km', job.intakeOdometer != null ? `${job.intakeOdometer.toLocaleString('vi-VN')} km` : '—'],
                 ['Mức xăng', job.fuelLevel ? FUEL_LABELS[job.fuelLevel] ?? job.fuelLevel : '—'],
-                ['Hứa trả khách', job.promisedAt ? formatDateTime(job.promisedAt) : '—'],
+                ['Hứa trả khách', promisedAt ? formatDateTime(promisedAt) : '—'],
                 ['Hình thức', SERVICE_TYPE_LABELS[job.serviceType] ?? job.serviceType],
+                ['Khách chọn', REQUEST_MODE_LABEL[requestMode]],
                 ['Quản đốc', job.foremanId ? 'Đã gán' : 'Chưa gán'],
                 ['KTV', job.technicianNames && job.technicianNames.length > 0 ? job.technicianNames.join(', ') : 'Chưa gán'],
                 ['Khoang', job.bayNumber ?? 'Chưa phân'],
@@ -554,7 +950,7 @@ export function JobCardDetailPage() {
             <div className="border-t border-line px-4 py-3">
               <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Triệu chứng khách khai</p>
               <p className="mt-1.5 whitespace-pre-line text-[11.5px] leading-relaxed text-ink">
-                {job.initialSymptoms?.trim() || 'Không ghi nhận triệu chứng.'}
+                {flow.body.trim() || 'Không ghi nhận triệu chứng.'}
               </p>
             </div>
           </Card>
@@ -665,6 +1061,61 @@ export function JobCardDetailPage() {
 
         {/* Cột giữa: hạng mục + báo giá */}
         <div className="flex flex-col gap-4">
+          {laneMeta.needsInspection && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
+            <Card>
+              <CardHead
+                title="Kết quả kiểm tra của xưởng"
+                sub="KTV báo / quản đốc nhập — mỗi dòng một phát hiện; có thể ghi Tên | giờ công | đơn giá"
+                action={
+                  <Badge tone={diagnosisState === 'DONE' ? 'success' : diagnosisState === 'WAITING' ? 'brand' : 'warn'}>
+                    {diagnosisState === 'DONE' ? 'Đã có kết quả' : diagnosisState === 'WAITING' ? 'Đang kiểm tra' : 'Chưa tạo việc'}
+                  </Badge>
+                }
+              />
+              <div className="px-4 py-3">
+                <Textarea
+                  value={findingsDraft}
+                  onChange={(event) => setFindingsDraft(event.target.value)}
+                  disabled={job.status === 'QUOTED' || saveFindingsMutation.isPending}
+                  placeholder={'Má phanh trước mòn | 1.5 | 200000\nĐĩa phanh xước nhẹ | 1'}
+                />
+                {findingsError ? (
+                  <p className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+                    {findingsError}
+                  </p>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={job.status === 'QUOTED' || saveFindingsMutation.isPending}
+                    onClick={() => {
+                      setFindingsError('');
+                      saveFindingsMutation.mutate();
+                    }}
+                  >
+                    <FileText size={12} /> {saveFindingsMutation.isPending ? 'Đang lưu…' : 'Lưu kết quả'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={job.status === 'QUOTED' || createFromFindingsMutation.isPending}
+                    onClick={() => {
+                      setFindingsError('');
+                      createFromFindingsMutation.mutate();
+                    }}
+                  >
+                    <Plus size={12} />{' '}
+                    {createFromFindingsMutation.isPending ? 'Đang tạo…' : 'Tạo hạng mục từ kết quả'}
+                  </Button>
+                </div>
+                <p className="mt-1.5 text-[10.5px] text-muted">
+                  Mỗi dòng thành một hạng mục REPAIR (mặc định 1 giờ nếu không ghi). Sau khi gửi báo giá, BE khóa sửa
+                  hạng mục — nhập đủ kết quả trước khi gửi khách.
+                </p>
+              </div>
+            </Card>
+          ) : null}
+
           <Card>
             <CardHead
               title="Hạng mục công việc"
@@ -757,6 +1208,13 @@ export function JobCardDetailPage() {
                         {formatVND(task.standardLaborHours * task.hourlyRate)}
                       </span>
                       <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
+                      {isDiagnosisTask(task) ? <Badge tone="neutral">Chẩn đoán</Badge> : null}
+                      {task.approvalStatus === 'PENDING_APPROVAL' ? (
+                        <Badge tone="warn">Chờ khách duyệt</Badge>
+                      ) : null}
+                      {!isDiagnosisTask(task) && Number(task.standardLaborHours) <= 0 ? (
+                        <Badge tone="danger">Thiếu giờ công</Badge>
+                      ) : null}
                       {canUpdate && editable && task.status !== 'FINISHED' && task.status !== 'CANCELLED' ? (
                         <div className="flex shrink-0 items-center gap-0.5">
                           <Button
@@ -784,6 +1242,11 @@ export function JobCardDetailPage() {
                         </div>
                       ) : null}
                     </div>
+                    {task.notes?.trim() ? (
+                      <p className="mt-1.5 whitespace-pre-line pl-10 text-[10.5px] leading-relaxed text-muted">
+                        {task.notes.trim()}
+                      </p>
+                    ) : null}
                     {canAssign && (task.status === 'PENDING' || task.status === 'DISPATCHED') ? (
                       <div className="mt-2 flex flex-wrap items-center gap-2 pl-10">
                         <Select
@@ -994,11 +1457,11 @@ export function JobCardDetailPage() {
               <p className="px-4 py-3 text-[11.5px] font-bold text-red-600">Lệnh đã huỷ.</p>
             ) : (
               <ol className="flex flex-col gap-0 px-4 py-3">
-                {FLOW.map((step, index) => {
+                {stages.map((stage, index) => {
                   const done = index < activeStep;
                   const current = index === activeStep;
                   return (
-                    <li key={step} className="flex gap-2.5">
+                    <li key={stage.id} className="flex gap-2.5">
                       <div className="flex flex-col items-center">
                         <span
                           className={cn(
@@ -1010,10 +1473,10 @@ export function JobCardDetailPage() {
                         >
                           {done ? '✓' : index + 1}
                         </span>
-                        {index < FLOW.length - 1 ? <span className="my-0.5 h-4 w-px bg-line" /> : null}
+                        {index < stages.length - 1 ? <span className="my-0.5 h-4 w-px bg-line" /> : null}
                       </div>
                       <span className={cn('pb-2 text-[11px]', current ? 'font-extrabold text-ink' : 'text-muted')}>
-                        {statusOf(step).label}
+                        {stage.label}
                       </span>
                     </li>
                   );
@@ -1023,19 +1486,51 @@ export function JobCardDetailPage() {
           </Card>
 
           <Card>
+            <CardHead
+              title="Checklist bàn giao quản đốc"
+              sub={`${checks.filter((check) => check.ok).length}/${checks.length} mục đạt`}
+              action={<ClipboardCheck size={14} className="text-muted" />}
+            />
+            <ul className="flex flex-col divide-y divide-line/70">
+              {checks.map((check) => (
+                <li key={check.id} className="flex items-start gap-2 px-4 py-2 text-[11px]">
+                  <span
+                    className={cn(
+                      'mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-extrabold',
+                      check.ok ? 'bg-emerald-500 text-white' : 'border border-line bg-white text-muted',
+                    )}
+                  >
+                    {check.ok ? '✓' : '!'}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={cn('block font-semibold', check.ok ? 'text-ink' : 'text-amber-800')}>
+                      {check.label}
+                    </span>
+                    {check.detail ? <span className="block text-[10.5px] text-muted">{check.detail}</span> : null}
+                    {!check.ok && check.hint ? (
+                      <span className="block text-[10px] text-muted">{check.hint}</span>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card>
             <CardHead title="Luồng báo giá" />
             <div className="flex flex-col gap-2 px-4 py-3 text-[11px] leading-relaxed text-muted">
               <p className="flex items-start gap-1.5">
                 <ClipboardList size={12} className="mt-0.5 shrink-0" />
-                Quản đốc/kỹ thuật viên kiểm tra xe và ghi hạng mục phát hiện.
+                Làn kiểm tra: tạo hạng mục chẩn đoán → quản đốc giao KTV → nhập kết quả → tạo hạng mục từ kết quả.
               </p>
               <p className="flex items-start gap-1.5">
                 <FileText size={12} className="mt-0.5 shrink-0" />
-                Báo giá lấy tiền công từ hạng mục + phụ tùng theo mã (giá từ Parts catalog); bản mới tự thay bản cũ.
+                Báo giá lấy tiền công từ hạng mục + phụ tùng theo mã; hạng mục thiếu giờ công bị chặn gửi, dòng 0đ chỉ
+                cảnh báo (bảo hành/triệu hồi).
               </p>
               <p className="flex items-start gap-1.5">
                 <Send size={12} className="mt-0.5 shrink-0" />
-                Gửi khách → khách duyệt trên cổng khách hàng, BE giữ phụ tùng khi duyệt.
+                Gửi khách → khách duyệt → «Ghi nhận khách đã duyệt» để chuyển quản đốc phân công.
               </p>
             </div>
           </Card>
@@ -1262,9 +1757,39 @@ export function JobCardDetailPage() {
         }
       >
         <div className="grid gap-3">
+          <Field
+            label="Thuộc danh mục thao tác"
+            hint="Chọn để BE tự điền tên/giờ công/đơn giá chuẩn (hết cảnh 0 giờ/0đ)."
+          >
+            <Select
+              value={taskEditForm.operationCode}
+              onChange={(event) => {
+                const code = event.target.value;
+                const operation = (operationsQuery.data ?? []).find((item) => item.operationCode === code);
+                setTaskEditForm((current) =>
+                  operation
+                    ? {
+                        ...current,
+                        operationCode: code,
+                        taskName: operation.name,
+                        standardLaborHours: String(operation.standardLaborHours),
+                      }
+                    : { ...current, operationCode: '' },
+                );
+              }}
+            >
+              <option value="">— Tự nhập tay —</option>
+              {(operationsQuery.data ?? []).map((operation) => (
+                <option key={operation.operationCode} value={operation.operationCode}>
+                  {operation.operationCode} · {operation.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label="Tên hạng mục">
             <Input
               value={taskEditForm.taskName}
+              disabled={Boolean(taskEditForm.operationCode)}
               onChange={(event) => setTaskEditForm((current) => ({ ...current, taskName: event.target.value }))}
             />
           </Field>
@@ -1272,6 +1797,7 @@ export function JobCardDetailPage() {
             <Input
               inputMode="decimal"
               value={taskEditForm.standardLaborHours}
+              disabled={Boolean(taskEditForm.operationCode)}
               onChange={(event) =>
                 setTaskEditForm((current) => ({ ...current, standardLaborHours: event.target.value }))
               }
@@ -1319,6 +1845,76 @@ export function JobCardDetailPage() {
         <Field label="Lý do huỷ (bắt buộc)" className="mt-3">
           <Textarea value={taskCancelReason} onChange={(event) => setTaskCancelReason(event.target.value)} />
         </Field>
+      </Modal>
+
+      <Modal
+        open={handoffOpen}
+        onClose={() => setHandoffOpen(false)}
+        title={`Bàn giao xưởng · ${job.jobCardNumber}`}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setHandoffOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              onClick={() => saveHandoffMutation.mutate()}
+              disabled={saveHandoffMutation.isPending || !handoffForm.promisedAt}
+            >
+              {saveHandoffMutation.isPending ? 'Đang lưu…' : 'Lưu bàn giao'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <Field label="Hình thức khách chọn" required hint="Quyết định làn xử lý: báo giá ngay hay kiểm tra trước.">
+            <Select
+              value={handoffForm.requestMode}
+              onChange={(event) =>
+                setHandoffForm((current) => ({ ...current, requestMode: event.target.value as RequestMode }))
+              }
+            >
+              {REQUEST_MODE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="rounded-lg bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+            {REQUEST_MODE_OPTIONS.find((option) => option.value === handoffForm.requestMode)?.hint}
+          </p>
+          <Field
+            label="Hẹn trả khách"
+            required
+            hint="Bắt buộc để quản đốc xếp khoang/KTV. BE chưa lưu field này — FE giữ trong hồ sơ (đã ghi tài liệu BE)."
+          >
+            <Input
+              type="datetime-local"
+              value={handoffForm.promisedAt}
+              onChange={(event) => setHandoffForm((current) => ({ ...current, promisedAt: event.target.value }))}
+            />
+          </Field>
+          <Field label="Ghi chú bàn giao">
+            <Textarea
+              value={handoffForm.advisorNote}
+              onChange={(event) => setHandoffForm((current) => ({ ...current, advisorNote: event.target.value }))}
+              placeholder="Chìa khóa, giấy tờ xe, không rửa xe, khách lấy gấp, chỉ định kiểm tra…"
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-[12px] font-semibold text-ink">
+            <input
+              type="checkbox"
+              checked={handoffForm.keyReceived}
+              onChange={(event) => setHandoffForm((current) => ({ ...current, keyReceived: event.target.checked }))}
+            />
+            Đã nhận chìa khóa / giấy tờ xe
+          </label>
+          {!handoffForm.promisedAt ? (
+            <p className="text-[10.5px] font-semibold text-amber-700">
+              Cần chốt giờ hẹn trả trước khi lưu bàn giao.
+            </p>
+          ) : null}
+        </div>
       </Modal>
     </div>
   );

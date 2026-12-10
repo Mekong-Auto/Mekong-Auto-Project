@@ -116,6 +116,13 @@ export interface StaffJobTask {
   standardLaborHours: number;
   hourlyRate: number;
   status: string;
+  /** MAINTENANCE | REPAIR | DIAGNOSIS | RECALL (BE `job_tasks.task_type`). */
+  taskType?: string | null;
+  /** NOT_REQUIRED | PENDING_APPROVAL | APPROVED | REJECTED. */
+  approvalStatus?: string | null;
+  /** RECEPTION_REQUEST | DIAGNOSIS_FINDING | ADVISOR_ADDED. */
+  sourceType?: string | null;
+  sourceRequestItemId?: string | null;
   notes?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
@@ -468,6 +475,11 @@ export interface CreateStaffJobTaskPayload {
   hourlyRate: number;
   /** Khi chọn từ danh mục: BE tự điền lại tên/giờ/giá theo `service_operations`. */
   operationCode?: string;
+  taskType?: 'MAINTENANCE' | 'REPAIR' | 'DIAGNOSIS' | 'RECALL';
+  approvalStatus?: 'NOT_REQUIRED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+  sourceType?: 'RECEPTION_REQUEST' | 'DIAGNOSIS_FINDING' | 'ADVISOR_ADDED';
+  /** Ghi chú/hướng dẫn cho KTV; BE lưu nguyên vào `job_tasks.notes`. */
+  notes?: string;
 }
 
 /** Hạng mục do cố vấn/quản đốc ghi nhận; BE luôn tạo ở PENDING và chưa gán kỹ thuật viên. */

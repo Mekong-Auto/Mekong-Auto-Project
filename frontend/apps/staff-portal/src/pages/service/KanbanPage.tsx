@@ -19,7 +19,9 @@ import { statusOf } from '../../shared/lib/status';
 import { cn } from '@mekong/ui';
 
 const COLUMNS: Array<{ id: string; label: string; statuses: string[] }> = [
-  { id: 'queue', label: 'Chờ phân công', statuses: ['INTAKE', 'QUOTED', 'CUSTOMER_APPROVED'] },
+  // Cố vấn còn giữ hồ sơ tới khi khách duyệt báo giá — quản đốc không kéo các cột này.
+  { id: 'advisor', label: 'Cố vấn xử lý', statuses: ['INTAKE', 'INSPECTING', 'QUOTED'] },
+  { id: 'queue', label: 'Chờ phân công', statuses: ['CUSTOMER_APPROVED'] },
   { id: 'working', label: 'Đang thi công', statuses: ['IN_PROGRESS'] },
   { id: 'qc', label: 'Chờ QC', statuses: ['QC_PENDING', 'QC_PASSED'] },
   { id: 'done', label: 'Hoàn tất', statuses: ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'] },
@@ -44,7 +46,8 @@ const DRAG_TRANSITIONS: Record<string, string> = {
 };
 
 const HANDLED_ELSEWHERE: Record<string, string> = {
-  QUOTED: 'màn Báo giá',
+  INTAKE: 'màn Job Card (kiểm tra, chốt hạng mục)',
+  QUOTED: 'màn Báo giá / Job Card',
   CUSTOMER_APPROVED: 'cổng khách hàng',
   QC_PASSED: 'màn QC',
   PAYMENT_PENDING: 'màn Quyết toán (checkout)',
@@ -347,7 +350,7 @@ export function KanbanPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-3 overflow-x-auto pb-2 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 overflow-x-auto pb-2 md:grid-cols-2 xl:grid-cols-5">
           {columns.map((column) => (
             <section
               key={column.id}
@@ -421,11 +424,13 @@ export function KanbanPage() {
                 })}
                 {column.jobs.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-line/80 px-2 py-6 text-center text-[10.5px] text-muted">
-                    {canAssign
-                      ? column.id === 'working' || column.id === 'qc'
-                        ? 'Kéo thẻ vào đây'
-                        : 'Không nhận kéo thả'
-                      : 'Không có xe'}
+                    {column.id === 'advisor'
+                      ? 'Cố vấn đang kiểm tra/chốt báo giá'
+                      : canAssign
+                        ? column.id === 'working' || column.id === 'qc'
+                          ? 'Kéo thẻ vào đây'
+                          : 'Không nhận kéo thả'
+                        : 'Không có xe'}
                   </p>
                 ) : null}
               </div>

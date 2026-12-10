@@ -25,6 +25,7 @@ import {
   cancelStaffReceptionItem,
   checkInStaffReception,
   createStaffJobCardFromReception,
+  createStaffJobTask,
   createStaffWalkInReception,
   describeWorkshopError,
   getStaffReception,
@@ -36,6 +37,7 @@ import {
   receiveStaffReception,
   returnStaffReceptionToWaiting,
   startStaffReceptionChecking,
+  updateStaffJobCard,
   updateStaffReceptionItemDiagnosis,
   updateStaffReceptionVehicle,
   uploadStaffReceptionImages,
@@ -68,6 +70,15 @@ import {
   type Tone,
 } from '@mekong/ui';
 import { cn } from '@mekong/ui';
+import {
+  REQUEST_MODE_OPTIONS,
+  deriveLane,
+  encodeDiagnosisBrief,
+  encodeFlowMeta,
+  parseBookingMode,
+  type FlowMeta,
+  type RequestMode,
+} from '../../features/service/workflow/reception-flow';
 
 const RECEPTION_STATUS: Record<StaffReceptionStatus, { label: string; tone: Tone }> = {
   CHECKING: { label: 'Đang kiểm tra', tone: 'brand' },
@@ -269,6 +280,20 @@ export function ReceptionPage() {
   const [actionError, setActionError] = useState('');
   const [openConflict, setOpenConflict] = useState<OpenConflict | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffForm, setHandoffForm] = useState<{
+    requestMode: RequestMode;
+    promisedAt: string;
+    advisorNote: string;
+    keyReceived: boolean;
+    needInspection: boolean;
+  }>({
+    requestMode: 'INSPECT_THEN_REPAIR',
+    promisedAt: '',
+    advisorNote: '',
+    keyReceived: true,
+    needInspection: true,
+  });
 
   const flashMessage = (message: string) => {
     setFlash(message);
@@ -300,6 +325,19 @@ export function ReceptionPage() {
     retry: false,
   });
   const reception = receptionQuery.data ?? null;
+
+  // Cần serviceType của lịch hẹn để chọn làn xử lý (bảo dưỡng / triệu hồi / sửa chữa chung).
+  const receptionAppointmentQuery = useQuery({
+    queryKey: ['staff-appointments'],
+    queryFn: () => listStaffAppointments(),
+    enabled: Boolean(reception?.appointmentId),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const receptionAppointment = reception?.appointmentId
+    ? (receptionAppointmentQuery.data ?? []).find((row) => row.id === reception.appointmentId) ?? null
+    : null;
+  const receptionServiceType = receptionAppointment?.serviceType ?? 'GENERAL_REPAIR';
 
   const listQuery = useQuery({
     queryKey: ['staff-receptions', listFilter, listPage],
@@ -499,27 +537,90 @@ export function ReceptionPage() {
     onError: onMutationError('Không trả phiếu về chờ khoang được.'),
   });
 
-  // BE chỉ mở Job Card từ Reception RECEIVED; xe đã có lệnh mở thì 409 kèm jobCardId để chuyển tới.
-  const fromReceptionMutation = useMutation({
-    mutationFn: () => createStaffJobCardFromReception(receptionId!),
+  // "Bàn giao xưởng": tạo Job Card + chốt hình thức/hẹn trả/ghi chú bàn giao + mở việc kiểm tra khi cần.
+  // BE chưa có requestMode/promisedAt và trạng thái INSPECTING nên FE mang các giá trị này trong marker
+  // [WORKSHOP-FLOW] của initialSymptoms (đã ghi rõ trong tài liệu bàn giao BE).
+  const handoffMutation = useMutation({
+    mutationFn: async () => {
+      const card = await createStaffJobCardFromReception(receptionId!, {});
+      const mode = handoffForm.requestMode;
+      const lane = deriveLane(receptionServiceType, mode);
+      const meta: FlowMeta = {
+        requestMode: mode,
+        lane,
+        promisedAt: handoffForm.promisedAt,
+        advisorNote: handoffForm.advisorNote.trim(),
+        keyReceived: handoffForm.keyReceived,
+        handedOffAt: new Date().toISOString(),
+      };
+      await updateStaffJobCard(card.id, {
+        initialSymptoms: encodeFlowMeta(card.initialSymptoms, meta),
+      });
+      if (handoffForm.needInspection) {
+        const symptoms =
+          (reception?.items ?? [])
+            .map((item) => item.name ?? item.itemCode ?? item.itemType)
+            .filter(Boolean)
+            .join(', ') ||
+          reception?.checkInNote ||
+          '';
+        await createStaffJobTask(card.id, {
+          taskName: 'Kiểm tra, chẩn đoán theo yêu cầu khách hàng',
+          standardLaborHours: 0,
+          hourlyRate: 0,
+          taskType: 'DIAGNOSIS',
+          approvalStatus: 'NOT_REQUIRED',
+          sourceType: 'ADVISOR_ADDED',
+          notes: encodeDiagnosisBrief({
+            requestMode: mode,
+            symptoms,
+            checks: ['Đọc lỗi OBD', 'Chạy thử theo triệu chứng', 'Nâng gầm / kiểm tra trực quan'],
+            note: handoffForm.advisorNote.trim(),
+          }),
+        });
+      }
+      return card;
+    },
     onMutate: () => setActionError(''),
     onSuccess: (jobCard) => {
+      setHandoffOpen(false);
       queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
-      flashMessage(`Đã mở Job Card ${jobCard.jobCardNumber}.`);
+      flashMessage(
+        handoffForm.needInspection
+          ? `Đã mở Job Card ${jobCard.jobCardNumber} và tạo việc kiểm tra cho xưởng.`
+          : `Đã mở Job Card ${jobCard.jobCardNumber} — vào chốt hạng mục và báo giá.`,
+      );
       navigate(`/staff/service/job-cards/${jobCard.id}`);
     },
     onError: (error) => {
       const openId = existingJobCardId(error);
       if (openId) {
         queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
+        setHandoffOpen(false);
         flashMessage('Xe đã có Job Card đang mở — chuyển tới lệnh đó.');
         navigate(`/staff/service/job-cards/${openId}`);
         return;
       }
-      setActionError(describeWorkshopError(error, 'Không mở được lệnh sửa chữa từ phiếu này.'));
+      setActionError(describeWorkshopError(error, 'Không bàn giao được — kiểm tra lại rồi thử lại.'));
     },
   });
+
+  const openHandoff = () => {
+    const mode: RequestMode =
+      parseBookingMode(reception?.checkInNote) ??
+      ((reception?.items.length ?? 0) > 0 ? 'REPAIR_ON_REQUEST' : 'INSPECT_THEN_REPAIR');
+    const lane = deriveLane(receptionServiceType, mode);
+    setHandoffForm({
+      requestMode: mode,
+      promisedAt: '',
+      advisorNote: '',
+      keyReceived: true,
+      needInspection: lane !== 'FAST_LANE',
+    });
+    handoffMutation.reset();
+    setHandoffOpen(true);
+  };
 
   const cancelReceptionMutation = useMutation({
     mutationFn: (reason: string) => cancelStaffReception(receptionId!, reason),
@@ -595,13 +696,19 @@ export function ReceptionPage() {
     });
   };
 
-  const receiveChecklist = useMemo(() => {
-    const extra = receiveForm.extraChecklist
-      .split(/[\n,;]+/)
-      .map((value) => value.trim())
-      .filter(Boolean);
-    return Array.from(new Set([...receiveForm.checklist, ...extra]));
-  }, [receiveForm.checklist, receiveForm.extraChecklist]);
+  const receiveExtraEntries = useMemo(
+    () =>
+      receiveForm.extraChecklist
+        .split(/[\n,;]+/)
+        .map((value) => value.trim())
+        .filter(Boolean),
+    [receiveForm.extraChecklist],
+  );
+
+  const receiveChecklist = useMemo(
+    () => Array.from(new Set([...receiveForm.checklist, ...receiveExtraEntries])),
+    [receiveForm.checklist, receiveExtraEntries],
+  );
 
   const canReceive =
     receiveForm.handedOverBy.trim().length > 0 &&
@@ -673,6 +780,64 @@ export function ReceptionPage() {
       ...current,
       [itemId]: { ...(current[itemId] ?? { status: 'NOT_STARTED', note: '' }), ...patch },
     }));
+
+  // Việc cố vấn phải làm ở bước tiếp nhận — suy ra từ dữ liệu phiếu để hiển thị tiến trình.
+  const advisorSteps = useMemo(() => {
+    if (!reception) return [];
+    const received = reception.status === 'RECEIVED' || Boolean(reception.receivedAt);
+    return [
+      {
+        id: 'verify',
+        label: 'Xác minh xe & khách',
+        hint: 'Đối chiếu VIN, biển số, tên khách; sửa hồ sơ xe nếu sai.',
+        detail: `VIN ${reception.vin}`,
+        done: Boolean(reception.vin),
+        optional: false,
+      },
+      {
+        id: 'photos',
+        label: 'Chụp ảnh hiện trạng',
+        hint: 'Ngoại thất, nội thất, đồng hồ km trước khi xe vào xưởng.',
+        detail: `${reception.photos.length}/10 ảnh`,
+        done: reception.photos.length > 0,
+        optional: false,
+      },
+      {
+        id: 'items',
+        label: 'Ghi yêu cầu của khách',
+        hint: 'Hạng mục khách dặn hoặc chẩn đoán sơ bộ — dùng để lập báo giá sau.',
+        detail: `${reception.items.length} hạng mục`,
+        done: reception.items.length > 0,
+        optional: true,
+      },
+      {
+        id: 'receive',
+        label: 'Ghi hiện trạng, giấy tờ & khách ký',
+        hint: 'Người bàn giao, số km, nhiên liệu, checklist ngoại thất và chữ ký khách.',
+        detail: received ? 'Đã chốt tiếp nhận' : 'Chưa chốt — mở form để nhập',
+        done: received,
+        optional: false,
+      },
+      {
+        id: 'handoff',
+        label: 'Bàn giao xưởng',
+        hint: 'Chốt hình thức xử lý, hẹn trả, ghi chú và mở việc kiểm tra nếu cần.',
+        detail: received ? 'Chờ bàn giao Job Card' : 'Mở sau khi chốt tiếp nhận',
+        done: false,
+        optional: false,
+      },
+    ];
+  }, [reception]);
+
+  const openReceive = () => {
+    setReceiveForm(EMPTY_RECEIVE);
+    receiveMutation.reset();
+    setReceiveOpen(true);
+  };
+
+  const scrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const header = (
     <PageHeader
@@ -1205,11 +1370,163 @@ export function ReceptionPage() {
         </Card>
       ) : reception ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <Card>
+            <CardHead
+              title="Cố vấn cần làm ở tiếp nhận"
+              sub="Đi theo 5 bước. Chỉ chốt tiếp nhận khi đã ghi hiện trạng và khách đã ký biên bản."
+              action={
+                <Badge tone={RECEPTION_STATUS[reception.status].tone}>
+                  {RECEPTION_STATUS[reception.status].label}
+                </Badge>
+              }
+            />
+            {reception.status === 'CANCELLED' ? (
+              <div className="grid gap-3 p-4">
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[11.5px] font-semibold leading-relaxed text-red-700">
+                  Phiếu đã bị huỷ{reception.cancelledBy ? ` bởi ${reception.cancelledBy}` : ''}
+                  {reception.cancellationReason ? ` · Lý do: ${reception.cancellationReason}` : ''}. Không thể thao tác
+                  tiếp trên phiếu này. Nếu xe vẫn đến, tạo phiếu tiếp nhận mới từ lịch hẹn hoặc khách vãng lai.
+                </div>
+                <div>
+                  <Button size="sm" onClick={backToIntake}>
+                    <ArrowLeft size={13} /> Về danh sách để tạo phiếu mới
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+                <ol className="grid gap-1.5">
+                  {advisorSteps.map((step, index) => (
+                    <li
+                      key={step.id}
+                      className={cn(
+                        'flex flex-wrap gap-2.5 rounded-xl border p-2.5',
+                        step.done ? 'border-emerald-200 bg-emerald-50/50' : 'border-line bg-white',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-extrabold',
+                          step.done ? 'bg-emerald-500 text-white' : 'bg-mist text-muted',
+                        )}
+                      >
+                        {step.done ? '✓' : index + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold text-ink">
+                          {step.label}
+                          {step.optional ? (
+                            <span className="rounded bg-mist px-1.5 py-0.5 text-[9px] font-bold text-muted">
+                              khuyến nghị
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-[10.5px] leading-relaxed text-muted">{step.hint}</p>
+                        <p className={cn('text-[10px] font-semibold', step.done ? 'text-emerald-700' : 'text-ink-3')}>
+                          {step.detail}
+                        </p>
+                      </div>
+                      <div className="ml-auto shrink-0 self-center">
+                        {step.id === 'verify' && (reception.status === 'CHECKING' || reception.status === 'WAITING') ? (
+                          <Button size="sm" variant="ghost" onClick={() => setVehicleOpen(true)}>
+                            <Pencil size={12} /> Sửa
+                          </Button>
+                        ) : null}
+                        {step.id === 'photos' ? (
+                          <Button size="sm" variant="ghost" onClick={() => scrollToSection('reception-photos')}>
+                            <ImagePlus size={12} /> Tải ảnh
+                          </Button>
+                        ) : null}
+                        {step.id === 'items' && (reception.status === 'CHECKING' || reception.status === 'WAITING') ? (
+                          <Button size="sm" variant="ghost" onClick={() => scrollToSection('reception-items')}>
+                            <Plus size={12} /> Thêm
+                          </Button>
+                        ) : null}
+                        {step.id === 'receive' && reception.status === 'CHECKING' ? (
+                          <Button size="sm" variant="ghost" onClick={openReceive}>
+                            <ClipboardCheck size={12} /> Mở form
+                          </Button>
+                        ) : null}
+                        {step.id === 'handoff' && reception.status === 'RECEIVED' ? (
+                          <Button size="sm" variant="ghost" onClick={openHandoff}>
+                            <Wrench size={12} /> Bàn giao
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <div className="flex flex-col gap-2 rounded-xl border border-line bg-mist/40 p-3">
+                  <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Việc tiếp theo</p>
+                  {reception.status === 'WAITING' ? (
+                    <Button
+                      size="sm"
+                      onClick={() => startCheckingMutation.mutate()}
+                      disabled={startCheckingMutation.isPending}
+                    >
+                      <Play size={13} /> {startCheckingMutation.isPending ? 'Đang mở…' : 'Bắt đầu kiểm tra'}
+                    </Button>
+                  ) : null}
+                  {reception.status === 'CHECKING' ? (
+                    <Button size="sm" onClick={openReceive} disabled={receiveMutation.isPending}>
+                      <ClipboardCheck size={13} /> {receiveMutation.isPending ? 'Đang chốt…' : 'Chốt tiếp nhận'}
+                    </Button>
+                  ) : null}
+                  {reception.status === 'RECEIVED' ? (
+                    <Button size="sm" onClick={openHandoff} disabled={handoffMutation.isPending}>
+                      <Wrench size={13} /> {handoffMutation.isPending ? 'Đang bàn giao…' : 'Bàn giao xưởng'}
+                    </Button>
+                  ) : null}
+                  {reception.status === 'CHECKING' || reception.status === 'WAITING' ? (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => setVehicleOpen(true)}>
+                        <Pencil size={13} /> Sửa hồ sơ xe
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => scrollToSection('reception-photos')}>
+                        <ImagePlus size={13} /> Tải ảnh hiện trạng
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => scrollToSection('reception-items')}>
+                        <Plus size={13} /> Thêm hạng mục yêu cầu
+                      </Button>
+                    </>
+                  ) : null}
+                  {reception.status === 'CHECKING' ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => returnWaitingMutation.mutate()}
+                      disabled={returnWaitingMutation.isPending}
+                    >
+                      <Undo2 size={13} /> {returnWaitingMutation.isPending ? 'Đang trả…' : 'Trả về chờ khoang'}
+                    </Button>
+                  ) : null}
+                  {reception.status === 'CHECKING' || reception.status === 'WAITING' ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setCancelReceptionReason('');
+                        cancelReceptionMutation.reset();
+                        setCancelReceptionOpen(true);
+                      }}
+                    >
+                      <XCircle size={13} /> Huỷ phiếu
+                    </Button>
+                  ) : null}
+                  <p className="mt-1 text-[10px] leading-relaxed text-muted">
+                    Bàn giao xong hệ thống tự mở Job Card để cố vấn chốt hạng mục và báo giá.
+                  </p>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {[
               { label: 'Trạng thái', value: RECEPTION_STATUS[reception.status].label },
               { label: 'Loại phiếu', value: reception.receptionType === 'WALK_IN' ? 'Khách vãng lai' : 'Từ lịch hẹn' },
               { label: 'Hạng mục', value: String(reception.items.length) },
+              { label: 'Checklist ngoại thất', value: `${reception.exteriorChecklist.length} mục` },
               { label: 'Ảnh hiện trạng', value: String(reception.photos.length) },
             ].map((item) => (
               <Card key={item.label} className="p-4">
@@ -1232,56 +1549,6 @@ export function ReceptionPage() {
               <Badge tone="success" className="px-3 py-1.5 text-[11px]">
                 Khách đã ký nhận
               </Badge>
-            ) : null}
-            {reception.status === 'WAITING' ? (
-              <Button size="sm" onClick={() => startCheckingMutation.mutate()} disabled={startCheckingMutation.isPending}>
-                <Play size={13} /> {startCheckingMutation.isPending ? 'Đang mở…' : 'Bắt đầu kiểm tra'}
-              </Button>
-            ) : null}
-            {reception.status === 'CHECKING' ? (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setReceiveForm(EMPTY_RECEIVE);
-                  receiveMutation.reset();
-                  setReceiveOpen(true);
-                }}
-              >
-                <CheckCircle2 size={13} /> Chốt tiếp nhận
-              </Button>
-            ) : null}
-            {reception.status === 'CHECKING' ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => returnWaitingMutation.mutate()}
-                disabled={returnWaitingMutation.isPending}
-              >
-                <Undo2 size={13} /> {returnWaitingMutation.isPending ? 'Đang trả…' : 'Trả về chờ khoang'}
-              </Button>
-            ) : null}
-            {reception.status === 'RECEIVED' ? (
-              <Button size="sm" onClick={() => fromReceptionMutation.mutate()} disabled={fromReceptionMutation.isPending}>
-                <Wrench size={13} /> {fromReceptionMutation.isPending ? 'Đang mở…' : 'Mở lệnh sửa chữa'}
-              </Button>
-            ) : null}
-            {(reception.status === 'CHECKING' || reception.status === 'WAITING') ? (
-              <>
-                <Button size="sm" variant="outline" onClick={() => setVehicleOpen(true)}>
-                  <Pencil size={13} /> Sửa hồ sơ xe
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setCancelReceptionReason('');
-                    cancelReceptionMutation.reset();
-                    setCancelReceptionOpen(true);
-                  }}
-                >
-                  <XCircle size={13} /> Huỷ phiếu
-                </Button>
-              </>
             ) : null}
           </div>
 
@@ -1311,7 +1578,9 @@ export function ReceptionPage() {
                 ) : null}
                 {reception.exteriorChecklist.length ? (
                   <div className="mx-4 mb-4 rounded-xl border border-line p-3">
-                    <p className="text-[10px] tracking-wide text-muted uppercase">Checklist ngoại thất</p>
+                    <p className="text-[10px] tracking-wide text-muted uppercase">
+                      Checklist ngoại thất ({reception.exteriorChecklist.length} mục)
+                    </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {reception.exteriorChecklist.map((entry) => (
                         <Badge key={entry} tone="neutral">
@@ -1335,10 +1604,11 @@ export function ReceptionPage() {
                 ) : null}
               </Card>
 
+              <div id="reception-items" className="scroll-mt-4">
               <Card>
                 <CardHead
                   title="Hạng mục yêu cầu"
-                  sub="Cố vấn ghi nhận chẩn đoán; khách duyệt trên cổng khách hàng."
+                  sub="Cố vấn ghi nhận kết quả kiểm tra; hạng mục là đầu vào để lập báo giá."
                 />
                 <div className="p-4">
                   {reception.items.length === 0 ? (
@@ -1350,6 +1620,8 @@ export function ReceptionPage() {
                       {reception.items.map((item) => {
                         const draft = draftOf(item);
                         // BE tự đánh REJECTED cho hạng mục OUT_OF_SCOPE ngay khi tạo (không phải khách từ chối).
+                        // PENDING_APPROVAL là mặc định BE gán cho mọi hạng mục nhưng chưa có màn khách duyệt
+                        // nên không hiển thị để tránh hiểu nhầm là đang chờ thao tác.
                         const approval =
                           item.itemType === 'OUT_OF_SCOPE'
                             ? { label: 'Ngoài phạm vi', tone: 'neutral' as Tone }
@@ -1357,6 +1629,7 @@ export function ReceptionPage() {
                                 label: item.approvalStatus,
                                 tone: 'neutral' as Tone,
                               };
+                        const showApproval = item.itemType === 'OUT_OF_SCOPE' || item.approvalStatus !== 'PENDING_APPROVAL';
                         const lockDiagnosis =
                           reception.status !== 'CHECKING' && reception.status !== 'RECEIVED';
                         return (
@@ -1377,7 +1650,7 @@ export function ReceptionPage() {
                                 ) : null}
                               </div>
                               <div className="flex items-center gap-1.5">
-                                <Badge tone={approval.tone}>{approval.label}</Badge>
+                                {showApproval ? <Badge tone={approval.tone}>{approval.label}</Badge> : null}
                                 {(reception.status === 'CHECKING' || reception.status === 'WAITING') &&
                                 item.approvalStatus !== 'CANCELLED' ? (
                                   <Button
@@ -1509,9 +1782,11 @@ export function ReceptionPage() {
                   ) : null}
                 </div>
               </Card>
+              </div>
             </div>
 
             <div className="flex flex-col gap-4">
+              <div id="reception-photos" className="scroll-mt-4">
               <Card>
                 <CardHead title="Ảnh hiện trạng" sub={`${reception.photos.length}/10 ảnh · JPEG/PNG ≤5 MB`} />
                 <div className="p-4">
@@ -1565,6 +1840,7 @@ export function ReceptionPage() {
                   ) : null}
                 </div>
               </Card>
+              </div>
 
               <Card>
                 <CardHead title="Lịch sử phiếu" sub="BE ghi audit cho từng bước và người thao tác." />
@@ -1792,13 +2068,36 @@ export function ReceptionPage() {
                 );
               })}
             </div>
-            <Field label="Mục khác (mỗi dòng/mỗi dấu phẩy một mục)" className="mt-2">
+            <Field
+              label="Mục khác"
+              className="mt-2"
+              hint="Mỗi dòng hoặc mỗi dấu phẩy một mục."
+            >
               <Input
                 value={receiveForm.extraChecklist}
                 onChange={(event) => setReceiveForm({ ...receiveForm, extraChecklist: event.target.value })}
                 placeholder="Vết xước cản trước bên phải…"
               />
             </Field>
+            {receiveExtraEntries.length ? (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {receiveExtraEntries.map((entry) => (
+                  <Badge key={entry} tone="brand">
+                    {entry}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+            <p
+              className={cn(
+                'mt-1.5 text-[10.5px] font-semibold',
+                receiveChecklist.length ? 'text-emerald-700' : 'text-amber-700',
+              )}
+            >
+              {receiveChecklist.length
+                ? `Sẽ lưu ${receiveChecklist.length} mục: ${receiveForm.checklist.length} từ checklist, ${receiveExtraEntries.length} mục khác.`
+                : 'Chưa có mục nào — chọn ít nhất một nút hoặc ghi vào «Mục khác».'}
+            </p>
           </div>
           <Field label="Ghi chú nội thất" className="sm:col-span-2">
             <Textarea
@@ -1958,6 +2257,96 @@ export function ReceptionPage() {
               onChange={(event) => setVehicleForm({ ...vehicleForm, customerPhone: event.target.value })}
             />
           </Field>
+        </div>
+      </Modal>
+
+      <Modal
+        open={handoffOpen}
+        onClose={() => setHandoffOpen(false)}
+        title={`Bàn giao xưởng · ${reception?.receptionCode ?? ''}`}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setHandoffOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              onClick={() => handoffMutation.mutate()}
+              disabled={handoffMutation.isPending || !handoffForm.promisedAt}
+            >
+              {handoffMutation.isPending ? 'Đang bàn giao…' : 'Mở Job Card & bàn giao'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[11.5px] leading-relaxed text-ink-3">
+          Tạo Job Card từ phiếu tiếp nhận, chốt hình thức xử lý + giờ hẹn trả + ghi chú bàn giao, và mở việc kiểm tra
+          cho xưởng nếu cần. Quản đốc dùng thông tin này để giao KTV/khoang.
+        </p>
+        <div className="mt-3 grid gap-3">
+          <Field label="Hình thức khách chọn" required hint="Quyết định làn xử lý: báo giá ngay hay kiểm tra trước.">
+            <Select
+              value={handoffForm.requestMode}
+              onChange={(event) => {
+                const mode = event.target.value as RequestMode;
+                const lane = deriveLane(receptionServiceType, mode);
+                setHandoffForm((current) => ({
+                  ...current,
+                  requestMode: mode,
+                  needInspection: lane !== 'FAST_LANE',
+                }));
+              }}
+            >
+              {REQUEST_MODE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="rounded-lg bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+            {REQUEST_MODE_OPTIONS.find((option) => option.value === handoffForm.requestMode)?.hint}
+          </p>
+          <Field
+            label="Hẹn trả khách"
+            required
+            hint="Bắt buộc để quản đốc xếp khoang/KTV. BE chưa lưu field này — FE giữ trong hồ sơ Job Card (xem tài liệu BE)."
+          >
+            <Input
+              type="datetime-local"
+              value={handoffForm.promisedAt}
+              onChange={(event) => setHandoffForm((current) => ({ ...current, promisedAt: event.target.value }))}
+            />
+          </Field>
+          <Field label="Ghi chú bàn giao">
+            <Textarea
+              value={handoffForm.advisorNote}
+              onChange={(event) => setHandoffForm((current) => ({ ...current, advisorNote: event.target.value }))}
+              placeholder="Chìa khóa, giấy tờ xe, không rửa xe, khách lấy gấp, chỉ định kiểm tra…"
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-[12px] font-semibold text-ink">
+            <input
+              type="checkbox"
+              checked={handoffForm.keyReceived}
+              onChange={(event) => setHandoffForm((current) => ({ ...current, keyReceived: event.target.checked }))}
+            />
+            Đã nhận chìa khóa / giấy tờ xe
+          </label>
+          <label className="flex items-center gap-2 text-[12px] font-semibold text-ink">
+            <input
+              type="checkbox"
+              checked={handoffForm.needInspection}
+              onChange={(event) =>
+                setHandoffForm((current) => ({ ...current, needInspection: event.target.checked }))
+              }
+            />
+            Mở việc kiểm tra cho xưởng (làn kiểm tra trước khi báo giá)
+          </label>
+          {!handoffForm.promisedAt ? (
+            <p className="text-[10.5px] font-semibold text-amber-700">
+              Cần chốt giờ hẹn trả trước khi bàn giao.
+            </p>
+          ) : null}
         </div>
       </Modal>
     </div>

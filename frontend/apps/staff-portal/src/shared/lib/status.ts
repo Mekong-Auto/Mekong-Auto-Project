@@ -17,6 +17,8 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 
   // Job card
   INTAKE: { label: 'Tiếp nhận', tone: 'neutral' },
+  /** Bước kiểm tra trước báo giá — FE suy ra từ hạng mục DIAGNOSIS; BE sẽ thêm trạng thái thật. */
+  INSPECTING: { label: 'Đang kiểm tra', tone: 'brand' },
   QUOTED: { label: 'Đã báo giá', tone: 'brand' },
   CUSTOMER_APPROVED: { label: 'Khách đã duyệt', tone: 'brand' },
   IN_PROGRESS: { label: 'Đang thi công', tone: 'warn' },
@@ -31,6 +33,10 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   DISPATCHED: { label: 'Đã phân công', tone: 'brand' },
   PAUSED: { label: 'Tạm dừng', tone: 'warn' },
   FINISHED: { label: 'Hoàn thành', tone: 'success' },
+
+  // Task approval (job_tasks.approval_status)
+  NOT_REQUIRED: { label: 'Không cần duyệt', tone: 'neutral' },
+  PENDING_APPROVAL: { label: 'Chờ khách duyệt', tone: 'warn' },
 
   // VIN hold
   HOLD_PENDING_DEPOSIT: { label: 'Chờ cọc', tone: 'warn' },
