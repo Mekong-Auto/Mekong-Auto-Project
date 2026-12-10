@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, PageHeader, formatVND } from '@mekong/ui';
 import {
@@ -13,6 +14,7 @@ import {
   Info,
   Search,
   ShieldCheck,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
@@ -22,18 +24,26 @@ import {
   useSubmitLeadQuotation,
 } from '../../features/sales/hooks/use-lead-workflows';
 import { useLead, useLeads } from '../../features/sales/hooks/use-leads';
+import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
+import { fetchParts } from '../../features/parts/services/parts-api';
 import type {
   CreateQuotationRequest,
   LeadListFilters,
   LeadResponse,
   QuotationResponse,
 } from '../../features/sales/types';
+import type { PartSummaryDTO } from '@mekong/types';
 
 const MAX_AMOUNT = 9_999_999_999_999.99;
 const MAX_VARIANT_ID = 2_147_483_647;
 const fieldClass =
   'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition placeholder:text-muted/70 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-slate-50';
 const EMPTY_LEADS: LeadResponse[] = [];
+
+type AccessoryLine = {
+  part: PartSummaryDTO;
+  quantity: string;
+};
 
 function localDateTime(value: Date): string {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -57,15 +67,11 @@ function apiError(error: unknown): string {
 }
 
 function Section({
-  step,
   title,
-  description,
   icon,
   children,
 }: {
-  step: number;
   title: string;
-  description: string;
   icon: ReactNode;
   children: ReactNode;
 }) {
@@ -76,13 +82,7 @@ function Section({
           {icon}
         </span>
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[10px] font-extrabold text-white">
-              {step}
-            </span>
-            <h2 className="text-[14px] font-extrabold text-ink">{title}</h2>
-          </div>
-          <p className="mt-1 text-[11px] leading-5 text-muted">{description}</p>
+          <h2 className="text-[14px] font-extrabold text-ink">{title}</h2>
         </div>
       </div>
       <div className="p-4 sm:p-5">{children}</div>
@@ -96,12 +96,14 @@ function MoneyField({
   onChange,
   required = false,
   hint,
+  readOnly = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
   hint?: string;
+  readOnly?: boolean;
 }) {
   return (
     <label className="block min-w-0 text-[11.5px] font-bold text-ink">
@@ -114,9 +116,12 @@ function MoneyField({
           min="0"
           max={MAX_AMOUNT}
           step="0.01"
+          readOnly={readOnly}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={`${fieldClass} pr-10 text-right font-semibold tabular-nums`}
+          className={`${fieldClass} pr-10 text-right font-semibold tabular-nums ${
+            readOnly ? 'cursor-default bg-slate-50' : ''
+          }`}
           placeholder="0"
         />
         <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-muted">
@@ -132,6 +137,7 @@ function QuotePreview({
   lead,
   modelName,
   variantId,
+  variantName,
   basePrice,
   discountAmount,
   accessoriesAmount,
@@ -144,6 +150,7 @@ function QuotePreview({
   lead: LeadResponse | null;
   modelName: string;
   variantId: string;
+  variantName: string;
   basePrice: number;
   discountAmount: number;
   accessoriesAmount: number;
@@ -195,7 +202,7 @@ function QuotePreview({
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Xe báo giá</p>
               <p className="mt-1 text-[13px] font-bold text-ink">{modelName || 'Chưa nhập dòng xe'}</p>
               <p className="mt-1 text-[11px] text-muted">
-                {variantId ? `Mã phiên bản: ${variantId}` : 'Chưa nhập mã phiên bản'}
+                {variantName || (variantId ? `Mã phiên bản: ${variantId}` : 'Chưa chọn mẫu xe')}
               </p>
             </div>
           </div>
@@ -255,14 +262,22 @@ export function CreateQuotePage() {
   const [selectedLead, setSelectedLead] = useState<LeadResponse | null>(null);
   const leadIdFromUrl = searchParams.get('leadId');
   const linkedLeadQuery = useLead(leadIdFromUrl, apiReady);
+  const vehicleModelsQuery = useQuery({
+    queryKey: ['vehicle-catalog', 'models'],
+    queryFn: ({ signal }) => getVehicleModels(session?.accessToken ?? '', signal),
+    enabled: apiReady,
+    staleTime: 5 * 60 * 1000,
+  });
   const today = localDateTime(new Date()).slice(0, 10);
+  const [selectedModelId, setSelectedModelId] = useState('');
   const [variantId, setVariantId] = useState('');
   const [modelName, setModelName] = useState('');
   const [basePrice, setBasePrice] = useState('');
   const [discountAmount, setDiscountAmount] = useState('0');
   const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState('0');
   const [insuranceEstimated, setInsuranceEstimated] = useState('0');
-  const [accessoriesAmountInput, setAccessoriesAmountInput] = useState('0');
+  const [partSearch, setPartSearch] = useState('');
+  const [accessories, setAccessories] = useState<AccessoryLine[]>([]);
   const [validUntil, setValidUntil] = useState(() =>
     localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
   );
@@ -270,8 +285,31 @@ export function CreateQuotePage() {
   const [submitError, setSubmitError] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [completedQuote, setCompletedQuote] = useState<QuotationResponse | null>(null);
+  const selectedModelIdNumber = Number(selectedModelId);
+  const vehicleVariantsQuery = useQuery({
+    queryKey: ['vehicle-catalog', 'models', selectedModelId, 'variants'],
+    queryFn: ({ signal }) => getVehicleVariants(session?.accessToken ?? '', selectedModelIdNumber, signal),
+    enabled: apiReady && Number.isInteger(selectedModelIdNumber) && selectedModelIdNumber > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+  const partsQuery = useQuery({
+    queryKey: ['quote-parts-catalog', partSearch.trim()],
+    queryFn: () =>
+      fetchParts({
+        keyword: partSearch.trim(),
+        status: 'ACTIVE',
+        page: 0,
+        size: 8,
+      }),
+    enabled: apiReady && (!partSearch.trim() || partSearch.trim().length >= 2),
+    staleTime: 30 * 1000,
+  });
 
   const leads = leadsQuery.data?.items ?? EMPTY_LEADS;
+  const vehicleModels = vehicleModelsQuery.data ?? [];
+  const vehicleVariants = vehicleVariantsQuery.data ?? [];
+  const parts = partsQuery.data?.content ?? [];
+  const selectedVariant = vehicleVariants.find((variant) => String(variant.id) === variantId);
   const selectableLeads = useMemo(
     () =>
       leads.filter(
@@ -293,7 +331,10 @@ export function CreateQuotePage() {
 
   const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
   const submitMutation = useSubmitLeadQuotation(selectedLead?.id ?? null);
-  const accessoriesAmount = currency(accessoriesAmountInput);
+  const accessoriesAmount = accessories.reduce(
+    (sum, line) => sum + currency(line.quantity) * line.part.retailPrice,
+    0,
+  );
   const price = currency(basePrice);
   const discount = currency(discountAmount);
   const registration = currency(registrationFeeEstimated);
@@ -303,12 +344,14 @@ export function CreateQuotePage() {
     discountAmount,
     registrationFeeEstimated,
     insuranceEstimated,
-    accessoriesAmountInput,
   ]
     .map(Number)
     .every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_AMOUNT);
   const vehicleAfterDiscount = Math.max(0, price - discount);
   const total = vehicleAfterDiscount + accessoriesAmount + registration + insurance;
+  const accessoryLinesValid = accessories.every(
+    (line) => Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0,
+  );
   const isPending = createMutation.isPending || submitMutation.isPending;
   const canSave =
     Boolean(selectedLead) &&
@@ -318,6 +361,7 @@ export function CreateQuotePage() {
     price > 0 &&
     discount <= price &&
     amountInputsValid &&
+    accessoryLinesValid &&
     [price, discount, registration, insurance, accessoriesAmount].every(
       (amount) => Number.isFinite(amount) && amount <= MAX_AMOUNT,
     ) &&
@@ -341,6 +385,9 @@ export function CreateQuotePage() {
     }
     if (!amountInputsValid) {
       throw new Error('Các khoản tiền phải là số hợp lệ, không âm và nằm trong giới hạn cho phép.');
+    }
+    if (!accessoryLinesValid) {
+      throw new Error('Số lượng phụ tùng phải là số nguyên lớn hơn 0.');
     }
     if (![price, discount, registration, insurance, accessoriesAmount].every(
       (amount) => Number.isFinite(amount) && amount <= MAX_AMOUNT,
@@ -397,19 +444,41 @@ export function CreateQuotePage() {
     void saveQuote(false);
   };
 
+  const addAccessory = (part: PartSummaryDTO) => {
+    setAccessories((current) => {
+      const selected = current.find((line) => line.part.partId === part.partId);
+      if (selected) {
+        return current.map((line) =>
+          line.part.partId === part.partId
+            ? { ...line, quantity: String(Number(line.quantity) + 1) }
+            : line,
+        );
+      }
+      return [...current, { part, quantity: '1' }];
+    });
+  };
+
+  const updateAccessoryQuantity = (partId: string, quantity: string) => {
+    setAccessories((current) =>
+      current.map((line) => (line.part.partId === partId ? { ...line, quantity } : line)),
+    );
+  };
+
   const startAnotherQuote = () => {
     setCompletedQuote(null);
     setError('');
     setSubmitError('');
     setSelectedLead(null);
     setLeadSearch('');
+    setSelectedModelId('');
     setVariantId('');
     setModelName('');
     setBasePrice('');
     setDiscountAmount('0');
     setRegistrationFeeEstimated('0');
     setInsuranceEstimated('0');
-    setAccessoriesAmountInput('0');
+    setPartSearch('');
+    setAccessories([]);
   };
 
   return (
@@ -417,7 +486,6 @@ export function CreateQuotePage() {
       <PageHeader
         eyebrow="Kinh doanh · Báo giá"
         title="Tạo báo giá mới"
-        sub="Chọn khách hàng, cấu hình xe và kiểm tra tổng chi phí dự kiến trước khi lưu."
         actions={
           <>
             <Link
@@ -434,31 +502,6 @@ export function CreateQuotePage() {
           </>
         }
       />
-
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-white p-2 sm:grid-cols-4">
-        {[
-          ['01', 'Khách hàng'],
-          ['02', 'Thông tin xe'],
-          ['03', 'Chi tiết giá'],
-          ['04', 'Xác nhận'],
-        ].map(([step, title], index) => (
-          <div
-            key={step}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2.5 ${
-              index === 0 ? 'bg-brand-50 text-brand-800' : 'text-muted'
-            }`}
-          >
-            <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-extrabold ${
-                index === 0 ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {step}
-            </span>
-            <span className="text-[11px] font-bold">{title}</span>
-          </div>
-        ))}
-      </div>
 
       {completedQuote ? (
         <div
@@ -494,9 +537,7 @@ export function CreateQuotePage() {
       <form onSubmit={onSaveDraft} className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <Section
-            step={1}
             title="Thông tin khách hàng"
-            description="Chọn khách hàng, thông tin sẽ được tự động lấy từ hồ sơ."
             icon={<UserRound size={17} />}
           >
             {selectedLead ? (
@@ -604,46 +645,129 @@ export function CreateQuotePage() {
           </Section>
 
           <Section
-            step={2}
             title="Thông tin xe"
-            description="Nhập dòng xe quan tâm và mã phiên bản để lập báo giá."
             icon={<CarFront size={18} />}
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-[11.5px] font-bold text-ink">
-                Dòng xe quan tâm
-                <input
-                  value={modelName}
-                  onChange={(event) => setModelName(event.target.value)}
-                  className={fieldClass}
-                  placeholder="Chọn dòng xe"
-                />
+                Dòng xe <span className="text-red-600">*</span>
+                <span className="relative block">
+                  <select
+                  required
+                  value={selectedModelId}
+                  disabled={!apiReady || vehicleModelsQuery.isPending || vehicleModels.length === 0}
+                  onChange={(event) => {
+                    const model = vehicleModels.find(
+                      (item) => String(item.id) === event.target.value,
+                    );
+                    setSelectedModelId(event.target.value);
+                    setModelName(model?.modelName ?? '');
+                    setVariantId('');
+                    setBasePrice('');
+                  }}
+                  className={`${fieldClass} appearance-none pr-10`}
+                  >
+                  <option value="">
+                    {vehicleModelsQuery.isPending ? 'Đang tải dòng xe...' : 'Chọn dòng xe'}
+                  </option>
+                  {vehicleModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.modelName}
+                    </option>
+                  ))}
+                  </select>
+                  <ChevronDown
+                  size={15}
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted"
+                  />
+                </span>
               </label>
               <label className="block text-[11.5px] font-bold text-ink">
-                Mã phiên bản xe <span className="text-red-600">*</span>
-                <input
+                Mẫu xe / phiên bản <span className="text-red-600">*</span>
+                <span className="relative block">
+                  <select
                   required
-                  type="number"
-                  min="1"
-                  max={MAX_VARIANT_ID}
-                  step="1"
                   value={variantId}
-                  onChange={(event) => setVariantId(event.target.value)}
-                  className={fieldClass}
-                  placeholder="ID phiên bản trong danh mục"
-                />
+                  disabled={
+                    !selectedModelId ||
+                    vehicleVariantsQuery.isPending ||
+                    vehicleVariants.length === 0
+                  }
+                  onChange={(event) => {
+                    const variant = vehicleVariants.find(
+                      (item) => String(item.id) === event.target.value,
+                    );
+                    setVariantId(event.target.value);
+                    setBasePrice(variant ? String(variant.price) : '');
+                  }}
+                  className={`${fieldClass} appearance-none pr-10`}
+                  >
+                  <option value="">
+                    {!selectedModelId
+                      ? 'Chọn dòng xe trước'
+                      : vehicleVariantsQuery.isPending
+                        ? 'Đang tải mẫu xe...'
+                        : 'Chọn mẫu xe'}
+                  </option>
+                  {vehicleVariants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>
+                      {variant.name} · {formatVND(variant.price)}
+                    </option>
+                  ))}
+                  </select>
+                  <ChevronDown
+                  size={15}
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted"
+                  />
+                </span>
               </label>
             </div>
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-[10.5px] leading-5 text-blue-900">
               <Info size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              Danh mục xe và phiên bản chưa được cung cấp trong Sales API; nhập mã phiên bản theo danh mục hiện có.
+              Giá niêm yết và mã phiên bản sẽ tự động lấy từ CSDL khi chọn mẫu xe.
             </div>
+            {!apiReady ? (
+              <p role="alert" className="mt-2 text-[11px] text-red-700">
+                Cần đăng nhập Sales API để tải danh mục xe.
+              </p>
+            ) : vehicleModelsQuery.isError ? (
+              <p role="alert" className="mt-2 text-[11px] text-red-700">
+                {apiError(vehicleModelsQuery.error)}{' '}
+                <button
+                  type="button"
+                  className="font-bold underline"
+                  onClick={() => void vehicleModelsQuery.refetch()}
+                >
+                  Thử lại
+                </button>
+              </p>
+            ) : vehicleModelsQuery.isSuccess && vehicleModels.length === 0 ? (
+              <p role="alert" className="mt-2 text-[11px] text-muted">
+                CSDL chưa có dòng xe đang hoạt động.
+              </p>
+            ) : null}
+            {selectedModelId && vehicleVariantsQuery.isError ? (
+              <p role="alert" className="mt-2 text-[11px] text-red-700">
+                {apiError(vehicleVariantsQuery.error)}{' '}
+                <button
+                  type="button"
+                  className="font-bold underline"
+                  onClick={() => void vehicleVariantsQuery.refetch()}
+                >
+                  Thử lại
+                </button>
+              </p>
+            ) : selectedModelId &&
+              vehicleVariantsQuery.isSuccess &&
+              vehicleVariants.length === 0 ? (
+              <p role="alert" className="mt-2 text-[11px] text-muted">
+                Dòng xe này chưa có mẫu xe đang hoạt động.
+              </p>
+            ) : null}
           </Section>
 
           <Section
-            step={3}
             title="Chi tiết giá bán và chi phí"
-            description="Nhập các khoản dự kiến để hệ thống tự động tính tổng báo giá."
             icon={<Calculator size={17} />}
           >
             <div className="grid gap-3 sm:grid-cols-2">
@@ -652,6 +776,8 @@ export function CreateQuotePage() {
                 value={basePrice}
                 onChange={setBasePrice}
                 required
+                readOnly
+                hint="Tự động lấy theo mẫu xe đã chọn."
               />
               <MoneyField
                 label="Chiết khấu"
@@ -667,12 +793,132 @@ export function CreateQuotePage() {
               </div>
             </div>
 
-            <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
-              <MoneyField
-                label="Tổng phụ kiện"
-                value={accessoriesAmountInput}
-                onChange={setAccessoriesAmountInput}
-              />
+            <div className="mt-4 space-y-3 border-t border-line pt-4">
+              <label className="block text-[11.5px] font-bold text-ink">
+                Chọn phụ tùng
+                <span className="relative block">
+                  <Search
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                  />
+                  <input
+                    value={partSearch}
+                    onChange={(event) => setPartSearch(event.target.value)}
+                    className={`${fieldClass} pl-9`}
+                    placeholder="Tìm theo mã hoặc tên phụ tùng..."
+                    autoComplete="off"
+                  />
+                </span>
+              </label>
+              {partSearch.trim().length === 1 ? (
+                <p className="text-[10.5px] text-muted">Nhập thêm ít nhất một ký tự để tìm phụ tùng.</p>
+              ) : !apiReady ? (
+                <p role="alert" className="text-[10.5px] text-red-700">
+                  Đăng nhập Sales API để tải danh mục phụ tùng.
+                </p>
+              ) : partsQuery.isFetching ? (
+                <p className="text-[10.5px] text-muted">Đang tải danh mục phụ tùng...</p>
+              ) : partsQuery.isError ? (
+                <p role="alert" className="text-[10.5px] text-red-700">
+                  {apiError(partsQuery.error)}{' '}
+                  <button
+                    type="button"
+                    className="font-bold underline"
+                    onClick={() => void partsQuery.refetch()}
+                  >
+                    Thử lại
+                  </button>
+                </p>
+              ) : parts.length ? (
+                <div className="max-h-44 overflow-y-auto rounded-xl border border-line">
+                  {parts.map((part) => (
+                    <button
+                      type="button"
+                      key={part.partId}
+                      disabled={part.quantityAvailable <= 0}
+                      onClick={() => addAccessory(part)}
+                      className="flex w-full items-center justify-between gap-3 border-b border-line/70 px-3 py-2.5 text-left last:border-0 hover:bg-brand-50/60 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[11px] font-bold text-ink">
+                          {part.partName}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[10px] text-muted">
+                          {part.partNumber} · Còn {part.quantityAvailable} {part.unit}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[11px] font-bold tabular-nums text-brand-800">
+                        {formatVND(part.retailPrice)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : partsQuery.isSuccess ? (
+                <p className="text-[10.5px] text-muted">
+                  {partSearch.trim()
+                    ? 'Không tìm thấy phụ tùng phù hợp.'
+                    : 'Danh mục chưa có phụ tùng đang kinh doanh.'}
+                </p>
+              ) : null}
+              {accessories.length ? (
+                <div className="space-y-2">
+                  {accessories.map((line) => (
+                    <div
+                      key={line.part.partId}
+                      className="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[minmax(0,1fr)_72px_auto_32px] sm:items-center"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-bold text-ink">{line.part.partName}</p>
+                        <p className="mt-0.5 truncate text-[10px] text-muted">
+                          {line.part.partNumber} · {formatVND(line.part.retailPrice)} / {line.part.unit}
+                        </p>
+                      </div>
+                      <label className="sr-only" htmlFor={`quote-part-quantity-${line.part.partId}`}>
+                        Số lượng {line.part.partName}
+                      </label>
+                      <input
+                        id={`quote-part-quantity-${line.part.partId}`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={line.quantity}
+                        onChange={(event) =>
+                          updateAccessoryQuantity(line.part.partId, event.target.value)
+                        }
+                        className={`${fieldClass} h-9 px-2 text-center`}
+                      />
+                      <span className="text-right text-[11px] font-bold tabular-nums text-ink">
+                        {formatVND(currency(line.quantity) * line.part.retailPrice)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Xóa ${line.part.partName}`}
+                        onClick={() =>
+                          setAccessories((current) =>
+                            current.filter((item) => item.part.partId !== line.part.partId),
+                          )
+                        }
+                        className="flex h-9 items-center justify-center rounded-lg text-muted transition hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[10.5px] text-muted">Chưa chọn phụ tùng.</p>
+              )}
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-[11px]">
+                <span className="font-semibold text-muted">Tổng phụ kiện</span>
+                <span className="font-extrabold tabular-nums text-brand-700">
+                  {formatVND(accessoriesAmount)}
+                </span>
+              </div>
+              <p className="text-[10px] leading-4 text-muted">
+                Báo giá lưu tổng phụ kiện; các mặt hàng được chọn dùng để tính thành tiền.
+              </p>
+            </div>
+            <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
               <MoneyField
                 label="Bảo hiểm dự kiến"
                 value={insuranceEstimated}
@@ -691,9 +937,7 @@ export function CreateQuotePage() {
           </Section>
 
           <Section
-            step={4}
             title="Hiệu lực và xác nhận"
-            description="Kiểm tra thời hạn áp dụng của báo giá trước khi lưu hoặc trình duyệt."
             icon={<FileCheck2 size={17} />}
           >
             <div className="grid gap-4 sm:grid-cols-[minmax(0,240px)_1fr]">
@@ -744,7 +988,7 @@ export function CreateQuotePage() {
                 <span className="text-muted">Xe / phiên bản</span>
                 <span className="max-w-[65%] truncate text-right font-semibold text-ink">
                   {modelName || variantId
-                    ? `${modelName || 'Xe'}${variantId ? ` · ${variantId}` : ''}`
+                    ? `${modelName || 'Xe'}${selectedVariant ? ` · ${selectedVariant.name}` : variantId ? ` · ${variantId}` : ''}`
                     : 'Chưa chọn'}
                 </span>
               </div>
@@ -819,6 +1063,7 @@ export function CreateQuotePage() {
           lead={selectedLead}
           modelName={modelName}
           variantId={variantId}
+          variantName={selectedVariant?.name ?? ''}
           basePrice={price}
           discountAmount={discount}
           accessoriesAmount={accessoriesAmount}
