@@ -9,12 +9,12 @@ groups:
       - uid: mekong-core-container-down
         title: Mekong Core Container Down (< 14 running)
         condition: C
-        for: 1m
+        for: 30s
         noDataState: Alerting
         execErrState: Alerting
         annotations:
           summary: "Một hoặc nhiều container cốt lõi Mekong Auto 3S đã dừng hoạt động!"
-          description: "Số container ứng dụng cốt lõi đang chạy (qua cAdvisor) giảm xuống dưới 14 (hiện tại: {{ $values.B.Value }}). Kiểm tra ngay trên Azure VM bằng `docker ps -a`."
+          description: "Số container ứng dụng cốt lõi đang hoạt động (container_last_seen < 30s) giảm xuống dưới 14 (hiện tại: {{ $values.B.Value }}). Kiểm tra ngay trên Azure VM bằng `docker ps -a`."
         labels:
           severity: critical
           project: mekong-auto-3s
@@ -25,7 +25,7 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: 'count(container_memory_working_set_bytes{name=~"mekong-(postgres-17|redis|minio|mockoon-oem|ai-service|identity-service|sales-service|parts-service|workshop-service|api-gateway|customer-portal|staff-portal|mobile-web|caddy)"})'
+              expr: 'count(count by (name) ((time() - container_last_seen{name=~"mekong-(postgres-17|redis|minio|mockoon-oem|ai-service|identity-service|sales-service|parts-service|workshop-service|api-gateway|customer-portal|staff-portal|mobile-web|caddy)"}) < 30))'
               instant: true
               intervalMs: 10000
               maxDataPoints: 43200
