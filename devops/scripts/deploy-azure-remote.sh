@@ -70,7 +70,7 @@ for src_dir in ai-service backend frontend mobile-app; do
   fi
 done
 
-sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/monitoring/prometheus.yml 2>/dev/null || true
+sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
 chmod +x devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
 
 PREV_TAG=""
@@ -136,6 +136,10 @@ echo "=== [5/6] Starting updated containers & reloading Caddy ==="
 
 if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then
   docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+fi
+
+if docker ps --format '{{.Names}}' | grep -qx 'mekong-prometheus'; then
+  docker exec mekong-prometheus wget -qO- --post-data='' http://127.0.0.1:9090/-/reload >/dev/null 2>&1 || true
 fi
 
 echo "=== [6/6] Waiting for services & running live HTTPS smoke test ==="

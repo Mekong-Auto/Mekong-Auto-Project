@@ -87,7 +87,7 @@ jobs:
       - name: Validate Prometheus Config & Grafana Dashboard JSON
         run: |
           docker run --rm --entrypoint promtool \
-            -v "$PWD/devops/monitoring:/etc/prometheus:ro" \
+            -v "$PWD/devops/monitoring/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
           python3 - <<'PY'
           import json, pathlib
