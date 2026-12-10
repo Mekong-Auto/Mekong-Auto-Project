@@ -132,6 +132,8 @@ else
 fi
 
 echo "=== [5/6] Starting updated containers & reloading Caddy ==="
+# Clear any expired GitHub Actions GHCR token so public ghcr.io images (e.g., cadvisor) pull cleanly
+docker logout ghcr.io >/dev/null 2>&1 || true
 "${COMPOSE_RUN_CMD[@]}" up -d --no-build --remove-orphans
 
 if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then

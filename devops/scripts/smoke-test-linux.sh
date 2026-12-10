@@ -156,6 +156,15 @@ if [[ -n "$BASE_DOMAIN" ]]; then
       FAIL=$((FAIL + 1))
     fi
   done
+
+  CADV_COUNT=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(container_memory_working_set_bytes%7Bname%3D~%22mekong-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
+  if [[ "$CADV_COUNT" -ge 15 ]]; then
+    echo "  [PASS] cAdvisor tracking ${CADV_COUNT} Mekong containers"
+    PASS=$((PASS + 1))
+  else
+    echo "  [FAIL] cAdvisor tracking only ${CADV_COUNT} Mekong containers (expected >= 15)"
+    FAIL=$((FAIL + 1))
+  fi
 else
   echo "=== [1/2] Checking local 127.0.0.1 microservices ==="
   check_status "API Gateway /health" "http://127.0.0.1:8080/health" "200"
