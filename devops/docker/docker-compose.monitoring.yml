@@ -139,9 +139,18 @@ services:
       - GF_SERVER_DOMAIN=monitor.${BASE_DOMAIN:-mekongauto3s.id.vn}
       - GF_SERVER_ROOT_URL=https://monitor.${BASE_DOMAIN:-mekongauto3s.id.vn}
       - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/dashboards/mekong-overview.json
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-hienmx2005@gmail.com}
+      - GF_SMTP_ENABLED=${GRAFANA_SMTP_ENABLED:-false}
+      - GF_SMTP_HOST=${GRAFANA_SMTP_HOST:-smtp.gmail.com:587}
+      - GF_SMTP_USER=${GRAFANA_SMTP_USER:-}
+      - GF_SMTP_PASSWORD=${GRAFANA_SMTP_PASSWORD:-}
+      - GF_SMTP_FROM_ADDRESS=${GRAFANA_SMTP_FROM_ADDRESS:-hienmx2005@gmail.com}
+      - GF_SMTP_FROM_NAME=Mekong Auto 3S Monitor
+      - GF_SMTP_STARTTLS_POLICY=MandatoryStartTLS
     volumes:
       - ../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../monitoring/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
       - ../monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     depends_on:

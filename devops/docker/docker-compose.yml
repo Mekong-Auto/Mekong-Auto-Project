@@ -98,10 +98,12 @@ services:
         rm -f /tmp/workshop-anonymous-policy.json /tmp/workshop-demo.png
         echo "Workshop bucket '$$WORKSHOP_BUCKET' ensured with public read limited to job-cards/*."
 
-        # 2. Provision bucket private riêng cho Sales và khóa tuyệt đối không cho public-read
+        # 2. Provision bucket private riêng cho Sales và Backup DB, khóa tuyệt đối không cho public-read
         mc mb --ignore-existing "local/$$SALES_BUCKET"
         mc anonymous set none "local/$$SALES_BUCKET" >/dev/null
-        echo "Private bucket '$$SALES_BUCKET' ensured (anonymous access = none)."
+        mc mb --ignore-existing "local/mekong-backups"
+        mc anonymous set none "local/mekong-backups" >/dev/null
+        echo "Private buckets '$$SALES_BUCKET' & 'mekong-backups' ensured (anonymous access = none)."
 
         # 3. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
         case "$$SALES_ACCESS_KEY:$$SALES_SECRET_KEY" in

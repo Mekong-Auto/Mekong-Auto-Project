@@ -70,8 +70,8 @@ for src_dir in ai-service backend frontend mobile-app; do
   fi
 done
 
-sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
-chmod +x devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
+sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/scripts/*.py devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
+chmod +x devops/docker/database-init.sh devops/scripts/*.sh devops/scripts/*.py 2>/dev/null || true
 
 PREV_TAG=""
 if [[ -f .current_image_tag ]]; then
@@ -144,6 +144,15 @@ if docker ps --format '{{.Names}}' | grep -qx 'mekong-prometheus'; then
   docker exec mekong-prometheus wget -qO- --post-data='' http://127.0.0.1:9090/-/reload >/dev/null 2>&1 || true
 fi
 
+if docker ps --format '{{.Names}}' | grep -qx 'mekong-grafana'; then
+  G_U=$(grep -E '^GRAFANA_ADMIN_USER=' devops/docker/.env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || echo admin)
+  G_P=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' devops/docker/.env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true)
+  if [[ -n "$G_P" ]]; then
+    curl -sS -o /dev/null -X POST --max-time 8 -u "${G_U}:${G_P}" "https://monitor.${BASE_DOMAIN}/api/admin/provisioning/alerting/reload" || true
+    curl -sS -o /dev/null -X POST --max-time 8 -u "${G_U}:${G_P}" "https://monitor.${BASE_DOMAIN}/api/admin/provisioning/dashboards/reload" || true
+  fi
+fi
+
 echo "=== [6/6] Waiting for services & running live HTTPS smoke test ==="
 READY=0
 for i in $(seq 1 36); do
@@ -155,14 +164,17 @@ for i in $(seq 1 36); do
   c_mw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://app.${BASE_DOMAIN}/" || echo 000)
   c_gr=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://monitor.${BASE_DOMAIN}/api/health" || echo 000)
   h_sl=$(docker inspect --format '{{.State.Health.Status}}' mekong-sales-service 2>/dev/null || echo missing)
+  h_ws=$(docker inspect --format '{{.State.Health.Status}}' mekong-workshop-service 2>/dev/null || echo missing)
+  h_pt=$(docker inspect --format '{{.State.Health.Status}}' mekong-parts-service 2>/dev/null || echo missing)
   h_ai=$(docker inspect --format '{{.State.Health.Status}}' mekong-ai-service 2>/dev/null || echo missing)
   h_pr=$(docker inspect --format '{{.State.Health.Status}}' mekong-prometheus 2>/dev/null || echo missing)
-  if [[ "$c_gw" == "200" && "$c_id" == "200" && "$c_pt" == "200" && "$c_ws" == "200" && "$c_fe" == "200" && "$c_mw" == "200" && "$c_gr" == "200" && "$h_sl" == "healthy" && "$h_ai" == "healthy" && "$h_pr" == "healthy" ]]; then
+  h_gr=$(docker inspect --format '{{.State.Health.Status}}' mekong-grafana 2>/dev/null || echo missing)
+  if [[ "$c_gw" == "200" && "$c_id" == "200" && "$c_pt" == "200" && "$c_ws" == "200" && "$c_fe" == "200" && "$c_mw" == "200" && "$c_gr" == "200" && "$h_sl" == "healthy" && "$h_ws" == "healthy" && "$h_pt" == "healthy" && "$h_ai" == "healthy" && "$h_pr" == "healthy" && "$h_gr" == "healthy" ]]; then
     echo "All services, HTTPS & Monitoring ready after $((i * 5))s."
     READY=1
     break
   fi
-  echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} app=${c_mw} mon=${c_gr} sales=${h_sl} ai=${h_ai} prom=${h_pr}"
+  echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt}/${h_pt} ws=${c_ws}/${h_ws} fe=${c_fe} app=${c_mw} mon=${c_gr}/${h_gr} sales=${h_sl} ai=${h_ai} prom=${h_pr}"
   sleep 5
 done
 
@@ -178,6 +190,12 @@ if [[ "$READY" == "1" ]] && ./devops/scripts/smoke-test-linux.sh --domain "$BASE
 else
   echo "SMOKE TEST FAILED for ${NEW_TAG}!" >&2
   "${COMPOSE_RUN_CMD[@]}" ps || true
+  if [[ -f devops/scripts/send-gmail-alert.py ]] && command -v python3 >/dev/null 2>&1; then
+    python3 devops/scripts/send-gmail-alert.py \
+      --env-file devops/docker/.env \
+      --subject "[Mekong Auto 3S] [ROLLBACK] Deploy Azure VM bị hoàn tác (${NEW_TAG})" \
+      --body "Deploy bản ${NEW_TAG} không vượt qua HTTPS smoke test và đang tự động rollback về ${PREV_TAG:-none}. Thời điểm: $(date '+%Y-%m-%d %H:%M:%S %Z')" || true
+  fi
   if [[ -n "$PREV_TAG" && "$PREV_TAG" != "$NEW_TAG" ]]; then
     echo "Rolling back to previous verified tag: ${PREV_TAG}..." >&2
     export IMAGE_TAG="$PREV_TAG"

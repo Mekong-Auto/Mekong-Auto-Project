@@ -99,6 +99,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Workshop public recall" "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
   check_status "HTTPS MinIO Workshop demo photo" "https://storage.${BASE_DOMAIN}/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
   check_status "HTTPS MinIO Sales private blocked" "https://storage.${BASE_DOMAIN}/mekong-sales-private/" "403"
+  check_status "HTTPS MinIO Backups private blocked" "https://storage.${BASE_DOMAIN}/mekong-backups/" "403"
   check_status "HTTPS Same-Origin Public Parts Catalog" "https://${BASE_DOMAIN}/api/v1/parts?page=0&size=1" "200" "Origin: https://${BASE_DOMAIN}"
   check_status "HTTPS Same-Origin Customer Recall (with Origin)" "https://${BASE_DOMAIN}/api/public/recall/RL4BZ3CDX00000001" "200" "Origin: https://${BASE_DOMAIN}"
   check_status "HTTPS Same-Origin Parts Inventory blocked (no JWT)" "https://${BASE_DOMAIN}/api/v1/parts/inventory" "401"
@@ -164,6 +165,21 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   else
     echo "  [FAIL] cAdvisor tracking only ${CADV_COUNT} Mekong containers (expected >= 15)"
     FAIL=$((FAIL + 1))
+  fi
+
+  if [[ -f devops/docker/.env ]]; then
+    G_USER=$(grep -E '^GRAFANA_ADMIN_USER=' devops/docker/.env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || echo admin)
+    G_PASS=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' devops/docker/.env | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true)
+    if [[ -n "$G_PASS" ]]; then
+      ALERT_RULES=$(curl -sS --max-time 10 -u "${G_USER}:${G_PASS}" "https://monitor.${BASE_DOMAIN}/api/v1/provisioning/alert-rules" 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
+      if [[ "$ALERT_RULES" -ge 5 ]]; then
+        echo "  [PASS] Grafana Unified Alerting provisioned (${ALERT_RULES} rules)"
+        PASS=$((PASS + 1))
+      else
+        echo "  [FAIL] Grafana Unified Alerting rules=${ALERT_RULES} (expected >= 5)"
+        FAIL=$((FAIL + 1))
+      fi
+    fi
   fi
 else
   echo "=== [1/2] Checking local 127.0.0.1 microservices ==="
