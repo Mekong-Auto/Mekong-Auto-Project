@@ -47,3 +47,18 @@ export async function createQuotation(
   }
   return payload.data;
 }
+
+export async function submitQuotation(
+  id: string,
+  accessToken: string,
+): Promise<QuotationResponse> {
+  const payload = await postSalesApi<QuotationResponse>(
+    `quotations/${encodeURIComponent(id)}/submit`,
+    accessToken,
+    {},
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về báo giá đã trình duyệt không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}

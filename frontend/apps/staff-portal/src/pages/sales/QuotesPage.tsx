@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
-import { FilePlus2, Send } from 'lucide-react';
+import { FilePlus2 } from 'lucide-react';
 import { quotes as seed } from '../../data/mock';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatCompact, formatDate, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { useNavigate } from 'react-router-dom';
 
 type Filter = 'ALL' | 'DRAFT' | 'SENT' | 'APPROVED' | 'EXPIRED';
 
 export function QuotesPage() {
+  const navigate = useNavigate();
   const [rows] = useState(seed);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
@@ -32,10 +34,7 @@ export function QuotesPage() {
         sub="Báo giá gồm giá niêm yết, chiết khấu và chi phí lăn bánh theo tham số đại lý."
         actions={
           <>
-            <Button variant="outline">
-              <Send size={15} /> Gửi báo giá
-            </Button>
-            <Button>
+            <Button onClick={() => navigate('/staff/sales/quotes/new')}>
               <FilePlus2 size={15} /> Tạo báo giá
             </Button>
           </>

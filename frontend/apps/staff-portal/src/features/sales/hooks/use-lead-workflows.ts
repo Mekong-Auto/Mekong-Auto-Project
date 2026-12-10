@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
-import { createQuotation, listLeadQuotations } from '../services/quotations';
+import { createQuotation, listLeadQuotations, submitQuotation } from '../services/quotations';
 import {
   createTestDrive,
   listLeadTestDrives,
@@ -197,6 +197,25 @@ export function useCreateLeadQuotation(leadId: string | null) {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, leadId] });
+    },
+  });
+}
+
+export function useSubmitLeadQuotation(leadId: string | null) {
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (quotationId: string) => {
+      if (!session?.accessToken || !leadId) {
+        throw new Error('Cần chọn Lead và đăng nhập để trình duyệt báo giá.');
+      }
+      return submitQuotation(quotationId, session.accessToken);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ['sales', 'lead-quotations', user?.id, leadId],
+      });
     },
   });
 }
