@@ -1,6 +1,21 @@
 # Mekong Auto 3S — Tiến độ Sales
 
-Cập nhật **07/12/2026**, đến HEAD code `83b9f2906ca2bdfefb6eefa8f6517eb21a3ea81e` (`83b9f29`) trên `feature/sales-ai-lead-scoring`. Mốc code đã push; chưa có xác nhận merge vào `develop` hay triển khai lên DB gốc. Đợt regression BE catalog bổ sung bên dưới đã test local, hiện chưa commit/push; CI và JAR đã bàn giao vẫn thuộc mốc `83b9f29`.
+## Bàn giao source lên nhánh mới — 12/12/2026
+
+- Nhánh `feature/sales-lead-contact-delivery` từ `53240d0`. Đã tích hợp develop `b99609f`, test-drive `411d1cc`, báo giá `4d0e3ab`; giữ cả catalog adapter mới và batch lookup P26. Người dùng giao Leader trực tiếp đóng gói/commit/push, loại trừ file prompt và dữ liệu máy cá nhân.
+- Source có seed 400 contact từ đúng Customer, không gán contact giả cho 600 Lead còn lại; migration `026_sales_vin_mhf.sql`; bộ input/backfill manifest thủ công mặc định ROLLBACK, hướng dẫn [LEAD_CONTACT_DELIVERY.md](<Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md>) và test Docker tái lập. Không backfill tự động trong bootstrap hoặc tự gán lịch sử chuyển đổi.
+- Windows DB `mekong_sales` đã nâng qua pgAdmin theo lệnh: DDL019–025, 400 contact, bốn CHECK VIN MHF; tổng 1000 Lead/400 Customer giữ nguyên. Đã kiểm backup restore, rollback/replay/checksum và JAR validate/health trên clone. Evidence ngoài repo `%TEMP%\mekong-sales-db-sync-20261212\`. Không đổi DB Identity/Vehicle/Docker volume gốc, không chạy API live/FE/MinIO trong đợt này.
+- UI chọn Lead trong đặt lịch có dạng `Tên · SĐT · Mã Lead`. Các trạng thái chưa commit/push, HEAD cũ hoặc DB chưa nâng cấp bên dưới thuộc các mốc lịch sử, không dùng thay kết quả bàn giao mới nhất.
+- Kết quả bản đóng gói: **26 SQL cases PASS; 564/564 BE PASS; 55/55 Sales FE PASS; Staff type-check/build PASS**. FE chạy tuần tự một worker sau khi lượt song song có 3 lỗi/timeout; giữ nguyên test/assertion. Log/checksum ngoài repo; script test tái lập nằm trong source. Chỉ commit/push nhánh bàn giao mới, không đưa prompt hoặc dump vào Git.
+
+Cập nhật **08/12/2026**: nhánh `feature/sales-p26-test-drive-manager-support` vừa tạo từ `0cde27429efda387e276856e8d6cc098b1b563a8`. Mốc regression/tài liệu trước đã commit và push trên `feature/sales-ai-lead-scoring`, loại trừ file prompt. Các mô tả chưa commit và HEAD `83b9f29` ở các mục ngày 07/12 là lịch sử; chưa xác nhận merge develop hoặc triển khai DB gốc.
+
+## P26 — hỗ trợ FE lịch lái thử/Manager, bước A ngày 08/12
+
+- Đã tạo nhánh riêng theo lệnh người dùng. Chưa sửa source/chạy test/runtime hoặc thao tác DB. Leader soạn prompt qua người dùng cho 3 agent khảo sát: upload GPLX; API lịch Manager/dữ liệu xe/phân công; reviewer/test/contract.
+- API upload GPLX đã có. Lỗi FE “aligned with Sales v2 schema” phù hợp với feature gate khi thiếu một trong hai cờ test drive/storage; storage mặc định false. Chưa xác minh deployment/MinIO/HTTPS thực tế; không bật cờ mù hoặc bỏ guard bảo mật.
+- Response lịch hiện có VIN, chưa có thông tin dòng/phiên bản; chưa có API phân công lại lịch. Cần chốt contract, quyền Manager, active staff, khóa/chống trùng lịch/no-op và cách lấy dữ liệu xe động. Chưa duyệt schema hoặc phạm vi sửa FE/Vehicle/AI/SQL.
+- Bước tiếp: người dùng chuyển báo cáo 3 agent, Leader review/chốt plan và trả prompt triển khai theo kết quả; không tự mở bước code chỉ vì nhánh đã tạo.
 
 ## Quy định Leader đang áp dụng
 

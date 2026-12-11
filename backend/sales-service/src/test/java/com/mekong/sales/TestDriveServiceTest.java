@@ -12,6 +12,9 @@ import java.time.*;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.security.access.AccessDeniedException;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -265,6 +268,154 @@ class TestDriveServiceTest {
         when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
         assertThatThrownBy(() -> service.create(request())).isInstanceOf(LeadNotFoundException.class);
         verifyNoInteractions(vehicles, appointments);
+    }
+
+    @Test void managerAssignmentReassignsAppointmentPreservesLeadOwnerAndSwitchesStaffAccess() {
+        UUID managerId = UUID.randomUUID();
+        UUID nextStaff = UUID.randomUUID();
+        var staffDir = mock(com.mekong.sales.client.SalesStaffDirectory.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<com.mekong.sales.client.SalesStaffDirectory> staffProvider = mock(ObjectProvider.class);
+        when(staffProvider.getIfAvailable()).thenReturn(staffDir);
+        when(staffDir.isActiveSalesStaff(nextStaff)).thenReturn(true);
+        var mgrService = new TestDriveService(appointments, locks, leads, customers, actors,
+                new TestDriveMapper(), Clock.fixed(clock.instant(), ZoneOffset.UTC), new TestDriveProperties(60, 5), provider, null,
+                staffProvider, entityManager, transactions);
+        when(actors.current()).thenReturn(new CurrentActor(managerId, Set.of("SALES_MANAGER")));
+        when(appointments.lockById(id)).thenReturn(Optional.of(appointment));
+        when(vehicles.findVehicleDisplayByVins(List.of(appointment.getVin()))).thenReturn(Map.of(
+                appointment.getVin(), new com.mekong.sales.client.VehicleDisplayInfo(1, "Toyota Corolla Cross", 1, "1.8HEV")));
+
+        var req = new TestDriveAssignmentRequest();
+        req.setSalesStaffId(nextStaff.toString());
+        var res = mgrService.assignment(id, req);
+
+        assertThat(res.salesStaffId()).isEqualTo(nextStaff);
+        assertThat(res.modelName()).isEqualTo("Toyota Corolla Cross");
+        assertThat(lead.getAssignedSalesStaffId()).isEqualTo(owner);
+        var order = inOrder(staffDir, transactions, locks, appointments, entityManager, vehicles);
+        order.verify(staffDir).isActiveSalesStaff(nextStaff);
+        order.verify(transactions).getTransaction(any());
+        order.verify(locks).configureTimeout();
+        order.verify(appointments).lockById(id);
+        order.verify(locks).acquire("vin:" + appointment.getVin(), "staff:" + owner, "staff:" + nextStaff);
+        order.verify(appointments).conflictsStaff(eq(nextStaff), any(), any(), eq(60), eq(id));
+        order.verify(appointments).saveAndFlush(appointment);
+        order.verify(entityManager).refresh(appointment);
+        order.verify(vehicles).findVehicleDisplayByVins(List.of(appointment.getVin()));
+
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        when(appointments.findByIdAndSalesStaffId(id, owner)).thenReturn(Optional.empty());
+        assertCode(() -> mgrService.get(id), "TEST_DRIVE_NOT_FOUND");
+
+        when(actors.current()).thenReturn(new CurrentActor(nextStaff, Set.of("CAR_SALES_STAFF")));
+        when(appointments.findByIdAndSalesStaffId(id, nextStaff)).thenReturn(Optional.of(appointment));
+        assertThat(mgrService.get(id).salesStaffId()).isEqualTo(nextStaff);
+    }
+
+    @Test void assignmentRejectsNonManagerInactiveStaffIdentityDownPastAndTerminalAndNoOpsSameStaff() {
+        UUID managerId = UUID.randomUUID();
+        UUID nextStaff = UUID.randomUUID();
+        var staffDir = mock(com.mekong.sales.client.SalesStaffDirectory.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<com.mekong.sales.client.SalesStaffDirectory> staffProvider = mock(ObjectProvider.class);
+        when(staffProvider.getIfAvailable()).thenReturn(staffDir);
+        var mgrService = new TestDriveService(appointments, locks, leads, customers, actors,
+                new TestDriveMapper(), Clock.fixed(clock.instant(), ZoneOffset.UTC), new TestDriveProperties(60, 5), provider, null,
+                staffProvider, entityManager, transactions);
+        var req = new TestDriveAssignmentRequest();
+        req.setSalesStaffId(nextStaff.toString());
+
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        assertThatThrownBy(() -> mgrService.assignment(id, req)).isInstanceOf(AccessDeniedException.class);
+        when(actors.current()).thenReturn(new CurrentActor(managerId, Set.of("GENERAL_MANAGER")));
+        assertThatThrownBy(() -> mgrService.assignment(id, req)).isInstanceOf(AccessDeniedException.class);
+
+        when(actors.current()).thenReturn(new CurrentActor(managerId, Set.of("SALES_MANAGER")));
+        when(staffDir.isActiveSalesStaff(nextStaff)).thenReturn(false);
+        assertThatThrownBy(() -> mgrService.assignment(id, req))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(400));
+
+        when(staffProvider.getIfAvailable()).thenReturn(null);
+        assertThatThrownBy(() -> mgrService.assignment(id, req))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(503));
+
+        when(staffProvider.getIfAvailable()).thenReturn(staffDir);
+        when(staffDir.isActiveSalesStaff(nextStaff)).thenReturn(true);
+        when(appointments.lockById(id)).thenReturn(Optional.of(appointment));
+
+        appointment.setStatus(TestDriveStatus.COMPLETED);
+        assertCode(() -> mgrService.assignment(id, req), "TEST_DRIVE_NOT_EDITABLE");
+
+        appointment.setStatus(TestDriveStatus.SCHEDULED);
+        appointment.setAppointmentDate(OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        assertCode(() -> mgrService.assignment(id, req), "TEST_DRIVE_ALREADY_STARTED");
+
+        appointment.setAppointmentDate(future);
+        var sameReq = new TestDriveAssignmentRequest();
+        sameReq.setSalesStaffId(owner.toString());
+        when(staffDir.isActiveSalesStaff(owner)).thenReturn(true);
+        var noOp = mgrService.assignment(id, sameReq);
+        assertThat(noOp.salesStaffId()).isEqualTo(owner);
+        verify(appointments, never()).saveAndFlush(any());
+        verify(appointments, never()).conflictsStaff(any(), any(), any(), anyInt(), any());
+
+        when(appointments.conflictsStaff(eq(nextStaff), any(), any(), eq(60), eq(id))).thenReturn(true);
+        assertCode(() -> mgrService.assignment(id, req), "TEST_DRIVE_CONFLICT");
+        verify(appointments, never()).saveAndFlush(any());
+    }
+
+    @Test void listEnrichesVehicleInSingleBatchAndDegradesGracefullyWhenUnavailable() {
+        var second = new TestDriveAppointment();
+        ReflectionTestUtils.setField(second, "id", UUID.randomUUID());
+        second.setLeadId(leadId);
+        second.setSalesStaffId(owner);
+        second.setVin("MHFBA3FS2R1055002");
+        second.setAppointmentDate(future.plusHours(2));
+        second.setStatus(TestDriveStatus.SCHEDULED);
+
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("SALES_MANAGER")));
+        when(appointments.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(appointment, second)));
+        when(vehicles.findVehicleDisplayByVins(any())).thenReturn(Map.of(
+                appointment.getVin(), new com.mekong.sales.client.VehicleDisplayInfo(2, "Toyota Corolla Altis", 7, "1.8G CVT"),
+                "MHFBA3FS2R1055002", new com.mekong.sales.client.VehicleDisplayInfo(8, "Toyota Veloz Cross", 32, "CVT")));
+
+        var page = service.list(new TestDriveListRequest());
+        assertThat(page.data()).hasSize(2);
+        assertThat(page.data().get(0).modelName()).isEqualTo("Toyota Corolla Altis");
+        assertThat(page.data().get(1).variantId()).isEqualTo(32);
+        verify(vehicles, times(1)).findVehicleDisplayByVins(any());
+
+        when(vehicles.findVehicleDisplayByVins(any())).thenThrow(TestDriveException.vehicleUnavailable());
+        var degraded = service.list(new TestDriveListRequest());
+        assertThat(degraded.data()).hasSize(2);
+        assertThat(degraded.data().get(0).modelId()).isNull();
+        assertThat(degraded.data().get(0).vin()).isEqualTo(appointment.getVin());
+    }
+
+    @Test void statusAndFeedbackEnrichVehicleAfterWriteTransactionCommits() {
+        when(appointments.lockByIdAndOwner(id, owner)).thenReturn(Optional.of(appointment));
+        when(vehicles.findVehicleDisplayByVins(List.of(appointment.getVin()))).thenReturn(Map.of(
+                appointment.getVin(), new com.mekong.sales.client.VehicleDisplayInfo(2, "Toyota Corolla Altis", 7, "1.8G CVT")));
+
+        var statusReq = new TestDriveStatusRequest();
+        statusReq.setStatus(TestDriveStatus.COMPLETED);
+        var statusRes = service.status(id, statusReq);
+        assertThat(statusRes.modelName()).isEqualTo("Toyota Corolla Altis");
+
+        var order = inOrder(transactions, appointments, entityManager, vehicles);
+        order.verify(transactions).getTransaction(any());
+        order.verify(appointments).saveAndFlush(appointment);
+        order.verify(entityManager).refresh(appointment);
+        order.verify(vehicles).findVehicleDisplayByVins(List.of(appointment.getVin()));
+
+        var feedbackReq = new TestDriveFeedbackRequest();
+        feedbackReq.setFeedbackNotes("Good");
+        var feedbackRes = service.feedback(id, feedbackReq);
+        assertThat(feedbackRes.variantName()).isEqualTo("1.8G CVT");
     }
 
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, String code) {

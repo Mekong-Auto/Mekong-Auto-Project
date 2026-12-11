@@ -1,6 +1,27 @@
 # BÀN GIAO NGỮ CẢNH – sales-service (Mekong Auto 3S)
 
-Cập nhật **07/12/2026**, đến bản code `83b9f29` trên `feature/sales-ai-lead-scoring`. Giữ tên file cũ để các liên kết bàn giao tiếp tục dùng được. Nội dung này thay thế hiện trạng P17/P19 trước đây; kết quả theo phase là lịch sử kiểm chứng, không phải xác nhận mọi môi trường đã triển khai.
+## Gói chia sẻ source — 12/12/2026
+
+Nhánh mới `feature/sales-lead-contact-delivery` từ `53240d0`, chứa các merge develop/test-drive/báo giá và code P26 đang bàn giao. Theo yêu cầu người dùng, Leader trực tiếp đóng gói/kiểm thử/commit/push lên nhánh mới; file prompt và toàn bộ backup/log/credential local nằm ngoài commit.
+
+Kiểm bản đóng gói ngày 12/12: **26 case SQL/PostgreSQL17 PASS**, **564/564 Sales JDK21 PASS**, **55/55 Sales FE PASS** (một worker, không file parallelism), Staff TypeScript/build PASS. Lượt FE song song có 3 lỗi/timeout, lượt tuần tự sau Maven đạt mà không nới assertion hoặc bỏ test. Evidence ngoài repo: `%TEMP%\mekong-contact-delivery-package-test.log`, `mekong-contact-delivery-maven.log`, `mekong-contact-delivery-fe-sequential.log`, `mekong-contact-delivery-fe-build.log`.
+
+- Seed `03_sales.sql` bổ sung tên/SĐT chỉ cho 400 Lead có Customer tương ứng, ngay khi INSERT; `ON CONFLICT DO NOTHING` giữ dòng existing, 600 Lead không nguồn vẫn NULL. Không chạy lại base seed để nâng DB có dữ liệu.
+- `026_sales_vin_mhf.sql` cập nhật bốn CHECK VIN đúng source, validate dữ liệu và kiểm row hash bất biến, có thể replay. Backfill contact existing là script thủ công tách khỏi bootstrap, theo manifest UUID/fingerprint và trường đã duyệt, không ghi đè contact đang đúng; file mặc định ROLLBACK, chỉ đổi câu cuối khi được duyệt COMMIT. Hướng dẫn đầy đủ: [LEAD_CONTACT_DELIVERY.md](<Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md>).
+- Bộ test `test_sales_contact_delivery.py` dùng PostgreSQL 17 Docker riêng: fresh seed 1000/400/600, CHECK MHF bằng DML thật, guard source/owner/contact drift, rollback/replay và bảo toàn xmin/timestamp. Không đưa fixture dữ liệu thật hoặc dump vào repo.
+- DB Windows qua pgAdmin đã áp DDL019–025 (giữ status promotion legacy), backfill 400 contact và bốn CHECK MHF. Đã SELECT sau COMMIT: 1.000 Lead, 400 Customer, 400 contact hoàn chỉnh, 600 chưa có nguồn; conversion provenance vẫn NULL. Trường nghiệp vụ/owner/tiền/điểm AI giữ nguyên; updated_at của dòng được điền contact đổi theo trigger hợp lệ. Identity/Vehicle và volume PostgreSQL Docker không bị thay đổi.
+- Backup `%TEMP%\mekong-sales-db-sync-20261212\mekong_sales-before-sync.dump`, SHA-256 `EF8A15F165D878E9C31DEB6D2D4E533EA21A8DD59F32B80C81671C0A03842A0F`; giữ nguyên bản gốc. Clone restore chỉ loại metadata cột pg_attver không tương thích stock PostgreSQL17; row hash đối chiếu độc lập 13/13 bảng khớp. Các lượt rollback/replay và JAR Hibernate validate/health UP trên bản sao đã đạt; không đồng nghĩa API live/FE/MinIO đã nghiệm thu.
+
+Nội dung ngày 07–08/12 dưới đây được giữ làm lịch sử. Khi người khác clone, họ có schema/seed/migration/script/test, nhưng DB của họ vẫn phải chạy quy trình phù hợp; không tự có dữ liệu của máy người phát triển.
+
+Cập nhật **08/12/2026**: nhánh mới `feature/sales-p26-test-drive-manager-support`, nền `0cde27429efda387e276856e8d6cc098b1b563a8`. Commit nền chứa regression và tài liệu đã push trên nhánh AI, không gồm file prompt. P26 đang bước khảo sát/plan, chưa sửa source. Các mốc `83b9f29` và working tree ngày 07/12 bên dưới là lịch sử. Giữ tên file cũ để các liên kết bàn giao tiếp tục dùng được.
+
+## Yêu cầu FE mới — P26, bước A
+
+- FE yêu cầu upload ảnh GPLX trong đặt lịch xe và bổ sung API cho màn quản lý. Ảnh đính kèm nêu: hiện chỉ có VIN, chưa có dòng/phiên bản và chưa có phân công lại nhân viên; xem đây là các mục cần audit/chốt contract, chưa phải API đã triển khai.
+- Upload đã tồn tại: `POST /api/v1/sales/test-drives/license-images`, multipart `leadId`/`file`, response `{data:{imageId,licenseImageUrl,contentType,sizeBytes}}`; GET ảnh qua route có auth. `SalesFeatureWebConfig` yêu cầu cả cờ test drive và storage. Storage mặc định false, dev không tự bật storage; đây là cơ chế có thể trả thông báo aligned v2 trong ảnh, chưa xác minh request/runtime cụ thể.
+- Cần agent khảo sát nguyên nhân gate/config/storage/HTTPS, cách FE sử dụng URL có auth; không thêm endpoint upload trùng, không bật public bucket hoặc bỏ guard. Luồng phân công cần policy Manager, active staff, chống trùng lịch/race và no-op được đề xuất trước khi code. Dữ liệu xe cần tra động qua adapter, không hardcode catalog.
+- Leader chỉ gửi prompt qua người dùng cho 3 agent audit độc lập; chưa trực tiếp liên hệ agent. Chờ báo cáo để chốt phạm vi triển khai. Không runtime/DB/migration hoặc sửa ngoài Sales; đổi schema chỉ là đề xuất cần duyệt riêng.
 
 ## 1. Vai trò Leader và cách điều phối
 

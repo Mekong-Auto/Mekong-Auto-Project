@@ -1,5 +1,14 @@
 # Mekong Auto 3S
 
+## Gói bàn giao hiện tại — 12/12/2026
+
+- Người dùng giao Leader trực tiếp đóng gói, tạo nhánh mới và commit/push. Nhánh bàn giao: `feature/sales-lead-contact-delivery`, nền `53240d0` (đã chứa develop `b99609f`, test-drive `411d1cc`, báo giá `4d0e3ab`). Giữ code P26 và thay đổi FE hiển thị tên/SĐT; không đưa file prompt, backup, credential hay log local vào Git.
+- Source bổ sung seed contact cho 400 Lead liên kết Customer; 600 Lead chưa có nguồn giữ NULL. Migration mới `026_sales_vin_mhf.sql` đồng bộ bốn CHECK VIN; script backfill existing theo manifest nằm riêng trong `postgresql/upgrades/`, mặc định ROLLBACK, không chạy tự động trong bootstrap. Xem `Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md` và bộ test Docker tái lập cùng thư mục.
+- DB Windows `localhost:5432/mekong_sales` đã được nâng DDL019–025 và CHECK MHF qua pgAdmin theo lệnh người dùng: giữ 1.000 Lead/400 Customer, điền tên/SĐT cho 400 Lead từ đúng Customer, không giả dữ liệu cho 600 Lead khác; không tự chuyển đổi Customer, đổi owner/status/tiền/điểm AI. DB Identity/Vehicle và Docker volume gốc chưa thay đổi.
+- Backup và bằng chứng local ngoài repo tại `%TEMP%\mekong-sales-db-sync-20261212\`; đã restore, rehearsal rollback, replay UPDATE0, kiểm checksum 13 bảng và JAR mới ddl-auto=validate/health UP trên bản sao. Guard đầu phụ thuộc collation đã dừng/rollback trước DDL; kiểm độc lập row-hash xác nhận 13/13 bảng khớp trước khi dùng checksum chuẩn hóa C. JAR SHA-256 `F41CD9E3A631FF250CBD2CD6915C96EB5796AA701B6C8D8036149E3A236DA4C6`; không chạy API live hoặc nghiệm thu FE/JWT/MinIO thật.
+- Các mốc nhánh, chưa commit/push và DB chưa nâng cấp ngày 07–08/12 phía dưới là lịch sử, không phải hiện trạng gói bàn giao này. Luật Leader qua người dùng tiếp tục áp dụng ngoài công việc trực tiếp đã được giao.
+- Kiểm tra bản đóng gói: **26 case PostgreSQL Docker PASS**, **564/564 test Sales JDK21 PASS**, **55/55 test Sales FE PASS** khi chạy tuần tự một worker, Staff type-check/build PASS. Lượt FE song song ban đầu có 3 lỗi/timeout; chạy lại không đổi test/assertion đã đạt. Log ngoài repo, không dùng log local thay test tái lập trong gói. Commit/push chỉ nhánh bàn giao mới theo lệnh, file prompt tiếp tục nằm ngoài Git.
+
 ## Vai trò Leader — quy định của người dùng ngày 07/12/2026
 
 - **Luật cố định bổ sung:** người dùng là trung gian duy nhất giữa Leader và 3 agent trợ lý. Leader gửi prompt trong hội thoại để người dùng chuyển, nhận báo cáo qua người dùng, xét duyệt và soạn prompt tiếp theo khi cần. Không tự liên hệ, khởi chạy hoặc giao việc trực tiếp cho agent. Quy định này thay thế cách điều phối trực tiếp trước đó.
@@ -11,7 +20,13 @@
 - Khi dùng chung working tree, chỉ một đầu mối Git được người dùng giao. Không tự ghi đè, dọn hoặc commit thay đổi ngoài phạm vi của người khác. Việc cập nhật 3 tài liệu không bao gồm quyền tự commit/push.
 - Quy định này thay thế quyền tự triển khai/commit/push của Leader trong tài liệu và prompt cũ. Các giới hạn module, schema, SQL ghi, JAR và quyền tài chính bên dưới tiếp tục áp dụng; ngoại lệ phải nằm trong lệnh rõ của người dùng.
 
-## Mốc bàn giao hiện tại — 07/12/2026
+## Nhánh và công việc hiện tại — 08/12/2026
+
+- Theo yêu cầu FE Sales và lệnh tạo nhánh riêng, đã tạo `feature/sales-p26-test-drive-manager-support` từ `0cde27429efda387e276856e8d6cc098b1b563a8` (commit đã push trên nhánh AI trước đó). File `Prompt kiem tra tien do.md` vẫn untracked, không commit. Các mô tả nhánh/working tree ngày 07/12 bên dưới là lịch sử.
+- P26 đang bước A: Leader khảo sát chỉ đọc và soạn 3 prompt qua người dùng, chưa sửa source/chạy test/runtime. Phạm vi dự kiến: xử lý khả dụng upload GPLX hiện có; khảo sát bổ sung thông tin dòng/phiên bản xe và phân công lại nhân viên cho lịch lái thử phía Manager. Chưa chốt endpoint/policy hoặc duyệt schema mới; không tự mở scope FE/Vehicle/AI/SQL.
+- Upload đã có `POST /api/v1/sales/test-drives/license-images` (multipart leadId/file); interceptor yêu cầu cả `test-drives-enabled` và `license-image-storage-enabled`, cờ storage mặc định false. Thông báo ảnh FE phù hợp lỗi feature gate, chưa xác minh cấu hình deployment/MinIO/HTTPS thực tế. Không bật cờ khi thiếu storage config, không bỏ private storage/auth hoặc HTTPS guard để ép chạy.
+
+## Mốc bàn giao lịch sử — 07/12/2026
 
 - Workspace `D:\HKDN\hỗ trợ fix`; nhánh `feature/sales-ai-lead-scoring`, HEAD code `83b9f2906ca2bdfefb6eefa8f6517eb21a3ea81e` (`83b9f29`). Đây là mốc code trước đợt cập nhật 3 tài liệu này, không phải xác nhận đã merge `develop` hoặc triển khai production.
 - Chuỗi mới nhất: tích hợp FE Lead/Customer + backend (`415c0c9`, `b6f4914`) → sửa review (`637381e`, `9bc9757`) → nâng cấp Sales legacy/kiểm bootstrap (`430163f`) → cập nhật hai SQL danh mục (`cb85e1c`) → AI scoring (`83b9f29`). Các nhánh nguồn đã tích hợp theo commit lúc bàn giao; không mặc định chứa thay đổi nguồn phát sinh về sau.

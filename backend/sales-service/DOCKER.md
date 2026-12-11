@@ -80,6 +80,19 @@ Nguồn đối chiếu: `src/main/resources/application.yml`, `.env.example`, `s
 - Chỉ mở rộng biến cấu hình sau khi chủ AI xác nhận upstream/artifact hỗ trợ đúng các model ID tương ứng. Kiểm thử với mock upstream mở rộng chỉ chứng minh Sales gửi nguyên ID và xử lý response, không chứng minh AI thật đã hỗ trợ cả 8 dòng xe.
 - File SQL đã cập nhật không có nghĩa DB đang chạy đã được nâng cấp. Không chạy lại seed catalog mới trên DB existing; migration/mapping và nghiệm thu DB gốc vẫn theo quy trình được duyệt riêng.
 
+### 2.5 Upload & đọc ảnh GPLX cho đặt lịch lái thử (`P21` / `P26`)
+
+- **API upload (`POST /api/v1/sales/test-drives/license-images`):** `multipart/form-data` gồm `leadId` (UUID) và `file` (JPEG/PNG, tối đa `5 MiB` / `8000x8000` px / `25,000,000` tổng pixel). Trả `201 Created` với `data.imageId`, `data.licenseImageUrl` (`https://<public-origin>/api/v1/sales/test-drives/license-images/<leadId>/<imageId>`), `data.contentType`, `data.sizeBytes`. FE truyền nguyên `licenseImageUrl` này vào `POST /api/v1/sales/test-drives` hoặc `PATCH /api/v1/sales/test-drives/{id}`.
+- **API đọc ảnh:**
+  - `GET /api/v1/sales/test-drives/license-images/{leadId}/{imageId}`: `CAR_SALES_STAFF` (owner Lead), `SALES_MANAGER`, `GENERAL_MANAGER`.
+  - `GET /api/v1/sales/test-drives/{id}/license-image`: `CAR_SALES_STAFF` (owner của lịch `appointment.salesStaffId`), `SALES_MANAGER`, `GENERAL_MANAGER`; chỉ stream đúng ảnh đang gắn với lịch đó.
+  - Cả hai endpoint trả `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`. FE **phải** tải ảnh bằng authenticated `fetch` (kèm `Authorization: Bearer ...`) rồi chuyển sang `Blob` / `URL.createObjectURL(blob)` để preview, **không** mở public bucket.
+- **Cấu hình bắt buộc khi bật:** `sales.features.test-drives-enabled=true` **và** `SALES_LICENSE_IMAGE_STORAGE_ENABLED=true` (`sales.features.license-image-storage-enabled`), kèm đủ `SALES_LICENSE_STORAGE_ENDPOINT`, `SALES_LICENSE_STORAGE_BUCKET` (mặc định `mekong-sales-private`), `SALES_LICENSE_STORAGE_ACCESS_KEY`, `SALES_LICENSE_STORAGE_SECRET_KEY`, `SALES_LICENSE_STORAGE_PUBLIC_ORIGIN` (`https://...` thuần, không path/query/fragment/userinfo).
+- **Phân biệt mã lỗi `503`:**
+  - `FEATURE_REALIGNING_IN_PROGRESS` (`"This feature is being aligned with the Sales v2 schema"`): thiếu cờ `test-drives-enabled` hoặc `license-image-storage-enabled`.
+  - `STORAGE_SERVICE_UNAVAILABLE`: đã bật cờ nhưng thiếu bean storage, sai `public-origin` HTTPS, hoặc MinIO lỗi kết nối/auth/bucket.
+- **Trạng thái deployment:** Chưa có runtime evidence với MinIO và HTTPS gateway thật; tài liệu này không xác nhận deployment đã được khắc phục.
+
 ---
 
 ## 3. Hướng dẫn Smoke cô lập (chỉ chuẩn bị, chưa thực thi)

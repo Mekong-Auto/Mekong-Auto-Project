@@ -533,29 +533,39 @@ ON CONFLICT (phone) DO NOTHING;
 INSERT INTO leads (
     lead_id, lead_code, customer_id, assigned_sales_staff_id, source, interested_model_id,
     budget_min, budget_max, lead_status, priority, ai_score, ai_classification,
-    last_contact_date, next_follow_up_date
+    last_contact_date, next_follow_up_date, contact_full_name, contact_phone
 )
 VALUES
     ('50000001-0000-4000-8000-000000000001', 'LEAD-2026-0001', 'c0000001-0000-4000-8000-000000000001',
      '11111111-1111-4111-8111-111111111104', 'SHOWROOM_DIRECT', 1,
      850000000, 980000000, 'WON', 'HIGH', 94.50, 'HOT',
-     CURRENT_TIMESTAMP - INTERVAL '15 days', NULL),
+     CURRENT_TIMESTAMP - INTERVAL '15 days', NULL,
+     (SELECT full_name FROM customers WHERE customer_id = 'c0000001-0000-4000-8000-000000000001'),
+     (SELECT phone FROM customers WHERE customer_id = 'c0000001-0000-4000-8000-000000000001')),
     ('50000002-0000-4000-8000-000000000002', 'LEAD-2026-0002', 'c0000002-0000-4000-8000-000000000002',
      '11111111-1111-4111-8111-111111111104', 'WEB_PORTAL', 3,
      950000000, 1100000000, 'WON', 'URGENT', 88.20, 'HOT',
-     CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '2 days'),
+     CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '2 days',
+     (SELECT full_name FROM customers WHERE customer_id = 'c0000002-0000-4000-8000-000000000002'),
+     (SELECT phone FROM customers WHERE customer_id = 'c0000002-0000-4000-8000-000000000002')),
     ('50000003-0000-4000-8000-000000000003', 'LEAD-2026-0003', 'c0000003-0000-4000-8000-000000000003',
      '11111111-1111-4111-8111-111111111105', 'EVENT', 3,
      950000000, 1100000000, 'NEGOTIATING', 'URGENT', 85.00, 'HOT',
-     CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '1 day'),
+     CURRENT_TIMESTAMP - INTERVAL '1 day', CURRENT_TIMESTAMP + INTERVAL '1 day',
+     (SELECT full_name FROM customers WHERE customer_id = 'c0000003-0000-4000-8000-000000000003'),
+     (SELECT phone FROM customers WHERE customer_id = 'c0000003-0000-4000-8000-000000000003')),
     ('50000004-0000-4000-8000-000000000004', 'LEAD-2026-0004', 'c0000004-0000-4000-8000-000000000004',
      '11111111-1111-4111-8111-111111111105', 'FACEBOOK', 2,
      850000000, 960000000, 'TEST_DRIVEN', 'NORMAL', 67.40, 'WARM',
-     CURRENT_TIMESTAMP - INTERVAL '2 days', CURRENT_TIMESTAMP + INTERVAL '3 days'),
+     CURRENT_TIMESTAMP - INTERVAL '2 days', CURRENT_TIMESTAMP + INTERVAL '3 days',
+     (SELECT full_name FROM customers WHERE customer_id = 'c0000004-0000-4000-8000-000000000004'),
+     (SELECT phone FROM customers WHERE customer_id = 'c0000004-0000-4000-8000-000000000004')),
     ('50000005-0000-4000-8000-000000000005', 'LEAD-2026-0005', 'c0000005-0000-4000-8000-000000000005',
      '11111111-1111-4111-8111-111111111104', 'HOTLINE', 1,
      800000000, 920000000, 'CONTACTED', 'HIGH', 78.90, 'WARM',
-     CURRENT_TIMESTAMP - INTERVAL '5 days', CURRENT_TIMESTAMP - INTERVAL '2 days')
+     CURRENT_TIMESTAMP - INTERVAL '5 days', CURRENT_TIMESTAMP - INTERVAL '2 days',
+     (SELECT full_name FROM customers WHERE customer_id = 'c0000005-0000-4000-8000-000000000005'),
+     (SELECT phone FROM customers WHERE customer_id = 'c0000005-0000-4000-8000-000000000005'))
 ON CONFLICT (lead_id) DO NOTHING;
 
 INSERT INTO lead_activities (activity_id, lead_id, activity_type, summary, details, outcome, created_by)
@@ -746,7 +756,8 @@ ON CONFLICT (phone) DO NOTHING;
 INSERT INTO leads (
     lead_id, lead_code, customer_id, assigned_sales_staff_id, source, interested_model_id,
     budget_min, budget_max, lead_status, priority, ai_score, ai_classification,
-    last_contact_date, next_follow_up_date, lost_reason, created_by, created_at
+    last_contact_date, next_follow_up_date, lost_reason, created_by, created_at,
+    contact_full_name, contact_phone
 )
 SELECT
     ('a0000000-0000-4000-8000-' || LPAD(g::text, 12, '0'))::uuid AS lead_id,
@@ -808,8 +819,13 @@ SELECT
         WHEN g % 2 = 0 THEN '11111111-1111-4111-8111-111111111104'::uuid
         ELSE '11111111-1111-4111-8111-111111111105'::uuid
     END AS created_by,
-    CURRENT_TIMESTAMP - ((1100 - g) || ' hours')::interval AS created_at
+    CURRENT_TIMESTAMP - ((1100 - g) || ' hours')::interval AS created_at,
+    seed_customer.full_name AS contact_full_name,
+    seed_customer.phone AS contact_phone
 FROM generate_series(6, 1000) AS g
+LEFT JOIN customers seed_customer ON seed_customer.customer_id = CASE
+    WHEN g <= 400 THEN ('c0000000-0000-4000-8000-' || LPAD(g::text, 12, '0'))::uuid
+    ELSE NULL END
 ON CONFLICT (lead_id) DO NOTHING;
 
 -- 10.3 Sinh tự động 198 Báo giá (sales_quotations) khớp giá niêm yết thực tế của 32 phiên bản (c = 3..200)

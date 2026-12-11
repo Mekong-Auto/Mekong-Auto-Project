@@ -139,6 +139,9 @@ public class SecurityConfig {
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,
+                                "/api/v1/sales/test-drives/*/assignment")
+                        .hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH,
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,

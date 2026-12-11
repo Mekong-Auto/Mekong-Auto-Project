@@ -237,4 +237,28 @@ class DevJdbcVehicleClientTest {
                     assertThat(failure.getCause()).isNull();
                 });
     }
+
+    @Test void batchDisplayLookupQueriesOnceAndReturnsEmptyMapForEmptyInput() throws Exception {
+        assertThat(adapter.findVehicleDisplayByVins(java.util.List.of())).isEmpty();
+        verifyNoInteractions(pool);
+
+        var sqlArray = mock(java.sql.Array.class);
+        when(pool.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(anyString())).thenReturn(lookup);
+        when(connection.createArrayOf(eq("text"), any())).thenReturn(sqlArray);
+        when(lookup.executeQuery()).thenReturn(inventory);
+        when(inventory.next()).thenReturn(true, false);
+        when(inventory.getString(1)).thenReturn("MHFBA3FS2R1055002");
+        when(inventory.getInt(2)).thenReturn(8);
+        when(inventory.getString(3)).thenReturn("Toyota Veloz Cross");
+        when(inventory.getInt(4)).thenReturn(32);
+        when(inventory.getString(5)).thenReturn("Veloz Cross CVT");
+
+        var result = adapter.findVehicleDisplayByVins(java.util.List.of("MHFBA3FS2R1055002", "MHFBA3FS2R1055002"));
+        assertThat(result).containsEntry("MHFBA3FS2R1055002",
+                new VehicleDisplayInfo(8, "Toyota Veloz Cross", 32, "Veloz Cross CVT"));
+        verify(sqlArray).free();
+        verify(lookup).close();
+        verify(connection).close();
+    }
 }

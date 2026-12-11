@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
 @AutoConfigureMockMvc @ActiveProfiles("dev")
 class SalesFeatureGateIntegrationTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.mekong.sales.repository.TestDriveRepository p26Appointments;
     private static final String ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     private static final String ACTOR = "11111111-1111-4111-8111-111111111103";
     @Autowired MockMvc mvc;

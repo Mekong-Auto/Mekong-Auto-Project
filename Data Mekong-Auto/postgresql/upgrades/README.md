@@ -1,5 +1,7 @@
 # Nâng cấp Sales legacy v1 lên v2
 
+DB đã là v2 nhưng cần migration mới, tên/SĐT Lead và CHECK VIN MHF: xem [gói bàn giao Lead contact](LEAD_CONTACT_DELIVERY.md). Không dùng đường chuyển đổi v1 cho DB v2.
+
 Đây là đường nâng cấp thủ công, tách khỏi bootstrap tự động. `database-init.sh` chặn schema legacy/unknown trước pha ghi; không tự gọi script upgrade.
 
 ## Chuẩn bị và diễn tập

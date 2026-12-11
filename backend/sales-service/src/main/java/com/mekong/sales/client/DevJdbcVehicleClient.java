@@ -4,10 +4,15 @@ import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.exception.QuotationException;
 import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
 import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
@@ -45,6 +50,14 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             JOIN public.vehicle_models m ON m.model_id = v.model_id
             WHERE v.model_id = ? AND v.is_active = TRUE AND m.is_active = TRUE
             ORDER BY v.variant_name, v.variant_id
+            """;
+
+    private static final String FIND_DISPLAY_BY_VINS = """
+            SELECT i.vin, v.model_id, m.model_name, i.variant_id, v.variant_name
+            FROM public.vehicle_inventory i
+            JOIN public.vehicle_variants v ON v.variant_id = i.variant_id
+            JOIN public.vehicle_models m ON m.model_id = v.model_id
+            WHERE i.vin = ANY (?)
             """;
 
     private final DataSource dataSource;
@@ -132,6 +145,32 @@ public final class DevJdbcVehicleClient implements VehicleClient {
                 }
                 return List.copyOf(variants);
             }
+        }
+    }
+
+    @Override
+    public Map<String, VehicleDisplayInfo> findVehicleDisplayByVins(Collection<String> vins) {
+        if (vins == null || vins.isEmpty()) return Map.of();
+        List<String> distinct = vins.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) return Map.of();
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement lookup = readQuery(connection, FIND_DISPLAY_BY_VINS)) {
+            Array vinArray = connection.createArrayOf("text", distinct.toArray(String[]::new));
+            try {
+                lookup.setArray(1, vinArray);
+                try (var rows = lookup.executeQuery()) {
+                    Map<String, VehicleDisplayInfo> result = new LinkedHashMap<>();
+                    while (rows.next()) {
+                        result.put(rows.getString(1), new VehicleDisplayInfo(
+                                rows.getInt(2), rows.getString(3), rows.getInt(4), rows.getString(5)));
+                    }
+                    return result;
+                }
+            } finally {
+                vinArray.free();
+            }
+        } catch (SQLException failure) {
+            throw TestDriveException.vehicleUnavailable();
         }
     }
 
