@@ -2,14 +2,21 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented, formatDate, formatVND } from '@mekong/ui';
-import { Eye, FilePlus2, Send, X } from 'lucide-react';
+import { AlertCircle, Ban, Check, Clock3, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { listAllLeads } from '../../features/sales/services/leads';
-import { listQuotations, submitQuotation } from '../../features/sales/services/quotations';
+import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
+import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
+import {
+  approveQuotation,
+  listQuotations,
+  rejectQuotation,
+  submitQuotation,
+} from '../../features/sales/services/quotations';
 import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
-import type { LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
+import type { LeadAssignee, LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
 
 type QuoteFilter = 'ALL' | 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+type QuoteTrendPeriod = 'DAY' | 'MONTH';
 
 const leadFilters: LeadListFilters = {
   page: 1,
@@ -45,15 +52,291 @@ function amount(value: number | string): number {
   return Number(value);
 }
 
+function percentage(value: number, total: number): string {
+  return total > 0 ? `${Math.round((value / total) * 100)}%` : '0%';
+}
+
+function localDateKey(value: Date): string {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
+function localMonthKey(value: Date): string {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function ManagerDashboard({
+  quotations,
+  staffNames,
+  contracts,
+  contractsLoading,
+  contractsError,
+}: {
+  quotations: QuotationResponse[];
+  staffNames: Map<string, string>;
+  contracts: Array<{ quotationId?: string | null }>;
+  contractsLoading: boolean;
+  contractsError: boolean;
+}) {
+  const [trendPeriod, setTrendPeriod] = useState<QuoteTrendPeriod>('DAY');
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now);
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const nextWeek = new Date(now);
+  nextWeek.setDate(nextWeek.getDate() + 7);
+  const newThisPeriod = quotations.filter((quote) => new Date(quote.createdAt) >= thirtyDaysAgo).length;
+  const pending = quotations.filter((quote) => quote.approvalStatus === 'PENDING').length;
+  const approved = quotations.filter((quote) => quote.approvalStatus === 'APPROVED').length;
+  const rejected = quotations.filter((quote) => quote.approvalStatus === 'REJECTED').length;
+  const expiring = quotations.filter((quote) => {
+    if (!quote.validUntil || quote.approvalStatus === 'REJECTED') return false;
+    const expiresAt = new Date(quote.validUntil);
+    return expiresAt >= now && expiresAt <= nextWeek;
+  }).length;
+  const contractedQuoteIds = new Set(
+    contracts.map((contract) => contract.quotationId).filter((id): id is string => Boolean(id)),
+  );
+  const converted = quotations.filter((quote) => contractedQuoteIds.has(quote.id)).length;
+  const recentDays = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - index));
+    const key = localDateKey(date);
+    return {
+      key,
+      label: new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: 'numeric' }).format(date),
+      count: quotations.filter((quote) => localDateKey(new Date(quote.createdAt)) === key).length,
+    };
+  });
+  const recentMonths = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
+    const key = localMonthKey(date);
+    return {
+      key,
+      label: new Intl.DateTimeFormat('vi-VN', { month: 'short' }).format(date),
+      count: quotations.filter((quote) => localMonthKey(new Date(quote.createdAt)) === key).length,
+    };
+  });
+  const trendItems = trendPeriod === 'DAY' ? recentDays : recentMonths;
+  const maxTrendCount = Math.max(1, ...trendItems.map((item) => item.count));
+  const statusRows = [
+    { status: 'PENDING', label: 'Chờ duyệt', color: 'bg-amber-500', count: pending },
+    { status: 'APPROVED', label: 'Đã duyệt', color: 'bg-emerald-500', count: approved },
+    { status: 'REJECTED', label: 'Từ chối', color: 'bg-rose-500', count: rejected },
+    {
+      status: 'DRAFT',
+      label: 'Nháp',
+      color: 'bg-slate-400',
+      count: quotations.filter((quote) => quote.approvalStatus === 'DRAFT').length,
+    },
+  ];
+  const employeeRows = Array.from(
+    quotations.reduce((byStaff, quote) => {
+      const current = byStaff.get(quote.salesStaffId) ?? {
+        id: quote.salesStaffId,
+        total: 0,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+        converted: 0,
+      };
+      current.total += 1;
+      if (quote.approvalStatus === 'PENDING') current.pending += 1;
+      if (quote.approvalStatus === 'APPROVED') current.approved += 1;
+      if (quote.approvalStatus === 'REJECTED') current.rejected += 1;
+      if (contractedQuoteIds.has(quote.id)) current.converted += 1;
+      byStaff.set(quote.salesStaffId, current);
+      return byStaff;
+    }, new Map<string, { id: string; total: number; pending: number; approved: number; rejected: number; converted: number }>()),
+  )
+    .map(([, row]) => row)
+    .sort((left, right) => right.total - left.total);
+
+  const metricCards = [
+    { label: 'Tổng báo giá', value: String(quotations.length), note: 'Theo dữ liệu Sales API hiện trả về', tone: 'text-ink' },
+    { label: 'Báo giá mới', value: String(newThisPeriod), note: '30 ngày gần nhất', tone: 'text-brand-700' },
+    { label: 'Chờ duyệt', value: String(pending), note: 'Cần trưởng phòng xử lý', tone: 'text-amber-700' },
+    { label: 'Đã duyệt', value: String(approved), note: 'Được chấp thuận', tone: 'text-emerald-700' },
+    { label: 'Bị từ chối', value: String(rejected), note: 'Có lý do từ chối', tone: 'text-rose-700' },
+    { label: 'Đã gửi khách', value: '—', note: 'Backend chưa lưu trạng thái gửi', tone: 'text-muted' },
+    { label: 'Sắp hết hạn', value: String(expiring), note: 'Trong 7 ngày tới', tone: 'text-orange-700' },
+    {
+      label: 'Chuyển thành hợp đồng',
+      value: contractsLoading || contractsError ? '—' : String(converted),
+      note: contractsError ? 'Không tải được dữ liệu hợp đồng' : 'Đối chiếu theo mã báo giá',
+      tone: 'text-indigo-700',
+    },
+  ];
+
+  return (
+    <section aria-label="Tổng quan quản lý báo giá" className="flex flex-col gap-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {metricCards.map((metric) => (
+          <Card key={metric.label} className="min-h-28 p-4">
+            <p className="text-[11px] font-semibold text-muted">{metric.label}</p>
+            <p className={`mt-2 text-2xl font-black tabular-nums ${metric.tone}`}>{metric.value}</p>
+            <p className="mt-1 text-[10px] text-muted">{metric.note}</p>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <Card className="p-4 xl:col-span-1">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-[13px] font-extrabold text-ink">
+                Báo giá theo {trendPeriod === 'DAY' ? 'ngày' : 'tháng'}
+              </h2>
+              <p className="mt-1 text-[10px] text-muted">
+                {trendPeriod === 'DAY' ? '7 ngày gần nhất' : '6 tháng gần nhất'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Segmented
+                value={trendPeriod}
+                onChange={setTrendPeriod}
+                items={[
+                  { id: 'DAY', label: 'Ngày' },
+                  { id: 'MONTH', label: 'Tháng' },
+                ]}
+              />
+              <TrendingUp size={16} className="shrink-0 text-brand-700" />
+            </div>
+          </div>
+          <div className="flex h-36 items-end justify-between gap-2">
+            {trendItems.map((item) => (
+              <div key={item.key} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                <span className="text-[10px] font-bold tabular-nums text-muted">{item.count}</span>
+                <div
+                  className="w-full max-w-8 rounded-t-md bg-brand-600 transition-all"
+                  style={{ height: `${Math.max(4, (item.count / maxTrendCount) * 82)}%` }}
+                  title={`${item.label}: ${item.count} báo giá`}
+                />
+                <span className="text-[9px] text-muted">{item.label}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-4">
+          <div className="mb-4">
+            <h2 className="text-[13px] font-extrabold text-ink">Báo giá theo trạng thái</h2>
+            <p className="mt-1 text-[10px] text-muted">{quotations.length} báo giá</p>
+          </div>
+          <div className="space-y-3">
+            {statusRows.map((row) => (
+              <div key={row.status}>
+                <div className="mb-1 flex justify-between text-[11px]">
+                  <span className="font-semibold text-ink">{row.label}</span>
+                  <span className="tabular-nums text-muted">
+                    {row.count} · {percentage(row.count, quotations.length)}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${row.color}`}
+                    style={{ width: `${quotations.length ? (row.count / quotations.length) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-4">
+          <div className="mb-4">
+            <h2 className="text-[13px] font-extrabold text-ink">Hiệu quả chuyển đổi</h2>
+            <p className="mt-1 text-[10px] text-muted">Báo giá có hợp đồng liên kết / tổng báo giá</p>
+          </div>
+          <div className="rounded-xl bg-indigo-50 p-4">
+            <p className="text-3xl font-black tabular-nums text-indigo-800">
+              {contractsLoading || contractsError ? '—' : percentage(converted, quotations.length)}
+            </p>
+            <p className="mt-1 text-[11px] text-indigo-900">
+              {contractsLoading
+                ? 'Đang tải hợp đồng…'
+                : contractsError
+                  ? 'Không tải được dữ liệu hợp đồng để đối chiếu.'
+                  : `${converted} báo giá đã liên kết hợp đồng.`}
+            </p>
+          </div>
+          <div className="mt-3 flex items-start gap-2 text-[10px] leading-4 text-muted">
+            <Clock3 size={13} className="mt-0.5 shrink-0" />
+            <p>Trạng thái “đã gửi khách” chưa có trong API nên không được tính vào tỷ lệ.</p>
+          </div>
+        </Card>
+      </div>
+
+      <Card className="overflow-hidden">
+        <div className="border-b border-line px-4 py-3">
+          <h2 className="text-[13px] font-extrabold text-ink">Hiệu quả theo nhân viên</h2>
+          <p className="mt-1 text-[10px] text-muted">Thống kê theo người lập báo giá trong dữ liệu Sales API</p>
+        </div>
+        {employeeRows.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-[11px]">
+              <thead className="bg-slate-50 text-[9px] font-bold uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-4 py-3">Nhân viên</th>
+                  <th className="px-4 py-3 text-right">Đã tạo</th>
+                  <th className="px-4 py-3 text-right">Chờ duyệt</th>
+                  <th className="px-4 py-3 text-right">Đã duyệt</th>
+                  <th className="px-4 py-3 text-right">Từ chối</th>
+                  <th className="px-4 py-3 text-right">Thành hợp đồng</th>
+                  <th className="px-4 py-3 text-right">Tỷ lệ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {employeeRows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="px-4 py-3 font-semibold text-ink">
+                      {staffNames.get(row.id) ?? `Nhân viên ${row.id.slice(0, 8)}`}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.total}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.pending}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.approved}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.rejected}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {contractsLoading || contractsError ? '—' : row.converted}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums text-brand-700">
+                      {contractsLoading || contractsError ? '—' : percentage(row.converted, row.total)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="px-4 py-8 text-center text-[11px] text-muted">Chưa có dữ liệu hiệu quả theo nhân viên.</p>
+        )}
+      </Card>
+    </section>
+  );
+}
+
 function QuoteDetails({
   quote,
   lead,
   vehicleName,
+  staffName,
+  isManager,
+  canDecide,
+  decisionPending,
+  actionError,
+  onApprove,
+  onReject,
   onClose,
 }: {
   quote: QuotationResponse;
   lead?: LeadResponse;
   vehicleName: string;
+  staffName: string;
+  isManager: boolean;
+  canDecide: boolean;
+  decisionPending: boolean;
+  actionError: string;
+  onApprove: () => void;
+  onReject: () => void;
   onClose: () => void;
 }) {
   const status = quoteStatus(quote.approvalStatus);
@@ -92,6 +375,11 @@ function QuoteDetails({
           </button>
         </header>
         <div className="space-y-5 p-5 sm:p-6">
+          {actionError ? (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+              {actionError}
+            </p>
+          ) : null}
           <div className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Khách hàng</p>
@@ -103,6 +391,12 @@ function QuoteDetails({
               <p className="mt-1 text-[13px] font-bold text-ink">{vehicleName}</p>
               <p className="mt-1 text-[11px] text-muted">Mã phiên bản: {quote.variantId}</p>
             </div>
+            {isManager ? (
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Nhân viên lập</p>
+                <p className="mt-1 text-[13px] font-bold text-ink">{staffName}</p>
+              </div>
+            ) : null}
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Trạng thái</p>
               <div className="mt-1">
@@ -136,12 +430,126 @@ function QuoteDetails({
               </span>
             </div>
           </div>
+          <div className="rounded-xl border border-line p-4">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-ink">Kiểm soát chiết khấu</h3>
+            <div className="mt-3 flex items-center justify-between gap-4 text-[11px]">
+              <span className="text-muted">Tỷ lệ chiết khấu</span>
+              <span className="font-bold text-amber-700">
+                {amount(quote.basePrice) > 0
+                  ? `${((amount(quote.discountAmount) / amount(quote.basePrice)) * 100).toFixed(2)}%`
+                  : '—'}
+              </span>
+            </div>
+            <p className="mt-2 text-[11px] leading-5 text-muted">
+              Lý do xin chiết khấu chưa được lưu trong dữ liệu báo giá của Sales API.
+            </p>
+          </div>
           {quote.rejectionReason ? (
             <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-[11px] leading-5 text-red-800">
               Lý do từ chối: {quote.rejectionReason}
             </div>
           ) : null}
+          <div className="rounded-xl border border-line p-4">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-ink">Lịch sử báo giá</h3>
+            <p className="mt-2 text-[11px] text-muted">Tạo lúc {formatDate(quote.createdAt)}</p>
+            {quote.approvalStatus === 'APPROVED' && quote.approvedAt ? (
+              <p className="mt-1 text-[11px] text-emerald-700">
+                Duyệt lúc {formatDate(quote.approvedAt)}
+                {quote.approvedByManagerId ? ` · Quản lý ${quote.approvedByManagerId.slice(0, 8)}` : ''}
+              </p>
+            ) : null}
+            <p className="mt-2 text-[10px] leading-4 text-muted">
+              API hiện chưa cung cấp nhật ký các lần chỉnh sửa và gửi duyệt; phần trên chỉ hiển thị mốc thời gian có sẵn.
+            </p>
+          </div>
+          {isManager && quote.approvalStatus === 'PENDING' ? (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+              <Button size="sm" variant="outline" disabled title="Sales API chưa có thao tác trả báo giá về nhân viên để chỉnh sửa.">
+                Yêu cầu điều chỉnh
+              </Button>
+              <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onReject}>
+                <Ban size={14} /> Từ chối
+              </Button>
+              <Button size="sm" disabled={!canDecide || decisionPending} onClick={onApprove}>
+                <Check size={14} /> {decisionPending ? 'Đang xử lý…' : 'Phê duyệt'}
+              </Button>
+            </div>
+          ) : null}
         </div>
+      </section>
+    </div>
+  );
+}
+
+function RejectDialog({
+  quote,
+  isPending,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  quote: QuotationResponse;
+  isPending: boolean;
+  error: string;
+  onClose: () => void;
+  onSubmit: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="quotation-reject-title"
+        className="w-full max-w-lg rounded-2xl border border-line bg-white shadow-2xl"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (reason.trim()) onSubmit(reason.trim());
+          }}
+        >
+          <header className="flex items-center justify-between border-b border-line px-5 py-4">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-brand-700">{quote.quotationCode}</p>
+              <h2 id="quotation-reject-title" className="mt-1 text-[16px] font-extrabold text-ink">
+                Từ chối báo giá
+              </h2>
+            </div>
+            <button type="button" aria-label="Đóng" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-slate-100">
+              <X size={18} />
+            </button>
+          </header>
+          <div className="space-y-3 p-5">
+            {error ? (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                {error}
+              </p>
+            ) : null}
+            <label className="block text-[11px] font-bold text-ink">
+              Lý do từ chối <span className="text-red-600">*</span>
+              <textarea
+                autoFocus
+                required
+                minLength={1}
+                maxLength={500}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                className="mt-1.5 min-h-28 w-full rounded-xl border border-line bg-white px-3 py-2 text-[12px] font-normal text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                placeholder="Nhập lý do để nhân viên biết nội dung cần khắc phục…"
+              />
+            </label>
+            <p className="text-[10px] leading-4 text-muted">
+              Lý do này sẽ được lưu cùng trạng thái từ chối của báo giá.
+            </p>
+          </div>
+          <footer className="flex justify-end gap-2 border-t border-line px-5 py-4">
+            <Button type="button" size="sm" variant="outline" onClick={onClose}>Hủy</Button>
+            <Button type="submit" size="sm" disabled={!reason.trim() || isPending}>
+              {isPending ? 'Đang lưu…' : 'Xác nhận từ chối'}
+            </Button>
+          </footer>
+        </form>
       </section>
     </div>
   );
@@ -152,9 +560,12 @@ export function QuotesPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';
   const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
+  const isManager = user?.roles?.includes('SALES_MANAGER') ?? false;
   const [filter, setFilter] = useState<QuoteFilter>('ALL');
   const [query, setQuery] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState('');
   const [selectedQuote, setSelectedQuote] = useState<QuotationResponse | null>(null);
+  const [rejectingQuote, setRejectingQuote] = useState<QuotationResponse | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -164,6 +575,18 @@ export function QuotesPage() {
     enabled: apiReady,
   });
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
+  const staffQuery = useQuery({
+    queryKey: ['sales', 'quotation-staff-directory', user?.id],
+    queryFn: () => listLeadAssignees(accessToken),
+    enabled: apiReady && isManager,
+    staleTime: 5 * 60 * 1000,
+  });
+  const contractsQuery = useQuery({
+    queryKey: ['sales', 'quotation-contracts', user?.id],
+    queryFn: () => listAllSalesContracts(accessToken),
+    enabled: apiReady && isManager,
+    staleTime: 60_000,
+  });
   const leadsQuery = useQuery({
     queryKey: ['sales', 'quotation-leads', user?.id],
     queryFn: () => listAllLeads(leadFilters, accessToken),
@@ -196,8 +619,15 @@ export function QuotesPage() {
     () => new Map((vehiclesQuery.data ?? []).map((vehicle) => [vehicle.id, vehicle])),
     [vehiclesQuery.data],
   );
-  const canSubmit = Boolean(
-    user?.roles?.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER'),
+  const staffNames = useMemo(
+    () => new Map((staffQuery.data ?? []).map((staff: LeadAssignee) => [staff.id, staff.name])),
+    [staffQuery.data],
+  );
+  const scopeQuotations = useMemo(
+    () => (isManager && selectedStaffId
+      ? quotations.filter((quotation) => quotation.salesStaffId === selectedStaffId)
+      : quotations),
+    [isManager, quotations, selectedStaffId],
   );
 
   const submitMutation = useMutation({
@@ -223,9 +653,50 @@ export function QuotesPage() {
     },
   });
 
+  const approveMutation = useMutation({
+    mutationFn: (quotationId: string) => {
+      if (!apiReady || !isManager) throw new Error('Chỉ trưởng phòng kinh doanh mới được phê duyệt báo giá.');
+      return approveQuotation(quotationId, accessToken);
+    },
+    onSuccess: async (quotation) => {
+      setActionError('');
+      setActionMessage(`Đã phê duyệt báo giá ${quotation.quotationCode}.`);
+      setSelectedQuote(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id] }),
+      ]);
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(error instanceof Error ? error.message : 'Không thể phê duyệt báo giá.');
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: ({ quotationId, reason }: { quotationId: string; reason: string }) => {
+      if (!apiReady || !isManager) throw new Error('Chỉ trưởng phòng kinh doanh mới được từ chối báo giá.');
+      return rejectQuotation(quotationId, reason, accessToken);
+    },
+    onSuccess: async (quotation) => {
+      setActionError('');
+      setActionMessage(`Đã từ chối báo giá ${quotation.quotationCode} và lưu lý do.`);
+      setRejectingQuote(null);
+      setSelectedQuote(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id] }),
+      ]);
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(error instanceof Error ? error.message : 'Không thể từ chối báo giá.');
+    },
+  });
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
-    return quotations.filter((quotation) => {
+    return scopeQuotations.filter((quotation) => {
       const lead = leadsById.get(quotation.leadId);
       const matchesStatus = filter === 'ALL' || quotation.approvalStatus === filter;
       const matchesSearch =
@@ -236,13 +707,13 @@ export function QuotesPage() {
         (lead?.leadCode ?? '').toLocaleLowerCase().includes(needle);
       return matchesStatus && matchesSearch;
     });
-  }, [filter, leadsById, query, quotations]);
+  }, [filter, leadsById, query, scopeQuotations]);
 
   const total = filtered.reduce((sum, quotation) => sum + amount(quotation.totalAmount), 0);
   const quoteCount = (status: QuoteFilter) =>
     status === 'ALL'
-      ? quotations.length
-      : quotations.filter((quotation) => quotation.approvalStatus === status).length;
+      ? scopeQuotations.length
+      : scopeQuotations.filter((quotation) => quotation.approvalStatus === status).length;
   const vehicleName = (quotation: QuotationResponse) => {
     const vehicle = vehiclesById.get(quotation.variantId);
     return vehicle ? `${vehicle.modelName} · ${vehicle.variantName}` : `Phiên bản #${quotation.variantId}`;
@@ -252,8 +723,10 @@ export function QuotesPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Kinh doanh · Sales"
-        title="Báo giá xe"
-        sub="Theo dõi báo giá, xem chi tiết và gửi quản lý duyệt."
+        title={isManager ? 'Quản lý báo giá' : 'Báo giá xe'}
+        sub={isManager
+          ? 'Theo dõi báo giá của đội ngũ, kiểm soát chiết khấu và xử lý yêu cầu phê duyệt.'
+          : 'Theo dõi báo giá, xem chi tiết và gửi quản lý duyệt.'}
         actions={
           <Link
             to="/staff/sales/quotes/new"
@@ -264,6 +737,29 @@ export function QuotesPage() {
         }
       />
 
+      {isManager && !quotationsQuery.isLoading && !quotationsQuery.isError ? (
+        <>
+          <ManagerDashboard
+            quotations={scopeQuotations}
+            staffNames={staffNames}
+            contracts={contractsQuery.data?.items ?? []}
+            contractsLoading={contractsQuery.isLoading}
+            contractsError={contractsQuery.isError}
+          />
+          {staffQuery.isError ? (
+            <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
+              Không tải được tên nhân viên; bảng vẫn hiển thị bằng mã nhân viên.
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[11px] leading-5 text-sky-950">
+            <AlertCircle size={15} className="shrink-0" />
+            <p>
+              Phạm vi hiện tại là toàn bộ báo giá Sales API trả cho vai trò quản lý; API chưa giới hạn theo đội/chi nhánh. Backend cũng chưa lưu trạng thái gửi khách, lý do xin chiết khấu hoặc nhật ký chỉnh sửa; thao tác “Yêu cầu điều chỉnh” chưa có API trả báo giá về nhân viên.
+            </p>
+          </div>
+        </>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           value={query}
@@ -271,6 +767,22 @@ export function QuotesPage() {
           placeholder="Tìm khách hoặc mã báo giá…"
           className="w-full sm:w-72"
         />
+        {isManager ? (
+          <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-muted">
+            Nhân viên
+            <select
+              aria-label="Lọc báo giá theo nhân viên"
+              value={selectedStaffId}
+              onChange={(event) => setSelectedStaffId(event.target.value)}
+              className="max-w-52 bg-transparent text-[11px] font-bold text-ink outline-none"
+            >
+              <option value="">Toàn đội</option>
+              {(staffQuery.data ?? []).map((staff) => (
+                <option key={staff.id} value={staff.id}>{staff.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <Segmented
           value={filter}
           onChange={setFilter}
@@ -325,10 +837,26 @@ export function QuotesPage() {
               Không tải được tên phiên bản; danh sách đang hiển thị mã phiên bản.
             </p>
           ) : null}
+          {contractsQuery.isError && isManager ? (
+            <p role="alert" className="border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-[11px] text-amber-900">
+              Không tải được dữ liệu hợp đồng; thống kê chuyển đổi đang để trống.
+            </p>
+          ) : null}
           <DataTable
             rows={filtered}
             rowKey={(row) => row.id}
             columns={[
+              ...(isManager
+                ? [{
+                    key: 'staff',
+                    header: 'Nhân viên lập',
+                    render: (row: QuotationResponse) => (
+                      <span className="text-[11px] font-semibold text-ink">
+                        {staffNames.get(row.salesStaffId) ?? `NV ${row.salesStaffId.slice(0, 8)}`}
+                      </span>
+                    ),
+                  }]
+                : []),
               {
                 key: 'id',
                 header: 'Mã',
@@ -404,11 +932,12 @@ export function QuotesPage() {
                 key: 'actions',
                 header: 'Thao tác',
                 render: (row) => {
-                  const sendText = !canSubmit
-                    ? 'Không có quyền'
-                    : row.approvalStatus === 'DRAFT'
-                      ? 'Gửi duyệt'
-                      : quoteStatus(row.approvalStatus).label;
+                  const canDecide = isManager &&
+                    row.approvalStatus === 'PENDING' &&
+                    row.salesStaffId !== user?.id;
+                  const canSubmit = row.approvalStatus === 'DRAFT' &&
+                    row.salesStaffId === user?.id &&
+                    user?.roles?.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER');
                   return (
                     <div className="flex items-center gap-1.5">
                       <Button
@@ -419,22 +948,50 @@ export function QuotesPage() {
                       >
                         <Eye size={14} /> Xem
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-label={`${sendText} báo giá ${row.quotationCode}`}
-                        disabled={!canSubmit || row.approvalStatus !== 'DRAFT' || submitMutation.isPending}
-                        onClick={() => {
-                          setActionMessage('');
-                          setActionError('');
-                          submitMutation.mutate(row.id);
-                        }}
-                      >
-                        <Send size={14} />
-                        {submitMutation.isPending && submitMutation.variables === row.id
-                          ? 'Đang gửi'
-                          : sendText}
-                      </Button>
+                      {canSubmit ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Gửi duyệt báo giá ${row.quotationCode}`}
+                          disabled={submitMutation.isPending}
+                          onClick={() => {
+                            setActionMessage('');
+                            setActionError('');
+                            submitMutation.mutate(row.id);
+                          }}
+                        >
+                          <Send size={14} />
+                          {submitMutation.isPending && submitMutation.variables === row.id ? 'Đang gửi' : 'Gửi duyệt'}
+                        </Button>
+                      ) : null}
+                      {isManager && row.approvalStatus === 'PENDING' ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Từ chối báo giá ${row.quotationCode}`}
+                            disabled={!canDecide || rejectMutation.isPending}
+                            title={!canDecide ? 'Không thể tự duyệt hoặc từ chối báo giá do chính bạn lập.' : undefined}
+                            onClick={() => {
+                              setActionError('');
+                              setActionMessage('');
+                              setRejectingQuote(row);
+                            }}
+                          >
+                            <Ban size={14} /> Từ chối
+                          </Button>
+                          <Button
+                            size="sm"
+                            aria-label={`Phê duyệt báo giá ${row.quotationCode}`}
+                            disabled={!canDecide || approveMutation.isPending}
+                            title={!canDecide ? 'Không thể tự duyệt hoặc từ chối báo giá do chính bạn lập.' : undefined}
+                            onClick={() => approveMutation.mutate(row.id)}
+                          >
+                            <Check size={14} />
+                            {approveMutation.isPending && approveMutation.variables === row.id ? 'Đang duyệt' : 'Duyệt'}
+                          </Button>
+                        </>
+                      ) : null}
                     </div>
                   );
                 },
@@ -448,7 +1005,7 @@ export function QuotesPage() {
                 <td className="px-4 py-3 text-right text-[13px] font-extrabold tabular-nums text-ink">
                   {formatVND(total)}
                 </td>
-                <td colSpan={3} />
+                <td colSpan={isManager ? 4 : 3} />
               </tr>
             }
           />
@@ -465,7 +1022,27 @@ export function QuotesPage() {
           quote={selectedQuote}
           lead={leadsById.get(selectedQuote.leadId)}
           vehicleName={vehicleName(selectedQuote)}
+          staffName={staffNames.get(selectedQuote.salesStaffId) ?? `Nhân viên ${selectedQuote.salesStaffId.slice(0, 8)}`}
+          isManager={isManager}
+          canDecide={selectedQuote.salesStaffId !== user?.id}
+          decisionPending={approveMutation.isPending || rejectMutation.isPending}
+          actionError={actionError}
+          onApprove={() => approveMutation.mutate(selectedQuote.id)}
+          onReject={() => {
+            setActionError('');
+            setActionMessage('');
+            setRejectingQuote(selectedQuote);
+          }}
           onClose={() => setSelectedQuote(null)}
+        />
+      ) : null}
+      {rejectingQuote ? (
+        <RejectDialog
+          quote={rejectingQuote}
+          isPending={rejectMutation.isPending}
+          error={rejectMutation.isError ? actionError : ''}
+          onClose={() => setRejectingQuote(null)}
+          onSubmit={(reason) => rejectMutation.mutate({ quotationId: rejectingQuote.id, reason })}
         />
       ) : null}
     </div>
