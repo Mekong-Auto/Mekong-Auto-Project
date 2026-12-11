@@ -220,6 +220,8 @@ export interface StaffMaintenancePackage {
   recommendedItems: string;
   active: boolean;
   createdAt: string;
+  /** BE trả kèm thao tác trong gói; truyền `model` để nhận cả thao tác riêng của dòng xe. */
+  operations?: StaffServiceOperation[];
 }
 
 export interface StaffWarrantyClaim {
@@ -719,8 +721,12 @@ export async function listStaffMaintenanceReminders(): Promise<StaffMaintenanceR
   return data;
 }
 
-export async function listStaffMaintenancePackages(): Promise<StaffMaintenancePackage[]> {
-  const { data } = await staffWorkshopHttp.get<StaffMaintenancePackage[]>('/maintenance-packages');
+export async function listStaffMaintenancePackages(
+  model?: string,
+): Promise<StaffMaintenancePackage[]> {
+  const { data } = await staffWorkshopHttp.get<StaffMaintenancePackage[]>('/maintenance-packages', {
+    params: model?.trim() ? { model: model.trim() } : undefined,
+  });
   return data;
 }
 

@@ -64,6 +64,15 @@ import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
 import { CustomerPicker } from '../../shared/components/customer-picker';
+import {
+  ACTIVE_INSPECTION_PACKAGES,
+  INSPECTION_GROUPS,
+  buildInspectionNote,
+  describeInspectionDiscount,
+  inspectionPackageOf,
+  inspectionSelectionLabel,
+  parseInspectionSelection,
+} from '../../features/service/workflow/inspection';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'NEEDS_REMINDER' | StaffAppointmentStatus;
@@ -75,7 +84,7 @@ type ServiceChoice = 'PERIODIC_MAINTENANCE' | 'GENERAL_REPAIR' | 'CHECK_REQUEST'
 const SERVICE_TYPES: { value: ServiceChoice; label: string }[] = [
   { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
   { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung' },
-  { value: 'CHECK_REQUEST', label: 'Kiểm tra – sửa chữa theo yêu cầu' },
+  { value: 'CHECK_REQUEST', label: 'Kiểm tra theo gói' },
   { value: 'RECALL', label: 'Triệu hồi / Bảo hành' },
 ];
 
@@ -94,7 +103,7 @@ const BOOKING_MODE_LABEL: Record<BookingMode, string> = {
 };
 
 function bookingModeOf(row: StaffAppointment): BookingMode | null {
-  // BE nhận tiền tố không phân biệt hoa/thường (ReceptionService.isInspectionRequest).
+  // Lịch cũ có thể còn tiền tố hình thức; FE đọc để lọc/lịch sử.
   const note = row.note?.toUpperCase() ?? '';
   if (note.includes('[CHỈ KIỂM TRA]')) return 'INSPECTION';
   if (note.includes('[SỬA CHỮA THEO YÊU CẦU]')) return 'REPAIR_REQUEST';
@@ -102,12 +111,14 @@ function bookingModeOf(row: StaffAppointment): BookingMode | null {
 }
 
 function serviceLabelOf(row: StaffAppointment): string {
+  const inspection = inspectionSelectionLabel(row.note);
+  if (inspection) return inspection;
   const mode = bookingModeOf(row);
   return mode ? BOOKING_MODE_LABEL[mode] : SERVICE_TYPE_LABEL[row.serviceType as StaffServiceType] ?? row.serviceType;
 }
 
 function noteBodyOf(note: string | null | undefined): string {
-  return note?.replace(/^\[(chỉ kiểm tra|sửa chữa theo yêu cầu)\]\s*/i, '') ?? '';
+  return parseInspectionSelection(note).body;
 }
 
 type ServiceFilter = 'ALL' | 'PERIODIC_MAINTENANCE' | 'GENERAL_REPAIR' | BookingMode | 'RECALL';
@@ -217,7 +228,8 @@ const EMPTY_FORM = {
   vin: '',
   plate: '',
   serviceChoice: 'PERIODIC_MAINTENANCE' as ServiceChoice,
-  bookingMode: 'INSPECTION' as BookingMode,
+  inspectionPackageCode: '',
+  inspectionSystems: [] as string[],
   packageCode: '',
   scheduleDate: defaultDate(),
   timeSlot: DEFAULT_SLOT,
@@ -623,10 +635,16 @@ export function AppointmentsPage() {
   const createSlotBlocked =
     createAvailability.data?.status === 'FULL' || createAvailability.data?.status === 'UNAVAILABLE';
 
-  // BE chưa có trường hình thức (BE-P3-39); chỉ lựa chọn "Kiểm tra – sửa chữa theo yêu cầu"
-  // mới ghi tiền tố vào note, "Sửa chữa chung" thường không có tiền tố.
+  // "Kiểm tra theo gói": khách chọn gói + hệ thống cần kiểm tra; có sửa chữa hay
+  // không chỉ quyết định sau khi có kết quả kiểm tra (không hỏi lúc đặt lịch).
   const isCheckRequest = form.serviceChoice === 'CHECK_REQUEST';
-  const noteRequired = isCheckRequest && form.bookingMode === 'REPAIR_REQUEST';
+  const selectedInspectionPackage = inspectionPackageOf(form.inspectionPackageCode);
+  const inspectionSystemsRequired =
+    isCheckRequest && selectedInspectionPackage?.systemSelection === 'CHOOSE_MULTIPLE';
+  const inspectionReady =
+    !isCheckRequest ||
+    (Boolean(selectedInspectionPackage) &&
+      (!inspectionSystemsRequired || form.inspectionSystems.length > 0));
 
   const canCreate =
     customerIdValid &&
@@ -634,13 +652,18 @@ export function AppointmentsPage() {
     Boolean(scheduledAt) &&
     new Date(scheduledAt).getTime() > Date.now() &&
     !createSlotBlocked &&
-    (!noteRequired || Boolean(form.note.trim()));
+    inspectionReady;
 
   const submitCreate = () => {
     if (!canCreate) return;
-    const noteText = isCheckRequest
-      ? `[${BOOKING_MODE_LABEL[form.bookingMode]}] ${form.note.trim()}`.trim()
-      : form.note.trim();
+    const noteText =
+      isCheckRequest && form.inspectionPackageCode
+        ? buildInspectionNote({
+            packageCode: form.inspectionPackageCode,
+            systems: form.inspectionSystems,
+            note: form.note,
+          })
+        : form.note.trim();
     const apiServiceType: StaffServiceType =
       form.serviceChoice === 'CHECK_REQUEST' ? 'GENERAL_REPAIR' : form.serviceChoice;
     createMutation.mutate({
@@ -1618,7 +1641,9 @@ export function AppointmentsPage() {
                   ...form,
                   serviceChoice: nextChoice,
                   packageCode: nextChoice === 'PERIODIC_MAINTENANCE' ? form.packageCode : '',
-                  ...(nextChoice === 'CHECK_REQUEST' ? {} : { bookingMode: 'INSPECTION' as BookingMode }),
+                  ...(nextChoice === 'CHECK_REQUEST'
+                    ? {}
+                    : { inspectionPackageCode: '', inspectionSystems: [] }),
                 });
               }}
             >
@@ -1630,21 +1655,84 @@ export function AppointmentsPage() {
             </Select>
           </Field>
           {form.serviceChoice === 'CHECK_REQUEST' ? (
-            <Field
-              label="Hình thức"
-              required
-              hint="Chỉ kiểm tra báo lỗi, hoặc sửa đúng hạng mục khách yêu cầu."
-            >
-              <Select
-                value={form.bookingMode}
-                onChange={(event) =>
-                  setForm({ ...form, bookingMode: event.target.value as BookingMode })
-                }
+            <>
+              <Field
+                label="Gói kiểm tra"
+                required
+                hint="Gói quyết định phạm vi kiểm tra và phí kiểm tra; có sửa hay không sẽ chốt sau khi có kết quả."
               >
-                <option value="INSPECTION">{BOOKING_MODE_LABEL.INSPECTION}</option>
-                <option value="REPAIR_REQUEST">{BOOKING_MODE_LABEL.REPAIR_REQUEST}</option>
-              </Select>
-            </Field>
+                <Select
+                  value={form.inspectionPackageCode}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      inspectionPackageCode: event.target.value,
+                      inspectionSystems: [],
+                    })
+                  }
+                >
+                  <option value="">Chọn gói kiểm tra…</option>
+                  {ACTIVE_INSPECTION_PACKAGES.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {item.name} · {item.price.toLocaleString('vi-VN')} đ · {durationLabel(item.durationMinutes)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {selectedInspectionPackage ? (
+                <div className="rounded-xl border border-line bg-mist/50 p-3 text-[11px] leading-relaxed text-ink-3 sm:col-span-2">
+                  <p className="font-bold text-ink">
+                    {selectedInspectionPackage.name} · {selectedInspectionPackage.price.toLocaleString('vi-VN')} đ ·{' '}
+                    {durationLabel(selectedInspectionPackage.durationMinutes)}
+                    {selectedInspectionPackage.deepScan ? ' · có đọc lỗi/đo dữ liệu' : ''}
+                  </p>
+                  <p className="mt-0.5">{selectedInspectionPackage.summary}</p>
+                  <p className="mt-1 text-[10.5px] font-semibold text-emerald-700">
+                    Nếu khách đồng ý sửa sau khi kiểm tra: {describeInspectionDiscount(selectedInspectionPackage.repairDiscount)}.
+                  </p>
+                </div>
+              ) : null}
+              {inspectionSystemsRequired ? (
+                <div className="rounded-xl border border-line p-3 sm:col-span-2">
+                  <p className="text-[11px] font-bold text-ink">
+                    Hệ thống cần kiểm tra <span className="text-red-600">*</span>
+                  </p>
+                  <p className="mt-0.5 text-[10.5px] text-muted">Chọn ít nhất một hệ thống khách quan tâm.</p>
+                  <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+                    {INSPECTION_GROUPS.map((group) => {
+                      const checked = form.inspectionSystems.includes(group.code);
+                      return (
+                        <label
+                          key={group.code}
+                          className={cn(
+                            'flex cursor-pointer items-start gap-2 rounded-lg border px-2 py-1.5 text-[11px] transition-colors',
+                            checked ? 'border-ink bg-white font-bold text-ink' : 'border-line bg-white text-ink-3',
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={checked}
+                            onChange={(event) =>
+                              setForm({
+                                ...form,
+                                inspectionSystems: event.target.checked
+                                  ? [...form.inspectionSystems, group.code]
+                                  : form.inspectionSystems.filter((code) => code !== group.code),
+                              })
+                            }
+                          />
+                          <span className="min-w-0">
+                            <span className="block">{group.name}</span>
+                            <span className="block text-[9.5px] font-normal text-muted">{group.summary}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : null}
           {form.serviceChoice === 'PERIODIC_MAINTENANCE' ? (
             <Field label="Gói bảo dưỡng (tuỳ chọn)" hint="Gói sẽ được chuyển sang phiếu tiếp nhận">
@@ -1730,26 +1818,16 @@ export function AppointmentsPage() {
             </p>
           ) : null}
           <Field
-            label={noteRequired ? 'Hạng mục khách yêu cầu' : 'Ghi chú'}
-            required={noteRequired}
+            label="Triệu chứng / yêu cầu của khách"
             className="sm:col-span-2"
-            hint={noteRequired ? 'Nêu rõ hạng mục cần sửa để xưởng không làm phát sinh ngoài yêu cầu.' : undefined}
+            hint="Ghi lời khách (hiện tượng, khi nào xuất hiện, đã sửa chưa) — không tự kết luận nguyên nhân."
           >
             <Textarea
               value={form.note}
               onChange={(event) => setForm({ ...form, note: event.target.value })}
-              placeholder={
-                noteRequired
-                  ? 'Ví dụ: thay má phanh trước, xử lý tiếng kêu gầm…'
-                  : 'Yêu cầu của khách, hiện tượng cần kiểm tra…'
-              }
+              placeholder="Ví dụ: tiếng kêu ở gầm khi qua đường xấu, thỉnh thoảng mới bị, khoảng 2 tuần nay…"
             />
           </Field>
-          {noteRequired && !form.note.trim() ? (
-            <p className="-mt-2 text-[10.5px] font-semibold text-red-600 sm:col-span-2">
-              Vui lòng nêu hạng mục khách muốn sửa chữa.
-            </p>
-          ) : null}
         </div>
         {createMutation.error ? (
           <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-700">

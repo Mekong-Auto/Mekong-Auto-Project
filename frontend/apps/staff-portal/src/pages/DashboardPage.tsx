@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   Gauge,
   PackageCheck,
-  Users,
   Wrench,
 } from 'lucide-react';
 import {
@@ -364,7 +363,6 @@ export function DashboardPage() {
             <div className="grid grid-cols-2 gap-2 p-3">
               {[
                 { label: 'Kanban xưởng', to: '/staff/service/kanban', icon: Wrench, permission: 'JOB_CARD_VIEW' },
-                { label: 'Xếp lịch KTV', to: '/staff/service/dispatch', icon: Users, permission: 'JOB_CARD_ASSIGN' },
                 { label: 'Cấp vật tư', to: '/staff/parts/requisitions', icon: PackageCheck, permission: 'PARTS_ISSUE' },
                 { label: 'Kho xe', to: '/staff/vehicle/vins', icon: CarFront, permission: 'VIN_VIEW' },
                 { label: 'Thu quỹ', to: '/staff/finance/queue', icon: CircleDollarSign, permission: 'PAYMENT_CONFIRM' },

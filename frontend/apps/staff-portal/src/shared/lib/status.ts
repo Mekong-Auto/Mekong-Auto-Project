@@ -27,6 +27,8 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   PAYMENT_PENDING: { label: 'Chờ thanh toán', tone: 'danger' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CLOSED: { label: 'Đã đóng', tone: 'neutral' },
+  /** Nhánh "chỉ kiểm tra": đóng phiếu bằng kết quả + phí kiểm tra, không qua báo giá/QC. */
+  INSPECTION_COMPLETED: { label: 'Hoàn tất kiểm tra', tone: 'success' },
 
   // Task
   PENDING: { label: 'Chờ điều phối', tone: 'neutral' },

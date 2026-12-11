@@ -1,4 +1,5 @@
 import { workshopHttp } from '@mekong/api-client';
+import { getVehicleModelCode } from './workshop';
 
 export interface ServicePriceOperation {
   id: string;
@@ -39,4 +40,15 @@ export async function listServicePricePackages(model: string): Promise<ServicePr
     params: { model },
   });
   return data;
+}
+
+/** Chi tiết gói theo VIN: lấy model xe để BE trả thêm thao tác riêng của dòng xe. */
+export async function listServicePricePackagesForVin(vin: string): Promise<ServicePricePackage[]> {
+  let modelCode: string | null = null;
+  try {
+    modelCode = await getVehicleModelCode(vin);
+  } catch {
+    // Không đọc được hồ sơ xe thì vẫn hiện được thao tác chung của gói.
+  }
+  return listServicePricePackages(modelCode ?? '');
 }

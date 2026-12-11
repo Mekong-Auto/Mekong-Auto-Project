@@ -1,13 +1,11 @@
 import type { RouteObject } from 'react-router-dom';
 import { RequirePermission } from '../app/guards';
 import { AppointmentsPage } from '../pages/service/AppointmentsPage';
-import { DispatchPage } from '../pages/service/DispatchPage';
 import { HandoverPage } from '../pages/service/HandoverPage';
 import { JobCardDetailPage } from '../pages/service/JobCardDetailPage';
 import { JobCardsPage } from '../pages/service/JobCardsPage';
 import { KanbanPage } from '../pages/service/KanbanPage';
 import { MaintenancePage } from '../pages/service/MaintenancePage';
-import { MySchedulePage } from '../pages/service/MySchedulePage';
 import { QcPage } from '../pages/service/QcPage';
 import { QuotationsPage } from '../pages/service/QuotationsPage';
 import { RecallCampaignsPage } from '../pages/service/RecallCampaignsPage';
@@ -70,22 +68,6 @@ export const serviceRoutes: RouteObject[] = [
     element: (
       <RequirePermission permission="JOB_CARD_VIEW">
         <KanbanPage />
-      </RequirePermission>
-    ),
-  },
-  {
-    path: 'service/dispatch',
-    element: (
-      <RequirePermission permission="JOB_CARD_ASSIGN">
-        <DispatchPage />
-      </RequirePermission>
-    ),
-  },
-  {
-    path: 'service/my-schedule',
-    element: (
-      <RequirePermission permission="JOB_CARD_UPDATE">
-        <MySchedulePage />
       </RequirePermission>
     ),
   },

@@ -383,6 +383,12 @@ async function getVehicleProfile(vin: string): Promise<VehicleProfileApi> {
   return data;
 }
 
+/** Mã dòng xe chuẩn (COROLLA-CROSS…) để gọi danh mục có thao tác riêng của dòng xe. */
+export async function getVehicleModelCode(vin: string): Promise<string | null> {
+  const profile = await getVehicleProfile(vin);
+  return profile.modelCode?.trim() || null;
+}
+
 async function getServiceHistory(vin: string): Promise<VehicleServiceHistoryApi[]> {
   const { data } = await workshopHttp.get<VehicleServiceHistoryApi[]>(
     `/vehicles/${encodeURIComponent(vin)}/service-history`,

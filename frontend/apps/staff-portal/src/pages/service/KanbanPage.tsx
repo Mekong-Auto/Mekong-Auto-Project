@@ -16,6 +16,8 @@ import {
 import { Badge, Button, Card, CardHead, Drawer, EmptyState, PageHeader, Segmented } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { parseFlowMeta } from '../../features/service/workflow/reception-flow';
+import { inspectionPackageOf } from '../../features/service/workflow/inspection';
 import { cn } from '@mekong/ui';
 
 const COLUMNS: Array<{ id: string; label: string; statuses: string[] }> = [
@@ -24,7 +26,7 @@ const COLUMNS: Array<{ id: string; label: string; statuses: string[] }> = [
   { id: 'queue', label: 'Chờ phân công', statuses: ['CUSTOMER_APPROVED'] },
   { id: 'working', label: 'Đang thi công', statuses: ['IN_PROGRESS'] },
   { id: 'qc', label: 'Chờ QC', statuses: ['QC_PENDING', 'QC_PASSED'] },
-  { id: 'done', label: 'Hoàn tất', statuses: ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'] },
+  { id: 'done', label: 'Hoàn tất', statuses: ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED', 'INSPECTION_COMPLETED'] },
 ];
 
 /** BE đi tuần tự từng bước một (JobCardService.validateTransition); COMPLETED phải qua handover. */
@@ -180,6 +182,12 @@ export function KanbanPage() {
     const next = NEXT_STATUS[job.status];
     const draggable = DRAG_TRANSITIONS[job.status];
     if (draggable && column.statuses.includes(draggable)) {
+      // BE không chặn vào Thi công khi xe chưa được phân khoang/KTV — FE giữ chốt ở đây.
+      if (draggable === 'IN_PROGRESS' && !job.bayNumber && (job.technicianNames?.length ?? 0) === 0) {
+        setError(`${job.jobCardNumber}: chưa phân khoang/KTV — mở Job Card phân công trước khi bắt đầu thi công.`);
+        setFlash(null);
+        return;
+      }
       moveMutation.mutate({ job, next: draggable });
       return;
     }
@@ -372,6 +380,9 @@ export function KanbanPage() {
                   const urgent = Boolean(
                     job.promisedAt && new Date(job.promisedAt).getTime() - Date.now() < 2 * 60 * 60 * 1000,
                   );
+                  const flow = parseFlowMeta(job.initialSymptoms).meta;
+                  const inspectionPkg = inspectionPackageOf(flow.inspectionPackage);
+                  const inspectionOnly = flow.resolution === 'INSPECTION_ONLY';
                   return (
                     <article
                       key={job.id}
@@ -403,6 +414,16 @@ export function KanbanPage() {
                         <VehicleLabel vin={job.vin} />
                       </p>
                       <p className="mt-0.5 font-mono text-[10px] text-muted">{job.vin}</p>
+                      {inspectionPkg || inspectionOnly ? (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <Badge tone="brand">Gói {inspectionPkg?.name ?? 'kiểm tra'}</Badge>
+                          {inspectionOnly ? (
+                            <Badge tone={flow.deferredRepair ? 'warn' : 'success'}>
+                              {flow.deferredRepair ? 'Hẹn sửa sau' : 'Chỉ kiểm tra'}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      ) : null}
 
                       <div className="mt-2 flex items-center justify-between border-t border-line/70 pt-2 text-[10px] text-muted">
                         <span className="inline-flex items-center gap-1">

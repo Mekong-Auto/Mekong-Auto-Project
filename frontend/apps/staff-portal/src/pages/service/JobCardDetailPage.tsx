@@ -7,7 +7,6 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
-  ClipboardList,
   FileText,
   History,
   Image as ImageIcon,
@@ -25,9 +24,11 @@ import {
   assignStaffJobTask,
   cancelStaffJobCard,
   cancelStaffJobCardTask,
+  checkStaffRecallByVin,
   createStaffJobTask,
   describeWorkshopError,
   getStaffJobCard,
+  getStaffReception,
   getStaffServiceBays,
   getStaffVehicle,
   getStaffVehicleServiceHistory,
@@ -36,8 +37,10 @@ import {
   listStaffJobCardChangeLogs,
   listStaffJobTasks,
   listStaffQuotations,
+  listStaffReceptions,
   listStaffServiceOperations,
   listStaffTechnicians,
+  listStaffWarrantyClaims,
   sendStaffQuotation,
   updateStaffJobCard,
   updateStaffJobCardStatus,
@@ -60,6 +63,19 @@ import {
 } from '../../features/service/quotation/quotation-utils';
 import { QuotationComposer } from '../../features/service/quotation/QuotationComposer';
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
+import { InspectionFlowCard } from '../../features/service/components/InspectionFlowCard';
+import { WarrantyRecallPanel } from '../../features/service/components/WarrantyRecallPanel';
+import {
+  ACTIVE_INSPECTION_PACKAGES,
+  INSPECTION_GROUPS,
+  inspectionFeeQuote,
+  inspectionGroupBrief,
+  inspectionGroupsFor,
+  inspectionPackageOf,
+  parseInspectionGroupTag,
+  parseInspectionResults,
+  parseInspectionSelection,
+} from '../../features/service/workflow/inspection';
 import {
   FLOW_LANE_META,
   REQUEST_MODE_LABEL,
@@ -83,9 +99,10 @@ import {
   type FlowMeta,
   type RequestMode,
 } from '../../features/service/workflow/reception-flow';
+import { branchTasksOf, isRecallTask, isZeroCostTask, VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
 
 /** BE chặn sửa/huỷ Job Card ở các trạng thái này (JobCardService.updateDetails/cancel). */
-const LOCKED_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING'];
+const LOCKED_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING', 'INSPECTION_COMPLETED'];
 
 const FUEL_OPTIONS: { value: StaffFuelLevel; label: string }[] = [
   { value: 'FULL', label: 'Đầy' },
@@ -138,6 +155,9 @@ export function JobCardDetailPage() {
   const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
   const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
   const canUpdate = user?.permissions.includes('JOB_CARD_UPDATE') ?? false;
+  // BE chỉ cho SERVICE_ADVISOR/FOREMAN_QC PATCH notes hạng mục (SecurityConfig) — KTV chưa ghi được checklist.
+  const canRecordInspection =
+    user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
   const canViewCsat = user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState<StaffQuotation | null>(null);
@@ -150,7 +170,6 @@ export function JobCardDetailPage() {
     standardLaborHours: '',
     hourlyRate: '',
   });
-  const [vehicleAssign, setVehicleAssign] = useState({ technicianId: '', bayId: '' });
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ intakeOdometer: '', fuelLevel: 'HALF' as StaffFuelLevel, initialSymptoms: '' });
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -173,11 +192,37 @@ export function JobCardDetailPage() {
   });
   const [findingsDraft, setFindingsDraft] = useState('');
   const [findingsError, setFindingsError] = useState('');
+  const [packageChangeOpen, setPackageChangeOpen] = useState(false);
+  const [packageDraft, setPackageDraft] = useState<{ packageCode: string; systems: string[] }>({
+    packageCode: '',
+    systems: [],
+  });
+  const [packageChangeError, setPackageChangeError] = useState('');
+  // null = bám theo bước đang hoạt động; số = người dùng đang xem một bước khác.
+  const [stageView, setStageView] = useState<number | null>(null);
+  // Mặc định giao khoang/KTV cho cả xe; bảng phân công từng hạng mục chỉ mở khi cần chia việc (ngoại lệ).
+  const [perTaskAssignOpen, setPerTaskAssignOpen] = useState(false);
 
   const jobQuery = useQuery({
     queryKey: ['staff-job-card', id],
     queryFn: () => getStaffJobCard(id),
     enabled: Boolean(id),
+  });
+  // Job Card mở trước khi FE chép ảnh: tạm hiển thị ảnh hiện trạng của phiếu tiếp nhận cùng VIN.
+  const receptionPhotoFallbackQuery = useQuery({
+    queryKey: ['staff-receptions', 'photo-fallback', jobQuery.data?.vin],
+    queryFn: async () => {
+      const list = await listStaffReceptions({ vin: jobQuery.data!.vin, page: 1, size: 10 });
+      for (const entry of list.data ?? []) {
+        if (entry.status === 'CANCELLED') continue;
+        const detail = await getStaffReception(entry.id);
+        if (detail.photos.length > 0) return detail.photos.map((photo) => photo.photoUrl);
+      }
+      return [];
+    },
+    enabled: Boolean(jobQuery.data?.vin) && (jobQuery.data?.intakePhotos ?? []).length === 0,
+    retry: false,
+    staleTime: 60_000,
   });
   const tasksQuery = useQuery({
     queryKey: ['staff-job-tasks', id],
@@ -190,11 +235,27 @@ export function JobCardDetailPage() {
     enabled: Boolean(id),
   });
   const vin = jobQuery.data?.vin;
+  const verifyServiceType =
+    jobQuery.data?.serviceType === 'RECALL_SERVICE' || jobQuery.data?.serviceType === 'WARRANTY_CLAIM';
   const vehicleQuery = useQuery({
     queryKey: ['staff-vehicle', vin],
     queryFn: () => getStaffVehicle(vin as string),
     enabled: Boolean(vin),
     retry: false,
+  });
+  const recallCheckQuery = useQuery({
+    queryKey: ['staff-recall-check', vin],
+    queryFn: () => checkStaffRecallByVin(vin as string),
+    enabled: Boolean(verifyServiceType && vin && vin.length === 17),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const warrantyClaimsQuery = useQuery({
+    queryKey: ['staff-warranty-claims', vin],
+    queryFn: () => listStaffWarrantyClaims({ vin: vin as string }),
+    enabled: Boolean(verifyServiceType && vin),
+    retry: false,
+    staleTime: 30_000,
   });
   const historyQuery = useQuery({
     queryKey: ['staff-service-history', vin],
@@ -254,7 +315,11 @@ export function JobCardDetailPage() {
   const labor = laborOfTasks(tasks);
   const finishedCount = tasks.filter((task) => task.status === 'FINISHED').length;
   const defaultRate = tasks[0]?.hourlyRate ?? 200000;
-  const assignableTasks = tasks.filter((task) => task.status === 'PENDING' || task.status === 'DISPATCHED');
+  // BE chặn phân công hạng mục đang chờ khách duyệt (JOB_TASK_APPROVAL_REQUIRED) — loại từ đầu
+  // để không gán dở dang rồi mới gặp 409 giữa danh sách.
+  const taskIsAssignable = (task: StaffJobTask) =>
+    (task.status === 'PENDING' || task.status === 'DISPATCHED') &&
+    (task.approvalStatus == null || task.approvalStatus === 'NOT_REQUIRED' || task.approvalStatus === 'APPROVED');
   const diagnosisSignature = diagnosisTasksOf(tasks)
     .map((task) => `${task.id}:${task.status}:${task.notes ?? ''}`)
     .join('|');
@@ -266,6 +331,11 @@ export function JobCardDetailPage() {
     setFindingsError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diagnosisSignature]);
+
+  // Trạng thái Job Card đổi (thao tác, đồng bộ) thì quay về bám bước đang hoạt động.
+  useEffect(() => {
+    setStageView(null);
+  }, [jobQuery.data?.status]);
 
   const notify = (message: string) => {
     setFlash(message);
@@ -327,29 +397,8 @@ export function JobCardDetailPage() {
     },
   });
 
-  // Phân công cấp xe: 1 KTV chính + 1 khoang chính áp cho mọi hạng mục chưa bắt đầu.
-  const assignVehicleMutation = useMutation({
-    mutationFn: async (input: { technicianId: string; bayId?: number }) => {
-      const targets = assignableTasks;
-      let done = 0;
-      for (const task of targets) {
-        await assignStaffJobTask(id, task.id, {
-          technicianId: input.technicianId,
-          ...(input.bayId ? { bayId: input.bayId } : {}),
-        });
-        done += 1;
-      }
-      return { done, total: targets.length };
-    },
-    onSuccess: ({ done, total }) => {
-      invalidateAssignments();
-      notify(`Đã phân công ${done}/${total} hạng mục chưa bắt đầu cho cùng KTV/khoang.`);
-    },
-    onError: (error) => {
-      invalidateAssignments();
-      notify(describeWorkshopError(error, 'Phân công xe bị dừng giữa chừng — kiểm tra KTV/khoang rồi thử lại.'));
-    },
-  });
+  // Phân công cấp xe (1 khoang + KTV chính + KTV phụ) chờ API BE: hiện BE chỉ nhận từng hạng mục
+  // và mỗi KTV/khoang giữ đúng 1 hạng mục, nên không loop gọi per-task để tránh gán dở + 409.
 
   const taskMutation = useMutation({
     mutationFn: () =>
@@ -516,6 +565,7 @@ export function JobCardDetailPage() {
       if (!current) throw new Error('Job Card chưa tải xong.');
       const mode = handoffForm.requestMode;
       const meta: FlowMeta = {
+        ...parseFlowMeta(current.initialSymptoms).meta,
         requestMode: mode,
         lane: deriveLane(current.serviceType, mode),
         promisedAt: handoffForm.promisedAt,
@@ -665,6 +715,153 @@ export function JobCardDetailPage() {
     onError: (error) => notify(jobCardErrorMessage(error, 'Không chuyển được sang Khách đã duyệt.')),
   });
 
+  // Gói bảo dưỡng đã chọn khi đặt lịch: cố vấn chốt phạm vi gói thay cho bước khách duyệt báo giá.
+  // BE hiện bắt buộc đi qua QUOTED nên phiếu còn INTAKE sẽ chuyển tiếp trước.
+  const confirmPackageMutation = useMutation({
+    mutationFn: async () => {
+      if (job.status === 'INTAKE') {
+        await updateStaffJobCardStatus(id, 'QUOTED');
+      }
+      return updateStaffJobCardStatus(id, 'CUSTOMER_APPROVED');
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-quotations', id] });
+      refreshJobCard();
+      notify(`Đã xác nhận gói ${packageName} — hồ sơ sang quản đốc phân công KTV/khoang.`);
+    },
+    onError: (error) => notify(jobCardErrorMessage(error, 'Không xác nhận được gói bảo dưỡng.')),
+  });
+
+  // Bảo hành/triệu hồi không đi qua báo giá khách: cố vấn xác nhận chính sách rồi chuyển quản đốc.
+  // BE hiện vẫn bắt qua chuỗi QUOTED → CUSTOMER_APPROVED nên chuyển tiếp hai bước.
+  const confirmVerifyMutation = useMutation({
+    mutationFn: async () => {
+      if (job.status === 'INTAKE') {
+        await updateStaffJobCardStatus(id, 'QUOTED');
+      }
+      return updateStaffJobCardStatus(id, 'CUSTOMER_APPROVED');
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-quotations', id] });
+      refreshJobCard();
+      notify('Đã xác nhận chính sách — hồ sơ sang quản đốc phân công KTV/khoang.');
+    },
+    onError: (error) => notify(jobCardErrorMessage(error, 'Không chuyển được sang bước phân công.')),
+  });
+
+  // Ghi quyết định/kết quả kiểm tra vào marker [WORKSHOP-FLOW] (BE chưa có cột riêng).
+  const patchFlowMeta = async (patch: Partial<FlowMeta>) => {
+    const current = jobQuery.data;
+    if (!current) throw new Error('Job Card chưa tải xong.');
+    const parsed = parseFlowMeta(current.initialSymptoms);
+    const updated = await updateStaffJobCard(id, {
+      initialSymptoms: encodeFlowMeta(current.initialSymptoms, { ...parsed.meta, ...patch }),
+    });
+    queryClient.setQueryData(['staff-job-card', id], updated);
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
+  };
+
+  // BE chưa có trạng thái INSPECTION_COMPLETED: thử chuyển, nếu bị chặn thì giữ quyết định trong marker.
+  const completeInspection = async () => {
+    try {
+      const updated = await updateStaffJobCardStatus(id, 'INSPECTION_COMPLETED');
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
+      notify('Đã hoàn tất kiểm tra — phiếu chuyển sang Hoàn tất kiểm tra.');
+    } catch {
+      notify(
+        'Đã lưu quyết định chỉ kiểm tra và phí thu. Hệ thống chưa hỗ trợ trạng thái Hoàn tất kiểm tra — phiếu tạm giữ ở Tiếp nhận.',
+      );
+    }
+  };
+
+  // Đổi gói tại quầy sau khi đã bàn giao nhưng chưa phát sinh việc kiểm tra:
+  // huỷ việc cũ còn chờ, cập nhật gói/hệ thống và mở lại việc theo gói mới.
+  const changeInspectionPackageMutation = useMutation({
+    mutationFn: async () => {
+      const current = jobQuery.data;
+      if (!current) throw new Error('Job Card chưa tải xong.');
+      const nextPkg = inspectionPackageOf(packageDraft.packageCode);
+      if (!nextPkg) throw new Error('Chọn gói kiểm tra mới.');
+      const nextGroups = inspectionGroupsFor(nextPkg, packageDraft.systems);
+      if (nextGroups.length === 0) throw new Error('Chọn ít nhất một hệ thống cần kiểm tra.');
+
+      const tagged = (tasksQuery.data ?? []).filter(
+        (task) => isDiagnosisTask(task) && parseInspectionGroupTag(task.notes),
+      );
+      if (tagged.some((task) => parseInspectionResults(task.notes).results.length > 0)) {
+        throw new Error('Đã có kết quả kiểm tra — không đổi gói được; ghi nhận phần thêm như phát sinh.');
+      }
+      const started = tagged.find((task) => !['PENDING', 'CANCELLED'].includes(task.status));
+      if (started) {
+        throw new Error('Việc kiểm tra đã bắt đầu — không đổi gói được; ghi nhận phần thêm như phát sinh.');
+      }
+
+      const parsed = parseFlowMeta(current.initialSymptoms);
+      const updated = await updateStaffJobCard(id, {
+        initialSymptoms: encodeFlowMeta(current.initialSymptoms, {
+          ...parsed.meta,
+          inspectionPackage: nextPkg.code,
+          inspectionSystems: nextGroups.map((group) => group.code),
+          inspectionFee: inspectionFeeQuote(nextPkg, 'PENDING', nextGroups.length).payable,
+          resolution: 'PENDING',
+          resolutionAt: undefined,
+          foremanAccepted: false,
+          foremanAcceptedAt: undefined,
+          repairChoices: undefined,
+          repairTasksAt: undefined,
+          deferredRepair: undefined,
+          resolutionNote: undefined,
+          feeOverrideReason: undefined,
+        }),
+      });
+
+      for (const task of tagged) {
+        if (task.status === 'PENDING') {
+          await cancelStaffJobCardTask(id, task.id, 'Đổi gói kiểm tra tại quầy');
+        }
+      }
+
+      const symptoms = parseInspectionSelection(current.initialSymptoms).body;
+      for (const group of nextGroups) {
+        await createStaffJobTask(id, {
+          taskName: `Kiểm tra · ${group.name}`.slice(0, 128),
+          standardLaborHours: 0,
+          hourlyRate: 0,
+          taskType: 'DIAGNOSIS',
+          approvalStatus: 'NOT_REQUIRED',
+          sourceType: 'ADVISOR_ADDED',
+          notes: inspectionGroupBrief({
+            packageName: nextPkg.name,
+            group,
+            deepScan: nextPkg.deepScan,
+            symptoms,
+            note: parsed.meta.advisorNote,
+          }),
+        });
+      }
+      return { updated, name: nextPkg.name, count: nextGroups.length };
+    },
+    onSuccess: ({ updated, name, count }) => {
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
+      setPackageChangeOpen(false);
+      setPackageChangeError('');
+      notify(`Đã đổi sang gói ${name} — mở lại ${count} việc kiểm tra cho xưởng.`);
+    },
+    onError: (error) => {
+      setPackageChangeError(
+        error instanceof Error ? error.message : 'Không đổi được gói kiểm tra.',
+      );
+    },
+  });
+
   if (jobQuery.isPending) {
     return (
       <Card className="flex items-center justify-center gap-3 p-10 text-[12px] font-semibold text-muted">
@@ -693,7 +890,9 @@ export function JobCardDetailPage() {
   const job = jobQuery.data;
   const vehicle = vehicleQuery.data;
   const cancelled = job.status === 'CANCELLED';
-  const photos = job.intakePhotos ?? [];
+  const receptionPhotos = receptionPhotoFallbackQuery.data ?? [];
+  const photos = (job.intakePhotos ?? []).length > 0 ? (job.intakePhotos ?? []) : receptionPhotos;
+  const photosFromReception = (job.intakePhotos ?? []).length === 0 && receptionPhotos.length > 0;
   const history = historyQuery.data ?? [];
   const editable = !LOCKED_STATUSES.includes(job.status);
   const changeLogs = logsQuery.data ?? [];
@@ -707,18 +906,96 @@ export function JobCardDetailPage() {
     flowMeta.requestMode ?? suggestRequestMode(job.serviceType, flow.body, tasks.length > 0);
   const lane = flowMeta.lane ?? deriveLane(job.serviceType, requestMode);
   const laneMeta = FLOW_LANE_META[lane];
+  const customerPayExtras = flowMeta.customerPayExtras === true;
+  const verifyOnly = lane === 'VERIFY_FIRST' && !customerPayExtras;
+
+  // Gói bảo dưỡng khách chọn khi đặt lịch: phần trong gói coi như khách đã duyệt phạm vi/giá,
+  // chỉ hạng mục phát sinh ngoài gói mới phải chờ khách duyệt báo giá riêng.
+  const packagePreapproved = flowMeta.packagePreapproved === true;
+  const packageExtras = flowMeta.packageExtras ?? 0;
+  const packageName = flowMeta.packageName?.trim() || 'Gói bảo dưỡng';
+  // Task gói bảo dưỡng do BE tạo cũng đang PENDING_APPROVAL — chỉ task phát sinh mới chặn duyệt theo gói.
+  const packageHasPendingTasks = tasks.some(
+    (task) =>
+      task.approvalStatus === 'PENDING_APPROVAL' && !(task.taskType === 'MAINTENANCE' && !task.operationCode),
+  );
+  const packageOnlyApproved = packagePreapproved && packageExtras === 0 && !packageHasPendingTasks;
+
+  const assignmentOpen = canAssign && ['INTAKE', 'CUSTOMER_APPROVED', 'IN_PROGRESS'].includes(job.status);
+  // Mọi hạng mục còn chờ phân đã chung 1 khoang + 1 KTV = đã phân công cho cả xe,
+  // không bày lại dropdown phân công ở từng hạng mục.
+  const assignableTasks = tasks.filter(taskIsAssignable);
+  const wholeCardTeam =
+    assignableTasks.length > 0 &&
+    assignableTasks.every(
+      (task) =>
+        Boolean(task.technicianId) &&
+        task.bayId != null &&
+        task.technicianId === assignableTasks[0].technicianId &&
+        task.bayId === assignableTasks[0].bayId,
+    )
+      ? {
+          technicianId: assignableTasks[0].technicianId as string,
+          technicianName: assignableTasks[0].technicianName ?? null,
+          bayId: assignableTasks[0].bayId as number,
+          bayNumber: assignableTasks[0].bayNumber ?? null,
+        }
+      : null;
   const diagnosisState = diagnosisStateOf(tasks);
-  const stages = flowStages(lane);
-  const activeStep = stageIndex({ status: job.status, lane, diagnosisState });
+  const stages = flowStages(lane, { customerPayExtras }).map((stage) =>
+    packageOnlyApproved && stage.id === 'CUSTOMER_APPROVED' ? { ...stage, label: 'Duyệt theo gói' } : stage,
+  );
+  const activeStep = stageIndex({
+    status: job.status,
+    lane,
+    diagnosisState,
+    customerPayExtras,
+    verifyStarted: Boolean(flowMeta.verifyBranch),
+  });
+  const effectiveStage = stageView ?? Math.max(activeStep, 0);
+  const stageId = stages[effectiveStage]?.id ?? 'INTAKE';
+  const showStage = (...ids: string[]) => ids.includes(stageId);
   const promisedAt = promisedAtOf(job, flowMeta);
-  const checks = handoffChecklist({ job, symptoms: flow.body, meta: flowMeta, tasks, lane });
-  const failedChecks = checks.filter((check) => !check.ok);
+  const inspectionFromBody = parseInspectionSelection(flow.body);
+  const symptomsText = inspectionFromBody.isInspection ? inspectionFromBody.body : flow.body;
+  const checks = handoffChecklist({ job, symptoms: symptomsText, meta: flowMeta, tasks, lane });
   const guard = quotationSendGuard(tasks);
+  const verifyTasks = flowMeta.verifyBranch ? branchTasksOf(tasks, flowMeta.verifyBranch) : [];
   const normalizeTargets = tasksNeedingCatalogPrice(tasks);
   // Chỉ ghi nhận "khách đã duyệt" khi báo giá hiện hành thực sự được duyệt (tránh chuyển sớm).
   const approvalReady =
     Boolean(currentQuotation) &&
     ['APPROVED', 'PARTIALLY_APPROVED'].includes(String(currentQuotation?.status ?? ''));
+  // Phiếu gói bảo dưỡng không phát sinh: cố vấn chốt phạm vi gói thay cho duyệt báo giá.
+  const packageApprobable =
+    packageOnlyApproved && canUpdate && (job.status === 'INTAKE' || job.status === 'QUOTED') && !approvalReady;
+  const verifyApprovable =
+    lane === 'VERIFY_FIRST' &&
+    !customerPayExtras &&
+    canUpdate &&
+    (job.status === 'INTAKE' || job.status === 'QUOTED') &&
+    Boolean(flowMeta.verifyBranch) &&
+    verifyTasks.length > 0;
+
+  // Nhánh "chỉ kiểm tra": gói đọc từ marker bàn giao, fallback từ note tiếp nhận (token FE).
+  const inspectionFromNote = parseInspectionSelection(job.initialSymptoms);
+  const inspectionPackageCode = flowMeta.inspectionPackage ?? inspectionFromNote.packageCode ?? '';
+  const inspectionSystems = flowMeta.inspectionSystems ?? inspectionFromNote.systems;
+  const inspectionPkg = inspectionPackageOf(inspectionPackageCode);
+  const inspectionOnly = flowMeta.resolution === 'INSPECTION_ONLY';
+  const inspectionTasks = tasks.filter((task) => isDiagnosisTask(task) && parseInspectionGroupTag(task.notes));
+  const hasInspectionResults = inspectionTasks.some(
+    (task) => parseInspectionResults(task.notes).results.length > 0,
+  );
+  const canChangeInspectionPackage =
+    editable &&
+    Boolean(inspectionPkg) &&
+    job.status === 'INTAKE' &&
+    !hasInspectionResults &&
+    !flowMeta.foremanAccepted &&
+    (flowMeta.resolution ?? 'PENDING') === 'PENDING';
+  const packageDraftPkg = inspectionPackageOf(packageDraft.packageCode);
+  const packageDraftSystemsRequired = packageDraftPkg?.systemSelection === 'CHOOSE_MULTIPLE';
 
   return (
     <div className="flex flex-col gap-5">
@@ -739,39 +1016,55 @@ export function JobCardDetailPage() {
             <Badge tone={statusOf(job.status).tone} className="px-3 py-1.5 text-[11px]">
               {statusOf(job.status).label}
             </Badge>
-            {canUpdate && editable ? (
-              <>
+            {job.status === 'QUOTED' && approvalReady && canUpdate ? (
+              <Button onClick={() => recordApprovalMutation.mutate()} disabled={recordApprovalMutation.isPending}>
+                <ShieldCheck size={14} />{' '}
+                {recordApprovalMutation.isPending ? 'Đang chuyển…' : 'Ghi nhận khách đã duyệt'}
+              </Button>
+            ) : null}
+            {packageApprobable ? (
+              <Button onClick={() => confirmPackageMutation.mutate()} disabled={confirmPackageMutation.isPending}>
+                <ShieldCheck size={14} />{' '}
+                {confirmPackageMutation.isPending ? 'Đang chuyển…' : 'Xác nhận gói · chuyển thi công'}
+              </Button>
+            ) : null}
+            {verifyApprovable ? (
+              <Button onClick={() => confirmVerifyMutation.mutate()} disabled={confirmVerifyMutation.isPending}>
+                <ShieldCheck size={14} />{' '}
+                {confirmVerifyMutation.isPending ? 'Đang chuyển…' : 'Xác nhận chính sách · chuyển thi công'}
+              </Button>
+            ) : null}
+            {!inspectionOnly && !verifyOnly && !(job.status === 'QUOTED' && approvalReady && canUpdate) && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
+              <Can permission="QUOTE_CREATE">
+                <Button onClick={() => setComposerOpen(true)} disabled={tasks.length === 0} title={tasks.length === 0 ? 'Cần ghi nhận hạng mục trước khi báo giá' : undefined}>
+                  <FileText size={14} /> Tạo báo giá
+                </Button>
+              </Can>
+            ) : null}
+            {!inspectionOnly && !verifyOnly && job.status === 'IN_PROGRESS' && canUpdate ? (
+              <Can permission="QUOTE_CREATE">
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    setEditForm({
-                      intakeOdometer: job.intakeOdometer != null ? String(job.intakeOdometer) : '',
-                      fuelLevel: (job.fuelLevel as StaffFuelLevel | null) ?? 'HALF',
-                      initialSymptoms: flow.body,
-                    });
-                    editMutation.reset();
-                    setEditOpen(true);
-                  }}
+                  onClick={() => setComposerOpen(true)}
+                  disabled={tasks.length === 0}
+                  title="Gửi khách duyệt ngay hạng mục phát sinh trong lúc thi công"
                 >
-                  <Pencil size={14} /> Sửa tiếp nhận
+                  <FileText size={14} /> Báo giá phát sinh
                 </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setCancelReason('');
-                    cancelMutation.reset();
-                    setCancelOpen(true);
-                  }}
-                >
-                  <Ban size={14} /> Huỷ lệnh
-                </Button>
-              </>
+              </Can>
             ) : null}
-            <Can permission="QUOTE_CREATE">
-              <Button onClick={() => setComposerOpen(true)} disabled={tasks.length === 0} title={tasks.length === 0 ? 'Cần ghi nhận hạng mục trước khi báo giá' : undefined}>
-                <FileText size={14} /> Tạo báo giá
-              </Button>
-            </Can>
+            {inspectionOnly ? (
+              <Badge tone={flowMeta.deferredRepair ? 'warn' : 'success'}>
+                {flowMeta.deferredRepair ? 'Khách hẹn sửa sau' : 'Khách chỉ kiểm tra'}
+              </Badge>
+            ) : null}
+            {lane === 'VERIFY_FIRST' ? (
+              <Badge tone={flowMeta.verifyBranch ? 'success' : 'warn'}>
+                {flowMeta.verifyBranch
+                  ? `${VERIFY_BRANCH_LABEL[flowMeta.verifyBranch]} · ${verifyTasks.length} việc 0đ`
+                  : 'Chưa xác minh chính sách'}
+              </Badge>
+            ) : null}
           </>
         }
       />
@@ -784,31 +1077,53 @@ export function JobCardDetailPage() {
 
       <Card>
         <CardHead
-          title="Luồng cố vấn xử lý"
+          title="Tiến trình lệnh sửa chữa"
           sub={laneMeta.summary}
           action={<Badge tone={laneMeta.tone}>{laneMeta.label}</Badge>}
         />
         <div className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {stages.map((stage, index) => {
                 const done = index < activeStep;
                 const current = index === activeStep;
+                const viewing = index === effectiveStage;
                 return (
-                  <span
-                    key={stage.id}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-bold',
-                      done && 'border-emerald-200 bg-emerald-50 text-emerald-700',
-                      current && 'border-ink bg-ink text-white',
-                      !done && !current && 'border-line bg-white text-muted',
-                    )}
-                  >
-                    {done ? '✓' : index + 1}. {stage.label}
-                  </span>
+                  <li key={stage.id}>
+                    <button
+                      type="button"
+                      onClick={() => setStageView(index)}
+                      className={cn(
+                        'flex h-full w-full flex-col gap-1 rounded-xl border p-2.5 text-left transition-colors',
+                        viewing
+                          ? 'border-brand-500 bg-brand-50/60'
+                          : 'border-line bg-white hover:border-ink/30',
+                      )}
+                    >
+                      <span className="flex items-center gap-2 text-[11.5px] font-extrabold text-ink">
+                        <span
+                          className={cn(
+                            'grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-extrabold',
+                            done ? 'bg-emerald-500 text-white' : current ? 'bg-ink text-white' : 'bg-mist text-muted',
+                          )}
+                        >
+                          {done ? '✓' : index + 1}
+                        </span>
+                        {stage.label}
+                      </span>
+                      <span className={cn('text-[10px] font-semibold', done ? 'text-emerald-700' : current ? 'text-ink' : 'text-muted')}>
+                        {current ? 'Đang ở bước này' : done ? 'Đã xong' : 'Chưa tới'}
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
+            {cancelled ? (
+              <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700">
+                Lệnh sửa chữa đã bị huỷ — chỉ xem lại hồ sơ.
+              </p>
+            ) : null}
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
               <span>
                 Hình thức: <strong className="text-ink">{REQUEST_MODE_LABEL[requestMode]}</strong>
@@ -822,13 +1137,34 @@ export function JobCardDetailPage() {
                 <strong className="text-ink">
                   {!laneMeta.needsInspection
                     ? 'không cần trước báo giá'
-                    : diagnosisState === 'DONE'
-                      ? 'đã có kết quả'
-                      : diagnosisState === 'WAITING'
-                        ? 'đang chờ KTV'
-                        : 'chưa tạo việc'}
+                    : lane === 'VERIFY_FIRST'
+                      ? flowMeta.verifyBranch
+                        ? `${VERIFY_BRANCH_LABEL[flowMeta.verifyBranch]} · ${verifyTasks.length} việc 0đ`
+                        : 'chưa xác minh chính sách'
+                      : diagnosisState === 'DONE'
+                        ? 'đã có kết quả'
+                        : diagnosisState === 'WAITING'
+                          ? 'đang chờ KTV'
+                          : 'chưa tạo việc'}
                 </strong>
               </span>
+              {lane === 'VERIFY_FIRST' ? (
+                <span>
+                  Chính sách:{' '}
+                  <strong className="text-ink">
+                    {customerPayExtras ? 'có phát sinh khách tự trả' : 'toàn bộ 0đ theo chính sách'}
+                  </strong>
+                </span>
+              ) : null}
+              {packagePreapproved ? (
+                <span>
+                  Gói bảo dưỡng:{' '}
+                  <strong className="text-ink">
+                    {packageName}
+                    {packageExtras > 0 ? ` · ${packageExtras} phát sinh ngoài gói` : ' · không phát sinh'}
+                  </strong>
+                </span>
+              ) : null}
             </div>
             {flowMeta.advisorNote || flowMeta.keyReceived ? (
               <p className="mt-2 rounded-lg bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
@@ -836,27 +1172,32 @@ export function JobCardDetailPage() {
                 {flowMeta.keyReceived ? ' · đã nhận chìa khóa/giấy tờ xe' : ''}
               </p>
             ) : null}
-            {guard.warnings.length > 0 ? (
-              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] font-semibold text-amber-800">
-                {guard.warnings[0]}
-              </p>
-            ) : null}
-            {failedChecks.length > 0 ? (
-              <p className="mt-1.5 text-[10.5px] text-muted">
-                Checklist bàn giao còn {failedChecks.length} mục:{' '}
-                {failedChecks.map((check) => check.label).join(', ')}.
-              </p>
-            ) : (
-              <p className="mt-1.5 text-[10.5px] font-semibold text-emerald-700">
-                Checklist bàn giao đã đủ — sẵn sàng giao quản đốc sau khi khách duyệt.
-              </p>
-            )}
           </div>
           <div className="flex flex-col gap-1.5">
+            <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Thao tác</p>
             {canUpdate && editable ? (
               <Button
                 size="sm"
                 variant="outline"
+                className="justify-start"
+                onClick={() => {
+                  setEditForm({
+                    intakeOdometer: job.intakeOdometer != null ? String(job.intakeOdometer) : '',
+                    fuelLevel: (job.fuelLevel as StaffFuelLevel | null) ?? 'HALF',
+                    initialSymptoms: symptomsText,
+                  });
+                  editMutation.reset();
+                  setEditOpen(true);
+                }}
+              >
+                <Pencil size={13} /> Sửa tiếp nhận
+              </Button>
+            ) : null}
+            {canUpdate && editable ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="justify-start"
                 onClick={() => {
                   setHandoffForm({
                     requestMode,
@@ -871,9 +1212,24 @@ export function JobCardDetailPage() {
                 <CalendarClock size={13} /> Sửa bàn giao / hẹn trả
               </Button>
             ) : null}
-            {editable && laneMeta.needsInspection && diagnosisState === 'NONE' ? (
+            {canChangeInspectionPackage && inspectionPkg ? (
               <Button
                 size="sm"
+                variant="outline"
+                className="justify-start"
+                onClick={() => {
+                  setPackageDraft({ packageCode: inspectionPkg.code, systems: inspectionSystems });
+                  setPackageChangeError('');
+                  setPackageChangeOpen(true);
+                }}
+              >
+                <ClipboardCheck size={13} /> Đổi gói kiểm tra
+              </Button>
+            ) : null}
+            {editable && lane !== 'VERIFY_FIRST' && !inspectionPkg && laneMeta.needsInspection && diagnosisState === 'NONE' ? (
+              <Button
+                size="sm"
+                className="justify-start"
                 onClick={() => createDiagnosisMutation.mutate()}
                 disabled={createDiagnosisMutation.isPending}
               >
@@ -885,6 +1241,7 @@ export function JobCardDetailPage() {
               <Button
                 size="sm"
                 variant="outline"
+                className="justify-start"
                 onClick={() => normalizeLaborMutation.mutate()}
                 disabled={normalizeLaborMutation.isPending}
               >
@@ -894,86 +1251,27 @@ export function JobCardDetailPage() {
                   : `Đồng bộ giá ${normalizeTargets.length} hạng mục`}
               </Button>
             ) : null}
-            {job.status === 'QUOTED' && canUpdate && approvalReady ? (
+            {canUpdate && editable ? (
               <Button
                 size="sm"
-                onClick={() => recordApprovalMutation.mutate()}
-                disabled={recordApprovalMutation.isPending}
+                variant="ghost"
+                className="justify-start text-red-600 hover:bg-red-50"
+                onClick={() => {
+                  setCancelReason('');
+                  cancelMutation.reset();
+                  setCancelOpen(true);
+                }}
               >
-                <ShieldCheck size={13} />{' '}
-                {recordApprovalMutation.isPending ? 'Đang chuyển…' : 'Ghi nhận khách đã duyệt'}
+                <Ban size={13} /> Huỷ lệnh
               </Button>
-            ) : null}
-            {job.status === 'QUOTED' && canUpdate && !approvalReady ? (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] font-semibold text-amber-800">
-                Đang chờ khách duyệt báo giá trên cổng khách hàng. Khi khách duyệt, bấm «Ghi nhận khách đã duyệt» để
-                chuyển quản đốc phân công.
-              </p>
-            ) : null}
-            {job.status === 'CUSTOMER_APPROVED' ? (
-              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[10.5px] font-semibold text-emerald-800">
-                Đã sẵn sàng — quản đốc phân công KTV/khoang rồi kéo sang Thi công.
-              </p>
-            ) : null}
-            {job.status === 'QUOTED' && guard.pendingApprovalTasks.length > 0 ? (
-              <p className="text-[10.5px] text-amber-700">
-                Còn {guard.pendingApprovalTasks.length} hạng mục chờ khách duyệt trên phiếu tiếp nhận — BE sẽ chặn phân
-                công tới khi khách duyệt.
-              </p>
             ) : null}
           </div>
         </div>
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)_280px]">
-        {/* Cột trái: tình trạng tiếp nhận + xe + khách + lịch sử */}
-        <div className="flex flex-col gap-4">
-          <Card>
-            <CardHead title="Tình trạng tiếp nhận" sub="Do cố vấn ghi lúc nhận xe" />
-            <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
-              {[
-                ['Số km', job.intakeOdometer != null ? `${job.intakeOdometer.toLocaleString('vi-VN')} km` : '—'],
-                ['Mức xăng', job.fuelLevel ? FUEL_LABELS[job.fuelLevel] ?? job.fuelLevel : '—'],
-                ['Hứa trả khách', promisedAt ? formatDateTime(promisedAt) : '—'],
-                ['Hình thức', SERVICE_TYPE_LABELS[job.serviceType] ?? job.serviceType],
-                ['Khách chọn', REQUEST_MODE_LABEL[requestMode]],
-                ['Quản đốc', job.foremanId ? 'Đã gán' : 'Chưa gán'],
-                ['KTV', job.technicianNames && job.technicianNames.length > 0 ? job.technicianNames.join(', ') : 'Chưa gán'],
-                ['Khoang', job.bayNumber ?? 'Chưa phân'],
-              ].map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3">
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="text-right font-bold text-ink">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="border-t border-line px-4 py-3">
-              <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Triệu chứng khách khai</p>
-              <p className="mt-1.5 whitespace-pre-line text-[11.5px] leading-relaxed text-ink">
-                {flow.body.trim() || 'Không ghi nhận triệu chứng.'}
-              </p>
-            </div>
-          </Card>
-
-          <Card>
-            <CardHead
-              title="Ảnh hiện trạng"
-              sub={`${photos.length} ảnh`}
-              action={<ImageIcon size={14} className="text-muted" />}
-            />
-            {photos.length === 0 ? (
-              <p className="px-4 py-5 text-center text-[11.5px] text-muted">Chưa có ảnh hiện trạng.</p>
-            ) : (
-              <div className="grid grid-cols-3 gap-1.5 px-4 py-3">
-                {photos.map((url) => (
-                  <a key={url} href={url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-lg border border-line">
-                    <img src={url} alt="Ảnh hiện trạng" className="aspect-square w-full object-cover" />
-                  </a>
-                ))}
-              </div>
-            )}
-          </Card>
-
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        {/* Cột phụ 1: hồ sơ xe */}
+        <div className="order-2 flex flex-col gap-4 xl:order-none xl:col-start-2 xl:row-start-1">
           <Card>
             <CardHead title="Xe & khách hàng" sub={job.vin} />
             <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
@@ -1059,9 +1357,284 @@ export function JobCardDetailPage() {
           </Card>
         </div>
 
-        {/* Cột giữa: hạng mục + báo giá */}
-        <div className="flex flex-col gap-4">
-          {laneMeta.needsInspection && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
+        {/* Cột chính: công việc theo bước đang mở */}
+        <div className="order-1 flex min-w-0 flex-col gap-4 xl:order-none xl:col-start-1 xl:row-span-2 xl:row-start-1">
+          {showStage('INTAKE') ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Card>
+                <CardHead title="Tình trạng tiếp nhận" sub="Do cố vấn ghi lúc nhận xe" />
+                <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
+                  {[
+                    ['Số km', job.intakeOdometer != null ? `${job.intakeOdometer.toLocaleString('vi-VN')} km` : '—'],
+                    ['Mức xăng', job.fuelLevel ? FUEL_LABELS[job.fuelLevel] ?? job.fuelLevel : '—'],
+                    ['Hẹn trả khách', promisedAt ? formatDateTime(promisedAt) : '—'],
+                    ['Hình thức', SERVICE_TYPE_LABELS[job.serviceType] ?? job.serviceType],
+                    ['Khách chọn', REQUEST_MODE_LABEL[requestMode]],
+                    ['Quản đốc', job.foremanId ? 'Đã gán' : 'Chưa gán'],
+                    ['KTV', job.technicianNames && job.technicianNames.length > 0 ? job.technicianNames.join(', ') : 'Chưa gán'],
+                    ['Khoang', job.bayNumber ?? 'Chưa phân'],
+                  ].map(([label, value]) => (
+                    <div key={label} className="flex items-center justify-between gap-3">
+                      <dt className="text-muted">{label}</dt>
+                      <dd className="text-right font-bold text-ink">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="border-t border-line px-4 py-3">
+                  <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Triệu chứng khách khai</p>
+                  <p className="mt-1.5 whitespace-pre-line text-[11.5px] leading-relaxed text-ink">
+                    {symptomsText.trim() || 'Không ghi nhận triệu chứng.'}
+                  </p>
+                </div>
+              </Card>
+
+              <Card>
+                <CardHead
+                  title="Ảnh hiện trạng"
+                  sub={`${photos.length} ảnh${photosFromReception ? ' · từ phiếu tiếp nhận' : ''}`}
+                  action={<ImageIcon size={14} className="text-muted" />}
+                />
+                {photos.length === 0 ? (
+                  <p className="px-4 py-5 text-center text-[11.5px] text-muted">Chưa có ảnh hiện trạng.</p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1.5 px-4 py-3">
+                    {photos.map((url) => (
+                      <a key={url} href={url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-lg border border-line">
+                        <img src={url} alt="Ảnh hiện trạng" className="aspect-square w-full object-cover" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          ) : null}
+
+          {showStage('INTAKE') && !laneMeta.needsInspection ? (
+            <Card>
+              <CardHead title="Bước tiếp theo" sub="Xe không cần kiểm tra trước khi báo giá" />
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <p className="text-[11.5px] leading-relaxed text-ink-3">
+                  {packageOnlyApproved
+                    ? `Gói ${packageName} khách đã chọn khi đặt lịch — bấm «Xác nhận gói · chuyển thi công» để chuyển quản đốc phân công, không phải chờ khách duyệt lại.`
+                    : 'Ghi hạng mục công việc rồi lập báo giá gửi khách duyệt.'}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setStageView(stages.findIndex((item) => item.id === 'QUOTED'))}
+                >
+                  Sang bước Báo giá
+                </Button>
+              </div>
+            </Card>
+          ) : null}
+
+          {showStage('QUOTED') ? (
+            <div className="flex flex-col gap-2">
+              {job.status === 'QUOTED' && approvalReady ? (
+                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+                  Báo giá đã được khách duyệt — bấm «Ghi nhận khách đã duyệt» ở góc trên để chuyển quản đốc phân công.
+                </p>
+              ) : job.status === 'QUOTED' && packageOnlyApproved ? (
+                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+                  Gói {packageName} khách đã chọn khi đặt lịch — phạm vi và giá đã duyệt theo gói, không chờ khách duyệt báo
+                  giá. Bấm «Xác nhận gói · chuyển thi công» ở góc trên để chuyển quản đốc phân công.
+                </p>
+              ) : job.status === 'QUOTED' ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                  Đang chờ khách duyệt báo giá trên cổng khách hàng. Khi khách duyệt, bấm «Ghi nhận khách đã duyệt».
+                </p>
+              ) : null}
+              {packagePreapproved && packageExtras > 0 ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] font-semibold text-amber-800">
+                  Gói {packageName} có {packageExtras} hạng mục phát sinh ngoài gói — phần phát sinh vẫn phải khách duyệt
+                  báo giá trước khi thi công.
+                </p>
+              ) : null}
+              {guard.blockers.length > 0 ? (
+                <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+                  Chưa gửi được báo giá: {guard.blockers[0]}
+                </p>
+              ) : null}
+              {guard.warnings.length > 0 ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] font-semibold text-amber-800">
+                  {guard.warnings[0]}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {showStage('CUSTOMER_APPROVED') ? (
+            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+              {lane === 'VERIFY_FIRST'
+                ? `Đã xác nhận ${flowMeta.verifyBranch ? VERIFY_BRANCH_LABEL[flowMeta.verifyBranch] : 'chính sách'} — ${wholeCardTeam ? 'các hạng mục đã có khoang/KTV, ' : 'phân khoang/KTV cho cả xe ở panel phía dưới, '}sau đó kéo lệnh sang Thi công ở Điều phối khoang.`
+                : packageOnlyApproved
+                  ? `Đã xác nhận theo gói ${packageName} — ${wholeCardTeam ? 'các hạng mục đã có khoang/KTV, ' : 'phân khoang/KTV cho cả xe ở panel phía dưới, '}sau đó kéo lệnh sang Thi công ở Điều phối khoang.`
+                  : `Khách đã duyệt — ${wholeCardTeam ? 'các hạng mục đã có khoang/KTV, ' : 'phân khoang/KTV cho cả xe ở panel phía dưới, '}sau đó kéo lệnh sang Thi công ở Điều phối khoang.`}
+            </p>
+          ) : null}
+
+          {canAssign && ['INSPECTING', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS'].includes(stageId) ? (
+            <Card>
+              <CardHead
+                title="Phân công xe · 1 khoang · 1–2 KTV"
+                sub="Quản đốc giao khoang và KTV cho cả xe trước khi KTV kiểm tra hoặc thi công."
+                action={
+                  <p className="text-[10.5px] font-semibold text-ink-3">
+                    Hiện tại: Khoang {job.bayNumber ?? '—'} ·{' '}
+                    {job.technicianNames && job.technicianNames.length > 0
+                      ? job.technicianNames.join(' + ')
+                      : 'Chưa gán KTV'}
+                  </p>
+                }
+              />
+              <div className="px-4 py-3">
+                <div className="flex flex-wrap items-end gap-2">
+                  <Field label="Khoang chính">
+                    <Select className="w-40" value="" disabled>
+                      <option value="">Chọn khoang…</option>
+                      {(baysQuery.data ?? [])
+                        .filter((bay) => bay.active)
+                        .map((bay) => (
+                          <option key={bay.id} value={bay.id}>
+                            {bay.bayNumber}
+                            {bay.status === 'BUSY' ? ' (đang bận)' : ''}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                  <Field label="KTV chính">
+                    <Select className="w-52" value="" disabled>
+                      <option value="">Chọn kỹ thuật viên…</option>
+                      {(techniciansQuery.data ?? []).map((technician) => (
+                        <option key={technician.id} value={technician.id}>
+                          {technician.fullName}
+                          {technician.status === 'BUSY' ? ' (đang bận)' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="KTV phụ (tuỳ chọn)">
+                    <Select className="w-52" value="" disabled>
+                      <option value="">Không có thợ phụ</option>
+                      {(techniciansQuery.data ?? []).map((technician) => (
+                        <option key={technician.id} value={technician.id}>
+                          {technician.fullName}
+                          {technician.status === 'BUSY' ? ' (đang bận)' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Button disabled title="Chờ BE mở API phân công cấp xe">
+                    <Wrench size={12} /> Phân công cả xe
+                  </Button>
+                </div>
+                <p className="mt-1.5 text-[10.5px] leading-relaxed text-amber-800">
+                  {wholeCardTeam
+                    ? `Các hạng mục chờ phân đã chung tổ ${wholeCardTeam.technicianName ?? 'KTV'} · Khoang ${wholeCardTeam.bayNumber ?? wholeCardTeam.bayId} — không cần phân lại từng hạng mục.`
+                    : job.status === 'QUOTED'
+                      ? 'Báo giá đang chờ khách duyệt nên BE khoá phân công — khách duyệt xong mới giao khoang/KTV.'
+                      : stageId === 'INSPECTING'
+                        ? 'BE chưa có API phân công cấp xe và mỗi KTV/khoang chỉ giữ 1 hạng mục đang hoạt động; BE cũng mới cho cố vấn/quản đốc ghi kết quả kiểm tra. Đã ghi yêu cầu tại WORKSHOP_BE_TASKS_DISPATCH_2026-12-11.md (BE-P3-16/39/42); trước mắt quản đốc nhập kết quả ở checklist bên dưới.'
+                        : 'BE chưa có API phân công cấp xe và hiện chặn mỗi KTV/khoang giữ 1 hạng mục — đặc tả tại WORKSHOP_BE_TASKS_DISPATCH_2026-12-11.md. FE đã ẩn phân công từng hạng mục; nếu buộc phải chia việc (ngoại lệ), bấm nút bên dưới.'}
+                </p>
+                {assignmentOpen && !wholeCardTeam && assignableTasks.length > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={() => setPerTaskAssignOpen((open) => !open)}
+                    title="Chỉ dùng khi cần giao khác khoang/KTV cho từng hạng mục — chờ BE mở API phân công cấp xe"
+                  >
+                    {perTaskAssignOpen ? 'Ẩn phân công từng hạng mục' : 'Chia việc từng hạng mục (ngoại lệ)'}
+                  </Button>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
+
+          {lane === 'VERIFY_FIRST' && showStage('INTAKE', 'VERIFY', 'QUOTED', 'CUSTOMER_APPROVED') ? (
+            <WarrantyRecallPanel
+              jobCardId={id}
+              tasks={tasks}
+              meta={flowMeta}
+              vehicle={vehicle}
+              recallCampaigns={recallCheckQuery.data?.campaigns ?? []}
+              claims={warrantyClaimsQuery.data ?? []}
+              recallLoading={recallCheckQuery.isPending}
+              claimsLoading={warrantyClaimsQuery.isPending}
+              symptoms={symptomsText}
+              disabled={!editable || !canAssign}
+              onReload={() => {
+                void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+                void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims', vin] });
+                refreshJobCard();
+              }}
+              onNotify={notify}
+              onPatchMeta={patchFlowMeta}
+            />
+          ) : null}
+
+          {showStage('INSPECTING') && inspectionPkg ? (
+            !canRecordInspection ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                Tài khoản KTV chưa có quyền ghi kết quả kiểm tra — BE hiện chỉ mở cho cố vấn/quản đốc. KTV đọc kết quả
+                cho quản đốc nhập; quyền ghi cho KTV đã nằm trong yêu cầu BE.
+              </p>
+            ) : null
+          ) : null}
+
+          {showStage('INSPECTING') && inspectionPkg ? (
+            <InspectionFlowCard
+              jobCardId={id}
+              status={job.status}
+              packageCode={inspectionPkg.code}
+              systems={inspectionSystems}
+              tasks={tasks}
+              meta={flowMeta}
+              disabled={!editable || !canRecordInspection}
+              onReload={() => {
+                void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+                refreshJobCard();
+              }}
+              onNotify={notify}
+              onPatchMeta={patchFlowMeta}
+              onCompleteInspection={completeInspection}
+              onOpenQuotation={() => setComposerOpen(true)}
+            />
+          ) : null}
+
+          {showStage('INSPECTING') &&
+          !inspectionPkg &&
+          (flowMeta.prediagSymptoms || flowMeta.prediagFindings || flowMeta.prediagChecks?.length) ? (
+            <Card>
+              <CardHead
+                title="Chẩn đoán sơ bộ từ quầy tiếp nhận"
+                sub="Cố vấn ghi trước khi bàn giao — KTV đối chiếu và ghi kết quả kiểm tra thực tế bên dưới"
+                action={<Badge tone="neutral">Ghi tại tiếp nhận</Badge>}
+              />
+              <div className="grid gap-1.5 px-4 py-3 text-[11.5px] leading-relaxed text-ink-3">
+                {flowMeta.prediagSymptoms ? (
+                  <p>
+                    <span className="font-bold text-ink">Triệu chứng khách khai:</span> {flowMeta.prediagSymptoms}
+                  </p>
+                ) : null}
+                {flowMeta.prediagChecks?.length ? (
+                  <p>
+                    <span className="font-bold text-ink">Hạng mục cần kiểm tra:</span>{' '}
+                    {flowMeta.prediagChecks.join(', ')}
+                  </p>
+                ) : null}
+                {flowMeta.prediagFindings ? (
+                  <p>
+                    <span className="font-bold text-ink">Đánh giá sơ bộ:</span> {flowMeta.prediagFindings}
+                  </p>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
+
+          {showStage('INSPECTING') && !inspectionPkg && laneMeta.needsInspection && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
             <Card>
               <CardHead
                 title="Kết quả kiểm tra của xưởng"
@@ -1116,74 +1689,13 @@ export function JobCardDetailPage() {
             </Card>
           ) : null}
 
+          {showStage('VERIFY', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS', 'QC') ? (
           <Card>
             <CardHead
               title="Hạng mục công việc"
               sub={`${finishedCount}/${tasks.length} hoàn thành · nguồn tính tiền công`}
               action={<Badge tone="neutral">{formatVND(labor)}</Badge>}
             />
-            {canAssign && assignableTasks.length > 0 ? (
-              <div className="border-b border-line bg-mist/50 px-4 py-3">
-                <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">
-                  Phân công xe · 1 khoang · 1 KTV chính
-                </p>
-                <div className="mt-2 flex flex-wrap items-end gap-2">
-                  <Field label="KTV chính">
-                    <Select
-                      className="w-52"
-                      value={vehicleAssign.technicianId}
-                      disabled={assignVehicleMutation.isPending}
-                      onChange={(event) =>
-                        setVehicleAssign((current) => ({ ...current, technicianId: event.target.value }))
-                      }
-                    >
-                      <option value="">Chọn kỹ thuật viên…</option>
-                      {(techniciansQuery.data ?? []).map((technician) => (
-                        <option key={technician.id} value={technician.id}>
-                          {technician.fullName}
-                          {technician.status === 'BUSY' ? ' (đang bận)' : ''}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field label="Khoang chính">
-                    <Select
-                      className="w-40"
-                      value={vehicleAssign.bayId}
-                      disabled={assignVehicleMutation.isPending}
-                      onChange={(event) => setVehicleAssign((current) => ({ ...current, bayId: event.target.value }))}
-                    >
-                      <option value="">Chọn khoang…</option>
-                      {(baysQuery.data ?? [])
-                        .filter((bay) => bay.active)
-                        .map((bay) => (
-                          <option key={bay.id} value={bay.id}>
-                            {bay.bayNumber}
-                            {bay.status === 'BUSY' ? ' (đang bận)' : ''}
-                          </option>
-                        ))}
-                    </Select>
-                  </Field>
-                  <Button
-                    disabled={!vehicleAssign.technicianId || assignVehicleMutation.isPending}
-                    onClick={() =>
-                      assignVehicleMutation.mutate({
-                        technicianId: vehicleAssign.technicianId,
-                        ...(vehicleAssign.bayId ? { bayId: Number(vehicleAssign.bayId) } : {}),
-                      })
-                    }
-                  >
-                    <Wrench size={12} />{' '}
-                    {assignVehicleMutation.isPending
-                      ? 'Đang phân công…'
-                      : `Áp dụng cho ${assignableTasks.length} hạng mục`}
-                  </Button>
-                </div>
-                <p className="mt-1.5 text-[10.5px] text-muted">
-                  Áp cho hạng mục chưa bắt đầu. Hạng mục cần người/khoang riêng (chia việc) thì đổi từng dòng bên dưới.
-                </p>
-              </div>
-            ) : null}
             {tasks.length === 0 ? (
               <p className="px-4 py-5 text-center text-[11.5px] text-amber-700">
                 Chưa có hạng mục. Quản đốc cần ghi nhận kết quả kiểm tra xe trước khi cố vấn báo giá.
@@ -1209,10 +1721,13 @@ export function JobCardDetailPage() {
                       </span>
                       <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
                       {isDiagnosisTask(task) ? <Badge tone="neutral">Chẩn đoán</Badge> : null}
+                      {isZeroCostTask(task) ? (
+                        <Badge tone="success">{isRecallTask(task) ? 'Triệu hồi 0đ' : 'Bảo hành 0đ'}</Badge>
+                      ) : null}
                       {task.approvalStatus === 'PENDING_APPROVAL' ? (
                         <Badge tone="warn">Chờ khách duyệt</Badge>
                       ) : null}
-                      {!isDiagnosisTask(task) && Number(task.standardLaborHours) <= 0 ? (
+                      {!isDiagnosisTask(task) && !isZeroCostTask(task) && Number(task.standardLaborHours) <= 0 ? (
                         <Badge tone="danger">Thiếu giờ công</Badge>
                       ) : null}
                       {canUpdate && editable && task.status !== 'FINISHED' && task.status !== 'CANCELLED' ? (
@@ -1247,7 +1762,7 @@ export function JobCardDetailPage() {
                         {task.notes.trim()}
                       </p>
                     ) : null}
-                    {canAssign && (task.status === 'PENDING' || task.status === 'DISPATCHED') ? (
+                    {assignmentOpen && perTaskAssignOpen && !wholeCardTeam && taskIsAssignable(task) ? (
                       <div className="mt-2 flex flex-wrap items-center gap-2 pl-10">
                         <Select
                           className="w-52"
@@ -1308,7 +1823,9 @@ export function JobCardDetailPage() {
               <span className="font-extrabold tabular-nums text-ink">{formatVND(labor)}</span>
             </div>
           </Card>
+          ) : null}
 
+          {showStage('QUOTED') ? (
           <Can permission="JOB_CARD_ASSIGN">
             <Card>
               <CardHead title="Ghi nhận hạng mục" sub="Chọn từ danh mục thao tác để đúng giờ công/đơn giá; hạng mục phát sinh thì tự nhập" />
@@ -1384,7 +1901,9 @@ export function JobCardDetailPage() {
               ) : null}
             </Card>
           </Can>
+          ) : null}
 
+          {showStage('QUOTED', 'CUSTOMER_APPROVED', 'PAYMENT_PENDING') ? (
           <Card>
             <CardHead
               title="Báo giá dịch vụ"
@@ -1447,44 +1966,21 @@ export function JobCardDetailPage() {
               </div>
             )}
           </Card>
+          ) : null}
+
+          {showStage('HANDOVER') ? (
+            <Card>
+              <CardHead title="Bàn giao xe" sub="Xe đã hoàn tất và giao khách" />
+              <p className="px-4 py-3 text-[11.5px] leading-relaxed text-ink-3">
+                Phiếu bàn giao xưởng được in tại phiếu tiếp nhận (màn Tiếp nhận xe → bước Bàn giao xưởng).
+                Đánh giá của khách hiển thị ở cột phải sau khi khách gửi.
+              </p>
+            </Card>
+          ) : null}
         </div>
 
-        {/* Cột phải: tiến trình + hướng dẫn */}
-        <div className="flex flex-col gap-4">
-          <Card>
-            <CardHead title="Tiến trình" sub="Theo trạng thái Job Card" />
-            {cancelled ? (
-              <p className="px-4 py-3 text-[11.5px] font-bold text-red-600">Lệnh đã huỷ.</p>
-            ) : (
-              <ol className="flex flex-col gap-0 px-4 py-3">
-                {stages.map((stage, index) => {
-                  const done = index < activeStep;
-                  const current = index === activeStep;
-                  return (
-                    <li key={stage.id} className="flex gap-2.5">
-                      <div className="flex flex-col items-center">
-                        <span
-                          className={cn(
-                            'grid size-4 place-items-center rounded-full border text-[8px] font-extrabold',
-                            done && 'border-emerald-500 bg-emerald-500 text-white',
-                            current && 'border-ink bg-ink text-white',
-                            !done && !current && 'border-line bg-white text-muted',
-                          )}
-                        >
-                          {done ? '✓' : index + 1}
-                        </span>
-                        {index < stages.length - 1 ? <span className="my-0.5 h-4 w-px bg-line" /> : null}
-                      </div>
-                      <span className={cn('pb-2 text-[11px]', current ? 'font-extrabold text-ink' : 'text-muted')}>
-                        {stage.label}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </Card>
-
+        {/* Cột phụ 2: checklist & theo dõi */}
+        <div className="order-3 flex flex-col gap-4 xl:order-none xl:col-start-2 xl:row-start-2">
           <Card>
             <CardHead
               title="Checklist bàn giao quản đốc"
@@ -1514,25 +2010,6 @@ export function JobCardDetailPage() {
                 </li>
               ))}
             </ul>
-          </Card>
-
-          <Card>
-            <CardHead title="Luồng báo giá" />
-            <div className="flex flex-col gap-2 px-4 py-3 text-[11px] leading-relaxed text-muted">
-              <p className="flex items-start gap-1.5">
-                <ClipboardList size={12} className="mt-0.5 shrink-0" />
-                Làn kiểm tra: tạo hạng mục chẩn đoán → quản đốc giao KTV → nhập kết quả → tạo hạng mục từ kết quả.
-              </p>
-              <p className="flex items-start gap-1.5">
-                <FileText size={12} className="mt-0.5 shrink-0" />
-                Báo giá lấy tiền công từ hạng mục + phụ tùng theo mã; hạng mục thiếu giờ công bị chặn gửi, dòng 0đ chỉ
-                cảnh báo (bảo hành/triệu hồi).
-              </p>
-              <p className="flex items-start gap-1.5">
-                <Send size={12} className="mt-0.5 shrink-0" />
-                Gửi khách → khách duyệt → «Ghi nhận khách đã duyệt» để chuyển quản đốc phân công.
-              </p>
-            </div>
           </Card>
 
           <Card>
@@ -1912,6 +2389,93 @@ export function JobCardDetailPage() {
           {!handoffForm.promisedAt ? (
             <p className="text-[10.5px] font-semibold text-amber-700">
               Cần chốt giờ hẹn trả trước khi lưu bàn giao.
+            </p>
+          ) : null}
+        </div>
+      </Modal>
+
+      <Modal
+        open={packageChangeOpen}
+        onClose={() => setPackageChangeOpen(false)}
+        title="Đổi gói kiểm tra tại quầy"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPackageChangeOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              onClick={() => changeInspectionPackageMutation.mutate()}
+              disabled={
+                changeInspectionPackageMutation.isPending ||
+                !packageDraftPkg ||
+                (packageDraftSystemsRequired && packageDraft.systems.length === 0)
+              }
+            >
+              {changeInspectionPackageMutation.isPending ? 'Đang đổi…' : 'Xác nhận đổi gói'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <p className="rounded-lg bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+            Chỉ đổi được khi chưa có kết quả kiểm tra. Việc kiểm tra cũ còn chờ sẽ được huỷ và mở lại theo gói mới;
+            nếu xưởng đã bắt đầu kiểm tra, ghi nhận phần thêm như phát sinh thay vì đổi gói.
+          </p>
+          <Field label="Gói kiểm tra" required>
+            <Select
+              value={packageDraft.packageCode}
+              onChange={(event) =>
+                setPackageDraft({ packageCode: event.target.value, systems: [] })
+              }
+            >
+              <option value="">Chọn gói…</option>
+              {ACTIVE_INSPECTION_PACKAGES.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.name} · {item.price.toLocaleString('vi-VN')} đ · {item.durationMinutes} phút
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {packageDraftPkg ? (
+            <div className="rounded-lg border border-line px-3 py-2 text-[11px] text-ink-3">
+              <p className="font-semibold text-ink">{packageDraftPkg.summary}</p>
+              <p className="mt-0.5">
+                {packageDraftPkg.durationMinutes} phút · {packageDraftPkg.deepScan ? 'có đọc lỗi/đo dữ liệu' : 'quan sát, đo cơ bản'}
+              </p>
+            </div>
+          ) : null}
+          {packageDraftSystemsRequired ? (
+            <div>
+              <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">
+                Hệ thống cần kiểm tra (chọn ít nhất một)
+              </p>
+              <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+                {INSPECTION_GROUPS.map((group) => {
+                  const checked = packageDraft.systems.includes(group.code);
+                  return (
+                    <label key={group.code} className="flex items-center gap-2 text-[11.5px] font-semibold text-ink">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setPackageDraft((current) => ({
+                            ...current,
+                            systems: checked
+                              ? current.systems.filter((code) => code !== group.code)
+                              : [...current.systems, group.code],
+                          }))
+                        }
+                      />
+                      {group.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {packageChangeError ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+              {packageChangeError}
             </p>
           ) : null}
         </div>

@@ -10,6 +10,11 @@ import {
 } from '../services/bookings';
 import { describeApiError } from '../lib/api-error';
 import { formatDateTime } from '../lib/format';
+import { isMaintenancePackageReception, needsCustomerApproval } from '../lib/reception-approval';
+import {
+  listServicePricePackagesForVin,
+  type ServicePricePackage,
+} from '../services/service-prices';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -40,6 +45,24 @@ const APPROVAL_META: Record<string, { label: string; tone: BadgeTone }> = {
   CANCELLED: { label: 'Đã huỷ', tone: 'neutral' },
 };
 
+// Nhãn duyệt phụ thuộc loại phiếu: gói bảo dưỡng coi mọi việc ngoài gói là phát sinh,
+// phiếu kiểm tra chỉ cần duyệt việc làm thêm có phí.
+function approvalMetaOf(
+  item: CustomerReceptionItem,
+  reception: CustomerReception,
+): { label: string; tone: BadgeTone } {
+  if (item.itemType === 'OUT_OF_SCOPE') return { label: 'Ngoài phạm vi', tone: 'neutral' };
+  if (item.approvalStatus === 'PENDING_APPROVAL') {
+    if (needsCustomerApproval(item, reception)) return APPROVAL_META.PENDING_APPROVAL;
+    if (item.itemType === 'MAINTENANCE_PACKAGE') return { label: 'Trong gói bảo dưỡng', tone: 'neutral' };
+    if (item.itemCode === 'CUSTOMER_INSPECTION' || item.itemType === 'DIAGNOSTIC') {
+      return { label: 'Trong gói kiểm tra', tone: 'neutral' };
+    }
+    return { label: 'Không cần duyệt', tone: 'neutral' };
+  }
+  return APPROVAL_META[item.approvalStatus] ?? { label: item.approvalStatus, tone: 'neutral' };
+}
+
 export function InWorkshopPage() {
   const { data, isPending, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['my-receptions'],
@@ -60,12 +83,34 @@ export function InWorkshopPage() {
     () => (data ?? []).filter((reception) => reception.status !== 'CANCELLED'),
     [data],
   );
+
+  // Chi tiết gói bảo dưỡng lấy từ danh mục theo dòng xe của từng VIN để khách thấy
+  // đúng các hạng mục trong gói đã đặt.
+  const packageReceptionVins = useMemo(
+    () =>
+      [...new Set(activeReceptions.filter(isMaintenancePackageReception).map((reception) => reception.vin))].sort(),
+    [activeReceptions],
+  );
+  const packageCatalogQuery = useQuery({
+    queryKey: ['reception-package-catalog', packageReceptionVins.join('|')],
+    queryFn: async () => {
+      const lists = await Promise.all(packageReceptionVins.map((vin) => listServicePricePackagesForVin(vin)));
+      const byCode = new Map<string, ServicePricePackage>();
+      lists.flat().forEach((entry) => {
+        if (!byCode.has(entry.code)) byCode.set(entry.code, entry);
+      });
+      return byCode;
+    },
+    enabled: packageReceptionVins.length > 0,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
   const pendingGroups = useMemo(
     () =>
       activeReceptions
         .map((reception) => ({
           reception,
-          items: reception.items.filter((item) => item.approvalStatus === 'PENDING_APPROVAL'),
+          items: reception.items.filter((item) => needsCustomerApproval(item, reception)),
         }))
         .filter((group) => group.items.length > 0),
     [activeReceptions],
@@ -111,7 +156,8 @@ export function InWorkshopPage() {
         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Hồ sơ của tôi</p>
         <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">Xe trong xưởng</h1>
         <p className="mt-2 max-w-2xl text-[13.5px] text-muted">
-          Duyệt hạng mục xưởng đề xuất sau khi kiểm tra và theo dõi phiếu tiếp nhận của xe bạn.
+          Duyệt các việc xưởng đề xuất làm thêm sau khi kiểm tra và theo dõi phiếu tiếp nhận của xe bạn. Gói kiểm
+          tra bạn đã đặt không phải duyệt lại.
         </p>
       </div>
       <div className="flex gap-2">
@@ -195,7 +241,8 @@ export function InWorkshopPage() {
               Cần bạn duyệt ({pendingItemCount})
             </h2>
             <p className="mt-0.5 max-w-xl text-[11.5px] text-ink-2">
-              Hạng mục xưởng đề xuất sau khi kiểm tra xe. Đồng ý để xưởng thực hiện, từ chối cần ghi lý do.
+              Việc phát sinh ngoài gói có phí, cần bạn xác nhận trước khi xưởng làm. Đồng ý để thực hiện, từ chối
+              cần ghi lý do.
             </p>
           </div>
           <ul className="mt-3 grid gap-2">
@@ -263,7 +310,7 @@ export function InWorkshopPage() {
               tone: 'neutral' as BadgeTone,
             };
             const items = reception.items.filter((item) => item.approvalStatus !== 'CANCELLED');
-            const waiting = items.filter((item) => item.approvalStatus === 'PENDING_APPROVAL').length;
+            const waiting = items.filter((item) => needsCustomerApproval(item, reception)).length;
             const expanded = expandedReceptionId === reception.id;
             return (
               <li key={reception.id} className="py-1">
@@ -299,21 +346,27 @@ export function InWorkshopPage() {
                   ) : (
                     <ul className="mx-1 mb-2 grid gap-1.5 rounded-xl bg-mist/60 px-3 py-2">
                       {items.map((item) => {
-                        const approval =
-                          item.itemType === 'OUT_OF_SCOPE'
-                            ? { label: 'Ngoài phạm vi', tone: 'neutral' as BadgeTone }
-                            : APPROVAL_META[item.approvalStatus] ?? {
-                                label: item.approvalStatus,
-                                tone: 'neutral' as BadgeTone,
-                              };
+                        const approval = approvalMetaOf(item, reception);
+                        const packageEntry =
+                          item.itemType === 'MAINTENANCE_PACKAGE' && item.itemCode
+                            ? packageCatalogQuery.data?.get(item.itemCode)
+                            : undefined;
                         return (
-                          <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-0.5">
+                          <li key={item.id} className="flex flex-wrap items-start justify-between gap-2 py-0.5">
                             <div className="min-w-0">
                               <p className="text-[12px] font-bold text-ink">{item.name}</p>
                               <p className="text-[10.5px] text-muted">
                                 {ITEM_TYPE_LABEL[item.itemType] ?? item.itemType}
                                 {item.itemCode ? ` · ${item.itemCode}` : ''}
                               </p>
+                              {packageEntry && (packageEntry.operations ?? []).length > 0 ? (
+                                <p className="mt-1 text-[10.5px] leading-relaxed text-ink-2">
+                                  Gồm:{' '}
+                                  {(packageEntry.operations ?? [])
+                                    .map((operation) => operation.name)
+                                    .join(' · ')}
+                                </p>
+                              ) : null}
                             </div>
                             <Badge tone={approval.tone}>{approval.label}</Badge>
                           </li>

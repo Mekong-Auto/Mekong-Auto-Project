@@ -19,6 +19,15 @@ import { describeApiError } from '../lib/api-error';
 import { formatVND } from '../lib/format';
 import { maintenancePackages, type MaintenancePackage } from '../data/content';
 import {
+  REPAIR_REQUEST_NOTE_PREFIX,
+  buildInspectionBookingNote,
+  customerInspectionPackageOf,
+  customerInspectionPackages,
+  customerInspectionPriceFor,
+  customerInspectionSystemName,
+  customerInspectionSystems,
+} from '../data/inspection';
+import {
   checkBookingAvailability,
   createServiceBooking,
   describeAvailabilityReason,
@@ -32,6 +41,7 @@ import {
   preferredWorkshopVin,
   rememberWorkshopVin,
 } from '../lib/workshop-vin';
+import { isSupportedVehicleModel } from '../lib/supported-models';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
@@ -101,12 +111,122 @@ const requestModes: Array<{
   },
 ];
 
+interface InspectionPackageChooserProps {
+  code: string;
+  systems: string[];
+  error?: string;
+  onCodeChange: (code: string) => void;
+  onSystemsChange: (systems: string[]) => void;
+}
+
+function InspectionPackageChooser({
+  code,
+  systems,
+  error,
+  onCodeChange,
+  onSystemsChange,
+}: InspectionPackageChooserProps) {
+  const pkg = customerInspectionPackageOf(code);
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">Chọn gói kiểm tra</p>
+        <span className="text-[11px] text-muted">Có thể đổi gói tại quầy</span>
+      </div>
+      <div className="mt-3 grid gap-2">
+        {customerInspectionPackages.map((item) => {
+          const active = item.code === code;
+          return (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => onCodeChange(item.code)}
+              className={cn(
+                'rounded-xl border bg-white p-3 text-left transition-colors',
+                active ? 'border-ink' : 'border-line hover:border-ink/25',
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-bold text-ink">Gói {item.name}</span>
+                <span className="text-[12px] font-semibold text-ink">
+                  {item.systemSelection === 'ALL' ? formatVND(item.price) : `từ ${formatVND(item.price)}`}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">{item.summary}</p>
+              <p className="mt-1 text-[11px] font-medium text-brand-700">
+                {item.systemSelection === 'ALL'
+                  ? 'Toàn xe 9 hệ thống'
+                  : `${item.includedSystems} hệ thống trong giá · +${item.extraSystemPrice.toLocaleString('vi-VN')}đ/hệ thống thêm`}{' '}
+                · Khoảng {item.durationMinutes} phút
+              </p>
+              <p className="mt-0.5 text-[11px] font-medium text-brand-700">{item.repairBenefit}</p>
+            </button>
+          );
+        })}
+      </div>
+
+      {pkg.systemSelection === 'CHOOSE_MULTIPLE' ? (
+        <div className="mt-4">
+          <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
+            Hệ thống cần kiểm tra (chọn tối thiểu {pkg.minSystems})
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {customerInspectionSystems.map((system) => {
+              const checked = systems.includes(system.code);
+              return (
+                <label
+                  key={system.code}
+                  className={cn(
+                    'flex cursor-pointer items-start gap-2.5 rounded-xl border bg-white p-3 transition-colors',
+                    checked ? 'border-ink' : 'border-line hover:border-ink/25',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) =>
+                      onSystemsChange(
+                        event.target.checked
+                          ? [...systems, system.code]
+                          : systems.filter((item) => item !== system.code),
+                      )
+                    }
+                    className="mt-0.5 size-4 accent-ink"
+                  />
+                  <span>
+                    <span className="block text-[12.5px] font-bold text-ink">{system.name}</span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                      {system.summary}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="text-muted">
+              Gồm {pkg.includedSystems} hệ thống trong giá; từ hệ thống thứ {pkg.includedSystems + 1} cộng +
+              {pkg.extraSystemPrice.toLocaleString('vi-VN')}đ/hệ thống.
+            </span>
+            <span className="font-bold text-ink">
+              Tạm tính: {formatVND(customerInspectionPriceFor(pkg, systems.length))}
+            </span>
+          </div>
+          {error ? <p className="mt-2 text-[11.5px] font-medium text-red-600">{error}</p> : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function ServiceBookingPage() {
   const [params] = useSearchParams();
   const { isAuthenticated } = useAuth();
   const [step, setStep] = useState(0);
   const [serviceType, setServiceType] = useState('maintenance');
   const [requestMode, setRequestMode] = useState<'inspection' | 'repair-request'>('inspection');
+  const [inspectionCode, setInspectionCode] = useState('GENERAL');
+  const [inspectionSystems, setInspectionSystems] = useState<string[]>([]);
   const [pkg, setPkg] = useState<MaintenancePackage>(maintenancePackages[0]);
   const [vin, setVin] = useState(() => preferredWorkshopVin(params.get('vin')) ?? '');
   const [plate, setPlate] = useState('');
@@ -129,6 +249,12 @@ export function ServiceBookingPage() {
     retry: false,
     staleTime: 60_000,
   });
+
+  // Xưởng chỉ tiếp nhận các dòng xe trong danh mục hỗ trợ; ẩn xe không hỗ trợ khỏi gợi ý chọn nhanh.
+  const supportedGarageVehicles = useMemo(
+    () => (myVehicles.data ?? []).filter((vehicle) => isSupportedVehicleModel(vehicle.model)),
+    [myVehicles.data],
+  );
 
   const mutation = useMutation({ mutationFn: createServiceBooking });
 
@@ -195,11 +321,16 @@ export function ServiceBookingPage() {
     }
   }, [slot, slotStatus]);
 
-  const estimate = serviceType === 'maintenance' ? pkg.price : 0;
-  const today = format(new Date(), 'yyyy-MM-dd');
-
   const isCheckRequest = serviceType === 'check-request';
   const requestModeInfo = requestModes.find((mode) => mode.id === requestMode) ?? requestModes[0];
+  const inspectionPackage = customerInspectionPackageOf(inspectionCode);
+  const inspectionNeedsSystems = inspectionPackage.systemSelection === 'CHOOSE_MULTIPLE';
+  const showsInspectionPackage = isCheckRequest && requestMode === 'inspection';
+  const inspectionFee = showsInspectionPackage
+    ? customerInspectionPriceFor(inspectionPackage, inspectionSystems.length)
+    : 0;
+  const estimate = serviceType === 'maintenance' ? pkg.price : inspectionFee;
+  const today = format(new Date(), 'yyyy-MM-dd');
   const noteRequired = isCheckRequest && requestMode === 'repair-request';
   const noteLabel = !isCheckRequest
     ? 'Mô tả tình trạng'
@@ -215,6 +346,11 @@ export function ServiceBookingPage() {
   const next = () => {
     const nextErrors: Record<string, string> = {};
     if (step === 1) {
+      if (showsInspectionPackage && inspectionNeedsSystems) {
+        if (inspectionSystems.length < inspectionPackage.minSystems) {
+          nextErrors.systems = `Chọn ít nhất ${inspectionPackage.minSystems} hệ thống cần kiểm tra`;
+        }
+      }
       if (!isValidVin(vin)) nextErrors.vin = 'Nhập số VIN gồm 17 ký tự (không gồm I, O, Q)';
       if (!date) nextErrors.date = 'Chọn ngày mong muốn';
       else if (new Date(`${date}T00:00:00`).getDay() === 0) {
@@ -233,10 +369,17 @@ export function ServiceBookingPage() {
   };
 
   const submit = () => {
-    // BE chưa có trường hình thức (BE-P3-39); ghi tiền tố vào note để staff đọc và lọc được.
-    // Tiền tố [Chỉ kiểm tra] khớp heuristic ReceptionService.isInspectionRequest (không phân biệt hoa/thường).
+    // BE chưa có trường hình thức/gói (BE-P3-39); ghi token vào note để cổng nhân viên
+    // dựng sẵn gói + hệ thống. Tiền tố [CHỈ KIỂM TRA] khớp heuristic
+    // ReceptionService.isInspectionRequest sau khi BE viết hoa ghi chú.
     const noteText = isCheckRequest
-      ? [`[${requestModeInfo.name}]`, note.trim()].filter(Boolean).join(' ')
+      ? requestMode === 'inspection'
+        ? buildInspectionBookingNote({
+            packageCode: inspectionPackage.code,
+            systems: inspectionNeedsSystems ? inspectionSystems : [],
+            note,
+          })
+        : [REPAIR_REQUEST_NOTE_PREFIX, note.trim()].filter(Boolean).join(' ')
       : note.trim();
     mutation.mutate({
       serviceType: service.apiType,
@@ -296,6 +439,16 @@ export function ServiceBookingPage() {
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted">Hình thức</dt>
                   <dd className="font-semibold text-ink">{requestModeInfo.name}</dd>
+                </div>
+              ) : null}
+              {showsInspectionPackage ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted">Gói kiểm tra</dt>
+                  <dd className="text-right font-semibold text-ink">
+                    {inspectionPackage.name} ·{' '}
+                    {formatVND(customerInspectionPriceFor(inspectionPackage, inspectionSystems.length))}
+                    {inspectionNeedsSystems ? ` (${inspectionSystems.length} hệ thống)` : ''}
+                  </dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-4">
@@ -446,7 +599,7 @@ export function ServiceBookingPage() {
                                 type="button"
                                 onClick={() => {
                                   setRequestMode(mode.id);
-                                  setErrors((current) => ({ ...current, note: '' }));
+                                  setErrors((current) => ({ ...current, note: '', systems: '' }));
                                 }}
                                 className={cn(
                                   'rounded-xl border bg-white p-3 text-left transition-colors',
@@ -490,14 +643,14 @@ export function ServiceBookingPage() {
                         />
                       </Field>
 
-                      {myVehicles.data?.length ? (
+                      {supportedGarageVehicles.length ? (
                         <div className="rounded-2xl bg-mist p-3">
                           <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
                             <CarFront size={12} />
                             Chọn nhanh xe trong garage
                           </p>
                           <div className="mt-2 flex flex-wrap gap-2">
-                            {myVehicles.data.map((vehicle) => {
+                            {supportedGarageVehicles.map((vehicle) => {
                               const active = normalizeVin(vin) === vehicle.vin;
                               const name = [vehicle.brand, vehicle.model, vehicle.variant]
                                 .filter(Boolean)
@@ -554,6 +707,26 @@ export function ServiceBookingPage() {
                         />
                       </Field>
 
+                      {showsInspectionPackage ? (
+                        <div className="rounded-2xl bg-mist p-4">
+                          <InspectionPackageChooser
+                            code={inspectionCode}
+                            systems={inspectionSystems}
+                            error={errors.systems}
+                            onCodeChange={(next) => {
+                              setInspectionCode(next);
+                              const nextPackage = customerInspectionPackageOf(next);
+                              if (nextPackage.systemSelection === 'ALL') setInspectionSystems([]);
+                              setErrors((current) => ({ ...current, systems: '' }));
+                            }}
+                            onSystemsChange={(next) => {
+                              setInspectionSystems(next);
+                              setErrors((current) => ({ ...current, systems: '' }));
+                            }}
+                          />
+                        </div>
+                      ) : null}
+
                       <Field
                         label={noteLabel}
                         htmlFor="note"
@@ -584,7 +757,33 @@ export function ServiceBookingPage() {
                           ? [{ label: 'Mốc bảo dưỡng', value: `${pkg.label} · ${pkg.duration}` }]
                           : []),
                         ...(isCheckRequest
-                          ? [{ label: 'Hình thức', value: `${requestModeInfo.name} · ${requestModeInfo.duration}` }]
+                          ? [
+                              {
+                                label: 'Hình thức',
+                                value: `${requestModeInfo.name} · ${requestModeInfo.duration}`,
+                              },
+                              ...(showsInspectionPackage
+                                ? [
+                                    {
+                                      label: 'Gói kiểm tra',
+                                      value: `${inspectionPackage.name} · ${formatVND(
+                                        customerInspectionPriceFor(inspectionPackage, inspectionSystems.length),
+                                      )}`,
+                                    },
+                                  ]
+                                : []),
+                              ...(showsInspectionPackage && inspectionNeedsSystems
+                                ? [
+                                    {
+                                      label: 'Hệ thống',
+                                      value:
+                                        inspectionSystems
+                                          .map(customerInspectionSystemName)
+                                          .join(', ') || '—',
+                                    },
+                                  ]
+                                : []),
+                            ]
                           : []),
                         { label: 'Số VIN', value: vin.toUpperCase() || '—' },
                         { label: 'Biển số', value: plate.toUpperCase() || 'Chưa cung cấp' },
@@ -658,10 +857,21 @@ export function ServiceBookingPage() {
                     <span className="text-right font-semibold text-ink">{requestModeInfo.name}</span>
                   </div>
                 ) : null}
+                {showsInspectionPackage ? (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-muted">Gói kiểm tra</span>
+                    <span className="text-right font-semibold text-ink">{inspectionPackage.name}</span>
+                  </div>
+                ) : null}
                 <div className="flex items-start justify-between gap-4">
                   <span className="text-muted">Thời lượng</span>
                   <span className="flex items-center gap-1.5 text-right font-semibold text-ink">
-                    <Clock size={13} /> {isCheckRequest ? requestModeInfo.duration : service.duration}
+                    <Clock size={13} />{' '}
+                    {showsInspectionPackage
+                      ? `${inspectionPackage.durationMinutes} phút`
+                      : isCheckRequest
+                        ? requestModeInfo.duration
+                        : service.duration}
                   </span>
                 </div>
                 <div className="flex items-start justify-between gap-4">
@@ -675,14 +885,20 @@ export function ServiceBookingPage() {
               <div className="mt-5 border-t border-line pt-5">
                 <div className="flex items-end justify-between">
                   <span className="text-[12px] text-muted">
-                    {estimate > 0 ? 'Chi phí dự kiến' : 'Chi phí'}
+                    {estimate > 0
+                      ? showsInspectionPackage
+                        ? 'Phí kiểm tra dự kiến'
+                        : 'Chi phí dự kiến'
+                      : 'Chi phí'}
                   </span>
                   <span className="text-xl font-extrabold text-ink tabular-nums">
                     {estimate > 0 ? formatVND(estimate) : 'Báo giá sau kiểm tra'}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted">
-                  Đã gồm công và phụ tùng cơ bản, chưa gồm VAT và hạng mục phát sinh.
+                  {showsInspectionPackage
+                    ? `Thu theo giá gói khi chỉ kiểm tra. ${inspectionPackage.repairBenefit}`
+                    : 'Đã gồm công và phụ tùng cơ bản, chưa gồm VAT và hạng mục phát sinh.'}
                 </p>
               </div>
 

@@ -1,11 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, CarFront, ChevronRight, ClipboardList, FileCheck2, LogOut, Package, ShieldCheck, Star, UserRound, Wrench } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../lib/cn';
 import { demoCustomer } from '../data/account';
-import { listMyVehicles } from '../services/bookings';
+import { listMyAppointments, listMyReceptions, listMyVehicles } from '../services/bookings';
+import { listJobCardSummaries, listMyWarrantyClaims } from '../services/workshop';
+import { pendingApprovalCount } from '../lib/reception-approval';
+import { readNavSeen, writeNavSeen } from '../lib/nav-seen';
 import { preferredWorkshopVin } from '../lib/workshop-vin';
 import { formatDate } from '../lib/format';
 import { Navbar } from '../components/site/Navbar';
@@ -56,6 +59,91 @@ export function CustomerLayout() {
   const vehicleMeta = primaryVehicle
     ? [primaryVehicle.licensePlate, primaryVehicle.color].filter(Boolean).join(' · ')
     : '';
+
+  // Chấm đỏ menu: dựa trên dữ liệu thật đang có API, không bịa thông báo.
+  const receptionsQuery = useQuery({
+    queryKey: ['my-receptions'],
+    queryFn: listMyReceptions,
+    enabled: isAuthenticated,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const claimsQuery = useQuery({
+    queryKey: ['warranty-claims', 'mine'],
+    queryFn: listMyWarrantyClaims,
+    enabled: isAuthenticated,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const appointmentsQuery = useQuery({
+    queryKey: ['my-appointments'],
+    queryFn: listMyAppointments,
+    enabled: isAuthenticated,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const jobCardsQuery = useQuery({
+    queryKey: ['job-card-summaries', primaryVehicle?.vin ?? 'none'],
+    queryFn: () => listJobCardSummaries(primaryVehicle!.vin),
+    enabled: isAuthenticated && Boolean(primaryVehicle?.vin),
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  const approvalCount = pendingApprovalCount(receptionsQuery.data);
+
+  // Fingerprint trạng thái từng mục menu để biết dữ liệu có thay đổi từ lần xem trước.
+  const fingerprints = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (jobCardsQuery.data) {
+      const active = jobCardsQuery.data.filter(
+        (job) => !['COMPLETED', 'DELIVERED', 'CLOSED', 'CANCELLED'].includes(job.status),
+      );
+      map['/customer/repair-tracking'] = active
+        .map((job) => `${job.id}:${job.status}`)
+        .sort()
+        .join('|');
+    }
+    if (claimsQuery.data) {
+      map['/customer/warranty-claims'] = claimsQuery.data
+        .map((claim) => `${claim.id}:${claim.status ?? ''}`)
+        .sort()
+        .join('|');
+    }
+    if (appointmentsQuery.data) {
+      const upcoming = appointmentsQuery.data.filter((appointment) =>
+        ['PENDING_CONFIRMATION', 'CONFIRMED', 'ARRIVED'].includes(appointment.status),
+      );
+      map['/customer/appointments'] = upcoming
+        .map((appointment) => `${appointment.id}:${appointment.status}`)
+        .sort()
+        .join('|');
+    }
+    return map;
+  }, [jobCardsQuery.data, claimsQuery.data, appointmentsQuery.data]);
+
+  const [navSeen, setNavSeen] = useState<Record<string, string>>(readNavSeen);
+
+  useEffect(() => {
+    const current = fingerprints[pathname];
+    if (current === undefined || navSeen[pathname] === current) return;
+    const next = { ...navSeen, [pathname]: current };
+    setNavSeen(next);
+    writeNavSeen(next);
+  }, [pathname, fingerprints, navSeen]);
+
+  const navBadges = useMemo(() => {
+    const badges: Record<string, { count?: number }> = {};
+    if (approvalCount > 0) badges['/customer/in-workshop'] = { count: approvalCount };
+    for (const [route, fingerprint] of Object.entries(fingerprints)) {
+      if (route === pathname) continue;
+      // Chưa từng mở mục đó (chưa có mốc) cũng coi là có nội dung mới cần xem.
+      if (navSeen[route] === fingerprint) continue;
+      if (!fingerprint) continue;
+      badges[route] = badges[route] ?? {};
+    }
+    return badges;
+  }, [approvalCount, fingerprints, navSeen, pathname]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -144,10 +232,12 @@ export function CustomerLayout() {
                 <nav className="mt-4 flex gap-2 overflow-x-auto rounded-3xl border border-line bg-white p-2 no-scrollbar lg:sticky lg:top-28 lg:flex-col lg:overflow-visible">
                   {items.map((item) => {
                     const Icon = item.icon;
+                    const badge = navBadges[item.to];
                     return (
                       <NavLink
                         key={item.to}
                         to={item.to}
+                        aria-label={badge ? `${item.label} — có cập nhật mới` : item.label}
                         className={({ isActive }) =>
                           cn(
                             'flex shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2 text-[13px] font-semibold transition-colors',
@@ -157,6 +247,20 @@ export function CustomerLayout() {
                       >
                         <Icon size={16} />
                         {item.label}
+                        {badge ? (
+                          badge.count ? (
+                            <span className="ml-auto min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] font-bold leading-4 text-white">
+                              {badge.count > 9 ? '9+' : badge.count}
+                            </span>
+                          ) : (
+                            <span
+                              className={cn(
+                                'ml-auto size-2 rounded-full bg-red-500',
+                                pathname === item.to && 'ring-2 ring-white/70',
+                              )}
+                            />
+                          )
+                        ) : null}
                       </NavLink>
                     );
                   })}
