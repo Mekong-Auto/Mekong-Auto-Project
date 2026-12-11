@@ -173,7 +173,7 @@ function PenTipDot({
  * 1. Clean solid obsidian canvas (#0A0B0E), zero grid or static square frame.
  * 2. White SVG strokes + glowing pen-tip light dots trace the exact Mekong Auto M + roofline contour.
  * 3. Official Mekong Auto emblem fills in seamlessly while ALL white trace outlines vanish to 0 opacity.
- * 4. Clean typographic wordmark ("MekongAuto") + tagline rises underneath (no duplicate emblem).
+ * 4. Clean typographic wordmark ("MekongAuto") rises underneath (no duplicate emblem).
  * 5. Zoom-through portal scale reveal into Welcome screen.
  */
 export function BrandIntro({ onFinish }: { onFinish: () => void }) {
@@ -188,8 +188,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
   const emblemFillScale = useSharedValue(0.985);
   const wordmarkOpacity = useSharedValue(0);
   const wordmarkY = useSharedValue(14);
-  const subOpacity = useSharedValue(0);
-  const subY = useSharedValue(8);
 
   const completeOnce = () => {
     if (finishedRef.current) return;
@@ -204,8 +202,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       emblemFillScale.set(1);
       wordmarkOpacity.set(1);
       wordmarkY.set(0);
-      subOpacity.set(1);
-      subY.set(0);
       stageOpacity.set(
         withDelay(
           520,
@@ -233,18 +229,12 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       withDelay(1100, withTiming(0, { duration: 340, easing: Easing.out(Easing.quad) })),
     );
 
-    // 1.42s – 2.25s: Clean MekongAuto wordmark + tagline stagger underneath (no duplicate icon)
+    // 1.42s – 2.25s: Clean MekongAuto wordmark rises underneath (no duplicate icon)
     wordmarkOpacity.set(
       withDelay(1420, withTiming(1, { duration: 400, easing: EASE_OUT_EXPO })),
     );
     wordmarkY.set(
       withDelay(1420, withTiming(0, { duration: 440, easing: EASE_OUT_EXPO })),
-    );
-    subOpacity.set(
-      withDelay(1620, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
-    );
-    subY.set(
-      withDelay(1620, withTiming(0, { duration: 380, easing: EASE_OUT_EXPO })),
     );
 
     // 2.25s – 2.68s: Smooth, gentle ease-in-out fade (zero harsh over-zoom or edge cropping)
@@ -288,11 +278,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
   const wordmarkStyle = useAnimatedStyle(() => ({
     opacity: wordmarkOpacity.get(),
     transform: [{ translateY: wordmarkY.get() }],
-  }));
-
-  const subStyle = useAnimatedStyle(() => ({
-    opacity: subOpacity.get(),
-    transform: [{ translateY: subY.get() }],
   }));
 
   // Emblem display box matching exact 260:182 ratio
@@ -364,10 +349,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
               Auto
             </Text>
           </Animated.View>
-
-          <Animated.Text style={[styles.tagline, subStyle]} maxFontSizeMultiplier={1.15}>
-            Hệ thống vận hành đại lý 3S chính hãng
-          </Animated.Text>
         </Animated.View>
       </Pressable>
     </View>
@@ -425,14 +406,5 @@ const styles = StyleSheet.create({
     lineHeight: 37,
     letterSpacing: -0.9,
     color: '#2563EB',
-  },
-  tagline: {
-    marginTop: 8,
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    lineHeight: 19,
-    letterSpacing: 0.15,
-    color: '#71717A',
-    textAlign: 'center',
   },
 });
