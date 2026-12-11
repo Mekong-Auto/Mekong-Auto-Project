@@ -34,6 +34,7 @@ import { listQuotations } from '../../features/sales/services/quotations';
 import {
   cancelVinReservation,
   createVinReservation,
+  extendVinReservation,
   listVinInventory,
   listVinReservations,
 } from '../../features/sales/services/vin-reservations';
@@ -71,12 +72,18 @@ const leadFilters: LeadListFilters = {
 };
 
 function isActive(hold: VinReservationResponse): boolean {
-  return hold.status === 'PENDING_DEPOSIT' || hold.status === 'LOCKED';
+  return hold.status === 'LOCKED' ||
+    (hold.status === 'PENDING_DEPOSIT' && !isExpired(hold));
+}
+
+function isExpired(hold: VinReservationResponse, now = Date.now()): boolean {
+  return hold.status === 'EXPIRED' ||
+    (hold.status === 'PENDING_DEPOSIT' && new Date(hold.expiresAt).getTime() <= now);
 }
 
 function isExpiringSoon(hold: VinReservationResponse, now = Date.now()): boolean {
   const expiry = new Date(hold.expiresAt).getTime();
-  return isActive(hold) && expiry > now && expiry - now <= SOON_WINDOW_MS;
+  return hold.status === 'PENDING_DEPOSIT' && expiry > now && expiry - now <= SOON_WINDOW_MS;
 }
 
 function customerName(lead?: LeadResponse): string {
@@ -110,10 +117,11 @@ function inventoryStatusLabel(status: string): string {
   return labels[status] ?? status;
 }
 
-function reservationStatus(status: VinReservationStatus): {
+function reservationStatus(hold: VinReservationResponse): {
   label: string;
   tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand';
 } {
+  if (isExpired(hold)) return { label: 'Quá hạn', tone: 'danger' };
   const labels: Record<VinReservationStatus, { label: string; tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand' }> = {
     PENDING_DEPOSIT: { label: 'Chờ đặt cọc', tone: 'warn' },
     LOCKED: { label: 'Đang giữ', tone: 'success' },
@@ -121,7 +129,7 @@ function reservationStatus(status: VinReservationStatus): {
     CANCELLED: { label: 'Đã giải phóng', tone: 'danger' },
     CONVERTED_CONTRACT: { label: 'Đã chuyển hợp đồng', tone: 'brand' },
   };
-  return labels[status];
+  return labels[hold.status];
 }
 
 function holdTypeLabel(holdType: VinHoldType): string {
@@ -149,17 +157,21 @@ function ReservationDetails({
   lead,
   staffName,
   canCancel,
+  canExtend,
   onCancel,
+  onExtend,
   onClose,
 }: {
   hold: VinReservationResponse;
   lead?: LeadResponse;
   staffName: string;
   canCancel: boolean;
+  canExtend: boolean;
   onCancel: () => void;
+  onExtend: () => void;
   onClose: () => void;
 }) {
-  const status = reservationStatus(hold.status);
+  const status = reservationStatus(hold);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
       <section
@@ -226,11 +238,18 @@ function ReservationDetails({
               </div>
             ) : null}
           </dl>
-          {canCancel ? (
-            <div className="flex justify-end border-t border-line pt-4">
+          {canCancel || canExtend ? (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+              {canExtend ? (
+                <Button type="button" size="sm" variant="outline" onClick={onExtend}>
+                  Gia hạn VIN
+                </Button>
+              ) : null}
+              {canCancel ? (
               <Button type="button" size="sm" variant="outline" onClick={onCancel}>
                 <Ban size={14} /> Giải phóng VIN
               </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -306,6 +325,80 @@ function CancelReservationDialog({
   );
 }
 
+function ExtendReservationDialog({
+  hold,
+  isPending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  hold: VinReservationResponse;
+  isPending: boolean;
+  error: string;
+  onClose: () => void;
+  onConfirm: (minutes: number) => void;
+}) {
+  const [minutes, setMinutes] = useState(60);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vin-extend-dialog-title"
+        className="w-full max-w-lg rounded-2xl border border-line bg-white shadow-2xl"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onConfirm(minutes);
+          }}
+        >
+          <header className="flex items-center justify-between border-b border-line px-5 py-4">
+            <div>
+              <p className="font-mono text-[10px] font-bold text-brand-700">{hold.vin}</p>
+              <h2 id="vin-extend-dialog-title" className="mt-1 text-[16px] font-extrabold text-ink">
+                Gia hạn giữ VIN
+              </h2>
+            </div>
+            <button type="button" aria-label="Đóng" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-slate-100">
+              <X size={18} />
+            </button>
+          </header>
+          <div className="space-y-3 p-5">
+            {error ? (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                {error}
+              </p>
+            ) : null}
+            <label className="block text-[11px] font-bold text-ink">
+              Gia hạn thêm (phút)
+              <input
+                type="number"
+                min={1}
+                max={4320}
+                step={1}
+                required
+                value={minutes}
+                onChange={(event) => setMinutes(Number(event.target.value))}
+                className="mt-1.5 h-11 w-full rounded-xl border border-line px-3 text-[12px] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              />
+            </label>
+            <p className="text-[10px] leading-5 text-muted">
+              Backend sẽ xác nhận giới hạn gia hạn và tổng thời gian giữ theo chính sách.
+            </p>
+          </div>
+          <footer className="flex justify-end gap-2 border-t border-line px-5 py-4">
+            <Button type="button" size="sm" variant="outline" onClick={onClose}>Quay lại</Button>
+            <Button type="submit" size="sm" disabled={isPending || !Number.isInteger(minutes) || minutes < 1 || minutes > 4320}>
+              {isPending ? 'Đang gia hạn…' : 'Xác nhận gia hạn'}
+            </Button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  );
+}
+
 export function VinHoldsPage() {
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
@@ -316,9 +409,15 @@ export function VinHoldsPage() {
   const canSeeAll = isManager || roles.includes('GENERAL_MANAGER') || roles.includes('FINANCE_CASHIER');
   const canWrite = roles.includes('CAR_SALES_STAFF') || isManager;
 
-  const [tab, setTab] = useState<PageTab>('INVENTORY');
+  const [tab, setTab] = useState<PageTab>(isManager ? 'RESERVATIONS' : 'INVENTORY');
   const [reservationFilter, setReservationFilter] = useState<ReservationFilter>('ALL');
   const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [managerSearch, setManagerSearch] = useState('');
+  const [managerLeadId, setManagerLeadId] = useState('');
+  const [managerModelId, setManagerModelId] = useState('');
+  const [managerVariantId, setManagerVariantId] = useState('');
+  const [managerFromDate, setManagerFromDate] = useState('');
+  const [managerToDate, setManagerToDate] = useState('');
   const [inventorySearch, setInventorySearch] = useState('');
   const [modelFilter, setModelFilter] = useState('');
   const [variantFilter, setVariantFilter] = useState('');
@@ -332,6 +431,7 @@ export function VinHoldsPage() {
   const [createdHold, setCreatedHold] = useState<VinReservationResponse | null>(null);
   const [selectedHold, setSelectedHold] = useState<VinReservationResponse | null>(null);
   const [cancelingHold, setCancelingHold] = useState<VinReservationResponse | null>(null);
+  const [extendingHold, setExtendingHold] = useState<VinReservationResponse | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -376,6 +476,7 @@ export function VinHoldsPage() {
   const leads = useMemo(() => leadsQuery.data?.items ?? [], [leadsQuery.data]);
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
   const leadsById = useMemo(() => new Map(leads.map((lead) => [lead.id, lead])), [leads]);
+  const inventoryByVin = useMemo(() => new Map(inventory.map((vehicle) => [vehicle.vin, vehicle])), [inventory]);
   const staffNames = useMemo(
     () => new Map((staffQuery.data ?? []).map((staff: LeadAssignee) => [staff.id, staff.name])),
     [staffQuery.data],
@@ -413,6 +514,15 @@ export function VinHoldsPage() {
       left[1].localeCompare(right[1], 'vi'),
     );
   }, [inventory, modelFilter]);
+  const managerVariantOptions = useMemo(() => {
+    const variants = new Map<number, string>();
+    inventory
+      .filter((vehicle) => !managerModelId || String(vehicle.modelId) === managerModelId)
+      .forEach((vehicle) => variants.set(vehicle.variantId, vehicle.variantName));
+    return Array.from(variants.entries()).sort((left, right) =>
+      left[1].localeCompare(right[1], 'vi'),
+    );
+  }, [inventory, managerModelId]);
   const safeInventoryPage = Math.min(
     inventoryPage,
     Math.max(1, Math.ceil(filteredInventory.length / INVENTORY_PAGE_SIZE)),
@@ -441,14 +551,38 @@ export function VinHoldsPage() {
   ).length;
   const activeCount = holds.filter(isActive).length;
   const expiringCount = holds.filter((hold) => isExpiringSoon(hold)).length;
+  const expiredCount = holds.filter((hold) => isExpired(hold)).length;
   const convertedCount = holds.filter((hold) => hold.status === 'CONVERTED_CONTRACT').length;
   const filteredHolds = holds.filter((hold) => {
-    if (reservationFilter === 'ACTIVE') return isActive(hold);
-    if (reservationFilter === 'SOON') return isExpiringSoon(hold);
-    if (reservationFilter === 'EXPIRED') return hold.status === 'EXPIRED';
-    if (reservationFilter === 'CONVERTED') return hold.status === 'CONVERTED_CONTRACT';
-    if (reservationFilter === 'CANCELLED') return hold.status === 'CANCELLED';
-    return true;
+    const matchesStatus = reservationFilter === 'ALL' ||
+      (reservationFilter === 'ACTIVE' && isActive(hold)) ||
+      (reservationFilter === 'SOON' && isExpiringSoon(hold)) ||
+      (reservationFilter === 'EXPIRED' && isExpired(hold)) ||
+      (reservationFilter === 'CONVERTED' && hold.status === 'CONVERTED_CONTRACT') ||
+      (reservationFilter === 'CANCELLED' && hold.status === 'CANCELLED');
+    if (!matchesStatus) return false;
+    if (!isManager) return true;
+
+    const lead = leadsById.get(hold.leadId);
+    const vehicle = inventoryByVin.get(hold.vin);
+    const needle = managerSearch.trim().toLocaleLowerCase();
+    const staffName = staffNames.get(hold.salesStaffId) ?? '';
+    const searchMatches = !needle || [
+      hold.vin,
+      customerName(lead),
+      lead?.leadCode ?? '',
+      staffName,
+      vehicle?.modelName ?? '',
+      vehicle?.variantName ?? '',
+    ].some((value) => value.toLocaleLowerCase().includes(needle));
+    const createdAt = new Date(hold.createdAt).getTime();
+    const from = managerFromDate ? new Date(`${managerFromDate}T00:00:00`).getTime() : Number.NEGATIVE_INFINITY;
+    const to = managerToDate ? new Date(`${managerToDate}T23:59:59.999`).getTime() : Number.POSITIVE_INFINITY;
+    return searchMatches &&
+      (!managerLeadId || hold.leadId === managerLeadId) &&
+      (!managerModelId || String(vehicle?.modelId) === managerModelId) &&
+      (!managerVariantId || String(vehicle?.variantId) === managerVariantId) &&
+      createdAt >= from && createdAt <= to;
   });
 
   const createMutation = useMutation({
@@ -497,17 +631,35 @@ export function VinHoldsPage() {
     },
   });
 
+  const extendMutation = useMutation({
+    mutationFn: ({ id, minutes }: { id: string; minutes: number }) =>
+      extendVinReservation(id, minutes, accessToken),
+    onSuccess: async (hold) => {
+      setActionError('');
+      setActionMessage(`Đã gia hạn giữ VIN ${hold.vin}.`);
+      setSelectedHold(hold);
+      setExtendingHold(null);
+      await queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] });
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(errorText(error, 'Không thể gia hạn giữ VIN.'));
+    },
+  });
+
   const canCancel = (hold: VinReservationResponse) =>
     canWrite &&
     ((hold.status === 'PENDING_DEPOSIT' && (isManager || hold.salesStaffId === user?.id)) ||
       (isManager && hold.status === 'LOCKED'));
+  const canExtend = (hold: VinReservationResponse) =>
+    isManager && isActive(hold) && new Date(hold.expiresAt).getTime() > Date.now();
 
   const holdCount = (filter: ReservationFilter) =>
     holds.filter((hold) => {
       if (filter === 'ALL') return true;
       if (filter === 'ACTIVE') return isActive(hold);
       if (filter === 'SOON') return isExpiringSoon(hold);
-      if (filter === 'EXPIRED') return hold.status === 'EXPIRED';
+      if (filter === 'EXPIRED') return isExpired(hold);
       if (filter === 'CONVERTED') return hold.status === 'CONVERTED_CONTRACT';
       return hold.status === 'CANCELLED';
     }).length;
@@ -540,6 +692,9 @@ export function VinHoldsPage() {
   const expiringStat = !apiReady || reservationsQuery.isLoading || reservationsQuery.isError
     ? '—'
     : expiringCount;
+  const expiredStat = !apiReady || reservationsQuery.isLoading || reservationsQuery.isError
+    ? '—'
+    : expiredCount;
   const convertedStat = !apiReady || reservationsQuery.isLoading || reservationsQuery.isError
     ? '—'
     : convertedCount;
@@ -547,12 +702,22 @@ export function VinHoldsPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        eyebrow="Kinh doanh · Sales"
-        title="Giữ VIN"
-        sub="Tra cứu xe trong kho, chọn Lead và tạo lượt giữ VIN theo điều kiện backend."
+        eyebrow={isManager ? 'Kinh doanh · Quản lý đội ngũ' : 'Kinh doanh · Sales'}
+        title={isManager ? 'Giữ VIN – Quản lý kinh doanh' : 'Giữ VIN'}
+        sub={isManager
+          ? 'Theo dõi VIN nhân viên đang giữ, khách hàng, thời hạn và tình trạng xử lý của toàn đội.'
+          : 'Tra cứu xe trong kho, chọn Lead và tạo lượt giữ VIN theo điều kiện backend.'}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {canWrite ? (
+            {isManager ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTab('INVENTORY')}
+              >
+                <CarFront size={15} /> Tồn kho khả dụng
+              </Button>
+            ) : canWrite ? (
               <Button
                 type="button"
                 onClick={() => {
@@ -576,41 +741,76 @@ export function VinHoldsPage() {
                 setActionError('');
               }}
             >
-              <History size={15} /> VIN đã giữ
+              <History size={15} /> {isManager ? 'Đội ngũ đang giữ' : 'VIN đã giữ'}
             </Button>
           </div>
         }
       />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard
-          label="VIN đang có sẵn"
-          value={inventoryStat}
-          hint="Theo trạng thái kho và lượt giữ"
-          tone="success"
-          icon={<CarFront size={15} />}
-        />
-        <StatCard
-          label="VIN đã giữ"
-          value={activeStat}
-          hint={canSeeAll ? 'Trong phạm vi quản lý' : 'Của bạn'}
-          tone="brand"
-          icon={<CheckCircle2 size={15} />}
-        />
-        <StatCard
-          label="Sắp hết hạn"
-          value={expiringStat}
-          hint="Hết hạn trong 24 giờ"
-          tone="warn"
-          icon={<Clock3 size={15} />}
-        />
-        <StatCard
-          label="Đã giao dịch"
-          value={convertedStat}
-          hint="Đã chuyển thành hợp đồng"
-          tone="neutral"
-          icon={<History size={15} />}
-        />
+        {isManager ? (
+          <>
+            <StatCard
+              label="VIN đang giữ"
+              value={activeStat}
+              hint={selectedStaffId ? 'Nhân viên đang lọc' : 'Toàn đội'}
+              tone="brand"
+              icon={<CheckCircle2 size={15} />}
+            />
+            <StatCard
+              label="Sắp hết hạn"
+              value={expiringStat}
+              hint="Trong 24 giờ tới"
+              tone="warn"
+              icon={<Clock3 size={15} />}
+            />
+            <StatCard
+              label="Đã quá hạn"
+              value={expiredStat}
+              hint="Theo hạn backend trả về"
+              tone="danger"
+              icon={<Ban size={15} />}
+            />
+            <StatCard
+              label="Đã chuyển hợp đồng"
+              value={convertedStat}
+              hint="Theo trạng thái backend"
+              tone="neutral"
+              icon={<History size={15} />}
+            />
+          </>
+        ) : (
+          <>
+            <StatCard
+              label="VIN đang có sẵn"
+              value={inventoryStat}
+              hint="Theo trạng thái kho và lượt giữ"
+              tone="success"
+              icon={<CarFront size={15} />}
+            />
+            <StatCard
+              label="VIN đã giữ"
+              value={activeStat}
+              hint={canSeeAll ? 'Trong phạm vi quản lý' : 'Của bạn'}
+              tone="brand"
+              icon={<CheckCircle2 size={15} />}
+            />
+            <StatCard
+              label="Sắp hết hạn"
+              value={expiringStat}
+              hint="Hết hạn trong 24 giờ"
+              tone="warn"
+              icon={<Clock3 size={15} />}
+            />
+            <StatCard
+              label="Đã giao dịch"
+              value={convertedStat}
+              hint="Đã chuyển thành hợp đồng"
+              tone="neutral"
+              icon={<History size={15} />}
+            />
+          </>
+        )}
       </div>
 
       {actionMessage ? (
@@ -623,7 +823,7 @@ export function VinHoldsPage() {
           ) : null}
         </div>
       ) : null}
-      {actionError && !cancelingHold && !createDialogOpen ? (
+      {actionError && !cancelingHold && !createDialogOpen && !extendingHold ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           {actionError}
         </div>
@@ -651,7 +851,7 @@ export function VinHoldsPage() {
         onChange={setTab}
         items={[
           { id: 'INVENTORY', label: 'Tìm xe', count: inventoryQuery.isError ? undefined : inventory.length },
-          { id: 'RESERVATIONS', label: 'VIN đã giữ', count: reservationsQuery.isError ? undefined : holds.length },
+          { id: 'RESERVATIONS', label: isManager ? 'Đội ngũ đang giữ' : 'VIN đã giữ', count: reservationsQuery.isError ? undefined : holds.length },
         ]}
       />
 
@@ -951,16 +1151,114 @@ export function VinHoldsPage() {
               Không tải được danh sách nhân viên để lọc lượt giữ.
             </p>
           ) : null}
+          {isManager ? (
+            <Card className="space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[12px] font-extrabold text-ink">Bộ lọc quản lý</h2>
+                  <p className="mt-0.5 text-[10px] text-muted">
+                    {filteredHolds.length} / {holds.length} lượt giữ VIN trong dữ liệu backend
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedStaffId('');
+                    setManagerSearch('');
+                    setManagerLeadId('');
+                    setManagerModelId('');
+                    setManagerVariantId('');
+                    setManagerFromDate('');
+                    setManagerToDate('');
+                    setReservationFilter('ALL');
+                  }}
+                >
+                  Xóa bộ lọc
+                </Button>
+              </div>
+              <SearchInput
+                value={managerSearch}
+                onChange={setManagerSearch}
+                placeholder="Tìm VIN, khách hàng, mã Lead, nhân viên hoặc dòng xe..."
+                className="w-full"
+              />
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                <label className="text-[10px] font-bold text-muted">
+                  Khách hàng / Lead
+                  <select
+                    value={managerLeadId}
+                    onChange={(event) => setManagerLeadId(event.target.value)}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  >
+                    <option value="">Tất cả khách hàng</option>
+                    {leads.map((lead) => (
+                      <option key={lead.id} value={lead.id}>{customerName(lead)} · {lead.leadCode}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[10px] font-bold text-muted">
+                  Dòng xe
+                  <select
+                    value={managerModelId}
+                    onChange={(event) => {
+                      setManagerModelId(event.target.value);
+                      setManagerVariantId('');
+                    }}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  >
+                    <option value="">Tất cả dòng xe</option>
+                    {modelOptions.map(([id, name]) => (
+                      <option key={id} value={String(id)}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[10px] font-bold text-muted">
+                  Phiên bản
+                  <select
+                    value={managerVariantId}
+                    onChange={(event) => setManagerVariantId(event.target.value)}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  >
+                    <option value="">Tất cả phiên bản</option>
+                    {managerVariantOptions.map(([id, name]) => (
+                      <option key={id} value={String(id)}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[10px] font-bold text-muted">
+                  Từ ngày
+                  <input
+                    type="date"
+                    value={managerFromDate}
+                    onChange={(event) => setManagerFromDate(event.target.value)}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  />
+                </label>
+                <label className="text-[10px] font-bold text-muted">
+                  Đến ngày
+                  <input
+                    type="date"
+                    value={managerToDate}
+                    onChange={(event) => setManagerToDate(event.target.value)}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  />
+                </label>
+              </div>
+            </Card>
+          ) : null}
           <Card className="overflow-hidden">
             {reservationsQuery.isLoading ? (
               <p className="px-4 py-10 text-center text-[12px] text-muted">Đang tải các lượt giữ VIN…</p>
             ) : filteredHolds.length ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-left text-[11px]">
+                <table className="w-full min-w-[1050px] text-left text-[11px]">
                   <thead className="bg-slate-50 text-[9px] font-bold uppercase tracking-wide text-muted">
                     <tr>
                       <th className="px-4 py-3">Mã giữ VIN</th>
                       <th className="px-4 py-3">VIN</th>
+                      <th className="px-4 py-3">Dòng xe / phiên bản</th>
                       <th className="px-4 py-3">Khách hàng</th>
                       <th className="px-4 py-3">Nhân viên</th>
                       <th className="px-4 py-3">Ngày giữ</th>
@@ -971,11 +1269,16 @@ export function VinHoldsPage() {
                   </thead>
                   <tbody className="divide-y divide-line">
                     {filteredHolds.map((hold) => {
-                      const status = reservationStatus(hold.status);
+                      const status = reservationStatus(hold);
+                      const vehicle = inventoryByVin.get(hold.vin);
                       return (
                         <tr key={hold.id}>
                           <td className="px-4 py-3 font-mono text-[10px] text-muted">{hold.id.slice(0, 8)}</td>
                           <td className="px-4 py-3 font-mono text-[10px] font-bold text-ink">{hold.vin}</td>
+                          <td className="px-4 py-3">
+                            <span className="font-semibold text-ink">{vehicle?.modelName ?? 'Chưa có thông tin xe'}</span>
+                            <span className="mt-0.5 block text-[9px] text-muted">{vehicle?.variantName ?? '—'}</span>
+                          </td>
                           <td className="px-4 py-3">
                             <span className="font-semibold text-ink">{customerName(leadsById.get(hold.leadId))}</span>
                             <span className="mt-0.5 block text-[9px] text-muted">
@@ -1238,11 +1541,25 @@ export function VinHoldsPage() {
           staffName={staffNames.get(selectedHold.salesStaffId) ??
             (selectedHold.salesStaffId === user?.id ? user.displayName : `Nhân viên ${selectedHold.salesStaffId.slice(0, 8)}`)}
           canCancel={canCancel(selectedHold)}
+          canExtend={canExtend(selectedHold)}
           onCancel={() => {
             setActionError('');
             setCancelingHold(selectedHold);
           }}
+          onExtend={() => {
+            setActionError('');
+            setExtendingHold(selectedHold);
+          }}
           onClose={() => setSelectedHold(null)}
+        />
+      ) : null}
+      {extendingHold ? (
+        <ExtendReservationDialog
+          hold={extendingHold}
+          isPending={extendMutation.isPending}
+          error={extendMutation.isError ? actionError : ''}
+          onClose={() => setExtendingHold(null)}
+          onConfirm={(minutes) => extendMutation.mutate({ id: extendingHold.id, minutes })}
         />
       ) : null}
       {cancelingHold ? (
