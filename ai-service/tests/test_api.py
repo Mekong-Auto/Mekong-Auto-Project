@@ -149,3 +149,31 @@ def test_lead_score_rejects_missing_value() -> None:
 
     response = client.post("/api/ai/lead-score", json=payload)
     assert response.status_code == 422
+
+
+def test_lead_score_supports_all_eight_vehicle_model_ids() -> None:
+    for model_id in range(1, 9):
+        payload = {
+            "lead_id": f"LEAD-MODEL-{model_id}",
+            "source": "Website",
+            "interested_model_id": str(model_id),
+            "budget_min": 600000000.0,
+            "budget_max": 900000000.0,
+            "lead_status": "Qualified",
+            "ai_score": 82.0,
+            "ai_classification": "High",
+            "budget_ratio": 0.67,
+            "days_since_last_contact": 4,
+            "lead_age_days": 15,
+            "days_to_next_follow_up": 2,
+            "has_test_drive": 1,
+            "has_quotation": 1,
+            "is_recent_contact": 1,
+            "is_follow_up_soon": 1,
+        }
+
+        response = client.post("/api/ai/lead-score", json=payload)
+        assert response.status_code == 200, f"model_id={model_id}: {response.text}"
+        data = response.json()
+        assert 0 <= data["probability"] <= 1
+        assert data["level"] in {"HOT", "WARM", "COLD"}
