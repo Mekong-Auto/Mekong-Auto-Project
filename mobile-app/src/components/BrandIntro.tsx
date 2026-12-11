@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -170,7 +170,7 @@ function PenTipDot({
 
 /**
  * Video 1 Studio Launch Intro:
- * 1. Architectural dark grid (#0A0B0E), zero static square frame.
+ * 1. Clean solid obsidian canvas (#0A0B0E), zero grid or static square frame.
  * 2. White SVG strokes + glowing pen-tip light dots trace the exact Mekong Auto M + roofline contour.
  * 3. Official Mekong Auto emblem fills in seamlessly while ALL white trace outlines vanish to 0 opacity.
  * 4. Clean typographic wordmark ("MekongAuto") + tagline rises underneath (no duplicate emblem).
@@ -178,12 +178,10 @@ function PenTipDot({
  */
 export function BrandIntro({ onFinish }: { onFinish: () => void }) {
   const reducedMotion = useReducedMotion();
-  const { width, height } = useWindowDimensions();
   const finishedRef = useRef(false);
 
   const stageOpacity = useSharedValue(1);
   const stageScale = useSharedValue(1);
-  const gridOpacity = useSharedValue(0);
   const drawProgress = useSharedValue(0);
   const strokeLayerOpacity = useSharedValue(1);
   const emblemFillOpacity = useSharedValue(0);
@@ -201,7 +199,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
 
   useEffect(() => {
     if (reducedMotion) {
-      gridOpacity.set(0.35);
       strokeLayerOpacity.set(0);
       emblemFillOpacity.set(1);
       emblemFillScale.set(1);
@@ -219,9 +216,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       );
       return;
     }
-
-    // 0.00s: Subtle dark architectural grid fades in
-    gridOpacity.set(withTiming(1, { duration: 420, easing: EASE_OUT_EXPO }));
 
     // 0.08s – 1.32s: Real vector stroke drawing of the Mekong Auto emblem + glowing pen tips
     drawProgress.set(
@@ -282,10 +276,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
     transform: [{ scale: stageScale.get() }],
   }));
 
-  const gridStyle = useAnimatedStyle(() => ({
-    opacity: gridOpacity.get(),
-  }));
-
   const strokeWrapStyle = useAnimatedStyle(() => ({
     opacity: strokeLayerOpacity.get(),
   }));
@@ -305,10 +295,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
     transform: [{ translateY: subY.get() }],
   }));
 
-  const gridStep = 64;
-  const cols = Math.ceil(width / gridStep) + 1;
-  const rows = Math.ceil(height / gridStep) + 1;
-
   // Emblem display box matching exact 260:182 ratio
   const emblemW = 148;
   const emblemH = Math.round((emblemW * VB_H) / VB_W);
@@ -321,16 +307,6 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
         accessibilityRole="button"
         accessibilityLabel="Bỏ qua màn hình mở đầu"
       >
-        {/* Subtle studio architectural grid */}
-        <Animated.View style={[StyleSheet.absoluteFill, gridStyle]} pointerEvents="none">
-          {Array.from({ length: cols }).map((_, idx) => (
-            <View key={`v-${idx}`} style={[styles.gridV, { left: idx * gridStep }]} />
-          ))}
-          {Array.from({ length: rows }).map((_, idx) => (
-            <View key={`h-${idx}`} style={[styles.gridH, { top: idx * gridStep }]} />
-          ))}
-        </Animated.View>
-
         <Animated.View style={[styles.centerStage, stageStyle]}>
           {/* Emblem stage */}
           <View style={[styles.emblemStage, { width: emblemW, height: emblemH }]}>
@@ -408,20 +384,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  gridV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.045)',
-  },
-  gridH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.045)',
   },
   centerStage: {
     alignItems: 'center',
