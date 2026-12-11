@@ -1,4 +1,5 @@
 const DATE_TIME_PATTERN = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/;
+const DATE_INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -28,4 +29,12 @@ export function parseTestDriveDateTime(value: string): Date | null {
     return null;
   }
   return date;
+}
+
+export function parseTestDriveDateAndTime(dateValue: string, timeValue: string): Date | null {
+  const match = DATE_INPUT_PATTERN.exec(dateValue);
+  if (!match) return null;
+
+  const [, year, month, day] = match;
+  return parseTestDriveDateTime(`${day}/${month}/${year} ${timeValue}`);
 }

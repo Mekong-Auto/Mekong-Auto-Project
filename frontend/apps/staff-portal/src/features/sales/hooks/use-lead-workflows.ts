@@ -28,6 +28,7 @@ export function useTestDrives(enabled = true) {
     enabled: Boolean(
       enabled && session?.accessToken && !session.accessToken.startsWith('demo.'),
     ),
+    refetchInterval: enabled ? 30_000 : false,
     queryFn: () => {
       if (!session?.accessToken || session.accessToken.startsWith('demo.')) {
         throw new Error('Cần phiên đăng nhập Sales API để tải lịch lái thử.');
