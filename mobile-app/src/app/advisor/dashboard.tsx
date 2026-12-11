@@ -48,11 +48,12 @@ import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, VehicleStage } from
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { WorkshopQuotationsScreen } from '../../components/WorkshopQuotationsScreen';
+import { WorkshopRecallCarousel, WorkshopRecallModal } from '../../components/WorkshopRecallPanel';
 import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { MotionPressable } from '../../components/MotionPrimitives';
-import { hapticSelection, hapticWarning } from '../../utils/haptics';
+import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
 import {
@@ -62,7 +63,6 @@ import {
   FUEL_LEVELS,
   fuelLabel,
   punctualityLabel,
-  recallRemedyLabel,
   receptionStatusLabel,
   taskApprovalLabel,
   taskStatusLabel,
@@ -136,6 +136,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const [intakeComplete, setIntakeComplete] = useState(false);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
   const [quotationCard, setQuotationCard] = useState<WorkshopJobCard | null>(null);
+  const [recallModalIndex, setRecallModalIndex] = useState<number | null>(null);
   const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
   const lookupLock = useRef(false);
   const scannerActive = useRef(false);
@@ -748,6 +749,45 @@ export default function ServiceAdvisorIntakeScreen() {
     });
   };
 
+  const handleOpenRecallModal = (initialIndex = 0) => {
+    if (!vehicle) {
+      showModal({
+        type: 'confirm',
+        title: 'Chưa có xe được tra cứu',
+        message: 'Hãy quét hoặc nhập số khung VIN 17 ký tự trước để kiểm tra chiến dịch triệu hồi hãng.',
+        actions: advisorTab === 'LOOKUP'
+          ? [{ label: 'Đã hiểu', variant: 'primary' }]
+          : [
+              { label: 'Đóng', variant: 'secondary' },
+              { label: 'Về Tra VIN', variant: 'primary', onPress: () => switchAdvisorTab('LOOKUP') },
+            ],
+      });
+      return;
+    }
+
+    if (recallError) {
+      showModal({
+        type: 'error',
+        title: 'Chưa kiểm tra được triệu hồi',
+        message: 'Không tải được dữ liệu triệu hồi từ Workshop. Hãy kéo xuống để đồng bộ lại VIN.',
+        actions: [{ label: 'Đã hiểu', variant: 'primary' }],
+      });
+      return;
+    }
+
+    if (recallAlerts.length === 0) {
+      showModal({
+        type: 'success',
+        title: 'Không có chiến dịch triệu hồi',
+        message: `Xe ${vehicle.license_plate} (${vehicle.vin}) hiện không thuộc diện chiến dịch triệu hồi hãng nào.`,
+        actions: [{ label: 'Đóng', variant: 'primary' }],
+      });
+      return;
+    }
+
+    setRecallModalIndex(initialIndex);
+  };
+
   if (USE_WORKSHOP_INTAKE_API && !workshopIntakeService.hasSession()) {
     return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
   }
@@ -820,10 +860,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 value: recallAlerts.length,
                 icon: 'warning-outline',
                 tone: recallAlerts.length > 0 ? 'danger' : 'success',
-                onPress: () => {
-                  if (recallAlerts.length > 0) hapticWarning();
-                  switchAdvisorTab('LOOKUP');
-                },
+                onPress: () => handleOpenRecallModal(0),
               },
               {
                 id: 'saved-intake',
@@ -971,31 +1008,11 @@ export default function ServiceAdvisorIntakeScreen() {
             </Text>
           </View>
         )}
-        {recallAlerts.map((recallAlert, index) => (
-          <View key={`${recallAlert.campaign_code}-${index}`} style={styles.recallBanner}>
-            <View style={styles.recallHeaderRow}>
-              <Ionicons name="warning" size={16} color={COLORS.warning} />
-              <Text style={styles.recallTitle}>
-                CHIẾN DỊCH TRIỆU HỒI HÃNG • {recallAlert.campaign_code}
-              </Text>
-            </View>
-            <Text style={styles.recallName}>{recallAlert.title}</Text>
-            {!!recallAlert.description && <Text style={styles.recallDesc}>{recallAlert.description}</Text>}
-            {(recallAlert.remedy_type || recallAlert.labor_hours != null) && (
-              <Text style={styles.recallDesc}>
-                {recallRemedyLabel(recallAlert.remedy_type)}
-                {recallAlert.labor_hours != null ? ` · Định mức ${recallAlert.labor_hours} giờ` : ''}
-                {recallAlert.remedy_type?.startsWith('INSPECT') ? ' (cần kiểm tra checklist hãng)' : ''}
-              </Text>
-            )}
-            {!USE_WORKSHOP_INTAKE_API && <View style={styles.recallAutoTagWrap}>
-              <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-              <Text style={styles.recallAutoTag}>
-                Đã tự động gắn hạng mục triệu hồi miễn phí vào Lệnh sửa chữa
-              </Text>
-            </View>}
-          </View>
-        ))}
+        <WorkshopRecallCarousel
+          alerts={recallAlerts}
+          autoAttachedInDemo={!USE_WORKSHOP_INTAKE_API}
+          onInspect={(index) => handleOpenRecallModal(index)}
+        />
 
         {advisorTab === 'LOOKUP' && vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
@@ -1603,6 +1620,19 @@ export default function ServiceAdvisorIntakeScreen() {
       {quotationCard && (
         <WorkshopQuotationsScreen key={quotationCard.id} card={quotationCard} onClose={() => setQuotationCard(null)} />
       )}
+      {recallModalIndex !== null && recallAlerts.length > 0 && (
+        <WorkshopRecallModal
+          key={`${vehicle?.vin ?? 'vin'}-${recallModalIndex}`}
+          visible
+          alerts={recallAlerts}
+          vehicle={vehicle}
+          initialIndex={recallModalIndex}
+          liveWorkshop={USE_WORKSHOP_INTAKE_API}
+          showIntakeAction={advisorTab !== 'INTAKE'}
+          onClose={() => setRecallModalIndex(null)}
+          onStartIntake={() => switchAdvisorTab('INTAKE')}
+        />
+      )}
       {openingReceptionId && (
         <WorkshopReceptionModal
           key={openingReceptionId}
@@ -1843,37 +1873,12 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
   },
-  recallHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  recallTitle: {
-    fontFamily: FONTS.bold,
-    color: COLORS.warning,
-    fontSize: 12,
-    letterSpacing: 0.3,
-    flexShrink: 1,
-  },
-  recallName: {
-    fontFamily: FONTS.extraBold,
-    color: COLORS.text,
-    fontSize: 15,
-    marginTop: 6,
-  },
   recallDesc: {
     fontFamily: FONTS.regular,
     color: COLORS.muted,
     fontSize: 12,
     lineHeight: 18,
     marginTop: 4,
-  },
-  recallAutoTagWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 10,
-  },
-  recallAutoTag: {
-    fontFamily: FONTS.bold,
-    color: COLORS.success,
-    fontSize: 12,
   },
 
   digitalTwinShowcase: {
