@@ -28,6 +28,10 @@ export interface WorkshopJobTask {
   hourlyRate?: number;
   technicianId?: string;
   bayId?: number;
+  taskType?: string;
+  /** NOT_REQUIRED | PENDING_APPROVAL | APPROVED | REJECTED */
+  approvalStatus?: string | null;
+  notes?: string | null;
   startedAt?: string;
   finishedAt?: string;
 }
@@ -82,6 +86,22 @@ export async function getJobCard(id: string): Promise<WorkshopJobCard> {
 /** Customer được đọc tasks của job card thuộc mình; task đã có technicianName/bayNumber. */
 export async function getJobTasks(jobCardId: string): Promise<WorkshopJobTask[]> {
   const { data } = await workshopHttp.get<WorkshopJobTask[]>(`/job-cards/${jobCardId}/tasks`);
+  return data;
+}
+
+export type JobTaskApprovalDecision = 'APPROVED' | 'REJECTED';
+
+/** Chỉ chủ xe được duyệt/từ chối hạng mục đang PENDING_APPROVAL; từ chối bắt buộc lý do. */
+export async function decideJobTaskApproval(
+  jobCardId: string,
+  taskId: string,
+  status: JobTaskApprovalDecision,
+  reason?: string,
+): Promise<WorkshopJobTask> {
+  const { data } = await workshopHttp.patch<WorkshopJobTask>(
+    `/job-cards/${jobCardId}/tasks/${taskId}/approval`,
+    reason ? { status, reason } : { status },
+  );
   return data;
 }
 

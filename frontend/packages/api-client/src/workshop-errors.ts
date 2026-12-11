@@ -16,6 +16,12 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   RESERVATION_VERSION_CONFLICT: 'Phiên bản giữ phụ tùng không còn khớp. Tải lại trang rồi thử lại.',
   APPROVAL_ROLLBACK: 'Không lưu được báo giá đã duyệt nên phần giữ phụ tùng đã được hoàn tác.',
   VEHICLE_NOT_FOUND: 'Không tìm thấy VIN này trong hồ sơ xe của xưởng.',
+  REMINDER_RECENT:
+    'Lịch này vừa được ghi nhận nhắc trong vòng 60 phút (hoặc vừa đổi giờ). Chờ hết khung 60 phút rồi nhắc lại.',
+  APPOINTMENT_REMINDER_INVALID: 'Thông tin nhắc lịch không hợp lệ. Kiểm tra kênh, kết quả và ghi chú.',
+  APPOINTMENT_INVALID_STATE:
+    'Chỉ lịch đang chờ xác nhận hoặc đã xác nhận mới thực hiện được thao tác này. Tải lại danh sách rồi thử lại.',
+  APPOINTMENT_NOT_FOUND: 'Không tìm thấy lịch hẹn (có thể đã bị huỷ hoặc đổi ở nơi khác). Tải lại danh sách.',
   JOB_CARD_CANCELLED: 'Lệnh sửa chữa đã hủy nên không thể thao tác tiếp.',
   CSAT_ALREADY_EXISTS: 'Lệnh sửa chữa này đã được khách đánh giá.',
   OPEN_RECEPTION_EXISTS:

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BellOff,
   BellRing,
   CalendarPlus,
+  CarFront,
   CheckCircle2,
   ClipboardCheck,
   Clock3,
@@ -19,22 +19,27 @@ import {
 } from 'lucide-react';
 import { hasPermission, useAuth } from '@mekong/auth';
 import {
+  ApiError,
   describeWorkshopError,
   cancelStaffAppointment,
   checkStaffAppointmentAvailability,
   checkStaffAppointmentDayAvailability,
   confirmStaffAppointment,
   createStaffAppointment,
+  createStaffCustomerVehicle,
   getStaffAppointmentHistory,
   getStaffVehicle,
   listStaffAppointments,
   listStaffMaintenancePackages,
   markStaffAppointmentArrived,
   markStaffAppointmentNoShow,
+  remindStaffAppointment,
   rescheduleStaffAppointment,
   type CreateStaffAppointmentPayload,
   type StaffAppointment,
   type StaffAppointmentStatus,
+  type StaffReminderChannel,
+  type StaffReminderResult,
   type StaffServiceType,
 } from '@mekong/api-client';
 import {
@@ -58,13 +63,7 @@ import {
 import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
-import {
-  activeReminderMark,
-  clearAppointmentReminded,
-  markAppointmentReminded,
-  type AppointmentReminderMark,
-  useAppointmentReminderMarks,
-} from './appointment-reminders';
+import { CustomerPicker } from '../../shared/components/customer-picker';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'NEEDS_REMINDER' | StaffAppointmentStatus;
@@ -148,6 +147,7 @@ const EVENT_LABEL: Record<string, string> = {
   CONFIRMED: 'Xác nhận lịch',
   ARRIVED: 'Xe đến xưởng',
   ARRIVED_UNCONFIRMED: 'Đến khi lịch chưa xác nhận',
+  REMINDED: 'Nhắc khách',
   RESCHEDULED: 'Đổi giờ hẹn',
   CANCELLED: 'Huỷ lịch',
   NO_SHOW: 'Khách không đến',
@@ -162,10 +162,33 @@ const AVAILABILITY_REASON: Record<string, string> = {
   MINIMUM_LEAD_TIME: 'Cần đặt trước tối thiểu 30 phút so với hiện tại.',
 };
 
-const NO_SHOW_GRACE_MS = 15 * 60 * 1000;
 const REMINDER_WINDOW_MS = 60 * 60 * 1000;
 const CLOCK_TICK_MS = 30 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SUPPORTED_MODEL_CODES = [
+  'COROLLA-CROSS',
+  'COROLLA-ALTIS',
+  'HILUX',
+  'CAMRY',
+  'VIOS',
+  'FORTUNER',
+  'INNOVA-CROSS',
+  'VELOZ-CROSS',
+];
+
+const REMINDER_CHANNEL_LABEL: Record<StaffReminderChannel, string> = {
+  PHONE: 'Gọi điện',
+  SMS: 'SMS',
+  ZALO: 'Zalo',
+};
+
+const REMINDER_RESULT_LABEL: Record<StaffReminderResult, string> = {
+  CONFIRMED: 'Khách xác nhận',
+  NO_ANSWER: 'Không nghe máy',
+  CALLBACK_LATER: 'Hẹn gọi lại',
+  WRONG_NUMBER: 'Sai số',
+};
 
 function toDateValue(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -189,6 +212,8 @@ const DEFAULT_SLOT = '09:00 – 09:30';
 
 const EMPTY_FORM = {
   customerId: '',
+  customerName: '',
+  customerPhone: '',
   vin: '',
   plate: '',
   serviceChoice: 'PERIODIC_MAINTENANCE' as ServiceChoice,
@@ -200,19 +225,27 @@ const EMPTY_FORM = {
   note: '',
 };
 
+const EMPTY_VEHICLE_DRAFT = {
+  licensePlate: '',
+  brand: '',
+  model: '',
+  modelCode: 'COROLLA-CROSS',
+  variant: '',
+  color: '',
+  productionYear: '',
+  currentMileage: '',
+};
+
 function isToday(value: string): boolean {
   return new Date(value).toDateString() === new Date().toDateString();
 }
 
 type ReminderState = { minutesUntilStart: number; overdue: boolean };
 
-function reminderState(
-  row: StaffAppointment,
-  now: number,
-  marks: Record<string, AppointmentReminderMark>,
-): ReminderState | null {
+/** BE tính reminderDue theo grace 60 phút và lần đổi giờ gần nhất; FE chỉ thu hẹp về hôm nay + 60 phút tới. */
+function reminderState(row: StaffAppointment, now: number): ReminderState | null {
   if (row.status !== 'PENDING_CONFIRMATION' && row.status !== 'CONFIRMED') return null;
-  if (activeReminderMark(marks, row.id, row.appointmentDate)) return null;
+  if (row.reminderDue === false) return null;
   const start = new Date(row.appointmentDate).getTime();
   if (new Date(start).toDateString() !== new Date(now).toDateString()) return null;
   const diff = start - now;
@@ -259,7 +292,12 @@ export function AppointmentsPage() {
   const [rescheduleSlot, setRescheduleSlot] = useState(DEFAULT_SLOT);
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
-  const reminderMarks = useAppointmentReminderMarks();
+  const [remindTarget, setRemindTarget] = useState<StaffAppointment | null>(null);
+  const [remindChannel, setRemindChannel] = useState<StaffReminderChannel>('PHONE');
+  const [remindResult, setRemindResult] = useState<StaffReminderResult>('CONFIRMED');
+  const [remindNote, setRemindNote] = useState('');
+  const [vehicleDraftOpen, setVehicleDraftOpen] = useState(false);
+  const [vehicleDraft, setVehicleDraft] = useState(EMPTY_VEHICLE_DRAFT);
 
   const appointments = useMemo(() => appointmentsQuery.data ?? [], [appointmentsQuery.data]);
   const selected = selectedId ? appointments.find((row) => row.id === selectedId) ?? null : null;
@@ -283,14 +321,20 @@ export function AppointmentsPage() {
   const autoCustomerRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const ownerId = vehicleQuery.data?.customerId;
-    if (!ownerId) return;
+    const vehicle = vehicleQuery.data;
+    if (!vehicle?.customerId) return;
+    const ownerId = vehicle.customerId;
     setForm((current) => {
       if (current.customerId && current.customerId !== autoCustomerRef.current) return current;
       autoCustomerRef.current = ownerId;
-      return { ...current, customerId: ownerId };
+      return {
+        ...current,
+        customerId: ownerId,
+        customerName: vehicle.customerName ?? '',
+        customerPhone: vehicle.customerPhone ?? '',
+      };
     });
-  }, [vehicleQuery.data?.customerId]);
+  }, [vehicleQuery.data]);
 
   const sorted = useMemo(
     () =>
@@ -309,7 +353,7 @@ export function AppointmentsPage() {
           filter === 'ALL'
             ? true
             : filter === 'NEEDS_REMINDER'
-              ? Boolean(reminderState(row, now, reminderMarks))
+              ? Boolean(reminderState(row, now))
               : row.status === filter;
         const matchDay = !day || row.appointmentDate.slice(0, 10) === day;
         const matchService = matchesServiceFilter(row, serviceFilter);
@@ -317,16 +361,16 @@ export function AppointmentsPage() {
           `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.customerName ?? ''} ${row.customerPhone ?? ''} ${row.vehicleModel ?? ''} ${row.note ?? ''}`.toLowerCase();
         return matchStatus && matchService && matchDay && text.includes(search.toLowerCase());
       }),
-    [sorted, filter, serviceFilter, day, search, now, reminderMarks],
+    [sorted, filter, serviceFilter, day, search, now],
   );
 
   const reminderRows = useMemo(
     () =>
       sorted.flatMap((row) => {
-        const state = reminderState(row, now, reminderMarks);
+        const state = reminderState(row, now);
         return state ? [{ row, state }] : [];
       }),
-    [sorted, now, reminderMarks],
+    [sorted, now],
   );
   const reminderCount = reminderRows.length;
   const reminderOverdueCount = reminderRows.filter((item) => item.state.overdue).length;
@@ -358,12 +402,73 @@ export function AppointmentsPage() {
       refresh();
       setCreateOpen(false);
       setForm(EMPTY_FORM);
+      setVehicleDraftOpen(false);
+      setVehicleDraft(EMPTY_VEHICLE_DRAFT);
       autoCustomerRef.current = null;
       flashMessage(
         `Đã tạo & xác nhận lịch ${appointment.appointmentCode ?? appointment.id} cho VIN ${appointment.vin}.`,
       );
     },
   });
+
+  const remindMutation = useMutation({
+    mutationFn: (target: StaffAppointment) =>
+      remindStaffAppointment(target.id, {
+        channel: remindChannel,
+        result: remindResult,
+        ...(remindNote.trim() ? { note: remindNote.trim() } : {}),
+      }),
+    onSuccess: (updated) => {
+      refresh();
+      setRemindTarget(null);
+      setRemindNote('');
+      flashMessage(
+        `Đã ghi nhận nhắc lịch ${formatTime(updated.appointmentDate)} · ${REMINDER_RESULT_LABEL[remindResult]}.`,
+      );
+    },
+  });
+
+  const openRemind = (target: StaffAppointment) => {
+    remindMutation.reset();
+    setRemindChannel('PHONE');
+    setRemindResult('CONFIRMED');
+    setRemindNote('');
+    setRemindTarget(target);
+  };
+
+  const vehicleCreateMutation = useMutation({
+    mutationFn: () =>
+      createStaffCustomerVehicle({
+        vin: normalizedVin,
+        customerId: form.customerId.trim(),
+        licensePlate: vehicleDraft.licensePlate.trim().toUpperCase(),
+        brand: vehicleDraft.brand.trim(),
+        model: vehicleDraft.model.trim(),
+        modelCode: vehicleDraft.modelCode,
+        productionYear: Number(vehicleDraft.productionYear),
+        currentMileage: Number(vehicleDraft.currentMileage),
+        ...(vehicleDraft.variant.trim() ? { variant: vehicleDraft.variant.trim() } : {}),
+        ...(vehicleDraft.color.trim() ? { color: vehicleDraft.color.trim() } : {}),
+        ...(form.customerName.trim() ? { customerName: form.customerName.trim() } : {}),
+        ...(form.customerPhone.trim() ? { customerPhone: form.customerPhone.trim() } : {}),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['staff-vehicle', normalizedVin] });
+      queryClient.invalidateQueries({ queryKey: ['staff-appointment-availability'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-appointment-day-availability'] });
+      setVehicleDraftOpen(false);
+      setVehicleDraft(EMPTY_VEHICLE_DRAFT);
+      flashMessage(`Đã tạo hồ sơ xe ${normalizedVin}.`);
+    },
+  });
+
+  const canCreateVehicle =
+    customerIdValid &&
+    vehicleDraft.licensePlate.trim().length > 0 &&
+    vehicleDraft.brand.trim().length > 0 &&
+    vehicleDraft.model.trim().length > 0 &&
+    Number(vehicleDraft.productionYear) >= 1900 &&
+    Number(vehicleDraft.currentMileage) >= 0;
 
   const confirmMutation = useMutation({
     mutationFn: (appointment: StaffAppointment) => confirmStaffAppointment(appointment.id),
@@ -554,13 +659,18 @@ export function AppointmentsPage() {
 
   const openCreate = () => {
     createMutation.reset();
+    vehicleCreateMutation.reset();
     autoCustomerRef.current = null;
+    setVehicleDraftOpen(false);
+    setVehicleDraft(EMPTY_VEHICLE_DRAFT);
     setForm({ ...EMPTY_FORM, scheduleDate: defaultDate(), timeSlot: DEFAULT_SLOT });
     setCreateOpen(true);
   };
 
   const noShowAllowed = noShowTarget
-    ? now >= new Date(noShowTarget.appointmentDate).getTime() + NO_SHOW_GRACE_MS
+    ? now >=
+      new Date(noShowTarget.appointmentDate).getTime() +
+        (noShowTarget.noShowGraceMinutes ?? 15) * 60_000
     : false;
 
   const pending = appointments.filter((row) => row.status === 'PENDING_CONFIRMATION').length;
@@ -573,8 +683,10 @@ export function AppointmentsPage() {
   const canScheduleOrCancel = Boolean(
     selected && ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(selected.status),
   );
-  const selectedMark = selected
-    ? activeReminderMark(reminderMarks, selected.id, selected.appointmentDate)
+  const lastReminderText = selected?.lastRemindedAt
+    ? `${formatDateTime(selected.lastRemindedAt)}${
+        selected.lastRemindedBy ? ` · ${selected.lastRemindedBy}` : ''
+      }${selected.lastReminderResult ? ` · ${REMINDER_RESULT_LABEL[selected.lastReminderResult as StaffReminderResult] ?? selected.lastReminderResult}` : ''}`
     : null;
 
   const availabilityBanner = (
@@ -705,15 +817,8 @@ export function AppointmentsPage() {
                       <PhoneCall size={12} /> {row.customerPhone}
                     </a>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      markAppointmentReminded(row.id, row.appointmentDate, user?.displayName);
-                      flashMessage(`Đã đánh dấu nhắc khách lịch ${formatTime(row.appointmentDate)}.`);
-                    }}
-                  >
-                    <BellRing size={12} /> Đã nhắc
+                  <Button size="sm" variant="outline" onClick={() => openRemind(row)}>
+                    <BellRing size={12} /> Ghi nhắc
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setSelectedId(row.id)}>
                     Mở lịch
@@ -868,8 +973,7 @@ export function AppointmentsPage() {
                 key: 'time',
                 header: 'Thời gian',
                 render: (row) => {
-                  const state = reminderState(row, now, reminderMarks);
-                  const mark = activeReminderMark(reminderMarks, row.id, row.appointmentDate);
+                  const state = reminderState(row, now);
                   return (
                     <div>
                       <p className="font-bold text-ink tabular-nums">{formatTime(row.appointmentDate)}</p>
@@ -877,12 +981,13 @@ export function AppointmentsPage() {
                         {formatDate(row.appointmentDate)}
                         {row.estimatedDurationMinutes ? ` · ${durationLabel(row.estimatedDurationMinutes)}` : ''}
                       </p>
-                      {mark ? (
+                      {row.lastRemindedAt ? (
                         <p className="mt-0.5 text-[10.5px] font-semibold text-emerald-700">
-                          Đã nhắc {formatTime(new Date(mark.at).toISOString())}
-                          {mark.by ? ` · ${mark.by}` : ''}
+                          Đã nhắc {formatTime(row.lastRemindedAt)}
+                          {row.reminderCount ? ` · ${row.reminderCount} lần` : ''}
                         </p>
-                      ) : state ? (
+                      ) : null}
+                      {state ? (
                         <p
                           className={cn(
                             'mt-0.5 text-[10.5px] font-extrabold tabular-nums',
@@ -968,27 +1073,9 @@ export function AppointmentsPage() {
                 </Button>
               ) : null}
               {canManage && ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(selected.status) ? (
-                selectedMark ? (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      clearAppointmentReminded(selected.id);
-                      flashMessage('Đã bỏ đánh dấu nhắc khách.');
-                    }}
-                  >
-                    <BellOff size={14} /> Bỏ đánh dấu nhắc
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      markAppointmentReminded(selected.id, selected.appointmentDate, user?.displayName);
-                      flashMessage('Đã đánh dấu nhắc khách.');
-                    }}
-                  >
-                    <BellRing size={14} /> Đã nhắc khách
-                  </Button>
-                )
+                <Button variant="outline" onClick={() => openRemind(selected)}>
+                  <BellRing size={14} /> Ghi nhắc khách
+                </Button>
               ) : null}
               {canManage && selected.status === 'CONFIRMED' ? (
                 <Button
@@ -1073,12 +1160,7 @@ export function AppointmentsPage() {
                 ['Dịch vụ', serviceLabelOf(selected)],
                 ['Mốc km', selected.mileageMilestone ? `${selected.mileageMilestone} km` : '—'],
                 ['Giờ vào xưởng', selected.checkedInAt ? formatDateTime(selected.checkedInAt) : '—'],
-                [
-                  'Nhắc khách',
-                  selectedMark
-                    ? `${formatTime(new Date(selectedMark.at).toISOString())}${selectedMark.by ? ` · ${selectedMark.by}` : ''}`
-                    : '—',
-                ],
+                ['Nhắc khách', lastReminderText ?? 'Chưa nhắc'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-line p-2.5">
                   <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
@@ -1087,10 +1169,10 @@ export function AppointmentsPage() {
               ))}
             </div>
 
-            {selectedMark ? (
+            {selected.lastRemindedAt ? (
               <p className="text-[10.5px] leading-relaxed text-muted">
-                Đánh dấu nhắc tạm trên trình duyệt này để lịch không lặp lại trong “Cần nhắc”; BE chưa có
-                API nhắc khách.
+                Lần nhắc gần nhất lưu trên BE{selected.reminderCount ? ` (${selected.reminderCount} lần)` : ''};
+                trong 60 phút sau lần nhắc, nút ghi nhắc bị chặn để tránh trùng.
               </p>
             ) : null}
 
@@ -1235,11 +1317,11 @@ export function AppointmentsPage() {
           Lịch <span className="font-semibold">{noShowTarget?.appointmentCode ?? noShowTarget?.id}</span> của VIN{' '}
           <span className="font-mono">{noShowTarget?.vin}</span>
           {noShowTarget ? ` lúc ${formatDateTime(noShowTarget.appointmentDate)}` : ''}. BE chỉ cho đánh dấu sau giờ hẹn
-          ít nhất 15 phút.
+          ít nhất {noShowTarget?.noShowGraceMinutes ?? 15} phút.
         </p>
         {!noShowAllowed ? (
           <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
-            Chưa đủ 15 phút kể từ giờ hẹn — chưa thể đánh dấu không đến.
+            Chưa đủ {noShowTarget?.noShowGraceMinutes ?? 15} phút kể từ giờ hẹn — chưa thể đánh dấu không đến.
           </p>
         ) : null}
         <Field label="Lý do" required className="mt-3" hint="Bắt buộc — BE lưu vào lịch sử lịch hẹn.">
@@ -1325,24 +1407,23 @@ export function AppointmentsPage() {
         }
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field
-            label="Mã khách hàng (UUID)"
-            required
+          <CustomerPicker
             className="sm:col-span-2"
-            hint="Tự điền khi tra VIN (BE trả customerId); vẫn có thể dán UUID thủ công nếu cần."
-          >
-            <Input
-              value={form.customerId}
-              onChange={(event) => setForm({ ...form, customerId: event.target.value })}
-              placeholder="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-              className="font-mono text-[11px]"
-            />
-          </Field>
-          {form.customerId && !customerIdValid ? (
-            <p className="-mt-2 text-[10.5px] font-semibold text-red-600 sm:col-span-2">
-              customerId phải là UUID hợp lệ.
-            </p>
-          ) : null}
+            hint="Tìm theo SĐT/tên hoặc tạo khách mới. Tự điền khi tra VIN ra chủ xe."
+            value={{
+              customerId: form.customerId,
+              fullName: form.customerName,
+              phone: form.customerPhone,
+            }}
+            onChange={(customer) =>
+              setForm((current) => ({
+                ...current,
+                customerId: customer.customerId,
+                customerName: customer.fullName ?? '',
+                customerPhone: customer.phone ?? '',
+              }))
+            }
+          />
           <Field label="VIN" required hint="17 ký tự, phải có trong hồ sơ xe của xưởng">
             <Input
               value={form.vin}
@@ -1351,10 +1432,9 @@ export function AppointmentsPage() {
                 setForm((current) => ({
                   ...current,
                   vin,
-                  customerId:
-                    current.customerId && current.customerId === autoCustomerRef.current
-                      ? ''
-                      : current.customerId,
+                  ...(current.customerId && current.customerId === autoCustomerRef.current
+                    ? { customerId: '', customerName: '', customerPhone: '' }
+                    : {}),
                 }));
               }}
               maxLength={17}
@@ -1374,9 +1454,143 @@ export function AppointmentsPage() {
               {vehicleQuery.isPending ? (
                 <p className="rounded-lg bg-mist px-3 py-2 text-[11px] text-muted">Đang tra cứu VIN…</p>
               ) : vehicleQuery.isError ? (
-                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
-                  {describeWorkshopError(vehicleQuery.error, 'VIN chưa có trong hồ sơ xe của xưởng.')}
-                </p>
+                <div className="grid gap-2">
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                    {describeWorkshopError(vehicleQuery.error, 'VIN chưa có trong hồ sơ xe của xưởng.')}
+                  </p>
+                  {customerIdValid ? (
+                    <div className="rounded-xl border border-line p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11.5px] font-bold text-ink">
+                          Chưa có hồ sơ xe cho VIN này
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            vehicleCreateMutation.reset();
+                            setVehicleDraftOpen((current) => !current);
+                          }}
+                        >
+                          <CarFront size={13} />
+                          {vehicleDraftOpen ? 'Thu gọn' : 'Tạo hồ sơ xe'}
+                        </Button>
+                      </div>
+                      {vehicleDraftOpen ? (
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                          <Field label="Biển số" required>
+                            <Input
+                              value={vehicleDraft.licensePlate}
+                              onChange={(event) =>
+                                setVehicleDraft({
+                                  ...vehicleDraft,
+                                  licensePlate: event.target.value.toUpperCase(),
+                                })
+                              }
+                              placeholder="60A-123.45"
+                            />
+                          </Field>
+                          <Field label="Mã model" required>
+                            <Select
+                              value={vehicleDraft.modelCode}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, modelCode: event.target.value })
+                              }
+                            >
+                              {SUPPORTED_MODEL_CODES.map((code) => (
+                                <option key={code} value={code}>
+                                  {code}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                          <Field label="Hãng" required>
+                            <Input
+                              value={vehicleDraft.brand}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, brand: event.target.value })
+                              }
+                              placeholder="Toyota"
+                            />
+                          </Field>
+                          <Field label="Dòng xe" required>
+                            <Input
+                              value={vehicleDraft.model}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, model: event.target.value })
+                              }
+                              placeholder="Corolla Cross"
+                            />
+                          </Field>
+                          <Field label="Năm sản xuất" required>
+                            <Input
+                              value={vehicleDraft.productionYear}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, productionYear: event.target.value })
+                              }
+                              inputMode="numeric"
+                              placeholder="2022"
+                            />
+                          </Field>
+                          <Field label="Số km hiện tại" required>
+                            <Input
+                              value={vehicleDraft.currentMileage}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, currentMileage: event.target.value })
+                              }
+                              inputMode="numeric"
+                              placeholder="25000"
+                            />
+                          </Field>
+                          <Field label="Phiên bản (tuỳ chọn)">
+                            <Input
+                              value={vehicleDraft.variant}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, variant: event.target.value })
+                              }
+                            />
+                          </Field>
+                          <Field label="Màu (tuỳ chọn)">
+                            <Input
+                              value={vehicleDraft.color}
+                              onChange={(event) =>
+                                setVehicleDraft({ ...vehicleDraft, color: event.target.value })
+                              }
+                            />
+                          </Field>
+                          <div className="flex items-center gap-2 sm:col-span-2">
+                            <Button
+                              size="sm"
+                              onClick={() => vehicleCreateMutation.mutate()}
+                              disabled={!canCreateVehicle || vehicleCreateMutation.isPending}
+                            >
+                              {vehicleCreateMutation.isPending ? 'Đang tạo…' : 'Lưu hồ sơ xe'}
+                            </Button>
+                            <p className="text-[10.5px] text-muted">
+                              Gắn VIN vào khách đã chọn để đặt lịch hộ.
+                            </p>
+                          </div>
+                          {vehicleCreateMutation.error ? (
+                            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700 sm:col-span-2">
+                              {vehicleCreateMutation.error instanceof ApiError &&
+                              vehicleCreateMutation.error.status === 409 &&
+                              /VIN/i.test(vehicleCreateMutation.error.message)
+                                ? 'VIN này đã có hồ sơ xe ở khách khác hoặc hồ sơ cũ. Kiểm tra lại ô VIN thay vì tạo trùng.'
+                                : describeWorkshopError(
+                                    vehicleCreateMutation.error,
+                                    'Không tạo được hồ sơ xe.',
+                                  )}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="text-[10.5px] text-muted">
+                      Chọn khách hàng trước, sau đó có thể tạo hồ sơ xe ngay tại đây.
+                    </p>
+                  )}
+                </div>
               ) : vehicleQuery.data ? (
                 <div className="rounded-lg bg-mist px-3 py-2 text-[11px] text-muted">
                   <p>
@@ -1544,16 +1758,104 @@ export function AppointmentsPage() {
         ) : null}
       </Modal>
 
+      <Modal
+        open={Boolean(remindTarget)}
+        onClose={() => setRemindTarget(null)}
+        title="Ghi nhận nhắc khách"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRemindTarget(null)}>
+              Hủy
+            </Button>
+            <Button
+              onClick={() => remindTarget && remindMutation.mutate(remindTarget)}
+              disabled={remindMutation.isPending}
+            >
+              {remindMutation.isPending ? 'Đang lưu…' : 'Lưu nhắc'}
+            </Button>
+          </>
+        }
+      >
+        {remindTarget ? (
+          <div className="grid gap-3">
+            <div className="rounded-xl bg-mist px-3 py-2 text-[11.5px] text-ink-3">
+              <p className="font-bold text-ink">
+                {remindTarget.appointmentCode ?? remindTarget.id.slice(0, 8)} ·{' '}
+                {formatDateTime(remindTarget.appointmentDate)}
+              </p>
+              <p className="mt-0.5">
+                {remindTarget.customerName ?? 'Khách chưa có tên'}
+                {remindTarget.customerPhone ? ` · ${remindTarget.customerPhone}` : ''}
+              </p>
+              {remindTarget.lastRemindedAt ? (
+                <p className="mt-0.5 text-[10.5px]">
+                  Lần gần nhất: {formatDateTime(remindTarget.lastRemindedAt)}
+                  {remindTarget.lastReminderResult
+                    ? ` · ${REMINDER_RESULT_LABEL[remindTarget.lastReminderResult as StaffReminderResult] ?? remindTarget.lastReminderResult}`
+                    : ''}
+                </p>
+              ) : null}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Kênh liên hệ" required>
+                <Select
+                  value={remindChannel}
+                  onChange={(event) => setRemindChannel(event.target.value as StaffReminderChannel)}
+                >
+                  {(Object.keys(REMINDER_CHANNEL_LABEL) as StaffReminderChannel[]).map((channel) => (
+                    <option key={channel} value={channel}>
+                      {REMINDER_CHANNEL_LABEL[channel]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Kết quả" required>
+                <Select
+                  value={remindResult}
+                  onChange={(event) => setRemindResult(event.target.value as StaffReminderResult)}
+                >
+                  {(Object.keys(REMINDER_RESULT_LABEL) as StaffReminderResult[]).map((result) => (
+                    <option key={result} value={result}>
+                      {REMINDER_RESULT_LABEL[result]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label="Ghi chú (tuỳ chọn)">
+              <Textarea
+                value={remindNote}
+                onChange={(event) => setRemindNote(event.target.value)}
+                maxLength={1000}
+                placeholder="Khách hẹn gọi lại sau 15 phút…"
+              />
+            </Field>
+            {remindMutation.error ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] font-semibold text-red-700">
+                {describeWorkshopError(
+                  remindMutation.error,
+                  'Không ghi nhận được nhắc khách, vui lòng thử lại.',
+                )}
+              </p>
+            ) : null}
+            <p className="text-[10.5px] text-muted">
+              BE chặn ghi nhắc trùng trong 60 phút kể từ lần trước để tránh spam khách.
+            </p>
+          </div>
+        ) : null}
+      </Modal>
+
       <p className={cn('flex flex-col gap-1 text-[10.5px] text-muted')}>
         <span>
           Lịch khách tự đặt vào Chờ xác nhận; cố vấn xác nhận trước khi tiếp nhận. Cố vấn đặt hộ được xác nhận ngay.
         </span>
         <span>
-          Tiếp nhận xe dùng module Reception (check-in tạo phiếu tiếp nhận). NO_SHOW chỉ bấm được sau giờ hẹn 15 phút.
+          Tiếp nhận xe dùng module Reception (check-in tạo phiếu tiếp nhận). NO_SHOW chỉ bấm được sau giờ hẹn
+          theo cấu hình xưởng (mặc định 15 phút).
         </span>
         <span>
-          Tab “Cần nhắc” gom lịch hôm nay chưa xác nhận hoặc chưa đến trong 60 phút trước giờ hẹn và lịch đã
-          qua giờ hẹn mà chưa thấy xe; đồng hồ đếm tự cập nhật mỗi 30 giây.
+          Tab “Cần nhắc” dùng cờ reminderDue của BE (grace 60 phút sau lần nhắc, đổi giờ làm nhắc lại) và giới
+          hạn hôm nay + 60 phút trước giờ hẹn; đồng hồ đếm tự cập nhật mỗi 30 giây.
         </span>
       </p>
     </div>

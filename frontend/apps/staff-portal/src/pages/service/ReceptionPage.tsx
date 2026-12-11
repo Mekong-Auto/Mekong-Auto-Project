@@ -50,7 +50,6 @@ import {
   type StaffReceptionDiagnosisStatus,
   type StaffReceptionItem,
   type StaffReceptionItemType,
-  type StaffReceptionListItem,
   type StaffReceptionLookupParams,
   type StaffReceptionStatus,
   type UpdateStaffReceptionVehiclePayload,
@@ -70,6 +69,7 @@ import {
   type Tone,
 } from '@mekong/ui';
 import { cn } from '@mekong/ui';
+import { CustomerPicker } from '../../shared/components/customer-picker';
 import {
   REQUEST_MODE_OPTIONS,
   deriveLane,
@@ -1252,14 +1252,25 @@ export function ReceptionPage() {
               </div>
             ) : (
               <div className="grid gap-3 p-4 sm:grid-cols-2">
-                <Field label="Mã khách hàng (UUID)" required className="sm:col-span-2" hint="BE chưa có API tìm khách — lấy UUID từ hồ sơ khách/CRM.">
-                  <Input
-                    value={walkIn.customerId}
-                    onChange={(event) => setWalkIn({ ...walkIn, customerId: event.target.value })}
-                    placeholder="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-                    className="font-mono text-[11px]"
-                  />
-                </Field>
+                <CustomerPicker
+                  label="Khách hàng"
+                  required
+                  className="sm:col-span-2"
+                  hint="Tìm theo SĐT/tên, tạo khách mới nếu lần đầu. Tên và SĐT bên dưới tự điền theo khách đã chọn."
+                  value={{
+                    customerId: walkIn.customerId,
+                    fullName: walkIn.customerName,
+                    phone: walkIn.customerPhone,
+                  }}
+                  onChange={(customer) =>
+                    setWalkIn({
+                      ...walkIn,
+                      customerId: customer.customerId,
+                      customerName: customer.fullName ?? '',
+                      customerPhone: customer.phone ?? '',
+                    })
+                  }
+                />
                 <Field label="VIN" required hint="17 ký tự; nếu chưa có hồ sơ, BE tự tạo từ thông tin bên dưới.">
                   <Input
                     value={walkIn.vin}

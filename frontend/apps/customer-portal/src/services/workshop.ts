@@ -2,6 +2,7 @@ import {
   ApiError,
   approveQuotation,
   checkPublicRecall,
+  decideJobTaskApproval,
   getJobCard as apiGetJobCard,
   getJobTasks,
   listJobCardsByVin,
@@ -58,6 +59,9 @@ interface JobTaskApi {
   technicianName?: string;
   bayId?: number;
   bayNumber?: string;
+  /** NOT_REQUIRED | PENDING_APPROVAL | APPROVED | REJECTED */
+  approvalStatus?: string | null;
+  notes?: string | null;
 }
 
 interface QuotationApi {
@@ -162,6 +166,8 @@ function mapTasks(tasks: JobTaskApi[]): JobCard['tasks'] {
     bay: task.bayNumber?.trim() || (task.bayId ? `K${task.bayId}` : undefined),
     technician: task.technicianName?.trim() || (task.technicianId ? 'Kỹ thuật viên' : undefined),
     hours: task.standardLaborHours ?? 0,
+    approvalStatus: task.approvalStatus ?? null,
+    notes: task.notes ?? null,
   }));
 }
 
@@ -326,6 +332,7 @@ function toJobCardView(
     '';
 
   return {
+    id: job.id,
     number: job.jobCardNumber,
     vin: job.vin,
     plate: profile?.plate ?? 'Đang cập nhật',
@@ -505,6 +512,16 @@ export async function approveQuote(quotationId: string): Promise<void> {
 
 export async function rejectQuote(quotationId: string, reason?: string): Promise<void> {
   await rejectQuotation(quotationId, reason);
+}
+
+/** Khách duyệt / từ chối hạng mục đang PENDING_APPROVAL; từ chối bắt buộc lý do. */
+export async function decideTaskApproval(
+  jobCardId: string,
+  taskId: string,
+  status: 'APPROVED' | 'REJECTED',
+  reason?: string,
+): Promise<void> {
+  await decideJobTaskApproval(jobCardId, taskId, status, reason);
 }
 
 export interface MaintenanceReminder {

@@ -6,6 +6,7 @@ const nodeEnv =
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 
 type ProxyRequest = {
+  getHeader: (name: string) => string | undefined;
   setHeader: (name: string, value: string) => void;
   removeHeader: (name: string) => void;
 };
@@ -13,7 +14,11 @@ type ProxyLike = { on: (event: string, handler: (req: ProxyRequest) => void) => 
 
 function attachBasicAuth(proxyServer: ProxyLike, credentials: string) {
   proxyServer.on('proxyReq', (request) => {
-    request.setHeader('Authorization', `Basic ${btoa(credentials)}`);
+    // Danh bạ khách (/customers) cần Bearer staff vì workshop-service chuyển tiếp
+    // nguyên header sang identity-service; các API còn lại vẫn dùng Basic như cũ.
+    if (!request.getHeader('authorization')) {
+      request.setHeader('Authorization', `Basic ${btoa(credentials)}`);
+    }
     // workshop-service từ chối CORS khi trình duyệt gửi Origin (mọi POST/PATCH)
     request.removeHeader('origin');
   });

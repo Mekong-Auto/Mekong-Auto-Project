@@ -41,6 +41,14 @@ export interface StaffAppointment {
   vehicleModel?: string | null;
   estimatedDurationMinutes?: number | null;
   items?: StaffAppointmentItem[];
+  noShowGraceMinutes?: number | null;
+  arrivalToleranceMinutes?: number | null;
+  lastRemindedAt?: string | null;
+  lastRemindedBy?: string | null;
+  lastReminderResult?: string | null;
+  reminderCount?: number | null;
+  /** BE tính theo grace 60 phút + mốc đổi giờ; false nghĩa là vừa nhắc nên chưa cần nhắc lại. */
+  reminderDue?: boolean | null;
 }
 
 export interface StaffAppointmentHistoryEntry {
@@ -369,6 +377,31 @@ export async function listStaffAppointments(params: { vin?: string } = {}): Prom
 
 export async function createStaffAppointment(payload: CreateStaffAppointmentPayload): Promise<StaffAppointment> {
   const { data } = await staffWorkshopHttp.post<StaffAppointment>('/appointments', payload);
+  return data;
+}
+
+export type StaffReminderChannel = 'PHONE' | 'SMS' | 'ZALO';
+export type StaffReminderResult =
+  | 'CONFIRMED'
+  | 'NO_ANSWER'
+  | 'CALLBACK_LATER'
+  | 'WRONG_NUMBER';
+
+export interface StaffAppointmentReminderPayload {
+  channel: StaffReminderChannel;
+  result: StaffReminderResult;
+  note?: string;
+}
+
+/** Ghi nhận đã nhắc khách; BE chặn nhắc lại trong grace 60 phút → 409 REMINDER_RECENT. */
+export async function remindStaffAppointment(
+  appointmentId: string,
+  payload: StaffAppointmentReminderPayload,
+): Promise<StaffAppointment> {
+  const { data } = await staffWorkshopHttp.post<StaffAppointment>(
+    `/appointments/${appointmentId}/remind`,
+    payload,
+  );
   return data;
 }
 
@@ -1322,3 +1355,92 @@ export async function getStaffDashboardSummary(
   return data;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Danh bạ khách tại quầy + tạo hồ sơ xe cho khách chưa có xe         */
+/* ------------------------------------------------------------------ */
+
+export interface StaffCustomerDirectoryItem {
+  customerId: string;
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  hasPortalAccount: boolean;
+}
+
+export interface StaffCustomerSearchResponse {
+  data: StaffCustomerDirectoryItem[];
+  meta: { total: number; page: number; size: number };
+}
+
+/** GET /customers — bắt buộc có phone hoặc name; size tối đa 20. */
+export async function searchStaffCustomers(
+  params: {
+    phone?: string;
+    name?: string;
+    page?: number;
+    size?: number;
+  },
+  /** JWT staff: BE chuyển tiếp nguyên header sang identity-service (bắt buộc Bearer). */
+  accessToken?: string,
+): Promise<StaffCustomerSearchResponse> {
+  const { data } = await staffWorkshopHttp.get<StaffCustomerSearchResponse>('/customers', {
+    params,
+    ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+  });
+  return data;
+}
+
+export interface CreateStaffCounterCustomerPayload {
+  fullName: string;
+  phone: string;
+  email?: string;
+}
+
+export interface StaffCounterCustomer {
+  customerId: string;
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  hasPortalAccount: boolean;
+  created: boolean;
+}
+
+/** POST /customers/counter — 201 khi tạo mới, 200 idempotent khi SĐT đã có hồ sơ. */
+export async function createStaffCounterCustomer(
+  payload: CreateStaffCounterCustomerPayload,
+  accessToken?: string,
+): Promise<StaffCounterCustomer> {
+  const { data } = await staffWorkshopHttp.post<StaffCounterCustomer>(
+    '/customers/counter',
+    payload,
+    accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined,
+  );
+  return data;
+}
+
+export interface CreateStaffCustomerVehiclePayload {
+  vin: string;
+  customerId: string;
+  licensePlate: string;
+  brand: string;
+  model: string;
+  productionYear: number;
+  currentMileage: number;
+  modelCode?: string;
+  variant?: string;
+  color?: string;
+  customerName?: string;
+  customerPhone?: string;
+}
+
+/** POST /customer-vehicles — gắn VIN vào hồ sơ khách để đặt lịch hộ. */
+export async function createStaffCustomerVehicle(
+  payload: CreateStaffCustomerVehiclePayload,
+): Promise<StaffVehicleProfile> {
+  const { data } = await staffWorkshopHttp.post<StaffVehicleProfile>(
+    '/customer-vehicles',
+    payload,
+  );
+  return data;
+}
