@@ -2,7 +2,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -65,29 +66,38 @@ export function StaffHeader({
 
   const fullLogoStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 1 };
-    const opacity = interpolate(scrollY.get(), [40, 105], [1, 0], Extrapolation.CLAMP);
-    const translateY = interpolate(scrollY.get(), [40, 105], [0, -6], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const start = Math.max(24, threshold - 125);
+    const end = Math.max(start + 55, threshold - 55);
+    const opacity = interpolate(scrollY.get(), [start, end], [1, 0], Extrapolation.CLAMP);
+    const translateY = interpolate(scrollY.get(), [start, end], [0, -6], Extrapolation.CLAMP);
     return { opacity, transform: [{ translateY }] };
   });
 
   const compactEmblemStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 0 };
-    const opacity = interpolate(scrollY.get(), [75, 130], [0, 1], Extrapolation.CLAMP);
-    const scale = interpolate(scrollY.get(), [75, 130], [0.82, 1], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const start = Math.max(56, threshold - 85);
+    const end = Math.max(start + 55, threshold - 18);
+    const opacity = interpolate(scrollY.get(), [start, end], [0, 1], Extrapolation.CLAMP);
+    const scale = interpolate(scrollY.get(), [start, end], [0.82, 1], Extrapolation.CLAMP);
     return { opacity, transform: [{ scale }] };
   });
 
   const compactCenterStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 0 };
-    const opacity = interpolate(scrollY.get(), [75, 135], [0, 1], Extrapolation.CLAMP);
-    const translateY = interpolate(scrollY.get(), [75, 135], [10, 0], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const start = Math.max(56, threshold - 85);
+    const end = Math.max(start + 55, threshold - 18);
+    const opacity = interpolate(scrollY.get(), [start, end], [0, 1], Extrapolation.CLAMP);
+    const translateY = interpolate(scrollY.get(), [start, end], [10, 0], Extrapolation.CLAMP);
     return { opacity, transform: [{ translateY }] };
   });
 
   const collapsedShellStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 };
-    const threshold = canopyHeight ? Math.max(80, canopyHeight.get()) : 216;
-    const r = interpolate(scrollY.get(), [threshold - 2, threshold + 22], [0, 22], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const r = interpolate(scrollY.get(), [threshold - 4, threshold + 16], [0, 22], Extrapolation.CLAMP);
     return {
       borderBottomLeftRadius: r,
       borderBottomRightRadius: r,
@@ -96,15 +106,15 @@ export function StaffHeader({
 
   const collapsedMeshStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 0 };
-    const threshold = canopyHeight ? Math.max(80, canopyHeight.get()) : 216;
-    const opacity = interpolate(scrollY.get(), [threshold - 28, threshold + 18], [0, 1], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const opacity = interpolate(scrollY.get(), [threshold - 92, threshold - 6], [0, 1], Extrapolation.CLAMP);
     return { opacity };
   });
 
   const collapsedRimStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 0 };
-    const threshold = canopyHeight ? Math.max(80, canopyHeight.get()) : 216;
-    const opacity = interpolate(scrollY.get(), [threshold - 2, threshold + 22], [0, 1], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const opacity = interpolate(scrollY.get(), [threshold - 4, threshold + 16], [0, 1], Extrapolation.CLAMP);
     return { opacity };
   });
 
@@ -207,7 +217,80 @@ export function StaffHeader({
 }
 
 /**
- * Scroll-driven Obsidian-to-Royal-Cobalt Mesh Gradient Canopy wrapping role title + TodaySummaryBar KPIs.
+ * Guarantees that any scrollable screen has enough bottom slack to scroll completely past
+ * StaffOverview so the header finishes collapsing cleanly (never stuck half-collapsed at the bottom).
+ * Screens that already fit on 1 viewport stay unscrollable with 0 extra space.
+ */
+export function useCanopyScrollSlack(canopyHeight?: SharedValue<number>) {
+  const [spacerHeight, setSpacerHeight] = useState(0);
+  const spacerRef = useRef(0);
+  const viewportRef = useRef(0);
+  const contentRef = useRef(0);
+  const canopyPxRef = useRef(216);
+
+  const recompute = useCallback(() => {
+    const viewport = viewportRef.current;
+    const totalContent = contentRef.current;
+    if (viewport <= 0 || totalContent <= 0) return;
+    const naturalContent = Math.max(0, totalContent - spacerRef.current);
+    const naturalMaxScroll = naturalContent - viewport;
+    const minFullCollapseScroll = Math.max(120, canopyPxRef.current) + 24;
+    const next =
+      naturalMaxScroll > 4 && naturalMaxScroll < minFullCollapseScroll
+        ? Math.ceil(minFullCollapseScroll - naturalMaxScroll)
+        : 0;
+    if (Math.abs(next - spacerRef.current) > 2) {
+      spacerRef.current = next;
+      setSpacerHeight(next);
+    }
+  }, []);
+
+  const onScrollViewLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const height = Math.round(event.nativeEvent.layout.height);
+      if (height > 0 && height !== viewportRef.current) {
+        viewportRef.current = height;
+        recompute();
+      }
+    },
+    [recompute],
+  );
+
+  const onContentSizeChange = useCallback(
+    (_width: number, height: number) => {
+      const rounded = Math.round(height);
+      if (rounded > 0 && rounded !== contentRef.current) {
+        contentRef.current = rounded;
+        recompute();
+      }
+    },
+    [recompute],
+  );
+
+  const onCanopyHeightMeasured = useCallback(
+    (height: number) => {
+      const rounded = Math.round(height);
+      if (canopyHeight) {
+        canopyHeight.set(rounded);
+      }
+      if (rounded > 0 && Math.abs(rounded - canopyPxRef.current) > 1) {
+        canopyPxRef.current = rounded;
+        recompute();
+      }
+    },
+    [canopyHeight, recompute],
+  );
+
+  return {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  };
+}
+
+/**
+ * Scroll-driven Obsidian-to-Platinum Mesh Gradient Canopy wrapping role title + TodaySummaryBar KPIs.
  * High-contrast ice-white labels guarantee effortless outdoor sunlight legibility.
  */
 export function StaffOverview({
@@ -217,6 +300,7 @@ export function StaffOverview({
   action,
   scrollY,
   canopyHeight,
+  onHeightMeasured,
   children,
 }: {
   title: string;
@@ -225,13 +309,16 @@ export function StaffOverview({
   action?: ReactNode;
   scrollY?: SharedValue<number>;
   canopyHeight?: SharedValue<number>;
+  onHeightMeasured?: (height: number) => void;
   children?: ReactNode;
 }) {
   const heroInnerStyle = useAnimatedStyle(() => {
     if (!scrollY) return { opacity: 1 };
-    const opacity = interpolate(scrollY.get(), [0, 125], [1, 0.08], Extrapolation.CLAMP);
-    const scale = interpolate(scrollY.get(), [0, 125], [1, 0.96], Extrapolation.CLAMP);
-    const translateY = interpolate(scrollY.get(), [0, 125], [0, -10], Extrapolation.CLAMP);
+    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
+    const end = Math.max(115, threshold - 38);
+    const opacity = interpolate(scrollY.get(), [0, end], [1, 0.08], Extrapolation.CLAMP);
+    const scale = interpolate(scrollY.get(), [0, end], [1, 0.96], Extrapolation.CLAMP);
+    const translateY = interpolate(scrollY.get(), [0, end], [0, -10], Extrapolation.CLAMP);
     return {
       opacity,
       transform: [{ translateY }, { scale }],
@@ -242,8 +329,11 @@ export function StaffOverview({
     <View
       style={styles.canopy}
       onLayout={(e) => {
-        if (canopyHeight) {
-          canopyHeight.set(e.nativeEvent.layout.height);
+        const measured = e.nativeEvent.layout.height;
+        if (onHeightMeasured) {
+          onHeightMeasured(measured);
+        } else if (canopyHeight) {
+          canopyHeight.set(measured);
         }
       }}
     >

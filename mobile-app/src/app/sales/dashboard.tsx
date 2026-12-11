@@ -35,7 +35,7 @@ import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONT
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
-import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock } from '../../components/AutomotiveSurface';
 import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
@@ -160,6 +160,12 @@ function SalesWorkScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  } = useCanopyScrollSlack(canopyHeight);
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollY.set(event.contentOffset.y);
@@ -1036,6 +1042,7 @@ function SalesWorkScreen() {
       status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
       scrollY={scrollY}
       canopyHeight={canopyHeight}
+      onHeightMeasured={onCanopyHeightMeasured}
     >
       <TodaySummaryBar
         heading="Hôm nay tại Showroom"
@@ -1128,6 +1135,8 @@ function SalesWorkScreen() {
         <Animated.ScrollView
           style={{ flex: 1 }}
           ref={scrollRef}
+          onLayout={onScrollViewLayout}
+          onContentSizeChange={onContentSizeChange}
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentContainerStyle={styles.scrollContent}
@@ -1698,6 +1707,7 @@ function SalesWorkScreen() {
               </MotionPressable>
             </View>
           )}
+          {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
         </Animated.ScrollView>
       )}
 

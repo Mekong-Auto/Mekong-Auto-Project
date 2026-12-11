@@ -34,7 +34,7 @@ import {
   USE_MOCK_SOCKET,
 } from '../../services/socketService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
-import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -93,6 +93,12 @@ function TechnicianWorkScreen() {
   const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  } = useCanopyScrollSlack(canopyHeight);
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollY.set(event.contentOffset.y);
@@ -755,6 +761,7 @@ function TechnicianWorkScreen() {
         status={socketLabel}
         scrollY={scrollY}
         canopyHeight={canopyHeight}
+        onHeightMeasured={onCanopyHeightMeasured}
         action={
           <TouchableOpacity
             accessibilityRole="button"
@@ -910,6 +917,8 @@ function TechnicianWorkScreen() {
           keyExtractor={(item) => item.task_id}
           renderItem={renderTaskCard}
           ListHeaderComponent={listHeader}
+          onLayout={onScrollViewLayout}
+          onContentSizeChange={onContentSizeChange}
           onScroll={onScroll}
           scrollEventThrottle={16}
           ListEmptyComponent={
@@ -949,8 +958,13 @@ function TechnicianWorkScreen() {
             )
           }
           ListFooterComponent={
-            USE_WORKSHOP_TECH_API && pageCount > 1 ? (
-              <WorkshopTaskPager currentPage={currentPage} pageCount={pageCount} onChangePage={changePage} />
+            (USE_WORKSHOP_TECH_API && pageCount > 1) || spacerHeight > 0 ? (
+              <View>
+                {USE_WORKSHOP_TECH_API && pageCount > 1 && (
+                  <WorkshopTaskPager currentPage={currentPage} pageCount={pageCount} onChangePage={changePage} />
+                )}
+                {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
+              </View>
             ) : undefined
           }
           contentContainerStyle={styles.scrollContent}

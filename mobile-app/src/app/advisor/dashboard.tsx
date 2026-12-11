@@ -43,7 +43,7 @@ import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING, 
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
-import { StaffHeader, StaffOverview } from '../../components/StaffShell';
+import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, VehicleStage } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
@@ -101,6 +101,12 @@ export default function ServiceAdvisorIntakeScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  } = useCanopyScrollSlack(canopyHeight);
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollY.set(event.contentOffset.y);
@@ -817,6 +823,8 @@ export default function ServiceAdvisorIntakeScreen() {
 
       <Animated.ScrollView
         ref={scrollRef}
+        onLayout={onScrollViewLayout}
+        onContentSizeChange={onContentSizeChange}
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={styles.scrollContent}
@@ -841,6 +849,7 @@ export default function ServiceAdvisorIntakeScreen() {
           status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Dữ liệu mẫu'}
           scrollY={scrollY}
           canopyHeight={canopyHeight}
+          onHeightMeasured={onCanopyHeightMeasured}
         >
           <TodaySummaryBar
             heading="Tổng quan tiếp nhận"
@@ -1566,6 +1575,7 @@ export default function ServiceAdvisorIntakeScreen() {
             </MotionPressable>
           </View>
         )}
+        {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
       </Animated.ScrollView>
 
       <FloatingDock>
