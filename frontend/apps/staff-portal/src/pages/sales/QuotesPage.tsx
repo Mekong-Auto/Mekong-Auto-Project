@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented, formatDate, formatVND } from '@mekong/ui';
-import { AlertCircle, Ban, Check, Clock3, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
+import { Ban, Check, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
@@ -259,17 +259,12 @@ function ManagerDashboard({
                   : `${converted} báo giá đã liên kết hợp đồng.`}
             </p>
           </div>
-          <div className="mt-3 flex items-start gap-2 text-[10px] leading-4 text-muted">
-            <Clock3 size={13} className="mt-0.5 shrink-0" />
-            <p>Trạng thái “đã gửi khách” chưa có trong API nên không được tính vào tỷ lệ.</p>
-          </div>
         </Card>
       </div>
 
       <Card className="overflow-hidden">
         <div className="border-b border-line px-4 py-3">
           <h2 className="text-[13px] font-extrabold text-ink">Hiệu quả theo nhân viên</h2>
-          <p className="mt-1 text-[10px] text-muted">Thống kê theo người lập báo giá trong dữ liệu Sales API</p>
         </div>
         {employeeRows.length ? (
           <div className="overflow-x-auto">
@@ -440,9 +435,6 @@ function QuoteDetails({
                   : '—'}
               </span>
             </div>
-            <p className="mt-2 text-[11px] leading-5 text-muted">
-              Lý do xin chiết khấu chưa được lưu trong dữ liệu báo giá của Sales API.
-            </p>
           </div>
           {quote.rejectionReason ? (
             <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-[11px] leading-5 text-red-800">
@@ -458,13 +450,10 @@ function QuoteDetails({
                 {quote.approvedByManagerId ? ` · Quản lý ${quote.approvedByManagerId.slice(0, 8)}` : ''}
               </p>
             ) : null}
-            <p className="mt-2 text-[10px] leading-4 text-muted">
-              API hiện chưa cung cấp nhật ký các lần chỉnh sửa và gửi duyệt; phần trên chỉ hiển thị mốc thời gian có sẵn.
-            </p>
           </div>
           {isManager && quote.approvalStatus === 'PENDING' ? (
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-              <Button size="sm" variant="outline" disabled title="Sales API chưa có thao tác trả báo giá về nhân viên để chỉnh sửa.">
+              <Button size="sm" variant="outline" disabled>
                 Yêu cầu điều chỉnh
               </Button>
               <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onReject}>
@@ -751,12 +740,6 @@ export function QuotesPage() {
               Không tải được tên nhân viên; bảng vẫn hiển thị bằng mã nhân viên.
             </div>
           ) : null}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[11px] leading-5 text-sky-950">
-            <AlertCircle size={15} className="shrink-0" />
-            <p>
-              Phạm vi hiện tại là toàn bộ báo giá Sales API trả cho vai trò quản lý; API chưa giới hạn theo đội/chi nhánh. Backend cũng chưa lưu trạng thái gửi khách, lý do xin chiết khấu hoặc nhật ký chỉnh sửa; thao tác “Yêu cầu điều chỉnh” chưa có API trả báo giá về nhân viên.
-            </p>
-          </div>
         </>
       ) : null}
 
