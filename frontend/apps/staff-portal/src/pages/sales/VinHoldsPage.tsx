@@ -122,6 +122,7 @@ function reservationStatus(hold: VinReservationResponse): {
   tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand';
 } {
   if (isExpired(hold)) return { label: 'Quá hạn', tone: 'danger' };
+  if (isExpiringSoon(hold)) return { label: 'Sắp hết hạn', tone: 'warn' };
   const labels: Record<VinReservationStatus, { label: string; tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand' }> = {
     PENDING_DEPOSIT: { label: 'Chờ đặt cọc', tone: 'warn' },
     LOCKED: { label: 'Đang giữ', tone: 'success' },
@@ -155,6 +156,7 @@ function errorText(error: unknown, fallback: string): string {
 function ReservationDetails({
   hold,
   lead,
+  vehicle,
   staffName,
   canCancel,
   canExtend,
@@ -164,6 +166,7 @@ function ReservationDetails({
 }: {
   hold: VinReservationResponse;
   lead?: LeadResponse;
+  vehicle?: VinInventoryItem;
   staffName: string;
   canCancel: boolean;
   canExtend: boolean;
@@ -211,6 +214,18 @@ function ReservationDetails({
               <dt className="text-[10px] font-semibold text-muted">Nhân viên giữ</dt>
               <dd className="mt-1 text-[12px] font-bold text-ink">{staffName}</dd>
             </div>
+            <div>
+              <dt className="text-[10px] font-semibold text-muted">Dòng xe / phiên bản</dt>
+              <dd className="mt-1 text-[12px] font-bold text-ink">
+                {vehicle ? `${vehicle.modelName} · ${vehicle.variantName}` : 'Chưa có thông tin xe'}
+              </dd>
+            </div>
+            {vehicle ? (
+              <div>
+                <dt className="text-[10px] font-semibold text-muted">Màu / vị trí</dt>
+                <dd className="mt-1 text-[11px] text-ink">{vehicle.color} · {vehicle.location}</dd>
+              </div>
+            ) : null}
             <div>
               <dt className="text-[10px] font-semibold text-muted">Bắt đầu giữ</dt>
               <dd className="mt-1 text-[11px] text-ink">{formatDateTime(hold.createdAt)}</dd>
@@ -447,6 +462,7 @@ export function VinHoldsPage() {
       listVinReservations(accessToken, isManager && selectedStaffId ? selectedStaffId : undefined, signal),
     enabled: apiReady,
     staleTime: 20_000,
+    refetchInterval: isManager ? 60_000 : false,
   });
   const leadsQuery = useQuery({
     queryKey: ['sales', 'vin-hold-leads', user?.id],
@@ -1538,6 +1554,7 @@ export function VinHoldsPage() {
         <ReservationDetails
           hold={selectedHold}
           lead={leadsById.get(selectedHold.leadId)}
+          vehicle={inventoryByVin.get(selectedHold.vin)}
           staffName={staffNames.get(selectedHold.salesStaffId) ??
             (selectedHold.salesStaffId === user?.id ? user.displayName : `Nhân viên ${selectedHold.salesStaffId.slice(0, 8)}`)}
           canCancel={canCancel(selectedHold)}
