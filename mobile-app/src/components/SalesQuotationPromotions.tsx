@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { ApiRequestError } from '../services/axiosClient';
 import { salesService, type SalesPromotion, type SalesQuotationRecord } from '../services/salesService';
 import { COLORS, FONTS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { PaginationBar } from './PaginationBar';
 
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 const decimal = new Intl.NumberFormat('vi-VN');
@@ -107,14 +108,14 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
                   </Pressable>
                 );
               })}
-              <View style={styles.actions}>
-                {page > 1 && <Pressable style={styles.button} accessibilityRole="button" disabled={busy} onPress={() => showPage(page - 1)}>
-                  <Text style={styles.link}>Trang trước</Text>
-                </Pressable>}
-                {page < result.totalPages && <Pressable style={styles.button} accessibilityRole="button" disabled={busy} onPress={() => showPage(page + 1)}>
-                  <Text style={styles.link}>Trang sau</Text>
-                </Pressable>}
-              </View>
+              {(result.totalPages > 1 || page > 1) && (
+                <PaginationBar
+                  page={page}
+                  totalPages={Math.max(result.totalPages, page)}
+                  disabled={busy}
+                  onChangePage={showPage}
+                />
+              )}
             </>
           )}
         </View>

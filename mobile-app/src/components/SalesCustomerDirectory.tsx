@@ -7,7 +7,8 @@ import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-n
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
-import { StaffOverview } from './StaffShell';
+import { PaginationBar } from './PaginationBar';
+import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
 
 type Query = { text: string; page: number; sort: SalesCustomerSort };
 type LoadState<T> =
@@ -113,19 +114,11 @@ function CustomerResults({
         </Pressable>
       ))}
       {(totalPages > 1 || page > 1) && (
-        <View style={styles.paging}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Trang trước"
-            accessibilityState={{ disabled: page <= 1 }} disabled={page <= 1}
-            style={styles.textButton} onPress={() => onPage(page - 1)}>
-            <Text style={page <= 1 ? styles.support : styles.link}>Trang trước</Text>
-          </Pressable>
-          <Text style={styles.support}>Trang {page}/{Math.max(totalPages, page)}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Trang sau"
-            accessibilityState={{ disabled: page >= totalPages }} disabled={page >= totalPages}
-            style={styles.textButton} onPress={() => onPage(page + 1)}>
-            <Text style={page >= totalPages ? styles.support : styles.link}>Trang sau</Text>
-          </Pressable>
-        </View>
+        <PaginationBar
+          page={page}
+          totalPages={Math.max(totalPages, page)}
+          onChangePage={onPage}
+        />
       )}
     </View>
   );
@@ -170,6 +163,12 @@ export function SalesCustomerDirectory({
   const [query, setQuery] = useState<Query>({ text: '', page: 1, sort: 'createdAt,desc' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const scroll = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  const {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  } = useCanopyScrollSlack(canopyHeight);
 
   function search(text: string) {
     Keyboard.dismiss();
@@ -197,6 +196,8 @@ export function SalesCustomerDirectory({
       ref={scroll}
       style={styles.scroll}
       contentContainerStyle={styles.content}
+      onLayout={onScrollViewLayout}
+      onContentSizeChange={onContentSizeChange}
       onScroll={onScroll}
       scrollEventThrottle={16}
       automaticallyAdjustKeyboardInsets
@@ -209,6 +210,7 @@ export function SalesCustomerDirectory({
         status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
         scrollY={scrollY}
         canopyHeight={canopyHeight}
+        onHeightMeasured={onCanopyHeightMeasured}
       />
       {selectedId ? (
         <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
@@ -244,6 +246,7 @@ export function SalesCustomerDirectory({
           <CustomerResults key={JSON.stringify(query)} query={query} onOpen={openCustomer} onClear={clear} onPage={changePage} />
         </>
       )}
+      {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
     </Animated.ScrollView>
   );
 }
@@ -279,7 +282,6 @@ const styles = StyleSheet.create({
     gap: SPACING.xs, paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,
   },
   link: { ...TYPOGRAPHY.bodyBold, color: COLORS.brand700 },
-  paging: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.xs },
   detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
   contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
   loading: { paddingVertical: SPACING.xxl },

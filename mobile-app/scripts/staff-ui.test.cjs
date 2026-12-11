@@ -132,3 +132,17 @@ test('detectVehicleBodyType recognizes all 8 Toyota catalog body types including
   assert.equal(images.detectVehicleBodyType('Toyota Corolla Altis 1.8V'), 'SEDAN');
   assert.equal(images.getBodyTypeLabelVi('MPV'), 'MPV đa dụng');
 });
+
+test('PaginationBar builds compact numbered page tokens with ellipsis for large page counts', () => {
+  const { buildPaginationTokens } = load('components/PaginationBar.tsx', (name) => {
+    if (name === 'react-native') return { StyleSheet: { create: (styles) => styles } };
+    if (name === '../theme/tokens') return { AUTOMOTIVE: {}, COLORS: {}, FONTS: {}, MOTION: {}, RADIUS: {}, SHADOWS: {}, SPACING: {}, STAFF_CONTENT: {} };
+    return {};
+  });
+  assert.deepEqual([...buildPaginationTokens(1, 5)], [1, 2, 3, 4, 5]);
+  assert.deepEqual([...buildPaginationTokens(1, 11)], [1, 2, 3, 4, 'ellipsis-right', 11]);
+  assert.deepEqual([...buildPaginationTokens(4, 11)], [1, 2, 3, 4, 5, 'ellipsis-right', 11]);
+  assert.deepEqual([...buildPaginationTokens(5, 99)], [1, 'ellipsis-left', 4, 5, 6, 'ellipsis-right', 99]);
+  assert.deepEqual([...buildPaginationTokens(250, 251)], [1, 'ellipsis-left', 248, 249, 250, 251]);
+  assert.deepEqual([...buildPaginationTokens(120, 251, true)], [1, 'ellipsis-left', 120, 'ellipsis-right', 251]);
+});
