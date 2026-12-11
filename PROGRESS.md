@@ -2,6 +2,8 @@
 
 ## Bàn giao source lên nhánh mới — 12/12/2026
 
+- Theo đính chính của người dùng, đích triển khai của nhóm là Docker. Đã bổ sung hướng dẫn Compose fresh/existing, Docker-native và helper `sales_docker_db.py` chạy SQL trong container bằng Unix socket, backup ngoài repo và tách manifest/backfill. Windows DB đã cập nhật không đồng nghĩa Docker volume đã cập nhật; chưa tác động volume existing của người dùng.
+- Bộ Docker mở rộng đã **30 case PASS**, kiểm cả helper/backup restore/migration replay/backfill qua container. Code BE/FE không đổi trong lần bổ sung Docker; giữ kết quả gói nền 564 BE/55 FE. Hướng dẫn có cách dùng Docker-native không cần Python/psql host và helper Python tùy chọn có backup tự động.
 - Nhánh `feature/sales-lead-contact-delivery` từ `53240d0`. Đã tích hợp develop `b99609f`, test-drive `411d1cc`, báo giá `4d0e3ab`; giữ cả catalog adapter mới và batch lookup P26. Người dùng giao Leader trực tiếp đóng gói/commit/push, loại trừ file prompt và dữ liệu máy cá nhân.
 - Source có seed 400 contact từ đúng Customer, không gán contact giả cho 600 Lead còn lại; migration `026_sales_vin_mhf.sql`; bộ input/backfill manifest thủ công mặc định ROLLBACK, hướng dẫn [LEAD_CONTACT_DELIVERY.md](<Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md>) và test Docker tái lập. Không backfill tự động trong bootstrap hoặc tự gán lịch sử chuyển đổi.
 - Windows DB `mekong_sales` đã nâng qua pgAdmin theo lệnh: DDL019–025, 400 contact, bốn CHECK VIN MHF; tổng 1000 Lead/400 Customer giữ nguyên. Đã kiểm backup restore, rollback/replay/checksum và JAR validate/health trên clone. Evidence ngoài repo `%TEMP%\mekong-sales-db-sync-20261212\`. Không đổi DB Identity/Vehicle/Docker volume gốc, không chạy API live/FE/MinIO trong đợt này.

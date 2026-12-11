@@ -2,6 +2,58 @@
 
 Gói này đi theo source khi clone. Nó không sao chép DB hoặc credential của máy người phát triển. Mỗi môi trường phải chạy migration phù hợp trước khi dùng JAR mới.
 
+## Dành cho nhóm chạy Docker Compose
+
+**DB cần cập nhật là DB trong container `mekong-postgres-17`, không phải PostgreSQL Windows của máy host.** Việc cập nhật Windows DB qua pgAdmin trước đây không nâng cấp volume Docker. Helper `sales_docker_db.py` dùng Unix socket trong đúng container, không dùng cổng 5432/credential của host và không cần cài `psql` trên host. Cần Python 3 và Docker CLI.
+
+### Volume Docker mới, chưa có dữ liệu
+
+Từ root repo, cấu hình `.env` của nhóm rồi chạy:
+
+```powershell
+docker compose -f devops/docker/docker-compose.yml up -d postgres
+docker compose -f devops/docker/docker-compose.yml run --rm database-init
+```
+
+`database-init` mount SQL từ source hiện tại ở `/scripts`, chạy base/seed cho DB FRESH và các migration Sales đến 026. Seed mới cho kết quả 1.000 Lead/400 contact; bootstrap không tự backfill DB existing. Nếu bất kỳ DB nào legacy/unknown, preflight toàn cục dừng trước ghi: không bỏ guard, chạy quy trình nâng cấp đúng service. Không dùng `down -v` để xử lý lỗi DB.
+
+### Volume Docker existing
+
+Các lệnh sau chỉ thao tác DB `mekong_sales` trong container đã chọn. Helper không tự start/stop service, không xóa volume; dừng ứng dụng ghi và kiểm backup/restore trên bản sao trước bước migration.
+
+Nếu host chỉ có Docker, có thể chạy migration bằng service `database-init` một lần, **sau khi đã backup/restore và xác nhận schema v2**. Cách này vẫn dùng mount `/scripts` và credential của Compose, không cài Python/psql trên host, không gọi bootstrap toàn bộ service:
+
+```powershell
+docker compose -f devops/docker/docker-compose.yml run --rm --no-deps --entrypoint /bin/sh database-init -c 'set -eu; for sql in /scripts/migrations/[0-9][0-9][0-9]_sales*.sql; do psql -X -w -h "$PGHOST" -U "$POSTGRES_USER" -d mekong_sales -v ON_ERROR_STOP=1 -f "$sql"; done'
+```
+
+Hoặc dùng helper Python để có backup ngoài repo tự động và lệnh kiểm tra/backfill thuận tiện:
+
+```powershell
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' check
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' backup
+# Chỉ sau khi đã xác định v2, kiểm restore và duyệt migration:
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' migrate
+```
+
+Có thể thêm `--container <tên-container>` và `--user <role-DB>` nếu khác mặc định. User mặc định lấy từ `POSTGRES_USER` trong container; password chỉ tồn tại trong child environment, không in ra. `backup` tạo Custom dump + SHA-256 ngoài repo. `migrate` và `run` luôn tạo backup mới trước khi thực thi SQL, dừng ở lỗi đầu tiên; các file migration có transaction riêng. Legacy v1 bị guard002 từ chối, không tự nâng cấp hoặc seed lại.
+
+Để bổ sung contact cho DB existing, làm đúng bước xác minh/duyệt manifest ở mục dưới, sau đó chạy bằng container:
+
+```powershell
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' run --file 'Data Mekong-Auto/postgresql/upgrades/sales_lead_contact_backfill_input.sql'
+# Nạp file manifest SQL riêng của môi trường, đã xác minh và duyệt UUID:
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' run --file '<approved-manifest.sql>'
+# Diễn tập: mặc định ROLLBACK
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' run --file 'Data Mekong-Auto/postgresql/upgrades/sales_lead_contact_backfill.sql'
+# Chỉ khi kết quả diễn tập và phạm vi đã được duyệt:
+python 'Data Mekong-Auto/postgresql/upgrades/sales_docker_db.py' run --file 'Data Mekong-Auto/postgresql/upgrades/sales_lead_contact_backfill.sql' --commit-backfill
+```
+
+`--commit-backfill` chỉ đổi câu ROLLBACK cuối của đúng script được đóng gói; không sửa guard và không cho chạy base03 trên existing. Không commit manifest, dump hoặc credential môi trường lên Git. Bước nạp manifest là thao tác ghi riêng, không được coi là đã chạy thử chỉ vì bước backfill mặc định rollback.
+
+Khi DB sẵn sàng, rebuild ứng dụng theo cấu hình Compose của nhóm. Sales trong Compose dùng hostname `postgres:5432` của mạng Docker. Nếu host có Windows PostgreSQL chiếm 5432 thì container mapping `5432:5432` không khởi động được: giải quyết port theo cấu hình môi trường trước, không nhầm Windows DB là Docker DB và không tự dừng/xóa DB khác.
+
 ## Thành phần
 
 - `../03_sales.sql`: schema/seed cho DB **mới, trống**. 400 Lead liên kết Customer lấy contact từ đúng Customer; 600 Lead chưa có nguồn vẫn để NULL. `ON CONFLICT` không sửa Lead đã tồn tại. Không chạy lại file nền để nâng cấp DB existing.
@@ -14,7 +66,7 @@ Gói này đi theo source khi clone. Nó không sao chép DB hoặc credential c
 
 1. Dừng các ứng dụng ghi; backup Custom và kiểm restore trên bản sao PostgreSQL 17. Giữ checksum, UUID, số dòng và dữ liệu nghiệp vụ trước/sau ngoài repo.
 2. Xác định schema. Legacy v1 phải theo `README.md` trong thư mục này; không bỏ guard của `002_sales.sql` để chạy ép. Schema v2 chạy các migration Sales còn thiếu theo thứ tự. Không chạy nhầm migration của service khác.
-3. Ví dụ PowerShell từ root repo, dùng thông tin kết nối qua cấu hình libpq đã có, không ghi mật khẩu trong lệnh:
+3. Với nhóm Docker, dùng helper ở mục trên. Ví dụ dưới chỉ dành cho PostgreSQL host có `psql`/libpq đã cấu hình, không dùng để xác nhận volume Docker đã nâng cấp:
 
 ```powershell
 $salesMigrations = Get-ChildItem -LiteralPath 'Data Mekong-Auto/postgresql/migrations' -File |

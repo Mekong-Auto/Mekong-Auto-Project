@@ -2,6 +2,10 @@
 
 ## Gói chia sẻ source — 12/12/2026
 
+**Đính chính môi trường:** nhóm chạy Docker Compose. Lượt cập nhật Windows DB ở phần lịch sử không cập nhật volume Docker. Gói bổ sung đường Docker-native và helper `sales_docker_db.py`: chạy đúng container/socket, backup Custom + SHA-256 ngoài repo trước SQL ghi, lọc migration Sales, chạy manifest/backfill có rollback mặc định. Không tự cập nhật volume Docker existing; cần chạy quy trình trong hướng dẫn ở môi trường đó.
+
+Kiểm bổ sung Docker: **30 case PASS**, gồm check đúng socket, backup/restore 1.000 Lead, migration replay và backfill rollback/commit chạy bằng helper. Evidence `%TEMP%\mekong-contact-delivery-docker-cli-test.log`; không chạy lại BE/FE vì lần bổ sung này chỉ đổi helper/test SQL và tài liệu, không đổi production BE/FE.
+
 Nhánh mới `feature/sales-lead-contact-delivery` từ `53240d0`, chứa các merge develop/test-drive/báo giá và code P26 đang bàn giao. Theo yêu cầu người dùng, Leader trực tiếp đóng gói/kiểm thử/commit/push lên nhánh mới; file prompt và toàn bộ backup/log/credential local nằm ngoài commit.
 
 Kiểm bản đóng gói ngày 12/12: **26 case SQL/PostgreSQL17 PASS**, **564/564 Sales JDK21 PASS**, **55/55 Sales FE PASS** (một worker, không file parallelism), Staff TypeScript/build PASS. Lượt FE song song có 3 lỗi/timeout, lượt tuần tự sau Maven đạt mà không nới assertion hoặc bỏ test. Evidence ngoài repo: `%TEMP%\mekong-contact-delivery-package-test.log`, `mekong-contact-delivery-maven.log`, `mekong-contact-delivery-fe-sequential.log`, `mekong-contact-delivery-fe-build.log`.

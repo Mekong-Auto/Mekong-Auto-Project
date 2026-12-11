@@ -2,6 +2,8 @@
 
 Tài liệu này mô tả cách build Docker image, cấu hình biến môi trường, smoke test tối thiểu và các blocker hiện hữu của `backend/sales-service`.
 
+DB Sales của nhóm Docker phải được nâng cấp trong container/volume của Compose, không phải PostgreSQL Windows trên host. Xem [hướng dẫn migration và contact qua Docker](../../Data%20Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md). Có helper chạy SQL/backup trong container, không cần cài `psql` trên host; DB existing cần xác minh manifest trước backfill.
+
 ---
 
 ## 1. Build Docker Image

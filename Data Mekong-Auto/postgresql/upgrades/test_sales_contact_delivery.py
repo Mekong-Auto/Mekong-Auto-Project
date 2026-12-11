@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -41,6 +42,17 @@ def main():
             raise AssertionError(label)
         checks.append(label)
         print('PASS ' + label, flush=True)
+
+    def docker_cli(action, *arguments):
+        result = subprocess.run([sys.executable, str(upgrades / 'sales_docker_db.py'),
+                                 action, '--container', name, '--backup-dir', str(evidence),
+                                 *map(str, arguments)], capture_output=True, timeout=180)
+        out = (result.stdout + result.stderr).decode('utf-8', errors='replace')
+        with (evidence / 'docker-cli.log').open('a', encoding='utf-8') as log:
+            log.write(out + '\n')
+        if result.returncode:
+            raise AssertionError(out)
+        return out
 
     seed = (sql_dir / '03_sales.sql').read_text(encoding='utf-8-sig')
     ddl = seed[:seed.index('-- 9. SEED DATA')].rstrip() + '\nCOMMIT;\n'
@@ -104,6 +116,22 @@ FROM generate_series(1,6) n;
         counts = query("SELECT count(*),count(*) FILTER(WHERE contact_full_name IS NOT NULL AND contact_phone IS NOT NULL),count(*) FILTER(WHERE customer_id IS NULL AND contact_full_name IS NULL AND contact_phone IS NULL) FROM leads;")
         check('fresh_seed_1000_leads_400_contacts_600_unknown', counts == '1000|400|600')
         check('fresh_seed_keeps_conversion_unknown', query('SELECT count(*) FROM leads WHERE customer_converted_at IS NOT NULL OR customer_converted_by IS NOT NULL;') == '0')
+        check('docker_cli_targets_container_socket', 'DATABASE=mekong_sales (container Unix socket' in docker_cli('check'))
+        backup_out = docker_cli('backup')
+        backup_path = Path(next(line.split('=', 1)[1] for line in backup_out.splitlines() if line.startswith('BACKUP_FILE=')))
+        check('docker_cli_custom_backup_created', backup_path.read_bytes().startswith(b'PGDMP'))
+        query('CREATE DATABASE helper_restore;', db='postgres')
+        copied = docker('cp', str(backup_path), name + ':/tmp/helper-backup.dump')
+        if copied.returncode:
+            raise AssertionError(copied.stderr.decode(errors='replace'))
+        restored = docker('exec', name, 'pg_restore', '--exit-on-error', '-U', 'postgres',
+                          '-d', 'helper_restore', '/tmp/helper-backup.dump')
+        if restored.returncode:
+            raise AssertionError(restored.stderr.decode(errors='replace'))
+        check('docker_cli_backup_restores_1000_leads', query('SELECT count(*) FROM leads;', db='helper_restore') == '1000')
+        before = snapshot()
+        docker_cli('migrate')
+        check('docker_cli_migration_replay_preserves_rows', snapshot() == before)
         before = snapshot()
         query((sql_dir / 'migrations' / '026_sales_vin_mhf.sql').read_text())
         check('vin_migration_replay_preserves_rows_and_xmin', snapshot() == before)
@@ -128,9 +156,10 @@ FROM generate_series(1,6) n;
         query(manifest)
         check('manifest_only_three_missing_contacts_with_known_source', query('SELECT count(*) FROM migration_input.lead_contact_manifest;') == '3')
         before = snapshot()
-        query(rehearsal)
+        docker_cli('run', '--file', upgrades / 'sales_lead_contact_backfill.sql')
         check('default_rollback_preserves_rows_xmin_timestamp', snapshot() == before)
-        check('commit_changes_three_rows', 'CONTACT_BACKFILL_UPDATED=3' in query(commit))
+        check('commit_changes_three_rows', 'CONTACT_BACKFILL_UPDATED=3' in docker_cli(
+            'run', '--file', upgrades / 'sales_lead_contact_backfill.sql', '--commit-backfill'))
         check('existing_name_preserved', query("SELECT contact_full_name,contact_phone FROM leads WHERE lead_id='20000000-0000-4000-8000-000000000002';") == 'Preserved name|0900000001')
         check('existing_phone_preserved', query("SELECT contact_full_name,contact_phone FROM leads WHERE lead_id='20000000-0000-4000-8000-000000000003';") == 'Fixture Customer|0900999999')
         check('no_source_rows_untouched', query("SELECT count(*) FROM leads WHERE lead_id IN ('20000000-0000-4000-8000-000000000004','20000000-0000-4000-8000-000000000005') AND contact_full_name IS NULL AND contact_phone IS NULL;") == '2')
