@@ -4,6 +4,7 @@ import { ApprovalsPage } from '../pages/management/ApprovalsPage';
 import { SalesCustomersRoute } from '../pages/sales/SalesCustomersRoute';
 import { SalesLeadsRoute } from '../pages/sales/SalesLeadsRoute';
 import { SalesReportRoute } from '../pages/sales/SalesReportRoute';
+import { CreateQuotePage } from '../pages/sales/CreateQuotePage';
 import { QuotesPage } from '../pages/sales/QuotesPage';
 import { TestDrivesPage } from '../pages/sales/TestDrivesPage';
 import { VinHoldsPage } from '../pages/sales/VinHoldsPage';
@@ -35,6 +36,14 @@ export const salesRoutes: RouteObject[] = [
     element: (
       <RequirePermission permission="LEAD_VIEW">
         <TestDrivesPage />
+      </RequirePermission>
+    ),
+  },
+  {
+    path: 'sales/quotes/new',
+    element: (
+      <RequirePermission permission="QUOTE_CREATE">
+        <CreateQuotePage />
       </RequirePermission>
     ),
   },

@@ -6,35 +6,93 @@ export interface QuotationListResult {
   meta: PaginationMeta;
 }
 
+function isAmount(value: unknown): value is number | string {
+  if (typeof value !== 'number' && typeof value !== 'string') return false;
+  return String(value).trim().length > 0 && Number.isFinite(Number(value));
+}
+
+function isQuotationResponse(value: unknown): value is QuotationResponse {
+  if (!value || typeof value !== 'object') return false;
+  const quotation = value as Record<string, unknown>;
+  return (
+    typeof quotation.id === 'string' &&
+    typeof quotation.leadId === 'string' &&
+    typeof quotation.salesStaffId === 'string' &&
+    typeof quotation.quotationCode === 'string' &&
+    typeof quotation.variantId === 'number' &&
+    Number.isInteger(quotation.variantId) &&
+    isAmount(quotation.basePrice) &&
+    isAmount(quotation.discountAmount) &&
+    isAmount(quotation.accessoriesAmount) &&
+    isAmount(quotation.registrationFeeEstimated) &&
+    isAmount(quotation.insuranceEstimated) &&
+    isAmount(quotation.totalAmount) &&
+    typeof quotation.requiresManagerApproval === 'boolean' &&
+    ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'].includes(String(quotation.approvalStatus)) &&
+    typeof quotation.createdAt === 'string' &&
+    typeof quotation.versionNo === 'number' &&
+    Number.isInteger(quotation.versionNo) &&
+    (quotation.validUntil === null || typeof quotation.validUntil === 'string')
+  );
+}
+
 async function listQuotationPage(
-  leadId: string,
-  page: number,
   accessToken: string,
+  page: number,
+  leadId?: string,
+  signal?: AbortSignal,
 ): Promise<QuotationListResult> {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: '100',
+    sort: 'createdAt,desc',
+  });
+  if (leadId) params.set('leadId', leadId);
   const payload = await getSalesApi<QuotationResponse[]>(
     'quotations',
     accessToken,
-    new URLSearchParams({ leadId, page: String(page), pageSize: '100', sort: 'createdAt,desc' }),
+    params,
+    signal,
   );
-  if (!Array.isArray(payload.data) || !payload.meta || typeof payload.meta !== 'object') {
+  if (
+    !Array.isArray(payload.data) ||
+    payload.data.some((quotation) => !isQuotationResponse(quotation)) ||
+    !payload.meta ||
+    typeof payload.meta !== 'object'
+  ) {
     throw new SalesApiError('Sales API trả về danh sách báo giá không đúng cấu trúc mong đợi.');
   }
   return { items: payload.data, meta: payload.meta };
 }
 
-export async function listLeadQuotations(leadId: string, accessToken: string): Promise<QuotationListResult> {
-  const firstPage = await listQuotationPage(leadId, 1, accessToken);
+async function listAllQuotationPages(
+  accessToken: string,
+  leadId?: string,
+  signal?: AbortSignal,
+): Promise<QuotationListResult> {
+  const firstPage = await listQuotationPage(accessToken, 1, leadId, signal);
   if (firstPage.meta.totalPages <= 1) return firstPage;
 
   const otherPages = await Promise.all(
     Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
-      listQuotationPage(leadId, index + 2, accessToken),
+      listQuotationPage(accessToken, index + 2, leadId, signal),
     ),
   );
   return {
     items: [...firstPage.items, ...otherPages.flatMap((page) => page.items)],
     meta: firstPage.meta,
   };
+}
+
+export async function listQuotations(
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<QuotationListResult> {
+  return listAllQuotationPages(accessToken, undefined, signal);
+}
+
+export async function listLeadQuotations(leadId: string, accessToken: string): Promise<QuotationListResult> {
+  return listAllQuotationPages(accessToken, leadId);
 }
 
 export async function createQuotation(
@@ -44,6 +102,21 @@ export async function createQuotation(
   const payload = await postSalesApi<QuotationResponse>('quotations', accessToken, request);
   if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
     throw new SalesApiError('Sales API trả về báo giá vừa tạo không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function submitQuotation(
+  id: string,
+  accessToken: string,
+): Promise<QuotationResponse> {
+  const payload = await postSalesApi<QuotationResponse>(
+    `quotations/${encodeURIComponent(id)}/submit`,
+    accessToken,
+    {},
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về báo giá đã trình duyệt không đúng cấu trúc mong đợi.');
   }
   return payload.data;
 }

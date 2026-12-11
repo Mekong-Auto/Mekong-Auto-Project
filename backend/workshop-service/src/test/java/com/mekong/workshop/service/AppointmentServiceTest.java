@@ -315,7 +315,9 @@ class AppointmentServiceTest {
     void rescheduleKeepsStateAndAuditsOldAndNewTime() {
         UUID id = UUID.randomUUID();
         LocalDateTime oldDate = futureSlot();
-        LocalDateTime newDate = oldDate.plusDays(2);
+        LocalDateTime candidateDate = oldDate.plusDays(1);
+        LocalDateTime newDate = candidateDate.getDayOfWeek() == DayOfWeek.SUNDAY
+                ? candidateDate.plusDays(1) : candidateDate;
         Appointment appointment = new Appointment();
         appointment.setId(id);
         appointment.setVin(VIN);

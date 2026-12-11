@@ -70,7 +70,7 @@ describe('Lead UI integration with Sales APIs', () => {
         saved = true;
         return response(newLead, 201);
       }
-      if (url.pathname.endsWith('/vehicles/models'))
+      if (url.pathname.endsWith('/sales/vehicle-catalog/models'))
         return response([
           {
             id: 1,
