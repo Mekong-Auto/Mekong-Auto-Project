@@ -12,7 +12,8 @@ public class VinReservationMapper {
         return new VinReservationResponse(reservation.getId(), reservation.getVin(), reservation.getLeadId(),
                 reservation.getQuotationId(), reservation.getSalesStaffId(), reservation.getApprovedByManagerId(),
                 reservation.getDepositId(), reservation.getHoldType(), reservation.getStatus(), utc(reservation.getExpiresAt()),
-                reservation.getReleaseReason(), utc(reservation.getCreatedAt()), utc(reservation.getUpdatedAt()));
+                reservation.getReleaseReason(), utc(reservation.getCreatedAt()), utc(reservation.getUpdatedAt()),
+                reservation.getNote());
     }
 
     private static OffsetDateTime utc(OffsetDateTime value) {

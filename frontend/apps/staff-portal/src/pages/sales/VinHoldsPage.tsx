@@ -1,127 +1,1259 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, CarFront, Clock3, Plus } from 'lucide-react';
-import { vinHolds as seed } from '../../data/mock';
-import { Badge, Button, Card, EmptyState, PageHeader, Segmented, buttonClass } from '@mekong/ui';
-import { formatDateTime } from '@mekong/ui';
-import { statusOf } from '../../shared/lib/status';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
+import {
+  Ban,
+  CarFront,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Eye,
+  History,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  PageHeader,
+  SearchInput,
+  Segmented,
+  StatCard,
+  formatDateTime,
+} from '@mekong/ui';
+import type {
+  LeadAssignee,
+  LeadListFilters,
+  LeadResponse,
+} from '../../features/sales/types';
+import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
+import { listQuotations } from '../../features/sales/services/quotations';
+import {
+  cancelVinReservation,
+  createVinReservation,
+  listVinInventory,
+  listVinReservations,
+} from '../../features/sales/services/vin-reservations';
+import type {
+  VinHoldType,
+  VinInventoryItem,
+  VinReservationResponse,
+  VinReservationStatus,
+} from '../../features/sales/services/vin-reservations';
 
-function remaining(iso: string): { text: string; expired: boolean } {
-  const diff = new Date(iso).getTime() - Date.now();
-  const expired = diff < 0;
-  const minutes = Math.abs(Math.round(diff / 60000));
-  const hours = Math.floor(minutes / 60);
-  const text = expired
-    ? `Quá hạn ${hours > 0 ? `${hours} giờ` : `${minutes} phút`}`
-    : hours > 0
-      ? `Còn ${hours} giờ ${minutes % 60} phút`
-      : `Còn ${minutes} phút`;
-  return { text, expired };
+type PageTab = 'INVENTORY' | 'RESERVATIONS';
+type ReservationFilter = 'ALL' | 'ACTIVE' | 'SOON' | 'EXPIRED' | 'CONVERTED' | 'CANCELLED';
+type InventoryStatusFilter =
+  | 'ALL'
+  | 'IN_WAREHOUSE'
+  | 'DISPLAY'
+  | 'INCOMING'
+  | 'HOLD'
+  | 'TEST_DRIVE'
+  | 'SOLD'
+  | 'DELIVERED';
+
+const INVENTORY_PAGE_SIZE = 5;
+const SOON_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const leadFilters: LeadListFilters = {
+  page: 1,
+  pageSize: 100,
+  q: '',
+  status: '',
+  source: '',
+  priority: '',
+  overdue: false,
+  sort: 'createdAt,desc',
+};
+
+function isActive(hold: VinReservationResponse): boolean {
+  return hold.status === 'PENDING_DEPOSIT' || hold.status === 'LOCKED';
+}
+
+function isExpiringSoon(hold: VinReservationResponse, now = Date.now()): boolean {
+  const expiry = new Date(hold.expiresAt).getTime();
+  return isActive(hold) && expiry > now && expiry - now <= SOON_WINDOW_MS;
+}
+
+function customerName(lead?: LeadResponse): string {
+  return lead?.customer?.fullName ?? lead?.contactFullName ?? lead?.leadCode ?? 'Chưa có thông tin khách';
+}
+
+function inventoryState(vehicle: VinInventoryItem): {
+  label: string;
+  tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand';
+} {
+  if (vehicle.canReserveStockHold || vehicle.canReservePreOrder) {
+    return { label: 'Còn xe', tone: 'success' };
+  }
+  if (vehicle.hasActiveReservation) return { label: 'Đã giữ', tone: 'warn' };
+  if (vehicle.hasContract || vehicle.status === 'SOLD' || vehicle.status === 'DELIVERED') {
+    return { label: 'Đã giao dịch', tone: 'neutral' };
+  }
+  return { label: 'Không khả dụng', tone: 'danger' };
+}
+
+function inventoryStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    INCOMING: 'Đang về',
+    IN_WAREHOUSE: 'Trong kho',
+    DISPLAY: 'Trưng bày',
+    HOLD: 'Đang giữ',
+    TEST_DRIVE: 'Xe lái thử',
+    SOLD: 'Đã bán',
+    DELIVERED: 'Đã giao',
+  };
+  return labels[status] ?? status;
+}
+
+function reservationStatus(status: VinReservationStatus): {
+  label: string;
+  tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand';
+} {
+  const labels: Record<VinReservationStatus, { label: string; tone: 'neutral' | 'warn' | 'success' | 'danger' | 'brand' }> = {
+    PENDING_DEPOSIT: { label: 'Chờ đặt cọc', tone: 'warn' },
+    LOCKED: { label: 'Đang giữ', tone: 'success' },
+    EXPIRED: { label: 'Hết hạn', tone: 'neutral' },
+    CANCELLED: { label: 'Đã giải phóng', tone: 'danger' },
+    CONVERTED_CONTRACT: { label: 'Đã chuyển hợp đồng', tone: 'brand' },
+  };
+  return labels[status];
+}
+
+function holdTypeLabel(holdType: VinHoldType): string {
+  return holdType === 'PRE_ORDER_INCOMING' ? 'Xe đang về' : 'Xe có sẵn';
+}
+
+function remainingText(expiresAt: string): string {
+  const remaining = new Date(expiresAt).getTime() - Date.now();
+  if (remaining <= 0) return 'Đã quá hạn';
+  const minutes = Math.floor(remaining / 60_000);
+  const days = Math.floor(minutes / (24 * 60));
+  const hours = Math.floor((minutes % (24 * 60)) / 60);
+  const restMinutes = minutes % 60;
+  if (days) return `Còn ${days} ngày ${hours} giờ`;
+  if (hours) return `Còn ${hours} giờ ${restMinutes} phút`;
+  return `Còn ${Math.max(1, restMinutes)} phút`;
+}
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function ReservationDetails({
+  hold,
+  lead,
+  staffName,
+  canCancel,
+  onCancel,
+  onClose,
+}: {
+  hold: VinReservationResponse;
+  lead?: LeadResponse;
+  staffName: string;
+  canCancel: boolean;
+  onCancel: () => void;
+  onClose: () => void;
+}) {
+  const status = reservationStatus(hold.status);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vin-reservation-detail-title"
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
+      >
+        <header className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div>
+            <p className="font-mono text-[10px] font-bold uppercase tracking-wide text-brand-700">
+              {hold.id.slice(0, 8)}
+            </p>
+            <h2 id="vin-reservation-detail-title" className="mt-1 text-[17px] font-extrabold text-ink">
+              Chi tiết giữ VIN
+            </h2>
+          </div>
+          <button type="button" aria-label="Đóng" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-slate-100">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
+            <div>
+              <p className="font-mono text-[13px] font-extrabold tracking-wide text-ink">{hold.vin}</p>
+              <p className="mt-1 text-[10px] text-muted">{holdTypeLabel(hold.holdType)}</p>
+            </div>
+            <Badge tone={status.tone}>{status.label}</Badge>
+          </div>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <div>
+              <dt className="text-[10px] font-semibold text-muted">Khách hàng / Lead</dt>
+              <dd className="mt-1 text-[12px] font-bold text-ink">{customerName(lead)}</dd>
+              <dd className="mt-0.5 text-[10px] text-muted">{lead?.leadCode ?? hold.leadId}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold text-muted">Nhân viên giữ</dt>
+              <dd className="mt-1 text-[12px] font-bold text-ink">{staffName}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold text-muted">Bắt đầu giữ</dt>
+              <dd className="mt-1 text-[11px] text-ink">{formatDateTime(hold.createdAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] font-semibold text-muted">Hết hạn theo backend</dt>
+              <dd className="mt-1 text-[11px] font-bold text-ink">{formatDateTime(hold.expiresAt)}</dd>
+            </div>
+            {hold.quotationId ? (
+              <div>
+                <dt className="text-[10px] font-semibold text-muted">Mã báo giá liên kết</dt>
+                <dd className="mt-1 font-mono text-[11px] text-ink">{hold.quotationId}</dd>
+              </div>
+            ) : null}
+            {hold.note ? (
+              <div className="sm:col-span-2">
+                <dt className="text-[10px] font-semibold text-muted">Ghi chú</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-[11px] text-ink">{hold.note}</dd>
+              </div>
+            ) : null}
+            {hold.releaseReason ? (
+              <div className="sm:col-span-2">
+                <dt className="text-[10px] font-semibold text-muted">Lý do giải phóng</dt>
+                <dd className="mt-1 text-[11px] text-ink">{hold.releaseReason}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {canCancel ? (
+            <div className="flex justify-end border-t border-line pt-4">
+              <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+                <Ban size={14} /> Giải phóng VIN
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CancelReservationDialog({
+  hold,
+  isPending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  hold: VinReservationResponse;
+  isPending: boolean;
+  error: string;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vin-release-dialog-title"
+        className="w-full max-w-lg rounded-2xl border border-line bg-white shadow-2xl"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onConfirm(reason.trim());
+          }}
+        >
+          <header className="flex items-center justify-between border-b border-line px-5 py-4">
+            <div>
+              <p className="font-mono text-[10px] font-bold text-brand-700">{hold.vin}</p>
+              <h2 id="vin-release-dialog-title" className="mt-1 text-[16px] font-extrabold text-ink">
+                Giải phóng VIN
+              </h2>
+            </div>
+            <button type="button" aria-label="Đóng" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-slate-100">
+              <X size={18} />
+            </button>
+          </header>
+          <div className="space-y-3 p-5">
+            {error ? (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                {error}
+              </p>
+            ) : null}
+            <label className="block text-[11px] font-bold text-ink">
+              Lý do <span className="font-normal text-muted">(không bắt buộc)</span>
+              <textarea
+                maxLength={500}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                className="mt-1.5 min-h-24 w-full rounded-xl border border-line px-3 py-2 text-[12px] font-normal text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              />
+            </label>
+          </div>
+          <footer className="flex justify-end gap-2 border-t border-line px-5 py-4">
+            <Button type="button" size="sm" variant="outline" onClick={onClose}>Quay lại</Button>
+            <Button type="submit" size="sm" disabled={isPending}>
+              {isPending ? 'Đang xử lý…' : 'Xác nhận giải phóng'}
+            </Button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  );
 }
 
 export function VinHoldsPage() {
-  const [rows] = useState(seed);
-  const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'ACTIVE'>('ALL');
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+  const accessToken = session?.accessToken ?? '';
+  const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
+  const roles = user?.roles ?? [];
+  const isManager = roles.includes('SALES_MANAGER');
+  const canSeeAll = isManager || roles.includes('GENERAL_MANAGER') || roles.includes('FINANCE_CASHIER');
+  const canWrite = roles.includes('CAR_SALES_STAFF') || isManager;
 
-  const filtered = useMemo(
-    () =>
-      rows.filter((row) => {
-        if (filter === 'ALL') return true;
-        if (filter === 'PENDING') return row.status === 'HOLD_PENDING_DEPOSIT';
-        return ['DEPOSIT_CONFIRMED', 'CONTRACT_SIGNED', 'FULL_PAYMENT'].includes(row.status);
-      }),
-    [rows, filter],
+  const [tab, setTab] = useState<PageTab>('INVENTORY');
+  const [reservationFilter, setReservationFilter] = useState<ReservationFilter>('ALL');
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [inventorySearch, setInventorySearch] = useState('');
+  const [modelFilter, setModelFilter] = useState('');
+  const [variantFilter, setVariantFilter] = useState('');
+  const [inventoryStatusFilter, setInventoryStatusFilter] = useState<InventoryStatusFilter>('ALL');
+  const [inventoryPage, setInventoryPage] = useState(1);
+  const [selectedVin, setSelectedVin] = useState('');
+  const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [selectedQuotationId, setSelectedQuotationId] = useState('');
+  const [note, setNote] = useState('');
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [createdHold, setCreatedHold] = useState<VinReservationResponse | null>(null);
+  const [selectedHold, setSelectedHold] = useState<VinReservationResponse | null>(null);
+  const [cancelingHold, setCancelingHold] = useState<VinReservationResponse | null>(null);
+  const [actionMessage, setActionMessage] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  const inventoryQuery = useQuery({
+    queryKey: ['sales', 'vin-inventory', user?.id],
+    queryFn: ({ signal }) => listVinInventory(accessToken, signal),
+    enabled: apiReady,
+    staleTime: 30_000,
+  });
+  const reservationsQuery = useQuery({
+    queryKey: ['sales', 'vin-reservations', user?.id, selectedStaffId],
+    queryFn: ({ signal }) =>
+      listVinReservations(accessToken, isManager && selectedStaffId ? selectedStaffId : undefined, signal),
+    enabled: apiReady,
+    staleTime: 20_000,
+  });
+  const leadsQuery = useQuery({
+    queryKey: ['sales', 'vin-hold-leads', user?.id],
+    queryFn: () => listAllLeads(leadFilters, accessToken),
+    enabled: apiReady && canWrite,
+    staleTime: 30_000,
+  });
+  const quotationsQuery = useQuery({
+    queryKey: ['sales', 'vin-hold-approved-quotes', user?.id],
+    queryFn: ({ signal }) => listQuotations(accessToken, signal),
+    enabled: apiReady && canWrite,
+    staleTime: 30_000,
+  });
+  const staffQuery = useQuery({
+    queryKey: ['sales', 'vin-hold-staff', user?.id],
+    queryFn: () => listLeadAssignees(accessToken),
+    enabled: apiReady && isManager,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const inventory = useMemo(() => inventoryQuery.data ?? [], [inventoryQuery.data]);
+  const reservableVehicles = useMemo(
+    () => inventory.filter((vehicle) => vehicle.canReserveStockHold || vehicle.canReservePreOrder),
+    [inventory],
   );
+  const holds = useMemo(() => reservationsQuery.data?.items ?? [], [reservationsQuery.data]);
+  const leads = useMemo(() => leadsQuery.data?.items ?? [], [leadsQuery.data]);
+  const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
+  const leadsById = useMemo(() => new Map(leads.map((lead) => [lead.id, lead])), [leads]);
+  const staffNames = useMemo(
+    () => new Map((staffQuery.data ?? []).map((staff: LeadAssignee) => [staff.id, staff.name])),
+    [staffQuery.data],
+  );
+
+  const filteredInventory = useMemo(() => {
+    const needle = inventorySearch.trim().toLocaleLowerCase();
+    return inventory.filter((vehicle) => {
+      const matchesSearch =
+        !needle ||
+        vehicle.vin.toLocaleLowerCase().includes(needle) ||
+        vehicle.modelName.toLocaleLowerCase().includes(needle) ||
+        vehicle.variantName.toLocaleLowerCase().includes(needle) ||
+        vehicle.color.toLocaleLowerCase().includes(needle);
+      return (
+        matchesSearch &&
+        (!modelFilter || String(vehicle.modelId) === modelFilter) &&
+        (!variantFilter || String(vehicle.variantId) === variantFilter) &&
+        (inventoryStatusFilter === 'ALL' || vehicle.status === inventoryStatusFilter)
+      );
+    });
+  }, [inventory, inventorySearch, inventoryStatusFilter, modelFilter, variantFilter]);
+
+  const modelOptions = useMemo(
+    () => Array.from(new Map(inventory.map((vehicle) => [vehicle.modelId, vehicle.modelName])).entries())
+      .sort((left, right) => left[1].localeCompare(right[1], 'vi')),
+    [inventory],
+  );
+  const variantOptionList = useMemo(() => {
+    const variants = new Map<number, string>();
+    inventory
+      .filter((vehicle) => !modelFilter || String(vehicle.modelId) === modelFilter)
+      .forEach((vehicle) => variants.set(vehicle.variantId, vehicle.variantName));
+    return Array.from(variants.entries()).sort((left, right) =>
+      left[1].localeCompare(right[1], 'vi'),
+    );
+  }, [inventory, modelFilter]);
+  const safeInventoryPage = Math.min(
+    inventoryPage,
+    Math.max(1, Math.ceil(filteredInventory.length / INVENTORY_PAGE_SIZE)),
+  );
+  const visibleInventory = filteredInventory.slice(
+    (safeInventoryPage - 1) * INVENTORY_PAGE_SIZE,
+    safeInventoryPage * INVENTORY_PAGE_SIZE,
+  );
+  const selectedVehicle = inventory.find((vehicle) => vehicle.vin === selectedVin);
+  const selectedLead = leads.find((lead) => lead.id === selectedLeadId);
+  const approvedQuotesForSelection = quotations.filter((quotation) => {
+    const validUntil = quotation.validUntil ? new Date(quotation.validUntil).getTime() : Number.POSITIVE_INFINITY;
+    return (
+      selectedVehicle &&
+      selectedLeadId &&
+      quotation.leadId === selectedLeadId &&
+      quotation.variantId === selectedVehicle.variantId &&
+      quotation.approvalStatus === 'APPROVED' &&
+      validUntil > Date.now()
+    );
+  });
+  const selectedQuotation = approvedQuotesForSelection.find((quotation) => quotation.id === selectedQuotationId);
+  const selectableLeads = leads.filter((lead) => lead.status !== 'WON' && lead.status !== 'LOST');
+  const availableCount = inventory.filter(
+    (vehicle) => vehicle.canReserveStockHold || vehicle.canReservePreOrder,
+  ).length;
+  const activeCount = holds.filter(isActive).length;
+  const expiringCount = holds.filter((hold) => isExpiringSoon(hold)).length;
+  const convertedCount = holds.filter((hold) => hold.status === 'CONVERTED_CONTRACT').length;
+  const filteredHolds = holds.filter((hold) => {
+    if (reservationFilter === 'ACTIVE') return isActive(hold);
+    if (reservationFilter === 'SOON') return isExpiringSoon(hold);
+    if (reservationFilter === 'EXPIRED') return hold.status === 'EXPIRED';
+    if (reservationFilter === 'CONVERTED') return hold.status === 'CONVERTED_CONTRACT';
+    if (reservationFilter === 'CANCELLED') return hold.status === 'CANCELLED';
+    return true;
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (request: {
+      vin: string;
+      leadId: string;
+      quotationId: string;
+      holdType: VinHoldType;
+      note?: string;
+    }) => createVinReservation(request, accessToken),
+    onSuccess: async (hold) => {
+      setActionError('');
+      setActionMessage(`Đã giữ VIN ${hold.vin}.`);
+      setCreatedHold(hold);
+      setCreateDialogOpen(false);
+      setTab('RESERVATIONS');
+      setReservationFilter('ACTIVE');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-inventory', user?.id] }),
+      ]);
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(errorText(error, 'Không thể giữ VIN.'));
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      cancelVinReservation(id, accessToken, reason || undefined),
+    onSuccess: async (hold) => {
+      setActionError('');
+      setActionMessage(`Đã giải phóng VIN ${hold.vin}.`);
+      setCreatedHold(null);
+      setCancelingHold(null);
+      setSelectedHold(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-inventory', user?.id] }),
+      ]);
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(errorText(error, 'Không thể giải phóng VIN.'));
+    },
+  });
+
+  const canCancel = (hold: VinReservationResponse) =>
+    canWrite &&
+    ((hold.status === 'PENDING_DEPOSIT' && (isManager || hold.salesStaffId === user?.id)) ||
+      (isManager && hold.status === 'LOCKED'));
+
+  const holdCount = (filter: ReservationFilter) =>
+    holds.filter((hold) => {
+      if (filter === 'ALL') return true;
+      if (filter === 'ACTIVE') return isActive(hold);
+      if (filter === 'SOON') return isExpiringSoon(hold);
+      if (filter === 'EXPIRED') return hold.status === 'EXPIRED';
+      if (filter === 'CONVERTED') return hold.status === 'CONVERTED_CONTRACT';
+      return hold.status === 'CANCELLED';
+    }).length;
+
+  const resetInventoryPage = () => setInventoryPage(1);
+
+  const submitHold = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedVehicle || !selectedLead || !selectedQuotation) return;
+    if (!selectedVehicle.canReserveStockHold && !selectedVehicle.canReservePreOrder) return;
+    const holdType: VinHoldType =
+      selectedVehicle.status === 'INCOMING' ? 'PRE_ORDER_INCOMING' : 'STOCK_HOLD';
+    setActionError('');
+    setActionMessage('');
+    createMutation.mutate({
+      vin: selectedVehicle.vin,
+      leadId: selectedLead.id,
+      quotationId: selectedQuotation.id,
+      holdType,
+      ...(note.trim() ? { note: note.trim() } : {}),
+    });
+  };
+
+  const inventoryStat = !apiReady || inventoryQuery.isLoading || inventoryQuery.isError
+    ? '—'
+    : availableCount;
+  const activeStat = !apiReady || reservationsQuery.isLoading || reservationsQuery.isError
+    ? '—'
+    : activeCount;
+  const expiringStat = !apiReady || reservationsQuery.isLoading || reservationsQuery.isError
+    ? '—'
+    : expiringCount;
+  const convertedStat = !apiReady || reservationsQuery.isLoading || reservationsQuery.isError
+    ? '—'
+    : convertedCount;
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Kinh doanh · Sales"
-        title="Giữ số VIN"
-        sub="Mỗi VIN chỉ được giữ bởi một khách tại một thời điểm — hệ thống khoá khi hết hạn cọc."
-        actions={<Button><Plus size={15} /> Giữ VIN mới</Button>}
+        title="Giữ VIN"
+        sub="Tra cứu xe trong kho, chọn Lead và tạo lượt giữ VIN theo điều kiện backend."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setSelectedVin('');
+                  setSelectedLeadId('');
+                  setSelectedQuotationId('');
+                  setNote('');
+                  setActionError('');
+                  setActionMessage('');
+                  setCreateDialogOpen(true);
+                }}
+              >
+                <CarFront size={15} /> Giữ VIN cho khách
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setTab('RESERVATIONS');
+                setActionError('');
+              }}
+            >
+              <History size={15} /> VIN đã giữ
+            </Button>
+          </div>
+        }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: rows.length },
-            { id: 'PENDING', label: 'Chờ cọc', count: rows.filter((row) => row.status === 'HOLD_PENDING_DEPOSIT').length },
-            { id: 'ACTIVE', label: 'Đang giữ', count: rows.filter((row) => ['DEPOSIT_CONFIRMED', 'CONTRACT_SIGNED', 'FULL_PAYMENT'].includes(row.status)).length },
-          ]}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard
+          label="VIN đang có sẵn"
+          value={inventoryStat}
+          hint="Theo trạng thái kho và lượt giữ"
+          tone="success"
+          icon={<CarFront size={15} />}
         />
-        <div className="ml-auto flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200">
-          <AlertTriangle size={13} /> 1 VIN sắp hết hạn giữ
-        </div>
+        <StatCard
+          label="VIN đã giữ"
+          value={activeStat}
+          hint={canSeeAll ? 'Trong phạm vi quản lý' : 'Của bạn'}
+          tone="brand"
+          icon={<CheckCircle2 size={15} />}
+        />
+        <StatCard
+          label="Sắp hết hạn"
+          value={expiringStat}
+          hint="Hết hạn trong 24 giờ"
+          tone="warn"
+          icon={<Clock3 size={15} />}
+        />
+        <StatCard
+          label="Đã giao dịch"
+          value={convertedStat}
+          hint="Đã chuyển thành hợp đồng"
+          tone="neutral"
+          icon={<History size={15} />}
+        />
       </div>
 
-      {filtered.length === 0 ? (
-        <Card>
-          <EmptyState icon={<CarFront size={20} />} title="Không có VIN nào" sub="Thử đổi bộ lọc." />
-        </Card>
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((hold) => {
-            const time = remaining(hold.expiresAt);
-            return (
-              <Card key={hold.id} className="flex flex-col">
-                <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="font-mono text-[11px] tracking-wide text-muted">{hold.vin}</p>
-                    <p className="mt-0.5 truncate text-[13.5px] font-extrabold text-ink">{hold.model}</p>
-                  </div>
-                  <Badge tone={statusOf(hold.status).tone}>{statusOf(hold.status).label}</Badge>
-                </div>
+      {actionMessage ? (
+        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-900">
+          <p className="font-bold">{actionMessage}</p>
+          {createdHold ? (
+            <p className="mt-1">
+              Mã giữ {createdHold.id.slice(0, 8)} · Bắt đầu {formatDateTime(createdHold.createdAt)} · Hết hạn {formatDateTime(createdHold.expiresAt)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {actionError && !cancelingHold && !createDialogOpen ? (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          {actionError}
+        </div>
+      ) : null}
+      {!apiReady ? (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
+          Cần đăng nhập Sales API để tải tồn kho và thông tin giữ VIN.
+        </div>
+      ) : null}
+      {inventoryQuery.isError && !createDialogOpen ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          <span>{errorText(inventoryQuery.error, 'Không thể tải tồn kho VIN.')}</span>
+          <Button size="sm" variant="outline" onClick={() => void inventoryQuery.refetch()}>Thử lại</Button>
+        </div>
+      ) : null}
+      {reservationsQuery.isError ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          <span>{errorText(reservationsQuery.error, 'Không thể tải danh sách giữ VIN.')}</span>
+          <Button size="sm" variant="outline" onClick={() => void reservationsQuery.refetch()}>Thử lại</Button>
+        </div>
+      ) : null}
 
-                <div className="flex flex-col gap-2 px-4 py-3 text-[11.5px]">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted">Màu</span>
-                    <span className="font-semibold text-ink">{hold.color}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted">Khách hàng</span>
-                    <span className="font-semibold text-ink">{hold.customer}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted">Tư vấn</span>
-                    <span className="font-semibold text-ink">{hold.advisor}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted">Giữ đến</span>
-                    <span className="font-semibold text-ink tabular-nums">{formatDateTime(hold.expiresAt)}</span>
-                  </div>
-                </div>
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'INVENTORY', label: 'Tìm xe', count: inventoryQuery.isError ? undefined : inventory.length },
+          { id: 'RESERVATIONS', label: 'VIN đã giữ', count: reservationsQuery.isError ? undefined : holds.length },
+        ]}
+      />
 
-                <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-                  <span
-                    className={
-                      time.expired
-                        ? 'inline-flex items-center gap-1 text-[11px] font-bold text-red-600'
-                        : 'inline-flex items-center gap-1 text-[11px] font-bold text-amber-700'
-                    }
+      {tab === 'INVENTORY' ? (
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(390px,0.92fr)]">
+          <div className="flex flex-col gap-4">
+            <Card className="p-4">
+              <div className="mb-3 flex items-center gap-2">
+                <Search size={16} className="text-brand-700" />
+                <h2 className="text-[13px] font-extrabold text-ink">Tìm kiếm xe trong kho</h2>
+              </div>
+              <SearchInput
+                value={inventorySearch}
+                onChange={(value) => {
+                  setInventorySearch(value);
+                  resetInventoryPage();
+                }}
+                placeholder="Nhập VIN, dòng xe, phiên bản hoặc màu..."
+                className="w-full"
+              />
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                <label className="text-[10px] font-bold text-muted">
+                  Dòng xe
+                  <select
+                    value={modelFilter}
+                    onChange={(event) => {
+                      setModelFilter(event.target.value);
+                      setVariantFilter('');
+                      resetInventoryPage();
+                    }}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
                   >
-                    <Clock3 size={12} /> {time.text}
-                  </span>
-                  {hold.status === 'HOLD_PENDING_DEPOSIT' ? (
-                    <button type="button" className={buttonClass('primary', 'sm')}>
-                      Xác nhận cọc
-                    </button>
-                  ) : (
-                    <button type="button" className={buttonClass('ghost', 'sm')}>
-                      Chi tiết
-                    </button>
-                  )}
+                    <option value="">Tất cả dòng xe</option>
+                    {modelOptions.map(([id, name]) => (
+                      <option key={id} value={String(id)}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[10px] font-bold text-muted">
+                  Phiên bản
+                  <select
+                    value={variantFilter}
+                    onChange={(event) => {
+                      setVariantFilter(event.target.value);
+                      resetInventoryPage();
+                    }}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  >
+                    <option value="">Tất cả phiên bản</option>
+                    {variantOptionList.map(([id, name]) => (
+                      <option key={id} value={String(id)}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-[10px] font-bold text-muted">
+                  Trạng thái kho
+                  <select
+                    value={inventoryStatusFilter}
+                    onChange={(event) => {
+                      setInventoryStatusFilter(event.target.value as InventoryStatusFilter);
+                      resetInventoryPage();
+                    }}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                  >
+                    <option value="ALL">Tất cả trạng thái</option>
+                    <option value="IN_WAREHOUSE">Trong kho</option>
+                    <option value="DISPLAY">Trưng bày</option>
+                    <option value="INCOMING">Đang về</option>
+                    <option value="HOLD">Đang giữ</option>
+                    <option value="TEST_DRIVE">Xe lái thử</option>
+                    <option value="SOLD">Đã bán</option>
+                    <option value="DELIVERED">Đã giao</option>
+                  </select>
+                </label>
+              </div>
+            </Card>
+
+            <Card className="overflow-hidden">
+              <div className="border-b border-line px-4 py-3">
+                <h2 className="text-[13px] font-extrabold text-ink">Danh sách xe theo dữ liệu kho</h2>
+              </div>
+              {inventoryQuery.isLoading ? (
+                <p className="px-4 py-10 text-center text-[12px] text-muted">Đang tải VIN từ backend…</p>
+              ) : visibleInventory.length ? (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[700px] text-left text-[11px]">
+                      <thead className="bg-slate-50 text-[9px] font-bold uppercase tracking-wide text-muted">
+                        <tr>
+                          <th className="px-3 py-3">VIN</th>
+                          <th className="px-3 py-3">Dòng xe</th>
+                          <th className="px-3 py-3">Phiên bản</th>
+                          <th className="px-3 py-3">Màu</th>
+                          <th className="px-3 py-3">Trạng thái</th>
+                          <th className="px-3 py-3 text-right">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {visibleInventory.map((vehicle) => {
+                          const state = inventoryState(vehicle);
+                          const canHold = vehicle.canReserveStockHold || vehicle.canReservePreOrder;
+                          return (
+                            <tr key={vehicle.vin} className={selectedVin === vehicle.vin ? 'bg-brand-50/60' : undefined}>
+                              <td className="px-3 py-3 font-mono text-[10px] font-semibold text-ink">{vehicle.vin}</td>
+                              <td className="px-3 py-3 font-semibold text-ink">{vehicle.modelName}</td>
+                              <td className="px-3 py-3 text-muted">{vehicle.variantName}</td>
+                              <td className="px-3 py-3 text-ink">{vehicle.color}</td>
+                              <td className="px-3 py-3">
+                                <Badge tone={state.tone}>{state.label}</Badge>
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                <Button
+                                  size="sm"
+                                  variant={canHold ? 'outline' : 'ghost'}
+                                  onClick={() => {
+                                    setSelectedVin(vehicle.vin);
+                                    setSelectedLeadId('');
+                                    setSelectedQuotationId('');
+                                    setCreatedHold(null);
+                                    setActionError('');
+                                    if (canHold && canWrite) {
+                                      setNote('');
+                                      setCreateDialogOpen(true);
+                                    }
+                                  }}
+                                >
+                                  {canHold && canWrite ? 'Giữ VIN' : 'Chi tiết'}
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[10px] text-muted">
+                    <span>
+                      Hiển thị {(safeInventoryPage - 1) * INVENTORY_PAGE_SIZE + 1}–
+                      {Math.min(safeInventoryPage * INVENTORY_PAGE_SIZE, filteredInventory.length)} / {filteredInventory.length} VIN
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label="Trang trước"
+                        disabled={safeInventoryPage <= 1}
+                        onClick={() => setInventoryPage((page) => Math.max(1, page - 1))}
+                      >
+                        <ChevronLeft size={14} />
+                      </Button>
+                      <span className="px-2 tabular-nums">
+                        {safeInventoryPage}/{Math.max(1, Math.ceil(filteredInventory.length / INVENTORY_PAGE_SIZE))}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label="Trang sau"
+                        disabled={safeInventoryPage >= Math.ceil(filteredInventory.length / INVENTORY_PAGE_SIZE)}
+                        onClick={() => setInventoryPage((page) => page + 1)}
+                      >
+                        <ChevronRight size={14} />
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <EmptyState
+                  icon={<CarFront size={20} />}
+                  title="Không tìm thấy xe"
+                  sub={inventory.length ? 'Thử thay đổi từ khóa hoặc bộ lọc.' : 'Kho chưa có dữ liệu VIN.'}
+                />
+              )}
+            </Card>
+          </div>
+
+          <Card className="overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+              <CarFront size={16} className="text-brand-700" />
+              <h2 className="text-[13px] font-extrabold text-ink">Chi tiết xe được chọn</h2>
+            </div>
+            {!selectedVehicle ? (
+              <div className="grid min-h-64 place-items-center p-8 text-center">
+                <EmptyState
+                  icon={<CarFront size={20} />}
+                  title="Chưa chọn VIN"
+                  sub="Chọn một xe trong danh sách để xem thông tin và kiểm tra điều kiện giữ."
+                />
+              </div>
+            ) : (
+              <div className="space-y-4 p-4">
+                <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-4">
+                  <div className="grid size-24 shrink-0 place-items-center rounded-xl bg-white text-brand-700 ring-1 ring-line">
+                    <CarFront size={46} strokeWidth={1.4} />
+                  </div>
+                  <div className="min-w-0">
+                    <Badge tone={inventoryState(selectedVehicle).tone}>
+                      {inventoryState(selectedVehicle).label}
+                    </Badge>
+                    <h3 className="mt-2 truncate text-[15px] font-extrabold text-ink">
+                      {selectedVehicle.modelName}
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-muted">{selectedVehicle.variantName}</p>
+                  </div>
                 </div>
-              </Card>
-            );
-          })}
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
+                  <div>
+                    <dt className="text-muted">VIN</dt>
+                    <dd className="mt-1 break-all font-mono font-bold text-ink">{selectedVehicle.vin}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">Màu ngoại thất</dt>
+                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.color}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">Trạng thái kho</dt>
+                    <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(selectedVehicle.status)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">PDI</dt>
+                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.pdiStatus}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-muted">Vị trí</dt>
+                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.location}</dd>
+                  </div>
+                </dl>
+
+                {selectedVehicle.canReserveStockHold || selectedVehicle.canReservePreOrder ? (
+                  canWrite ? (
+                    <div className="space-y-3 border-t border-line pt-4">
+                      <p className="text-[12px] font-extrabold text-ink">VIN đủ điều kiện giữ</p>
+                      <p className="text-[11px] leading-5 text-muted">
+                        Mở biểu mẫu để chọn khách hàng/Lead và báo giá đã duyệt phù hợp với phiên bản xe.
+                      </p>
+                      <Button
+                        type="button"
+                        className="w-full justify-center"
+                        onClick={() => {
+                          setSelectedLeadId('');
+                          setSelectedQuotationId('');
+                          setNote('');
+                          setActionError('');
+                          setCreateDialogOpen(true);
+                        }}
+                      >
+                        <CarFront size={15} /> Tạo giữ VIN cho khách
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+                      Tài khoản hiện tại chỉ có quyền xem, không thể tạo lượt giữ VIN.
+                    </p>
+                  )
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-muted">
+                    VIN này không đủ điều kiện giữ theo trạng thái kho và các lượt giữ/hợp đồng hiện có.
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={reservationFilter}
+              onChange={setReservationFilter}
+              items={[
+                { id: 'ALL', label: 'Tất cả', count: holdCount('ALL') },
+                { id: 'ACTIVE', label: 'Đang giữ', count: holdCount('ACTIVE') },
+                { id: 'SOON', label: 'Sắp hết hạn', count: holdCount('SOON') },
+                { id: 'EXPIRED', label: 'Hết hạn', count: holdCount('EXPIRED') },
+                { id: 'CONVERTED', label: 'Đã chuyển hợp đồng', count: holdCount('CONVERTED') },
+                { id: 'CANCELLED', label: 'Đã giải phóng', count: holdCount('CANCELLED') },
+              ]}
+            />
+            {isManager ? (
+              <label className="ml-auto flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[10px] font-semibold text-muted">
+                Nhân viên
+                <select
+                  aria-label="Lọc lượt giữ VIN theo nhân viên"
+                  value={selectedStaffId}
+                  onChange={(event) => setSelectedStaffId(event.target.value)}
+                  className="max-w-48 bg-transparent text-[11px] font-bold text-ink outline-none"
+                >
+                  <option value="">Toàn đội</option>
+                  {(staffQuery.data ?? []).map((staff) => (
+                    <option key={staff.id} value={staff.id}>{staff.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+          {isManager && staffQuery.isError ? (
+            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
+              Không tải được danh sách nhân viên để lọc lượt giữ.
+            </p>
+          ) : null}
+          <Card className="overflow-hidden">
+            {reservationsQuery.isLoading ? (
+              <p className="px-4 py-10 text-center text-[12px] text-muted">Đang tải các lượt giữ VIN…</p>
+            ) : filteredHolds.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[900px] text-left text-[11px]">
+                  <thead className="bg-slate-50 text-[9px] font-bold uppercase tracking-wide text-muted">
+                    <tr>
+                      <th className="px-4 py-3">Mã giữ VIN</th>
+                      <th className="px-4 py-3">VIN</th>
+                      <th className="px-4 py-3">Khách hàng</th>
+                      <th className="px-4 py-3">Nhân viên</th>
+                      <th className="px-4 py-3">Ngày giữ</th>
+                      <th className="px-4 py-3">Hết hạn</th>
+                      <th className="px-4 py-3">Trạng thái</th>
+                      <th className="px-4 py-3 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {filteredHolds.map((hold) => {
+                      const status = reservationStatus(hold.status);
+                      return (
+                        <tr key={hold.id}>
+                          <td className="px-4 py-3 font-mono text-[10px] text-muted">{hold.id.slice(0, 8)}</td>
+                          <td className="px-4 py-3 font-mono text-[10px] font-bold text-ink">{hold.vin}</td>
+                          <td className="px-4 py-3">
+                            <span className="font-semibold text-ink">{customerName(leadsById.get(hold.leadId))}</span>
+                            <span className="mt-0.5 block text-[9px] text-muted">
+                              {leadsById.get(hold.leadId)?.leadCode ?? hold.leadId.slice(0, 8)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-ink">
+                            {staffNames.get(hold.salesStaffId) ??
+                              (hold.salesStaffId === user?.id ? user.displayName : `NV ${hold.salesStaffId.slice(0, 8)}`)}
+                          </td>
+                          <td className="px-4 py-3 text-muted">{formatDateTime(hold.createdAt)}</td>
+                          <td className="px-4 py-3">
+                            <span className="text-ink">{formatDateTime(hold.expiresAt)}</span>
+                            {isActive(hold) ? (
+                              <span className={`mt-0.5 block text-[9px] font-bold ${isExpiringSoon(hold) ? 'text-amber-700' : 'text-muted'}`}>
+                                {remainingText(hold.expiresAt)}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="px-4 py-3"><Badge tone={status.tone}>{status.label}</Badge></td>
+                          <td className="px-4 py-3">
+                            <div className="flex justify-end gap-1.5">
+                              <Button size="sm" variant="outline" onClick={() => setSelectedHold(hold)}>
+                                <Eye size={13} /> Chi tiết
+                              </Button>
+                              {canCancel(hold) ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={cancelMutation.isPending}
+                                  onClick={() => {
+                                    setActionError('');
+                                    setCancelingHold(hold);
+                                  }}
+                                >
+                                  <Ban size={13} /> Giải phóng
+                                </Button>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState
+                icon={<CarFront size={20} />}
+                title="Không có lượt giữ VIN"
+                sub={reservationFilter === 'ALL' ? 'Chưa có lượt giữ VIN nào trong dữ liệu backend.' : 'Không có lượt giữ phù hợp với trạng thái này.'}
+              />
+            )}
+          </Card>
         </div>
       )}
 
-      <p className="text-[11px] text-muted">
-        Quy tắc giữ VIN: cọc tối thiểu 10% giá niêm yết, thời gian giữ tối đa 72 giờ kể từ lúc xác nhận cọc.
-      </p>
+      {createDialogOpen && canWrite ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-vin-reservation-title"
+            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
+          >
+            <header className="flex items-center justify-between border-b border-line px-5 py-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700">
+                  Kinh doanh · Giữ xe
+                </p>
+                <h2 id="create-vin-reservation-title" className="mt-1 text-lg font-extrabold text-ink">
+                  Tạo giữ VIN cho khách
+                </h2>
+                <p className="mt-1 text-[11px] text-muted">
+                  Chọn VIN đủ điều kiện, khách hàng/Lead và báo giá đã duyệt.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng biểu mẫu giữ VIN"
+                onClick={() => setCreateDialogOpen(false)}
+                className="rounded-lg p-2 text-muted hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <form onSubmit={submitHold} className="space-y-5 p-5">
+              {inventoryQuery.isError ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[11px] text-red-800">
+                  <span>
+                    Không tải được VIN khả dụng: {errorText(inventoryQuery.error, 'Sales API từ chối yêu cầu.')}
+                  </span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void inventoryQuery.refetch()}>
+                    Thử tải lại
+                  </Button>
+                </div>
+              ) : null}
+
+              <label className="block text-[11px] font-bold text-ink">
+                VIN / Xe <span className="text-red-600">*</span>
+                <select
+                  required
+                  value={selectedVin}
+                  disabled={inventoryQuery.isLoading || inventoryQuery.isError || reservableVehicles.length === 0}
+                  onChange={(event) => {
+                    setSelectedVin(event.target.value);
+                    setSelectedQuotationId('');
+                  }}
+                  className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[12px] font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted"
+                >
+                  <option value="">
+                    {inventoryQuery.isLoading
+                      ? 'Đang tải VIN từ kho…'
+                      : reservableVehicles.length
+                        ? 'Chọn VIN đủ điều kiện'
+                        : 'Không có VIN khả dụng'}
+                  </option>
+                  {reservableVehicles.map((vehicle) => (
+                    <option key={vehicle.vin} value={vehicle.vin}>
+                      {vehicle.vin} · {vehicle.modelName} · {vehicle.variantName} · {vehicle.color}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {selectedVehicle ? (
+                <div className="grid gap-3 rounded-xl border border-brand-100 bg-brand-50/60 p-4 text-[11px] sm:grid-cols-2">
+                  <div>
+                    <p className="text-muted">Xe được chọn</p>
+                    <p className="mt-1 font-bold text-ink">{selectedVehicle.modelName} · {selectedVehicle.variantName}</p>
+                    <p className="mt-0.5 text-muted">{selectedVehicle.color} · {inventoryStatusLabel(selectedVehicle.status)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted">Loại giữ</p>
+                    <p className="mt-1 font-bold text-ink">
+                      {selectedVehicle.status === 'INCOMING' ? 'Đặt trước xe đang về' : 'Giữ xe có sẵn'}
+                    </p>
+                    <p className="mt-0.5 text-muted">Hạn giữ sẽ do backend xác định.</p>
+                  </div>
+                </div>
+              ) : null}
+
+              <label className="block text-[11px] font-bold text-ink">
+                Khách hàng / Lead <span className="text-red-600">*</span>
+                <select
+                  required
+                  value={selectedLeadId}
+                  disabled={leadsQuery.isLoading || leadsQuery.isError}
+                  onChange={(event) => {
+                    setSelectedLeadId(event.target.value);
+                    setSelectedQuotationId('');
+                  }}
+                  className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[12px] font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted"
+                >
+                  <option value="">{leadsQuery.isLoading ? 'Đang tải danh sách khách hàng…' : 'Chọn khách hàng/Lead đang phụ trách'}</option>
+                  {selectableLeads.map((lead) => (
+                    <option key={lead.id} value={lead.id}>
+                      {customerName(lead)} · {lead.leadCode}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-[11px] font-bold text-ink">
+                Báo giá đã duyệt <span className="text-red-600">*</span>
+                <select
+                  required
+                  value={selectedQuotationId}
+                  disabled={
+                    !selectedVehicle ||
+                    !selectedLeadId ||
+                    quotationsQuery.isLoading ||
+                    quotationsQuery.isError ||
+                    approvedQuotesForSelection.length === 0
+                  }
+                  onChange={(event) => setSelectedQuotationId(event.target.value)}
+                  className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[12px] font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted"
+                >
+                  <option value="">
+                    {!selectedVehicle
+                      ? 'Chọn VIN trước'
+                      : !selectedLeadId
+                        ? 'Chọn khách hàng/Lead trước'
+                        : approvedQuotesForSelection.length
+                          ? 'Chọn báo giá phù hợp'
+                          : 'Không có báo giá đã duyệt phù hợp với khách và phiên bản xe'}
+                  </option>
+                  {approvedQuotesForSelection.map((quotation) => (
+                    <option key={quotation.id} value={quotation.id}>
+                      {quotation.quotationCode} · {new Intl.NumberFormat('vi-VN').format(Number(quotation.totalAmount))} ₫
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {leadsQuery.isError || quotationsQuery.isError ? (
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                  {leadsQuery.isError
+                    ? errorText(leadsQuery.error, 'Không thể tải danh sách khách hàng/Lead.')
+                    : errorText(quotationsQuery.error, 'Không thể tải báo giá.')}
+                </p>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-line bg-slate-50 p-3">
+                  <p className="text-[9px] font-bold uppercase tracking-wide text-muted">Nhân viên giữ</p>
+                  <p className="mt-1 text-[11px] font-bold text-ink">{user?.displayName ?? 'Tài khoản hiện tại'}</p>
+                </div>
+                <label className="block text-[10px] font-bold text-ink">
+                  Ghi chú <span className="font-normal text-muted">(không bắt buộc)</span>
+                  <input
+                    maxLength={500}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-normal outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                    placeholder="Thông tin thêm về khách hàng..."
+                  />
+                </label>
+              </div>
+
+              {createMutation.isError ? (
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                  {errorText(createMutation.error, 'Backend không thể giữ VIN này.')}
+                </p>
+              ) : actionError ? (
+                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                  {actionError}
+                </p>
+              ) : null}
+
+              <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+                <Button type="button" variant="outline" onClick={() => setCreateDialogOpen(false)}>
+                  Hủy
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    createMutation.isPending ||
+                    !selectedVehicle ||
+                    !selectedVehicle.canReserveStockHold && !selectedVehicle.canReservePreOrder ||
+                    !selectedLead ||
+                    !selectedQuotation ||
+                    inventoryQuery.isLoading ||
+                    leadsQuery.isLoading ||
+                    quotationsQuery.isLoading
+                  }
+                >
+                  {createMutation.isPending ? 'Đang xác nhận với backend…' : 'Xác nhận giữ VIN cho khách'}
+                </Button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      ) : null}
+      {selectedHold ? (
+        <ReservationDetails
+          hold={selectedHold}
+          lead={leadsById.get(selectedHold.leadId)}
+          staffName={staffNames.get(selectedHold.salesStaffId) ??
+            (selectedHold.salesStaffId === user?.id ? user.displayName : `Nhân viên ${selectedHold.salesStaffId.slice(0, 8)}`)}
+          canCancel={canCancel(selectedHold)}
+          onCancel={() => {
+            setActionError('');
+            setCancelingHold(selectedHold);
+          }}
+          onClose={() => setSelectedHold(null)}
+        />
+      ) : null}
+      {cancelingHold ? (
+        <CancelReservationDialog
+          hold={cancelingHold}
+          isPending={cancelMutation.isPending}
+          error={cancelMutation.isError ? actionError : ''}
+          onClose={() => setCancelingHold(null)}
+          onConfirm={(reason) => cancelMutation.mutate({ id: cancelingHold.id, reason })}
+        />
+      ) : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.exception.QuotationException;
 import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
 import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
+import com.mekong.sales.exception.VinReservationException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -23,6 +24,15 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             JOIN public.vehicle_variants v ON v.variant_id = i.variant_id
             JOIN public.vehicle_models m ON m.model_id = v.model_id
             WHERE i.vin = ?
+            """;
+
+    private static final String LIST_INVENTORY = """
+            SELECT i.vin, v.model_id, m.model_name, i.variant_id, v.variant_name,
+                   i.color, i.status, i.pdi_status, i.location
+            FROM public.vehicle_inventory i
+            JOIN public.vehicle_variants v ON v.variant_id = i.variant_id
+            JOIN public.vehicle_models m ON m.model_id = v.model_id
+            ORDER BY m.model_name, v.variant_name, i.vin
             """;
 
     private static final String FIND_BY_VARIANT = """
@@ -76,6 +86,24 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             return find(connection, vin);
         } catch (SQLException failure) {
             throw TestDriveException.vehicleUnavailable();
+        }
+    }
+
+    @Override
+    public List<VehicleInventoryInfo> listInventory() {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement lookup = readQuery(connection, LIST_INVENTORY);
+             var rows = lookup.executeQuery()) {
+            List<VehicleInventoryInfo> inventory = new ArrayList<>();
+            while (rows.next()) {
+                inventory.add(new VehicleInventoryInfo(
+                        rows.getString(1), rows.getInt(2), rows.getString(3), rows.getInt(4),
+                        rows.getString(5), rows.getString(6), rows.getString(7), rows.getString(8),
+                        rows.getString(9)));
+            }
+            return List.copyOf(inventory);
+        } catch (SQLException failure) {
+            throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
         }
     }
 

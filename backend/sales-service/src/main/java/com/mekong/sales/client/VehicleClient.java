@@ -7,6 +7,7 @@ import java.util.Optional;
 
 public interface VehicleClient {
     Optional<VehicleInfo> findByVin(String vin);
+    List<VehicleInventoryInfo> listInventory();
     Optional<VehicleVariantInfo> findVariantById(int variantId);
     List<VehicleCatalogModelResponse> listModels();
     List<VehicleCatalogVariantResponse> listVariantsByModelId(int modelId);
