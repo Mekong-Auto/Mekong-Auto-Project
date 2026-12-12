@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [string]$Ref = "origin/develop",
-    [string]$VmHost = "85.211.181.252",
+    [string]$VmHost = "mekongauto3s.id.vn",
     [string]$VmUser = "azureuser",
     [string]$SshKey = "$env:USERPROFILE\.ssh\mekong-dev-key.pem",
     [string]$BaseDomain = "mekongauto3s.id.vn",

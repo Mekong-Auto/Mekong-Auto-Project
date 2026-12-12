@@ -1,0 +1,132 @@
+name: DevSecOps Gate - Gitleaks, Trivy SARIF & Workflow Audit
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  schedule:
+    # Weekly Sunday 03:17 UTC (= 10:17 VN) CVE rescan
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks-secret-scan:
+    name: Secret Scanning (Gitleaks CLI)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Full History
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan Repository for Hardcoded Secrets (Gitleaks)
+        run: |
+          set -euo pipefail
+          LOG_OPTS="--all"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            LOG_OPTS="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          fi
+          echo "Running Gitleaks with --log-opts=${LOG_OPTS}..."
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.24.2 \
+            detect --source=/repo --log-opts="${LOG_OPTS}" --redact --verbose --no-banner
+
+  trivy-vulnerability-scan:
+    name: Dependency & IaC Scan (Trivy -> GitHub Security SARIF)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy Vulnerability & Misconfiguration Scan (SARIF)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: '0'
+
+      - name: Upload Trivy Results to GitHub Security Code Scanning
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-fs-scan
+
+      - name: Print Trivy Human Summary to Job Summary
+        if: always()
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: table
+          exit-code: '0'
+
+  workflow-and-config-audit:
+    name: CI Workflow Least-Privilege & Public Safety Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Verify All Workflows Enforce Least-Privilege & Safe Triggers
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          wf_dir = pathlib.Path(".github/workflows")
+          errors = []
+          for wf in sorted(wf_dir.glob("*.yml")):
+              txt = wf.read_text(encoding="utf-8")
+              if "pull_request_target" in txt:
+                  errors.append(f"{wf}: forbidden 'pull_request_target' trigger on public repo")
+              if "permissions:" not in txt:
+                  errors.append(f"{wf}: missing explicit top-level 'permissions:' block")
+              if re.search(r"\$\{\{\s*github\.event\.(issue|pull_request|comment|head_commit)\.(title|body|message)\s*\}\}", txt):
+                  errors.append(f"{wf}: potential script injection from untrusted GitHub event text")
+
+          # Ensure no real .env files (except .env.example and mobile-app/.env mock defaults) are added
+          for p in pathlib.Path(".").rglob(".env*"):
+              rel = p.as_posix()
+              if any(part in p.parts for part in (".git", "node_modules", "target")):
+                  continue
+              if p.name.endswith((".example", ".sample", ".template")):
+                  continue
+              if rel == "mobile-app/.env":
+                  continue
+              errors.append(f"{rel}: real .env file must never be committed to a public repo")
+
+          if errors:
+              print("SECURITY AUDIT FAILED:", file=sys.stderr)
+              for e in errors:
+                  print(" -", e, file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Workflow & public-repo safety audit PASSED ({len(list(wf_dir.glob('*.yml')))} workflows checked).")
+          PY

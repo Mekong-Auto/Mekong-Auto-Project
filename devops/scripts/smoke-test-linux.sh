@@ -107,6 +107,18 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Same-Origin Foreign Origin blocked (/api/workshop)" "https://${BASE_DOMAIN}/api/workshop/maintenance-packages" "403" "Origin: https://evil.example"
   check_status "HTTPS Staff Foreign Origin blocked" "https://staff.${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
 
+  SEC_HDRS=$(curl -sSI --max-time 10 "https://${BASE_DOMAIN}/" 2>/dev/null | tr -d '\r' || true)
+  if echo "$SEC_HDRS" | grep -qi '^strict-transport-security:' \
+    && echo "$SEC_HDRS" | grep -qi '^x-content-type-options:.*nosniff' \
+    && echo "$SEC_HDRS" | grep -qi '^x-frame-options:.*SAMEORIGIN' \
+    && ! echo "$SEC_HDRS" | grep -qi '^server:'; then
+    echo "  [PASS] HTTPS Security Headers enforced (HSTS, nosniff, SAMEORIGIN, Server hidden)"
+    PASS=$((PASS + 1))
+  else
+    echo "  [FAIL] HTTPS Security Headers incomplete on https://${BASE_DOMAIN}/"
+    FAIL=$((FAIL + 1))
+  fi
+
   echo "=== [3/3] Checking real JWT Auth flow over HTTPS ==="
   HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://staff.${BASE_DOMAIN}/api/v1/auth/internal/login" \
     -H "Origin: https://staff.${BASE_DOMAIN}" \
