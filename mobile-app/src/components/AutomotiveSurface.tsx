@@ -6,14 +6,13 @@ import {
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
-import React, { useCallback, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState, type PropsWithChildren } from 'react';
 import {
   AccessibilityInfo,
   Platform,
   Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   type StyleProp,
   type ViewStyle,
@@ -36,6 +35,7 @@ import { hapticLight, hapticSelection } from '../utils/haptics';
 
 const OVERSCROLL_CURTAIN_HEIGHT = 760;
 const DOCK_BAR_PAD = 5;
+const SEGMENT_PAD = 4;
 const CAN_USE_NATIVE_LIQUID_GLASS =
   Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
@@ -621,8 +621,128 @@ export interface SegmentOption<T extends string = string> {
   readonly count?: number;
 }
 
+function LiquidSegmentSlot({
+  index,
+  slotWidth,
+  label,
+  count,
+  selected,
+  hasCount,
+  slideX,
+  dragProgress,
+  onPress,
+}: {
+  index: number;
+  slotWidth: number;
+  label: string;
+  count?: number;
+  selected: boolean;
+  hasCount: boolean;
+  slideX: SharedValue<number>;
+  dragProgress: SharedValue<number>;
+  onPress: () => void;
+}) {
+  const slotScaleStyle = useAnimatedStyle(() => {
+    if (slotWidth <= 0) return { transform: [{ scale: 1 }] };
+    const dist = Math.abs(slideX.get() - index * slotWidth);
+    const proximity = interpolate(dist, [0, slotWidth * 0.72], [1, 0], Extrapolation.CLAMP);
+    const magScale = 1 + proximity * dragProgress.get() * 0.04;
+    return {
+      transform: [{ scale: magScale }],
+    };
+  }, [dragProgress, index, slideX, slotWidth]);
+
+  const activeLayerStyle = useAnimatedStyle(() => {
+    if (slotWidth <= 0) return { opacity: selected ? 1 : 0 };
+    const dist = Math.abs(slideX.get() - index * slotWidth);
+    const opacity = interpolate(dist, [0, slotWidth * 0.65], [1, 0], Extrapolation.CLAMP);
+    return { opacity };
+  }, [index, selected, slideX, slotWidth]);
+
+  const inactiveLayerStyle = useAnimatedStyle(() => {
+    if (slotWidth <= 0) return { opacity: selected ? 0 : 1 };
+    const dist = Math.abs(slideX.get() - index * slotWidth);
+    const opacity = interpolate(dist, [0, slotWidth * 0.65], [0, 1], Extrapolation.CLAMP);
+    return { opacity };
+  }, [index, selected, slideX, slotWidth]);
+
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={count !== undefined ? `${label}, ${count} mục` : label}
+      accessibilityState={{ selected }}
+      style={[styles.segmentItem, hasCount && styles.segmentItemTall]}
+      onPress={onPress}
+    >
+      <Animated.View style={[styles.segmentSlotContent, slotScaleStyle]}>
+        {count !== undefined ? (
+          <View style={styles.segmentCountStack}>
+            <View style={styles.segmentCountBox}>
+              <Animated.View style={[styles.segmentTextLayer, inactiveLayerStyle]}>
+                <Text style={styles.segmentCount} maxFontSizeMultiplier={1.2}>
+                  {count}
+                </Text>
+              </Animated.View>
+              <Animated.View style={[styles.segmentTextLayer, activeLayerStyle]}>
+                <Text style={[styles.segmentCount, styles.segmentCountActive]} maxFontSizeMultiplier={1.2}>
+                  {count}
+                </Text>
+              </Animated.View>
+            </View>
+            <View style={styles.segmentSubLabelBox}>
+              <Animated.View style={[styles.segmentTextLayer, inactiveLayerStyle]}>
+                <Text style={styles.segmentLabel} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                  {label}
+                </Text>
+              </Animated.View>
+              <Animated.View style={[styles.segmentTextLayer, activeLayerStyle]}>
+                <Text
+                  style={[styles.segmentLabel, styles.segmentLabelActive]}
+                  maxFontSizeMultiplier={1.2}
+                  numberOfLines={1}
+                >
+                  {label}
+                </Text>
+              </Animated.View>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.segmentSingleLabelBox}>
+            <Animated.View style={[styles.segmentTextLayer, inactiveLayerStyle]}>
+              <Text
+                style={styles.segmentSingleLabel}
+                maxFontSizeMultiplier={MOTION.maxFontScale}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.88}
+              >
+                {label}
+              </Text>
+            </Animated.View>
+            <Animated.View style={[styles.segmentTextLayer, activeLayerStyle]}>
+              <Text
+                style={[styles.segmentSingleLabel, styles.segmentLabelActive]}
+                maxFontSizeMultiplier={MOTION.maxFontScale}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.88}
+              >
+                {label}
+              </Text>
+            </Animated.View>
+          </View>
+        )}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 /**
- * Spring-gliding Obsidian segmented control for operational sub-tabs and filters.
+ * Matte Obsidian Recessed Capsule + Draggable Translucent Liquid Glass Bubble:
+ * - Dark Matte Obsidian track (#141519) echoes the StaffOverview canopy above and makes
+ *   the translucent luminous Liquid Glass droplet pop with maximum optical clarity.
+ * - Supports 120fps finger scrubbing (1.05× glass bulge, rubber-band edge resistance,
+ *   boundary haptic ticks, commit on release) alongside instant tap switching.
  */
 export function SlidingSegmentControl<T extends string>({
   options,
@@ -635,88 +755,331 @@ export function SlidingSegmentControl<T extends string>({
   onSelect: (key: T) => void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const gradUid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const reducedMotion = useReducedMotion();
+  const [reduceTransparency, setReduceTransparency] = useState(false);
   const [trackWidth, setTrackWidth] = useState(0);
+
+  const optionCount = options.length;
+  const hasCount = options.some((opt) => opt.count !== undefined);
+  const trackRadius = hasCount ? 24 : 28;
+  const bubbleRadius = hasCount ? 20 : 24;
+
   const activeIndex = Math.max(0, options.findIndex((opt) => opt.key === activeKey));
-  const slotWidth = trackWidth > 0 ? (trackWidth - 8) / options.length : 0;
+  const slotWidth = trackWidth > 0 ? (trackWidth - SEGMENT_PAD * 2) / optionCount : 0;
+  const maxX = Math.max(0, (optionCount - 1) * slotWidth);
+
   const slideX = useSharedValue(0);
+  const dragOriginX = useSharedValue(0);
+  const dragProgress = useSharedValue(0);
+  const dragVelocityRatio = useSharedValue(0);
+  const lastHoveredIdx = useSharedValue(activeIndex);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceTransparencyEnabled()
+      .then((enabled) => {
+        if (mounted) setReduceTransparency(Boolean(enabled));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceTransparencyChanged', (enabled) => {
+      setReduceTransparency(Boolean(enabled));
+    });
+    return () => {
+      mounted = false;
+      sub?.remove?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (slotWidth <= 0) return;
+    lastHoveredIdx.set(activeIndex);
     const target = activeIndex * slotWidth;
     if (reducedMotion) {
       slideX.set(target);
       return;
     }
-    slideX.set(withSpring(target, { duration: 260, dampingRatio: 0.85 }));
-  }, [activeIndex, reducedMotion, slideX, slotWidth]);
+    slideX.set(withSpring(target, { duration: 300, dampingRatio: 0.82 }));
+  }, [activeIndex, lastHoveredIdx, reducedMotion, slideX, slotWidth]);
 
-  const activePillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: slideX.get() }],
-  }));
+  const commitIndex = useCallback(
+    (index: number) => {
+      const targetOpt = options[index];
+      if (!targetOpt) return;
+      hapticLight();
+      if (targetOpt.key !== activeKey) {
+        onSelect(targetOpt.key);
+      }
+    },
+    [activeKey, onSelect, options],
+  );
+
+  const triggerBoundaryTick = useCallback(() => {
+    hapticSelection();
+  }, []);
+
+  const triggerGrabHaptic = useCallback(() => {
+    hapticLight();
+  }, []);
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-6, 6])
+        .failOffsetY([-14, 14])
+        .onStart((e) => {
+          'worklet';
+          if (slotWidth <= 0) return;
+          const currentX = slideX.get();
+          const touchLocalX = e.x - SEGMENT_PAD;
+          const touchedInsideBubble =
+            touchLocalX >= currentX - 10 && touchLocalX <= currentX + slotWidth + 10;
+          const origin = touchedInsideBubble
+            ? currentX
+            : Math.min(Math.max(touchLocalX - slotWidth / 2, 0), maxX);
+          dragOriginX.set(origin);
+          if (!touchedInsideBubble) {
+            slideX.set(
+              reducedMotion
+                ? origin
+                : withSpring(origin, { duration: 190, dampingRatio: 0.85 }),
+            );
+          }
+          const startIdx = Math.min(
+            Math.max(Math.round(origin / slotWidth), 0),
+            optionCount - 1,
+          );
+          lastHoveredIdx.set(startIdx);
+          if (!reducedMotion) {
+            dragProgress.set(withSpring(1, { duration: 200, dampingRatio: 0.78 }));
+          }
+          scheduleOnRN(triggerGrabHaptic);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          if (slotWidth <= 0) return;
+          const rawX = dragOriginX.get() + e.translationX;
+          let nextX = rawX;
+          if (rawX < 0) {
+            nextX = reducedMotion ? 0 : rawX * 0.2;
+          } else if (rawX > maxX) {
+            nextX = reducedMotion ? maxX : maxX + (rawX - maxX) * 0.2;
+          }
+          slideX.set(nextX);
+
+          if (!reducedMotion) {
+            const vRatio = Math.min(Math.abs(e.velocityX) / 2800, 1);
+            dragVelocityRatio.set(vRatio);
+          }
+
+          const clampedX = Math.min(Math.max(rawX, 0), maxX);
+          const hovered = Math.min(
+            Math.max(Math.round(clampedX / slotWidth), 0),
+            optionCount - 1,
+          );
+          if (hovered !== lastHoveredIdx.get()) {
+            lastHoveredIdx.set(hovered);
+            scheduleOnRN(triggerBoundaryTick);
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (slotWidth <= 0) return;
+          const projectedX = Math.min(
+            Math.max(slideX.get() + e.velocityX * 0.05, 0),
+            maxX,
+          );
+          const targetIdx = Math.min(
+            Math.max(Math.round(projectedX / slotWidth), 0),
+            optionCount - 1,
+          );
+          const targetX = targetIdx * slotWidth;
+          lastHoveredIdx.set(targetIdx);
+          if (reducedMotion) {
+            slideX.set(targetX);
+          } else {
+            slideX.set(
+              withSpring(targetX, {
+                duration: 320,
+                dampingRatio: 0.82,
+                velocity: e.velocityX,
+              }),
+            );
+          }
+          scheduleOnRN(commitIndex, targetIdx);
+        })
+        .onFinalize(() => {
+          'worklet';
+          dragVelocityRatio.set(withSpring(0, { duration: 220, dampingRatio: 0.85 }));
+          dragProgress.set(withSpring(0, { duration: 240, dampingRatio: 0.82 }));
+        }),
+    [
+      commitIndex,
+      dragOriginX,
+      dragProgress,
+      dragVelocityRatio,
+      lastHoveredIdx,
+      maxX,
+      optionCount,
+      reducedMotion,
+      slideX,
+      slotWidth,
+      triggerBoundaryTick,
+      triggerGrabHaptic,
+    ],
+  );
+
+  const activePillStyle = useAnimatedStyle(() => {
+    const dp = dragProgress.get();
+    const stretch = dragVelocityRatio.get() * 0.038;
+    const scaleX = 1 + dp * 0.05 + stretch;
+    const scaleY = 1 + dp * 0.055 - stretch * 0.4;
+    const liftY = -dp * 1;
+    return {
+      transform: [
+        { translateX: slideX.get() },
+        { translateY: liftY },
+        { scaleX },
+        { scaleY },
+      ],
+    };
+  }, [dragProgress, dragVelocityRatio, slideX]);
+
+  const dragRimStyle = useAnimatedStyle(() => ({
+    opacity: dragProgress.get(),
+  }), [dragProgress]);
+
+  const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
+  const useOpticalGlass = !useNativeGlass && !reduceTransparency;
 
   return (
-    <View
-      accessibilityRole="tablist"
-      style={[styles.segmentTrack, style]}
-      onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
-    >
-      {slotWidth > 0 && (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.segmentIndicator,
-            { width: slotWidth },
-            activePillStyle,
-          ]}
-        />
-      )}
-      {options.map((opt) => {
-        const selected = opt.key === activeKey;
-        return (
-          <TouchableOpacity
+    <GestureDetector gesture={panGesture}>
+      <View
+        accessibilityRole="tablist"
+        style={[styles.segmentTrack, { borderRadius: trackRadius }, style]}
+        onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
+      >
+        {/* Subtle vertical obsidian hairlines between adjacent unselected slots */}
+        {slotWidth > 0 &&
+          options.slice(0, -1).map((opt, idx) => {
+            const hideDivider = activeIndex === idx || activeIndex === idx + 1;
+            return (
+              <View
+                key={`div-${opt.key}`}
+                pointerEvents="none"
+                style={[
+                  styles.segmentDivider,
+                  { left: SEGMENT_PAD + (idx + 1) * slotWidth },
+                  hideDivider && styles.segmentDividerHidden,
+                ]}
+              />
+            );
+          })}
+
+        {/* Draggable translucent Liquid Glass bubble gliding over the dark Matte Obsidian track */}
+        {slotWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.segmentBubbleAnchor,
+              { width: slotWidth, borderRadius: bubbleRadius },
+              !useNativeGlass && styles.segmentBubbleElevation,
+              activePillStyle,
+            ]}
+          >
+            {useNativeGlass ? (
+              <>
+                <GlassView
+                  isInteractive
+                  colorScheme="dark"
+                  glassEffectStyle="clear"
+                  tintColor="rgba(255, 255, 255, 0.16)"
+                  style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
+                />
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.segmentNativeDragRim, { borderRadius: bubbleRadius }, dragRimStyle]}
+                />
+              </>
+            ) : (
+              <View
+                style={[
+                  styles.segmentOpticalBubble,
+                  { borderRadius: bubbleRadius },
+                  reduceTransparency && styles.segmentSolidFallback,
+                ]}
+              >
+                {useOpticalGlass && (
+                  <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                    <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
+                      <Defs>
+                        <LinearGradient id={`segBody-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                          <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.14" />
+                          <Stop offset="62%" stopColor="#FFFFFF" stopOpacity="0.08" />
+                          <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0.18" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.30" />
+                        </LinearGradient>
+                        <LinearGradient id={`segMeniscus-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.38" />
+                          <Stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.08" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                        </LinearGradient>
+                        <RadialGradient id={`segCausticL-${gradUid}`} cx="16%" cy="12%" rx="44%" ry="66%">
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                        </RadialGradient>
+                        <RadialGradient id={`segCausticR-${gradUid}`} cx="86%" cy="92%" rx="42%" ry="64%">
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                        </RadialGradient>
+                      </Defs>
+                      <Rect x="0" y="0" width="160" height="54" fill={`url(#segBody-${gradUid})`} />
+                      <Rect x="0" y="0" width="160" height="54" fill={`url(#segCausticL-${gradUid})`} />
+                      <Rect x="0" y="0" width="160" height="54" fill={`url(#segCausticR-${gradUid})`} />
+                      <Ellipse cx="80" cy="4" rx="72" ry="18" fill={`url(#segMeniscus-${gradUid})`} />
+                    </Svg>
+                  </View>
+                )}
+                {useOpticalGlass && (
+                  <Animated.View pointerEvents="none" style={[styles.bubbleDragGlint, dragRimStyle]}>
+                    <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
+                      <Defs>
+                        <LinearGradient id={`segDisp-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
+                          <Stop offset="36%" stopColor="#BFDBFE" stopOpacity="0.16" />
+                          <Stop offset="70%" stopColor="#E4E4E7" stopOpacity="0.12" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.30" />
+                        </LinearGradient>
+                      </Defs>
+                      <Rect x="0" y="0" width="160" height="54" fill={`url(#segDisp-${gradUid})`} />
+                    </Svg>
+                  </Animated.View>
+                )}
+              </View>
+            )}
+          </Animated.View>
+        )}
+
+        {options.map((opt, index) => (
+          <LiquidSegmentSlot
             key={opt.key}
-            activeOpacity={0.8}
-            accessibilityRole="tab"
-            accessibilityLabel={
-              opt.count !== undefined ? `${opt.label}, ${opt.count} mục` : opt.label
-            }
-            accessibilityState={{ selected }}
-            style={styles.segmentItem}
+            index={index}
+            slotWidth={slotWidth}
+            label={opt.label}
+            count={opt.count}
+            selected={opt.key === activeKey}
+            hasCount={hasCount}
+            slideX={slideX}
+            dragProgress={dragProgress}
             onPress={() => {
               hapticSelection();
               onSelect(opt.key);
             }}
-          >
-            {opt.count !== undefined ? (
-              <View style={styles.segmentCountStack}>
-                <Text
-                  style={[styles.segmentCount, selected && styles.segmentCountActive]}
-                  maxFontSizeMultiplier={1.2}
-                >
-                  {opt.count}
-                </Text>
-                <Text
-                  style={[styles.segmentLabel, selected && styles.segmentLabelActive]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                  numberOfLines={1}
-                >
-                  {opt.label}
-                </Text>
-              </View>
-            ) : (
-              <Text
-                style={[styles.segmentSingleLabel, selected && styles.segmentLabelActive]}
-                maxFontSizeMultiplier={MOTION.maxFontScale}
-                numberOfLines={1}
-              >
-                {opt.label}
-              </Text>
-            )}
-          </TouchableOpacity>
-        );
-      })}
-    </View>
+          />
+        ))}
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -924,56 +1287,131 @@ const styles = StyleSheet.create({
   segmentTrack: {
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: '#EAE7E0',
-    borderRadius: RADIUS.lg,
-    padding: 4,
+    backgroundColor: '#141519',
+    borderCurve: 'continuous',
+    padding: SEGMENT_PAD,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    boxShadow:
+      '0 6px 18px rgba(17, 17, 19, 0.14), inset 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.08)',
   },
-  segmentIndicator: {
+  segmentDivider: {
     position: 'absolute',
-    left: 4,
-    top: 4,
-    bottom: 4,
-    borderRadius: RADIUS.md - 2,
-    backgroundColor: COLORS.ink,
+    top: 12,
+    bottom: 12,
+    width: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  segmentDividerHidden: {
+    opacity: 0,
+  },
+  segmentBubbleAnchor: {
+    position: 'absolute',
+    left: SEGMENT_PAD,
+    top: SEGMENT_PAD,
+    bottom: SEGMENT_PAD,
+    borderCurve: 'continuous',
+    zIndex: 1,
+  },
+  segmentBubbleElevation: {
+    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)',
+  },
+  segmentNativeGlass: {
+    ...StyleSheet.absoluteFill,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.34)',
+  },
+  segmentNativeDragRim: {
+    ...StyleSheet.absoluteFill,
+    borderCurve: 'continuous',
+    borderWidth: 1.25,
+    borderColor: 'rgba(255, 255, 255, 0.58)',
+    boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 1.5px rgba(255, 255, 255, 0.65)',
+  },
+  segmentOpticalBubble: {
+    ...StyleSheet.absoluteFill,
+    borderCurve: 'continuous',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.34)',
+    overflow: 'hidden',
+    boxShadow:
+      'inset 0 1.5px 1.5px rgba(255, 255, 255, 0.48), inset 0 -1px 2px rgba(255, 255, 255, 0.16), inset 0 0 10px rgba(255, 255, 255, 0.06)',
+  },
+  segmentSolidFallback: {
+    backgroundColor: '#2A2C33',
+    borderColor: 'rgba(255, 255, 255, 0.38)',
   },
   segmentItem: {
     flex: 1,
     minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 6,
-    zIndex: 1,
+    zIndex: 2,
+  },
+  segmentItemTall: {
+    minHeight: 54,
+  },
+  segmentSlotContent: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   segmentCountStack: {
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 1,
   },
+  segmentCountBox: {
+    width: '100%',
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentSubLabelBox: {
+    width: '100%',
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentSingleLabelBox: {
+    width: '100%',
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentTextLayer: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   segmentCount: {
-    fontFamily: FONTS.extraBold,
+    fontFamily: FONTS.bold,
     fontSize: 16,
     lineHeight: 20,
     fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
+    color: '#A1A1AA',
   },
   segmentCountActive: {
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
   },
   segmentLabel: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
     lineHeight: 15,
-    color: COLORS.muted,
+    color: '#A1A1AA',
     textAlign: 'center',
   },
   segmentSingleLabel: {
     fontFamily: FONTS.semibold,
     fontSize: 13,
     lineHeight: 18,
-    color: COLORS.muted,
+    color: '#A1A1AA',
     textAlign: 'center',
   },
   segmentLabelActive: {
