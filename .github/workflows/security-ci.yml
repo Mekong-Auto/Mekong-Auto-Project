@@ -54,17 +54,35 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Run Trivy Vulnerability & Misconfiguration Scan (SARIF)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig,secret
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          format: sarif
-          output: trivy-results.sarif
-          exit-code: '0'
+      - name: Run Trivy Vulnerability & Misconfiguration Scan (SARIF + Table)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trivy-out" "$RUNNER_TEMP/trivy-cache"
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            -v "$RUNNER_TEMP/trivy-out:/out" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
+            aquasec/trivy:0.77.0 \
+            fs /repo \
+            --scanners vuln,misconfig,secret \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --format sarif \
+            --output /out/trivy-results.sarif \
+            --exit-code 0
+
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
+            aquasec/trivy:0.77.0 \
+            fs /repo \
+            --scanners vuln,misconfig \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --format table \
+            --exit-code 0 || true
+
+          cp "$RUNNER_TEMP/trivy-out/trivy-results.sarif" trivy-results.sarif
 
       - name: Upload Trivy Results to GitHub Security Code Scanning
         if: always() && hashFiles('trivy-results.sarif') != ''
@@ -72,18 +90,6 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
           category: trivy-fs-scan
-
-      - name: Print Trivy Human Summary to Job Summary
-        if: always()
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          format: table
-          exit-code: '0'
 
   workflow-and-config-audit:
     name: CI Workflow Least-Privilege & Public Safety Audit
@@ -104,7 +110,7 @@ jobs:
           errors = []
           for wf in sorted(wf_dir.glob("*.yml")):
               txt = wf.read_text(encoding="utf-8")
-              if "pull_request_target" in txt:
+              if re.search(r"^\s*pull_request_target\s*:", txt, re.MULTILINE):
                   errors.append(f"{wf}: forbidden 'pull_request_target' trigger on public repo")
               if "permissions:" not in txt:
                   errors.append(f"{wf}: missing explicit top-level 'permissions:' block")

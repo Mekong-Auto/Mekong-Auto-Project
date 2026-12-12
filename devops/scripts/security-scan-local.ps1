@@ -49,7 +49,7 @@ if (-not $SkipTrivy) {
     & docker run --rm `
         -v "${repoRoot}:/repo:ro" `
         -v "${outDir}:/out" `
-        aquasec/trivy:0.58.1 `
+        aquasec/trivy:0.77.0 `
         fs /repo --scanners vuln,misconfig,secret --severity $TrivySeverity --ignore-unfixed --format table --output /out/trivy-table.txt
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[WARN] Trivy exited with code $LASTEXITCODE." -ForegroundColor Yellow
