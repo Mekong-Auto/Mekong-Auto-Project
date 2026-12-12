@@ -303,7 +303,8 @@ export function StaffOverview({
               <Stop offset="100%" stopColor="#141519" />
             </LinearGradient>
             <LinearGradient id="canopyFacet" x1="0%" y1="0%" x2="100%" y2="100%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.045" />
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+              <Stop offset="28%" stopColor="#FFFFFF" stopOpacity="0.042" />
               <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
             </LinearGradient>
           </Defs>

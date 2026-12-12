@@ -44,7 +44,13 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
-import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, LicensePlateBadge } from '../../components/AutomotiveSurface';
+import {
+  AutomotiveBackdrop,
+  AnimatedDockTabs,
+  FloatingDock,
+  LicensePlateBadge,
+  useDockBottomInset,
+} from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { PaginationBar } from '../../components/PaginationBar';
@@ -131,6 +137,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const [loading, setLoading] = useState(false);
   const [advisorTab, setAdvisorTab] = useState<'LOOKUP' | 'INTAKE' | 'SAVED'>('LOOKUP');
   const [savedCardsPage, setSavedCardsPage] = useState(1);
+  const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
@@ -844,8 +851,8 @@ export default function ServiceAdvisorIntakeScreen() {
   const advisorCompactSubtitle = `${vehicle ? vehicle.license_plate : 'Chờ tra VIN'} · ${recallAlerts.length} triệu hồi`;
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
-      <AutomotiveBackdrop />
+    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+      <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
         disabled={submitting || pickingPhoto || creatingVehicle}
@@ -861,7 +868,7 @@ export default function ServiceAdvisorIntakeScreen() {
         onContentSizeChange={onContentSizeChange}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
         showsVerticalScrollIndicator={false}
         automaticallyAdjustKeyboardInsets
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -871,9 +878,10 @@ export default function ServiceAdvisorIntakeScreen() {
             refreshing={refreshing}
             onRefresh={onRefresh}
             colors={[COLORS.ink]}
-            tintColor={COLORS.ink}
+            progressBackgroundColor={COLORS.white}
+            tintColor="#E4E4E7"
             title="Đang đồng bộ dữ liệu hồ sơ VIN..."
-            titleColor={COLORS.muted}
+            titleColor="#A1A1AA"
           />
         }
       >

@@ -42,6 +42,7 @@ import {
   FloatingDock,
   LicensePlateBadge,
   SlidingSegmentControl,
+  useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -107,6 +108,7 @@ function TechnicianWorkScreen() {
     details: TechnicianJobTask[];
   }>();
   const [techTab, setTechTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
+  const dockBottomInset = useDockBottomInset();
   const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
@@ -944,8 +946,8 @@ function TechnicianWorkScreen() {
   const techCompactSubtitle = `${countWaiting} chờ · ${countInProgress} đang sửa · ${totalLaborHours.toLocaleString('vi-VN')}h`;
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
-      <AutomotiveBackdrop />
+    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+      <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
         disabled={updatingId !== null}
@@ -981,7 +983,10 @@ function TechnicianWorkScreen() {
       )}
 
       {loading ? (
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
+          showsVerticalScrollIndicator={false}
+        >
           <StaffOverview title="Việc được giao" context="Kỹ thuật viên" status={socketLabel} />
           <DashboardSkeletonList variant="task" count={3} />
         </ScrollView>
@@ -1068,7 +1073,7 @@ function TechnicianWorkScreen() {
               </View>
             ) : undefined
           }
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
           showsVerticalScrollIndicator={false}
           initialNumToRender={8}
           maxToRenderPerBatch={10}
@@ -1079,9 +1084,10 @@ function TechnicianWorkScreen() {
               refreshing={refreshing}
               onRefresh={onRefresh}
               colors={[COLORS.ink]}
-              tintColor={COLORS.ink}
+              progressBackgroundColor={COLORS.white}
+              tintColor="#E4E4E7"
               title="Đang làm mới tiến độ 25 khoang xưởng..."
-              titleColor={COLORS.muted}
+              titleColor="#A1A1AA"
             />
           }
         />

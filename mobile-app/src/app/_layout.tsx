@@ -2,6 +2,7 @@
 import React, { useEffect } from 'react';
 import { Href, Stack, useRouter } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -67,24 +68,26 @@ export default function RootLayout() {
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="light" />
-      <LuxuryModalProvider>
-        <AuthInterceptorBridge>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: 'fade',
-              contentStyle: { backgroundColor: COLORS.bg },
-            }}
-          >
-            <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
-            <Stack.Screen name="advisor/dashboard" />
-            <Stack.Screen name="technician/dashboard" />
-            <Stack.Screen name="sales/dashboard" />
-          </Stack>
-        </AuthInterceptorBridge>
-      </LuxuryModalProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <LuxuryModalProvider>
+          <AuthInterceptorBridge>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                animation: 'fade',
+                contentStyle: { backgroundColor: COLORS.bg },
+              }}
+            >
+              <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
+              <Stack.Screen name="advisor/dashboard" />
+              <Stack.Screen name="technician/dashboard" />
+              <Stack.Screen name="sales/dashboard" />
+            </Stack>
+          </AuthInterceptorBridge>
+        </LuxuryModalProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

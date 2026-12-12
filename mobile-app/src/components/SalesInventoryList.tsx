@@ -26,6 +26,7 @@ import {
 } from '../theme/tokens';
 import type { Lead, VehicleInventoryItem, VehicleInventoryStatus } from '../types/database';
 import type { SalesQuotationRecord } from '../services/salesService';
+import { useDockBottomInset } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
@@ -114,6 +115,7 @@ export function SalesInventoryList({
   onScroll,
 }: SalesInventoryListProps) {
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
+  const dockBottomInset = useDockBottomInset();
   const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(canopyHeight);
 
   const renderItem = useCallback(
@@ -355,7 +357,7 @@ export function SalesInventoryList({
       onContentSizeChange={onContentSizeChange}
       onScroll={onScroll}
       scrollEventThrottle={16}
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -368,9 +370,10 @@ export function SalesInventoryList({
           refreshing={refreshing}
           onRefresh={onRefresh}
           colors={[COLORS.ink]}
-          tintColor={COLORS.ink}
+          progressBackgroundColor={COLORS.white}
+          tintColor="#E4E4E7"
           title="Đang đồng bộ danh sách kho VIN…"
-          titleColor={COLORS.muted}
+          titleColor="#A1A1AA"
         />
       }
     />

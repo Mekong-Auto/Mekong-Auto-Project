@@ -7,6 +7,7 @@ import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-n
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
+import { useDockBottomInset } from './AutomotiveSurface';
 import { SkeletonBox } from './MotionPrimitives';
 import { PaginationBar } from './PaginationBar';
 import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
@@ -170,6 +171,7 @@ export function SalesCustomerDirectory({
   const [input, setInput] = useState('');
   const [query, setQuery] = useState<Query>({ text: '', page: 1, sort: 'createdAt,desc' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const dockBottomInset = useDockBottomInset();
   const scroll = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const {
     spacerHeight,
@@ -203,7 +205,7 @@ export function SalesCustomerDirectory({
     <Animated.ScrollView
       ref={scroll}
       style={styles.scroll}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: dockBottomInset }]}
       onLayout={onScrollViewLayout}
       onContentSizeChange={onContentSizeChange}
       onScroll={onScroll}

@@ -36,7 +36,13 @@ import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryM
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
-import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, SlidingSegmentControl } from '../../components/AutomotiveSurface';
+import {
+  AutomotiveBackdrop,
+  AnimatedDockTabs,
+  FloatingDock,
+  SlidingSegmentControl,
+  useDockBottomInset,
+} from '../../components/AutomotiveSurface';
 import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
@@ -157,6 +163,7 @@ export default function SalesDashboardScreen() {
 function SalesWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
+  const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const reducedMotion = useReducedMotion();
   const scrollY = useSharedValue(0);
@@ -1089,8 +1096,8 @@ function SalesWorkScreen() {
   );
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safeArea}>
-      <AutomotiveBackdrop />
+    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+      <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
         disabled={submittingTD}
@@ -1103,7 +1110,11 @@ function SalesWorkScreen() {
       {activeTab === 'CUSTOMERS' ? (
         <SalesCustomerDirectory scrollY={scrollY} canopyHeight={canopyHeight} onScroll={onScroll} />
       ) : loading ? (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
+          showsVerticalScrollIndicator={false}
+        >
           <StaffOverview
             title={salesScreenTitle}
             context="Tư vấn bán hàng"
@@ -1144,7 +1155,7 @@ function SalesWorkScreen() {
           onContentSizeChange={onContentSizeChange}
           onScroll={onScroll}
           scrollEventThrottle={16}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
           showsVerticalScrollIndicator={false}
           automaticallyAdjustKeyboardInsets
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -1154,9 +1165,10 @@ function SalesWorkScreen() {
               refreshing={refreshing}
               onRefresh={onRefresh}
               colors={[COLORS.ink]}
-              tintColor={COLORS.ink}
+              progressBackgroundColor={COLORS.white}
+              tintColor="#E4E4E7"
               title={showHistory ? 'Đang tải danh sách phiếu…' : 'Đang đồng bộ danh sách Lead và Kho VIN…'}
-              titleColor={COLORS.muted}
+              titleColor="#A1A1AA"
             />
           }
         >
