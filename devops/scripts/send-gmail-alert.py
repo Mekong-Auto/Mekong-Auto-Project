@@ -63,7 +63,7 @@ def build_html(subject: str, body: str) -> str:
         </tr>
         <tr>
           <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 26px;font-size:12px;color:#64748b;">
-            Hệ thống Vận hành Tự động Mekong Auto 3S (SV10 QA/DevOps) · Azure VM <code>85.211.181.252</code>
+            Hệ thống Vận hành Tự động Mekong Auto 3S (SV10 QA/DevOps) · Máy chủ <code>mekongauto3s.id.vn</code>
           </td>
         </tr>
       </table>

@@ -96,7 +96,7 @@ services:
       - "443:443/udp"
     environment:
       - BASE_DOMAIN=${BASE_DOMAIN:-mekongauto3s.id.vn}
-      - CADDY_ACME_EMAIL=${CADDY_ACME_EMAIL:-hienmx1853@ut.edu.vn}
+      - CADDY_ACME_EMAIL=${CADDY_ACME_EMAIL:-admin@mekongauto3s.id.vn}
     volumes:
       - ../caddy:/etc/caddy:ro
       - caddy_data:/data

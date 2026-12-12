@@ -325,9 +325,9 @@ jobs:
             exit 1
           fi
 
-          # Normalize LF & executable permissions on synced shell scripts & Caddyfile
-          sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
-          chmod +x devops/docker/database-init.sh devops/scripts/smoke-test-linux.sh devops/scripts/bootstrap-ubuntu.sh 2>/dev/null || true
+          # Normalize LF & executable permissions on synced shell/python scripts & configs
+          sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh devops/scripts/*.py devops/monitoring/prometheus/prometheus.yml 2>/dev/null || true
+          chmod +x devops/docker/database-init.sh devops/scripts/*.sh devops/scripts/*.py 2>/dev/null || true
 
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
