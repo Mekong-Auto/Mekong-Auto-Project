@@ -82,7 +82,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/receptions/*/items/*/approval")
                                 .hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/receptions/*/items/*/diagnosis",
-                                "/api/v1/services/receptions/*/vehicle")
+                                "/api/v1/services/receptions/*/vehicle",
+                                "/api/v1/services/receptions/*/preliminary-diagnosis")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/receptions/*/items/*/cancel",
                                 "/api/v1/services/receptions/*/start-checking",
@@ -170,7 +171,7 @@ public class SecurityConfig {
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/tasks").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/approval")
-                                .hasRole("CUSTOMER")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/cancel")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/tasks/*/assignment")

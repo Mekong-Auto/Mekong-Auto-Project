@@ -35,5 +35,10 @@ public record JobCardResponse(
         UUID leadTechnicianId,
         UUID helperTechnicianId,
         OffsetDateTime handedOffAt,
-        UUID handedOffBy) {
+        UUID handedOffBy,
+        String resolution,
+        String inspectionPackageCode,
+        java.math.BigDecimal inspectionFeeQuoted,
+        java.math.BigDecimal inspectionFeePayable,
+        OffsetDateTime inspectionFeeCollectedAt) {
 }

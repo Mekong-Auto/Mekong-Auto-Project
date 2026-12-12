@@ -13,6 +13,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -70,6 +71,22 @@ public class Reception {
 
     @Column(name = "additional_damage_note")
     private String additionalDamageNote;
+
+    @Column(name = "preliminary_symptoms")
+    private String preliminarySymptoms;
+
+    @Column(name = "preliminary_findings")
+    private String preliminaryFindings;
+
+    @Column(name = "preliminary_checks", columnDefinition = "text[]")
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    private List<String> preliminaryChecks;
+
+    @Column(name = "diagnosed_by", length = 128)
+    private String diagnosedBy;
+
+    @Column(name = "diagnosed_at")
+    private LocalDateTime diagnosedAt;
 
     @Column(name = "created_by", nullable = false, length = 128)
     private String createdBy;

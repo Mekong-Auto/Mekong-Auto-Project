@@ -519,13 +519,16 @@ class JobTaskServiceTest {
     void createsAdditionalTaskPendingCustomerApprovalAndLogsIt() {
         when(jobTaskRepository.save(any(JobTask.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        UUID reportItemId = UUID.randomUUID();
 
         JobTask created = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
-                "Diagnosis finding", null, null, null, "DIAGNOSIS", null,
-                "DIAGNOSIS_FINDING", "New finding"), "advisor");
+                "Diagnosis finding", null, null, null, "REPAIR", null,
+                "DIAGNOSIS_FINDING", "New finding", reportItemId, null), "advisor");
 
         assertEquals("PENDING", created.getStatus());
         assertEquals("PENDING_APPROVAL", created.getApprovalStatus());
+        assertEquals("REPAIR", created.getTaskType());
+        assertEquals(reportItemId, created.getSourceReportItemId());
         assertEquals("DIAGNOSIS_FINDING", created.getSourceType());
         verify(changeLogRepository).save(any(com.mekong.workshop.entity.JobCardChangeLog.class));
     }
@@ -534,13 +537,14 @@ class JobTaskServiceTest {
     void blankApprovalDefaultsToPendingForNormalizedAdditionalTaskSources() {
         when(jobTaskRepository.save(any(JobTask.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+        UUID reportItemId = UUID.randomUUID();
 
         List<com.mekong.workshop.dto.JobTaskCreateRequest> requests = List.of(
                 new com.mekong.workshop.dto.JobTaskCreateRequest(
                         "Advisor addition", null, null, null, "REPAIR", "", "advisor_added", null),
                 new com.mekong.workshop.dto.JobTaskCreateRequest(
-                        "Diagnosis finding", null, null, null, "DIAGNOSIS", "   ",
-                        "  DIAGNOSIS_FINDING  ", null));
+                        "Diagnosis finding", null, null, null, "REPAIR", "   ",
+                        "  DIAGNOSIS_FINDING  ", null, reportItemId, null));
 
         List<JobTask> createdTasks = requests.stream()
                 .map(request -> jobTaskService.create(jobCardId, request, "advisor"))
@@ -550,6 +554,22 @@ class JobTaskServiceTest {
                 createdTasks.stream().map(JobTask::getSourceType).toList());
         assertEquals(List.of("PENDING_APPROVAL", "PENDING_APPROVAL"),
                 createdTasks.stream().map(JobTask::getApprovalStatus).toList());
+    }
+
+    @Test
+    void diagnosisFindingTaskCreationIsIdempotentByReportItemId() {
+        UUID reportItemId = UUID.randomUUID();
+        JobTask existing = new JobTask();
+        existing.setJobCardId(jobCardId);
+        existing.setSourceReportItemId(reportItemId);
+        when(jobTaskRepository.findBySourceReportItemId(reportItemId)).thenReturn(Optional.of(existing));
+
+        JobTask result = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                "Diagnosis finding", null, null, null, "REPAIR", null,
+                "DIAGNOSIS_FINDING", "Finding", reportItemId, null), "advisor");
+
+        assertSame(existing, result);
+        verify(jobTaskRepository, never()).save(any(JobTask.class));
     }
 
     @Test

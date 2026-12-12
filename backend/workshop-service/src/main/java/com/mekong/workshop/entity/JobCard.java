@@ -9,7 +9,10 @@ import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -96,6 +99,25 @@ public class JobCard {
 
     @Column(name = "handed_off_by")
     private UUID handedOffBy;
+
+    @Column(nullable = false, length = 24)
+    private String resolution = "PENDING";
+
+    @Column(name = "inspection_package_code", length = 32)
+    private String inspectionPackageCode;
+
+    @Column(name = "inspection_system_codes", nullable = false, columnDefinition = "jsonb")
+    @JdbcTypeCode(SqlTypes.JSON)
+    private String inspectionSystemCodes = "[]";
+
+    @Column(name = "inspection_fee_quoted", precision = 15, scale = 2)
+    private BigDecimal inspectionFeeQuoted;
+
+    @Column(name = "inspection_fee_payable", precision = 15, scale = 2)
+    private BigDecimal inspectionFeePayable;
+
+    @Column(name = "inspection_fee_collected_at")
+    private LocalDateTime inspectionFeeCollectedAt;
 
     @Column(name = "cancelled_reason", length = 1000)
     private String cancelledReason;

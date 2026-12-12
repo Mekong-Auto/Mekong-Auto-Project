@@ -14,6 +14,9 @@ import com.mekong.workshop.entity.Reception;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.entity.RecallCampaignEntity;
 import com.mekong.workshop.entity.RecallCampaignVin;
+import com.mekong.workshop.entity.MaintenancePackage;
+import com.mekong.workshop.entity.MaintenancePackageOperation;
+import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
@@ -31,6 +34,9 @@ import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
+import com.mekong.workshop.repository.ServiceOperationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -113,6 +119,18 @@ class JobCardServiceTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
+    @Mock
+    private MaintenancePackageRepository maintenancePackageRepository;
+
+    @Mock
+    private MaintenancePackageOperationRepository maintenancePackageOperationRepository;
+
+    @Mock
+    private ServiceOperationRepository serviceOperationRepository;
+
+    @Mock
+    private InspectionCatalogService inspectionCatalogService;
+
     @InjectMocks
     private JobCardService jobCardService;
 
@@ -124,6 +142,8 @@ class JobCardServiceTest {
         jobCardService.setWorkshopPersonnelRepository(workshopPersonnelRepository);
         jobCardService.setServiceBayRepository(serviceBayRepository);
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
+        jobCardService.setServiceCatalogDependencies(maintenancePackageRepository,
+                maintenancePackageOperationRepository, serviceOperationRepository, inspectionCatalogService);
         lenient().when(customerVehicleRepository.findByVinForUpdate(anyString()))
                 .thenAnswer(invocation -> {
                     com.mekong.workshop.entity.CustomerVehicle vehicle =
@@ -399,6 +419,8 @@ class JobCardServiceTest {
         reception.setVin("RL4BZ3CDX00000001");
         reception.setCustomerId(UUID.randomUUID());
         reception.setCreatedBy("service.advisor");
+        reception.setPreliminarySymptoms("Phanh phát tiếng kêu");
+        reception.setPreliminaryFindings("Cần kiểm tra hệ thống phanh");
         reception.setCheckInNote("[CHỈ KIỂM TRA] Khách yêu cầu kiểm tra");
         reception.setAdditionalDamageNote("Vết xước cản trước");
         reception.setOdometerAtReception(12000);
@@ -438,31 +460,70 @@ class JobCardServiceTest {
         assertTrue(result.jobCard().getInitialSymptoms().contains("[CHỈ KIỂM TRA]"));
         assertTrue(result.jobCard().getInitialSymptoms().contains("Vết xước cản trước"));
         ArgumentCaptor<JobTask> task = ArgumentCaptor.forClass(JobTask.class);
-        verify(jobTaskRepository).save(task.capture());
-        assertEquals("DIAGNOSIS", task.getValue().getTaskType());
-        assertNull(task.getValue().getOperationCode());
-        assertEquals("PENDING_APPROVAL", task.getValue().getApprovalStatus());
-        assertEquals("RECEPTION_REQUEST", task.getValue().getSourceType());
-        assertEquals(item.getId(), task.getValue().getSourceRequestItemId());
+        verify(jobTaskRepository, times(2)).save(task.capture());
+        JobTask requestedTask = task.getAllValues().stream()
+                .filter(saved -> item.getId().equals(saved.getSourceRequestItemId()))
+                .findFirst().orElseThrow();
+        JobTask diagnosisTask = task.getAllValues().stream()
+                .filter(saved -> saved.getSourceRequestItemId() == null)
+                .findFirst().orElseThrow();
+        assertEquals("DIAGNOSIS", requestedTask.getTaskType());
+        assertNull(requestedTask.getOperationCode());
+        assertEquals("PENDING_APPROVAL", requestedTask.getApprovalStatus());
+        assertEquals("RECEPTION_REQUEST", requestedTask.getSourceType());
+        assertEquals("DIAGNOSIS", diagnosisTask.getTaskType());
+        assertEquals("NOT_REQUIRED", diagnosisTask.getApprovalStatus());
+        assertEquals(java.math.BigDecimal.ZERO, diagnosisTask.getHourlyRate());
         verify(statusHistoryRepository).save(any(JobCardStatusHistory.class));
         verify(changeLogRepository, org.mockito.Mockito.atLeastOnce()).save(any());
     }
 
     @Test
-    void createFromReceptionDoesNotMapMaintenancePackageCodeToOperationCode() {
+    void createFromReceptionExpandsMaintenancePackageUsingCatalogPricing() {
+        UUID packageId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        MaintenancePackage maintenancePackage = new MaintenancePackage();
+        maintenancePackage.setId(packageId);
+        when(maintenancePackageRepository.findByCodeIgnoreCaseAndActiveTrue("MAINT-10000"))
+                .thenReturn(Optional.of(maintenancePackage));
+        MaintenancePackageOperation link = new MaintenancePackageOperation();
+        link.setOperationId(operationId);
+        when(maintenancePackageOperationRepository
+                .findByMaintenancePackageIdOrderBySortOrderAscOperationIdAsc(packageId))
+                .thenReturn(List.of(link));
+        ServiceOperation operation = serviceOperation(operationId, "OIL_CHANGE");
+        when(serviceOperationRepository.findAllById(List.of(operationId))).thenReturn(List.of(operation));
+
         JobTask task = createReceptionTask("MAINTENANCE_PACKAGE", "MAINT-10000");
 
-        assertNull(task.getOperationCode());
+        assertEquals("OIL_CHANGE", task.getOperationCode());
+        assertEquals("NOT_REQUIRED", task.getApprovalStatus());
+        assertEquals("IN_PACKAGE", task.getApprovalOrigin());
+        assertEquals("Thay dầu động cơ", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("0.50"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
     }
 
     @Test
     void createFromReceptionKeepsOperationCodeForOperationItems() {
-        JobTask task = createReceptionTask("OPERATION", "BRAKE-INSPECTION");
+        ServiceOperation operation = serviceOperation(UUID.randomUUID(), "BRAKE-INSPECTION");
+        when(serviceOperationRepository.findByOperationCodeAndActiveTrue("BRAKE-INSPECTION"))
+                .thenReturn(Optional.of(operation));
+
+        JobTask task = createReceptionTask("OPERATION", "BRAKE-INSPECTION", "IN_PACKAGE");
 
         assertEquals("BRAKE-INSPECTION", task.getOperationCode());
+        assertEquals("Thay dầu động cơ", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+        assertEquals("NOT_REQUIRED", task.getApprovalStatus());
+        assertEquals("IN_PACKAGE", task.getApprovalOrigin());
     }
 
     private JobTask createReceptionTask(String itemType, String itemCode) {
+        return createReceptionTask(itemType, itemCode, null);
+    }
+
+    private JobTask createReceptionTask(String itemType, String itemCode, String approvalOrigin) {
         UUID receptionId = UUID.randomUUID();
         Reception reception = new Reception();
         reception.setId(receptionId);
@@ -472,6 +533,11 @@ class JobCardServiceTest {
         reception.setCreatedBy("service.advisor");
         reception.setOdometerAtReception(12000);
         reception.setFuelLevel("HALF");
+        UUID appointmentId = UUID.randomUUID();
+        reception.setAppointmentId(appointmentId);
+        Appointment appointment = new Appointment();
+        appointment.setServiceType("PERIODIC_MAINTENANCE");
+        when(appointmentRepository.findById(appointmentId)).thenReturn(Optional.of(appointment));
 
         ServiceRequestItem item = new ServiceRequestItem();
         item.setId(UUID.randomUUID());
@@ -479,6 +545,7 @@ class JobCardServiceTest {
         item.setItemCode(itemCode);
         item.setNameSnapshot("Reception item test");
         item.setApprovalStatus("ACCEPTED");
+        item.setApprovalOrigin(approvalOrigin);
 
         when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
         when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
@@ -495,8 +562,18 @@ class JobCardServiceTest {
         jobCardService.createFromReception(receptionId, null, "service.advisor");
 
         ArgumentCaptor<JobTask> task = ArgumentCaptor.forClass(JobTask.class);
-        verify(jobTaskRepository).save(task.capture());
+        verify(jobTaskRepository, times(1)).save(task.capture());
         return task.getValue();
+    }
+
+    private ServiceOperation serviceOperation(UUID id, String code) {
+        ServiceOperation operation = new ServiceOperation();
+        operation.setId(id);
+        operation.setOperationCode(code);
+        operation.setName("Thay dầu động cơ");
+        operation.setStandardLaborHours(new java.math.BigDecimal("0.50"));
+        operation.setDefaultHourlyRate(new java.math.BigDecimal("350000.00"));
+        return operation;
     }
 
     @Test
@@ -712,6 +789,32 @@ class JobCardServiceTest {
         verify(statusHistoryRepository, times(1)).save(historyCaptor.capture());
         assertEquals("QUOTED", historyCaptor.getValue().getStatus());
         assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+    }
+
+    @Test
+    void generalRepairCannotBeQuotedBeforeDiagnosisResultIsRecorded() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "INTAKE");
+        card.setServiceType("GENERAL_REPAIR");
+        JobTask diagnosis = new JobTask();
+        diagnosis.setTaskType("DIAGNOSIS");
+        diagnosis.setStatus("PENDING");
+        diagnosis.setNotes(null);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(diagnosis));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateStatus(jobCardId, "QUOTED", "advisor"));
+
+        assertEquals("INSPECTION_RESULT_REQUIRED", exception.getCode());
+        diagnosis.setStatus("FINISHED");
+        diagnosis.setNotes("Đã kiểm tra, cần thay má phanh");
+
+        jobCardService.updateStatus(jobCardId, "QUOTED", "advisor");
+
+        assertEquals("QUOTED", card.getStatus());
+        verify(jobCardRepository).save(card);
     }
 
     @Test
@@ -1025,9 +1128,8 @@ class JobCardServiceTest {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "QC_PASSED");
         ServiceQuotation quotation = approvedQuotation(jobCardId);
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
-        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
-                .thenReturn(List.of(quotation));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
         when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCardId))
                 .thenReturn(List.of(passedInspection(jobCardId)));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
@@ -1045,8 +1147,8 @@ class JobCardServiceTest {
     void checkoutFailsWhenQcHasNotPassed() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "QC_PASSED");
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
-        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
                 .thenReturn(List.of(approvedQuotation(jobCardId)));
         when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCardId)).thenReturn(List.of());
 
@@ -1063,9 +1165,8 @@ class JobCardServiceTest {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "QC_PASSED");
         ServiceQuotation quotation = approvedQuotation(jobCardId);
-        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
-        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
-                .thenReturn(List.of(quotation));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
         when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCardId))
                 .thenReturn(List.of(passedInspection(jobCardId)));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
@@ -1077,6 +1178,72 @@ class JobCardServiceTest {
         assertEquals(first, second);
         assertEquals(quotation.getGrandTotal(), second.totalAmount());
         verify(jobCardRepository, times(1)).save(jobCard);
+    }
+
+    @Test
+    void inspectionOnlyCheckoutCollectsFeeAndCompletesInspection() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INSPECTING");
+        jobCard.setResolution("INSPECTION_ONLY");
+        jobCard.setInspectionFeePayable(new java.math.BigDecimal("300000.00"));
+        JobTask diagnosis = new JobTask();
+        diagnosis.setTaskType("DIAGNOSIS");
+        diagnosis.setStatus("FINISHED");
+        diagnosis.setNotes("Đã kiểm tra 9 hệ thống");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(diagnosis));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        InvoiceDTO invoice = jobCardService.checkout(jobCardId);
+
+        assertEquals("INSPECTION_COMPLETED", jobCard.getStatus());
+        assertTrue(jobCard.getInspectionFeeCollectedAt() != null);
+        assertEquals(new java.math.BigDecimal("300000.00"), invoice.totalAmount());
+        verify(jobCardRepository).save(jobCard);
+    }
+
+    @Test
+    void packageConsentCanMoveIntakeDirectlyToCustomerApproved() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INTAKE");
+        jobCard.setServiceType("PERIODIC_MAINTENANCE");
+        JobTask packageTask = new JobTask();
+        packageTask.setTaskType("MAINTENANCE");
+        packageTask.setApprovalOrigin("IN_PACKAGE");
+        packageTask.setApprovalStatus("NOT_REQUIRED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(packageTask));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.updateStatus(jobCardId, "CUSTOMER_APPROVED", "advisor");
+
+        assertEquals("CUSTOMER_APPROVED", jobCard.getStatus());
+        verify(jobCardRepository).save(jobCard);
+    }
+
+    @Test
+    void packageOnlyCheckoutDoesNotRequireApprovedQuotation() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "QC_PASSED");
+        jobCard.setServiceType("PERIODIC_MAINTENANCE");
+        JobTask packageTask = new JobTask();
+        packageTask.setTaskType("MAINTENANCE");
+        packageTask.setApprovalOrigin("IN_PACKAGE");
+        packageTask.setApprovalStatus("NOT_REQUIRED");
+        packageTask.setStandardLaborHours(new java.math.BigDecimal("1.00"));
+        packageTask.setHourlyRate(new java.math.BigDecimal("100000.00"));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(packageTask));
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCardId))
+                .thenReturn(List.of(passedInspection(jobCardId)));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        InvoiceDTO invoice = jobCardService.checkout(jobCardId);
+
+        assertEquals("PAYMENT_PENDING", jobCard.getStatus());
+        assertEquals(new java.math.BigDecimal("110000.00"), invoice.totalAmount());
     }
 
     private JobCard jobCard(UUID id, String status) {
@@ -1092,6 +1259,7 @@ class JobCardServiceTest {
         ServiceQuotation quotation = new ServiceQuotation();
         quotation.setId(UUID.randomUUID());
         quotation.setJobCardId(jobCardId);
+        quotation.setCurrent(true);
         quotation.setTotalLaborCost(new java.math.BigDecimal("100.00"));
         quotation.setTotalPartsCost(new java.math.BigDecimal("50.00"));
         quotation.setTaxAmount(new java.math.BigDecimal("15.00"));

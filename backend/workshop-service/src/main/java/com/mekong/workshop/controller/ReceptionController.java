@@ -9,6 +9,7 @@ import com.mekong.workshop.dto.ReceptionItemApprovalRequest;
 import com.mekong.workshop.dto.ReceptionItemCreateRequest;
 import com.mekong.workshop.dto.ReceptionListResponseDTO;
 import com.mekong.workshop.dto.ReceptionPhotoDTO;
+import com.mekong.workshop.dto.ReceptionPreliminaryDiagnosisRequest;
 import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionResponseDTO;
 import com.mekong.workshop.dto.ReceptionVehicleUpdateRequest;
@@ -111,6 +112,14 @@ public class ReceptionController {
                                                 @Valid @RequestBody ReceptionDiagnosisRequest request,
                                                 Authentication authentication) {
         return receptionService.updateDiagnosis(receptionId, itemId, request, authentication);
+    }
+
+    @PatchMapping("/{receptionId}/preliminary-diagnosis")
+    public ReceptionResponseDTO updatePreliminaryDiagnosis(
+            @PathVariable(name = "receptionId") UUID receptionId,
+            @Valid @RequestBody ReceptionPreliminaryDiagnosisRequest request,
+            Authentication authentication) {
+        return receptionService.updatePreliminaryDiagnosis(receptionId, request, authentication);
     }
 
     @PatchMapping("/{receptionId}/items/{itemId}/approval")

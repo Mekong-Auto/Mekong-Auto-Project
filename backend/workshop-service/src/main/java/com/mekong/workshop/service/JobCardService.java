@@ -9,6 +9,9 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.Reception;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.MaintenancePackage;
+import com.mekong.workshop.entity.MaintenancePackageOperation;
+import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsIssueItemDTO;
@@ -31,12 +34,18 @@ import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ReceptionRepository;
 import com.mekong.workshop.repository.ServiceRequestItemRepository;
+import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
+import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.dto.InspectionPackageQuoteRequest;
+import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
+import com.mekong.workshop.entity.InspectionGroup;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -58,10 +67,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class JobCardService {
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final Pattern INSPECTION_PACKAGE_MARKER =
+            Pattern.compile("(?im)^\\s*inspectionPackage=([A-Z0-9_-]+)\\s*$");
+    private static final Pattern INSPECTION_SYSTEMS_MARKER =
+            Pattern.compile("(?im)^\\s*inspectionSystems=([A-Z0-9_, -]+)\\s*$");
+    private static final Pattern INSPECTION_PACKAGE_TAG =
+            Pattern.compile("(?i)\\[KIỂM TRA:([A-Z0-9_-]+)]");
+    private static final Pattern INSPECTION_SYSTEMS_TAG =
+            Pattern.compile("(?i)\\[HỆ THỐNG:([A-Z0-9_, -]+)]");
 
     private final JobCardRepository jobCardRepository;
     private final AppointmentRepository appointmentRepository;
@@ -80,6 +99,10 @@ public class JobCardService {
     private ServiceRequestItemRepository serviceRequestItemRepository;
     private JobCardChangeLogRepository changeLogRepository;
     private ServiceBayRepository serviceBayRepository;
+    private MaintenancePackageRepository maintenancePackageRepository;
+    private MaintenancePackageOperationRepository maintenancePackageOperationRepository;
+    private ServiceOperationRepository serviceOperationRepository;
+    private InspectionCatalogService inspectionCatalogService;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -133,6 +156,18 @@ public class JobCardService {
     @Autowired
     public void setServiceBayRepository(ServiceBayRepository repository) {
         this.serviceBayRepository = repository;
+    }
+
+    @Autowired
+    public void setServiceCatalogDependencies(
+            MaintenancePackageRepository packageRepository,
+            MaintenancePackageOperationRepository packageOperationRepository,
+            ServiceOperationRepository operationRepository,
+            InspectionCatalogService catalogService) {
+        this.maintenancePackageRepository = packageRepository;
+        this.maintenancePackageOperationRepository = packageOperationRepository;
+        this.serviceOperationRepository = operationRepository;
+        this.inspectionCatalogService = catalogService;
     }
 
     @Transactional
@@ -305,6 +340,13 @@ public class JobCardService {
         }
         List<ServiceRequestItem> requestItems =
                 serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId);
+        String serviceType = resolveReceptionServiceType(reception);
+        InspectionSelection inspectionSelection = inspectionSelection(reception.getCheckInNote());
+        if ("GENERAL_REPAIR".equals(serviceType) && inspectionSelection == null
+                && !hasPreliminaryDiagnosis(reception)) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PRELIMINARY_DIAGNOSIS_REQUIRED",
+                    "Cần ghi chẩn đoán sơ bộ trước khi bàn giao sửa chữa chung.");
+        }
 
         JobCard jobCard = new JobCard();
         jobCard.setReceptionId(reception.getId());
@@ -316,12 +358,15 @@ public class JobCardService {
         jobCard.setFuelLevel(reception.getFuelLevel());
         jobCard.setIntakeImages("[]");
         jobCard.setInitialSymptoms(appendReceptionNotes(null, reception));
-        jobCard.setServiceType(resolveReceptionServiceType(reception));
+        jobCard.setServiceType(serviceType);
         jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
         jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
+        if (inspectionSelection != null) {
+            applyInspectionSelection(jobCard, inspectionSelection);
+        }
 
         JobCard saved = create(jobCard, changedBy);
-        createTasksFromReception(saved, reception, resolveReceptionServiceType(reception), changedBy, requestItems);
+        createTasksFromReception(saved, reception, serviceType, changedBy, requestItems);
         recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
                 reception.getId().toString(), "Tạo Job Card từ Reception RECEIVED.", changedBy);
         return new JobCardIntakeResult(saved, true);
@@ -386,6 +431,15 @@ public class JobCardService {
         if (reception.getCheckInNote() != null && !reception.getCheckInNote().isBlank()) {
             notes.add("Ghi chú tiếp nhận: " + reception.getCheckInNote().trim());
         }
+        if (reception.getPreliminarySymptoms() != null && !reception.getPreliminarySymptoms().isBlank()) {
+            notes.add("Triệu chứng sơ bộ: " + reception.getPreliminarySymptoms().trim());
+        }
+        if (reception.getPreliminaryFindings() != null && !reception.getPreliminaryFindings().isBlank()) {
+            notes.add("Đánh giá sơ bộ: " + reception.getPreliminaryFindings().trim());
+        }
+        if (reception.getPreliminaryChecks() != null && !reception.getPreliminaryChecks().isEmpty()) {
+            notes.add("Hướng kiểm tra sơ bộ: " + String.join("; ", reception.getPreliminaryChecks()));
+        }
         if (reception.getAdditionalDamageNote() != null && !reception.getAdditionalDamageNote().isBlank()) {
             notes.add("Hư hỏng bổ sung: " + reception.getAdditionalDamageNote().trim());
         }
@@ -412,22 +466,37 @@ public class JobCardService {
             if ("CANCELLED".equals(item.getApprovalStatus()) || "REJECTED".equals(item.getApprovalStatus())) {
                 continue;
             }
-            JobTask task = new JobTask();
-            task.setJobCardId(jobCard.getId());
-            task.setTaskName(item.getNameSnapshot().substring(0, Math.min(128, item.getNameSnapshot().length())));
-            task.setOperationCode("OPERATION".equals(item.getItemType()) ? item.getItemCode() : null);
-            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
-            task.setHourlyRate(java.math.BigDecimal.ZERO);
-            task.setStatus("PENDING");
-            task.setTaskType(resolveTaskType(item.getItemType(), serviceType));
-            task.setApprovalStatus(resolveTaskApprovalStatus(item.getApprovalStatus()));
-            task.setSourceType("RECEPTION_REQUEST");
-            task.setSourceRequestItemId(item.getId());
-            task.setNotes(item.getDescription() == null ? item.getDiagnosisNote() : item.getDescription());
-            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
-            JobTask savedTask = jobTaskRepository.save(task);
-            recordChange(jobCard, savedTask, "TASK_CREATED", "source_request_item_id", null,
-                    item.getId().toString(), "Tạo task từ hạng mục Reception.", changedBy);
+            if (jobCard.getInspectionPackageCode() != null
+                    && "INSPECTION_FEE".equalsIgnoreCase(item.getItemCode())) {
+                continue;
+            }
+            if ("MAINTENANCE_PACKAGE".equals(item.getItemType())) {
+                createTasksFromMaintenancePackage(jobCard, reception, item, changedBy);
+                hasTask = true;
+            } else {
+                JobTask task = createReceptionTask(jobCard, reception, item, serviceType);
+                JobTask savedTask = jobTaskRepository.save(task);
+                if ("INSPECTION_FEE".equalsIgnoreCase(savedTask.getOperationCode())) {
+                    java.math.BigDecimal fee = savedTask.getStandardLaborHours()
+                            .multiply(savedTask.getHourlyRate())
+                            .setScale(2, java.math.RoundingMode.HALF_UP);
+                    jobCard.setInspectionFeeQuoted(fee);
+                    jobCard.setInspectionFeePayable(fee);
+                    jobCardRepository.save(jobCard);
+                }
+                recordChange(jobCard, savedTask, "TASK_CREATED", "source_request_item_id", null,
+                        item.getId().toString(), "Tạo task từ hạng mục Reception.", changedBy);
+                hasTask = true;
+            }
+        }
+        if (jobCard.getInspectionPackageCode() != null) {
+            createInspectionGroupTasks(jobCard, reception, changedBy);
+            hasTask = true;
+        } else if ("GENERAL_REPAIR".equals(serviceType)
+                && jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                        .noneMatch(task -> "DIAGNOSIS".equals(task.getTaskType())
+                                && "NOT_REQUIRED".equals(task.getApprovalStatus()))) {
+            createGeneralRepairDiagnosisTask(jobCard, reception, changedBy);
             hasTask = true;
         }
         if (!hasTask && reception.getCheckInNote() != null
@@ -441,12 +510,239 @@ public class JobCardService {
             task.setTaskType("DIAGNOSIS");
             task.setApprovalStatus("NOT_REQUIRED");
             task.setSourceType("RECEPTION_REQUEST");
+            task.setApprovalOrigin("IN_PACKAGE");
             task.setNotes(reception.getCheckInNote());
             task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
             JobTask savedTask = jobTaskRepository.save(task);
             recordChange(jobCard, savedTask, "TASK_CREATED", "task_type", null, "DIAGNOSIS",
                     "Tạo task kiểm tra theo yêu cầu khách hàng.", changedBy);
         }
+    }
+
+    private JobTask createReceptionTask(
+            JobCard jobCard, Reception reception, ServiceRequestItem item, String serviceType) {
+        JobTask task = new JobTask();
+        task.setJobCardId(jobCard.getId());
+        task.setTaskName(item.getNameSnapshot().substring(0, Math.min(128, item.getNameSnapshot().length())));
+        task.setOperationCode(null);
+        task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+        task.setHourlyRate(java.math.BigDecimal.ZERO);
+        task.setStatus("PENDING");
+        task.setTaskType(resolveTaskType(item.getItemType(), serviceType));
+        String approvalOrigin = item.getApprovalOrigin() == null || item.getApprovalOrigin().isBlank()
+                ? "RECEPTION_ADDON" : item.getApprovalOrigin().trim().toUpperCase(java.util.Locale.ROOT);
+        task.setApprovalOrigin(approvalOrigin);
+        task.setApprovalStatus("IN_PACKAGE".equals(approvalOrigin)
+                ? "NOT_REQUIRED" : resolveTaskApprovalStatus(item.getApprovalStatus()));
+        task.setSourceType("RECEPTION_REQUEST");
+        task.setSourceRequestItemId(item.getId());
+        task.setNotes(item.getDescription() == null ? item.getDiagnosisNote() : item.getDescription());
+        if ("OPERATION".equals(item.getItemType()) && item.getItemCode() != null) {
+            applyOperationPricing(task, item.getItemCode());
+        }
+        if ("INSPECTION_FEE".equalsIgnoreCase(item.getItemCode())) {
+            task.setTaskType("DIAGNOSIS");
+        }
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        return task;
+    }
+
+    private void createTasksFromMaintenancePackage(
+            JobCard jobCard, Reception reception, ServiceRequestItem item, String changedBy) {
+        if (maintenancePackageRepository == null
+                || maintenancePackageOperationRepository == null || serviceOperationRepository == null) {
+            throw new IllegalStateException("Maintenance package task dependencies are not configured");
+        }
+        MaintenancePackage maintenancePackage = maintenancePackageRepository
+                .findByCodeIgnoreCaseAndActiveTrue(item.getItemCode())
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "MAINTENANCE_PACKAGE_NOT_FOUND", "Không tìm thấy gói bảo dưỡng đang hoạt động."));
+        List<MaintenancePackageOperation> links =
+                maintenancePackageOperationRepository.findByMaintenancePackageIdOrderBySortOrderAscOperationIdAsc(
+                        maintenancePackage.getId());
+        Map<UUID, ServiceOperation> operationsById = new HashMap<>();
+        serviceOperationRepository.findAllById(links.stream()
+                .map(MaintenancePackageOperation::getOperationId).toList())
+                .stream().filter(ServiceOperation::isActive)
+                .forEach(operation -> operationsById.put(operation.getId(), operation));
+        String model = customerVehicleRepository.findById(reception.getVin())
+                .map(CustomerVehicle::getModelCode).orElse(null);
+        List<ServiceOperation> operations = links.stream()
+                .map(link -> operationsById.get(link.getOperationId()))
+                .filter(java.util.Objects::nonNull)
+                .filter(operation -> operation.getModel() == null || model == null
+                        || operation.getModel().equalsIgnoreCase(model))
+                .toList();
+        if (operations.isEmpty()) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "MAINTENANCE_PACKAGE_OPERATIONS_MISSING",
+                    "Gói bảo dưỡng chưa có thao tác dịch vụ phù hợp với model xe.");
+        }
+        for (ServiceOperation operation : operations) {
+            JobTask task = new JobTask();
+            task.setJobCardId(jobCard.getId());
+            task.setTaskName(operation.getName());
+            task.setOperationCode(operation.getOperationCode());
+            task.setStandardLaborHours(operation.getStandardLaborHours());
+            task.setHourlyRate(operation.getDefaultHourlyRate());
+            task.setStatus("PENDING");
+            task.setTaskType("MAINTENANCE");
+            task.setApprovalStatus("NOT_REQUIRED");
+            task.setApprovalOrigin("IN_PACKAGE");
+            task.setSourceType("RECEPTION_REQUEST");
+            task.setSourceRequestItemId(item.getId());
+            task.setNotes(item.getDescription());
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            JobTask saved = jobTaskRepository.save(task);
+            recordChange(jobCard, saved, "TASK_CREATED", "operation_code", null,
+                    operation.getOperationCode(), "Tạo task theo thao tác trong gói bảo dưỡng.", changedBy);
+        }
+    }
+
+    private void applyOperationPricing(JobTask task, String operationCode) {
+        if (serviceOperationRepository == null) {
+            throw new IllegalStateException("Service operation dependency is not configured");
+        }
+        ServiceOperation operation = serviceOperationRepository
+                .findByOperationCodeAndActiveTrue(operationCode.trim().toUpperCase(java.util.Locale.ROOT))
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "SERVICE_OPERATION_NOT_FOUND",
+                        "Không tìm thấy thao tác dịch vụ đang hoạt động để định giá task."));
+        task.setTaskName(operation.getName());
+        task.setOperationCode(operation.getOperationCode());
+        task.setStandardLaborHours(operation.getStandardLaborHours());
+        task.setHourlyRate(operation.getDefaultHourlyRate());
+    }
+
+    private void createGeneralRepairDiagnosisTask(
+            JobCard jobCard, Reception reception, String changedBy) {
+        List<String> details = new ArrayList<>();
+        if (reception.getPreliminarySymptoms() != null && !reception.getPreliminarySymptoms().isBlank()) {
+            details.add("Triệu chứng: " + reception.getPreliminarySymptoms().trim());
+        }
+        if (reception.getPreliminaryFindings() != null && !reception.getPreliminaryFindings().isBlank()) {
+            details.add("Đánh giá sơ bộ: " + reception.getPreliminaryFindings().trim());
+        }
+        if (reception.getPreliminaryChecks() != null && !reception.getPreliminaryChecks().isEmpty()) {
+            details.add("Hướng kiểm tra: " + String.join("; ", reception.getPreliminaryChecks()));
+        }
+        JobTask task = new JobTask();
+        task.setJobCardId(jobCard.getId());
+        task.setTaskName("Kiểm tra và chẩn đoán theo yêu cầu khách hàng");
+        task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+        task.setHourlyRate(java.math.BigDecimal.ZERO);
+        task.setStatus("PENDING");
+        task.setTaskType("DIAGNOSIS");
+        task.setApprovalStatus("NOT_REQUIRED");
+        task.setApprovalOrigin("RECEPTION_ADDON");
+        task.setSourceType("RECEPTION_REQUEST");
+        task.setNotes(String.join("\n", details));
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        JobTask saved = jobTaskRepository.save(task);
+        recordChange(jobCard, saved, "TASK_CREATED", "task_type", null, "DIAGNOSIS",
+                "Tạo task chẩn đoán sơ bộ bắt buộc cho sửa chữa chung.", changedBy);
+    }
+
+    private void createInspectionGroupTasks(
+            JobCard jobCard, Reception reception, String changedBy) {
+        List<String> groupCodes = readInspectionSystemCodes(jobCard);
+        Map<String, InspectionGroup> groups = inspectionCatalogService.listGroups().stream()
+                .collect(java.util.stream.Collectors.toMap(InspectionGroup::getCode, group -> group));
+        for (String code : groupCodes) {
+            InspectionGroup group = groups.get(code);
+            if (group == null) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "INSPECTION_SYSTEM_INVALID",
+                        "Gói kiểm tra có hệ thống không tồn tại hoặc đã ngừng hoạt động.");
+            }
+            JobTask task = new JobTask();
+            task.setJobCardId(jobCard.getId());
+            task.setTaskName("Kiểm tra hệ thống: " + group.getName());
+            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+            task.setHourlyRate(java.math.BigDecimal.ZERO);
+            task.setStatus("PENDING");
+            task.setTaskType("DIAGNOSIS");
+            task.setApprovalStatus("NOT_REQUIRED");
+            task.setApprovalOrigin("IN_PACKAGE");
+            task.setSourceType("INSPECTION_PACKAGE");
+            task.setNotes("[NHÓM:" + group.getCode() + "]\n"
+                    + (reception.getCheckInNote() == null ? "" : reception.getCheckInNote()));
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            JobTask saved = jobTaskRepository.save(task);
+            recordChange(jobCard, saved, "TASK_CREATED", "source_type", null, "INSPECTION_PACKAGE",
+                    "Tạo task kiểm tra theo nhóm hệ thống.", changedBy);
+        }
+    }
+
+    private List<String> readInspectionSystemCodes(JobCard jobCard) {
+        try {
+            return objectMapper.readValue(jobCard.getInspectionSystemCodes(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+        } catch (Exception exception) {
+            throw new IllegalStateException("Stored inspection system codes are invalid JSON", exception);
+        }
+    }
+
+    private boolean hasPreliminaryDiagnosis(Reception reception) {
+        return (reception.getPreliminarySymptoms() != null && !reception.getPreliminarySymptoms().isBlank())
+                || (reception.getPreliminaryFindings() != null && !reception.getPreliminaryFindings().isBlank())
+                || (reception.getPreliminaryChecks() != null && !reception.getPreliminaryChecks().isEmpty());
+    }
+
+    private InspectionSelection inspectionSelection(String note) {
+        if (note == null || note.isBlank()) {
+            return null;
+        }
+        Matcher packageMatcher = INSPECTION_PACKAGE_MARKER.matcher(note);
+        String packageCode = packageMatcher.find() ? packageMatcher.group(1) : null;
+        if (packageCode == null) {
+            packageMatcher = INSPECTION_PACKAGE_TAG.matcher(note);
+            if (packageMatcher.find()) {
+                packageCode = packageMatcher.group(1);
+            }
+        }
+        if (packageCode == null) {
+            return null;
+        }
+        Matcher systemsMatcher = INSPECTION_SYSTEMS_MARKER.matcher(note);
+        String systemsValue = systemsMatcher.find() ? systemsMatcher.group(1) : null;
+        if (systemsValue == null) {
+            systemsMatcher = INSPECTION_SYSTEMS_TAG.matcher(note);
+            if (systemsMatcher.find()) {
+                systemsValue = systemsMatcher.group(1);
+            }
+        }
+        List<String> systems = systemsValue == null ? List.of() : java.util.Arrays.stream(systemsValue.split(","))
+                .map(String::trim).filter(value -> !value.isBlank())
+                .map(value -> value.toUpperCase(java.util.Locale.ROOT)).distinct().toList();
+        return new InspectionSelection(packageCode.toUpperCase(java.util.Locale.ROOT), systems);
+    }
+
+    private void applyInspectionSelection(JobCard jobCard, InspectionSelection selection) {
+        if (inspectionCatalogService == null) {
+            throw new IllegalStateException("Inspection catalog dependency is not configured");
+        }
+        List<String> systems = selection.systemCodes();
+        if ("GENERAL".equals(selection.packageCode()) && systems.isEmpty()) {
+            systems = inspectionCatalogService.listGroups().stream().map(InspectionGroup::getCode).toList();
+        }
+        InspectionPackageQuoteResponse quote = inspectionCatalogService.quote(
+                selection.packageCode(), new InspectionPackageQuoteRequest(systems, "PENDING"));
+        jobCard.setInspectionPackageCode(quote.packageCode());
+        jobCard.setInspectionSystemCodes(writeJson(systems));
+        jobCard.setInspectionFeeQuoted(quote.base().add(quote.extra()));
+        jobCard.setInspectionFeePayable(quote.payable());
+    }
+
+    private String writeJson(List<String> value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "INSPECTION_SYSTEMS_SERIALIZATION_FAILED",
+                    "Không thể lưu danh sách hệ thống kiểm tra.", exception);
+        }
+    }
+
+    private record InspectionSelection(String packageCode, List<String> systemCodes) {
     }
 
     private String resolveTaskType(String itemType, String serviceType) {
@@ -675,7 +971,8 @@ public class JobCardService {
                     "Không thể cập nhật Job Card đã kết thúc hoặc đang chờ thanh toán.");
         }
         if (request.foremanId() == null && request.intakeOdometer() == null
-                && request.fuelLevel() == null && request.initialSymptoms() == null) {
+                && request.fuelLevel() == null && request.initialSymptoms() == null
+                && request.resolution() == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_UPDATE_EMPTY",
                     "Cần truyền ít nhất một trường cần bổ sung.");
         }
@@ -712,6 +1009,30 @@ public class JobCardService {
             updateJobCardField(jobCard, "initial_symptoms", jobCard.getInitialSymptoms(),
                     symptoms, changedBy);
             jobCard.setInitialSymptoms(symptoms);
+        }
+        if (request.resolution() != null) {
+            String resolution = request.resolution().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!Set.of("PENDING", "INSPECTION_ONLY", "REPAIR").contains(resolution)) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "INSPECTION_RESOLUTION_INVALID",
+                        "resolution chỉ được là PENDING, INSPECTION_ONLY hoặc REPAIR.");
+            }
+            if (!Set.of("INTAKE", "INSPECTING", "QUOTED").contains(jobCard.getStatus())) {
+                throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                        "Chỉ có thể cập nhật hướng xử lý trước khi thi công.");
+            }
+            if (!"PENDING".equals(resolution) && jobCard.getInspectionPackageCode() == null) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_PACKAGE_REQUIRED",
+                        "Chỉ Job Card có gói kiểm tra mới nhận resolution INSPECTION_ONLY hoặc REPAIR.");
+            }
+            updateJobCardField(jobCard, "resolution", jobCard.getResolution(), resolution, changedBy);
+            jobCard.setResolution(resolution);
+            if (jobCard.getInspectionPackageCode() != null && inspectionCatalogService != null) {
+                InspectionPackageQuoteResponse quote = inspectionCatalogService.quote(
+                        jobCard.getInspectionPackageCode(),
+                        new InspectionPackageQuoteRequest(readInspectionSystemCodes(jobCard), resolution));
+                jobCard.setInspectionFeeQuoted(quote.base().add(quote.extra()));
+                jobCard.setInspectionFeePayable(quote.payable());
+            }
         }
         return jobCardRepository.save(jobCard);
     }
@@ -751,12 +1072,29 @@ public class JobCardService {
                     "Trạng thái phiếu sửa chữa là bắt buộc.");
         }
         String normalizedStatus = status.toUpperCase(java.util.Locale.ROOT);
-        if (!List.of("DRAFT", "INTAKE", "QUOTED", "CUSTOMER_APPROVED", "IN_PROGRESS", "QC_PENDING",
-                "QC_PASSED", "PAYMENT_PENDING", "COMPLETED", "CLOSED", "CANCELLED").contains(normalizedStatus)) {
+        if (!List.of("DRAFT", "INTAKE", "INSPECTING", "QUOTED", "CUSTOMER_APPROVED", "IN_PROGRESS",
+                "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING", "INSPECTION_COMPLETED",
+                "COMPLETED", "CLOSED", "CANCELLED").contains(normalizedStatus)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_INVALID_STATE",
                     "Trạng thái phiếu sửa chữa không hợp lệ.");
         }
-        validateTransition(jobCard.getStatus(), normalizedStatus);
+        boolean packageConsentTransition = "INTAKE".equals(jobCard.getStatus())
+                && "CUSTOMER_APPROVED".equals(normalizedStatus)
+                && isPackageOnlyReady(jobCard.getId());
+        if (!packageConsentTransition) {
+            validateTransition(jobCard.getStatus(), normalizedStatus);
+        }
+        if ("QUOTED".equals(normalizedStatus)
+                && ("INSPECTING".equals(jobCard.getStatus())
+                        || "GENERAL_REPAIR".equals(jobCard.getServiceType())
+                        || jobCard.getInspectionPackageCode() != null)
+                && !hasInspectionResult(jobCard.getId())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
+                    "Cần hoàn tất và ghi kết quả ít nhất một task chẩn đoán trước khi lập báo giá.");
+        }
+        if ("INSPECTION_COMPLETED".equals(normalizedStatus)) {
+            validateInspectionCompletion(jobCard);
+        }
         if ("CUSTOMER_APPROVED".equals(jobCard.getStatus()) && "IN_PROGRESS".equals(normalizedStatus)) {
             boolean assignedAtVehicleLevel = jobCard.getLeadTechnicianId() != null
                     || jobCard.getHelperTechnicianId() != null;
@@ -766,6 +1104,10 @@ public class JobCardService {
                 throw new BusinessException(HttpStatus.CONFLICT, "DISPATCH_REQUIRED",
                         "Cần phân công kỹ thuật viên/khoang trước khi bắt đầu thi công.");
             }
+        }
+        if ("IN_PROGRESS".equals(normalizedStatus) && hasPendingApprovals(id)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "TASK_APPROVAL_PENDING",
+                    "Không thể bắt đầu thi công khi còn hạng mục chờ khách hàng duyệt.");
         }
         if ("COMPLETED".equals(normalizedStatus)) {
             throw new BusinessException(HttpStatus.CONFLICT, "PAYMENT_NOT_CONFIRMED",
@@ -781,7 +1123,8 @@ public class JobCardService {
         }
         if ("QC_PENDING".equals(normalizedStatus)) {
             List<JobTask> tasks = jobTaskRepository.findByJobCardId(id);
-            if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
+            if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))
+                    || hasPendingApprovals(id)) {
                 throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                         "Không thể chuyển sang QC_PENDING khi còn hạng mục chưa hoàn thành.");
             }
@@ -791,7 +1134,8 @@ public class JobCardService {
         if ("IN_PROGRESS".equals(normalizedStatus) && jobCard.getStartTime() == null) {
             jobCard.setStartTime(LocalDateTime.now(VIETNAM_ZONE));
         }
-        if ("COMPLETED".equals(normalizedStatus) || "CLOSED".equals(normalizedStatus)) {
+        if ("COMPLETED".equals(normalizedStatus) || "CLOSED".equals(normalizedStatus)
+                || "INSPECTION_COMPLETED".equals(normalizedStatus)) {
             jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
         }
         JobCard saved = jobCardRepository.save(jobCard);
@@ -821,7 +1165,7 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "DISPATCH_TECHNICIANS_MUST_DIFFER",
                     "Kỹ thuật viên chính và phụ phải là hai người khác nhau.");
         }
-        if (!Set.of("INTAKE", "CUSTOMER_APPROVED", "IN_PROGRESS").contains(card.getStatus())) {
+        if (!Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS").contains(card.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Chỉ có thể điều phối Job Card đang tiếp nhận, đã duyệt hoặc đang thi công.");
         }
@@ -1115,17 +1459,59 @@ public class JobCardService {
 
     @Transactional
     public InvoiceDTO checkout(UUID id, String changedBy) {
-        JobCard jobCard = get(id);
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if ("INSPECTION_COMPLETED".equals(jobCard.getStatus())) {
+            return inspectionInvoice(jobCard);
+        }
+        if ("INSPECTION_ONLY".equals(jobCard.getResolution())) {
+            if (!"INSPECTING".equals(jobCard.getStatus())) {
+                throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                        "Chỉ có thể quyết toán phí kiểm tra khi Job Card đang INSPECTING.");
+            }
+            validateInspectionResult(jobCard.getId());
+            if (jobCard.getInspectionFeePayable() == null) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_FEE_REQUIRED",
+                        "Job Card chưa có snapshot phí kiểm tra.");
+            }
+            boolean openRepairTask = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                    .anyMatch(task -> !"DIAGNOSIS".equals(task.getTaskType())
+                            && !Set.of("CANCELLED", "FINISHED").contains(task.getStatus())
+                            && !"REJECTED".equals(task.getApprovalStatus()));
+            if (openRepairTask) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPAIR_TASKS_EXIST",
+                        "Không thể hoàn tất chỉ kiểm tra khi còn hạng mục sửa chữa đang mở.");
+            }
+            jobCard.setInspectionFeeCollectedAt(LocalDateTime.now(VIETNAM_ZONE));
+            jobCard.setStatus("INSPECTION_COMPLETED");
+            jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
+            JobCard saved = jobCardRepository.save(jobCard);
+            recordStatus(saved, "INSPECTION_COMPLETED", changedBy);
+            return inspectionInvoice(saved);
+        }
+        if (hasPendingApprovals(id)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "TASK_APPROVAL_PENDING",
+                    "Không thể quyết toán khi còn hạng mục chờ khách hàng duyệt.");
+        }
         ServiceQuotation approvedQuotation = serviceQuotationRepository
-                .findByJobCardIdAndStatus(id, "APPROVED").stream()
+                .findByJobCardId(id).stream()
+                .filter(ServiceQuotation::isCurrent)
+                .filter(quotation -> Set.of("APPROVED", "PARTIALLY_APPROVED").contains(quotation.getStatus()))
                 .max(Comparator.comparing(
                         ServiceQuotation::getCustomerApprovedAt,
                         Comparator.nullsFirst(Comparator.naturalOrder())))
-                .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_NOT_APPROVED",
-                        "Cần có báo giá được khách hàng duyệt trước khi thanh toán."));
+                .orElse(null);
+        boolean approvedPackageWithoutQuote = approvedQuotation == null && isPackageOnlyReady(id);
+        if (approvedQuotation == null && !approvedPackageWithoutQuote) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_NOT_APPROVED",
+                    "Cần có báo giá được khách hàng duyệt trước khi thanh toán.");
+        }
 
         if ("PAYMENT_PENDING".equals(jobCard.getStatus()) || "COMPLETED".equals(jobCard.getStatus())) {
-            return createInvoiceDto(jobCard, approvedQuotation);
+            return approvedPackageWithoutQuote
+                    ? packageInvoice(jobCard)
+                    : createInvoiceDto(jobCard, approvedQuotation);
         }
 
         List<com.mekong.workshop.entity.QcInspection> inspections =
@@ -1143,7 +1529,81 @@ public class JobCardService {
         jobCard.setStatus("PAYMENT_PENDING");
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, "PAYMENT_PENDING", changedBy);
-        return createInvoiceDto(jobCard, approvedQuotation);
+        return approvedPackageWithoutQuote
+                ? packageInvoice(saved)
+                : createInvoiceDto(saved, approvedQuotation);
+    }
+
+    private InvoiceDTO packageInvoice(JobCard jobCard) {
+        java.math.BigDecimal subtotal = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
+                .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        java.math.BigDecimal tax = subtotal.multiply(new java.math.BigDecimal("0.10"))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        return new InvoiceDTO("SRV-" + jobCard.getJobCardNumber(), jobCard.getId(), null,
+                jobCard.getCustomerId(), subtotal, tax, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP));
+    }
+
+    private InvoiceDTO inspectionInvoice(JobCard jobCard) {
+        java.math.BigDecimal fee = jobCard.getInspectionFeePayable() == null
+                ? java.math.BigDecimal.ZERO : jobCard.getInspectionFeePayable();
+        return new InvoiceDTO("SRV-" + jobCard.getJobCardNumber(), jobCard.getId(), null,
+                jobCard.getCustomerId(), fee, java.math.BigDecimal.ZERO.setScale(2), fee);
+    }
+
+    private boolean isPackageOnlyReady(UUID jobCardId) {
+        JobCard card = jobCardRepository.findById(jobCardId).orElse(null);
+        if (card == null || !Set.of("PERIODIC_MAINTENANCE", "MAINTENANCE").contains(card.getServiceType())) {
+            return false;
+        }
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId).stream()
+                .filter(task -> !Set.of("CANCELLED", "REJECTED").contains(task.getApprovalStatus()))
+                .toList();
+        return !tasks.isEmpty()
+                && tasks.stream().anyMatch(task -> "MAINTENANCE".equals(task.getTaskType()))
+                && tasks.stream().allMatch(task -> "IN_PACKAGE".equals(task.getApprovalOrigin())
+                        && Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()));
+    }
+
+    private boolean hasPendingApprovals(UUID jobCardId) {
+        return jobTaskRepository.findByJobCardId(jobCardId).stream()
+                .anyMatch(task -> "PENDING_APPROVAL".equals(task.getApprovalStatus()));
+    }
+
+    private boolean hasInspectionResult(UUID jobCardId) {
+        List<JobTask> diagnosisTasks = jobTaskRepository.findByJobCardId(jobCardId).stream()
+                .filter(task -> "DIAGNOSIS".equals(task.getTaskType()))
+                .toList();
+        return !diagnosisTasks.isEmpty() && diagnosisTasks.stream().allMatch(task ->
+                "FINISHED".equals(task.getStatus()) && task.getNotes() != null && !task.getNotes().isBlank());
+    }
+
+    private void validateInspectionResult(UUID jobCardId) {
+        if (!hasInspectionResult(jobCardId)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
+                    "Cần hoàn tất và ghi kết quả các task chẩn đoán trước khi quyết toán phí kiểm tra.");
+        }
+    }
+
+    private void validateInspectionCompletion(JobCard jobCard) {
+        if (!"INSPECTION_ONLY".equals(jobCard.getResolution())
+                || jobCard.getInspectionFeeCollectedAt() == null) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_FEE_NOT_COLLECTED",
+                    "Chỉ hoàn tất kiểm tra khi resolution là INSPECTION_ONLY và phí đã được thu.");
+        }
+        validateInspectionResult(jobCard.getId());
+        boolean openRepairTask = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .anyMatch(task -> !"DIAGNOSIS".equals(task.getTaskType())
+                        && !Set.of("CANCELLED", "FINISHED").contains(task.getStatus())
+                        && !"REJECTED".equals(task.getApprovalStatus()));
+        if (openRepairTask) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPAIR_TASKS_EXIST",
+                    "Còn hạng mục sửa chữa đang mở.");
+        }
     }
 
     private InvoiceDTO createInvoiceDto(JobCard jobCard, ServiceQuotation quotation) {
@@ -1152,7 +1612,8 @@ public class JobCardService {
                 jobCard.getId(),
                 quotation.getId(),
                 jobCard.getCustomerId(),
-                quotation.getTotalLaborCost().add(quotation.getTotalPartsCost()),
+                quotation.getTotalLaborCost().add(quotation.getTotalPartsCost())
+                        .add(quotation.getTotalInspectionFee()),
                 quotation.getTaxAmount(),
                 quotation.getGrandTotal());
     }
@@ -1170,8 +1631,9 @@ public class JobCardService {
 
     private void validateTransition(String current, String next) {
         java.util.Map<String, List<String>> allowed = java.util.Map.of(
-                "INTAKE", List.of("QUOTED"),
-                "QUOTED", List.of("CUSTOMER_APPROVED"),
+                "INTAKE", List.of("INSPECTING", "QUOTED"),
+                "INSPECTING", List.of("QUOTED", "INSPECTION_COMPLETED"),
+                "QUOTED", List.of("CUSTOMER_APPROVED", "INSPECTING"),
                 "CUSTOMER_APPROVED", List.of("IN_PROGRESS"),
                 "IN_PROGRESS", List.of("QC_PENDING"),
                 "QC_PENDING", List.of("QC_PASSED"),

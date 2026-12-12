@@ -134,7 +134,10 @@ public class JobCardResponseMapper {
                     jobCard.getCancelledReason(), advisor == null ? null : advisor.getPhone(),
                     currentQuotationId, intakePhotoUrls, jobCard.getPrimaryBayId(),
                     jobCard.getLeadTechnicianId(), jobCard.getHelperTechnicianId(),
-                    toVietnamOffset(jobCard.getHandedOffAt()), jobCard.getHandedOffBy());
+                    toVietnamOffset(jobCard.getHandedOffAt()), jobCard.getHandedOffBy(),
+                    jobCard.getResolution(), jobCard.getInspectionPackageCode(),
+                    jobCard.getInspectionFeeQuoted(), jobCard.getInspectionFeePayable(),
+                    toVietnamOffset(jobCard.getInspectionFeeCollectedAt()));
         }).toList();
     }
 

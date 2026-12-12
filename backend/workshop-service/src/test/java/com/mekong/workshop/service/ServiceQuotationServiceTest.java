@@ -34,7 +34,7 @@ class ServiceQuotationServiceTest {
             mock(WorkshopPersonnelRepository.class), mock(IdentityCustomerClient.class));
 
     @Test
-    void quotationTotalsExcludeCancelledAndRejectedTasks() {
+    void quotationTotalsExcludeCancelledRejectedPendingAndDiagnosisTasks() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = new JobCard();
         jobCard.setId(jobCardId);
@@ -43,7 +43,9 @@ class ServiceQuotationServiceTest {
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(
                 task("PENDING", "NOT_REQUIRED", "2.00", "100.00"),
                 task("CANCELLED", "NOT_REQUIRED", "8.00", "200.00"),
-                task("PENDING", "REJECTED", "10.00", "300.00")));
+                task("PENDING", "REJECTED", "10.00", "300.00"),
+                task("PENDING", "PENDING_APPROVAL", "9.00", "400.00"),
+                task("PENDING", "NOT_REQUIRED", "3.00", "500.00", "DIAGNOSIS")));
         when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
         when(quotationRepository.save(any(ServiceQuotation.class)))
@@ -86,9 +88,15 @@ class ServiceQuotationServiceTest {
     }
 
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {
+        return task(status, approvalStatus, hours, hourlyRate, "REPAIR");
+    }
+
+    private JobTask task(
+            String status, String approvalStatus, String hours, String hourlyRate, String taskType) {
         JobTask task = new JobTask();
         task.setStatus(status);
         task.setApprovalStatus(approvalStatus);
+        task.setTaskType(taskType);
         task.setStandardLaborHours(new BigDecimal(hours));
         task.setHourlyRate(new BigDecimal(hourlyRate));
         return task;
