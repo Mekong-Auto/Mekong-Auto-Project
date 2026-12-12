@@ -9,6 +9,8 @@ import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
+import com.mekong.workshop.repository.WarrantyClaimRepository;
+import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.dto.ServiceProgressEvent;
@@ -48,6 +50,7 @@ class JobTaskServiceTest {
     private final ServiceBayRepository serviceBayRepository = mock(ServiceBayRepository.class);
     private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
     private final ServiceOperationRepository operationRepository = mock(ServiceOperationRepository.class);
+    private final WarrantyClaimRepository warrantyClaimRepository = mock(WarrantyClaimRepository.class);
     private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
     private final JobTaskService jobTaskService =
             new JobTaskService(jobTaskRepository, jobCardRepository, changeLogRepository, quotationRepository,
@@ -60,6 +63,7 @@ class JobTaskServiceTest {
 
     @BeforeEach
     void setUp() {
+        jobTaskService.setWarrantyClaimRepository(warrantyClaimRepository);
         taskId = UUID.randomUUID();
         jobCardId = UUID.randomUUID();
         jobCard = new JobCard();
@@ -77,6 +81,44 @@ class JobTaskServiceTest {
         task.setJobCardId(jobCardId);
         task.setStatus("PENDING");
         when(jobTaskRepository.findByIdForUpdate(taskId)).thenReturn(Optional.of(task));
+    }
+
+    @Test
+    void doesNotDispatchWarrantyTaskUntilClaimIsApproved() {
+        Long claimId = 42L;
+        jobCard.setWarrantyClaimId(claimId);
+        task.setBillingParty("WARRANTY");
+        when(warrantyClaimRepository.findById(claimId)).thenReturn(Optional.of(
+                warrantyClaim("PENDING_APPROVAL")));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobTaskService.assign(jobCardId, taskId, null, (short) 1));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("WARRANTY_CLAIM_NOT_APPROVED", exception.getCode());
+        verify(jobTaskRepository, never()).save(task);
+    }
+
+    @Test
+    void warrantyTaskIsZeroRatedAndNeedsNoCustomerApproval() {
+        jobCard.setWarrantyClaimId(42L);
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        JobTask created = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                "Warranty repair", null, new java.math.BigDecimal("1.5"),
+                new java.math.BigDecimal("250000"), "REPAIR", "PENDING_APPROVAL",
+                "RECEPTION_REQUEST", null, null, null, "WARRANTY"), "advisor");
+
+        assertEquals("WARRANTY", created.getBillingParty());
+        assertEquals(java.math.BigDecimal.ZERO, created.getHourlyRate());
+        assertEquals("NOT_REQUIRED", created.getApprovalStatus());
+    }
+
+    private WarrantyClaim warrantyClaim(String status) {
+        WarrantyClaim claim = new WarrantyClaim();
+        claim.setId(42L);
+        claim.setVin("RL4BZ3CDX00000001");
+        claim.setStatus(status);
+        return claim;
     }
 
     @Test

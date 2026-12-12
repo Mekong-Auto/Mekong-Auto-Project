@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
+import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
@@ -67,6 +68,24 @@ class VehicleServiceTest {
                 ResponseStatusException.class, () -> service.getVehicle(VIN, UUID.randomUUID()));
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
+    void reportsWarrantyEligibleOnlyWhenDateAndMileageAreWithinLimits() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+
+        WarrantyPolicyResponseDTO policy = service.getWarrantyPolicy(VIN, customerId);
+
+        org.junit.jupiter.api.Assertions.assertTrue(policy.eligible());
+        assertEquals(45000, policy.kmRemaining());
+        assertEquals("ELIGIBLE", policy.reason());
+
+        vehicle.setCurrentMileage(60001);
+        WarrantyPolicyResponseDTO overLimit = service.getWarrantyPolicy(VIN, customerId);
+        org.junit.jupiter.api.Assertions.assertFalse(overLimit.eligible());
+        assertEquals("WARRANTY_KM_EXCEEDED", overLimit.reason());
     }
 
     @Test

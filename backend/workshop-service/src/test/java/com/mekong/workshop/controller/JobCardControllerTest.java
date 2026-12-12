@@ -55,13 +55,14 @@ class JobCardControllerTest {
         UUID appointmentId = UUID.randomUUID();
         JobCard card = new JobCard();
         JobCardResponse expected = mock(JobCardResponse.class);
-        when(jobCardService.createFromAppointmentResult(appointmentId, card, "advisor"))
+        var authentication = advisorAuthentication();
+        when(jobCardService.createFromAppointmentResult(appointmentId, card, authentication))
                 .thenReturn(new JobCardIntakeResult(card, true))
                 .thenReturn(new JobCardIntakeResult(card, false));
         when(responseMapper.toResponse(card)).thenReturn(expected);
 
-        var first = controller.createFromAppointment(appointmentId, card, advisorAuthentication());
-        var replay = controller.createFromAppointment(appointmentId, card, advisorAuthentication());
+        var first = controller.createFromAppointment(appointmentId, card, authentication);
+        var replay = controller.createFromAppointment(appointmentId, card, authentication);
 
         org.junit.jupiter.api.Assertions.assertEquals(201, first.getStatusCode().value());
         org.junit.jupiter.api.Assertions.assertEquals(200, replay.getStatusCode().value());

@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
+import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
@@ -65,6 +66,34 @@ public class VehicleService {
                 vehicle.getCustomerId(),
                 vehicle.getCustomerName(),
                 vehicle.getCustomerPhone());
+    }
+
+    public WarrantyPolicyResponseDTO getWarrantyPolicy(String vin, UUID customerId) {
+        CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
+        java.time.LocalDate today = java.time.LocalDate.now(
+                java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        boolean dateEligible = vehicle.getWarrantyEndDate() != null
+                && !vehicle.getWarrantyEndDate().isBefore(today);
+        boolean mileageEligible = vehicle.getWarrantyKmLimit() == null
+                || (vehicle.getCurrentMileage() != null
+                        && vehicle.getCurrentMileage() <= vehicle.getWarrantyKmLimit());
+        Integer kmRemaining = vehicle.getWarrantyKmLimit() == null || vehicle.getCurrentMileage() == null
+                ? null : Math.max(0, vehicle.getWarrantyKmLimit() - vehicle.getCurrentMileage());
+        String reason;
+        if (vehicle.getWarrantyEndDate() == null) {
+            reason = "WARRANTY_NOT_CONFIGURED";
+        } else if (!dateEligible) {
+            reason = "WARRANTY_EXPIRED";
+        } else if (vehicle.getWarrantyKmLimit() != null && vehicle.getCurrentMileage() == null) {
+            reason = "CURRENT_MILEAGE_UNAVAILABLE";
+        } else if (!mileageEligible) {
+            reason = "WARRANTY_KM_EXCEEDED";
+        } else {
+            reason = "ELIGIBLE";
+        }
+        return new WarrantyPolicyResponseDTO(dateEligible && mileageEligible,
+                vehicle.getWarrantyEndDate(), vehicle.getWarrantyKmLimit(),
+                vehicle.getCurrentMileage(), kmRemaining, reason);
     }
 
     public List<VehicleProfileDTO> getMine(UUID customerId) {

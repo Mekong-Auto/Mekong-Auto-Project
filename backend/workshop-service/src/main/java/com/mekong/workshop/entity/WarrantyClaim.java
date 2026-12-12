@@ -44,4 +44,7 @@ public class WarrantyClaim {
     @Column(name = "evidence_images", columnDefinition = "jsonb", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String evidenceImages = "[]";
+
+    @Column(name = "job_card_id")
+    private java.util.UUID jobCardId;
 }

@@ -137,7 +137,9 @@ public class JobCardResponseMapper {
                     toVietnamOffset(jobCard.getHandedOffAt()), jobCard.getHandedOffBy(),
                     jobCard.getResolution(), jobCard.getInspectionPackageCode(),
                     jobCard.getInspectionFeeQuoted(), jobCard.getInspectionFeePayable(),
-                    toVietnamOffset(jobCard.getInspectionFeeCollectedAt()));
+                    toVietnamOffset(jobCard.getInspectionFeeCollectedAt()), jobCard.getBillingMode(),
+                    jobCard.getRecallCampaignId(), jobCard.getRecallCampaignVinId(),
+                    jobCard.getWarrantyClaimId());
         }).toList();
     }
 

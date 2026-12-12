@@ -119,6 +119,21 @@ public class JobCard {
     @Column(name = "inspection_fee_collected_at")
     private LocalDateTime inspectionFeeCollectedAt;
 
+    @Column(name = "billing_mode", nullable = false, length = 24)
+    private String billingMode = "CUSTOMER_PAY";
+
+    @Column(name = "recall_campaign_id")
+    private UUID recallCampaignId;
+
+    @Column(name = "recall_campaign_vin_id")
+    private UUID recallCampaignVinId;
+
+    @Column(name = "warranty_claim_id")
+    private Long warrantyClaimId;
+
+    @jakarta.persistence.Transient
+    private Boolean warrantyOverride;
+
     @Column(name = "cancelled_reason", length = 1000)
     private String cancelledReason;
 

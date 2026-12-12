@@ -16,12 +16,21 @@ public record JobTaskCreateRequest(
         @Size(max = 30) String sourceType,
         @Size(max = 4000) String notes,
         UUID reportItemId,
-        @Size(max = 24) String approvalOrigin) {
+        @Size(max = 24) String approvalOrigin,
+        @Size(max = 16) String billingParty) {
 
     public JobTaskCreateRequest(
             String taskName, String operationCode, BigDecimal standardLaborHours, BigDecimal hourlyRate,
             String taskType, String approvalStatus, String sourceType, String notes) {
         this(taskName, operationCode, standardLaborHours, hourlyRate, taskType, approvalStatus,
-                sourceType, notes, null, null);
+                sourceType, notes, null, null, null);
+    }
+
+    public JobTaskCreateRequest(
+            String taskName, String operationCode, BigDecimal standardLaborHours, BigDecimal hourlyRate,
+            String taskType, String approvalStatus, String sourceType, String notes,
+            UUID reportItemId, String approvalOrigin) {
+        this(taskName, operationCode, standardLaborHours, hourlyRate, taskType, approvalStatus,
+                sourceType, notes, reportItemId, approvalOrigin, null);
     }
 }

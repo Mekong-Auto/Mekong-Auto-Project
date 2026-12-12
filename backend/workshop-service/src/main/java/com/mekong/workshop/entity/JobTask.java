@@ -68,6 +68,9 @@ public class JobTask {
     @Column(name = "source_type", nullable = false, length = 30)
     private String sourceType = "RECEPTION_REQUEST";
 
+    @Column(name = "billing_party", nullable = false, length = 16)
+    private String billingParty = "CUSTOMER";
+
     @Column(name = "source_request_item_id")
     private UUID sourceRequestItemId;
 

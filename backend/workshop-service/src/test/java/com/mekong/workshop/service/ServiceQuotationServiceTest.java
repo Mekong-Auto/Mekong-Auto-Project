@@ -45,7 +45,9 @@ class ServiceQuotationServiceTest {
                 task("CANCELLED", "NOT_REQUIRED", "8.00", "200.00"),
                 task("PENDING", "REJECTED", "10.00", "300.00"),
                 task("PENDING", "PENDING_APPROVAL", "9.00", "400.00"),
-                task("PENDING", "NOT_REQUIRED", "3.00", "500.00", "DIAGNOSIS")));
+                task("PENDING", "NOT_REQUIRED", "3.00", "500.00", "DIAGNOSIS"),
+                policyTask("WARRANTY", "PENDING", "NOT_REQUIRED", "40.00", "900.00"),
+                policyTask("RECALL", "PENDING", "NOT_REQUIRED", "30.00", "800.00")));
         when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
         when(quotationRepository.save(any(ServiceQuotation.class)))
@@ -99,6 +101,13 @@ class ServiceQuotationServiceTest {
         task.setTaskType(taskType);
         task.setStandardLaborHours(new BigDecimal(hours));
         task.setHourlyRate(new BigDecimal(hourlyRate));
+        return task;
+    }
+
+    private JobTask policyTask(
+            String billingParty, String status, String approvalStatus, String hours, String hourlyRate) {
+        JobTask task = task(status, approvalStatus, hours, hourlyRate);
+        task.setBillingParty(billingParty);
         return task;
     }
 }

@@ -70,6 +70,7 @@ public class ServiceQuotationService {
         com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
+                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
                 .filter(task -> !"CANCELLED".equals(task.getStatus())
                         && Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus())
                         && !"DIAGNOSIS".equals(task.getTaskType()))
@@ -226,7 +227,8 @@ public class ServiceQuotationService {
         LocalDateTime approvedAt = LocalDateTime.now(VIETNAM_ZONE);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(quotation.getJobCardId());
         for (JobTask task : tasks) {
-            if ("PENDING_APPROVAL".equals(task.getApprovalStatus())) {
+            if ("CUSTOMER".equals(task.getBillingParty())
+                    && "PENDING_APPROVAL".equals(task.getApprovalStatus())) {
                 task.setApprovalStatus("APPROVED");
                 task.setApprovalReason(null);
                 task.setDecidedBy(approvedBy.toString());
@@ -452,7 +454,8 @@ public class ServiceQuotationService {
         LocalDateTime decidedAt = LocalDateTime.now(VIETNAM_ZONE);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(quotation.getJobCardId());
         for (JobTask task : tasks) {
-            if ("PENDING_APPROVAL".equals(task.getApprovalStatus())) {
+            if ("CUSTOMER".equals(task.getBillingParty())
+                    && "PENDING_APPROVAL".equals(task.getApprovalStatus())) {
                 task.setApprovalStatus("REJECTED");
                 task.setApprovalReason(quotation.getRejectionReason());
                 task.setDecidedBy(customerId == null ? "SERVICE_ADVISOR" : customerId.toString());
@@ -568,6 +571,7 @@ public class ServiceQuotationService {
         BigDecimal taxRate = oldSubtotal.signum() == 0 ? new BigDecimal("0.10")
                 : quotation.getTaxAmount().divide(oldSubtotal, 6, RoundingMode.HALF_UP);
         BigDecimal labor = tasks.stream()
+                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
                 .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
                 .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))

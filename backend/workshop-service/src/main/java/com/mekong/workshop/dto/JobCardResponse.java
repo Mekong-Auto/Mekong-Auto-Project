@@ -40,5 +40,9 @@ public record JobCardResponse(
         String inspectionPackageCode,
         java.math.BigDecimal inspectionFeeQuoted,
         java.math.BigDecimal inspectionFeePayable,
-        OffsetDateTime inspectionFeeCollectedAt) {
+        OffsetDateTime inspectionFeeCollectedAt,
+        String billingMode,
+        UUID recallCampaignId,
+        UUID recallCampaignVinId,
+        Long warrantyClaimId) {
 }

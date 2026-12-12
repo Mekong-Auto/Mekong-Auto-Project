@@ -9,6 +9,8 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.Reception;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.entity.RecallCampaignVin;
 import com.mekong.workshop.entity.MaintenancePackage;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceOperation;
@@ -23,6 +25,7 @@ import com.mekong.workshop.dto.JobCardIntakeResult;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
 import com.mekong.workshop.dto.JobCardDispatchResponse;
 import com.mekong.workshop.dto.JobCardUpdateRequest;
+import com.mekong.workshop.dto.JobCardFromReceptionRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.repository.AppointmentRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
@@ -39,6 +42,7 @@ import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
+import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
@@ -103,6 +107,7 @@ public class JobCardService {
     private MaintenancePackageOperationRepository maintenancePackageOperationRepository;
     private ServiceOperationRepository serviceOperationRepository;
     private InspectionCatalogService inspectionCatalogService;
+    private WarrantyClaimRepository warrantyClaimRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -131,6 +136,11 @@ public class JobCardService {
         this.recallCampaignRepository = campaignRepository;
         this.recallCampaignVinRepository = vinRepository;
         this.jobTaskRepository = taskRepository;
+    }
+
+    @Autowired
+    public void setWarrantyClaimRepository(WarrantyClaimRepository repository) {
+        this.warrantyClaimRepository = repository;
     }
 
     @Autowired
@@ -177,17 +187,18 @@ public class JobCardService {
 
     @Transactional
     public JobCard create(JobCard jobCard, String changedBy) {
-        return createWithStatus(jobCard, changedBy, "INTAKE");
+        return createWithStatus(jobCard, changedBy, "INTAKE", null);
     }
 
     @Transactional
     public JobCard createDraft(JobCard jobCard, String changedBy) {
-        return createWithStatus(jobCard, changedBy, "DRAFT");
+        return createWithStatus(jobCard, changedBy, "DRAFT", null);
     }
 
-    private JobCard createWithStatus(JobCard jobCard, String changedBy, String initialStatus) {
+    private JobCard createWithStatus(
+            JobCard jobCard, String changedBy, String initialStatus, Authentication authentication) {
         validateVin(jobCard.getVin());
-        customerVehicleRepository.findByVinForUpdate(jobCard.getVin())
+        CustomerVehicle vehicle = customerVehicleRepository.findByVinForUpdate(jobCard.getVin())
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
                         "Không tìm thấy xe trong dữ liệu xưởng."));
         jobCardRepository.findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
@@ -214,36 +225,210 @@ public class JobCardService {
         if (jobCard.getIntakeImages() == null) {
             jobCard.setIntakeImages("[]");
         }
+        PolicyLinks policyLinks = "DRAFT".equals(initialStatus)
+                ? new PolicyLinks(null, null)
+                : resolvePolicyLinks(jobCard, vehicle, authentication);
         JobCard saved = jobCardRepository.save(jobCard);
+        if (policyLinks.warrantyClaim() != null) {
+            WarrantyClaim claim = policyLinks.warrantyClaim();
+            if (claim.getJobCardId() != null && !claim.getJobCardId().equals(saved.getId())) {
+                throw new BusinessException(HttpStatus.CONFLICT, "WARRANTY_CLAIM_ALREADY_LINKED",
+                        "Hồ sơ bảo hành đã được liên kết với Job Card khác.");
+            }
+            claim.setJobCardId(saved.getId());
+            warrantyClaimRepository.save(claim);
+        }
         recordStatus(saved, saved.getStatus(), changedBy);
-        if (!"DRAFT".equals(initialStatus)) {
-            attachActiveRecallTask(saved);
+        if (policyLinks.recallCampaignVin() != null || policyLinks.warrantyClaim() != null) {
+            createPolicyTasks(saved, policyLinks, changedBy);
         }
         return saved;
     }
 
-    private void attachActiveRecallTask(JobCard jobCard) {
-        if (recallCampaignRepository == null || recallCampaignVinRepository == null || jobTaskRepository == null) return;
-        List<UUID> campaignIds = recallCampaignRepository.findByStatus("ACTIVE").stream()
-                .map(com.mekong.workshop.entity.RecallCampaignEntity::getId).toList();
-        if (campaignIds.isEmpty()) return;
-        recallCampaignVinRepository.findByVinAndResolvedFalseAndCampaignIdIn(jobCard.getVin(), campaignIds)
-                .stream().findFirst().ifPresent(link -> recallCampaignRepository.findById(link.getCampaignId())
-                        .ifPresent(campaign -> {
-                            if (jobTaskRepository.existsByJobCardIdAndTaskName(
-                                    jobCard.getId(), campaign.getDefaultTaskName())) {
-                                return;
-                            }
-                            JobTask task = new JobTask();
-                            task.setJobCardId(jobCard.getId());
-                            task.setTaskName(campaign.getDefaultTaskName());
-                            task.setTaskType("RECALL");
-                            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
-                            task.setHourlyRate(java.math.BigDecimal.ZERO);
-                            task.setStatus("PENDING");
-                            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
-                            jobTaskRepository.save(task);
-                        }));
+    private PolicyLinks resolvePolicyLinks(
+            JobCard jobCard, CustomerVehicle vehicle, Authentication authentication) {
+        String serviceType = jobCard.getServiceType() == null
+                ? "" : jobCard.getServiceType().trim().toUpperCase(java.util.Locale.ROOT);
+        String billingMode = jobCard.getBillingMode() == null || jobCard.getBillingMode().isBlank()
+                ? "CUSTOMER_PAY" : jobCard.getBillingMode().trim().toUpperCase(java.util.Locale.ROOT);
+
+        WarrantyClaim claim = null;
+        boolean warrantyRequested = "WARRANTY_CLAIM".equals(serviceType)
+                || "WARRANTY_ONLY".equals(billingMode) || jobCard.getWarrantyClaimId() != null;
+        if (warrantyRequested) {
+            if (warrantyClaimRepository == null) {
+                throw new IllegalStateException("Warranty claim dependency is not configured");
+            }
+            if (jobCard.getWarrantyClaimId() != null) {
+                claim = warrantyClaimRepository.findByIdForUpdate(jobCard.getWarrantyClaimId())
+                        .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND,
+                                "WARRANTY_CLAIM_NOT_FOUND", "Không tìm thấy hồ sơ bảo hành."));
+            } else {
+                claim = warrantyClaimRepository.findOpenByVinForUpdate(
+                                jobCard.getVin(), List.of("SUBMITTED", "OPEN", "PENDING_APPROVAL", "APPROVED"))
+                        .stream().findFirst()
+                        .orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                                "WARRANTY_CLAIM_REQUIRED",
+                                "Cần có hồ sơ bảo hành đang mở cho VIN trước khi tạo Job Card."));
+            }
+            if (!jobCard.getVin().equalsIgnoreCase(claim.getVin())) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_CLAIM_VIN_MISMATCH",
+                        "Hồ sơ bảo hành không thuộc VIN của Job Card.");
+            }
+            if (Set.of("REJECTED", "COMPLETED", "CLOSED", "CANCELLED")
+                    .contains(normalizeValue(claim.getStatus()))) {
+                throw new BusinessException(HttpStatus.CONFLICT, "WARRANTY_CLAIM_INVALID_STATE",
+                        "Hồ sơ bảo hành không còn ở trạng thái mở.");
+            }
+            boolean overrideRequested = Boolean.TRUE.equals(jobCard.getWarrantyOverride());
+            boolean overrideAllowed = overrideRequested && hasAnyRole(authentication,
+                    Set.of("ROLE_MANAGER", "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER"));
+            if (overrideRequested && !overrideAllowed) {
+                throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_OVERRIDE_FORBIDDEN",
+                        "Chỉ quản lý mới được ghi đè điều kiện bảo hành.");
+            }
+            if (!overrideAllowed) {
+                validateWarrantyEligibility(vehicle);
+            }
+            if (claim.getJobCardId() != null) {
+                throw new BusinessException(HttpStatus.CONFLICT, "WARRANTY_CLAIM_ALREADY_LINKED",
+                        "Hồ sơ bảo hành đã được liên kết với Job Card khác.");
+            }
+            jobCard.setWarrantyClaimId(claim.getId());
+        } else if (Boolean.TRUE.equals(jobCard.getWarrantyOverride())) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "WARRANTY_OVERRIDE_NOT_APPLICABLE",
+                    "Không thể ghi đè bảo hành cho Job Card không thuộc diện bảo hành.");
+        }
+
+        RecallCampaignVin campaignVin = null;
+        boolean recallRequired = "RECALL_SERVICE".equals(serviceType) || "RECALL".equals(serviceType)
+                || "RECALL_ONLY".equals(billingMode) || jobCard.getRecallCampaignVinId() != null
+                || jobCard.getRecallCampaignId() != null;
+        if (jobCard.getRecallCampaignVinId() != null) {
+            if (recallCampaignVinRepository == null) {
+                throw new IllegalStateException("Recall campaign VIN dependency is not configured");
+            }
+            campaignVin = recallCampaignVinRepository.findByIdForUpdate(jobCard.getRecallCampaignVinId())
+                    .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "RECALL_VIN_NOT_FOUND",
+                            "Không tìm thấy VIN trong chiến dịch triệu hồi."));
+            if (jobCard.getRecallCampaignId() != null
+                    && !jobCard.getRecallCampaignId().equals(campaignVin.getCampaignId())) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "RECALL_CAMPAIGN_VIN_MISMATCH",
+                        "VIN triệu hồi không thuộc chiến dịch đã chọn.");
+            }
+        } else if (jobCard.getRecallCampaignId() != null) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "RECALL_VIN_REQUIRED",
+                    "Cần chọn VIN thuộc chiến dịch triệu hồi.");
+        } else if (recallCampaignRepository != null && recallCampaignVinRepository != null) {
+            List<UUID> activeCampaignIds = recallCampaignRepository.findByStatus("ACTIVE").stream()
+                    .map(com.mekong.workshop.entity.RecallCampaignEntity::getId).toList();
+            if (!activeCampaignIds.isEmpty()) {
+                campaignVin = recallCampaignVinRepository
+                        .findByVinAndResolvedFalseAndCampaignIdIn(jobCard.getVin(), activeCampaignIds)
+                        .stream().findFirst().orElse(null);
+            }
+        }
+
+        if (campaignVin != null) {
+            if (!jobCard.getVin().equalsIgnoreCase(campaignVin.getVin()) || campaignVin.isResolved()) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "RECALL_CAMPAIGN_VIN_INVALID",
+                        "VIN không thuộc chiến dịch đang xử lý hoặc đã hoàn tất triệu hồi.");
+            }
+            com.mekong.workshop.entity.RecallCampaignEntity campaign = recallCampaignRepository
+                    .findById(campaignVin.getCampaignId())
+                    .filter(candidate -> "ACTIVE".equalsIgnoreCase(candidate.getStatus()))
+                    .orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                            "RECALL_CAMPAIGN_INACTIVE", "Chiến dịch triệu hồi không còn hoạt động."));
+            jobCard.setRecallCampaignId(campaign.getId());
+            jobCard.setRecallCampaignVinId(campaignVin.getId());
+        } else if (recallRequired) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "RECALL_CAMPAIGN_REQUIRED",
+                    "Cần liên kết Job Card với VIN thuộc một chiến dịch triệu hồi đang hoạt động.");
+        }
+
+        boolean hasWarranty = claim != null;
+        boolean hasRecall = campaignVin != null;
+        if (hasWarranty && hasRecall) {
+            billingMode = "MIXED";
+        } else if ("WARRANTY_CLAIM".equals(serviceType) && "CUSTOMER_PAY".equals(billingMode)) {
+            billingMode = "WARRANTY_ONLY";
+        } else if (("RECALL_SERVICE".equals(serviceType) || "RECALL".equals(serviceType))
+                && "CUSTOMER_PAY".equals(billingMode)) {
+            billingMode = "RECALL_ONLY";
+        } else if ((hasWarranty || hasRecall) && "CUSTOMER_PAY".equals(billingMode)) {
+            billingMode = "MIXED";
+        }
+        if (!Set.of("CUSTOMER_PAY", "WARRANTY_ONLY", "RECALL_ONLY", "MIXED").contains(billingMode)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "BILLING_MODE_INVALID",
+                    "billingMode không hợp lệ.");
+        }
+        if ("WARRANTY_ONLY".equals(billingMode) && !hasWarranty) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_CLAIM_REQUIRED",
+                    "WARRANTY_ONLY cần hồ sơ bảo hành hợp lệ.");
+        }
+        if ("RECALL_ONLY".equals(billingMode) && !hasRecall) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "RECALL_CAMPAIGN_REQUIRED",
+                    "RECALL_ONLY cần liên kết chiến dịch triệu hồi hợp lệ.");
+        }
+        if ("CUSTOMER_PAY".equals(billingMode) && (hasWarranty || hasRecall)) {
+            billingMode = "MIXED";
+        }
+        jobCard.setBillingMode(billingMode);
+        return new PolicyLinks(claim, campaignVin);
+    }
+
+    private void validateWarrantyEligibility(CustomerVehicle vehicle) {
+        java.time.LocalDate today = java.time.LocalDate.now(VIETNAM_ZONE);
+        if (vehicle.getWarrantyEndDate() == null || vehicle.getWarrantyEndDate().isBefore(today)) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_EXPIRED",
+                    "Thời hạn bảo hành của xe đã hết.");
+        }
+        if (vehicle.getWarrantyKmLimit() != null
+                && vehicle.getCurrentMileage() == null) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CURRENT_MILEAGE_REQUIRED",
+                    "Cần có số km hiện tại để xác nhận điều kiện bảo hành.");
+        }
+        if (vehicle.getWarrantyKmLimit() != null
+                && vehicle.getCurrentMileage() > vehicle.getWarrantyKmLimit()) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_KM_EXCEEDED",
+                    "Số km hiện tại đã vượt quá giới hạn bảo hành.");
+        }
+    }
+
+    private void createPolicyTasks(JobCard jobCard, PolicyLinks links, String changedBy) {
+        if (links.recallCampaignVin() == null || jobTaskRepository == null) {
+            return;
+        }
+        com.mekong.workshop.entity.RecallCampaignEntity campaign = recallCampaignRepository
+                .findById(links.recallCampaignVin().getCampaignId())
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "RECALL_CAMPAIGN_NOT_FOUND", "Không tìm thấy chiến dịch triệu hồi."));
+        if (jobTaskRepository.existsByJobCardIdAndTaskName(jobCard.getId(), campaign.getDefaultTaskName())) {
+            return;
+        }
+        JobTask task = new JobTask();
+        task.setJobCardId(jobCard.getId());
+        task.setTaskName(campaign.getDefaultTaskName());
+        task.setTaskType("RECALL");
+        task.setBillingParty("RECALL");
+        task.setApprovalStatus("NOT_REQUIRED");
+        task.setApprovalOrigin("IN_PACKAGE");
+        task.setSourceType("RECEPTION_REQUEST");
+        task.setStandardLaborHours(campaign.getLaborHours() == null
+                ? java.math.BigDecimal.ZERO : campaign.getLaborHours());
+        task.setHourlyRate(java.math.BigDecimal.ZERO);
+        task.setStatus("PENDING");
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        JobTask saved = jobTaskRepository.save(task);
+        recordChange(jobCard, saved, "POLICY_TASK_CREATED", "billing_party", null, "RECALL",
+                "Tạo hạng mục triệu hồi không tính phí khách hàng.", changedBy);
+    }
+
+    private String normalizeValue(String value) {
+        return value == null ? "" : value.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private record PolicyLinks(WarrantyClaim warrantyClaim, RecallCampaignVin recallCampaignVin) {
     }
 
     public JobCard createFromAppointment(UUID appointmentId, JobCard jobCard) {
@@ -258,6 +443,18 @@ public class JobCardService {
     @Transactional
     public JobCardIntakeResult createFromAppointmentResult(
             UUID appointmentId, JobCard jobCard, String changedBy) {
+        return createFromAppointmentResult(appointmentId, jobCard, changedBy, null);
+    }
+
+    @Transactional
+    public JobCardIntakeResult createFromAppointmentResult(
+            UUID appointmentId, JobCard jobCard, Authentication authentication) {
+        return createFromAppointmentResult(
+                appointmentId, jobCard, authentication == null ? null : authentication.getName(), authentication);
+    }
+
+    private JobCardIntakeResult createFromAppointmentResult(
+            UUID appointmentId, JobCard jobCard, String changedBy, Authentication authentication) {
         Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "APPOINTMENT_NOT_FOUND",
                         "Không tìm thấy lịch hẹn."));
@@ -288,7 +485,8 @@ public class JobCardService {
                     jobCard.getInitialSymptoms(), reception));
         }
         validateFuelLevel(jobCard.getFuelLevel());
-        jobCard.setServiceAdvisorId(resolveServiceAdvisorId(changedBy));
+        jobCard.setServiceAdvisorId(resolveIntakeServiceAdvisor(
+                jobCard.getServiceAdvisorId(), changedBy, reception));
         validateForeman(jobCard.getForemanId());
         jobCard.setAppointmentId(appointmentId);
         jobCard.setVin(appointment.getVin());
@@ -298,7 +496,7 @@ public class JobCardService {
                 jobCard.getInitialSymptoms(), appointment.getNote()));
         jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
         jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
-        JobCard saved = create(jobCard, changedBy);
+        JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
         if (reception != null) {
             createTasksFromReception(saved, reception, appointment.getServiceType(), changedBy);
             recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
@@ -310,6 +508,20 @@ public class JobCardService {
     @Transactional
     public JobCardIntakeResult createFromReception(
             UUID receptionId, UUID foremanId, String changedBy) {
+        return createFromReception(receptionId,
+                new JobCardFromReceptionRequest(foremanId, null), changedBy, null);
+    }
+
+    @Transactional
+    public JobCardIntakeResult createFromReception(
+            UUID receptionId, JobCardFromReceptionRequest request, Authentication authentication) {
+        return createFromReception(receptionId, request,
+                authentication == null ? null : authentication.getName(), authentication);
+    }
+
+    private JobCardIntakeResult createFromReception(
+            UUID receptionId, JobCardFromReceptionRequest request,
+            String changedBy, Authentication authentication) {
         if (receptionRepository == null || serviceRequestItemRepository == null) {
             throw new IllegalStateException("Reception workflow dependencies are not configured");
         }
@@ -341,6 +553,18 @@ public class JobCardService {
         List<ServiceRequestItem> requestItems =
                 serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId);
         String serviceType = resolveReceptionServiceType(reception);
+        if (request != null && request.serviceType() != null && !request.serviceType().isBlank()) {
+            String requestedServiceType = request.serviceType().trim().toUpperCase(java.util.Locale.ROOT);
+            if ("RECALL".equals(requestedServiceType)) {
+                requestedServiceType = "RECALL_SERVICE";
+            }
+            if (reception.getAppointmentId() != null
+                    && !requestedServiceType.equals(serviceType)) {
+                throw new BusinessException(HttpStatus.CONFLICT, "SERVICE_TYPE_MISMATCH",
+                        "Loại dịch vụ của Reception phải khớp với lịch hẹn.");
+            }
+            serviceType = requestedServiceType;
+        }
         InspectionSelection inspectionSelection = inspectionSelection(reception.getCheckInNote());
         if ("GENERAL_REPAIR".equals(serviceType) && inspectionSelection == null
                 && !hasPreliminaryDiagnosis(reception)) {
@@ -353,19 +577,27 @@ public class JobCardService {
         jobCard.setVin(reception.getVin());
         jobCard.setCustomerId(reception.getCustomerId());
         jobCard.setServiceAdvisorId(resolveReceptionServiceAdvisor(reception, changedBy));
-        jobCard.setForemanId(resolveReceptionForeman(foremanId, changedBy));
+        jobCard.setForemanId(resolveReceptionForeman(
+                request == null ? null : request.foremanId(), changedBy));
         jobCard.setIntakeOdometer(reception.getOdometerAtReception());
         jobCard.setFuelLevel(reception.getFuelLevel());
         jobCard.setIntakeImages("[]");
         jobCard.setInitialSymptoms(appendReceptionNotes(null, reception));
         jobCard.setServiceType(serviceType);
+        if (request != null) {
+            jobCard.setRecallCampaignId(request.recallCampaignId());
+            jobCard.setRecallCampaignVinId(request.recallCampaignVinId());
+            jobCard.setWarrantyClaimId(request.warrantyClaimId());
+            jobCard.setBillingMode(request.billingMode());
+            jobCard.setWarrantyOverride(request.warrantyOverride());
+        }
         jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
         jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
         if (inspectionSelection != null) {
             applyInspectionSelection(jobCard, inspectionSelection);
         }
 
-        JobCard saved = create(jobCard, changedBy);
+        JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
         createTasksFromReception(saved, reception, serviceType, changedBy, requestItems);
         recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
                 reception.getId().toString(), "Tạo Job Card từ Reception RECEIVED.", changedBy);
@@ -386,6 +618,30 @@ public class JobCardService {
                 throw new BusinessException(HttpStatus.CONFLICT, "SERVICE_ADVISOR_REQUIRED",
                         "Reception chưa được gắn với Cố vấn dịch vụ đang hoạt động.");
             }
+        }
+    }
+
+    private UUID resolveIntakeServiceAdvisor(UUID requestedAdvisorId, String actor, Reception reception) {
+        try {
+            return resolveServiceAdvisorId(actor);
+        } catch (BusinessException actorIsNotAdvisor) {
+            if (requestedAdvisorId != null && workshopPersonnelRepository != null
+                    && workshopPersonnelRepository
+                            .findByIdAndRoleCodeAndActiveTrue(requestedAdvisorId, "SERVICE_ADVISOR").isPresent()) {
+                return requestedAdvisorId;
+            }
+            if (reception != null) {
+                return resolveReceptionServiceAdvisor(reception, actor);
+            }
+            if (workshopPersonnelRepository != null) {
+                return workshopPersonnelRepository
+                        .findFirstByRoleCodeAndActiveTrueOrderByIdAsc("SERVICE_ADVISOR")
+                        .map(WorkshopPersonnel::getId)
+                        .orElseThrow(() -> new BusinessException(HttpStatus.CONFLICT,
+                                "SERVICE_ADVISOR_REQUIRED",
+                                "Cần có Cố vấn dịch vụ đang hoạt động để mở Job Card."));
+            }
+            throw actorIsNotAdvisor;
         }
     }
 
@@ -537,12 +793,14 @@ public class JobCardService {
         task.setSourceType("RECEPTION_REQUEST");
         task.setSourceRequestItemId(item.getId());
         task.setNotes(item.getDescription() == null ? item.getDiagnosisNote() : item.getDescription());
+        task.setBillingParty(billingPartyForJobCard(jobCard));
         if ("OPERATION".equals(item.getItemType()) && item.getItemCode() != null) {
             applyOperationPricing(task, item.getItemCode());
         }
         if ("INSPECTION_FEE".equalsIgnoreCase(item.getItemCode())) {
             task.setTaskType("DIAGNOSIS");
         }
+        applyPolicyTaskPricing(task);
         task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
         return task;
     }
@@ -592,6 +850,8 @@ public class JobCardService {
             task.setSourceType("RECEPTION_REQUEST");
             task.setSourceRequestItemId(item.getId());
             task.setNotes(item.getDescription());
+            task.setBillingParty(billingPartyForJobCard(jobCard));
+            applyPolicyTaskPricing(task);
             task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
             JobTask saved = jobTaskRepository.save(task);
             recordChange(jobCard, saved, "TASK_CREATED", "operation_code", null,
@@ -612,6 +872,21 @@ public class JobCardService {
         task.setOperationCode(operation.getOperationCode());
         task.setStandardLaborHours(operation.getStandardLaborHours());
         task.setHourlyRate(operation.getDefaultHourlyRate());
+    }
+
+    private String billingPartyForJobCard(JobCard jobCard) {
+        return switch (normalizeValue(jobCard.getBillingMode())) {
+            case "WARRANTY_ONLY" -> "WARRANTY";
+            case "RECALL_ONLY" -> "RECALL";
+            default -> "CUSTOMER";
+        };
+    }
+
+    private void applyPolicyTaskPricing(JobTask task) {
+        if (!"CUSTOMER".equals(task.getBillingParty())) {
+            task.setHourlyRate(java.math.BigDecimal.ZERO);
+            task.setApprovalStatus("NOT_REQUIRED");
+        }
     }
 
     private void createGeneralRepairDiagnosisTask(
@@ -1081,7 +1356,10 @@ public class JobCardService {
         boolean packageConsentTransition = "INTAKE".equals(jobCard.getStatus())
                 && "CUSTOMER_APPROVED".equals(normalizedStatus)
                 && isPackageOnlyReady(jobCard.getId());
-        if (!packageConsentTransition) {
+        boolean policyPreapproval = "INTAKE".equals(jobCard.getStatus())
+                && "CUSTOMER_APPROVED".equals(normalizedStatus)
+                && isPolicyOnly(jobCard);
+        if (!packageConsentTransition && !policyPreapproval) {
             validateTransition(jobCard.getStatus(), normalizedStatus);
         }
         if ("QUOTED".equals(normalizedStatus)
@@ -1140,7 +1418,12 @@ public class JobCardService {
         }
         JobCard saved = jobCardRepository.save(jobCard);
         if (!normalizedStatus.equals(oldStatus)) {
-            recordStatus(saved, normalizedStatus, changedBy);
+            recordStatus(saved, normalizedStatus, policyPreapproval ? "POLICY_PREAPPROVED" : changedBy);
+            if (policyPreapproval) {
+                recordChange(saved, null, "POLICY_PREAPPROVED", "billing_mode",
+                        saved.getBillingMode(), saved.getBillingMode(),
+                        "Chấp thuận trước luồng Job Card chỉ thanh toán theo chính sách.", changedBy);
+            }
         }
         if ("IN_PROGRESS".equals(normalizedStatus)) {
             issueApprovedPartsBestEffort(saved);
@@ -1176,6 +1459,7 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_QUOTATION_LOCKED",
                     "Không thể điều phối khi báo giá đang chờ khách hàng quyết định.");
         }
+        boolean warrantyApproved = isWarrantyClaimApproved(card);
 
         Map<UUID, WorkshopPersonnel> lockedTechnicians = new HashMap<>();
         java.util.stream.Stream.of(request.leadTechnicianId(), request.helperTechnicianId())
@@ -1218,6 +1502,12 @@ public class JobCardService {
             if (Set.of("PENDING_APPROVAL", "REJECTED").contains(task.getApprovalStatus())) {
                 skipped.add(new JobCardDispatchResponse.SkippedJobTask(
                         task.getId(), task.getTaskName(), task.getStatus(), task.getApprovalStatus()));
+                continue;
+            }
+            if ("WARRANTY".equals(task.getBillingParty()) && !warrantyApproved) {
+                skipped.add(new JobCardDispatchResponse.SkippedJobTask(
+                        task.getId(), task.getTaskName(), task.getStatus(),
+                        "WARRANTY_CLAIM_NOT_APPROVED"));
                 continue;
             }
             if (!Set.of("NOT_REQUIRED", "APPROVED").contains(task.getApprovalStatus())) {
@@ -1440,7 +1730,13 @@ public class JobCardService {
 
     @Transactional
     public JobCard handover(UUID id, String changedBy) {
-        JobCard jobCard = get(id);
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if ("COMPLETED".equals(jobCard.getStatus())) {
+            completeRecallCampaign(jobCard);
+            return jobCard;
+        }
         if (!"PAYMENT_PENDING".equals(jobCard.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "PAYMENT_NOT_CONFIRMED",
                     "Chỉ có thể bàn giao xe sau khi phiếu ở trạng thái chờ thanh toán.");
@@ -1448,6 +1744,7 @@ public class JobCardService {
         jobCard.setStatus("COMPLETED");
         jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
         JobCard saved = jobCardRepository.save(jobCard);
+        completeRecallCampaign(saved);
         recordStatus(saved, "COMPLETED", changedBy);
         return saved;
     }
@@ -1494,6 +1791,19 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.CONFLICT, "TASK_APPROVAL_PENDING",
                     "Không thể quyết toán khi còn hạng mục chờ khách hàng duyệt.");
         }
+        if (isPolicyOnly(jobCard)) {
+            if (Set.of("PAYMENT_PENDING", "COMPLETED").contains(jobCard.getStatus())) {
+                return policyInvoice(jobCard);
+            }
+            if (!"QC_PASSED".equals(jobCard.getStatus())) {
+                throw new BusinessException(HttpStatus.CONFLICT, "QC_NOT_PASSED",
+                        "Job Card theo chính sách phải đạt QC trước khi xuất hóa đơn 0đ.");
+            }
+            jobCard.setStatus("PAYMENT_PENDING");
+            JobCard saved = jobCardRepository.save(jobCard);
+            recordStatus(saved, "PAYMENT_PENDING", changedBy);
+            return policyInvoice(saved);
+        }
         ServiceQuotation approvedQuotation = serviceQuotationRepository
                 .findByJobCardId(id).stream()
                 .filter(ServiceQuotation::isCurrent)
@@ -1536,6 +1846,7 @@ public class JobCardService {
 
     private InvoiceDTO packageInvoice(JobCard jobCard) {
         java.math.BigDecimal subtotal = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
                 .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
                 .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
                 .filter(task -> !"CANCELLED".equals(task.getStatus()))
@@ -1546,6 +1857,55 @@ public class JobCardService {
                 .setScale(2, java.math.RoundingMode.HALF_UP);
         return new InvoiceDTO("SRV-" + jobCard.getJobCardNumber(), jobCard.getId(), null,
                 jobCard.getCustomerId(), subtotal, tax, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP));
+    }
+
+    private InvoiceDTO policyInvoice(JobCard jobCard) {
+        java.math.BigDecimal zero = java.math.BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP);
+        return new InvoiceDTO("SRV-" + jobCard.getJobCardNumber(), jobCard.getId(), null,
+                jobCard.getCustomerId(), zero, zero, zero);
+    }
+
+    private boolean isPolicyOnly(JobCard jobCard) {
+        if (!Set.of("WARRANTY_ONLY", "RECALL_ONLY").contains(normalizeValue(jobCard.getBillingMode()))) {
+            return false;
+        }
+        return jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .noneMatch(task -> "CUSTOMER".equals(task.getBillingParty()));
+    }
+
+    private boolean isWarrantyClaimApproved(JobCard jobCard) {
+        return jobCard.getWarrantyClaimId() != null && warrantyClaimRepository != null
+                && warrantyClaimRepository.findById(jobCard.getWarrantyClaimId())
+                        .map(claim -> "APPROVED".equalsIgnoreCase(claim.getStatus()))
+                        .orElse(false);
+    }
+
+    private void completeRecallCampaign(JobCard jobCard) {
+        if (jobCard.getRecallCampaignVinId() == null) {
+            return;
+        }
+        if (recallCampaignVinRepository == null) {
+            throw new IllegalStateException("Recall campaign VIN dependency is not configured");
+        }
+        RecallCampaignVin campaignVin = recallCampaignVinRepository
+                .findByIdForUpdate(jobCard.getRecallCampaignVinId())
+                .orElseThrow(() -> new BusinessException(HttpStatus.CONFLICT, "RECALL_VIN_NOT_FOUND",
+                        "Không tìm thấy VIN của chiến dịch đã liên kết với Job Card."));
+        if (!jobCard.getVin().equalsIgnoreCase(campaignVin.getVin())
+                || !java.util.Objects.equals(jobCard.getRecallCampaignId(), campaignVin.getCampaignId())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "RECALL_CAMPAIGN_VIN_MISMATCH",
+                    "Liên kết chiến dịch triệu hồi không khớp Job Card.");
+        }
+        if (!"COMPLETED".equals(campaignVin.getCompletionStatus())
+                || !campaignVin.isResolved() || campaignVin.getCompletedAt() == null
+                || !jobCard.getJobCardNumber().equals(campaignVin.getJobCardNumber())) {
+            campaignVin.setCompletionStatus("COMPLETED");
+            campaignVin.setResolved(true);
+            campaignVin.setCompletedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            campaignVin.setJobCardNumber(jobCard.getJobCardNumber());
+            recallCampaignVinRepository.save(campaignVin);
+        }
     }
 
     private InvoiceDTO inspectionInvoice(JobCard jobCard) {
@@ -1571,7 +1931,8 @@ public class JobCardService {
 
     private boolean hasPendingApprovals(UUID jobCardId) {
         return jobTaskRepository.findByJobCardId(jobCardId).stream()
-                .anyMatch(task -> "PENDING_APPROVAL".equals(task.getApprovalStatus()));
+                .anyMatch(task -> "CUSTOMER".equals(task.getBillingParty())
+                        && "PENDING_APPROVAL".equals(task.getApprovalStatus()));
     }
 
     private boolean hasInspectionResult(UUID jobCardId) {

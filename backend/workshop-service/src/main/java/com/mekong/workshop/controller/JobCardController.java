@@ -55,7 +55,7 @@ public class JobCardController {
     public ResponseEntity<JobCardResponse> createFromAppointment(
             @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
         JobCardIntakeResult result = jobCardService.createFromAppointmentResult(
-                appointmentId, jobCard, authentication.getName());
+                appointmentId, jobCard, authentication);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
     }
@@ -66,7 +66,7 @@ public class JobCardController {
             @Valid @RequestBody(required = false) JobCardFromReceptionRequest request,
             Authentication authentication) {
         JobCardIntakeResult result = jobCardService.createFromReception(
-                receptionId, request == null ? null : request.foremanId(), authentication.getName());
+                receptionId, request, authentication);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
     }

@@ -19,6 +19,7 @@ import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
+import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
@@ -82,6 +83,7 @@ public class JobTaskService {
     private final SimpMessagingTemplate messagingTemplate;
     private IdentityCustomerClient identityCustomerClient;
     private JobCardStatusHistoryRepository statusHistoryRepository;
+    private WarrantyClaimRepository warrantyClaimRepository;
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           JobCardRepository jobCardRepository,
@@ -100,15 +102,62 @@ public class JobTaskService {
         this.operationRepository = operationRepository;
         this.messagingTemplate = messagingTemplate;
     }
-
     @org.springframework.beans.factory.annotation.Autowired
     public void setIdentityCustomerClient(IdentityCustomerClient client) {
         this.identityCustomerClient = client;
     }
 
+    private String normalizeBillingParty(String billingParty) {
+        String normalized = billingParty == null || billingParty.isBlank()
+                ? "CUSTOMER" : billingParty.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("CUSTOMER", "WARRANTY", "RECALL").contains(normalized)) {
+            throw business(HttpStatus.BAD_REQUEST, "BILLING_PARTY_INVALID",
+                    "billingParty chỉ được là CUSTOMER, WARRANTY hoặc RECALL.");
+        }
+        return normalized;
+    }
+
+    private void validatePolicyTask(JobCard card, JobTask task) {
+        validatePolicyBillingParty(card, task.getBillingParty());
+        if (!"CUSTOMER".equals(task.getBillingParty())) {
+            task.setHourlyRate(BigDecimal.ZERO);
+            task.setApprovalStatus("NOT_REQUIRED");
+        }
+    }
+
+    private void validatePolicyBillingParty(JobCard card, String billingParty) {
+        if ("WARRANTY".equals(billingParty) && card.getWarrantyClaimId() == null) {
+            throw business(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_CLAIM_REQUIRED",
+                    "Task bảo hành cần Job Card liên kết hồ sơ bảo hành.");
+        }
+        if ("RECALL".equals(billingParty) && card.getRecallCampaignVinId() == null) {
+            throw business(HttpStatus.UNPROCESSABLE_ENTITY, "RECALL_CAMPAIGN_REQUIRED",
+                    "Task triệu hồi cần Job Card liên kết VIN chiến dịch.");
+        }
+    }
+
+    private void ensureWarrantyClaimApproved(JobCard card, JobTask task, String targetStatus) {
+        if (!"WARRANTY".equals(task.getBillingParty())
+                || !Set.of("DISPATCHED", "IN_PROGRESS", "FINISHED").contains(targetStatus)) {
+            return;
+        }
+        if (card.getWarrantyClaimId() == null || warrantyClaimRepository == null
+                || warrantyClaimRepository.findById(card.getWarrantyClaimId())
+                        .filter(claim -> "APPROVED".equalsIgnoreCase(claim.getStatus()))
+                        .isEmpty()) {
+            throw business(HttpStatus.CONFLICT, "WARRANTY_CLAIM_NOT_APPROVED",
+                    "Chỉ được điều phối hoặc thi công task bảo hành khi hồ sơ đã được duyệt.");
+        }
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     public void setStatusHistoryRepository(JobCardStatusHistoryRepository repository) {
         this.statusHistoryRepository = repository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setWarrantyClaimRepository(WarrantyClaimRepository repository) {
+        this.warrantyClaimRepository = repository;
     }
 
 
@@ -130,6 +179,7 @@ public class JobTaskService {
         task.setTaskType(request.taskType());
         String normalizedSourceType = normalizeSourceType(request.sourceType());
         task.setSourceType(normalizedSourceType);
+        task.setBillingParty(request.billingParty());
         task.setNotes(request.notes());
         String requestedApprovalStatus = request.approvalStatus();
         if ("DIAGNOSIS_FINDING".equals(normalizedSourceType)) {
@@ -194,6 +244,8 @@ public class JobTaskService {
         task.setSourceType(normalizeSourceType(task.getSourceType()));
         task.setApprovalStatus(normalizeApprovalStatus(task.getApprovalStatus()));
         task.setApprovalOrigin(normalizeApprovalOrigin(task.getApprovalOrigin()));
+        task.setBillingParty(normalizeBillingParty(task.getBillingParty()));
+        validatePolicyTask(card, task);
         if ("DIAGNOSIS_FINDING".equals(task.getSourceType()) && task.getSourceReportItemId() == null) {
             throw business(HttpStatus.BAD_REQUEST, "REPORT_ITEM_REQUIRED",
                     "Task sinh từ phát hiện chẩn đoán cần reportItemId ổn định để chống trùng.");
@@ -354,6 +406,7 @@ public class JobTaskService {
                     "Hạng mục cần được khách hàng duyệt trước khi điều phối hoặc thực hiện.",
                     Map.of("approvalStatus", String.valueOf(task.getApprovalStatus())));
         }
+        ensureWarrantyClaimApproved(card, task, normalizedStatus);
         return updateStatus(task, normalizedStatus, authentication.getName());
     }
 
@@ -365,6 +418,13 @@ public class JobTaskService {
         String normalizedStatus = normalizeTaskStatus(status);
         if (normalizedStatus.equals(task.getStatus())) {
             return task;
+        }
+        if ("WARRANTY".equals(task.getBillingParty())
+                && Set.of("DISPATCHED", "IN_PROGRESS", "FINISHED").contains(normalizedStatus)) {
+            JobCard card = jobCardRepository.findById(task.getJobCardId())
+                    .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                            "Không tìm thấy phiếu sửa chữa."));
+            ensureWarrantyClaimApproved(card, task, normalizedStatus);
         }
         if (!ALLOWED_TRANSITIONS.getOrDefault(task.getStatus(), List.of()).contains(normalizedStatus)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -429,6 +489,7 @@ public class JobTaskService {
                     "Hạng mục cần được khách hàng duyệt trước khi điều phối.",
                     Map.of("approvalStatus", String.valueOf(task.getApprovalStatus())));
         }
+        ensureWarrantyClaimApproved(card, task, "DISPATCHED");
         if (technicianId != null) {
             WorkshopPersonnel technician = personnelRepository.findByIdForUpdate(technicianId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -489,7 +550,8 @@ public class JobTaskService {
         JobTask task = lockTaskForCard(jobCardId, taskId);
         if (technician) {
             if (request == null || request.notes() == null || request.taskName() != null
-                    || request.operationCode() != null || request.standardLaborHours() != null) {
+                    || request.operationCode() != null || request.standardLaborHours() != null
+                    || request.billingParty() != null) {
                 throw business(HttpStatus.BAD_REQUEST, "TECHNICIAN_NOTES_ONLY",
                         "Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.");
             }
@@ -515,7 +577,8 @@ public class JobTaskService {
                     "Không thể sửa hạng mục đã hoàn thành hoặc đã hủy.");
         }
         if (request == null || (request.taskName() == null && request.operationCode() == null
-                && request.standardLaborHours() == null && request.notes() == null)) {
+                && request.standardLaborHours() == null && request.notes() == null
+                && request.billingParty() == null)) {
             throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_UPDATE_EMPTY",
                     "Cần truyền ít nhất một trường cần cập nhật.");
         }
@@ -569,6 +632,31 @@ public class JobTaskService {
             changed |= updateField(card, task, "notes", task.getNotes(), request.notes(),
                     "Cập nhật ghi chú hạng mục.", changedBy);
             task.setNotes(request.notes());
+        }
+        if (request.billingParty() != null) {
+            String billingParty = normalizeBillingParty(request.billingParty());
+            validatePolicyBillingParty(card, billingParty);
+            if (!billingParty.equals(task.getBillingParty())) {
+                if ("CUSTOMER".equals(billingParty) && !"CUSTOMER".equals(task.getBillingParty())) {
+                    if (task.getOperationCode() == null) {
+                        throw business(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_BILLING_RATE_REQUIRED",
+                                "Cần gán thao tác danh mục có đơn giá trước khi chuyển task sang khách hàng thanh toán.");
+                    }
+                    ServiceOperation operation = operationRepository
+                            .findByOperationCodeAndActiveTrue(task.getOperationCode())
+                            .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_INVALID",
+                                    "Không tìm thấy thao tác dịch vụ đang hoạt động để định giá task."));
+                    task.setHourlyRate(operation.getDefaultHourlyRate());
+                    task.setApprovalStatus("IN_PACKAGE".equals(task.getApprovalOrigin())
+                            ? "NOT_REQUIRED" : "PENDING_APPROVAL");
+                } else if (!"CUSTOMER".equals(billingParty)) {
+                    task.setHourlyRate(BigDecimal.ZERO);
+                    task.setApprovalStatus("NOT_REQUIRED");
+                }
+                changed |= updateField(card, task, "billing_party", task.getBillingParty(),
+                        billingParty, "Cập nhật bên chi trả hạng mục.", changedBy);
+                task.setBillingParty(billingParty);
+            }
         }
         if (!changed) {
             return task;
@@ -844,6 +932,7 @@ public class JobTaskService {
                 ? new BigDecimal("0.10")
                 : quotation.getTaxAmount().divide(oldSubtotal, 6, java.math.RoundingMode.HALF_UP);
         BigDecimal labor = tasks.stream()
+            .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
                 .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
                 .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
@@ -907,6 +996,7 @@ public class JobTaskService {
 
     private void recalculateLaborAndQuotation(UUID jobCardId) {
         BigDecimal laborCost = jobTaskRepository.findByJobCardId(jobCardId).stream()
+                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
                 .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
                 .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))

@@ -66,6 +66,15 @@ public class WarrantyClaimService {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_EXPIRED",
                     "Thời hạn bảo hành của xe đã hết.");
         }
+        if (vehicle.getWarrantyKmLimit() != null && vehicle.getCurrentMileage() == null) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CURRENT_MILEAGE_REQUIRED",
+                    "Cần có số km hiện tại để xác nhận điều kiện bảo hành.");
+        }
+        if (vehicle.getWarrantyKmLimit() != null
+                && vehicle.getCurrentMileage() > vehicle.getWarrantyKmLimit()) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_KM_EXCEEDED",
+                    "Số km hiện tại đã vượt quá giới hạn bảo hành.");
+        }
         if (claim.getEvidenceImages() == null || claim.getEvidenceImages().isBlank()) {
             claim.setEvidenceImages("[]");
         }
@@ -122,7 +131,7 @@ public class WarrantyClaimService {
                     null,
                     null,
                     null,
-                    null,
+                    claim.getJobCardId(),
                     vehicle == null ? null : vehicle.getCustomerPhone(),
                     vehicle == null ? null : vehicle.getLicensePlate(),
                     vehicleModel,
