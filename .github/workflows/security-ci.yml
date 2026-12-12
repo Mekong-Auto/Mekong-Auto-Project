@@ -64,7 +64,8 @@ jobs:
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
             aquasec/trivy:0.77.0 \
             fs /repo \
-            --scanners vuln,misconfig,secret \
+            --offline-scan \
+            --scanners vuln,misconfig \
             --severity CRITICAL,HIGH \
             --ignore-unfixed \
             --format sarif \
@@ -76,6 +77,8 @@ jobs:
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
             aquasec/trivy:0.77.0 \
             fs /repo \
+            --offline-scan \
+            --skip-db-update \
             --scanners vuln,misconfig \
             --severity CRITICAL,HIGH \
             --ignore-unfixed \

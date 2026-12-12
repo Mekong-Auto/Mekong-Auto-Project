@@ -50,7 +50,7 @@ if (-not $SkipTrivy) {
         -v "${repoRoot}:/repo:ro" `
         -v "${outDir}:/out" `
         aquasec/trivy:0.77.0 `
-        fs /repo --scanners vuln,misconfig,secret --severity $TrivySeverity --ignore-unfixed --format table --output /out/trivy-table.txt
+        fs /repo --offline-scan --scanners vuln,misconfig --severity $TrivySeverity --ignore-unfixed --format table --output /out/trivy-table.txt
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[WARN] Trivy exited with code $LASTEXITCODE." -ForegroundColor Yellow
     }

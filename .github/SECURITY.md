@@ -18,7 +18,7 @@ Dự án **Mekong Auto 3S** coi trọng an toàn mã nguồn, dữ liệu và h�
 2. **Kiểm tra DevSecOps tự động (`security-ci.yml` & Dependabot):**
    - Quét bí mật trong lịch sử commit bằng **Gitleaks**.
    - Quét lỗ hổng CVE (`CRITICAL`, `HIGH`) & cấu hình sai bằng **Trivy** và tải báo cáo **SARIF** lên **GitHub Code Scanning**.
-   - Theo dõi và vá lỗ hổng thư viện định kỳ qua **Dependabot** (Maven, npm, pip, Docker, GitHub Actions).
+   - Theo dõi cảnh báo lỗ hổng thư viện trong tab **Security → Dependabot alerts** (không bật bot tự tạo PR để giữ danh sách PR gọn gàng).
 3. **Bảo mật hạ tầng & ứng dụng:**
    - Tách biệt hoàn toàn bí mật thật trong `.env` cục bộ trên máy chủ (đã chặn trong `.gitignore`); `.env.example` chỉ chứa placeholder.
    - Xác thực **JWT RS256** (JWKS) + **Redis Token Blacklist** + **Refresh Token Reuse Detection** + gỡ header nội bộ giả mạo tại API Gateway.
