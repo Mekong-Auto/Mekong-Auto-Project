@@ -17,12 +17,13 @@ import Animated, {
   withDelay,
   withRepeat,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { AUTOMOTIVE, COLORS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import { hapticLight, hapticMedium, hapticSelection } from '../utils/haptics';
 
-const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
 
 export type MotionHapticKind = 'none' | 'selection' | 'light' | 'medium';
 
@@ -40,7 +41,7 @@ export interface MotionPressableProps extends PropsWithChildren {
 }
 
 /**
- * UI-thread tactile pressable (Reanimated 4) with subtle springless ease-out scale,
+ * UI-thread tactile pressable (Reanimated 4) with crisp press-in and weighted spring rebound,
  * optional haptics, stable layout bounds, and reduced-motion support.
  */
 export function MotionPressable({
@@ -75,7 +76,7 @@ export function MotionPressable({
 
   const handlePressOut = () => {
     if (!reducedMotion) {
-      scale.set(withTiming(1, { duration: MOTION.stateDuration, easing: EASE_OUT }));
+      scale.set(withSpring(1, { duration: 220, dampingRatio: 0.78 }));
     }
     opacity.set(withTiming(1, { duration: MOTION.stateDuration, easing: EASE_OUT }));
   };
@@ -109,7 +110,7 @@ export function MotionPressable({
 }
 
 /**
- * Subtle UI-thread entrance for cards and sections (respects Reduced Motion).
+ * Staggered UI-thread entrance for cards and lists (capped delay, respects Reduced Motion).
  */
 export function StaggeredEntrance({
   children,
@@ -124,11 +125,11 @@ export function StaggeredEntrance({
       progress.set(1);
       return;
     }
-    const clampedDelay = Math.min(Math.max(delay, 0), 180);
+    const clampedDelay = Math.min(Math.max(delay, 0), 220);
     progress.set(
       withDelay(
         clampedDelay,
-        withTiming(1, { duration: MOTION.entranceDuration, easing: EASE_OUT }),
+        withTiming(1, { duration: 260, easing: EASE_OUT }),
       ),
     );
   }, [delay, progress, reducedMotion]);
@@ -137,7 +138,7 @@ export function StaggeredEntrance({
     const p = progress.get();
     return {
       opacity: p,
-      transform: [{ translateY: (1 - p) * 8 }],
+      transform: [{ translateY: (1 - p) * 10 }],
     };
   });
 
@@ -196,7 +197,7 @@ export function SkeletonBox({
 }
 
 /**
- * Shape-accurate skeleton placeholders matching Lead, VIN Inventory, and Bay Task cards.
+ * Shape-accurate skeleton placeholders matching Lead, Showroom VIN, and Bay Cockpit cards.
  */
 export function DashboardSkeletonList({
   variant = 'card',
@@ -212,36 +213,46 @@ export function DashboardSkeletonList({
       accessibilityState={{ busy: true }}
       style={styles.skeletonStack}
     >
-      {/* Top Today KPI Strip skeleton */}
-      <View style={styles.kpiRowSkeleton}>
-        {[0, 1, 2].map((idx) => (
-          <View key={idx} style={[styles.kpiTileSkeleton, SHADOWS.card]}>
+      {/* Asymmetric Telemetry skeleton mirroring the real layout */}
+      <View style={[styles.telemetrySkeleton, SHADOWS.card]}>
+        <View style={styles.telemetryHeroSkeleton}>
+          <SkeletonBox width="60%" height={12} radius={6} />
+          <SkeletonBox width="48%" height={34} radius={8} style={{ marginTop: 10 }} />
+        </View>
+        <View style={styles.telemetryDividerSkeleton} />
+        <View style={styles.telemetrySideSkeleton}>
+          <View style={styles.skeletonBetween}>
             <SkeletonBox width="52%" height={12} radius={6} />
-            <SkeletonBox width="38%" height={24} radius={8} style={{ marginTop: 10 }} />
+            <SkeletonBox width={36} height={18} radius={6} />
           </View>
-        ))}
+          <View style={styles.skeletonBetween}>
+            <SkeletonBox width="48%" height={12} radius={6} />
+            <SkeletonBox width={36} height={18} radius={6} />
+          </View>
+        </View>
       </View>
 
       {Array.from({ length: count }).map((_, index) => (
         <View key={index} style={[styles.skeletonCard, SHADOWS.card]}>
           {variant === 'inventory' ? (
-            <View style={styles.skeletonRow}>
-              <SkeletonBox width={104} height={74} radius={RADIUS.md} />
-              <View style={styles.skeletonCol}>
-                <SkeletonBox width="68%" height={18} />
-                <SkeletonBox width="48%" height={14} style={{ marginTop: 8 }} />
-                <SkeletonBox width="84%" height={12} style={{ marginTop: 10 }} />
+            <>
+              <SkeletonBox width="100%" height={128} radius={RADIUS.md} />
+              <SkeletonBox width="64%" height={20} style={{ marginTop: 14 }} />
+              <SkeletonBox width="44%" height={13} style={{ marginTop: 8 }} />
+              <View style={[styles.skeletonBetween, { marginTop: 14 }]}>
+                <SkeletonBox width="38%" height={12} />
+                <SkeletonBox width="42%" height={22} />
               </View>
-            </View>
+            </>
           ) : variant === 'task' ? (
             <>
               <View style={styles.skeletonBetween}>
-                <SkeletonBox width={92} height={24} radius={RADIUS.pill} />
-                <SkeletonBox width={76} height={22} radius={RADIUS.pill} />
+                <SkeletonBox width={104} height={28} radius={RADIUS.sm} />
+                <SkeletonBox width={82} height={22} radius={RADIUS.pill} />
               </View>
-              <SkeletonBox width="74%" height={20} style={{ marginTop: 12 }} />
-              <SkeletonBox width="52%" height={14} style={{ marginTop: 8 }} />
-              <SkeletonBox width="100%" height={44} radius={RADIUS.md} style={{ marginTop: 14 }} />
+              <SkeletonBox width="78%" height={20} style={{ marginTop: 14 }} />
+              <SkeletonBox width="58%" height={14} style={{ marginTop: 8 }} />
+              <SkeletonBox width="100%" height={46} radius={RADIUS.md} style={{ marginTop: 16 }} />
             </>
           ) : (
             <>
@@ -252,8 +263,8 @@ export function DashboardSkeletonList({
               <SkeletonBox width="42%" height={13} style={{ marginTop: 8 }} />
               <SkeletonBox width="78%" height={14} style={{ marginTop: 10 }} />
               <View style={[styles.skeletonRow, { marginTop: 14 }]}>
-                <SkeletonBox width={116} height={36} radius={RADIUS.pill} />
-                <SkeletonBox width={44} height={36} radius={RADIUS.pill} />
+                <SkeletonBox width={116} height={38} radius={RADIUS.pill} />
+                <SkeletonBox width={44} height={38} radius={RADIUS.pill} />
               </View>
             </>
           )}
@@ -270,20 +281,29 @@ const styles = StyleSheet.create({
   },
   skeletonStack: {
     gap: SPACING.md,
-    paddingTop: SPACING.sm,
+    paddingTop: SPACING.xs,
   },
-  kpiRowSkeleton: {
+  telemetrySkeleton: {
     flexDirection: 'row',
-    gap: SPACING.sm,
-    marginBottom: SPACING.xs,
-  },
-  kpiTileSkeleton: {
-    flex: 1,
+    alignItems: 'center',
     backgroundColor: COLORS.white,
     borderRadius: RADIUS.lg,
     padding: SPACING.md,
     borderWidth: 1,
     borderColor: AUTOMOTIVE.border,
+    gap: SPACING.md,
+  },
+  telemetryHeroSkeleton: {
+    flex: 1,
+  },
+  telemetryDividerSkeleton: {
+    width: 1,
+    height: 52,
+    backgroundColor: AUTOMOTIVE.border,
+  },
+  telemetrySideSkeleton: {
+    flex: 1.2,
+    gap: 14,
   },
   skeletonCard: {
     backgroundColor: COLORS.white,
@@ -296,9 +316,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-  },
-  skeletonCol: {
-    flex: 1,
   },
   skeletonBetween: {
     flexDirection: 'row',

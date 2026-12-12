@@ -7,12 +7,12 @@
 
 ## 1. Visual Theme & Atmosphere
 
-**Identity:** **Obsidian Carbon & Warm Porcelain** — inspired by Porsche / Polestar editorial showroom craft and industrial field-service precision (ServiceTitan / Tekmetric).
+**Identity:** **Obsidian Carbon & Warm Porcelain Editorial Cockpit** — inspired by Porsche / Polestar automotive consoles and industrial field-service precision (ServiceTitan / Tekmetric).
 
-- **Purposeful Dark-to-Light Rhythm:**
-  - **Obsidian Carbon Canopy (`#0E0F11 → #1C1E23`)** anchors high-authority brand moments: Splash intro, Welcome/Login hero, and collapsible dashboard canopies.
-  - **Warm Porcelain Canvas (`#F6F5F2`) & Pure White Cards (`#FFFFFF`)** power every operational workspace so Service Advisors on the intake driveway, Technicians in bright bays, and Sales Consultants in outdoor vehicle lots read data instantaneously under harsh direct sunlight without screen glare.
-- **Zero Blue-Slate Tint:** Neutrals carry a subtle warm limestone undertone (`#F6F5F2`, `#ECEAE4`, `#E5E3DD`, `#63625E`) instead of cold `#F8FAFC` / `#1E293B` generic AI SaaS blues.
+- **Density:** Balanced Operational (`6/10`) — high legibility in bright outdoor vehicle lots and workshop bays.
+- **Variance:** Intentional Asymmetric (`7/10`) — breaks monotonous symmetrical AI card grids via an asymmetric telemetry header, hairline-divided spec tables, and distinct visual peaks per role.
+- **Motion:** Weighted Tactile Spring (`7/10`) — GPU-only `Reanimated 4` spring physics (`FloatingDock` gliding pill, `SlidingSegmentControl`, `MotionPressable` rebound, capped `StaggeredEntrance`).
+- **Bookended Obsidian Frame:** Matte Obsidian Carbon top canopy (`#0B0C0E → #141519`) + Matte Obsidian floating bottom dock (`#111215` with spring-gliding pure white active capsule) bookend a bright Warm Porcelain (`#F6F5F2`) daylight canvas for zero outdoor glare.
 
 ---
 
@@ -20,87 +20,70 @@
 
 | Role | Token | Hex / Value | Usage |
 | :--- | :--- | :--- | :--- |
-| Primary Ink & Primary CTA | `COLORS.ink` / `COLORS.brand700` | `#111113` | Headings, primary buttons, active pills, selected calendar/page circles |
-| Obsidian Canopy Start | `AUTOMOTIVE.authBackground` | `#0E0F11` | Splash screen, Auth hero, top of collapsible canopy |
-| Warm Porcelain Canvas | `COLORS.mist` / `COLORS.bg` | `#F6F5F2` | Main daylight workspace background |
-| Elevated Card Surface | `COLORS.surface` / `COLORS.white` | `#FFFFFF` | Operational cards, modal sheets, inputs |
-| Subtle Surface / Input Well | `COLORS.surfaceSubtle` | `#FAF9F6` | Inset panels, form fields, modal summary boxes |
-| Warm Stone Pill / Secondary | `COLORS.mist2` / `COLORS.pillSurface` | `#ECEAE4` | Secondary buttons, inactive chips, circular modal close buttons, icon badges |
-| Architectural Hairline | `COLORS.line` / `COLORS.border` | `#E5E3DD` | Crisp `1px` card & divider borders |
-| Secondary Body Text | `COLORS.muted` | `#63625E` | Metadata labels, captions (WCAG AA ≥ 5.6:1 on `#FFFFFF`) |
-| Accessible Placeholder | `COLORS.placeholder` | `#686660` | Input placeholders (WCAG AA ≥ 5.2:1 on `#F6F5F2` / `#FFFFFF`) |
-| Surgical Brand Cobalt | `COLORS.brand600` | `#1D4ED8` | **5% cap:** Mekong Auto logo emblem & explicit text links (`Quên mật khẩu?`, `Liên hệ Quản trị`) only |
-| Operational Success | `COLORS.success` / `successSoft` | `#047857` / `#ECFDF5` | Completed tasks, approved quotations, valid VIN status |
-| Operational Warning / Recall | `COLORS.warning` / `warningSoft` | `#B45309` / `#FFFBEB` | Manufacturer recall campaigns, pending review, active warnings |
-| Operational Error / Danger | `COLORS.error` / `errorSoft` | `#DC2626` / `#FEF2F2` | Destructive actions, validation errors, rejected status |
-
-### The 5% Surgical Brand Accent Rule
-`COLORS.brand600` (`#1D4ED8`) is strictly reserved for the Mekong Auto emblem and inline text links. **Do not** use blue fills (`brand50`, `brand200`, `brandBlueSoft`) for card borders, secondary buttons, status badges, loading spinners, or dashboard metric icon containers.
+| Primary Ink & Primary CTA | `COLORS.ink` / `COLORS.brand700` | `#111113` | Headings, primary buttons, bay stamps, active segments, pagination active ring |
+| Architectural Matte Canopy | `AUTOMOTIVE.authBackground` | `#0B0C0E` | Splash, Auth hero, collapsible matte canopy (zero blurry radial orbs) |
+| Floating Cockpit Dock | — | `#111215` | Bottom floating dock housing spring-gliding `#FFFFFF` active pill |
+| Warm Porcelain Canvas | `COLORS.mist` / `COLORS.bg` | `#F6F5F2` | Daylight operational canvas — zero blue-slate tint |
+| Panoramic Showroom Stage | — | `#ECE9E2` | Full-bleed warm limestone vehicle showcase plinth (Advisor & Sales) |
+| Elevated Surface | `COLORS.surface` / `COLORS.white` | `#FFFFFF` | Hero vehicle dossiers, bay cockpit cards, modal sheets |
+| Subtle Spec Well | `COLORS.surfaceSubtle` | `#FAF9F6` | Engraved VIN bars, form inputs, selected lead rows |
+| Warm Stone Pill | `COLORS.mist2` | `#ECEAE4` | Secondary pills, circular modal close buttons, inactive chips |
+| Architectural Hairline | `COLORS.line` | `#E5E3DD` | Crisp `1px` dividers replacing box-in-box nesting |
+| Secondary Text | `COLORS.muted` | `#63625E` | Metadata labels (WCAG AA ≥ 5.6:1 on `#FFFFFF`) |
+| Accessible Placeholder | `COLORS.placeholder` | `#686660` | Input placeholders (WCAG AA ≥ 5.2:1 on `#F6F5F2`) |
+| Surgical Brand Cobalt | `COLORS.brand600` | `#1D4ED8` | **5% cap:** Mekong Auto emblem & explicit login text links ONLY |
+| Semantic Status Dots | `success` / `warning` / `error` | `#047857` / `#B45309` / `#DC2626` | Restrained `6px` status dots and recall/error banners only |
 
 ---
 
 ## 3. Typography Rules
 
-**Typeface:** [`Manrope`](https://fonts.google.com/specimen/Manrope) loaded via `@expo-google-fonts/manrope` (`Regular 400`, `Medium 500`, `SemiBold 600`, `Bold 700`, `ExtraBold 800`).
+**Typeface:** [`Manrope`](https://fonts.google.com/specimen/Manrope) (`Regular 400`, `Medium 500`, `SemiBold 600`, `Bold 700`, `ExtraBold 800`).
 
-| Token | Weight | Size / Line-Height | Tracking | Usage |
+| Role | Weight | Size / Line-Height | Tracking | Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| `TYPOGRAPHY.hero` | `800` | `32 / 38` | `-0.7` | Welcome headline, hero numbers |
-| `TYPOGRAPHY.h1` | `800` | `26 / 32` | `-0.5` | Dashboard canopy title |
-| `TYPOGRAPHY.h2` | `800` | `19 / 25` | `-0.25` | Section & modal headers |
-| `TYPOGRAPHY.h3` | `700` | `16 / 22` | `0` | Card titles, vehicle model names |
-| `TYPOGRAPHY.body` | `500` | `14 / 20` | `0` | Primary prose, field descriptions |
-| `TYPOGRAPHY.bodyBold` | `700` | `14 / 20` | `0` | Key values, form labels, compact buttons |
-| `TYPOGRAPHY.caption` | `500` | `12 / 17` | `0` | Timestamps, helper hints, pagination meta |
-| `TYPOGRAPHY.badge` | `700` | `12 / 16` | `+0.2` | Status pills, metadata tags |
-| `TYPOGRAPHY.eyebrow` | `700` | `12 / 16` | `+0.8` | Uppercase section eyebrows |
+| Telemetry Hero Numeral | `800` | `38 / 42` | `-1.6` | Asymmetric canopy anchor figure (`tabular-nums`) |
+| Canopy Title (`h1`) | `800` | `28 / 34` | `-0.9` | Role dashboard header |
+| Vehicle / Showroom Title | `800` | `22–25 / 28–31` | `-0.6` | Vehicle Dossier, Featured Showroom Hero, Inventory Title |
+| Price Anchor | `800` | `23 / 28` | `-0.6` | Listed vehicle price (`tabular-nums`) |
+| Section Heading (`h2`) | `800` | `17–19 / 23–25` | `-0.3` | Operational sections & modals |
+| Body (`body` / `bodyBold`) | `500` / `700` | `14 / 20` | `0` | Form labels, prose, descriptions |
+| Caption / Badge / Eyebrow | `500` / `700` | `12 / 16–17` | `+0.6–1.1` | Hard floor `12px` — zero `10px` or `11px` labels anywhere |
 
-**Hard Typography Invariants:**
-1. **Minimum font size is `12px`.** Zero `10px` or `11px` micro-labels anywhere in the app.
-2. **Explicit `fontFamily: FONTS.*`** is mandatory on every `<Text>` and `<TextInput>` — never fall back to OS default fonts.
-3. **Tabular Numerals (`fontVariant: ['tabular-nums']`)** on prices, VIN counters, odometers, bay numbers, pagination numbers, and timers.
-4. **Font Scaling Ceiling:** `MOTION.maxFontScale = 1.35` on compact headers, pills, and navigation tabs to preserve layout integrity.
+**Hard Invariants:**
+1. Minimum font size **`12px`** across every screen.
+2. Explicit **`fontFamily: FONTS.*`** on every `<Text>` and `<TextInput>` — zero OS fallback leaks.
+3. **`fontVariant: ['tabular-nums']`** on VINs, license plates, bay codes, prices, timers, ODOs, and telemetry counts.
 
 ---
 
-## 4. Layout, Components & Field Ergonomics
+## 4. Signature Automotive Components & Role Peaks
 
-### Touch Targets & Outdoor Ergonomics
-- **44pt Minimum Floor (`MOTION.touchMinSize = 44`):** Every interactive control (buttons, chips, search clear buttons, calendar day cells, modal close buttons, logout button, pagination arrows) must have at least `44×44pt` tappable area (using `minHeight: 44` or `HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 }`).
-- **Role-Specific Field Workflows:**
-  - **Cố vấn dịch vụ (Service Advisor):** 3-step intake stepper appears only during intake (`INTAKE`/`VEHICLE`), hidden on `Phiếu đã lưu`; saved VIN Job Cards render 2-line scannable summaries (code, status pill, timestamp, ODO, photo count) with `PaginationBar`; multi-campaign recalls use a swipeable horizontal carousel + full-detail swipe modal.
-  - **Kỹ thuật viên (Technician):** `Khoang xưởng` defaults strictly to open/actionable jobs (`Chờ làm` / `Đang sửa`) isolated from thousands of completed records; `Đã hoàn thành` holds paginated history; accent-insensitive Vietnamese quick search filters by bay (`BAY-01..25`), plate, VIN, Job Card, or task code.
-  - **Tư vấn bán hàng (Sales Consultant):** Live inventory list uses `FlatList` + `useCanopyScrollSlack`, monochrome skeleton loaders (`SkeletonBox`), and Obsidian-halo calendar picker (`SalesAppointmentPicker`).
-
-### Collapsible Canopy Contract (`StaffHeader` + `useCanopyScrollSlack`)
-Every scrollable dashboard screen (both `ScrollView` and `FlatList`) must wire `useCanopyScrollSlack(canopyHeight)` so short content always scrolls cleanly past the collapse threshold and never freezes with a half-collapsed grey lip.
-
-### Floating Pill Pagination (`PaginationBar`)
-All multi-page datasets (Technician tasks, Sales customer directory, Promotions, Advisor saved Job Cards) share `PaginationBar`:
-- Floating white pill (`borderRadius: 999`, subtle shadow), `< 1 2 3 4 (5) ... N >`.
-- Active page uses an Obsidian `#111113` circle wrapped in a soft `rgba(17,17,19,0.14)` outer halo.
-- Tapping `...` opens a clean numeric jump-to-page modal.
-
-### Unified Modal System
-- **Full-Screen Modals** (`WorkshopReceptionModal`, `WorkshopQuotationsScreen`, `SalesLeadCreateModal`): Warm Porcelain canvas (`#F6F5F2`), `1px` bottom-bordered header (`COLORS.line`), `44×44` circular Warm Stone (`COLORS.mist2`) close/back button, Obsidian primary CTA.
-- **Dialogs & Bottom Sheets** (`LuxuryModal`, `WorkshopRecallModal`, `SalesAppointmentPicker`): `RADIUS.modal` (`24`), `COLORS.backdrop` (`rgba(14,15,17,0.62)`), Warm Stone secondary action (`COLORS.mist`), Obsidian primary action (`#111113`), `1px` stone borders.
+- **Architectural Matte Canopy & Asymmetric Telemetry (`StaffShell.tsx` + `TodaySummaryBar.tsx`):** Replaces the banned 3-equal-glass-box row with a clean `1px`-divided asymmetric split: oversized `38px` hero anchor on the left + two `44pt` hairline telemetry rows on the right, wired to `useCanopyScrollSlack`.
+- **Floating Obsidian Cockpit Dock (`AutomotiveSurface.tsx`):** Dark `#111215` capsule with a Reanimated 4 full-slot spring-gliding pure white `#FFFFFF` active pill + automatic `hapticSelection()`.
+- **Spring-Gliding Segmented Control (`SlidingSegmentControl`):** Physical spring sliding pill for Technician bay filters and Sales mode toggles.
+- **Authentic License Plate Badge (`LicensePlateBadge`):** Crisp double-bordered white metal Vietnamese plate shared across Advisor Vehicle Dossiers and Technician Bay Cockpits.
+- **Role Visual Peaks:**
+  - **Cố vấn dịch vụ:** Borderless architectural 3-step rail; full-bleed panoramic **Vehicle Dossier Card** (plate, large cutout vehicle, engraved VIN strip, open hairline-divided owner/ODO grid); hairline-divided paginated Saved Job Card ledger (`PaginationBar`); multi-campaign horizontal recall carousel.
+  - **Kỹ thuật viên:** Active bay isolation (`Khoang xưởng` shows open/actionable jobs only; `Đã hoàn thành` holds paginated history); accent-insensitive Vietnamese quick search; **Bay Cockpit Card** (industrial bay stamp + plate + 2-column hairline work-order spec grid + Matte Obsidian live chronometer).
+  - **Tư vấn bán hàng:** Matte Obsidian **Featured Test-Drive Hero Card** with pure white pill CTA; full-bleed **Showroom Spec Inventory Cards** (warm limestone panoramic stage, color swatch & dot status overlays, engraved VIN/location bar, `23px` tabular price anchor); monochrome Lead selection & Obsidian-halo calendar picker (`SalesAppointmentPicker`).
 
 ---
 
 ## 5. Motion & Interaction Grammar (Reanimated 4)
 
-- **Timings (`MOTION`):** Press feedback `110ms` (`scale: 0.97`), tab/state switch `180ms`, card entrance `220ms`, sheet transition `300ms`.
-- **Tab Transitions:** Every role dashboard wraps active tab content in `Animated.View` with `entering={FadeIn.duration(MOTION.stateDuration)}` keyed by the active tab.
-- **Card & Modal Entrances:** `FadeInDown` (`220ms`) with subtle vertical travel (`≤ 12px`); zero bouncy overshoots on operational work forms.
-- **GPU-Only Properties:** Animate strictly `transform` and `opacity` on the UI thread; synchronize tactile confirmation via `hapticSelection()` / `hapticLight()`.
+- **Spring Physics:** `withSpring({ duration: 260–300, dampingRatio: 0.82–0.85 })` for gliding dock pills, segment controls, and `MotionPressable` rebounds.
+- **Staggered Cascade:** `StaggeredEntrance` (`260ms`, `cubic-bezier(0.16, 1, 0.3, 1)`, capped to first 5–6 items) for lists and hero cards.
+- **Tab Continuity:** `FadeIn.duration(180)` keyed by active tab; full `useReducedMotion()` fallback across all primitives.
+- **Touch Floor:** Minimum `44×44pt` (`MOTION.touchMinSize = 44`) on all interactive elements.
 
 ---
 
-## 6. Guardrails (Anti-AI-Slop Rules)
+## 6. Anti-Patterns (Strict Guardrails — Zero AI Slop)
 
-Future changes **MUST NOT** introduce:
-1. Navy-blue (`#0F172A`, `#1E3A8A`) or purple/neon multi-stop gradients on dashboards or cards.
-2. Decorative colored left-border stripes (`borderLeftWidth: 3`) on notice banners or cards — use uniform `1px` borders (`COLORS.line` / semantic border).
-3. Pastel blue icon boxes (`#EFF4FF` / `#DBEAFE`) behind routine dashboard KPIs or confirmation modals — use monochrome Warm Stone (`COLORS.mist2`) on light surfaces or translucent frost (`rgba(255,255,255,0.10)`) on dark canopies.
-4. Sub-`12px` typography or sub-`44pt` touch targets on operational screens.
-5. Raw full-screen spinners where a `SkeletonBox` layout shimmer fits better.
+Future contributors **MUST NOT** introduce:
+1. **3 equal horizontal glassmorphic KPI cards** inside the canopy or dashboards.
+2. **Blurry white/blue radial glow orbs** or navy/purple multi-stop gradients.
+3. **Box-in-box nesting** (bordered grey cards inside white cards) where `1px` architectural hairlines communicate cleaner hierarchy.
+4. **Pastel blue fills (`#EFF4FF` / `#DBEAFE`) or `borderLeftWidth` stripes** on routine cards, spinners, selected rows, or status pills.
+5. **Sub-`12px` typography**, **sub-`44pt` touch targets**, or implicit system fonts.

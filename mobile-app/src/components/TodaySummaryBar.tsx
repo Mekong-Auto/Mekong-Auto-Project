@@ -17,38 +17,20 @@ export interface SummaryMetric {
   onPress?: () => void;
 }
 
-/**
- * Architectural frosted-glass KPI tones over the Obsidian-to-Platinum Mesh Canopy.
- * Keeps neutral/brand tiles calm monochrome glass and reserves semantic color solely for real status meaning.
- */
-const MESH_TONES: Record<SummaryTone, { tint: string; badgeBg: string; activeBorder: string }> = {
-  brand: {
-    tint: '#FFFFFF',
-    badgeBg: 'rgba(255, 255, 255, 0.14)',
-    activeBorder: '#FFFFFF',
-  },
-  success: {
-    tint: '#6EE7B7',
-    badgeBg: 'rgba(16, 185, 129, 0.22)',
-    activeBorder: '#6EE7B7',
-  },
-  warning: {
-    tint: '#FCD34D',
-    badgeBg: 'rgba(245, 158, 11, 0.22)',
-    activeBorder: '#FCD34D',
-  },
-  danger: {
-    tint: '#FCA5A5',
-    badgeBg: 'rgba(239, 68, 68, 0.24)',
-    activeBorder: '#FCA5A5',
-  },
-  neutral: {
-    tint: '#E4E4E7',
-    badgeBg: 'rgba(255, 255, 255, 0.12)',
-    activeBorder: '#FFFFFF',
-  },
+const TELEMETRY_DOT: Record<SummaryTone, string> = {
+  brand: '#FFFFFF',
+  success: '#34D399',
+  warning: '#FBBF24',
+  danger: '#F87171',
+  neutral: '#A1A1AA',
 };
 
+/**
+ * Asymmetric Editorial Telemetry Strip (Porsche / Polestar Cockpit).
+ * Eliminates the generic AI "3 equal glass boxes" pattern:
+ * - Left Anchor: Hero oversized tabular numeral + tracked label + subtle active accent rail.
+ * - Right Column: Hairline-divided compact telemetry rows with instant 44pt tap targets.
+ */
 export function TodaySummaryBar({
   heading = 'Tổng quan ca làm việc',
   metrics,
@@ -56,77 +38,134 @@ export function TodaySummaryBar({
   heading?: string;
   metrics: SummaryMetric[];
 }) {
-  return (
-    <View style={styles.wrap} accessibilityRole="summary">
-      <View style={styles.headerRow}>
-        <Text style={styles.heading} maxFontSizeMultiplier={MOTION.maxFontScale}>
-          {heading}
+  if (metrics.length === 0) return null;
+
+  const [hero, ...secondary] = metrics;
+  const heroDotColor = TELEMETRY_DOT[hero.tone ?? 'neutral'];
+
+  const heroBody = (
+    <View style={[styles.heroBlock, hero.active && styles.heroBlockActive]}>
+      <View style={styles.heroTopMeta}>
+        <View style={[styles.toneDot, { backgroundColor: heroDotColor }]} />
+        <Text style={styles.heroLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+          {hero.label}
         </Text>
       </View>
-      <View style={styles.grid}>
-        {metrics.map((metric) => {
-          const tone = MESH_TONES[metric.tone ?? 'neutral'];
-          const tileContent = (
-            <View
-              style={[
-                styles.tile,
-                metric.active && {
-                  backgroundColor: 'rgba(255, 255, 255, 0.24)',
-                  borderColor: tone.activeBorder,
-                  borderTopColor: tone.activeBorder,
-                  borderWidth: 1.5,
-                },
-              ]}
-            >
-              <View style={styles.topRow}>
-                <View style={[styles.iconBadge, { backgroundColor: tone.badgeBg }]}>
-                  <Ionicons name={metric.icon} size={15} color={tone.tint} accessible={false} />
-                </View>
-                <Text
-                  style={styles.value}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.25}
-                >
-                  {metric.value}
-                </Text>
-              </View>
-              <Text
-                style={[styles.label, metric.active && styles.labelActive]}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.2}
-              >
-                {metric.label}
-              </Text>
-            </View>
-          );
+      <Text style={styles.heroValue} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        {hero.value}
+      </Text>
+      <View
+        style={[
+          styles.heroIndicatorLine,
+          hero.active && { backgroundColor: heroDotColor, opacity: 1 },
+        ]}
+      />
+    </View>
+  );
 
-          if (metric.onPress) {
-            return (
-              <MotionPressable
-                key={metric.id}
-                haptic="selection"
-                onPress={metric.onPress}
-                accessibilityRole="button"
-                accessibilityLabel={`${metric.label}: ${metric.value}`}
-                accessibilityState={{ selected: Boolean(metric.active) }}
-                style={styles.tileFlex}
-              >
-                {tileContent}
-              </MotionPressable>
-            );
-          }
+  return (
+    <View style={styles.wrap} accessibilityRole="summary">
+      <View style={styles.topRule} />
+      <Text style={styles.heading} maxFontSizeMultiplier={MOTION.maxFontScale}>
+        {heading}
+      </Text>
 
-          return (
-            <View
-              key={metric.id}
-              style={styles.tileFlex}
-              accessible
-              accessibilityLabel={`${metric.label}: ${metric.value}`}
-            >
-              {tileContent}
+      <View style={styles.splitRow}>
+        {/* Left Asymmetric Hero Anchor */}
+        {hero.onPress ? (
+          <MotionPressable
+            haptic="selection"
+            onPress={hero.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={`${hero.label}: ${hero.value}`}
+            accessibilityState={{ selected: Boolean(hero.active) }}
+            style={styles.heroFlex}
+          >
+            {heroBody}
+          </MotionPressable>
+        ) : (
+          <View
+            style={styles.heroFlex}
+            accessible
+            accessibilityLabel={`${hero.label}: ${hero.value}`}
+          >
+            {heroBody}
+          </View>
+        )}
+
+        {/* Vertical Architectural Divider + Secondary Telemetry Stack */}
+        {secondary.length > 0 && (
+          <>
+            <View style={styles.verticalDivider} />
+            <View style={styles.secondaryCol}>
+              {secondary.map((metric, idx) => {
+                const dotColor = TELEMETRY_DOT[metric.tone ?? 'neutral'];
+                const rowContent = (
+                  <View
+                    style={[
+                      styles.secondaryRow,
+                      idx > 0 && styles.secondaryRowDivider,
+                      metric.active && styles.secondaryRowActive,
+                    ]}
+                  >
+                    <View style={styles.secondaryLeft}>
+                      <View style={[styles.toneDot, { backgroundColor: dotColor }]} />
+                      <Text
+                        style={[styles.secondaryLabel, metric.active && styles.secondaryLabelActive]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.2}
+                      >
+                        {metric.label}
+                      </Text>
+                    </View>
+                    <View style={styles.secondaryRight}>
+                      <Text
+                        style={styles.secondaryValue}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.2}
+                      >
+                        {metric.value}
+                      </Text>
+                      {metric.onPress && (
+                        <Ionicons
+                          name="chevron-forward"
+                          size={13}
+                          color={metric.active ? COLORS.white : '#71717A'}
+                          accessible={false}
+                        />
+                      )}
+                    </View>
+                  </View>
+                );
+
+                if (metric.onPress) {
+                  return (
+                    <MotionPressable
+                      key={metric.id}
+                      haptic="selection"
+                      onPress={metric.onPress}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${metric.label}: ${metric.value}`}
+                      accessibilityState={{ selected: Boolean(metric.active) }}
+                    >
+                      {rowContent}
+                    </MotionPressable>
+                  );
+                }
+
+                return (
+                  <View
+                    key={metric.id}
+                    accessible
+                    accessibilityLabel={`${metric.label}: ${metric.value}`}
+                  >
+                    {rowContent}
+                  </View>
+                );
+              })}
             </View>
-          );
-        })}
+          </>
+        )}
       </View>
     </View>
   );
@@ -134,71 +173,135 @@ export function TodaySummaryBar({
 
 const styles = StyleSheet.create({
   wrap: {
-    marginTop: 4,
+    marginTop: 2,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+  topRule: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    marginBottom: SPACING.sm + 2,
   },
   heading: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 0.6,
+    letterSpacing: 1.0,
     textTransform: 'uppercase',
-    color: '#F4F4F5',
+    color: '#71717A',
+    marginBottom: SPACING.sm,
   },
-  grid: {
+  splitRow: {
     flexDirection: 'row',
-    gap: SPACING.sm,
+    alignItems: 'stretch',
+    gap: SPACING.md,
   },
-  tileFlex: {
-    flex: 1,
+  heroFlex: {
+    flex: 1.02,
     minWidth: 0,
   },
-  tile: {
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    borderTopColor: 'rgba(255, 255, 255, 0.30)',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm + 2,
-    minHeight: 72,
+  heroBlock: {
+    flex: 1,
+    minHeight: 88,
     justifyContent: 'space-between',
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.md,
   },
-  topRow: {
+  heroBlockActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  heroTopMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  heroLabel: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#D4D4D8',
+    flexShrink: 1,
+  },
+  heroValue: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 38,
+    lineHeight: 42,
+    letterSpacing: -1.6,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.white,
+    marginTop: 4,
+  },
+  heroIndicatorLine: {
+    height: 2,
+    width: 28,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    marginTop: 6,
+  },
+  verticalDivider: {
+    width: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
+    marginVertical: 4,
+  },
+  secondaryCol: {
+    flex: 1.28,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  secondaryRow: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: RADIUS.sm,
   },
-  iconBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
+  secondaryRowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+  },
+  secondaryRowActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  secondaryLeft: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
   },
-  value: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 21,
-    lineHeight: 25,
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -0.4,
-    color: COLORS.white,
-  },
-  label: {
-    fontFamily: FONTS.semibold,
+  secondaryLabel: {
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 16,
-    color: '#FAFAFA',
-    marginTop: 6,
+    color: '#A1A1AA',
+    flexShrink: 1,
   },
-  labelActive: {
+  secondaryLabelActive: {
     fontFamily: FONTS.bold,
     color: COLORS.white,
+  },
+  secondaryRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  secondaryValue: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 18,
+    lineHeight: 22,
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.white,
+  },
+  toneDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    flexShrink: 0,
   },
 });

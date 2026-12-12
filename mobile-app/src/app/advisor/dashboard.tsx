@@ -44,7 +44,7 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
-import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, VehicleStage } from '../../components/AutomotiveSurface';
+import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, LicensePlateBadge } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
 import { PaginationBar } from '../../components/PaginationBar';
@@ -53,7 +53,7 @@ import { WorkshopRecallCarousel, WorkshopRecallModal } from '../../components/Wo
 import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
-import { MotionPressable } from '../../components/MotionPrimitives';
+import { MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
@@ -870,8 +870,8 @@ export default function ServiceAdvisorIntakeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[COLORS.brand600, COLORS.ink]}
-            tintColor={COLORS.brand600}
+            colors={[COLORS.ink]}
+            tintColor={COLORS.ink}
             title="Đang đồng bộ dữ liệu hồ sơ VIN..."
             titleColor={COLORS.muted}
           />
@@ -1065,77 +1065,95 @@ export default function ServiceAdvisorIntakeScreen() {
         />
 
         {advisorTab === 'LOOKUP' && vehicle && (
-          <View style={[styles.card, SHADOWS.card]}>
-            <VehicleStage style={styles.digitalTwinShowcase}>
-              <View style={styles.vehicleIdentity}>
-                <Text style={styles.eyebrow}>Hồ sơ xe</Text>
-                <Text style={styles.vehicleModelTitle}>{vehicle.model}</Text>
-                <View style={styles.plateBadgeWrap}>
-                  <Text style={styles.plateBadgeText}>{vehicle.license_plate}</Text>
-                  <Text style={styles.yearBadgeText}>SX {vehicle.production_year}</Text>
+          <StaggeredEntrance delay={40}>
+            <View style={[styles.dossierCard, SHADOWS.card]}>
+              <View style={styles.dossierStage}>
+                <View style={styles.dossierTopBar}>
+                  <LicensePlateBadge plate={vehicle.license_plate} />
+                  <View style={styles.dossierSpecTag}>
+                    <Text style={styles.dossierSpecTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                      SX {vehicle.production_year} · {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-              <View style={styles.carThumbContainer}>
-                <VehicleThumbnail
-                  imageUrl={vehicle.image_url ?? vehicle.imageUrl}
-                  modelName={vehicle.model}
-                  color={vehicle.color}
-                  style={styles.digitalTwinCarImg}
-                />
-                <View style={styles.bodyTypeTag}>
-                  <Text style={styles.bodyTypeTagText}>
-                    {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
-                  </Text>
-                </View>
-              </View>
-            </VehicleStage>
 
-            <View style={styles.infoGrid}>
-              <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>Chủ sở hữu</Text>
-                <Text style={styles.infoValue}>{vehicle.customer_name ?? 'Chưa có tên trong hồ sơ VIN'}</Text>
+                <Text style={styles.dossierModelTitle} accessibilityRole="header">
+                  {vehicle.model}
+                </Text>
+
+                <View style={styles.dossierCarWrap}>
+                  <VehicleThumbnail
+                    imageUrl={vehicle.image_url ?? vehicle.imageUrl}
+                    modelName={vehicle.model}
+                    color={vehicle.color}
+                    style={styles.dossierCarImg}
+                  />
+                  <View style={styles.dossierFloorLine} />
+                </View>
               </View>
-              <View style={styles.infoItem}>
-                <Text style={styles.infoLabel}>ODO lịch sử</Text>
-                <Text style={styles.infoValue}>
-                  {vehicle.current_mileage.toLocaleString('vi-VN')} km
+
+              <View style={styles.dossierVinStrip}>
+                <Text style={styles.dossierVinLabel}>SỐ KHUNG (VIN)</Text>
+                <Text selectable style={styles.dossierVinValue} numberOfLines={1}>
+                  {vehicle.vin}
                 </Text>
               </View>
-            </View>
 
-            {!!vehicle.customer_phone && <View style={styles.customerContactRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.infoLabel}>Số điện thoại liên hệ</Text>
-                <Text style={styles.phoneText}>{vehicle.customer_phone}</Text>
+              <View style={styles.dossierBody}>
+                <View style={styles.infoGrid}>
+                  <View style={styles.infoItem}>
+                    <Text style={styles.infoLabel}>Chủ sở hữu</Text>
+                    <Text style={styles.infoValue}>{vehicle.customer_name ?? 'Chưa có tên trong hồ sơ VIN'}</Text>
+                  </View>
+                  <View style={styles.infoDivider} />
+                  <View style={styles.infoItem}>
+                    <Text style={styles.infoLabel}>ODO lịch sử</Text>
+                    <Text style={[styles.infoValue, styles.tabularValue]}>
+                      {vehicle.current_mileage.toLocaleString('vi-VN')} km
+                    </Text>
+                  </View>
+                </View>
+
+                {!!vehicle.customer_phone && (
+                  <View style={styles.customerContactRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.infoLabel}>Liên hệ khách hàng</Text>
+                      <Text selectable style={styles.phoneText}>{vehicle.customer_phone}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.quickActionCircle}
+                      accessibilityRole="button"
+                      accessibilityLabel="Gọi khách hàng"
+                      onPress={() => handleCallCustomer(vehicle.customer_phone)}
+                    >
+                      <Ionicons name="call" size={15} color={COLORS.white} accessible={false} />
+                      <Text style={styles.quickActionCircleText}>Gọi ngay</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.quickActionOutline}
+                      accessibilityRole="button"
+                      accessibilityLabel="Nhắn tin cho khách hàng"
+                      onPress={() => handleSmsCustomer(vehicle.customer_phone)}
+                    >
+                      <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.ink} accessible={false} />
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {!intakeComplete && (
+                  <MotionPressable
+                    haptic="light"
+                    contentStyle={styles.proceedIntakeBtn}
+                    onPress={() => switchAdvisorTab('INTAKE')}
+                    accessibilityLabel="Chuyển sang lập phiếu tiếp nhận"
+                  >
+                    <Text style={styles.proceedIntakeBtnText}>Tiếp tục lập phiếu tiếp nhận</Text>
+                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
+                  </MotionPressable>
+                )}
               </View>
-              <TouchableOpacity
-                style={styles.quickActionCircle}
-                accessibilityRole="button" accessibilityLabel="Gọi khách hàng"
-                onPress={() => handleCallCustomer(vehicle.customer_phone)}
-              >
-                <Ionicons name="call" size={16} color={COLORS.white} />
-                <Text style={styles.quickActionCircleText}>Gọi ngay</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.quickActionOutline}
-                accessibilityRole="button" accessibilityLabel="Nhắn tin cho khách hàng"
-                onPress={() => handleSmsCustomer(vehicle.customer_phone)}
-              >
-                <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.text} accessible={false} />
-              </TouchableOpacity>
-            </View>}
-            {!intakeComplete && (
-              <MotionPressable
-                haptic="light"
-                contentStyle={styles.proceedIntakeBtn}
-                onPress={() => switchAdvisorTab('INTAKE')}
-                accessibilityLabel="Chuyển sang lập phiếu tiếp nhận"
-              >
-                <Text style={styles.proceedIntakeBtnText}>Tiếp tục lập phiếu tiếp nhận</Text>
-                <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
-              </MotionPressable>
-            )}
-          </View>
+            </View>
+          </StaggeredEntrance>
         )}
 
         {advisorTab === 'LOOKUP' && !vehicle && !missingVin && !loading && (
@@ -1275,7 +1293,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     Math.min(savedCardsPage, Math.max(1, Math.ceil(savedCards.length / SAVED_CARDS_PER_PAGE))) *
                       SAVED_CARDS_PER_PAGE,
                   )
-                  .map((card) => {
+                  .map((card, rowIdx) => {
                     const badge = savedCardBadgeStyle(card.status);
                     const createdLabel = formatSavedCardTime(card.createdAt);
                     const metaParts = [
@@ -1284,33 +1302,34 @@ export default function ServiceAdvisorIntakeScreen() {
                       card.intakePhotos?.length ? `${card.intakePhotos.length} ảnh` : null,
                     ].filter(Boolean);
                     return (
-                      <TouchableOpacity
-                        key={card.id}
-                        style={styles.savedCardRow}
-                        onPress={() => void openSavedCard(card.id)}
-                        disabled={submitting || openingCardId !== null}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Mở phiếu ${card.jobCardNumber}, trạng thái ${cardStatusLabel(card.status)}`}
-                      >
-                        <View style={styles.savedCardCopy}>
-                          <View style={styles.savedCardTop}>
-                            <Text style={styles.savedCardCode} numberOfLines={1}>
-                              {card.jobCardNumber}
-                            </Text>
-                            <View style={[styles.savedStatusPill, { backgroundColor: badge.bg }]}>
-                              <Text style={[styles.savedStatusText, { color: badge.text }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                                {cardStatusLabel(card.status)}
+                      <StaggeredEntrance key={card.id} delay={rowIdx < 6 ? rowIdx * 28 : 0}>
+                        <TouchableOpacity
+                          style={[styles.savedCardRow, rowIdx === 0 && styles.savedCardRowFirst]}
+                          onPress={() => void openSavedCard(card.id)}
+                          disabled={submitting || openingCardId !== null}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Mở phiếu ${card.jobCardNumber}, trạng thái ${cardStatusLabel(card.status)}`}
+                        >
+                          <View style={styles.savedCardCopy}>
+                            <View style={styles.savedCardTop}>
+                              <Text style={styles.savedCardCode} numberOfLines={1}>
+                                {card.jobCardNumber}
                               </Text>
+                              <View style={[styles.savedStatusPill, { backgroundColor: badge.bg }]}>
+                                <Text style={[styles.savedStatusText, { color: badge.text }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                                  {cardStatusLabel(card.status)}
+                                </Text>
+                              </View>
                             </View>
+                            <Text style={styles.savedCardMeta} numberOfLines={1}>
+                              {metaParts.length > 0 ? metaParts.join(' · ') : `VIN ${card.vin}`}
+                            </Text>
                           </View>
-                          <Text style={styles.savedCardMeta} numberOfLines={1}>
-                            {metaParts.length > 0 ? metaParts.join(' · ') : `VIN ${card.vin}`}
-                          </Text>
-                        </View>
-                        {openingCardId === card.id
-                          ? <ActivityIndicator size="small" color={COLORS.ink} />
-                          : <Ionicons name="chevron-forward" size={17} color={COLORS.muted} accessible={false} />}
-                      </TouchableOpacity>
+                          {openingCardId === card.id
+                            ? <ActivityIndicator size="small" color={COLORS.ink} />
+                            : <Ionicons name="chevron-forward" size={17} color={COLORS.muted} accessible={false} />}
+                        </TouchableOpacity>
+                      </StaggeredEntrance>
                     );
                   })}
                 {savedCards.length > SAVED_CARDS_PER_PAGE && (
@@ -1438,7 +1457,7 @@ export default function ServiceAdvisorIntakeScreen() {
             )}
             <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
             <View style={styles.odoInputWrap}>
-              <Ionicons name="speedometer-outline" size={18} color={COLORS.brand600} />
+              <Ionicons name="speedometer-outline" size={18} color={COLORS.ink} />
               <TextInput
                 style={styles.odoInput}
                 accessibilityLabel="Số ODO lúc tiếp nhận, kilômét"
@@ -1497,7 +1516,7 @@ export default function ServiceAdvisorIntakeScreen() {
                         ? COLORS.warningBright
                         : currentFuelPercent === 100
                         ? COLORS.success
-                        : COLORS.brand600,
+                        : COLORS.ink,
                   },
                 ]}
               />
@@ -1759,13 +1778,11 @@ const styles = StyleSheet.create({
   stepperBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: AUTOMOTIVE.glass,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 10,
+    paddingHorizontal: 2,
+    paddingBottom: SPACING.md,
     marginBottom: SPACING.md,
-    borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
   },
   stepItem: {
     flexShrink: 1,
@@ -1983,114 +2000,149 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 
-  digitalTwinShowcase: {
-    padding: SPACING.md,
-    marginBottom: SPACING.md,
-    gap: SPACING.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  vehicleIdentity: { flex: 1 },
-  vehicleModelTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 23,
-    lineHeight: 30,
-    color: AUTOMOTIVE.midnight,
-    marginTop: 2,
-  },
-  plateBadgeWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 8,
-  },
-  plateBadgeText: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 12,
-    color: COLORS.white,
-    backgroundColor: COLORS.brand600,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-  },
-  yearBadgeText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.muted,
+  dossierCard: {
     backgroundColor: COLORS.white,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    borderRadius: AUTOMOTIVE.panelRadius,
+    overflow: 'hidden',
+    marginBottom: SPACING.lg,
+    borderWidth: 1,
+    borderColor: AUTOMOTIVE.border,
+  },
+  dossierStage: {
+    backgroundColor: '#ECE9E2',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.md,
+  },
+  dossierTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    flexWrap: 'wrap',
+  },
+  dossierSpecTag: {
+    backgroundColor: 'rgba(255, 255, 255, 0.84)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
-  carThumbContainer: {
-    alignItems: 'center',
-    width: '42%',
-    maxWidth: 210,
-  },
-  digitalTwinCarImg: {
-    width: '100%',
-    aspectRatio: 1.8,
-    minHeight: 44,
-  },
-  bodyTypeTag: {
-    marginTop: 4,
-    backgroundColor: AUTOMOTIVE.glass,
-    paddingHorizontal: 8,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADIUS.pill,
-  },
-  bodyTypeTagText: {
+  dossierSpecTagText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: AUTOMOTIVE.midnight,
+    color: COLORS.ink,
+  },
+  dossierModelTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.65,
+    color: COLORS.ink,
+    marginTop: SPACING.md,
+  },
+  dossierCarWrap: {
+    alignItems: 'center',
+    marginTop: SPACING.xs,
+  },
+  dossierCarImg: {
+    width: '100%',
+    aspectRatio: 2.35,
+    minHeight: 124,
+    maxHeight: 164,
+  },
+  dossierFloorLine: {
+    width: '68%',
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(17, 17, 19, 0.12)',
+    marginTop: -4,
+  },
+  dossierVinStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 11,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: COLORS.line,
+  },
+  dossierVinLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.7,
+    color: COLORS.muted,
+  },
+  dossierVinValue: {
+    flexShrink: 1,
+    fontFamily: FONTS.extraBold,
+    fontSize: 13,
+    letterSpacing: 0.5,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+  },
+  dossierBody: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
   },
 
-  infoGrid: { flexDirection: 'row', gap: 10 },
+  infoGrid: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    paddingVertical: 4,
+  },
   infoItem: {
     flex: 1,
-    backgroundColor: AUTOMOTIVE.canvas,
-    padding: 12,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    paddingVertical: 4,
+  },
+  infoDivider: {
+    width: 1,
+    backgroundColor: COLORS.line,
+    marginHorizontal: SPACING.md,
+    marginVertical: 2,
   },
   infoLabel: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    lineHeight: 18,
+    lineHeight: 17,
     color: COLORS.muted,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   infoValue: {
     fontFamily: FONTS.bold,
-    fontSize: 14,
-    color: COLORS.text,
+    fontSize: 15,
+    lineHeight: 20,
+    color: COLORS.ink,
+  },
+  tabularValue: {
+    fontVariant: ['tabular-nums'],
   },
   customerContactRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 10,
-    backgroundColor: COLORS.mist,
-    padding: 12,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
   },
   phoneText: {
     fontFamily: FONTS.extraBold,
     fontSize: 15,
-    color: COLORS.brand600,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
   },
   quickActionCircle: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     minHeight: MOTION.touchMinSize,
-    backgroundColor: COLORS.success,
+    backgroundColor: COLORS.ink,
     paddingHorizontal: 14,
     borderRadius: RADIUS.pill,
   },
@@ -2103,7 +2155,7 @@ const styles = StyleSheet.create({
     width: MOTION.touchMinSize,
     height: MOTION.touchMinSize,
     borderRadius: 22,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.mist,
     borderWidth: 1,
     borderColor: COLORS.line,
     justifyContent: 'center',
@@ -2161,8 +2213,9 @@ const styles = StyleSheet.create({
   },
   fuelPercentBadge: {
     fontFamily: FONTS.extraBold,
-    fontSize: 12,
-    color: COLORS.brand600,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
   },
   fuelGaugeTrack: {
     height: 8,
@@ -2214,7 +2267,8 @@ const styles = StyleSheet.create({
   photoCountTag: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.brand600,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
   },
   zoneWrapRow: {
     flexDirection: 'row',
@@ -2292,13 +2346,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
     minHeight: 62,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 11,
-    marginTop: SPACING.sm,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
-    backgroundColor: COLORS.surfaceSubtle,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+  },
+  savedCardRowFirst: {
+    marginTop: 4,
   },
   savedCardCopy: {
     flex: 1,
@@ -2345,7 +2398,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 5,
     left: 5,
-    backgroundColor: 'rgba(36, 85, 235, 0.88)',
+    backgroundColor: 'rgba(17, 17, 19, 0.88)',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,

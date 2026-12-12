@@ -26,9 +26,8 @@ import {
 } from '../theme/tokens';
 import type { Lead, VehicleInventoryItem, VehicleInventoryStatus } from '../types/database';
 import type { SalesQuotationRecord } from '../services/salesService';
-import { VehicleStage } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
-import { MotionPressable } from './MotionPrimitives';
+import { MotionPressable, StaggeredEntrance } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
 
@@ -118,7 +117,7 @@ export function SalesInventoryList({
   const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(canopyHeight);
 
   const renderItem = useCallback(
-    ({ item: car }: { item: VehicleInventoryItem }) => {
+    ({ item: car, index }: { item: VehicleInventoryItem; index: number }) => {
       const isHeld = car.status === 'HOLD' || Boolean(heldUntil[car.vin]);
       const isUnavailable = unavailableVins.has(car.vin);
       const isIncoming = car.status === 'INCOMING';
@@ -129,107 +128,109 @@ export function SalesInventoryList({
           ? car.status !== 'TEST_DRIVE'
           : ['INCOMING', 'IN_WAREHOUSE', 'DISPLAY'].includes(car.status));
       const swatchColor = getColorSwatchHex(car.color);
+      const statusDotColor =
+        isHeld || isUnavailable
+          ? COLORS.error
+          : isIncoming
+          ? COLORS.warningBright
+          : COLORS.success;
 
       return (
+        <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
         <View style={styles.vinCard}>
-          <VehicleStage style={styles.vinStage}>
-            <VehicleThumbnail
-              imageUrl={car.image_url ?? car.imageUrl}
-              modelName={`${car.model_name} ${car.variant_name}`}
-              color={car.color}
-              style={styles.vinCarThumb}
-            />
-            <View
-              style={[
-                styles.statusPill,
-                isHeld || isUnavailable
-                  ? { backgroundColor: COLORS.errorSoft }
-                  : isIncoming
-                  ? { backgroundColor: COLORS.warningSoft }
-                  : { backgroundColor: COLORS.successSoft },
-              ]}
-            >
-              <Text
-                maxFontSizeMultiplier={MOTION.maxFontScale}
-                style={[
-                  styles.statusPillText,
-                  isHeld || isUnavailable
-                    ? { color: COLORS.error }
-                    : isIncoming
-                    ? { color: COLORS.warning }
-                    : { color: COLORS.successStrong },
-                ]}
-              >
-                {isUnavailable
-                  ? 'Không còn khả dụng'
-                  : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status)}
+          <View style={styles.vinStage}>
+            <View style={styles.stageTopRow}>
+              <View style={styles.colorTag}>
+                <View style={[styles.colorSwatchDot, { backgroundColor: swatchColor }]} />
+                <Text style={styles.colorTagText} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
+                  {car.color}
+                </Text>
+              </View>
+              <View style={styles.statusPill}>
+                <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
+                <Text
+                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                  style={styles.statusPillText}
+                >
+                  {isUnavailable
+                    ? 'Không khả dụng'
+                    : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.stageCarWrap}>
+              <VehicleThumbnail
+                imageUrl={car.image_url ?? car.imageUrl}
+                modelName={`${car.model_name} ${car.variant_name}`}
+                color={car.color}
+                style={styles.vinCarThumb}
+              />
+              <View style={styles.stageFloorLine} />
+            </View>
+          </View>
+
+          <View style={styles.vinMetaBar}>
+            <Text selectable style={styles.vinCode} numberOfLines={1}>
+              VIN · {car.vin}
+            </Text>
+            <View style={styles.locationInline}>
+              <Ionicons name="location-outline" size={13} color={COLORS.muted} accessible={false} />
+              <Text style={styles.locationText} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
+                {car.location}
               </Text>
             </View>
-          </VehicleStage>
+          </View>
 
           <View style={styles.vinDetails}>
             <Text style={styles.carTitle}>{car.model_name}</Text>
             <Text style={styles.carVariant}>{car.variant_name}</Text>
-            <Text selectable style={styles.vinCode}>
-              VIN · {car.vin}
-            </Text>
-            <View style={styles.carSpecRow}>
-              <View style={styles.carSpecChip}>
-                <View style={[styles.colorSwatchDot, { backgroundColor: swatchColor }]} />
-                <Text style={styles.carSpecText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                  {car.color}
-                </Text>
-              </View>
-              <View style={styles.carSpecChip}>
-                <Ionicons name="location-outline" size={14} color={COLORS.muted} accessible={false} />
-                <Text style={styles.carSpecText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                  {car.location}
+
+            <View style={styles.carPriceRow}>
+              <View>
+                <Text style={styles.carPriceLabel}>GIÁ NIÊM YẾT</Text>
+                <Text style={styles.carPrice}>
+                  {(car.listed_price ?? 0).toLocaleString('vi-VN')} đ
                 </Text>
               </View>
             </View>
-          </View>
 
-          <View style={styles.carPriceRow}>
-            <Text style={styles.carPriceLabel}>Giá niêm yết</Text>
-            <Text style={styles.carPrice}>
-              {(car.listed_price ?? 0).toLocaleString('vi-VN')} đ
-            </Text>
-          </View>
-
-          {canHold && (
-            <View style={styles.holdBtnRow}>
-              <MotionPressable
-                haptic="medium"
-                style={styles.holdBtnFlex}
-                contentStyle={styles.holdBtn}
-                disabled={workingVin}
-                accessibilityLabel={isIncoming ? `Giữ xe đang về ${car.model_name}` : `Khóa giữ VIN ${car.vin}`}
-                onPress={() => onHoldVin(car, false)}
-              >
-                <Ionicons name="lock-closed" size={15} color={COLORS.white} accessible={false} />
-                <Text style={styles.holdBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                  {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
-                </Text>
-              </MotionPressable>
-
-              {showDevConflictSimulator && car.vin === 'VN1PICKUP2026RED1' && (
+            {canHold && (
+              <View style={styles.holdBtnRow}>
                 <MotionPressable
-                  haptic="light"
+                  haptic="medium"
                   style={styles.holdBtnFlex}
-                  contentStyle={styles.conflictBtn}
+                  contentStyle={styles.holdBtn}
                   disabled={workingVin}
-                  accessibilityLabel="Mô phỏng xung đột giữ VIN"
-                  onPress={() => onHoldVin(car, true)}
+                  accessibilityLabel={isIncoming ? `Giữ xe đang về ${car.model_name}` : `Khóa giữ VIN ${car.vin}`}
+                  onPress={() => onHoldVin(car, false)}
                 >
-                  <Ionicons name="flash-outline" size={15} color={COLORS.error} accessible={false} />
-                  <Text style={styles.conflictBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    Mô phỏng trùng VIN
+                  <Ionicons name="lock-closed" size={15} color={COLORS.white} accessible={false} />
+                  <Text style={styles.holdBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                    {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
                   </Text>
                 </MotionPressable>
-              )}
-            </View>
-          )}
+
+                {showDevConflictSimulator && car.vin === 'VN1PICKUP2026RED1' && (
+                  <MotionPressable
+                    haptic="light"
+                    style={styles.holdBtnFlex}
+                    contentStyle={styles.conflictBtn}
+                    disabled={workingVin}
+                    accessibilityLabel="Mô phỏng xung đột giữ VIN"
+                    onPress={() => onHoldVin(car, true)}
+                  >
+                    <Ionicons name="flash-outline" size={15} color={COLORS.error} accessible={false} />
+                    <Text style={styles.conflictBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                      Mô phỏng trùng VIN
+                    </Text>
+                  </MotionPressable>
+                )}
+              </View>
+            )}
+          </View>
         </View>
+        </StaggeredEntrance>
       );
     },
     [heldUntil, onHoldVin, showDevConflictSimulator, unavailableVins, useMockApi, workingVin],
@@ -256,7 +257,7 @@ export function SalesInventoryList({
         )}
 
         {vinHoldSelection && vinHoldSelection.lead.lead_id === selectedLead?.lead_id && (
-          <View style={styles.vinCard}>
+          <View style={styles.vinHoldCard}>
             <Text style={styles.fieldLabel}>Chọn báo giá để giữ VIN</Text>
             <Text style={styles.subHint}>
               {vinHoldSelection.car.vin} · {vinHoldSelection.lead.customer_name}
@@ -430,76 +431,141 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: -8,
   },
+  vinHoldCard: {
+    padding: SPACING.lg,
+    borderRadius: AUTOMOTIVE.panelRadius,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.white,
+    ...SHADOWS.card,
+  },
   vinCard: {
-    padding: SPACING.md,
     borderRadius: AUTOMOTIVE.panelRadius,
     borderWidth: 1,
     borderColor: AUTOMOTIVE.border,
     marginBottom: SPACING.md,
     backgroundColor: COLORS.white,
+    overflow: 'hidden',
     ...SHADOWS.card,
   },
   vinStage: {
-    position: 'relative',
-    paddingTop: 28,
-    paddingHorizontal: SPACING.sm,
-    paddingBottom: SPACING.xs,
+    backgroundColor: '#ECE9E2',
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.sm,
   },
-  vinCarThumb: {
-    aspectRatio: 2.35,
-    minHeight: 106,
-    maxHeight: 220,
-  },
-  statusPill: {
-    alignSelf: 'flex-start',
-    position: 'absolute',
-    top: SPACING.sm,
-    left: SPACING.sm,
-    maxWidth: '92%',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-  },
-  statusPillText: {
-    ...TYPOGRAPHY.badge,
-  },
-  vinDetails: { marginTop: SPACING.md },
-  carTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 21,
-    lineHeight: 28,
-    color: AUTOMOTIVE.midnight,
-  },
-  carVariant: {
-    fontFamily: FONTS.semibold,
-    fontSize: 14,
-    lineHeight: 20,
-    color: AUTOMOTIVE.steel,
-  },
-  vinCode: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    lineHeight: 18,
-    color: AUTOMOTIVE.steel,
-    marginTop: SPACING.xs,
-  },
-  carSpecRow: {
+  stageTopRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 8,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.xs,
   },
-  carSpecChip: {
-    maxWidth: '100%',
+  colorTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: AUTOMOTIVE.canvas,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.line,
+    flexShrink: 1,
+  },
+  colorTagText: {
+    flexShrink: 1,
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.ink,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.ink,
+  },
+  stageCarWrap: {
+    alignItems: 'center',
+  },
+  vinCarThumb: {
+    width: '100%',
+    aspectRatio: 2.35,
+    minHeight: 118,
+    maxHeight: 176,
+  },
+  stageFloorLine: {
+    width: '68%',
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(17, 17, 19, 0.12)',
+    marginTop: -4,
+  },
+  vinMetaBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 10,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: COLORS.line,
+  },
+  vinCode: {
+    flex: 1,
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.4,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+  },
+  locationInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+  },
+  locationText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+  vinDetails: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
+  },
+  carTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.5,
+    color: COLORS.ink,
+  },
+  carVariant: {
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.muted,
+    marginTop: 2,
   },
   colorSwatchDot: {
     width: 10,
@@ -508,33 +574,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.18)',
   },
-  carSpecText: {
-    flexShrink: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    color: COLORS.text,
-  },
   carPriceRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.xs,
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-    paddingTop: 10,
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
   carPriceLabel: {
-    ...TYPOGRAPHY.caption,
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.8,
     color: COLORS.muted,
+    marginBottom: 2,
   },
   carPrice: {
     fontFamily: FONTS.extraBold,
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: 23,
+    lineHeight: 28,
+    letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
-    color: AUTOMOTIVE.midnight,
+    color: COLORS.ink,
   },
   holdBtnRow: {
     flexDirection: 'row',

@@ -36,7 +36,7 @@ import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryM
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
-import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock } from '../../components/AutomotiveSurface';
+import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, SlidingSegmentControl } from '../../components/AutomotiveSurface';
 import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
@@ -45,7 +45,7 @@ import { SalesLeadCreateModal } from '../../components/SalesLeadCreateModal';
 import { SalesTestDriveActions } from '../../components/SalesTestDriveActions';
 import { SalesInventoryList, type VinHoldSelection } from '../../components/SalesInventoryList';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, MotionPressable } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { hapticSelection } from '../../utils/haptics';
 import { defaultSalesAppointment, formatSalesAppointment } from '../../utils/salesAppointment';
@@ -981,26 +981,29 @@ function SalesWorkScreen() {
     }
     if (cls === 'HOT') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: COLORS.errorSoft }]}>
+        <View style={[styles.aiBadge, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}>
+          <View style={[styles.aiDot, { backgroundColor: COLORS.error }]} />
           <Text style={[styles.aiBadgeText, { color: COLORS.error }]}>
-            Nóng · {score} điểm
+            Nóng · {score}đ
           </Text>
         </View>
       );
     }
     if (cls === 'WARM') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
+        <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
+          <View style={[styles.aiDot, { backgroundColor: COLORS.warningBright }]} />
           <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>
-            Ấm · {score} điểm
+            Ấm · {score}đ
           </Text>
         </View>
       );
     }
     return (
-      <View style={[styles.aiBadge, { backgroundColor: COLORS.infoBg }]}>
-        <Text style={[styles.aiBadgeText, { color: COLORS.navy }]}>
-          Lạnh · {score} điểm
+      <View style={[styles.aiBadge, { backgroundColor: COLORS.mist2, borderColor: COLORS.line }]}>
+        <View style={[styles.aiDot, { backgroundColor: COLORS.muted }]} />
+        <Text style={[styles.aiBadgeText, { color: COLORS.ink }]}>
+          Lạnh · {score}đ
         </Text>
       </View>
     );
@@ -1150,8 +1153,8 @@ function SalesWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.brand600, COLORS.ink]}
-              tintColor={COLORS.brand600}
+              colors={[COLORS.ink]}
+              tintColor={COLORS.ink}
               title={showHistory ? 'Đang tải danh sách phiếu…' : 'Đang đồng bộ danh sách Lead và Kho VIN…'}
               titleColor={COLORS.muted}
             />
@@ -1163,56 +1166,54 @@ function SalesWorkScreen() {
             entering={reducedMotion ? undefined : FadeIn.duration(180)}
           >
           {activeTab === 'LEADS' && !showHistory && testDriveCar && (
-            <View style={styles.featuredVehicle}>
-              <View style={styles.featuredCopy}>
-                <View style={styles.featuredBadge}>
-                  <Text style={styles.featuredLabel}>Xe lái thử</Text>
+            <StaggeredEntrance delay={30}>
+              <View style={styles.featuredVehicle}>
+                <View style={styles.featuredHeaderRow}>
+                  <View style={styles.featuredCopy}>
+                    <Text style={styles.featuredLabel}>XE LÁI THỬ SẴN SÀNG</Text>
+                    <Text style={styles.featuredTitle} accessibilityRole="header">{testDriveCar.model_name}</Text>
+                    <Text style={styles.featuredTrim}>{testDriveCar.variant_name}</Text>
+                  </View>
                 </View>
-                <Text style={styles.featuredTitle} accessibilityRole="header">{testDriveCar.model_name}</Text>
-                <Text style={styles.featuredTrim}>{testDriveCar.variant_name}</Text>
+                <View style={styles.featuredStage}>
+                  <VehicleThumbnail
+                    imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
+                    modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
+                    color={testDriveCar.color}
+                    style={styles.featuredImage}
+                  />
+                  <View style={styles.featuredFloorLine} />
+                </View>
+                <View style={styles.featuredFooter}>
+                  <Text style={styles.featuredPrice}>
+                    {(testDriveCar.listed_price ?? 0).toLocaleString('vi-VN')} đ
+                  </Text>
+                  <MotionPressable
+                    haptic="light"
+                    accessibilityRole="button"
+                    accessibilityLabel="Xem kho VIN"
+                    contentStyle={styles.featuredAction}
+                    onPress={() => handleSwitchTab('INVENTORY')}
+                  >
+                    <Text style={styles.featuredActionText}>Kho VIN</Text>
+                    <Ionicons name="arrow-forward" color={COLORS.ink} size={15} accessible={false} />
+                  </MotionPressable>
+                </View>
               </View>
-              <View style={styles.featuredStage}>
-                <VehicleThumbnail
-                  imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
-                  modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
-                  color={testDriveCar.color}
-                  style={styles.featuredImage}
-                />
-              </View>
-              <MotionPressable
-                haptic="light"
-                accessibilityRole="button"
-                accessibilityLabel="Xem kho VIN"
-                contentStyle={styles.featuredAction}
-                onPress={() => handleSwitchTab('INVENTORY')}
-              >
-                <Text style={styles.featuredActionText}>Xem kho VIN</Text>
-                <Ionicons name="arrow-forward" color={COLORS.white} size={18} accessible={false} />
-              </MotionPressable>
-            </View>
+            </StaggeredEntrance>
           )}
-          <View style={styles.historyNav} accessibilityRole="tablist">
-            <TouchableOpacity
-              style={[styles.historyNavButton, !showHistory && styles.historyNavActive]}
-              onPress={() => handleSwitchTab(activeTab)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: !showHistory }}
-            >
-              <Text style={[styles.historyNavText, !showHistory && styles.historyNavTextActive]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                {activeTab === 'LEADS' ? 'Đặt lịch lái thử' : 'Lập báo giá'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.historyNavButton, showHistory && styles.historyNavActive]}
-              onPress={() => openHistory(activeTab)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: showHistory }}
-            >
-              <Text style={[styles.historyNavText, showHistory && styles.historyNavTextActive]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                {activeTab === 'LEADS' ? 'Lịch đã đặt' : 'Báo giá đã tạo'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <SlidingSegmentControl
+            options={[
+              { key: 'MAIN', label: activeTab === 'LEADS' ? 'Đặt lịch lái thử' : 'Lập báo giá' },
+              { key: 'HISTORY', label: activeTab === 'LEADS' ? 'Lịch đã đặt' : 'Báo giá đã tạo' },
+            ]}
+            activeKey={showHistory ? 'HISTORY' : 'MAIN'}
+            onSelect={(mode) => {
+              if (mode === 'HISTORY') openHistory(activeTab);
+              else handleSwitchTab(activeTab);
+            }}
+            style={styles.historySegment}
+          />
           {showHistory && activeTab === 'LEADS' && (
             <SalesHistoryPanel
               title={USE_MOCK_API ? 'Lịch lái thử đã đặt' : 'Lịch lái thử gần đây'}
@@ -1368,10 +1369,11 @@ function SalesWorkScreen() {
                     onAction={() => (leadFilter !== 'ALL' ? setLeadFilter('ALL') : setCreateLeadOpen(true))}
                   />
                 ) : (
-                  filteredLeads.map((lead) => {
+                  filteredLeads.map((lead, idx) => {
                     const isSelected = selectedLead?.lead_id === lead.lead_id;
                     return (
-                      <View key={lead.lead_id} style={[styles.leadItem, isSelected && styles.leadItemSelected]}>
+                      <StaggeredEntrance key={lead.lead_id} delay={idx < 6 ? idx * 28 : 0}>
+                      <View style={[styles.leadItem, isSelected && styles.leadItemSelected]}>
                         <TouchableOpacity
                           accessibilityRole="button"
                           accessibilityLabel={`Chọn ${lead.customer_name}${lead.lead_code ? `, mã Lead ${lead.lead_code}` : ''}, ${lead.interested_model_name ?? 'chưa chọn mẫu xe'}`}
@@ -1393,7 +1395,7 @@ function SalesWorkScreen() {
                                 <Ionicons
                                   name="checkmark-circle"
                                   size={16}
-                                  color={COLORS.brand600}
+                                  color={COLORS.ink}
                                 />
                               )}
                               <Text style={styles.leadName}>{lead.customer_name}</Text>
@@ -1417,7 +1419,7 @@ function SalesWorkScreen() {
                               accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
                               onPress={() => handleCallLead(lead.customer_phone)}
                             >
-                              <Ionicons name="call-outline" size={16} color={COLORS.brand700} />
+                              <Ionicons name="call-outline" size={16} color={COLORS.ink} />
                               <Text style={styles.callChipBtnText}>
                                 {lead.customer_phone}
                               </Text>
@@ -1430,12 +1432,13 @@ function SalesWorkScreen() {
                               <Ionicons
                                 name="chatbubble-ellipses-outline"
                                 size={17}
-                                color={COLORS.brand700}
+                                color={COLORS.ink}
                               />
                             </TouchableOpacity>
                           </View>
                         )}
                       </View>
+                      </StaggeredEntrance>
                     );
                   })
                 )}
@@ -1462,7 +1465,7 @@ function SalesWorkScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="Mở lịch chọn ngày giờ"
                     >
-                      <Ionicons name="calendar-outline" size={18} color={COLORS.brand600} />
+                      <Ionicons name="calendar-outline" size={18} color={COLORS.ink} />
                     </TouchableOpacity>
                     <TextInput
                       style={styles.iconInput}
@@ -1753,59 +1756,94 @@ const styles = StyleSheet.create({
   featuredVehicle: {
     borderRadius: AUTOMOTIVE.panelRadius,
     overflow: 'hidden',
-    marginBottom: SPACING.lg,
-    backgroundColor: COLORS.surface,
+    marginBottom: SPACING.md,
+    backgroundColor: '#121316',
     borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.card,
+    borderColor: '#24252A',
+    ...SHADOWS.floating,
   },
-  featuredCopy: { gap: 4, paddingHorizontal: SPACING.lg, paddingTop: SPACING.lg },
-  featuredBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.brand50,
-    marginBottom: 2,
+  featuredHeaderRow: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
   },
-  featuredLabel: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.brand700 },
-  featuredTitle: { fontFamily: FONTS.extraBold, fontSize: 24, lineHeight: 30, letterSpacing: -0.6, color: COLORS.ink },
-  featuredTrim: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18, color: '#44433F' },
+  featuredCopy: { gap: 3 },
+  featuredLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 1.0,
+    color: '#A1A1AA',
+  },
+  featuredTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 25,
+    lineHeight: 31,
+    letterSpacing: -0.7,
+    color: COLORS.white,
+    marginTop: 2,
+  },
+  featuredTrim: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#A1A1AA',
+  },
   featuredStage: {
-    marginHorizontal: SPACING.md,
-    marginTop: SPACING.md,
-    marginBottom: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.bg,
-  },
-  featuredImage: { aspectRatio: 2.55, maxHeight: 196, marginHorizontal: SPACING.md },
-  featuredAction: {
-    flexDirection: 'row', alignSelf: 'stretch', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md,
-    minHeight: 48, marginHorizontal: SPACING.md, marginBottom: SPACING.md, paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm, backgroundColor: COLORS.ink, borderRadius: RADIUS.pill,
-  },
-  featuredActionText: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 14, color: COLORS.white },
-  historyNav: {
-    flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
-    borderRadius: RADIUS.lg,
-    backgroundColor: AUTOMOTIVE.glass,
-    padding: SPACING.xs,
-    marginBottom: SPACING.md,
-  },
-  historyNavButton: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.sm,
   },
-  historyNavActive: { backgroundColor: AUTOMOTIVE.active },
-  historyNavText: { color: COLORS.muted, fontFamily: FONTS.semibold, fontSize: 13, textAlign: 'center' },
-  historyNavTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
+  featuredImage: {
+    width: '100%',
+    aspectRatio: 2.4,
+    minHeight: 124,
+    maxHeight: 176,
+  },
+  featuredFloorLine: {
+    width: '72%',
+    height: 1.5,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    marginTop: -4,
+  },
+  featuredFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  featuredPrice: {
+    flexShrink: 1,
+    fontFamily: FONTS.extraBold,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.white,
+  },
+  featuredAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.pill,
+  },
+  featuredActionText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.ink,
+  },
+  historySegment: {
+    marginBottom: SPACING.md,
+  },
   tabBar: { flexDirection: 'row', paddingHorizontal: SPACING.xs, paddingVertical: SPACING.xs },
   tabItem: { flex: 1, minHeight: 58, gap: 3, paddingVertical: SPACING.xs, paddingHorizontal: 2, alignItems: 'center' },
   tabIcon: { minWidth: 44, minHeight: 32, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
@@ -1917,16 +1955,55 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  leadItem: { paddingHorizontal: SPACING.md, paddingTop: SPACING.md, borderRadius: RADIUS.sm,
-    borderWidth: 1, borderColor: COLORS.line, marginTop: SPACING.sm, backgroundColor: COLORS.white },
-  leadItemSelected: { borderColor: COLORS.brand600, backgroundColor: COLORS.brand50 },
-  leadTopRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
-    justifyContent: 'space-between', gap: 6 },
+  leadItem: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    marginTop: SPACING.sm,
+    backgroundColor: COLORS.white,
+  },
+  leadItemSelected: {
+    borderColor: COLORS.ink,
+    borderWidth: 1.5,
+    backgroundColor: COLORS.surfaceSubtle,
+  },
+  leadTopRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
   leadNameRow: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6 },
-  leadName: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
-  leadCode: { fontFamily: FONTS.semibold, fontSize: 12, lineHeight: 18, color: COLORS.muted, marginTop: 3 },
-  aiBadge: { maxWidth: '100%', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  aiBadgeText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.muted },
+  leadName: { flexShrink: 1, fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.ink },
+  leadCode: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.muted,
+    marginTop: 3,
+  },
+  aiBadge: {
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist,
+  },
+  aiDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  aiBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.muted },
   leadCar: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text, marginTop: 6 },
   leadStatusTag: { fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18, color: COLORS.muted, marginTop: 2 },
   leadQuickContactWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
@@ -2201,8 +2278,9 @@ const styles = StyleSheet.create({
     backgroundColor: AUTOMOTIVE.canvas,
   },
   variantSelectBtnActive: {
-    backgroundColor: AUTOMOTIVE.active,
-    borderColor: COLORS.brand200,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderColor: COLORS.ink,
+    borderWidth: 1.5,
   },
   quoteCarThumb: {
     width: 72,
@@ -2234,7 +2312,8 @@ const styles = StyleSheet.create({
   discountLimitTag: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.brand600,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
   },
 
   warningBox: {
@@ -2288,8 +2367,10 @@ const styles = StyleSheet.create({
   },
   totalVal: {
     fontFamily: FONTS.extraBold,
-    fontSize: 16,
-    color: COLORS.brand600,
+    fontSize: 19,
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

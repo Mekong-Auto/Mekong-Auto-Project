@@ -36,12 +36,18 @@ import {
 } from '../../services/socketService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
-import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock } from '../../components/AutomotiveSurface';
+import {
+  AutomotiveBackdrop,
+  AnimatedDockTabs,
+  FloatingDock,
+  LicensePlateBadge,
+  SlidingSegmentControl,
+} from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, MotionPressable } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptics';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -471,21 +477,24 @@ function TechnicianWorkScreen() {
     switch (status) {
       case 'IN_PROGRESS':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.brandBlueSoft }]}>
-            <Text style={[styles.badgeText, { color: COLORS.brand600 }]}>
+          <View style={[styles.badge, styles.badgeInProgress]}>
+            <View style={[styles.badgeDot, { backgroundColor: '#34D399' }]} />
+            <Text style={[styles.badgeText, { color: COLORS.white }]}>
               Đang sửa chữa
             </Text>
           </View>
         );
       case 'PAUSED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.warningSoft }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.warningBright }]} />
             <Text style={[styles.badgeText, { color: COLORS.warning }]}>Tạm dừng</Text>
           </View>
         );
       case 'FINISHED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.successSoft }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.successSoft, borderColor: COLORS.successBg }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.success }]} />
             <Text style={[styles.badgeText, { color: COLORS.success }]}>
               {USE_WORKSHOP_TECH_API ? 'Đã xong' : 'Đã xong · Chờ QC'}
             </Text>
@@ -493,14 +502,16 @@ function TechnicianWorkScreen() {
         );
       case 'CANCELLED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.errorSoft }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.error }]} />
             <Text style={[styles.badgeText, { color: COLORS.error }]}>Đã hủy</Text>
           </View>
         );
       default:
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.mist }]}>
-            <Text style={[styles.badgeText, { color: COLORS.muted }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.mist2, borderColor: COLORS.line }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.muted }]} />
+            <Text style={[styles.badgeText, { color: COLORS.ink }]}>
               Chờ nhận việc
             </Text>
           </View>
@@ -543,7 +554,7 @@ function TechnicianWorkScreen() {
 
   const showDevDispatchDemo = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && !USE_WORKSHOP_TECH_API);
 
-  const renderTaskCard = ({ item: task }: { item: TechnicianJobTask }) => {
+  const renderTaskCard = ({ item: task, index }: { item: TechnicianJobTask; index: number }) => {
     const isUpdating = updatingId === task.task_id;
     const isHighlighted = highlightedTaskId === task.task_id;
     const CardWrapper = isHighlighted ? Animated.View : View;
@@ -555,20 +566,24 @@ function TechnicianWorkScreen() {
       task.approval_status && task.approval_status !== 'NOT_REQUIRED';
 
     return (
+      <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
       <CardWrapper
         style={[
           styles.taskCard,
           SHADOWS.card,
+          task.status === 'IN_PROGRESS' && styles.taskCardActive,
           isHighlighted && styles.taskCardHighlighted,
           isHighlighted && { transform: [{ scale: newCardAnim }] },
         ]}
       >
         <View style={styles.cardTopRow}>
-          <View style={styles.bayTag}>
-            <Ionicons name="build-outline" size={13} color={COLORS.white} accessible={false} />
-            <Text style={styles.bayTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-              {bayLabel(task)}
-            </Text>
+          <View style={styles.bayIdentityGroup}>
+            <View style={styles.bayTag}>
+              <Text style={styles.bayTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                {bayLabel(task)}
+              </Text>
+            </View>
+            {!!task.license_plate && <LicensePlateBadge plate={task.license_plate} compact />}
           </View>
           {renderStatusBadge(task.status)}
         </View>
@@ -611,11 +626,34 @@ function TechnicianWorkScreen() {
 
         <View style={styles.vehicleRow}>
           <Text accessibilityRole="header" style={styles.taskHeading}>{task.task_name}</Text>
-          <Text style={styles.plateText}>{task.license_plate ?? 'Chưa cấp biển'}</Text>
-          <Text selectable style={styles.vinSubText}>VIN · {task.vin ?? 'Đang cập nhật'}</Text>
-          <Text selectable style={styles.vinSubText}>Phiếu · {task.job_card_number ?? task.job_card_id}</Text>
-          {task.operation_code && <Text selectable style={styles.vinSubText}>Mã thao tác · {task.operation_code}</Text>}
-          <Text style={styles.vinSubText}>Định mức · {task.standard_labor_hours?.toLocaleString('vi-VN') ?? '—'} giờ</Text>
+          {!task.license_plate && <Text style={styles.plateText}>Chưa cấp biển số</Text>}
+        </View>
+
+        <View style={styles.workOrderGrid}>
+          <View style={styles.workOrderCell}>
+            <Text style={styles.workOrderLabel}>MÃ PHIẾU</Text>
+            <Text selectable style={styles.workOrderValue} numberOfLines={1}>
+              {task.job_card_number ?? task.job_card_id}
+            </Text>
+          </View>
+          <View style={styles.workOrderDivider} />
+          <View style={styles.workOrderCellCompact}>
+            <Text style={styles.workOrderLabel}>ĐỊNH MỨC</Text>
+            <Text style={styles.workOrderValue}>
+              {task.standard_labor_hours?.toLocaleString('vi-VN') ?? '—'} giờ
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.vinTelemetryBar}>
+          <Text selectable style={styles.vinTelemetryText} numberOfLines={1}>
+            VIN · {task.vin ?? 'Đang cập nhật'}
+          </Text>
+          {task.operation_code && (
+            <Text selectable style={styles.opCodeText} numberOfLines={1}>
+              {task.operation_code}
+            </Text>
+          )}
         </View>
 
         {!USE_WORKSHOP_TECH_API && (task.status === 'IN_PROGRESS' || task.status === 'PAUSED') && (
@@ -625,14 +663,14 @@ function TechnicianWorkScreen() {
                 <Ionicons
                   name="stopwatch-outline"
                   size={15}
-                  color={task.status === 'PAUSED' ? COLORS.warning : COLORS.brand600}
+                  color={task.status === 'PAUSED' ? '#FBBF24' : '#34D399'}
                   accessible={false}
                 />
                 <Text style={styles.liveClockTitle}>
-                  {task.status === 'PAUSED' ? 'Đã tạm dừng bấm giờ' : 'Thời gian thực hiện:'}
+                  {task.status === 'PAUSED' ? 'ĐÃ TẠM DỪNG' : 'ĐANG THỰC HIỆN'}
                 </Text>
               </View>
-              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: COLORS.warning }]}>
+              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: '#FBBF24' }]}>
                 {formatDurationClock(elapsedSeconds)} / {task.standard_labor_hours}h
               </Text>
             </View>
@@ -642,7 +680,7 @@ function TechnicianWorkScreen() {
                   styles.liveClockFill,
                   {
                     width: `${Math.max(progressRatio, 18)}%`,
-                    backgroundColor: task.status === 'PAUSED' ? COLORS.warningBright : COLORS.brand600,
+                    backgroundColor: task.status === 'PAUSED' ? '#FBBF24' : '#34D399',
                   },
                 ]}
               />
@@ -714,7 +752,7 @@ function TechnicianWorkScreen() {
         </View>
 
         {isUpdating ? (
-          <ActivityIndicator color={COLORS.brand600} style={{ marginTop: 12 }} />
+          <ActivityIndicator color={COLORS.ink} style={{ marginTop: 12 }} />
         ) : blockReason && task.status !== 'FINISHED' ? (
           <View style={styles.taskBlockedNotice} accessibilityLiveRegion="polite">
             <Ionicons name="lock-closed-outline" size={15} color={COLORS.warning} accessible={false} />
@@ -773,6 +811,7 @@ function TechnicianWorkScreen() {
           </View>
         )}
       </CardWrapper>
+      </StaggeredEntrance>
     );
   };
 
@@ -848,31 +887,12 @@ function TechnicianWorkScreen() {
       )}
 
       {techTab === 'ACTIVE' && (
-        <View accessibilityRole="tablist" style={styles.filterRow}>
-          {filterTabs.map((tab) => (
-            <TouchableOpacity
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityLabel={`${tab.label}, ${tab.count} hạng mục`}
-              accessibilityState={{ selected: tab.key === filter }}
-              style={[styles.filterTab, filter === tab.key && styles.filterTabActive]}
-              onPress={() => {
-                hapticSelection();
-                changeFilter(filter === tab.key ? 'ALL' : tab.key);
-              }}
-            >
-              <Text style={[styles.filterCount, filter === tab.key && styles.filterTabTextActive]} maxFontSizeMultiplier={1.2}>
-                {tab.count}
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.2}
-                style={[styles.filterTabText, filter === tab.key && styles.filterTabTextActive]}
-              >
-                {tab.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <SlidingSegmentControl
+          options={filterTabs}
+          activeKey={filter === 'FINISHED' ? 'ALL' : filter}
+          onSelect={(nextKey) => changeFilter(filter === nextKey && nextKey !== 'ALL' ? 'ALL' : nextKey)}
+          style={styles.filterSegment}
+        />
       )}
 
       <View style={styles.searchBarWrap}>
@@ -1058,8 +1078,8 @@ function TechnicianWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.brand600, COLORS.ink]}
-              tintColor={COLORS.brand600}
+              colors={[COLORS.ink]}
+              tintColor={COLORS.ink}
               title="Đang làm mới tiến độ 25 khoang xưởng..."
               titleColor={COLORS.muted}
             />
@@ -1106,7 +1126,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: COLORS.brand600,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1120,17 +1140,9 @@ const styles = StyleSheet.create({
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
   textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   actionLabel: { fontFamily: FONTS.bold, color: COLORS.brand700, fontSize: 13 },
-  filterRow: {
-    flexDirection: 'row', backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.lg,
-    borderWidth: 1, borderColor: AUTOMOTIVE.border, padding: SPACING.xs, gap: SPACING.xs,
-    marginBottom: SPACING.lg,
+  filterSegment: {
+    marginBottom: SPACING.md,
   },
-  filterTab: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 2, alignItems: 'center',
-    justifyContent: 'center', borderRadius: RADIUS.md },
-  filterTabActive: { backgroundColor: AUTOMOTIVE.active },
-  filterCount: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.navy, textAlign: 'center' },
-  filterTabText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted, textAlign: 'center' },
-  filterTabTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
 
   taskCard: {
     backgroundColor: COLORS.white,
@@ -1140,55 +1152,158 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AUTOMOTIVE.border,
   },
+  taskCardActive: {
+    borderColor: COLORS.ink,
+    borderWidth: 1.5,
+  },
   taskCardHighlighted: {
-    borderColor: COLORS.brand600,
+    borderColor: COLORS.ink,
     borderWidth: 2,
   },
   cardTopRow: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 6,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.md,
   },
-  bayTag: {
+  bayIdentityGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: AUTOMOTIVE.midnight,
-    paddingHorizontal: 10,
+    flexWrap: 'wrap',
+    gap: 8,
+    flexShrink: 1,
+  },
+  bayTag: {
+    backgroundColor: COLORS.ink,
+    paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: RADIUS.pill,
+    borderRadius: 8,
   },
   bayTagText: {
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     color: COLORS.white,
     fontSize: 12,
+    letterSpacing: 0.5,
+    fontVariant: ['tabular-nums'],
   },
-  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.pill },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  badgeInProgress: {
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   badgeText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     letterSpacing: 0.2,
   },
 
-  vehicleRow: { gap: 4, paddingBottom: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  taskHeading: { fontFamily: FONTS.extraBold, fontSize: 22, lineHeight: 29, color: AUTOMOTIVE.midnight },
-  plateText: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.text, marginTop: 4 },
-  vinSubText: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19, color: COLORS.muted },
+  vehicleRow: {
+    paddingBottom: SPACING.md,
+  },
+  taskHeading: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.45,
+    color: COLORS.ink,
+  },
+  plateText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.muted,
+    marginTop: 4,
+  },
+  workOrderGrid: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: COLORS.line,
+  },
+  workOrderCell: {
+    flex: 1.4,
+    minWidth: 0,
+    gap: 2,
+  },
+  workOrderCellCompact: {
+    flex: 0.8,
+    minWidth: 0,
+    gap: 2,
+  },
+  workOrderDivider: {
+    width: 1,
+    backgroundColor: COLORS.line,
+    marginHorizontal: SPACING.md,
+  },
+  workOrderLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    color: COLORS.muted,
+  },
+  workOrderValue: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+  },
+  vinTelemetryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
+  },
+  vinTelemetryText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    letterSpacing: 0.35,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.muted,
+  },
+  opCodeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+    backgroundColor: COLORS.mist2,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
 
   liveClockBox: {
     marginTop: SPACING.md,
-    padding: 12,
-    backgroundColor: COLORS.brand50,
+    padding: 13,
+    backgroundColor: '#121316',
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.brand200,
+    borderColor: '#27272A',
   },
   liveClockTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 9,
   },
   liveClockLeft: {
     flexDirection: 'row',
@@ -1198,16 +1313,18 @@ const styles = StyleSheet.create({
   liveClockTitle: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.text,
+    letterSpacing: 0.6,
+    color: '#A1A1AA',
   },
   liveClockValue: {
     fontFamily: FONTS.extraBold,
-    fontSize: 13,
-    color: COLORS.brand600,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.white,
   },
   liveClockTrack: {
-    height: 6,
-    backgroundColor: COLORS.white,
+    height: 5,
+    backgroundColor: '#27272A',
     borderRadius: RADIUS.pill,
     overflow: 'hidden',
   },
