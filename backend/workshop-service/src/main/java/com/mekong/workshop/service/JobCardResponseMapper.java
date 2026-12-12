@@ -1,6 +1,7 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardListResponse;
 import com.mekong.workshop.dto.JobCardStatusHistoryDTO;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardIntakePhoto;
@@ -13,6 +14,8 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -141,6 +144,75 @@ public class JobCardResponseMapper {
                     jobCard.getRecallCampaignId(), jobCard.getRecallCampaignVinId(),
                     jobCard.getWarrantyClaimId());
         }).toList();
+    }
+
+    public Page<JobCardListResponse> toListResponses(Page<JobCard> jobCards) {
+        List<JobCard> cards = jobCards.getContent();
+        if (cards.isEmpty()) {
+            return new PageImpl<>(List.of(), jobCards.getPageable(), jobCards.getTotalElements());
+        }
+
+        List<UUID> cardIds = cards.stream().map(JobCard::getId).toList();
+        Map<UUID, List<JobTask>> tasksByCardId = jobTaskRepository.findByJobCardIdIn(cardIds).stream()
+                .collect(Collectors.groupingBy(JobTask::getJobCardId));
+        Set<Short> bayIds = cards.stream().map(JobCard::getPrimaryBayId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        tasksByCardId.values().stream().flatMap(List::stream)
+                .map(JobTask::getBayId).filter(java.util.Objects::nonNull).forEach(bayIds::add);
+        Map<Short, com.mekong.workshop.entity.ServiceBay> baysById =
+                serviceBayRepository.findAllById(bayIds).stream()
+                        .collect(Collectors.toMap(com.mekong.workshop.entity.ServiceBay::getId, Function.identity()));
+
+        LinkedHashSet<UUID> personnelIds = cards.stream()
+                .flatMap(card -> java.util.stream.Stream.of(
+                        card.getServiceAdvisorId(), card.getLeadTechnicianId(), card.getHelperTechnicianId()))
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        tasksByCardId.values().stream().flatMap(List::stream).map(JobTask::getTechnicianId)
+                .filter(java.util.Objects::nonNull).forEach(personnelIds::add);
+        Map<UUID, WorkshopPersonnel> personnelById = personnelRepository.findAllById(personnelIds).stream()
+                .collect(Collectors.toMap(WorkshopPersonnel::getId, Function.identity()));
+
+        List<JobCardListResponse> responses = cards.stream().map(card -> {
+            List<JobTask> tasks = tasksByCardId.getOrDefault(card.getId(), List.of());
+            Short bayId = card.getPrimaryBayId() != null
+                    ? card.getPrimaryBayId()
+                    : tasks.stream()
+                            .filter(task -> task.getStatus() != null && ACTIVE_TASK_STATUSES.contains(task.getStatus()))
+                            .map(JobTask::getBayId).filter(java.util.Objects::nonNull).findFirst()
+                            .orElseGet(() -> tasks.stream().map(JobTask::getBayId)
+                                    .filter(java.util.Objects::nonNull).findFirst().orElse(null));
+            String bayNumber = bayId == null || !baysById.containsKey(bayId)
+                    ? null : baysById.get(bayId).getBayNumber();
+            WorkshopPersonnel advisor = personnelById.get(card.getServiceAdvisorId());
+            LinkedHashSet<UUID> technicianIds = tasks.stream().map(JobTask::getTechnicianId)
+                    .filter(java.util.Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (card.getLeadTechnicianId() != null) {
+                technicianIds.add(card.getLeadTechnicianId());
+            }
+            if (card.getHelperTechnicianId() != null) {
+                technicianIds.add(card.getHelperTechnicianId());
+            }
+            List<String> technicianNames = technicianIds.stream().map(personnelById::get)
+                    .filter(java.util.Objects::nonNull).map(WorkshopPersonnel::getFullName).distinct().toList();
+            return new JobCardListResponse(
+                    card.getId(), card.getJobCardNumber(), card.getReceptionId(),
+                    card.getVehicleVariantId(), card.getVin(), card.getCustomerId(),
+                    card.getServiceAdvisorId(), card.getForemanId(), card.getIntakeOdometer(),
+                    card.getFuelLevel(), card.getInitialSymptoms(), card.getServiceType(),
+                    card.getStatus(), toVietnamOffset(card.getStartTime()), toVietnamOffset(card.getEndTime()),
+                    toVietnamOffset(card.getCreatedAt()), toVietnamOffset(card.getPromisedAt()),
+                    bayNumber, advisor == null ? null : advisor.getFullName(), technicianNames,
+                    card.getCancelledReason(), advisor == null ? null : advisor.getPhone(),
+                    card.getPrimaryBayId(), card.getLeadTechnicianId(), card.getHelperTechnicianId(),
+                    toVietnamOffset(card.getHandedOffAt()), card.getHandedOffBy(), card.getResolution(),
+                    card.getInspectionPackageCode(), card.getInspectionFeeQuoted(), card.getInspectionFeePayable(),
+                    toVietnamOffset(card.getInspectionFeeCollectedAt()), card.getBillingMode(),
+                    card.getRecallCampaignId(), card.getRecallCampaignVinId(), card.getWarrantyClaimId());
+        }).toList();
+        return new PageImpl<>(responses, jobCards.getPageable(), jobCards.getTotalElements());
     }
 
     private static OffsetDateTime toVietnamOffset(LocalDateTime dateTime) {

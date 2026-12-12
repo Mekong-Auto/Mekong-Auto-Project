@@ -50,10 +50,16 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -171,44 +177,113 @@ class JobCardServiceTest {
     void dispatchAssignsEligibleTasksAndReturnsApprovalBlockedTasksAsSkipped() {
         UUID jobCardId = UUID.randomUUID();
         UUID leadId = UUID.randomUUID();
+        UUID helperId = UUID.randomUUID();
         Short bayId = 4;
         JobCard card = new JobCard();
         card.setId(jobCardId);
         card.setStatus("INTAKE");
         WorkshopPersonnel lead = new WorkshopPersonnel(leadId, "KTV chính", "TECHNICIAN");
+        WorkshopPersonnel helper = new WorkshopPersonnel(helperId, "KTV phụ", "TECHNICIAN");
         ServiceBay bay = mock(ServiceBay.class);
         when(bay.getId()).thenReturn(bayId);
         when(bay.getBayNumber()).thenReturn("B-04");
 
         JobTask eligible = dispatchTask(jobCardId, "PENDING", "NOT_REQUIRED");
+        JobTask eligibleSecond = dispatchTask(jobCardId, "DISPATCHED", "APPROVED");
         JobTask pendingApproval = dispatchTask(jobCardId, "PENDING", "PENDING_APPROVAL");
         JobTask rejected = dispatchTask(jobCardId, "DISPATCHED", "REJECTED");
         JobTask inProgress = dispatchTask(jobCardId, "IN_PROGRESS", "APPROVED");
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
         when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(workshopPersonnelRepository.findByIdForUpdate(leadId)).thenReturn(Optional.of(lead));
-        when(serviceBayRepository.lockActiveBays()).thenReturn(List.of(bay));
+        when(workshopPersonnelRepository.findByIdForUpdate(helperId)).thenReturn(Optional.of(helper));
+        when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
         when(jobTaskRepository.findByJobCardIdForUpdate(jobCardId))
-                .thenReturn(List.of(eligible, pendingApproval, rejected, inProgress));
+                .thenReturn(List.of(eligible, eligibleSecond, pendingApproval, rejected, inProgress));
 
-        var result = jobCardService.dispatch(jobCardId, new JobCardDispatchRequest(null, leadId, null), "foreman");
+        var result = jobCardService.dispatch(
+                jobCardId, new JobCardDispatchRequest(bayId, leadId, helperId), "foreman");
 
-        assertEquals(1, result.dispatchedTaskCount());
+        assertEquals(2, result.dispatchedTaskCount());
         assertEquals(2, result.skippedTasks().size());
         assertEquals("DISPATCHED", eligible.getStatus());
         assertEquals(leadId, eligible.getTechnicianId());
         assertEquals(bayId, eligible.getBayId());
+        assertEquals("DISPATCHED", eligibleSecond.getStatus());
+        assertEquals(leadId, eligibleSecond.getTechnicianId());
+        assertEquals(bayId, eligibleSecond.getBayId());
         assertEquals("PENDING", pendingApproval.getStatus());
         assertEquals("REJECTED", rejected.getApprovalStatus());
         assertEquals("IN_PROGRESS", inProgress.getStatus());
         assertEquals(bayId, card.getPrimaryBayId());
         assertEquals(leadId, card.getLeadTechnicianId());
-        verify(jobTaskRepository).saveAll(List.of(eligible));
+        assertEquals(helperId, card.getHelperTechnicianId());
+        assertEquals("B-04", result.bayNumber());
+        assertEquals("KTV chính", result.leadTechnicianName());
+        assertEquals(helperId, result.helperTechnicianId());
+        assertEquals("KTV phụ", result.helperTechnicianName());
+        verify(jobTaskRepository).saveAll(List.of(eligible, eligibleSecond));
         verify(jobTaskRepository).existsByTechnicianIdAndStatusInAndJobCardIdNot(
                 leadId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), jobCardId);
         verify(jobTaskRepository).existsByBayIdAndStatusInAndJobCardIdNot(
                 bayId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), jobCardId);
         verify(jobCardRepository).save(card);
+    }
+
+    @Test
+    void dispatchRejectsTechnicianBusyOnAnotherActiveJobCard() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID technicianId = UUID.randomUUID();
+        Short bayId = 4;
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setStatus("INTAKE");
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn(bayId);
+        when(workshopPersonnelRepository.findByIdForUpdate(technicianId)).thenReturn(Optional.of(
+                new WorkshopPersonnel(technicianId, "KTV", "TECHNICIAN")));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
+        when(jobCardRepository.countActiveJobCardsUsingTechnician(
+                technicianId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+                .thenReturn(1L);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.dispatch(
+                        jobCardId, new JobCardDispatchRequest(bayId, technicianId, null), "foreman"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("TECHNICIAN_BUSY", exception.getCode());
+        verify(jobCardRepository, never()).save(card);
+    }
+
+    @Test
+    void dispatchRejectsBayBusyOnAnotherActiveJobCard() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID technicianId = UUID.randomUUID();
+        Short bayId = 4;
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setStatus("INTAKE");
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn(bayId);
+        when(workshopPersonnelRepository.findByIdForUpdate(technicianId)).thenReturn(Optional.of(
+                new WorkshopPersonnel(technicianId, "KTV", "TECHNICIAN")));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
+        when(jobCardRepository.countActiveJobCardsUsingBay(
+                bayId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+                .thenReturn(1L);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.dispatch(
+                        jobCardId, new JobCardDispatchRequest(bayId, technicianId, null), "foreman"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("SERVICE_BAY_BUSY", exception.getCode());
+        verify(jobCardRepository, never()).save(card);
     }
 
     @Test
@@ -360,6 +435,29 @@ class JobCardServiceTest {
     }
 
     @Test
+    void jwtSubjectUuidFallsBackToUsernameForAdvisorCardAndChangeLogAccess() {
+        UUID advisorId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setServiceAdvisorId(advisorId);
+        List<JobCard> expected = List.of(card);
+        var authentication = jwtAuthentication("service.advisor", "ROLE_SERVICE_ADVISOR");
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(advisorId, "SERVICE_ADVISOR")));
+        when(jobCardRepository.findByServiceAdvisorIdOrHandedOffBy(advisorId, advisorId))
+                .thenReturn(expected);
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(card));
+        List<JobCardChangeLog> expectedLogs = List.of(new JobCardChangeLog());
+        when(changeLogRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(expectedLogs);
+
+        assertSame(expected, jobCardService.getVisibleToStaff(authentication));
+        assertSame(card, jobCardService.getVisibleToStaff(jobCardId, authentication));
+        assertSame(expectedLogs, jobCardService.getChangeLogs(jobCardId, null, authentication));
+    }
+
+    @Test
     void foremanListContainsOnlyHandedOffCardsAndManagersSeeAll() {
         List<JobCard> expected = List.of(new JobCard());
         when(jobCardRepository.findByHandedOffAtIsNotNull()).thenReturn(expected);
@@ -375,6 +473,29 @@ class JobCardServiceTest {
         verify(jobCardRepository).findAll();
     }
 
+    @Test
+    void jobCardListQueryScopesRoleAndAppliesStatusAndDateFiltersInRepository() {
+        var manager = new UsernamePasswordAuthenticationToken("manager", "token",
+                List.of(new SimpleGrantedAuthority("ROLE_MANAGER")));
+        LocalDate fromDate = LocalDate.of(2026, 12, 1);
+        LocalDate toDate = LocalDate.of(2026, 12, 7);
+        var pageable = PageRequest.of(2, 25);
+        var expected = new PageImpl<>(List.of(jobCard(UUID.randomUUID(), "IN_PROGRESS")), pageable, 61);
+        when(jobCardRepository.findVisibleForList(
+                eq("ALL"), eq(null), eq(null), eq("RL4BZ3CDX00000001"), eq("IN_PROGRESS"),
+                eq(fromDate.atStartOfDay()), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
+                any(LocalDateTime.class), anyList(), eq(pageable))).thenReturn(expected);
+
+        assertSame(expected, jobCardService.getVisibleForList(
+                manager, "RL4BZ3CDX00000001", " in_progress ", fromDate, toDate,
+                false, pageable));
+
+        verify(jobCardRepository).findVisibleForList(
+                eq("ALL"), eq(null), eq(null), eq("RL4BZ3CDX00000001"), eq("IN_PROGRESS"),
+                eq(fromDate.atStartOfDay()), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
+                any(LocalDateTime.class), anyList(), eq(pageable));
+    }
+
     private JobTask dispatchTask(UUID jobCardId, String status, String approvalStatus) {
         JobTask task = new JobTask();
         task.setId(UUID.randomUUID());
@@ -383,6 +504,15 @@ class JobCardServiceTest {
         task.setStatus(status);
         task.setApprovalStatus(approvalStatus);
         return task;
+    }
+
+    private JwtAuthenticationToken jwtAuthentication(String username, String role) {
+        Jwt jwt = Jwt.withTokenValue("test-token")
+                .header("alg", "none")
+                .subject(UUID.randomUUID().toString())
+                .claim("username", username)
+                .build();
+        return new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority(role)));
     }
 
     @Test
@@ -553,6 +683,40 @@ class JobCardServiceTest {
         assertEquals("DIAGNOSIS", diagnosisTask.getTaskType());
         assertEquals("NOT_REQUIRED", diagnosisTask.getApprovalStatus());
         assertEquals(java.math.BigDecimal.ZERO, diagnosisTask.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesAdvisorAndHandoffFromJwtUsernameClaim() {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("RECEIVED");
+        reception.setVin("RL4BZ3CDX00000001");
+        reception.setCustomerId(UUID.randomUUID());
+        reception.setCreatedBy(UUID.randomUUID().toString());
+        reception.setPreliminarySymptoms("Phanh phát tiếng kêu");
+        reception.setPreliminaryFindings("Cần kiểm tra hệ thống phanh");
+        when(customerVehicleRepository.existsById(reception.getVin())).thenReturn(true);
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        UUID advisorId = UUID.randomUUID();
+        UUID foremanId = UUID.randomUUID();
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(advisorId, "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findByLoginUsernameAndActiveTrue("service.advisor"))
+                .thenReturn(Optional.of(personnel(advisorId, "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(foremanId, "FOREMAN_QC")));
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var authentication = jwtAuthentication("service.advisor", "ROLE_SERVICE_ADVISOR");
+
+        var result = jobCardService.createFromReception(receptionId, null, authentication);
+
+        assertEquals(advisorId, result.jobCard().getServiceAdvisorId());
+        assertEquals(advisorId, result.jobCard().getHandedOffBy());
+        assertEquals(foremanId, result.jobCard().getForemanId());
         verify(statusHistoryRepository).save(any(JobCardStatusHistory.class));
         verify(changeLogRepository, org.mockito.Mockito.atLeastOnce()).save(any());
     }
@@ -947,6 +1111,52 @@ class JobCardServiceTest {
     }
 
     @Test
+    void firstInProgressTaskAdvancesIntakeAndCustomerApprovedCards() {
+        for (String initialStatus : List.of("INTAKE", "CUSTOMER_APPROVED")) {
+            UUID cardId = UUID.randomUUID();
+            JobCard card = jobCard(cardId, initialStatus);
+            JobTask task = new JobTask();
+            task.setJobCardId(cardId);
+            task.setStatus("IN_PROGRESS");
+            when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+            when(jobCardRepository.save(card)).thenReturn(card);
+            when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(task));
+
+            jobCardService.advanceStatusFromTaskProgress(cardId, "technician");
+
+            assertEquals("IN_PROGRESS", card.getStatus());
+            assertTrue(card.getStartTime() != null);
+        }
+        verify(statusHistoryRepository, times(2)).save(org.mockito.ArgumentMatchers.argThat(
+                history -> "IN_PROGRESS".equals(history.getStatus())
+                        && "technician".equals(history.getChangedBy())));
+    }
+
+    @Test
+    void finishingLastNonCancelledTaskAdvancesCustomerApprovedCardToQcPending() {
+        UUID cardId = UUID.randomUUID();
+        JobCard card = jobCard(cardId, "CUSTOMER_APPROVED");
+        JobTask finishedTask = new JobTask();
+        finishedTask.setId(UUID.randomUUID());
+        finishedTask.setJobCardId(cardId);
+        finishedTask.setStatus("FINISHED");
+        JobTask cancelledTask = new JobTask();
+        cancelledTask.setJobCardId(cardId);
+        cancelledTask.setStatus("CANCELLED");
+        when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+        when(jobCardRepository.save(card)).thenReturn(card);
+        when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(finishedTask, cancelledTask));
+
+        jobCardService.advanceStatusFromTaskProgress(cardId, "technician");
+
+        assertEquals("QC_PENDING", card.getStatus());
+        verify(statusHistoryRepository).save(org.mockito.ArgumentMatchers.argThat(
+                history -> "QC_PENDING".equals(history.getStatus())));
+        verify(messagingTemplate).convertAndSend(
+                eq("/topic/service-progress"), any(com.mekong.workshop.dto.ServiceProgressEvent.class));
+    }
+
+    @Test
     void finishedTasksAllowQcPendingAndPublishAfterTheStatusIsPersisted() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "IN_PROGRESS");
@@ -954,9 +1164,12 @@ class JobCardServiceTest {
         finishedTask.setId(UUID.randomUUID());
         finishedTask.setJobCardId(jobCardId);
         finishedTask.setStatus("FINISHED");
+        JobTask cancelledTask = new JobTask();
+        cancelledTask.setJobCardId(jobCardId);
+        cancelledTask.setStatus("CANCELLED");
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
-        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(finishedTask));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(finishedTask, cancelledTask));
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
 
         JobCard updated = jobCardService.updateStatus(jobCardId, "QC_PENDING", "foreman");

@@ -37,6 +37,8 @@ class SecurityConfigTest {
         assertEquals(
                 java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
                 configuration.getAllowedMethods());
+        assertEquals(java.util.List.of("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages"),
+                configuration.getExposedHeaders());
     }
 
     @Test

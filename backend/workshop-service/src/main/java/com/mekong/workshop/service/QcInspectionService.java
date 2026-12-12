@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.entity.QcInspection;
@@ -89,22 +90,13 @@ public class QcInspectionService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Tài khoản không có quyền nghiệm thu QC.");
         }
-        String principal = authentication.getName();
-        WorkshopPersonnel personnel = null;
-        try {
-            personnel = personnelRepository.findById(UUID.fromString(principal)).orElse(null);
-        } catch (IllegalArgumentException ignored) {
-            // Local Basic-auth principals are resolved by their configured login name.
-        }
-        if (personnel == null) {
-            personnel = personnelRepository.findByLoginUsername(principal).orElse(null);
-        }
-        if (personnel == null || !List.of("FOREMAN_QC", "SERVICE_ADVISOR")
-                .contains(personnel.getRoleCode().toUpperCase(java.util.Locale.ROOT))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Tài khoản chưa được liên kết với nhân sự có quyền nghiệm thu QC.");
-        }
-        return personnel.getId();
+        return java.util.stream.Stream.of("FOREMAN_QC", "SERVICE_ADVISOR")
+                .map(role -> WorkshopPersonnelIdentity.findActive(authentication, role, personnelRepository))
+                .flatMap(java.util.Optional::stream)
+                .map(WorkshopPersonnel::getId)
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "Tài khoản chưa được liên kết với nhân sự có quyền nghiệm thu QC."));
     }
 
     public List<QcInspection> getByJobCard(UUID jobCardId) {

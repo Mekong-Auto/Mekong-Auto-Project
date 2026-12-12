@@ -1,6 +1,7 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardListResponse;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.JobCardIntakePhoto;
@@ -15,6 +16,8 @@ import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -187,5 +190,33 @@ class JobCardResponseMapperTest {
         verify(historyRepository, times(1)).findByJobCardIdInOrderByChangedAtAscIdAsc(cardIds);
         verify(quotationRepository, times(1)).findByJobCardIdIn(cardIds);
         verify(intakePhotoRepository, times(1)).findByJobCardIdInOrderByCreatedAtAsc(cardIds);
+    }
+
+    @Test
+    void mapsListResponsesWithBatchedSummaryDataAndWithoutDetailCollections() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setStatus("IN_PROGRESS");
+        card.setVin("RL4BZ3CDX00000001");
+        card.setJobCardNumber("JC-001");
+        when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of());
+        when(bayRepository.findAllById(ArgumentMatchers.<Iterable<Short>>any())).thenReturn(List.of());
+        when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
+
+        var responses = mapper.toListResponses(
+                new PageImpl<>(List.of(card), PageRequest.of(0, 50), 1));
+
+        JobCardListResponse response = responses.getContent().get(0);
+        assertEquals(jobCardId, response.id());
+        assertEquals("JC-001", response.jobCardNumber());
+        assertEquals("RL4BZ3CDX00000001", response.vin());
+        verify(taskRepository).findByJobCardIdIn(List.of(jobCardId));
+        verify(historyRepository, org.mockito.Mockito.never())
+                .findByJobCardIdInOrderByChangedAtAscIdAsc(org.mockito.ArgumentMatchers.anyList());
+        verify(quotationRepository, org.mockito.Mockito.never()).findByJobCardIdIn(
+                org.mockito.ArgumentMatchers.anyList());
+        verify(intakePhotoRepository, org.mockito.Mockito.never())
+                .findByJobCardIdInOrderByCreatedAtAsc(org.mockito.ArgumentMatchers.anyList());
     }
 }

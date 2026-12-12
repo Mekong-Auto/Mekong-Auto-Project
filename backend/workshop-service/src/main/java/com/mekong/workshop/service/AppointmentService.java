@@ -38,6 +38,7 @@ import com.mekong.workshop.repository.WorkshopBusinessHoursRepository;
 import com.mekong.workshop.repository.WorkshopHolidayRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.util.VehicleModelCodes;
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -692,21 +693,11 @@ public class AppointmentService {
     }
 
     private UUID resolveAdvisorId(Authentication authentication) {
-        String identity = authentication.getName();
-        try {
-            UUID personnelId = UUID.fromString(identity);
-            return workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(personnelId, "SERVICE_ADVISOR")
-                    .map(personnel -> personnel.getId())
-                    .orElseThrow(() -> business(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
-                            "Tài khoản không phải cố vấn dịch vụ đang hoạt động."));
-        } catch (IllegalArgumentException notUuid) {
-            String username = "advisor".equalsIgnoreCase(identity) ? "service.advisor" : identity;
-            return workshopPersonnelRepository
-                    .findByLoginUsernameAndRoleCodeAndActiveTrue(username, "SERVICE_ADVISOR")
-                    .map(personnel -> personnel.getId())
-                    .orElseThrow(() -> business(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
-                            "Không thể xác định cố vấn dịch vụ đang hoạt động."));
-        }
+        return WorkshopPersonnelIdentity.findActive(
+                        authentication, "SERVICE_ADVISOR", workshopPersonnelRepository)
+                .map(personnel -> personnel.getId())
+                .orElseThrow(() -> business(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
+                        "Không thể xác định cố vấn dịch vụ đang hoạt động."));
     }
 
     private String actorRole(Authentication authentication) {

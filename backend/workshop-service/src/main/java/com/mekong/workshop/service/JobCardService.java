@@ -47,12 +47,15 @@ import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.dto.InspectionPackageQuoteRequest;
 import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
 import com.mekong.workshop.entity.InspectionGroup;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
@@ -60,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -76,6 +80,10 @@ import java.util.regex.Pattern;
 
 @Service
 public class JobCardService {
+    private static final List<String> LIST_ACTIVE_STATUSES = List.of(
+            "DRAFT", "INTAKE", "INSPECTING", "QUOTED", "CUSTOMER_APPROVED",
+            "IN_PROGRESS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING");
+    private static final int LIST_RECENT_DAYS = 30;
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final Pattern INSPECTION_PACKAGE_MARKER =
             Pattern.compile("(?im)^\\s*inspectionPackage=([A-Z0-9_-]+)\\s*$");
@@ -486,7 +494,7 @@ public class JobCardService {
         }
         validateFuelLevel(jobCard.getFuelLevel());
         jobCard.setServiceAdvisorId(resolveIntakeServiceAdvisor(
-                jobCard.getServiceAdvisorId(), changedBy, reception));
+                jobCard.getServiceAdvisorId(), changedBy, reception, authentication));
         validateForeman(jobCard.getForemanId());
         jobCard.setAppointmentId(appointmentId);
         jobCard.setVin(appointment.getVin());
@@ -495,7 +503,7 @@ public class JobCardService {
         jobCard.setInitialSymptoms(appendAppointmentNote(
                 jobCard.getInitialSymptoms(), appointment.getNote()));
         jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
-        jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
+        jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId(), authentication));
         JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
         if (reception != null) {
             createTasksFromReception(saved, reception, appointment.getServiceType(), changedBy);
@@ -576,9 +584,9 @@ public class JobCardService {
         jobCard.setReceptionId(reception.getId());
         jobCard.setVin(reception.getVin());
         jobCard.setCustomerId(reception.getCustomerId());
-        jobCard.setServiceAdvisorId(resolveReceptionServiceAdvisor(reception, changedBy));
+        jobCard.setServiceAdvisorId(resolveReceptionServiceAdvisor(reception, changedBy, authentication));
         jobCard.setForemanId(resolveReceptionForeman(
-                request == null ? null : request.foremanId(), changedBy));
+                request == null ? null : request.foremanId(), changedBy, authentication));
         jobCard.setIntakeOdometer(reception.getOdometerAtReception());
         jobCard.setFuelLevel(reception.getFuelLevel());
         jobCard.setIntakeImages("[]");
@@ -592,7 +600,7 @@ public class JobCardService {
             jobCard.setWarrantyOverride(request.warrantyOverride());
         }
         jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
-        jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
+        jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId(), authentication));
         if (inspectionSelection != null) {
             applyInspectionSelection(jobCard, inspectionSelection);
         }
@@ -604,13 +612,16 @@ public class JobCardService {
         return new JobCardIntakeResult(saved, true);
     }
 
-    private UUID resolveReceptionServiceAdvisor(Reception reception, String actor) {
+    private UUID resolveReceptionServiceAdvisor(
+            Reception reception, String actor, Authentication authentication) {
         if (workshopPersonnelRepository == null) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
                     "Không thể xác định Cố vấn dịch vụ.");
         }
         try {
-            return resolveServiceAdvisorId(actor);
+            return authentication == null
+                    ? resolveServiceAdvisorId(actor)
+                    : resolveServiceAdvisorId(authentication);
         } catch (BusinessException actorIsNotAdvisor) {
             try {
                 return resolveServiceAdvisorId(reception.getCreatedBy());
@@ -621,9 +632,12 @@ public class JobCardService {
         }
     }
 
-    private UUID resolveIntakeServiceAdvisor(UUID requestedAdvisorId, String actor, Reception reception) {
+    private UUID resolveIntakeServiceAdvisor(
+            UUID requestedAdvisorId, String actor, Reception reception, Authentication authentication) {
         try {
-            return resolveServiceAdvisorId(actor);
+            return authentication == null
+                    ? resolveServiceAdvisorId(actor)
+                    : resolveServiceAdvisorId(authentication);
         } catch (BusinessException actorIsNotAdvisor) {
             if (requestedAdvisorId != null && workshopPersonnelRepository != null
                     && workshopPersonnelRepository
@@ -631,7 +645,7 @@ public class JobCardService {
                 return requestedAdvisorId;
             }
             if (reception != null) {
-                return resolveReceptionServiceAdvisor(reception, actor);
+                return resolveReceptionServiceAdvisor(reception, actor, authentication);
             }
             if (workshopPersonnelRepository != null) {
                 return workshopPersonnelRepository
@@ -645,7 +659,8 @@ public class JobCardService {
         }
     }
 
-    private UUID resolveReceptionForeman(UUID requestedForemanId, String actor) {
+    private UUID resolveReceptionForeman(
+            UUID requestedForemanId, String actor, Authentication authentication) {
         if (workshopPersonnelRepository == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "FOREMAN_INVALID",
                     "Không thể xác định Quản đốc đang hoạt động.");
@@ -654,14 +669,24 @@ public class JobCardService {
             validateForeman(requestedForemanId);
             return requestedForemanId;
         }
-        try {
-            UUID actorForemanId = UUID.fromString(actor);
-            if (workshopPersonnelRepository
-                    .findByIdAndRoleCodeAndActiveTrue(actorForemanId, "FOREMAN_QC").isPresent()) {
+        if (authentication != null) {
+            UUID actorForemanId = WorkshopPersonnelIdentity
+                    .findActive(authentication, "FOREMAN_QC", workshopPersonnelRepository)
+                    .map(WorkshopPersonnel::getId)
+                    .orElse(null);
+            if (actorForemanId != null) {
                 return actorForemanId;
             }
-        } catch (IllegalArgumentException ignored) {
-            // Login names are resolved through the active personnel fallback below.
+        } else {
+            try {
+                UUID actorForemanId = UUID.fromString(actor);
+                if (workshopPersonnelRepository
+                        .findByIdAndRoleCodeAndActiveTrue(actorForemanId, "FOREMAN_QC").isPresent()) {
+                    return actorForemanId;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Login names are resolved through the active personnel fallback below.
+            }
         }
         return workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC")
                 .map(WorkshopPersonnel::getId)
@@ -1120,6 +1145,18 @@ public class JobCardService {
         }
     }
 
+    private UUID resolveServiceAdvisorId(Authentication authentication) {
+        if (workshopPersonnelRepository == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
+                    "Không thể xác định cố vấn dịch vụ đang đăng nhập.");
+        }
+        return WorkshopPersonnelIdentity.findActive(
+                        authentication, "SERVICE_ADVISOR", workshopPersonnelRepository)
+                .map(WorkshopPersonnel::getId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN, "SERVICE_ADVISOR_REQUIRED",
+                        "Tài khoản không phải cố vấn dịch vụ đang hoạt động."));
+    }
+
     private void validateForeman(UUID foremanId) {
         if (foremanId == null || workshopPersonnelRepository == null
                 || workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC").isEmpty()) {
@@ -1160,6 +1197,57 @@ public class JobCardService {
         }
         throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
                 "Bạn không có quyền xem danh sách phiếu sửa chữa.");
+    }
+
+    public Page<JobCard> getVisibleForList(
+            Authentication authentication,
+            String vin,
+            String status,
+            LocalDate fromDate,
+            LocalDate toDate,
+            boolean includeHistorical,
+            Pageable pageable) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "fromDate không được sau toDate.");
+        }
+        if (toDate != null && toDate.equals(LocalDate.MAX)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "toDate nằm ngoài phạm vi được hỗ trợ.");
+        }
+
+        String roleScope;
+        UUID personnelId = null;
+        UUID customerId = com.mekong.workshop.config.WorkshopCustomerIdentity.customerId(authentication);
+        if (customerId != null) {
+            roleScope = "CUSTOMER";
+        } else if (hasAnyRole(authentication,
+                Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+            roleScope = "ALL";
+        } else if (hasAnyRole(authentication, Set.of("ROLE_FOREMAN_QC", "ROLE_WARRANTY_SPECIALIST"))) {
+            roleScope = "HANDED_OFF";
+        } else if (hasRole(authentication, "ROLE_SERVICE_ADVISOR")) {
+            roleScope = "ADVISOR";
+            personnelId = requirePersonnelId(authentication, "SERVICE_ADVISOR");
+        } else if (hasRole(authentication, "ROLE_TECHNICIAN")) {
+            roleScope = "TECHNICIAN";
+            personnelId = requirePersonnelId(authentication, "TECHNICIAN");
+        } else {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
+                    "Bạn không có quyền xem danh sách phiếu sửa chữa.");
+        }
+
+        LocalDateTime fromAt = fromDate == null ? null : fromDate.atStartOfDay();
+        LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
+        String normalizedStatus = status == null || status.isBlank()
+                ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
+        boolean explicitlyFiltered = normalizedStatus != null || fromAt != null || toExclusive != null
+                || (vin != null && !vin.isBlank());
+        return jobCardRepository.findVisibleForList(
+                roleScope, personnelId, customerId, vin == null || vin.isBlank() ? null : vin.trim(),
+                normalizedStatus, fromAt, toExclusive, includeHistorical || explicitlyFiltered,
+                LocalDateTime.now(VIETNAM_ZONE).minusDays(LIST_RECENT_DAYS),
+                LIST_ACTIVE_STATUSES, pageable);
     }
 
     public List<JobCard> getByVin(String vin) {
@@ -1400,7 +1488,9 @@ public class JobCardService {
             }
         }
         if ("QC_PENDING".equals(normalizedStatus)) {
-            List<JobTask> tasks = jobTaskRepository.findByJobCardId(id);
+            List<JobTask> tasks = jobTaskRepository.findByJobCardId(id).stream()
+                    .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                    .toList();
             if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))
                     || hasPendingApprovals(id)) {
                 throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
@@ -1433,6 +1523,48 @@ public class JobCardService {
             publishQcStatusEvent(saved, changedBy, normalizedStatus);
         }
         return saved;
+    }
+
+    @Transactional
+    public String advanceStatusFromTaskProgress(UUID id, String changedBy) {
+        JobCard card = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        List<JobTask> activeTasks = jobTaskRepository.findByJobCardId(id).stream()
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .toList();
+        if (activeTasks.isEmpty()) {
+            return card.getStatus();
+        }
+
+        String nextStatus = null;
+        if (activeTasks.stream().allMatch(task -> "FINISHED".equals(task.getStatus()))
+                && Set.of("INTAKE", "CUSTOMER_APPROVED", "IN_PROGRESS").contains(card.getStatus())) {
+            nextStatus = "QC_PENDING";
+        } else if (activeTasks.stream().anyMatch(task -> "IN_PROGRESS".equals(task.getStatus()))
+                && Set.of("INTAKE", "CUSTOMER_APPROVED").contains(card.getStatus())) {
+            nextStatus = "IN_PROGRESS";
+        }
+        if (nextStatus == null || nextStatus.equals(card.getStatus())) {
+            return card.getStatus();
+        }
+        if ("IN_PROGRESS".equals(nextStatus) && hasPendingApprovals(id)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "TASK_APPROVAL_PENDING",
+                    "Không thể bắt đầu thi công khi còn hạng mục chờ khách hàng duyệt.");
+        }
+
+        card.setStatus(nextStatus);
+        if ("IN_PROGRESS".equals(nextStatus) && card.getStartTime() == null) {
+            card.setStartTime(LocalDateTime.now(VIETNAM_ZONE));
+        }
+        JobCard saved = jobCardRepository.save(card);
+        recordStatus(saved, nextStatus, changedBy);
+        if ("IN_PROGRESS".equals(nextStatus)) {
+            issueApprovedPartsBestEffort(saved);
+        } else if ("QC_PENDING".equals(nextStatus)) {
+            publishQcStatusEvent(saved, changedBy, nextStatus);
+        }
+        return saved.getStatus();
     }
 
     @Transactional
@@ -1501,13 +1633,12 @@ public class JobCardService {
             }
             if (Set.of("PENDING_APPROVAL", "REJECTED").contains(task.getApprovalStatus())) {
                 skipped.add(new JobCardDispatchResponse.SkippedJobTask(
-                        task.getId(), task.getTaskName(), task.getStatus(), task.getApprovalStatus()));
+                        task.getId(), task.getTaskName(), task.getApprovalStatus()));
                 continue;
             }
             if ("WARRANTY".equals(task.getBillingParty()) && !warrantyApproved) {
                 skipped.add(new JobCardDispatchResponse.SkippedJobTask(
-                        task.getId(), task.getTaskName(), task.getStatus(),
-                        "WARRANTY_CLAIM_NOT_APPROVED"));
+                        task.getId(), task.getTaskName(), "WARRANTY_CLAIM_NOT_APPROVED"));
                 continue;
             }
             if (!Set.of("NOT_REQUIRED", "APPROVED").contains(task.getApprovalStatus())) {
@@ -1551,7 +1682,9 @@ public class JobCardService {
 
     private void ensureTechnicianAvailable(UUID technicianId, UUID currentJobCardId) {
         if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
-                technicianId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId)) {
+                    technicianId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId)
+                || jobCardRepository.countActiveJobCardsUsingTechnician(
+                    technicianId, currentJobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
             throw new BusinessException(HttpStatus.CONFLICT, "TECHNICIAN_BUSY",
                     "Kỹ thuật viên đang được điều phối cho xe khác.");
         }
@@ -1559,12 +1692,19 @@ public class JobCardService {
 
     private boolean isBayAvailable(Short bayId, UUID currentJobCardId) {
         return !jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(
-                bayId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId);
+                    bayId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId)
+                && jobCardRepository.countActiveJobCardsUsingBay(
+                    bayId, currentJobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) == 0;
     }
 
-    private UUID resolveHandedOffBy(String actor, UUID fallback) {
+    private UUID resolveHandedOffBy(String actor, UUID fallback, Authentication authentication) {
         if (workshopPersonnelRepository == null || actor == null || actor.isBlank()) {
             return fallback;
+        }
+        if (authentication != null) {
+            return WorkshopPersonnelIdentity.findActive(authentication, workshopPersonnelRepository)
+                    .map(WorkshopPersonnel::getId)
+                    .orElse(fallback);
         }
         try {
             WorkshopPersonnel personnel = workshopPersonnelRepository.findById(UUID.fromString(actor)).orElse(null);
@@ -1580,22 +1720,7 @@ public class JobCardService {
     }
 
     private UUID requirePersonnelId(Authentication authentication, String roleCode) {
-        if (authentication == null || authentication.getName() == null) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
-                    "Không thể xác định nhân sự đang đăng nhập.");
-        }
-        try {
-            UUID id = UUID.fromString(authentication.getName());
-            WorkshopPersonnel personnel = workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(id, roleCode)
-                    .orElse(null);
-            if (personnel != null) {
-                return personnel.getId();
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Username principals are resolved below.
-        }
-        return workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
-                        authentication.getName(), roleCode)
+        return WorkshopPersonnelIdentity.findActive(authentication, roleCode, workshopPersonnelRepository)
                 .map(WorkshopPersonnel::getId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
                         "Tài khoản chưa được liên kết với nhân sự Workshop đang hoạt động."));
@@ -1613,7 +1738,9 @@ public class JobCardService {
     }
 
     private void publishQcStatusEvent(JobCard jobCard, String changedBy, String status) {
-        JobTask task = jobTaskRepository.findByJobCardId(jobCard.getId()).stream().findFirst().orElse(null);
+        JobTask task = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(candidate -> !"CANCELLED".equals(candidate.getStatus()))
+                .findFirst().orElse(null);
         if (task == null) {
             return;
         }
@@ -1931,7 +2058,8 @@ public class JobCardService {
 
     private boolean hasPendingApprovals(UUID jobCardId) {
         return jobTaskRepository.findByJobCardId(jobCardId).stream()
-                .anyMatch(task -> "CUSTOMER".equals(task.getBillingParty())
+                .anyMatch(task -> !"CANCELLED".equals(task.getStatus())
+                        && "CUSTOMER".equals(task.getBillingParty())
                         && "PENDING_APPROVAL".equals(task.getApprovalStatus()));
     }
 

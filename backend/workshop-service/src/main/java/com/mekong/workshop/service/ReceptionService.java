@@ -44,6 +44,7 @@ import com.mekong.workshop.repository.ReceptionStatusHistoryRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.util.VehicleModelCodes;
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -803,7 +804,7 @@ public class ReceptionService {
         reception.setCustomerId(customerId);
         reception.setStatus(hasAvailableBay() ? "CHECKING" : "WAITING");
         reception.setCheckInNote(trimToNull(note));
-        reception.setCreatedBy(authentication.getName());
+        reception.setCreatedBy(WorkshopPersonnelIdentity.loginIdentity(authentication));
         reception.setCreatedAt(now());
         reception.setUpdatedAt(now());
         return reception;

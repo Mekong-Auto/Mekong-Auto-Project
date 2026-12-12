@@ -14,6 +14,6 @@ public record JobCardDispatchResponse(
         int dispatchedTaskCount,
         List<SkippedJobTask> skippedTasks) {
 
-    public record SkippedJobTask(UUID taskId, String taskName, String status, String approvalStatus) {
+    public record SkippedJobTask(UUID taskId, String taskName, String approvalStatus) {
     }
 }

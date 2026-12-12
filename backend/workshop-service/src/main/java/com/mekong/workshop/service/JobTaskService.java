@@ -4,6 +4,7 @@ import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.dto.JobTaskApprovalRequest;
 import com.mekong.workshop.dto.JobTaskCreateRequest;
+import com.mekong.workshop.dto.TechnicianTaskListResponse;
 import com.mekong.workshop.dto.JobTaskUpdateRequest;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardChangeLog;
@@ -11,6 +12,7 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
@@ -25,6 +27,9 @@ import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.service.IdentityCustomerClient;
 import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -33,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.math.BigDecimal;
@@ -50,6 +56,11 @@ import java.util.stream.Collectors;
 @Service
 public class JobTaskService {
 
+    private static final List<String> LIST_ACTIVE_STATUSES =
+            List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED");
+    private static final List<String> TECHNICIAN_VISIBLE_STATUSES =
+            List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+    private static final int LIST_RECENT_DAYS = 30;
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String ROLE_TECHNICIAN = "ROLE_TECHNICIAN";
     private static final List<String> TASK_MANAGEMENT_ROLES =
@@ -81,6 +92,7 @@ public class JobTaskService {
     private final WorkshopPersonnelRepository personnelRepository;
     private final ServiceOperationRepository operationRepository;
     private final SimpMessagingTemplate messagingTemplate;
+    private JobCardService jobCardService;
     private IdentityCustomerClient identityCustomerClient;
     private JobCardStatusHistoryRepository statusHistoryRepository;
     private WarrantyClaimRepository warrantyClaimRepository;
@@ -105,6 +117,11 @@ public class JobTaskService {
     @org.springframework.beans.factory.annotation.Autowired
     public void setIdentityCustomerClient(IdentityCustomerClient client) {
         this.identityCustomerClient = client;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setJobCardService(JobCardService service) {
+        this.jobCardService = service;
     }
 
     private String normalizeBillingParty(String billingParty) {
@@ -309,6 +326,62 @@ public class JobTaskService {
         return getByTechnician(requestedTechnicianId);
     }
 
+    public Page<TechnicianTaskListResponse> getTechnicianTasksForList(
+            UUID requestedTechnicianId,
+            String status,
+            LocalDate fromDate,
+            LocalDate toDate,
+            boolean includeHistorical,
+            Pageable pageable,
+            Authentication authentication) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw business(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "fromDate không được sau toDate.");
+        }
+        if (toDate != null && toDate.equals(LocalDate.MAX)) {
+            throw business(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
+                    "toDate nằm ngoài phạm vi được hỗ trợ.");
+        }
+
+        boolean technicianMode = hasRole(authentication, ROLE_TECHNICIAN);
+        UUID authenticatedTechnicianId = null;
+        if (technicianMode) {
+            authenticatedTechnicianId = requireTechnicianId(authentication);
+            if (requestedTechnicianId != null && !requestedTechnicianId.equals(authenticatedTechnicianId)) {
+                throw forbidden("Kỹ thuật viên chỉ được xem công việc được giao cho mình.");
+            }
+        } else if (!hasAnyRole(authentication, TASK_MANAGEMENT_ROLES)) {
+            throw forbidden("Bạn không có quyền xem danh sách công việc kỹ thuật.");
+        }
+
+        LocalDateTime fromAt = fromDate == null ? null : fromDate.atStartOfDay();
+        LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
+        String normalizedStatus = status == null || status.isBlank()
+                ? null : status.trim().toUpperCase(Locale.ROOT);
+        boolean explicitlyFiltered = normalizedStatus != null || fromAt != null || toExclusive != null
+                || requestedTechnicianId != null;
+        Page<JobTask> tasks = jobTaskRepository.findTechnicianTasksForList(
+                requestedTechnicianId, authenticatedTechnicianId, technicianMode, normalizedStatus,
+                fromAt, toExclusive, includeHistorical || explicitlyFiltered,
+                LocalDateTime.now(VIETNAM_ZONE).minusDays(LIST_RECENT_DAYS),
+                LIST_ACTIVE_STATUSES, TECHNICIAN_VISIBLE_STATUSES, pageable);
+        List<JobTask> enrichedTasks = enrich(tasks.getContent());
+        Map<UUID, JobTask> enrichedById = enrichedTasks.stream()
+                .collect(Collectors.toMap(JobTask::getId, task -> task));
+        List<TechnicianTaskListResponse> responses = tasks.getContent().stream().map(task -> {
+            JobTask enriched = enrichedById.get(task.getId());
+            return new TechnicianTaskListResponse(
+                    task.getId(), task.getJobCardId(), task.getBayId(), task.getTechnicianId(),
+                    task.getTaskName(), task.getOperationCode(), task.getStandardLaborHours(),
+                    task.getHourlyRate(), task.getStatus(), task.getTaskType(), task.getApprovalStatus(),
+                    task.getSourceType(), task.getSourceRequestItemId(), task.getNotes(),
+                    task.getStartedAt(), task.getFinishedAt(),
+                    enriched == null ? null : enriched.getTechnicianName(),
+                    enriched == null ? null : enriched.getBayNumber());
+        }).toList();
+        return new PageImpl<>(responses, tasks.getPageable(), tasks.getTotalElements());
+    }
+
     private List<JobTask> getTechnicianTasks(UUID technicianId) {
         Set<UUID> cardIds = new LinkedHashSet<>();
         jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(technicianId, technicianId).stream()
@@ -365,8 +438,15 @@ public class JobTaskService {
 
     @Transactional
     public JobTask updateStatus(UUID taskId, String status) {
+        JobTask reference = jobTaskRepository.findById(taskId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
+        lockJobCard(reference.getJobCardId());
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
+        if (!reference.getJobCardId().equals(task.getJobCardId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Job task changed Job Card while its status was being updated");
+        }
         return updateStatus(task, status);
     }
 
@@ -417,6 +497,12 @@ public class JobTaskService {
     private JobTask updateStatus(JobTask task, String status, String changedBy) {
         String normalizedStatus = normalizeTaskStatus(status);
         if (normalizedStatus.equals(task.getStatus())) {
+            if (Set.of("IN_PROGRESS", "FINISHED").contains(normalizedStatus)) {
+                if (jobCardService == null) {
+                    throw new IllegalStateException("JobCardService is required for task-driven status transitions");
+                }
+                jobCardService.advanceStatusFromTaskProgress(task.getJobCardId(), changedBy);
+            }
             return task;
         }
         if ("WARRANTY".equals(task.getBillingParty())
@@ -443,7 +529,14 @@ public class JobTaskService {
         if ("FINISHED".equals(normalizedStatus)) {
             recalculateLaborAndQuotation(saved.getJobCardId());
         }
-        publishTaskEvent("TASK_STATUS_UPDATED", saved, changedBy, null);
+        String jobCardStatus = null;
+        if ("IN_PROGRESS".equals(normalizedStatus) || "FINISHED".equals(normalizedStatus)) {
+            if (jobCardService == null) {
+                throw new IllegalStateException("JobCardService is required for task-driven status transitions");
+            }
+            jobCardStatus = jobCardService.advanceStatusFromTaskProgress(saved.getJobCardId(), changedBy);
+        }
+        publishTaskEvent("TASK_STATUS_UPDATED", saved, changedBy, jobCardStatus);
         return saved;
     }
 
@@ -465,9 +558,9 @@ public class JobTaskService {
 
     @Transactional
     public JobTask assign(UUID jobCardId, UUID taskId, UUID technicianId, Short bayId, String changedBy) {
-        if (technicianId == null && bayId == null) {
-            throw business(HttpStatus.BAD_REQUEST, "ASSIGNMENT_TARGET_REQUIRED",
-                    "Cần chỉ định ít nhất một kỹ thuật viên hoặc khoang sửa chữa.");
+        if (bayId == null) {
+            throw business(HttpStatus.BAD_REQUEST, "ASSIGNMENT_BAY_REQUIRED",
+                    "Cần chỉ định khoang sửa chữa trước khi phân công hạng mục.");
         }
         JobCard card = lockJobCard(jobCardId);
         ensureTaskMutationAllowed(card);
@@ -499,7 +592,9 @@ public class JobTaskService {
                         "Kỹ thuật viên không tồn tại, không hoạt động hoặc sai vai trò");
             }
             if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
-                    technicianId, RESOURCE_OCCUPYING_STATUSES, jobCardId)) {
+                    technicianId, RESOURCE_OCCUPYING_STATUSES, jobCardId)
+                    || jobCardRepository.countActiveJobCardsUsingTechnician(
+                    technicianId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Kỹ thuật viên đang bận");
             }
         }
@@ -509,7 +604,9 @@ public class JobTaskService {
                         "Khoang sửa chữa không tồn tại hoặc không hoạt động");
             }
             if (jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(
-                    bayId, RESOURCE_OCCUPYING_STATUSES, jobCardId)) {
+                    bayId, RESOURCE_OCCUPYING_STATUSES, jobCardId)
+                    || jobCardRepository.countActiveJobCardsUsingBay(
+                    bayId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Khoang sửa chữa đang bận");
             }
         }
@@ -686,6 +783,7 @@ public class JobTaskService {
         JobTask saved = jobTaskRepository.save(task);
         recordChange(card, saved, "TASK_CANCELLED", "status", oldStatus, "CANCELLED",
                 reason.trim(), changedBy);
+        jobCardService.advanceStatusFromTaskProgress(jobCardId, changedBy);
         return saved;
     }
 
@@ -1050,20 +1148,10 @@ public class JobTaskService {
     }
 
     private UUID requireTechnicianId(Authentication authentication) {
-        String principal = authentication.getName();
-        WorkshopPersonnel personnel = null;
-        try {
-            personnel = personnelRepository.findById(UUID.fromString(principal)).orElse(null);
-        } catch (IllegalArgumentException ignored) {
-            // Standalone Basic-auth accounts use their login username as the principal.
-        }
-        if (personnel == null) {
-            personnel = personnelRepository.findByLoginUsername(principal).orElse(null);
-        }
-        if (personnel == null || !"TECHNICIAN".equals(personnel.getRoleCode())) {
-            throw forbidden("Tài khoản kỹ thuật viên chưa được liên kết với nhân sự Workshop.");
-        }
-        return personnel.getId();
+        return WorkshopPersonnelIdentity.findActive(authentication, "TECHNICIAN", personnelRepository)
+                .map(WorkshopPersonnel::getId)
+                .orElseThrow(() -> forbidden(
+                        "Tài khoản kỹ thuật viên chưa được liên kết với nhân sự Workshop đang hoạt động."));
     }
 
     private boolean hasRole(Authentication authentication, String role) {

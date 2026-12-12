@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.GenerateQuotationRequest;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -193,16 +195,19 @@ public class ServiceQuotationService {
     }
 
     private UUID resolveStaffApproverId(Authentication authentication) {
-        try {
-            return UUID.fromString(authentication.getName());
-        } catch (IllegalArgumentException | NullPointerException exception) {
-            return personnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
-                            authentication.getName(), "SERVICE_ADVISOR")
-                    .map(com.mekong.workshop.entity.WorkshopPersonnel::getId)
-                    .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN,
-                            "QUOTATION_APPROVER_ID_UNRESOLVED",
-                            "Không thể liên kết tài khoản Cố vấn dịch vụ với mã nhân sự."));
+        if (authentication == null || !(authentication.getPrincipal() instanceof Jwt)) {
+            try {
+                return UUID.fromString(authentication.getName());
+            } catch (IllegalArgumentException | NullPointerException exception) {
+                // Non-JWT staff principals are resolved by their configured login name below.
+            }
         }
+        return WorkshopPersonnelIdentity.findActive(
+                        authentication, "SERVICE_ADVISOR", personnelRepository)
+                .map(com.mekong.workshop.entity.WorkshopPersonnel::getId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN,
+                        "QUOTATION_APPROVER_ID_UNRESOLVED",
+                        "Không thể liên kết tài khoản Cố vấn dịch vụ với mã nhân sự."));
     }
 
     private ServiceQuotation approve(

@@ -2,6 +2,8 @@ package com.mekong.workshop.repository;
 
 import com.mekong.workshop.entity.JobCard;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -9,10 +11,53 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Repository
 public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
+
+    @Query("""
+            select card from JobCard card
+            where (:vin is null or card.vin = :vin)
+              and (:status is null or upper(card.status) = upper(:status))
+              and (:fromAt is null or card.createdAt >= :fromAt)
+              and (:toExclusive is null or card.createdAt < :toExclusive)
+              and (:includeHistorical = true
+                   or :status is not null
+                   or :fromAt is not null
+                   or :toExclusive is not null
+                   or card.status in :activeStatuses
+                   or card.createdAt >= :recentCutoff)
+              and (
+                   :roleScope = 'ALL'
+                   or (:roleScope = 'HANDED_OFF' and card.handedOffAt is not null)
+                   or (:roleScope = 'ADVISOR'
+                       and (card.serviceAdvisorId = :personnelId or card.handedOffBy = :personnelId))
+                   or (:roleScope = 'TECHNICIAN'
+                       and card.handedOffAt is not null
+                       and (card.leadTechnicianId = :personnelId
+                            or card.helperTechnicianId = :personnelId
+                            or exists (
+                                select task.id from JobTask task
+                                where task.jobCardId = card.id and task.technicianId = :personnelId
+                            )))
+                   or (:roleScope = 'CUSTOMER' and card.customerId = :customerId)
+              )
+            order by card.createdAt desc, card.id
+            """)
+    Page<JobCard> findVisibleForList(
+            @Param("roleScope") String roleScope,
+            @Param("personnelId") UUID personnelId,
+            @Param("customerId") UUID customerId,
+            @Param("vin") String vin,
+            @Param("status") String status,
+            @Param("fromAt") LocalDateTime fromAt,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("includeHistorical") boolean includeHistorical,
+            @Param("recentCutoff") LocalDateTime recentCutoff,
+            @Param("activeStatuses") List<String> activeStatuses,
+            Pageable pageable);
 
     List<JobCard> findByVin(String vin);
 
@@ -22,6 +67,8 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     List<JobCard> findByStatus(String status);
 
+    List<JobCard> findByStatusIn(List<String> statuses);
+
     List<JobCard> findByServiceAdvisorIdOrHandedOffBy(UUID serviceAdvisorId, UUID handedOffBy);
 
     List<JobCard> findByHandedOffAtIsNotNull();
@@ -29,6 +76,43 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
     List<JobCard> findByLeadTechnicianIdOrHelperTechnicianId(UUID leadTechnicianId, UUID helperTechnicianId);
 
     List<JobCard> findByVinAndStatusIn(String vin, List<String> statuses);
+
+    @Query("""
+            select count(card)
+            from JobCard card
+            where card.id <> :excludedJobCardId
+              and card.status in :activeStatuses
+              and (
+                card.leadTechnicianId = :technicianId
+                or card.helperTechnicianId = :technicianId
+                or exists (
+                  select task.id from JobTask task
+                  where task.jobCardId = card.id and task.technicianId = :technicianId
+                )
+              )
+            """)
+    long countActiveJobCardsUsingTechnician(
+            @Param("technicianId") UUID technicianId,
+            @Param("excludedJobCardId") UUID excludedJobCardId,
+            @Param("activeStatuses") List<String> activeStatuses);
+
+    @Query("""
+            select count(card)
+            from JobCard card
+            where card.id <> :excludedJobCardId
+              and card.status in :activeStatuses
+              and (
+                card.primaryBayId = :bayId
+                or exists (
+                  select task.id from JobTask task
+                  where task.jobCardId = card.id and task.bayId = :bayId
+                )
+              )
+            """)
+    long countActiveJobCardsUsingBay(
+            @Param("bayId") Short bayId,
+            @Param("excludedJobCardId") UUID excludedJobCardId,
+            @Param("activeStatuses") List<String> activeStatuses);
 
     java.util.Optional<JobCard> findByAppointmentId(UUID appointmentId);
 
