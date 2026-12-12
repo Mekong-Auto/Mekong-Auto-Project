@@ -60,6 +60,26 @@ class ResourceAvailabilityServiceTest {
         assertEquals(busyId, result.get(0).id());
     }
 
+    @Test
+    void ignoresOccupyingTasksFromTheJobCardBeingDispatched() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID technicianId = UUID.randomUUID();
+        ServiceBay bay = bay((short) 1, "B-01", true);
+        WorkshopPersonnel technician = personnel(technicianId, "KTV 1", "TECHNICIAN");
+        JobTask currentVehicleTask = new JobTask();
+        currentVehicleTask.setJobCardId(jobCardId);
+        currentVehicleTask.setBayId((short) 1);
+        currentVehicleTask.setTechnicianId(technicianId);
+        currentVehicleTask.setStatus("IN_PROGRESS");
+        when(serviceBayRepository.findAll()).thenReturn(List.of(bay));
+        when(personnelRepository.findAll()).thenReturn(List.of(technician));
+        when(jobTaskRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
+                .thenReturn(List.of(currentVehicleTask));
+
+        assertEquals("AVAILABLE", service.getServiceBays(jobCardId).get(0).status());
+        assertEquals("AVAILABLE", service.getTechnicians(jobCardId).get(0).status());
+    }
+
     private ServiceBay bay(short id, String number, boolean active) {
         ServiceBay bay = new ServiceBay();
         setField(bay, "id", id);

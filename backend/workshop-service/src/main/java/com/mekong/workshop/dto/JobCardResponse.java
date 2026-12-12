@@ -30,5 +30,10 @@ public record JobCardResponse(
         String cancelledReason,
         String advisorPhone,
         UUID currentQuotationId,
-        List<String> intakePhotos) {
+        List<String> intakePhotos,
+        Short primaryBayId,
+        UUID leadTechnicianId,
+        UUID helperTechnicianId,
+        OffsetDateTime handedOffAt,
+        UUID handedOffBy) {
 }

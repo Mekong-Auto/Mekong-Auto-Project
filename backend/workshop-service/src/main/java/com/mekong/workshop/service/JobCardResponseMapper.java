@@ -71,6 +71,8 @@ public class JobCardResponseMapper {
         Set<Short> bayIds = tasksByCardId.values().stream().flatMap(List::stream)
                 .map(JobTask::getBayId).filter(java.util.Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
+        jobCards.stream().map(JobCard::getPrimaryBayId)
+                .filter(java.util.Objects::nonNull).forEach(bayIds::add);
         Map<Short, com.mekong.workshop.entity.ServiceBay> baysById =
                 serviceBayRepository.findAllById(bayIds).stream()
                         .collect(Collectors.toMap(com.mekong.workshop.entity.ServiceBay::getId, Function.identity()));
@@ -97,11 +99,13 @@ public class JobCardResponseMapper {
                     .sorted(Comparator.comparing(JobTask::getTaskName)
                             .thenComparing(JobTask::getId, Comparator.nullsLast(Comparator.naturalOrder())))
                     .toList();
-            Short bayId = tasks.stream()
-                    .filter(task -> task.getStatus() != null && ACTIVE_TASK_STATUSES.contains(task.getStatus()))
-                    .map(JobTask::getBayId).filter(java.util.Objects::nonNull).findFirst()
-                    .orElseGet(() -> tasks.stream().map(JobTask::getBayId)
-                            .filter(java.util.Objects::nonNull).findFirst().orElse(null));
+            Short bayId = jobCard.getPrimaryBayId() != null
+                    ? jobCard.getPrimaryBayId()
+                    : tasks.stream()
+                            .filter(task -> task.getStatus() != null && ACTIVE_TASK_STATUSES.contains(task.getStatus()))
+                            .map(JobTask::getBayId).filter(java.util.Objects::nonNull).findFirst()
+                            .orElseGet(() -> tasks.stream().map(JobTask::getBayId)
+                                    .filter(java.util.Objects::nonNull).findFirst().orElse(null));
             String bayNumber = bayId == null || !baysById.containsKey(bayId)
                     ? null : baysById.get(bayId).getBayNumber();
             WorkshopPersonnel advisor = personnelById.get(jobCard.getServiceAdvisorId());
@@ -128,7 +132,9 @@ public class JobCardResponseMapper {
                     toVietnamOffset(jobCard.getPromisedAt()), bayNumber,
                     advisor == null ? null : advisor.getFullName(), technicianNames, statusHistory,
                     jobCard.getCancelledReason(), advisor == null ? null : advisor.getPhone(),
-                    currentQuotationId, intakePhotoUrls);
+                    currentQuotationId, intakePhotoUrls, jobCard.getPrimaryBayId(),
+                    jobCard.getLeadTechnicianId(), jobCard.getHelperTechnicianId(),
+                    toVietnamOffset(jobCard.getHandedOffAt()), jobCard.getHandedOffBy());
         }).toList();
     }
 

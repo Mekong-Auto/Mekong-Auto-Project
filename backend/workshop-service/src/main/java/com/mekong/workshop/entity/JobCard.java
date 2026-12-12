@@ -81,6 +81,22 @@ public class JobCard {
     @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime promisedAt;
 
+    @Column(name = "primary_bay_id")
+    private Short primaryBayId;
+
+    @Column(name = "lead_technician_id")
+    private UUID leadTechnicianId;
+
+    @Column(name = "helper_technician_id")
+    private UUID helperTechnicianId;
+
+    @Column(name = "handed_off_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime handedOffAt;
+
+    @Column(name = "handed_off_by")
+    private UUID handedOffBy;
+
     @Column(name = "cancelled_reason", length = 1000)
     private String cancelledReason;
 

@@ -33,6 +33,13 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
 
     boolean existsByBayIdAndStatusInAndIdNot(Short bayId, List<String> statuses, UUID taskId);
 
+    boolean existsByTechnicianIdAndStatusInAndJobCardIdNot(
+            UUID technicianId, List<String> statuses, UUID jobCardId);
+
+    boolean existsByBayIdAndStatusInAndJobCardIdNot(Short bayId, List<String> statuses, UUID jobCardId);
+
+    boolean existsByJobCardIdAndTechnicianId(UUID jobCardId, UUID technicianId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select task from JobTask task where task.id = :taskId")
     Optional<JobTask> findByIdForUpdate(@Param("taskId") UUID taskId);

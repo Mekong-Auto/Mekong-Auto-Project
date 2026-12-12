@@ -17,6 +17,8 @@ import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.dto.JobCardIntakeResult;
+import com.mekong.workshop.dto.JobCardDispatchRequest;
+import com.mekong.workshop.dto.JobCardDispatchResponse;
 import com.mekong.workshop.dto.JobCardUpdateRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.repository.AppointmentRepository;
@@ -32,10 +34,14 @@ import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,8 +50,13 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -68,6 +79,7 @@ public class JobCardService {
     private ReceptionRepository receptionRepository;
     private ServiceRequestItemRepository serviceRequestItemRepository;
     private JobCardChangeLogRepository changeLogRepository;
+    private ServiceBayRepository serviceBayRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -118,6 +130,11 @@ public class JobCardService {
         this.changeLogRepository = repository;
     }
 
+    @Autowired
+    public void setServiceBayRepository(ServiceBayRepository repository) {
+        this.serviceBayRepository = repository;
+    }
+
     @Transactional
     public JobCard create(JobCard jobCard) {
         return create(jobCard, "system");
@@ -125,6 +142,15 @@ public class JobCardService {
 
     @Transactional
     public JobCard create(JobCard jobCard, String changedBy) {
+        return createWithStatus(jobCard, changedBy, "INTAKE");
+    }
+
+    @Transactional
+    public JobCard createDraft(JobCard jobCard, String changedBy) {
+        return createWithStatus(jobCard, changedBy, "DRAFT");
+    }
+
+    private JobCard createWithStatus(JobCard jobCard, String changedBy, String initialStatus) {
         validateVin(jobCard.getVin());
         customerVehicleRepository.findByVinForUpdate(jobCard.getVin())
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
@@ -138,14 +164,16 @@ public class JobCardService {
             jobCard.setJobCardNumber("JC-" + LocalDateTime.now(VIETNAM_ZONE).format(DateTimeFormatter.BASIC_ISO_DATE)
                     + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         }
-        jobCard.setStatus("INTAKE");
+        jobCard.setStatus(initialStatus);
         if (jobCard.getServiceType() == null || jobCard.getServiceType().isBlank()) {
             jobCard.setServiceType("GENERAL_REPAIR");
         }
         if (jobCard.getCreatedAt() == null) {
             jobCard.setCreatedAt(LocalDateTime.now(VIETNAM_ZONE));
         }
-        if (jobCard.getStartTime() == null) {
+        if ("DRAFT".equals(initialStatus)) {
+            jobCard.setStartTime(null);
+        } else if (jobCard.getStartTime() == null) {
             jobCard.setStartTime(LocalDateTime.now(VIETNAM_ZONE));
         }
         if (jobCard.getIntakeImages() == null) {
@@ -153,7 +181,9 @@ public class JobCardService {
         }
         JobCard saved = jobCardRepository.save(jobCard);
         recordStatus(saved, saved.getStatus(), changedBy);
-        attachActiveRecallTask(saved);
+        if (!"DRAFT".equals(initialStatus)) {
+            attachActiveRecallTask(saved);
+        }
         return saved;
     }
 
@@ -231,6 +261,8 @@ public class JobCardService {
         jobCard.setServiceType(toJobCardServiceType(appointment.getServiceType()));
         jobCard.setInitialSymptoms(appendAppointmentNote(
                 jobCard.getInitialSymptoms(), appointment.getNote()));
+        jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
+        jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
         JobCard saved = create(jobCard, changedBy);
         if (reception != null) {
             createTasksFromReception(saved, reception, appointment.getServiceType(), changedBy);
@@ -285,6 +317,8 @@ public class JobCardService {
         jobCard.setIntakeImages("[]");
         jobCard.setInitialSymptoms(appendReceptionNotes(null, reception));
         jobCard.setServiceType(resolveReceptionServiceType(reception));
+        jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
+        jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId()));
 
         JobCard saved = create(jobCard, changedBy);
         createTasksFromReception(saved, reception, resolveReceptionServiceType(reception), changedBy, requestItems);
@@ -527,6 +561,36 @@ public class JobCardService {
         return jobCardRepository.findAll();
     }
 
+    public List<JobCard> getVisibleToStaff(Authentication authentication) {
+        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+            return jobCardRepository.findAll();
+        }
+        if (hasAnyRole(authentication, Set.of("ROLE_FOREMAN_QC", "ROLE_WARRANTY_SPECIALIST"))) {
+            return jobCardRepository.findByHandedOffAtIsNotNull();
+        }
+        if (hasRole(authentication, "ROLE_SERVICE_ADVISOR")) {
+            UUID personnelId = requirePersonnelId(authentication, "SERVICE_ADVISOR");
+            return jobCardRepository.findByServiceAdvisorIdOrHandedOffBy(personnelId, personnelId);
+        }
+        if (hasRole(authentication, "ROLE_TECHNICIAN")) {
+            UUID technicianId = requirePersonnelId(authentication, "TECHNICIAN");
+            Set<UUID> cardIds = new HashSet<>();
+            jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(technicianId, technicianId).stream()
+                    .filter(card -> card.getHandedOffAt() != null)
+                    .map(JobCard::getId)
+                    .forEach(cardIds::add);
+            jobTaskRepository.findByTechnicianId(technicianId).stream()
+                    .map(JobTask::getJobCardId)
+                    .filter(java.util.Objects::nonNull)
+                    .forEach(cardIds::add);
+            return jobCardRepository.findAllById(cardIds).stream()
+                    .filter(card -> card.getHandedOffAt() != null)
+                    .toList();
+        }
+        throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
+                "Bạn không có quyền xem danh sách phiếu sửa chữa.");
+    }
+
     public List<JobCard> getByVin(String vin) {
         return jobCardRepository.findByVin(vin);
     }
@@ -556,6 +620,45 @@ public class JobCardService {
                     "Không tìm thấy phiếu sửa chữa.");
         }
         return jobCard;
+    }
+
+    public JobCard getVisibleToStaff(UUID id, Authentication authentication) {
+        JobCard card = get(id);
+        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+            return card;
+        }
+        boolean visible;
+        if (hasRole(authentication, "ROLE_FOREMAN_QC")
+                || hasRole(authentication, "ROLE_WARRANTY_SPECIALIST")) {
+            visible = card.getHandedOffAt() != null;
+        } else if (hasRole(authentication, "ROLE_SERVICE_ADVISOR")) {
+            UUID personnelId = requirePersonnelId(authentication, "SERVICE_ADVISOR");
+            visible = personnelId.equals(card.getServiceAdvisorId())
+                    || personnelId.equals(card.getHandedOffBy());
+        } else if (hasRole(authentication, "ROLE_TECHNICIAN")) {
+            UUID technicianId = requirePersonnelId(authentication, "TECHNICIAN");
+            visible = card.getHandedOffAt() != null
+                    && (technicianId.equals(card.getLeadTechnicianId())
+                    || technicianId.equals(card.getHelperTechnicianId())
+                    || jobTaskRepository.existsByJobCardIdAndTechnicianId(id, technicianId));
+        } else {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
+                    "Bạn không có quyền xem phiếu sửa chữa này.");
+        }
+        if (!visible) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                    "Không tìm thấy phiếu sửa chữa.");
+        }
+        return card;
+    }
+
+    public List<JobCardChangeLog> getChangeLogs(UUID id, UUID customerId, Authentication authentication) {
+        if (customerId != null) {
+            get(id, customerId);
+        } else {
+            getVisibleToStaff(id, authentication);
+        }
+        return changeLogRepository.findByJobCardIdOrderByChangedAtAscIdAsc(id);
     }
 
     @Transactional
@@ -640,18 +743,30 @@ public class JobCardService {
 
     @Transactional
     public JobCard updateStatus(UUID id, String status, String changedBy) {
-        JobCard jobCard = get(id);
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
         if (status == null || status.isBlank()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_INVALID_STATE",
                     "Trạng thái phiếu sửa chữa là bắt buộc.");
         }
         String normalizedStatus = status.toUpperCase(java.util.Locale.ROOT);
-        if (!List.of("INTAKE", "QUOTED", "CUSTOMER_APPROVED", "IN_PROGRESS", "QC_PENDING",
+        if (!List.of("DRAFT", "INTAKE", "QUOTED", "CUSTOMER_APPROVED", "IN_PROGRESS", "QC_PENDING",
                 "QC_PASSED", "PAYMENT_PENDING", "COMPLETED", "CLOSED", "CANCELLED").contains(normalizedStatus)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_INVALID_STATE",
                     "Trạng thái phiếu sửa chữa không hợp lệ.");
         }
         validateTransition(jobCard.getStatus(), normalizedStatus);
+        if ("CUSTOMER_APPROVED".equals(jobCard.getStatus()) && "IN_PROGRESS".equals(normalizedStatus)) {
+            boolean assignedAtVehicleLevel = jobCard.getLeadTechnicianId() != null
+                    || jobCard.getHelperTechnicianId() != null;
+            boolean hasDispatchedTask = jobTaskRepository.findByJobCardId(id).stream()
+                    .anyMatch(task -> "DISPATCHED".equals(task.getStatus()));
+            if (!assignedAtVehicleLevel && !hasDispatchedTask) {
+                throw new BusinessException(HttpStatus.CONFLICT, "DISPATCH_REQUIRED",
+                        "Cần phân công kỹ thuật viên/khoang trước khi bắt đầu thi công.");
+            }
+        }
         if ("COMPLETED".equals(normalizedStatus)) {
             throw new BusinessException(HttpStatus.CONFLICT, "PAYMENT_NOT_CONFIRMED",
                     "Chỉ có thể hoàn tất phiếu sau khi xác nhận thanh toán và bàn giao.");
@@ -691,6 +806,176 @@ public class JobCardService {
             publishQcStatusEvent(saved, changedBy, normalizedStatus);
         }
         return saved;
+    }
+
+    @Transactional
+    public JobCardDispatchResponse dispatch(UUID id, JobCardDispatchRequest request, String changedBy) {
+        JobCard card = jobCardRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (request == null || request.leadTechnicianId() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "DISPATCH_TECHNICIAN_REQUIRED",
+                    "Cần chỉ định kỹ thuật viên chính.");
+        }
+        if (request.leadTechnicianId().equals(request.helperTechnicianId())) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "DISPATCH_TECHNICIANS_MUST_DIFFER",
+                    "Kỹ thuật viên chính và phụ phải là hai người khác nhau.");
+        }
+        if (!Set.of("INTAKE", "CUSTOMER_APPROVED", "IN_PROGRESS").contains(card.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Chỉ có thể điều phối Job Card đang tiếp nhận, đã duyệt hoặc đang thi công.");
+        }
+        boolean quotePending = serviceQuotationRepository.findByJobCardId(id).stream()
+                .anyMatch(quotation -> quotation.isCurrent()
+                        && Set.of("SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus()));
+        if (quotePending) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_QUOTATION_LOCKED",
+                    "Không thể điều phối khi báo giá đang chờ khách hàng quyết định.");
+        }
+
+        Map<UUID, WorkshopPersonnel> lockedTechnicians = new HashMap<>();
+        java.util.stream.Stream.of(request.leadTechnicianId(), request.helperTechnicianId())
+                .filter(java.util.Objects::nonNull)
+                .sorted()
+                .forEach(technicianId -> lockedTechnicians.put(
+                        technicianId, lockActiveTechnician(technicianId)));
+        WorkshopPersonnel lead = lockedTechnicians.get(request.leadTechnicianId());
+        WorkshopPersonnel helper = request.helperTechnicianId() == null
+                ? null : lockedTechnicians.get(request.helperTechnicianId());
+        List<ServiceBay> lockedBays = request.bayId() == null
+                ? serviceBayRepository.lockActiveBays()
+                : serviceBayRepository.findActiveByIdForUpdate(request.bayId())
+                        .map(List::of)
+                        .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, "SERVICE_BAY_INVALID",
+                                "Khoang sửa chữa không tồn tại hoặc không hoạt động."));
+        ServiceBay bay = lockedBays.stream()
+                .filter(candidate -> request.bayId() == null
+                        || candidate.getId().equals(request.bayId()))
+                .sorted(Comparator.comparing(candidate -> !candidate.getId().equals(card.getPrimaryBayId())))
+                .filter(candidate -> isBayAvailable(candidate.getId(), id))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(HttpStatus.CONFLICT, "SERVICE_BAY_BUSY",
+                        request.bayId() == null
+                                ? "Không còn khoang sửa chữa trống."
+                                : "Khoang sửa chữa đang được xe khác sử dụng."));
+
+        ensureTechnicianAvailable(lead.getId(), id);
+        if (helper != null) {
+            ensureTechnicianAvailable(helper.getId(), id);
+        }
+
+        List<JobTask> tasks = jobTaskRepository.findByJobCardIdForUpdate(id);
+        List<JobCardDispatchResponse.SkippedJobTask> skipped = new ArrayList<>();
+        List<JobTask> dispatched = new ArrayList<>();
+        for (JobTask task : tasks) {
+            if (!List.of("PENDING", "DISPATCHED").contains(task.getStatus())) {
+                continue;
+            }
+            if (Set.of("PENDING_APPROVAL", "REJECTED").contains(task.getApprovalStatus())) {
+                skipped.add(new JobCardDispatchResponse.SkippedJobTask(
+                        task.getId(), task.getTaskName(), task.getStatus(), task.getApprovalStatus()));
+                continue;
+            }
+            if (!Set.of("NOT_REQUIRED", "APPROVED").contains(task.getApprovalStatus())) {
+                continue;
+            }
+            task.setTechnicianId(lead.getId());
+            task.setBayId(bay.getId());
+            task.setStatus("DISPATCHED");
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            dispatched.add(task);
+        }
+        if (!dispatched.isEmpty()) {
+            jobTaskRepository.saveAll(dispatched);
+        }
+        card.setPrimaryBayId(bay.getId());
+        card.setLeadTechnicianId(lead.getId());
+        card.setHelperTechnicianId(helper == null ? null : helper.getId());
+        jobCardRepository.save(card);
+        for (JobTask task : dispatched) {
+            ServiceProgressEvent event = new ServiceProgressEvent("NEW_TASK_DISPATCHED",
+                    TaskProgressPayload.from(task),
+                    changedBy == null || changedBy.isBlank() ? "system" : changedBy,
+                    OffsetDateTime.now(VIETNAM_ZONE).toString(), "DISPATCHED");
+            ServiceProgressEvents.publishAfterCommit(messagingTemplate, event);
+        }
+        return new JobCardDispatchResponse(card.getId(), bay.getId(), bay.getBayNumber(),
+                lead.getId(), lead.getFullName(), helper == null ? null : helper.getId(),
+                helper == null ? null : helper.getFullName(), dispatched.size(), List.copyOf(skipped));
+    }
+
+    private WorkshopPersonnel lockActiveTechnician(UUID technicianId) {
+        WorkshopPersonnel technician = workshopPersonnelRepository.findByIdForUpdate(technicianId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, "TECHNICIAN_INVALID",
+                        "Kỹ thuật viên không tồn tại trong xưởng."));
+        if (!technician.isActive() || !"TECHNICIAN".equalsIgnoreCase(technician.getRoleCode())) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "TECHNICIAN_INVALID",
+                    "Kỹ thuật viên không hoạt động hoặc sai vai trò.");
+        }
+        return technician;
+    }
+
+    private void ensureTechnicianAvailable(UUID technicianId, UUID currentJobCardId) {
+        if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
+                technicianId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "TECHNICIAN_BUSY",
+                    "Kỹ thuật viên đang được điều phối cho xe khác.");
+        }
+    }
+
+    private boolean isBayAvailable(Short bayId, UUID currentJobCardId) {
+        return !jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(
+                bayId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId);
+    }
+
+    private UUID resolveHandedOffBy(String actor, UUID fallback) {
+        if (workshopPersonnelRepository == null || actor == null || actor.isBlank()) {
+            return fallback;
+        }
+        try {
+            WorkshopPersonnel personnel = workshopPersonnelRepository.findById(UUID.fromString(actor)).orElse(null);
+            if (personnel != null && personnel.isActive()) {
+                return personnel.getId();
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Login names resolve through the active personnel record below.
+        }
+        return workshopPersonnelRepository.findByLoginUsernameAndActiveTrue(actor)
+                .map(WorkshopPersonnel::getId)
+                .orElse(fallback);
+    }
+
+    private UUID requirePersonnelId(Authentication authentication, String roleCode) {
+        if (authentication == null || authentication.getName() == null) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
+                    "Không thể xác định nhân sự đang đăng nhập.");
+        }
+        try {
+            UUID id = UUID.fromString(authentication.getName());
+            WorkshopPersonnel personnel = workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(id, roleCode)
+                    .orElse(null);
+            if (personnel != null) {
+                return personnel.getId();
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Username principals are resolved below.
+        }
+        return workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                        authentication.getName(), roleCode)
+                .map(WorkshopPersonnel::getId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
+                        "Tài khoản chưa được liên kết với nhân sự Workshop đang hoạt động."));
+    }
+
+    private boolean hasRole(Authentication authentication, String role) {
+        return authentication != null && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role::equals);
+    }
+
+    private boolean hasAnyRole(Authentication authentication, Set<String> roles) {
+        return roles.stream().anyMatch(role -> hasRole(authentication, role));
     }
 
     private void publishQcStatusEvent(JobCard jobCard, String changedBy, String status) {

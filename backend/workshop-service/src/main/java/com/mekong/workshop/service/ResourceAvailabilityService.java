@@ -32,9 +32,9 @@ public class ResourceAvailabilityService {
         this.jobTaskRepository = jobTaskRepository;
     }
 
-    public List<ServiceBayAvailabilityDTO> getServiceBays() {
+    public List<ServiceBayAvailabilityDTO> getServiceBays(UUID excludeJobCardId) {
         Set<Short> busyBayIds = new HashSet<>();
-        for (JobTask task : occupyingTasks()) {
+        for (JobTask task : occupyingTasks(excludeJobCardId)) {
             if (task.getBayId() != null) {
                 busyBayIds.add(task.getBayId());
             }
@@ -48,9 +48,13 @@ public class ResourceAvailabilityService {
                 .toList();
     }
 
-    public List<TechnicianAvailabilityDTO> getTechnicians() {
+    public List<ServiceBayAvailabilityDTO> getServiceBays() {
+        return getServiceBays(null);
+    }
+
+    public List<TechnicianAvailabilityDTO> getTechnicians(UUID excludeJobCardId) {
         Set<UUID> busyTechnicianIds = new HashSet<>();
-        for (JobTask task : occupyingTasks()) {
+        for (JobTask task : occupyingTasks(excludeJobCardId)) {
             if (task.getTechnicianId() != null) {
                 busyTechnicianIds.add(task.getTechnicianId());
             }
@@ -65,8 +69,14 @@ public class ResourceAvailabilityService {
                 .toList();
     }
 
-    private List<JobTask> occupyingTasks() {
-        return jobTaskRepository.findByStatusIn(OCCUPYING_STATUSES);
+    public List<TechnicianAvailabilityDTO> getTechnicians() {
+        return getTechnicians(null);
+    }
+
+    private List<JobTask> occupyingTasks(UUID excludeJobCardId) {
+        return jobTaskRepository.findByStatusIn(OCCUPYING_STATUSES).stream()
+                .filter(task -> excludeJobCardId == null || !excludeJobCardId.equals(task.getJobCardId()))
+                .toList();
     }
 
     private String availabilityStatus(boolean active, boolean busy) {

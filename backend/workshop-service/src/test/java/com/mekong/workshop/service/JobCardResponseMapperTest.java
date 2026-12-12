@@ -113,6 +113,37 @@ class JobCardResponseMapperTest {
     }
 
     @Test
+    void mapsVehicleLevelDispatchAndHandoffEvenWithoutDispatchedTasks() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID leadId = UUID.randomUUID();
+        UUID helperId = UUID.randomUUID();
+        UUID handedOffBy = UUID.randomUUID();
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setPrimaryBayId((short) 4);
+        card.setLeadTechnicianId(leadId);
+        card.setHelperTechnicianId(helperId);
+        card.setHandedOffAt(LocalDateTime.now());
+        card.setHandedOffBy(handedOffBy);
+        when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of());
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn((short) 4);
+        when(bay.getBayNumber()).thenReturn("BAY-04");
+        when(bayRepository.findAllById(ArgumentMatchers.<Iterable<Short>>any())).thenReturn(List.of(bay));
+        when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
+        when(historyRepository.findByJobCardIdInOrderByChangedAtAscIdAsc(List.of(jobCardId))).thenReturn(List.of());
+
+        JobCardResponse response = mapper.toResponse(card);
+
+        assertEquals((short) 4, response.primaryBayId());
+        assertEquals("BAY-04", response.bayNumber());
+        assertEquals(leadId, response.leadTechnicianId());
+        assertEquals(helperId, response.helperTechnicianId());
+        assertEquals(handedOffBy, response.handedOffBy());
+        assertEquals(card.getHandedOffAt().atOffset(VIETNAM_OFFSET), response.handedOffAt());
+    }
+
+    @Test
     void mapsIntakePhotoUrlUsingCurrentPublicOriginAndObjectKey() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = new JobCard();

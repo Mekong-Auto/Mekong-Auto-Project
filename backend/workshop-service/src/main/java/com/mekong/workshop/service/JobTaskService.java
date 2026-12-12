@@ -33,6 +33,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,11 +49,12 @@ public class JobTaskService {
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String ROLE_TECHNICIAN = "ROLE_TECHNICIAN";
     private static final List<String> TASK_MANAGEMENT_ROLES =
-            List.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC");
+            List.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC", "ROLE_MANAGER",
+                    "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER");
     private static final List<String> RESOURCE_OCCUPYING_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final Set<String> EDITABLE_JOB_CARD_STATUSES =
-            Set.of("INTAKE", "CUSTOMER_APPROVED", "IN_PROGRESS");
+            Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS");
     private static final Set<String> TASK_TYPES = Set.of("MAINTENANCE", "REPAIR", "DIAGNOSIS", "RECALL");
     private static final Set<String> APPROVAL_STATUSES =
             Set.of("NOT_REQUIRED", "PENDING_APPROVAL", "APPROVED", "REJECTED");
@@ -174,9 +176,9 @@ public class JobTaskService {
     public List<JobTask> getByJobCard(UUID jobCardId, Authentication authentication) {
         if (hasRole(authentication, ROLE_TECHNICIAN)) {
             UUID technicianId = requireTechnicianId(authentication);
-            return enrich(jobTaskRepository.findByJobCardId(jobCardId).stream()
-                    .filter(task -> technicianId.equals(task.getTechnicianId()))
-                    .toList());
+            return getTechnicianTasks(technicianId).stream()
+                    .filter(task -> jobCardId.equals(task.getJobCardId()))
+                    .toList();
         }
         if (!hasAnyRole(authentication, TASK_MANAGEMENT_ROLES)) {
             throw forbidden("Bạn không có quyền xem các hạng mục công việc.");
@@ -196,12 +198,43 @@ public class JobTaskService {
             if (requestedTechnicianId != null && !requestedTechnicianId.equals(authenticatedTechnicianId)) {
                 throw forbidden("Kỹ thuật viên chỉ được xem công việc được giao cho mình.");
             }
-            return getByTechnician(authenticatedTechnicianId);
+            return getTechnicianTasks(authenticatedTechnicianId);
         }
         if (!hasAnyRole(authentication, TASK_MANAGEMENT_ROLES)) {
             throw forbidden("Bạn không có quyền xem danh sách công việc kỹ thuật.");
         }
         return getByTechnician(requestedTechnicianId);
+    }
+
+    private List<JobTask> getTechnicianTasks(UUID technicianId) {
+        Set<UUID> cardIds = new LinkedHashSet<>();
+        jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(technicianId, technicianId).stream()
+                .filter(card -> card.getHandedOffAt() != null)
+                .map(JobCard::getId)
+                .forEach(cardIds::add);
+        jobTaskRepository.findByTechnicianId(technicianId).stream()
+                .map(JobTask::getJobCardId)
+                .filter(java.util.Objects::nonNull)
+                .forEach(cardIds::add);
+        if (cardIds.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, JobCard> cards = jobCardRepository.findAllById(cardIds).stream()
+                .filter(card -> card.getHandedOffAt() != null)
+                .collect(Collectors.toMap(JobCard::getId, card -> card));
+        if (cards.isEmpty()) {
+            return List.of();
+        }
+        Set<String> visibleTaskStatuses = Set.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+        return enrich(jobTaskRepository.findByJobCardIdIn(new ArrayList<>(cards.keySet())).stream()
+                .filter(task -> visibleTaskStatuses.contains(task.getStatus()))
+                .filter(task -> {
+                    JobCard card = cards.get(task.getJobCardId());
+                    return technicianId.equals(task.getTechnicianId())
+                            || technicianId.equals(card.getLeadTechnicianId())
+                            || technicianId.equals(card.getHelperTechnicianId());
+                })
+                .toList());
     }
 
     private List<JobTask> enrich(List<JobTask> tasks) {
@@ -353,8 +386,8 @@ public class JobTaskService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Kỹ thuật viên không tồn tại, không hoạt động hoặc sai vai trò");
             }
-            if (jobTaskRepository.existsByTechnicianIdAndStatusInAndIdNot(
-                    technicianId, RESOURCE_OCCUPYING_STATUSES, taskId)) {
+            if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
+                    technicianId, RESOURCE_OCCUPYING_STATUSES, jobCardId)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Kỹ thuật viên đang bận");
             }
         }
@@ -363,8 +396,8 @@ public class JobTaskService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Khoang sửa chữa không tồn tại hoặc không hoạt động");
             }
-            if (jobTaskRepository.existsByBayIdAndStatusInAndIdNot(
-                    bayId, RESOURCE_OCCUPYING_STATUSES, taskId)) {
+            if (jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(
+                    bayId, RESOURCE_OCCUPYING_STATUSES, jobCardId)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Khoang sửa chữa đang bận");
             }
         }
@@ -383,9 +416,49 @@ public class JobTaskService {
 
     @Transactional
     public JobTask update(UUID jobCardId, UUID taskId, JobTaskUpdateRequest request, String changedBy) {
+        return update(jobCardId, taskId, request, changedBy, null);
+    }
+
+    @Transactional
+    public JobTask update(UUID jobCardId, UUID taskId, JobTaskUpdateRequest request,
+                          Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw forbidden("Không xác định được người cập nhật hạng mục.");
+        }
+        return update(jobCardId, taskId, request, authentication.getName(), authentication);
+    }
+
+    private JobTask update(UUID jobCardId, UUID taskId, JobTaskUpdateRequest request,
+                           String changedBy, Authentication authentication) {
         JobCard card = lockJobCard(jobCardId);
-        ensureTaskMutationAllowed(card);
+        boolean technician = hasRole(authentication, ROLE_TECHNICIAN);
+        if (!technician) {
+            ensureTaskMutationAllowed(card);
+        }
         JobTask task = lockTaskForCard(jobCardId, taskId);
+        if (technician) {
+            if (request == null || request.notes() == null || request.taskName() != null
+                    || request.operationCode() != null || request.standardLaborHours() != null) {
+                throw business(HttpStatus.BAD_REQUEST, "TECHNICIAN_NOTES_ONLY",
+                        "Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.");
+            }
+            if (!Set.of("INTAKE", "INSPECTING", "IN_PROGRESS").contains(card.getStatus())) {
+                throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                        "Chỉ có thể ghi kết quả khi Job Card đang tiếp nhận, kiểm tra hoặc thi công.");
+            }
+            if (!requireTechnicianId(authentication).equals(task.getTechnicianId())) {
+                throw forbidden("Kỹ thuật viên chỉ được cập nhật công việc được giao cho mình.");
+            }
+            if (List.of("FINISHED", "CANCELLED").contains(task.getStatus())) {
+                throw business(HttpStatus.CONFLICT, "JOB_TASK_INVALID_STATE",
+                        "Không thể sửa hạng mục đã hoàn thành hoặc đã hủy.");
+            }
+            updateField(card, task, "notes", task.getNotes(), request.notes(),
+                    "Kỹ thuật viên ghi kết quả kiểm tra.", changedBy);
+            task.setNotes(request.notes());
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            return jobTaskRepository.save(task);
+        }
         if (List.of("FINISHED", "CANCELLED").contains(task.getStatus())) {
             throw business(HttpStatus.CONFLICT, "JOB_TASK_INVALID_STATE",
                     "Không thể sửa hạng mục đã hoàn thành hoặc đã hủy.");

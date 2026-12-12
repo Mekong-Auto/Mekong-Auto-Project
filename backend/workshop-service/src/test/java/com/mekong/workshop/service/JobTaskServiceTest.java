@@ -84,8 +84,8 @@ class JobTaskServiceTest {
         UUID technicianId = UUID.randomUUID();
         when(personnelRepository.findByIdForUpdate(technicianId)).thenReturn(Optional.of(
                 new WorkshopPersonnel(technicianId, "Kỹ thuật viên", "TECHNICIAN")));
-        when(jobTaskRepository.existsByTechnicianIdAndStatusInAndIdNot(
-                technicianId, OCCUPYING_STATUSES, taskId)).thenReturn(true);
+        when(jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
+                technicianId, OCCUPYING_STATUSES, jobCardId)).thenReturn(true);
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
                 () -> jobTaskService.assign(jobCardId, taskId, technicianId, null));
@@ -100,7 +100,7 @@ class JobTaskServiceTest {
         Short bayId = 1;
         when(serviceBayRepository.findActiveByIdForUpdate(bayId))
                 .thenReturn(Optional.of(new com.mekong.workshop.entity.ServiceBay()));
-        when(jobTaskRepository.existsByBayIdAndStatusInAndIdNot(bayId, OCCUPYING_STATUSES, taskId))
+        when(jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(bayId, OCCUPYING_STATUSES, jobCardId))
                 .thenReturn(true);
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
@@ -193,10 +193,10 @@ class JobTaskServiceTest {
                 new WorkshopPersonnel(technicianId, "Kỹ thuật viên", "TECHNICIAN")));
         when(serviceBayRepository.findActiveByIdForUpdate(bayId))
                 .thenReturn(Optional.of(new com.mekong.workshop.entity.ServiceBay()));
-        when(jobTaskRepository.existsByTechnicianIdAndStatusInAndIdNot(
-                technicianId, OCCUPYING_STATUSES, taskId)).thenReturn(false);
-        when(jobTaskRepository.existsByBayIdAndStatusInAndIdNot(
-                bayId, OCCUPYING_STATUSES, taskId)).thenReturn(false);
+        when(jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
+                technicianId, OCCUPYING_STATUSES, jobCardId)).thenReturn(false);
+        when(jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(
+                bayId, OCCUPYING_STATUSES, jobCardId)).thenReturn(false);
         when(jobTaskRepository.save(task)).thenReturn(task);
 
         JobTask result = jobTaskService.assign(jobCardId, taskId, technicianId, bayId);
@@ -208,9 +208,9 @@ class JobTaskServiceTest {
         verify(jobTaskRepository).findByIdForUpdate(taskId);
         verify(personnelRepository).findByIdForUpdate(technicianId);
         verify(serviceBayRepository).findActiveByIdForUpdate(bayId);
-        verify(jobTaskRepository).existsByTechnicianIdAndStatusInAndIdNot(
-                technicianId, OCCUPYING_STATUSES, taskId);
-        verify(jobTaskRepository).existsByBayIdAndStatusInAndIdNot(bayId, OCCUPYING_STATUSES, taskId);
+        verify(jobTaskRepository).existsByTechnicianIdAndStatusInAndJobCardIdNot(
+                technicianId, OCCUPYING_STATUSES, jobCardId);
+        verify(jobTaskRepository).existsByBayIdAndStatusInAndJobCardIdNot(bayId, OCCUPYING_STATUSES, jobCardId);
         verify(jobTaskRepository).save(task);
     }
 
@@ -224,7 +224,7 @@ class JobTaskServiceTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("Khoang sửa chữa không tồn tại hoặc không hoạt động", exception.getReason());
-        verify(jobTaskRepository, never()).existsByBayIdAndStatusInAndIdNot(any(), any(), any());
+        verify(jobTaskRepository, never()).existsByBayIdAndStatusInAndJobCardIdNot(any(), any(), any());
     }
 
     @Test
@@ -232,8 +232,14 @@ class JobTaskServiceTest {
         UUID technicianAId = UUID.randomUUID();
         WorkshopPersonnel technicianA = new WorkshopPersonnel(
                 technicianAId, "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01");
+        task.setJobCardId(jobCardId);
+        task.setTechnicianId(technicianAId);
+        task.setStatus("DISPATCHED");
+        jobCard.setHandedOffAt(java.time.LocalDateTime.now());
+        when(jobCardRepository.findAllById(any())).thenReturn(List.of(jobCard));
         when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(technicianA));
         when(jobTaskRepository.findByTechnicianId(technicianAId)).thenReturn(List.of(task));
+        when(jobTaskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of(task));
 
         List<JobTask> result = jobTaskService.getByTechnician(technicianAId, technicianAuthentication("tech.staff01"));
 
@@ -249,16 +255,43 @@ class JobTaskServiceTest {
         WorkshopPersonnel technicianA = new WorkshopPersonnel(
                 technicianAId, "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01");
         JobTask taskAssignedToA = new JobTask();
+        taskAssignedToA.setId(UUID.randomUUID());
+        taskAssignedToA.setJobCardId(jobCardId);
         taskAssignedToA.setTechnicianId(technicianAId);
+        taskAssignedToA.setStatus("DISPATCHED");
         JobTask taskAssignedToB = new JobTask();
+        taskAssignedToB.setId(UUID.randomUUID());
+        taskAssignedToB.setJobCardId(jobCardId);
         taskAssignedToB.setTechnicianId(technicianBId);
-        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(technicianA));
-        when(jobTaskRepository.findByJobCardId(jobCardId))
+        taskAssignedToB.setStatus("DISPATCHED");
+        jobCard.setHandedOffAt(java.time.LocalDateTime.now());
+        when(jobCardRepository.findAllById(any())).thenReturn(List.of(jobCard));
+        when(jobTaskRepository.findByTechnicianId(technicianAId)).thenReturn(List.of(taskAssignedToA));
+        when(jobTaskRepository.findByJobCardIdIn(List.of(jobCardId)))
                 .thenReturn(List.of(taskAssignedToA, taskAssignedToB));
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(technicianA));
 
         List<JobTask> visible = jobTaskService.getByJobCard(jobCardId, technicianAuthentication("tech.staff01"));
 
         assertEquals(List.of(taskAssignedToA), visible);
+    }
+
+    @Test
+    void technicianTaskFeedIncludesTasksForVehicleWhereTheyAreHelper() {
+        UUID helperId = UUID.randomUUID();
+        UUID assignedTechnicianId = UUID.randomUUID();
+        jobCard.setHandedOffAt(java.time.LocalDateTime.now());
+        jobCard.setHelperTechnicianId(helperId);
+        task.setTechnicianId(assignedTechnicianId);
+        task.setStatus("DISPATCHED");
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(
+                new WorkshopPersonnel(helperId, "Kỹ thuật viên phụ", "TECHNICIAN", "tech.staff01")));
+        when(jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(helperId, helperId))
+                .thenReturn(List.of(jobCard));
+        when(jobCardRepository.findAllById(any())).thenReturn(List.of(jobCard));
+        when(jobTaskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of(task));
+
+        assertEquals(List.of(task), jobTaskService.getByTechnician(null, technicianAuthentication("tech.staff01")));
     }
 
     @Test
@@ -291,6 +324,47 @@ class JobTaskServiceTest {
         assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
         verify(jobTaskRepository, never()).save(task);
         verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    void technicianCanUpdateOnlyNotesOnTheirAssignedTask() {
+        UUID technicianId = UUID.randomUUID();
+        task.setTechnicianId(technicianId);
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(
+                new WorkshopPersonnel(technicianId, "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01")));
+        when(jobTaskRepository.save(task)).thenReturn(task);
+
+        JobTask updated = jobTaskService.update(jobCardId, taskId,
+                new com.mekong.workshop.dto.JobTaskUpdateRequest(null, null, null, "Đã kiểm tra"),
+                technicianAuthentication("tech.staff01"));
+
+        assertSame(task, updated);
+        assertEquals("Đã kiểm tra", updated.getNotes());
+        verify(jobTaskRepository).save(task);
+        verify(changeLogRepository).save(any(com.mekong.workshop.entity.JobCardChangeLog.class));
+    }
+
+    @Test
+    void technicianCannotChangeLaborFieldsOrWriteNotesOnAnotherTask() {
+        UUID technicianId = UUID.randomUUID();
+        task.setTechnicianId(UUID.randomUUID());
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(
+                new WorkshopPersonnel(technicianId, "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01")));
+
+        ResponseStatusException ownership = assertThrows(ResponseStatusException.class,
+                () -> jobTaskService.update(jobCardId, taskId,
+                        new com.mekong.workshop.dto.JobTaskUpdateRequest(null, null, null, "Kết quả"),
+                        technicianAuthentication("tech.staff01")));
+        assertEquals(HttpStatus.FORBIDDEN, ownership.getStatusCode());
+
+        task.setTechnicianId(technicianId);
+        BusinessException fields = assertThrows(BusinessException.class,
+                () -> jobTaskService.update(jobCardId, taskId,
+                        new com.mekong.workshop.dto.JobTaskUpdateRequest(
+                                null, null, java.math.BigDecimal.ONE, "Kết quả"),
+                        technicianAuthentication("tech.staff01")));
+        assertEquals("TECHNICIAN_NOTES_ONLY", fields.getCode());
+        verify(jobTaskRepository, never()).save(task);
     }
 
     @Test

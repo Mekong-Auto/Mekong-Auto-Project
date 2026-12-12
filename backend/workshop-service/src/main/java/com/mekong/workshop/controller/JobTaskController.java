@@ -47,7 +47,7 @@ public class JobTaskController {
     public JobTask update(@PathVariable UUID jobCardId, @PathVariable UUID taskId,
                           @Valid @RequestBody JobTaskUpdateRequest request,
                           Authentication authentication) {
-        return jobTaskService.update(jobCardId, taskId, request, authentication.getName());
+        return jobTaskService.update(jobCardId, taskId, request, authentication);
     }
 
     @PatchMapping("/{taskId}/approval")
@@ -72,6 +72,7 @@ public class JobTaskController {
             jobCardService.get(jobCardId, customerId);
             return jobTaskService.getByJobCard(jobCardId);
         }
+        jobCardService.getVisibleToStaff(jobCardId, authentication);
         return jobTaskService.getByJobCard(jobCardId, authentication);
     }
 

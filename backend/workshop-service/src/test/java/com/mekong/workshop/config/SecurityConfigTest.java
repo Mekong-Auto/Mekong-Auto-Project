@@ -103,6 +103,22 @@ class SecurityConfigTest {
     }
 
     @Test
+    void jwtMapsManagerRolesUsedByDispatchAndJobCardVisibility() {
+        JwtAuthenticationConverter converter = new SecurityConfig()
+                .workshopJwtAuthenticationConverter("roles");
+        Jwt jwt = Jwt.withTokenValue("token")
+                .header("alg", "none")
+                .subject("manager-user")
+                .claim("roles", java.util.List.of("MANAGER", "ROLE_GM"))
+                .build();
+
+        var authorities = converter.convert(jwt).getAuthorities();
+
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_MANAGER")));
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_GM")));
+    }
+
+    @Test
     void productionProfileFailsFastWithoutJwtConfiguration() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");

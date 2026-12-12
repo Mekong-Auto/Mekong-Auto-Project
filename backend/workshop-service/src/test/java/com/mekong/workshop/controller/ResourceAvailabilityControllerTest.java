@@ -22,19 +22,19 @@ class ResourceAvailabilityControllerTest {
     void listsServiceBays() {
         List<ServiceBayAvailabilityDTO> expected =
                 List.of(new ServiceBayAvailabilityDTO((short) 1, "B-01", true, "AVAILABLE"));
-        when(service.getServiceBays()).thenReturn(expected);
+        when(service.getServiceBays(null)).thenReturn(expected);
 
-        assertSame(expected, controller.getServiceBays());
-        verify(service).getServiceBays();
+        assertSame(expected, controller.getServiceBays(null));
+        verify(service).getServiceBays(null);
     }
 
     @Test
     void listsTechnicians() {
         List<TechnicianAvailabilityDTO> expected =
                 List.of(new TechnicianAvailabilityDTO(UUID.randomUUID(), "KTV 1", "TECHNICIAN", "BUSY"));
-        when(service.getTechnicians()).thenReturn(expected);
+        when(service.getTechnicians(null)).thenReturn(expected);
 
-        assertSame(expected, controller.getTechnicians());
-        verify(service).getTechnicians();
+        assertSame(expected, controller.getTechnicians(null));
+        verify(service).getTechnicians(null);
     }
 }

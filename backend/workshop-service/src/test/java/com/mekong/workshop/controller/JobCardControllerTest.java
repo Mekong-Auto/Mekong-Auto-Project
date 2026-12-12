@@ -29,6 +29,17 @@ class JobCardControllerTest {
             new JobCardController(jobCardService, responseMapper, jobTaskService);
 
     @Test
+    void manualCreateUsesDraftServiceFlow() {
+        JobCard card = new JobCard();
+        JobCardResponse response = mock(JobCardResponse.class);
+        when(jobCardService.createDraft(card, "advisor")).thenReturn(card);
+        when(responseMapper.toResponse(card)).thenReturn(response);
+
+        assertSame(response, controller.create(card, advisorAuthentication()));
+        verify(jobCardService).createDraft(card, "advisor");
+    }
+
+    @Test
     void technicianTasksEndpointDoesNotTreatLiteralPathAsJobCardId() {
         List<JobTask> expected = List.of(new JobTask());
         var technician = technicianAuthentication();
@@ -60,13 +71,19 @@ class JobCardControllerTest {
 
     @Test
     void staffCanFilterJobCardsByStatusForForemanQueue() {
-        List<JobCard> newCards = List.of(new JobCard());
-        when(jobCardService.getByStatus("INTAKE")).thenReturn(newCards);
+        JobCard card = new JobCard();
+        card.setStatus("INTAKE");
+        List<JobCard> newCards = List.of(card);
+        when(jobCardService.getVisibleToStaff(
+                org.mockito.ArgumentMatchers.any(org.springframework.security.core.Authentication.class)))
+                .thenReturn(newCards);
         when(responseMapper.toResponses(newCards)).thenReturn(List.of());
 
         controller.getAll(null, "INTAKE", foremanAuthentication());
 
-        verify(jobCardService).getByStatus("INTAKE");
+        verify(jobCardService).getVisibleToStaff(
+                org.mockito.ArgumentMatchers.any(org.springframework.security.core.Authentication.class));
+        verify(responseMapper).toResponses(newCards);
     }
 
     @Test
