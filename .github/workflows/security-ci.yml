@@ -41,7 +41,7 @@ jobs:
           docker run --rm \
             -v "$PWD:/repo:ro" \
             zricethezav/gitleaks:v8.24.2 \
-            detect --source=/repo --log-opts="${LOG_OPTS}" --redact --verbose --no-banner
+            detect --source=/repo --log-opts="${LOG_OPTS}" --gitleaks-ignore-path=/repo/.github/.gitleaksignore --redact --verbose --no-banner
 
   trivy-vulnerability-scan:
     name: Dependency & IaC Scan (Trivy -> GitHub Security SARIF)

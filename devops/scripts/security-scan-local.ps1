@@ -34,7 +34,7 @@ if (-not $SkipGitleaks) {
         -v "${repoRoot}:/repo:ro" `
         -v "${outDir}:/out" `
         zricethezav/gitleaks:v8.24.2 `
-        detect --source=/repo --log-opts="--all" --redact --report-format=json --report-path=/out/gitleaks-report.json --no-banner
+        detect --source=/repo --log-opts="--all" --gitleaks-ignore-path=/repo/.github/.gitleaksignore --redact --report-format=json --report-path=/out/gitleaks-report.json --no-banner
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[FAIL] Gitleaks detected potential secret(s)! Inspect: $glReport" -ForegroundColor Red
         $failed = $true
