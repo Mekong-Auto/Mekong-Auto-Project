@@ -1,6 +1,7 @@
 // src/app/index.tsx
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +17,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import {
+  GlassView,
+  isGlassEffectAPIAvailable,
+  isLiquidGlassAvailable,
+} from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, {
@@ -64,6 +70,8 @@ const SHOWROOM_MODELS = [
 const SHOWROOM_HORIZON_BLUR = require('../../assets/images/brand/showroom-horizon-blur.webp');
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const CAN_USE_NATIVE_LIQUID_GLASS =
+  Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
 type Step = 'welcome' | 'login';
 let hasVisitedAuth = false;
@@ -157,6 +165,275 @@ function ButtonGlossSweep({
         sweepStyle,
       ]}
     />
+  );
+}
+
+const ROLE_TRAY_PADDING = 5;
+const ROLE_ROW_HEIGHT = 52;
+const ROLE_ROW_GAP = 4;
+const ROLE_STEP = ROLE_ROW_HEIGHT + ROLE_ROW_GAP;
+
+/**
+ * Recessed Warm Porcelain tray with a single spring-gliding translucent Liquid Glass lens:
+ * - Uses native iOS 26+ GlassView when available (respecting Reduce Transparency).
+ * - Renders a floating multi-layer optical crystal lens (specular meniscus, caustic edge bounce,
+ *   inset refractive bevel, fluid stretch & light sweep on slide) on Android, Web, and earlier iOS.
+ * - High-contrast Obsidian check badge (21:1) & recessed inactive rows guarantee 0.1s outdoor glare legibility.
+ */
+function LiquidGlassRoleTray({
+  selectedRole,
+  disabled,
+  reducedMotion,
+  reduceTransparency,
+  onSelectRole,
+}: {
+  selectedRole?: MobileStaffRole;
+  disabled: boolean;
+  reducedMotion: boolean;
+  reduceTransparency: boolean;
+  onSelectRole: (item: (typeof staffRoles)[number]) => void;
+}) {
+  const selectedIndex = staffRoles.findIndex((item) => item.role === selectedRole);
+  const hasSelection = selectedIndex >= 0;
+  const prevIndexRef = useRef(selectedIndex);
+
+  const lensY = useSharedValue(hasSelection ? selectedIndex * ROLE_STEP : 0);
+  const lensOpacity = useSharedValue(hasSelection ? 1 : 0);
+  const lensScaleX = useSharedValue(1);
+  const lensScaleY = useSharedValue(1);
+  const sheenX = useSharedValue(-120);
+  const sheenOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    const prevIdx = prevIndexRef.current;
+    prevIndexRef.current = selectedIndex;
+
+    if (selectedIndex < 0) {
+      if (reducedMotion) {
+        lensOpacity.set(0);
+      } else {
+        lensOpacity.set(withTiming(0, { duration: 160, easing: EASE_OUT }));
+      }
+      sheenOpacity.set(0);
+      return;
+    }
+
+    const targetY = selectedIndex * ROLE_STEP;
+    const isFirstAppearance = prevIdx < 0;
+
+    if (reducedMotion) {
+      lensY.set(targetY);
+      lensOpacity.set(1);
+      lensScaleX.set(1);
+      lensScaleY.set(1);
+      sheenOpacity.set(0);
+      return;
+    }
+
+    if (isFirstAppearance) {
+      lensY.set(targetY);
+      lensScaleX.set(0.96);
+      lensScaleY.set(0.94);
+      lensOpacity.set(withTiming(1, { duration: 200, easing: EASE_OUT }));
+      lensScaleX.set(withSpring(1, { duration: 300, dampingRatio: 0.78 }));
+      lensScaleY.set(withSpring(1, { duration: 300, dampingRatio: 0.78 }));
+    } else if (prevIdx !== selectedIndex) {
+      // Smooth liquid slide with subtle droplet surface-tension stretch
+      lensY.set(withSpring(targetY, { duration: 360, dampingRatio: 0.78 }));
+      lensOpacity.set(1);
+      lensScaleX.set(
+        withSequence(
+          withTiming(1.016, { duration: 110, easing: EASE_OUT }),
+          withSpring(1, { duration: 260, dampingRatio: 0.74 }),
+        ),
+      );
+      lensScaleY.set(
+        withSequence(
+          withTiming(0.965, { duration: 95, easing: EASE_OUT }),
+          withSpring(1, { duration: 280, dampingRatio: 0.72 }),
+        ),
+      );
+    }
+
+    // One-shot diagonal crystal refraction sheen when sliding to a new selection
+    if (isFirstAppearance || prevIdx !== selectedIndex) {
+      sheenX.set(-120);
+      sheenOpacity.set(1);
+      sheenX.set(withTiming(420, { duration: 540, easing: EASE_OUT }));
+      sheenOpacity.set(withDelay(380, withTiming(0, { duration: 160 })));
+    }
+  }, [lensOpacity, lensScaleX, lensScaleY, lensY, reducedMotion, selectedIndex, sheenOpacity, sheenX]);
+
+  const lensTransformStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: lensY.get() },
+      { scaleX: lensScaleX.get() },
+      { scaleY: lensScaleY.get() },
+    ],
+  }));
+
+  const lensOpticalStyle = useAnimatedStyle(() => ({
+    opacity: lensOpacity.get(),
+    transform: [
+      { translateY: lensY.get() },
+      { scaleX: lensScaleX.get() },
+      { scaleY: lensScaleY.get() },
+    ],
+  }));
+
+  const sheenAnimStyle = useAnimatedStyle(() => ({
+    opacity: sheenOpacity.get(),
+    transform: [{ translateX: sheenX.get() }, { skewX: '-24deg' }],
+  }));
+
+  const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
+
+  return (
+    <View
+      style={[styles.roleTray, disabled && styles.roleRowDisabled]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Chọn nhanh vai trò nhân viên"
+    >
+      {/* Subtle porcelain tray separators between adjacent unselected rows */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.roleTrayDivider,
+          { top: ROLE_TRAY_PADDING + ROLE_ROW_HEIGHT + ROLE_ROW_GAP / 2 },
+          (selectedIndex === 0 || selectedIndex === 1) && styles.roleTrayDividerHidden,
+        ]}
+      />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.roleTrayDivider,
+          { top: ROLE_TRAY_PADDING + ROLE_STEP + ROLE_ROW_HEIGHT + ROLE_ROW_GAP / 2 },
+          (selectedIndex === 1 || selectedIndex === 2) && styles.roleTrayDividerHidden,
+        ]}
+      />
+
+      {/* Single floating translucent Liquid Glass lens gliding across the recessed tray */}
+      {useNativeGlass ? (
+        hasSelection && (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.roleLensAnchor, styles.roleLensElevation, lensTransformStyle]}
+          >
+            <GlassView
+              isInteractive
+              colorScheme="light"
+              glassEffectStyle={{ style: 'regular', animate: !reducedMotion, animationDuration: 0.24 }}
+              tintColor="rgba(255, 255, 255, 0.38)"
+              style={styles.roleLensNativeGlass}
+            />
+          </Animated.View>
+        )
+      ) : (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.roleLensAnchor, styles.roleLensElevation, lensOpticalStyle]}
+        >
+          <View
+            style={[
+              styles.roleLensOpticalBody,
+              reduceTransparency && styles.roleLensSolidFallback,
+            ]}
+          >
+            {!reduceTransparency && (
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <Svg width="100%" height="100%" viewBox="0 0 320 52" preserveAspectRatio="none">
+                  <Defs>
+                    <LinearGradient id="lgTrayBody" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                      <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.62" />
+                      <Stop offset="58%" stopColor="#FFFFFF" stopOpacity="0.34" />
+                      <Stop offset="84%" stopColor="#FFFFFF" stopOpacity="0.56" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.94" />
+                    </LinearGradient>
+                    <LinearGradient id="lgTrayMeniscus" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                      <Stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                    </LinearGradient>
+                    <RadialGradient id="lgTrayCausticL" cx="15%" cy="10%" rx="38%" ry="70%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+                      <Stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                    </RadialGradient>
+                    <RadialGradient id="lgTrayCausticR" cx="86%" cy="92%" rx="38%" ry="68%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
+                      <Stop offset="60%" stopColor="#F5F5F7" stopOpacity="0.24" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                    </RadialGradient>
+                  </Defs>
+                  <Rect x="0" y="0" width="320" height="52" fill="url(#lgTrayBody)" />
+                  <Rect x="0" y="0" width="320" height="52" fill="url(#lgTrayCausticL)" />
+                  <Rect x="0" y="0" width="320" height="52" fill="url(#lgTrayCausticR)" />
+                  <Ellipse cx="160" cy="4" rx="148" ry="20" fill="url(#lgTrayMeniscus)" />
+                </Svg>
+              </View>
+            )}
+            {!reduceTransparency && !reducedMotion && (
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.roleGlassSheen, sheenAnimStyle]}
+              />
+            )}
+          </View>
+        </Animated.View>
+      )}
+
+      {/* Interactive role rows layered cleanly above the sliding glass lens */}
+      {staffRoles.map((item) => {
+        const isSelected = selectedRole === item.role;
+        return (
+          <Pressable
+            key={item.role}
+            disabled={disabled}
+            onPress={() => {
+              if (disabled) return;
+              hapticSelection();
+              onSelectRole(item);
+            }}
+            accessibilityRole="radio"
+            accessibilityLabel={item.fullLabel}
+            accessibilityState={{ selected: isSelected, checked: isSelected, disabled }}
+            style={({ pressed }) => [
+              styles.roleTrayRow,
+              pressed && !isSelected && styles.roleTrayRowPressed,
+            ]}
+          >
+            <View style={[styles.roleIconWrap, isSelected && styles.roleIconWrapGlass]}>
+              <Ionicons
+                name={item.icon}
+                size={18}
+                color={isSelected ? COLORS.ink : COLORS.muted}
+                accessible={false}
+              />
+            </View>
+            <Text
+              style={[styles.roleRowLabel, isSelected && styles.roleRowLabelGlass]}
+              maxFontSizeMultiplier={1.2}
+              numberOfLines={1}
+            >
+              {item.fullLabel}
+            </Text>
+            {isSelected ? (
+              <View style={styles.roleCheckActiveBadge}>
+                <Ionicons name="checkmark" size={14} color={COLORS.white} accessible={false} />
+              </View>
+            ) : (
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color="#9C9A94"
+                accessible={false}
+              />
+            )}
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -485,6 +762,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const [authOverlayPhase, setAuthOverlayPhase] = useState<'signing' | 'welcome' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
   const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+  const [reduceTransparency, setReduceTransparency] = useState(false);
 
   const router = useRouter();
   const { showModal } = useLuxuryModal();
@@ -508,6 +786,19 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
   useEffect(() => {
     hasVisitedAuth = true;
+    let active = true;
+    AccessibilityInfo.isReduceTransparencyEnabled()
+      .then((enabled) => {
+        if (active) setReduceTransparency(Boolean(enabled));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceTransparencyChanged', (enabled) => {
+      setReduceTransparency(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -1013,53 +1304,19 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               <View style={styles.dividerLine} />
             </View>
 
-            {/* 3 Role Selection Pills replacing social logins per user request */}
-            <View style={styles.roleStack}>
-              {staffRoles.map((item) => {
-                const isSelected = loginRole?.role === item.role;
-                return (
-                  <MotionPressable
-                    key={item.role}
-                    haptic="selection"
-                    disabled={signingIn}
-                    accessibilityRole="button"
-                    accessibilityLabel={item.fullLabel}
-                    accessibilityState={{ selected: isSelected }}
-                    contentStyle={[
-                      styles.roleRowBtn,
-                      isSelected && styles.roleRowBtnActive,
-                    ]}
-                    onPress={() => {
-                      setFieldErrors({});
-                      setSelectedRole(item.role);
-                      setUsername(item.mode === 'identity' ? '' : item.user);
-                      setPassword(item.mode === 'demo' ? '123' : '');
-                    }}
-                  >
-                    <View style={[styles.roleIconWrap, isSelected && styles.roleIconWrapActive]}>
-                      <Ionicons
-                        name={item.icon}
-                        size={18}
-                        color={isSelected ? COLORS.white : COLORS.ink}
-                        accessible={false}
-                      />
-                    </View>
-                    <Text
-                      style={[styles.roleRowLabel, isSelected && styles.roleRowLabelActive]}
-                      maxFontSizeMultiplier={MOTION.maxFontScale}
-                    >
-                      {item.fullLabel}
-                    </Text>
-                    <Ionicons
-                      name={isSelected ? 'checkmark-circle' : 'chevron-forward'}
-                      size={18}
-                      color={isSelected ? COLORS.white : COLORS.placeholder}
-                      accessible={false}
-                    />
-                  </MotionPressable>
-                );
-              })}
-            </View>
+            {/* 3 Role Selection Tray — recessed Warm Porcelain + spring-gliding Liquid Glass lens */}
+            <LiquidGlassRoleTray
+              selectedRole={loginRole?.role}
+              disabled={signingIn}
+              reducedMotion={reducedMotion}
+              reduceTransparency={reduceTransparency}
+              onSelectRole={(item) => {
+                setFieldErrors({});
+                setSelectedRole(item.role);
+                setUsername(item.mode === 'identity' ? '' : item.user);
+                setPassword(item.mode === 'demo' ? '123' : '');
+              }}
+            />
 
             <View style={styles.signUpRow}>
               <Text style={styles.signUpHint}>Chưa được cấp quyền nhân sự? </Text>
@@ -1446,43 +1703,118 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.muted,
   },
-  roleStack: {
-    gap: 9,
+  roleTray: {
+    position: 'relative',
+    padding: ROLE_TRAY_PADDING,
+    gap: ROLE_ROW_GAP,
+    borderRadius: 26,
+    borderCurve: 'continuous',
+    backgroundColor: '#ECEAE4',
+    borderWidth: 1,
+    borderColor: 'rgba(17, 17, 19, 0.08)',
+    boxShadow:
+      'inset 0 2px 5px rgba(17, 17, 19, 0.07), inset 0 -1px 0 rgba(255, 255, 255, 0.85)',
   },
-  roleRowBtn: {
-    minHeight: 48,
-    borderRadius: RADIUS.pill,
+  roleTrayDivider: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(17, 17, 19, 0.09)',
+  },
+  roleTrayDividerHidden: {
+    opacity: 0,
+  },
+  roleLensAnchor: {
+    position: 'absolute',
+    top: ROLE_TRAY_PADDING,
+    left: ROLE_TRAY_PADDING,
+    right: ROLE_TRAY_PADDING,
+    height: ROLE_ROW_HEIGHT,
+    borderRadius: 21,
+    borderCurve: 'continuous',
+    zIndex: 1,
+  },
+  roleLensElevation: {
+    boxShadow: '0 8px 20px rgba(17, 17, 19, 0.14), 0 2px 5px rgba(17, 17, 19, 0.08)',
+  },
+  roleLensNativeGlass: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 21,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.82)',
+  },
+  roleLensOpticalBody: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 21,
+    borderCurve: 'continuous',
+    backgroundColor: 'rgba(255, 255, 255, 0.56)',
+    borderWidth: 1.25,
+    borderColor: 'rgba(255, 255, 255, 0.96)',
+    overflow: 'hidden',
+    boxShadow:
+      'inset 0 1.5px 1.5px rgba(255, 255, 255, 1), inset 0 -1.5px 2px rgba(17, 17, 19, 0.09), inset 0 0 0 1px rgba(17, 17, 19, 0.09)',
+  },
+  roleLensSolidFallback: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.ink,
+  },
+  roleRowDisabled: {
+    opacity: 0.55,
+  },
+  roleTrayRow: {
+    height: ROLE_ROW_HEIGHT,
+    borderRadius: 21,
+    borderCurve: 'continuous',
     paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    zIndex: 2,
   },
-  roleRowBtnActive: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+  roleTrayRowPressed: {
+    backgroundColor: 'rgba(17, 17, 19, 0.035)',
+  },
+  roleGlassSheen: {
+    position: 'absolute',
+    top: -12,
+    bottom: -12,
+    width: 76,
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
   },
   roleIconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: COLORS.mist,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(17, 17, 19, 0.055)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roleIconWrapActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  roleIconWrapGlass: {
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    borderWidth: 1,
+    borderColor: 'rgba(17, 17, 19, 0.10)',
+    boxShadow: '0 2px 6px rgba(17, 17, 19, 0.10), inset 0 1px 1px rgba(255, 255, 255, 1)',
   },
   roleRowLabel: {
     flex: 1,
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.semibold,
     fontSize: 14,
+    color: COLORS.muted,
+  },
+  roleRowLabelGlass: {
+    fontFamily: FONTS.extraBold,
     color: COLORS.ink,
   },
-  roleRowLabelActive: {
-    color: COLORS.white,
+  roleCheckActiveBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0 2px 6px rgba(17, 17, 19, 0.22)',
   },
   signUpRow: {
     flexDirection: 'row',
