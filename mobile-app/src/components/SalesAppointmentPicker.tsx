@@ -3,6 +3,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,8 +12,10 @@ import {
   View,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
-import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { hapticSelection } from '../utils/haptics';
 import {
   formatSalesCalendarDay,
   parseSalesAppointment,
@@ -26,6 +29,7 @@ const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const monthStart = (day: Date, offset = 0) => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + offset, 1));
 
 export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
+  const reducedMotion = useReducedMotion();
   const [initial] = useState(() => salesCalendarSelection(value));
   const [today] = useState(salesCalendarToday);
   const [month, setMonth] = useState(() => monthStart(initial.day));
@@ -46,6 +50,7 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
     const next = `${formatSalesCalendarDay(day)} - ${time}`;
     try {
       parseSalesAppointment(next);
+      hapticSelection();
       onApply(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ngày giờ lái thử không hợp lệ.');
@@ -53,35 +58,60 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
   };
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
+    <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.card} accessibilityViewIsModal>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            <Text style={styles.title} accessibilityRole="header">Chọn ngày giờ lái thử</Text>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Đóng lịch lái thử" />
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))}
+          style={styles.card}
+          accessibilityViewIsModal
+        >
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+            <View style={styles.headerRow}>
+              <Text style={styles.title} accessibilityRole="header">Chọn ngày giờ lái thử</Text>
+              <TouchableOpacity
+                style={styles.closeBtn}
+                onPress={onClose}
+                hitSlop={HIT_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
+                <Ionicons name="close" size={19} color={COLORS.muted} />
+              </TouchableOpacity>
+            </View>
+
             <View style={styles.monthBar}>
               <TouchableOpacity
                 style={[styles.navButton, !canGoBack && styles.disabled]}
                 disabled={!canGoBack}
-                onPress={() => setMonth((current) => monthStart(current, -1))}
+                onPress={() => {
+                  hapticSelection();
+                  setMonth((current) => monthStart(current, -1));
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Tháng trước"
               >
-                <Ionicons name="chevron-back" size={20} color={COLORS.text} />
+                <Ionicons name="chevron-back" size={20} color={COLORS.ink} />
               </TouchableOpacity>
               <Text style={styles.month} accessibilityLiveRegion="polite">Tháng {monthIndex + 1}, {year}</Text>
               <TouchableOpacity
                 style={styles.navButton}
-                onPress={() => setMonth((current) => monthStart(current, 1))}
+                onPress={() => {
+                  hapticSelection();
+                  setMonth((current) => monthStart(current, 1));
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Tháng sau"
               >
-                <Ionicons name="chevron-forward" size={20} color={COLORS.text} />
+                <Ionicons name="chevron-forward" size={20} color={COLORS.ink} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.grid}>
               {WEEKDAYS.map((label) => (
-                <Text key={label} style={styles.weekday}>{label}</Text>
+                <Text key={label} style={styles.weekday} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                  {label}
+                </Text>
               ))}
               {salesCalendarDays(year, monthIndex).map((number, index) => {
                 if (number === null) return <View key={`empty-${index}`} style={styles.day} />;
@@ -91,14 +121,33 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                 return (
                   <TouchableOpacity
                     key={number}
-                    style={[styles.day, selected && styles.selected]}
+                    style={styles.day}
                     disabled={past}
-                    onPress={() => { setDay(date); setError(''); }}
+                    onPress={() => {
+                      hapticSelection();
+                      setDay(date);
+                      setError('');
+                    }}
                     accessibilityRole="button"
                     accessibilityLabel={formatSalesCalendarDay(date)}
                     accessibilityState={{ selected, disabled: past }}
                   >
-                    <Text style={[styles.dayText, past && styles.disabled, selected && styles.selectedText]}>{number}</Text>
+                    {selected ? (
+                      <View style={styles.selectedHalo}>
+                        <View style={styles.selectedCircle}>
+                          <Text style={styles.selectedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                            {number}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : (
+                      <Text
+                        style={[styles.dayText, past && styles.disabled]}
+                        maxFontSizeMultiplier={MOTION.maxFontScale}
+                      >
+                        {number}
+                      </Text>
+                    )}
                   </TouchableOpacity>
                 );
               })}
@@ -114,6 +163,7 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                 accessibilityLabel="Giờ lái thử"
                 value={time}
                 onChangeText={changeTime}
+                keyboardType="number-pad"
                 inputMode="numeric"
                 placeholder="HH:mm"
                 placeholderTextColor={COLORS.placeholder}
@@ -124,14 +174,14 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
             {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
             <View style={styles.actions}>
               <TouchableOpacity style={[styles.action, styles.cancel]} onPress={onClose} accessibilityRole="button">
-                <Text style={styles.caption}>Hủy</Text>
+                <Text style={styles.cancelText}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.action, styles.apply]} onPress={apply} accessibilityRole="button">
-                <Text style={[styles.caption, styles.selectedText]}>Áp dụng</Text>
+                <Text style={styles.applyText}>Áp dụng</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -141,31 +191,53 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.backdrop, padding: SPACING.lg },
   card: {
     width: '100%', maxWidth: 420, maxHeight: '92%', backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card, ...SHADOWS.modal,
+    borderRadius: RADIUS.modal, ...SHADOWS.modal,
   },
   content: { padding: SPACING.lg, gap: SPACING.sm },
-  title: { color: COLORS.text, fontSize: 19, fontFamily: FONTS.bold, },
-  monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  month: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
-  navButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  disabled: { opacity: 0.42 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  weekday: { width: '14.2857%', textAlign: 'center', color: COLORS.muted, fontSize: 12, paddingBottom: SPACING.xs },
-  day: { width: '14.2857%', minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
-  dayText: { color: COLORS.text, fontSize: 15 },
-  selected: { backgroundColor: COLORS.brand600 },
-  selectedText: { color: COLORS.white, fontFamily: FONTS.bold },
-  timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: SPACING.xs },
-  timeLabel: { flex: 1, gap: SPACING.xs },
-  caption: { color: COLORS.text, fontFamily: FONTS.semibold, fontSize: 14 },
-  hint: { color: COLORS.muted, fontSize: 12 },
-  timeInput: {
-    backgroundColor: COLORS.mist, color: COLORS.text, borderWidth: 1, borderColor: COLORS.line,
-    borderRadius: RADIUS.lg, minHeight: 44, width: 86, textAlign: 'center', fontSize: 16,
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
+  title: { color: COLORS.ink, fontSize: 19, fontFamily: FONTS.extraBold, flex: 1 },
+  closeBtn: {
+    width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.mist,
+    alignItems: 'center', justifyContent: 'center',
   },
-  error: { color: COLORS.error, fontSize: 13 },
-  actions: { flexDirection: 'row', gap: SPACING.sm },
-  action: { flex: 1, minHeight: 44, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  cancel: { backgroundColor: COLORS.mist },
+  monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
+  month: { color: COLORS.ink, fontSize: 15, fontFamily: FONTS.bold },
+  navButton: {
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: COLORS.mist,
+  },
+  disabled: { opacity: 0.36 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  weekday: {
+    width: '14.2857%', textAlign: 'center', color: COLORS.muted,
+    fontFamily: FONTS.bold, fontSize: 12, paddingBottom: SPACING.xs,
+  },
+  day: { width: '14.2857%', minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  dayText: { color: COLORS.ink, fontFamily: FONTS.semibold, fontSize: 14.5 },
+  selectedHalo: { borderRadius: RADIUS.pill, padding: 3, backgroundColor: 'rgba(17, 17, 19, 0.14)' },
+  selectedCircle: {
+    width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.ink,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  selectedText: { color: COLORS.white, fontFamily: FONTS.bold, fontSize: 14 },
+  timeRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: SPACING.sm, marginTop: SPACING.xs, paddingTop: SPACING.sm,
+    borderTopWidth: 1, borderTopColor: COLORS.line,
+  },
+  timeLabel: { flex: 1, gap: 2 },
+  caption: { color: COLORS.ink, fontFamily: FONTS.bold, fontSize: 14 },
+  hint: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 17 },
+  timeInput: {
+    backgroundColor: COLORS.mist, color: COLORS.ink, borderWidth: 1, borderColor: COLORS.line,
+    borderRadius: RADIUS.md, minHeight: 46, width: 92, textAlign: 'center',
+    fontFamily: FONTS.bold, fontSize: 16, fontVariant: ['tabular-nums'],
+  },
+  error: { color: COLORS.error, fontFamily: FONTS.semibold, fontSize: 13, lineHeight: 18 },
+  actions: { flexDirection: 'row', gap: SPACING.sm, marginTop: SPACING.xs },
+  action: { flex: 1, minHeight: 48, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  cancel: { backgroundColor: COLORS.mist, borderWidth: 1, borderColor: COLORS.line },
+  cancelText: { color: COLORS.ink, fontFamily: FONTS.bold, fontSize: 14 },
   apply: { backgroundColor: COLORS.ink },
+  applyText: { color: COLORS.white, fontFamily: FONTS.bold, fontSize: 14 },
 });

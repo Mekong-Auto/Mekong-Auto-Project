@@ -1,12 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
+import { SkeletonBox } from './MotionPrimitives';
 import { PaginationBar } from './PaginationBar';
 import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
 
@@ -54,7 +55,14 @@ function DirectoryStatus({
   onRetry: () => void;
 }) {
   if (state.status === 'loading') {
-    return <ActivityIndicator style={styles.loading} color={COLORS.brand700} accessibilityLabel="Đang tải khách hàng" />;
+    return (
+      <View style={styles.panel} accessibilityRole="progressbar" accessibilityLabel="Đang tải khách hàng">
+        <SkeletonBox width="45%" height={20} radius={RADIUS.sm} />
+        <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 8 }} />
+        <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 6 }} />
+        <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 6 }} />
+      </View>
+    );
   }
   return (
     <View style={styles.panel} accessibilityLiveRegion="polite">
@@ -263,7 +271,7 @@ const styles = StyleSheet.create({
   submit: { margin: 3, backgroundColor: COLORS.brand700, borderRadius: RADIUS.sm },
   sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginVertical: SPACING.md },
   sort: { borderColor: AUTOMOTIVE.border, borderWidth: 1, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md },
-  selected: { borderColor: COLORS.brand200, backgroundColor: AUTOMOTIVE.active },
+  selected: { borderColor: COLORS.ink, backgroundColor: COLORS.mist2 },
   panel: {
     padding: SPACING.lg, backgroundColor: COLORS.white, borderWidth: 1,
     borderColor: AUTOMOTIVE.border, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
@@ -284,5 +292,4 @@ const styles = StyleSheet.create({
   link: { ...TYPOGRAPHY.bodyBold, color: COLORS.brand700 },
   detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
   contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
-  loading: { paddingVertical: SPACING.xxl },
 });

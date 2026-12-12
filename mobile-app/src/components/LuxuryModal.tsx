@@ -169,8 +169,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     }
     return (
-      <View style={[styles.iconCircle, { backgroundColor: COLORS.brandBlueSoft }]}>
-        <Ionicons name="help-outline" size={28} color={COLORS.blue} />
+      <View style={[styles.iconCircle, { backgroundColor: COLORS.mist2 }]}>
+        <Ionicons name="help-outline" size={24} color={COLORS.ink} />
       </View>
     );
   };
@@ -370,17 +370,17 @@ const styles = StyleSheet.create({
   modalBody: { flexGrow: 0, flexShrink: 1 },
   headerWrap: { gap: SPACING.sm },
   titleRow: { flexDirection: 'row', gap: SPACING.md, alignItems: 'center' },
-  iconCircle: { width: 38, height: 38, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  titleText: { flex: 1, fontFamily: FONTS.bold, fontSize: 21, lineHeight: 28, color: COLORS.navy },
+  iconCircle: { width: 42, height: 42, borderRadius: 13, justifyContent: 'center', alignItems: 'center' },
+  titleText: { flex: 1, fontFamily: FONTS.extraBold, fontSize: 19, lineHeight: 26, color: COLORS.ink },
   messageText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 21, color: COLORS.muted },
   receiptCard: { marginTop: SPACING.lg, paddingHorizontal: SPACING.md, paddingVertical: SPACING.lg,
-    backgroundColor: COLORS.surfaceSubtle, borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.md },
+    backgroundColor: COLORS.surfaceSubtle, borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.lg },
   receiptHeader: { alignItems: 'flex-start', gap: SPACING.sm },
   receiptHeaderText: { alignSelf: 'stretch', gap: 3 },
   receiptCodeLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
-  receiptCodeValue: { fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
-  receiptBadge: { maxWidth: '100%', backgroundColor: COLORS.brand50, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.brand700 },
+  receiptCodeValue: { fontFamily: FONTS.extraBold, fontSize: 16, lineHeight: 22, color: COLORS.ink },
+  receiptBadge: { maxWidth: '100%', backgroundColor: COLORS.mist2, paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.pill },
+  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.ink },
   divider: { height: 1, backgroundColor: COLORS.line, marginVertical: SPACING.md },
   primaryBox: { gap: 3 },
   primaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
@@ -420,7 +420,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.error,
   },
   actionBtnSecondary: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.mist,
     borderColor: COLORS.line,
   },
   actionBtnText: {

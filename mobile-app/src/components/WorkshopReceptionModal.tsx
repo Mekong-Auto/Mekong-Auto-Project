@@ -224,7 +224,7 @@ export function WorkshopReceptionModal({
             showsVerticalScrollIndicator={false}
           >
             {loading && !detail ? (
-              <ActivityIndicator size="large" color={COLORS.brand600} style={{ marginTop: 32 }} />
+              <ActivityIndicator size="large" color={COLORS.ink} style={{ marginTop: 32 }} />
             ) : detail ? (
               <>
                 {error !== '' && (
@@ -324,7 +324,7 @@ export function WorkshopReceptionModal({
                       </TouchableOpacity>
                     </View>
                   )}
-                  {busyAction === 'photo' && <ActivityIndicator color={COLORS.brand600} />}
+                  {busyAction === 'photo' && <ActivityIndicator color={COLORS.ink} />}
                   {photos.length > 0 && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoRow}>
                       {photos.map((photo) => (
@@ -587,7 +587,14 @@ const styles = StyleSheet.create({
     borderBottomColor: AUTOMOTIVE.border,
   },
   headerText: { flex: 1 },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },
   content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 40 },
@@ -624,7 +631,7 @@ const styles = StyleSheet.create({
   },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs },
   chip: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
     borderRadius: RADIUS.pill,
@@ -658,12 +665,12 @@ const styles = StyleSheet.create({
   primaryBtnText: { fontFamily: FONTS.bold, fontSize: 14, color: COLORS.white },
   secondaryBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 46,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: COLORS.brand200,
-    backgroundColor: COLORS.brand50,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

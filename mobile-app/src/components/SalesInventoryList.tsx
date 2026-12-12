@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import Animated, { type ScrollHandlerProcessed } from 'react-native-reanimated';
+import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import {
   AUTOMOTIVE,
   COLORS,
@@ -29,6 +29,7 @@ import type { SalesQuotationRecord } from '../services/salesService';
 import { VehicleStage } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
 import { MotionPressable } from './MotionPrimitives';
+import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
 
 const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
@@ -87,6 +88,7 @@ export interface SalesInventoryListProps {
   refreshing: boolean;
   onRefresh: () => void;
   formatMoney: (value: number) => string;
+  canopyHeight?: SharedValue<number>;
   onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
 }
 
@@ -109,9 +111,11 @@ export function SalesInventoryList({
   refreshing,
   onRefresh,
   formatMoney,
+  canopyHeight,
   onScroll,
 }: SalesInventoryListProps) {
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
+  const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(canopyHeight);
 
   const renderItem = useCallback(
     ({ item: car }: { item: VehicleInventoryItem }) => {
@@ -245,7 +249,7 @@ export function SalesInventoryList({
 
         {workingVin && (
           <ActivityIndicator
-            color={COLORS.brand600}
+            color={COLORS.ink}
             style={{ marginBottom: SPACING.sm }}
             accessibilityLabel="Đang xử lý yêu cầu giữ VIN"
           />
@@ -272,7 +276,7 @@ export function SalesInventoryList({
                   </Text>
                   <Text style={styles.variantSelectSub}>{formatMoney(quote.total_amount)}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={COLORS.brand600} accessible={false} />
+                <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
               </TouchableOpacity>
             ))}
             <MotionPressable
@@ -345,6 +349,9 @@ export function SalesInventoryList({
       renderItem={renderItem}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={listEmpty}
+      ListFooterComponent={spacerHeight > 0 ? <View style={{ height: spacerHeight }} /> : undefined}
+      onLayout={onScrollViewLayout}
+      onContentSizeChange={onContentSizeChange}
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={styles.scrollContent}
@@ -359,8 +366,8 @@ export function SalesInventoryList({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          colors={[COLORS.brand600, COLORS.ink]}
-          tintColor={COLORS.brand600}
+          colors={[COLORS.ink]}
+          tintColor={COLORS.ink}
           title="Đang đồng bộ danh sách kho VIN…"
           titleColor={COLORS.muted}
         />
@@ -390,7 +397,7 @@ const styles = StyleSheet.create({
   },
   highlightLead: {
     fontFamily: FONTS.bold,
-    color: COLORS.brand600,
+    color: COLORS.ink,
   },
   fieldLabel: {
     ...TYPOGRAPHY.bodyBold,
@@ -417,10 +424,11 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   clearBtn: {
-    minWidth: 36,
-    minHeight: 36,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: -8,
   },
   vinCard: {
     padding: SPACING.md,

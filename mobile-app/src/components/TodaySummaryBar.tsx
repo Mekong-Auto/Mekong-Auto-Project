@@ -18,33 +18,33 @@ export interface SummaryMetric {
 }
 
 /**
- * High-contrast frosted glass semantic tones over the Obsidian-to-Cobalt Mesh Canopy.
- * Every label uses crisp ice-white (#EFF5FF / #FFFFFF) for quick outdoor readability.
+ * Architectural frosted-glass KPI tones over the Obsidian-to-Platinum Mesh Canopy.
+ * Keeps neutral/brand tiles calm monochrome glass and reserves semantic color solely for real status meaning.
  */
 const MESH_TONES: Record<SummaryTone, { tint: string; badgeBg: string; activeBorder: string }> = {
   brand: {
-    tint: '#DBEAFE',
-    badgeBg: 'rgba(59, 130, 246, 0.34)',
+    tint: '#FFFFFF',
+    badgeBg: 'rgba(255, 255, 255, 0.14)',
     activeBorder: '#FFFFFF',
   },
   success: {
-    tint: '#A7F3D0',
-    badgeBg: 'rgba(16, 185, 129, 0.32)',
+    tint: '#6EE7B7',
+    badgeBg: 'rgba(16, 185, 129, 0.22)',
     activeBorder: '#6EE7B7',
   },
   warning: {
-    tint: '#FDE68A',
-    badgeBg: 'rgba(245, 158, 11, 0.34)',
+    tint: '#FCD34D',
+    badgeBg: 'rgba(245, 158, 11, 0.22)',
     activeBorder: '#FCD34D',
   },
   danger: {
-    tint: '#FECACA',
-    badgeBg: 'rgba(239, 68, 68, 0.34)',
+    tint: '#FCA5A5',
+    badgeBg: 'rgba(239, 68, 68, 0.24)',
     activeBorder: '#FCA5A5',
   },
   neutral: {
-    tint: '#F1F5F9',
-    badgeBg: 'rgba(255, 255, 255, 0.18)',
+    tint: '#E4E4E7',
+    badgeBg: 'rgba(255, 255, 255, 0.12)',
     activeBorder: '#FFFFFF',
   },
 };
@@ -159,11 +159,11 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   tile: {
-    backgroundColor: 'rgba(255, 255, 255, 0.13)',
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    borderTopColor: 'rgba(255, 255, 255, 0.34)',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderTopColor: 'rgba(255, 255, 255, 0.30)',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
     minHeight: 72,

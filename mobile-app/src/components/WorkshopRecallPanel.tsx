@@ -189,6 +189,7 @@ export function WorkshopRecallCarousel({
           <TouchableOpacity
             style={[styles.arrowBtn, safeIndex === 0 && styles.arrowBtnDisabled]}
             disabled={safeIndex === 0}
+            hitSlop={8}
             onPress={() => jumpTo(safeIndex - 1)}
             accessibilityRole="button"
             accessibilityLabel="Chiến dịch triệu hồi trước"
@@ -220,6 +221,7 @@ export function WorkshopRecallCarousel({
           <TouchableOpacity
             style={[styles.arrowBtn, safeIndex === alerts.length - 1 && styles.arrowBtnDisabled]}
             disabled={safeIndex === alerts.length - 1}
+            hitSlop={8}
             onPress={() => jumpTo(safeIndex + 1)}
             accessibilityRole="button"
             accessibilityLabel="Chiến dịch triệu hồi tiếp theo"
@@ -678,7 +680,7 @@ const styles = StyleSheet.create({
   },
   counterPillText: {
     fontFamily: FONTS.bold,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.warning,
   },
   bannerName: {
@@ -741,9 +743,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(254, 243, 199, 0.45)',
   },
   arrowBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.white,
@@ -769,7 +771,7 @@ const styles = StyleSheet.create({
   swipeHintText: {
     marginLeft: 4,
     fontFamily: FONTS.semibold,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.warning,
   },
 
@@ -819,9 +821,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: COLORS.mist,
     alignItems: 'center',
     justifyContent: 'center',
@@ -853,7 +855,7 @@ const styles = StyleSheet.create({
   },
   vehicleStripVin: {
     fontFamily: FONTS.medium,
-    fontSize: 11.5,
+    fontSize: 12,
     color: COLORS.muted,
   },
   switcherWrap: {
@@ -882,7 +884,7 @@ const styles = StyleSheet.create({
   },
   switcherPillNum: {
     fontFamily: FONTS.extraBold,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.warning,
   },
   switcherPillNumActive: {
@@ -941,7 +943,7 @@ const styles = StyleSheet.create({
   },
   statusBadgeText: {
     fontFamily: FONTS.bold,
-    fontSize: 11,
+    fontSize: 12,
   },
   statusBadgeTextPending: {
     color: COLORS.warning,

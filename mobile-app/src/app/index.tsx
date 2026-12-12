@@ -1172,8 +1172,8 @@ const styles = StyleSheet.create({
   turntableCaption: {
     marginTop: 6,
     fontFamily: FONTS.bold,
-    fontSize: 10,
-    letterSpacing: 1.4,
+    fontSize: 12,
+    letterSpacing: 1.1,
     color: '#A1A1AA',
     textAlign: 'center',
   },
@@ -1405,7 +1405,7 @@ const styles = StyleSheet.create({
     marginTop: -2,
   },
   forgotBtn: {
-    minHeight: 38,
+    minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
@@ -1498,7 +1498,7 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   contactBtn: {
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
   signUpLink: {

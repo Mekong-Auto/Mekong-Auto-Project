@@ -15,7 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
@@ -158,6 +158,7 @@ function SalesWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
+  const reducedMotion = useReducedMotion();
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
   const {
@@ -1129,6 +1130,7 @@ function SalesWorkScreen() {
           refreshing={refreshing}
           onRefresh={onRefresh}
           formatMoney={formatMoney}
+          canopyHeight={canopyHeight}
           onScroll={onScroll}
         />
       ) : (
@@ -1156,6 +1158,10 @@ function SalesWorkScreen() {
           }
         >
           {salesTodayHeader}
+          <Animated.View
+            key={`${activeTab}-${showHistory ? 'history' : 'main'}`}
+            entering={reducedMotion ? undefined : FadeIn.duration(180)}
+          >
           {activeTab === 'LEADS' && !showHistory && testDriveCar && (
             <View style={styles.featuredVehicle}>
               <View style={styles.featuredCopy}>
@@ -1707,6 +1713,7 @@ function SalesWorkScreen() {
               </MotionPressable>
             </View>
           )}
+          </Animated.View>
           {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
         </Animated.ScrollView>
       )}

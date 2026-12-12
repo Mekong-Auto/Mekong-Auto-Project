@@ -7,6 +7,7 @@ import {
   Platform,
   StyleSheet,
   Text,
+  TextInput,
   View,
   TouchableOpacity,
   ScrollView,
@@ -76,6 +77,15 @@ function bayLabel(task: TechnicianJobTask): string {
   return task.bay_number ?? (task.bay_id == null ? 'Chưa xếp khoang' : `BAY-${task.bay_id}`);
 }
 
+function normalizeTechSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
 function TechnicianWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
@@ -84,6 +94,7 @@ function TechnicianWorkScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [taskPage, setTaskPage] = useState(0);
   const [pageDetails, setPageDetails] = useState<{
     summaries: TechnicianJobTask[];
@@ -397,17 +408,35 @@ function TechnicianWorkScreen() {
   const countWaiting = tasks.filter((t) => isWaiting(t.status)).length;
   const countInProgress = tasks.filter((t) => isWorking(t.status)).length;
   const countFinished = tasks.filter((t) => isDone(t.status)).length;
+  const countActive = tasks.filter((t) => !isClosedOrCancelled(t.status)).length;
+  const normalizedSearch = normalizeTechSearch(searchQuery);
 
   const filteredTasks = useMemo(() => {
-    if (filter === 'WAITING') return tasks.filter((task) => isWaiting(task.status));
-    if (filter === 'IN_PROGRESS') return tasks.filter((task) => isWorking(task.status));
-    if (filter === 'FINISHED') return tasks.filter((task) => isDone(task.status));
-    if (!USE_WORKSHOP_TECH_API) return tasks;
-    return [
-      ...tasks.filter((task) => !isClosedOrCancelled(task.status)),
-      ...tasks.filter((task) => isClosedOrCancelled(task.status)),
-    ];
-  }, [filter, tasks]);
+    let base: TechnicianJobTask[];
+    if (techTab === 'HISTORY' || filter === 'FINISHED') {
+      base = tasks.filter((task) => isDone(task.status));
+    } else if (filter === 'WAITING') {
+      base = tasks.filter((task) => isWaiting(task.status));
+    } else if (filter === 'IN_PROGRESS') {
+      base = tasks.filter((task) => isWorking(task.status));
+    } else {
+      base = tasks.filter((task) => !isClosedOrCancelled(task.status));
+    }
+    if (!normalizedSearch) return base;
+    return base.filter((task) => {
+      const haystack = normalizeTechSearch(
+        [
+          task.task_name,
+          bayLabel(task),
+          task.license_plate ?? '',
+          task.vin ?? '',
+          task.job_card_number ?? '',
+          task.operation_code ?? '',
+        ].join(' '),
+      );
+      return haystack.includes(normalizedSearch);
+    });
+  }, [filter, normalizedSearch, tasks, techTab]);
 
   const pageCount = Math.max(1, Math.ceil(filteredTasks.length / WORKSHOP_TASKS_PER_PAGE));
   const currentPage = Math.min(taskPage, pageCount - 1);
@@ -480,10 +509,9 @@ function TechnicianWorkScreen() {
   };
 
   const filterTabs: { key: FilterType; label: string; count: number }[] = [
-    { key: 'ALL', label: 'Tất cả', count: tasks.length },
+    { key: 'ALL', label: 'Đang mở', count: countActive },
     { key: 'WAITING', label: 'Chờ làm', count: countWaiting },
     { key: 'IN_PROGRESS', label: 'Đang sửa', count: countInProgress },
-    { key: 'FINISHED', label: 'Đã xong', count: countFinished },
   ];
 
   const demoSocketLabel = socketState === 'CONNECTED' ? 'Trực tuyến'
@@ -501,20 +529,15 @@ function TechnicianWorkScreen() {
     [tasks],
   );
 
-  const displayedTasks = useMemo(
-    () =>
-      techTab === 'HISTORY'
-        ? visibleTasks.filter((t) => isDone(t.status))
-        : visibleTasks,
-    [techTab, visibleTasks],
-  );
+  const displayedTasks = visibleTasks;
 
   const switchTechTab = (next: 'ACTIVE' | 'HISTORY') => {
     hapticSelection();
     scrollY.set(0);
     setTechTab(next);
+    setTaskPage(0);
     if (next === 'HISTORY') changeFilter('FINISHED');
-    else if (filter === 'FINISHED') changeFilter('ALL');
+    else changeFilter('ALL');
     scrollView.current?.scrollToOffset({ offset: 0, animated: false });
   };
 
@@ -631,7 +654,7 @@ function TechnicianWorkScreen() {
           <View style={styles.intakeMetaRow}>
             {task.mileage_at_intake !== undefined && (
               <View style={styles.intakeMetaChip}>
-                <Ionicons name="speedometer-outline" size={14} color={COLORS.brand600} accessible={false} />
+                <Ionicons name="speedometer-outline" size={14} color={COLORS.ink} accessible={false} />
                 <Text style={styles.intakeMetaText}>
                   ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
                 </Text>
@@ -639,7 +662,7 @@ function TechnicianWorkScreen() {
             )}
             {task.fuel_level && (
               <View style={styles.intakeMetaChip}>
-                <Ionicons name="water-outline" size={14} color={COLORS.brand600} accessible={false} />
+                <Ionicons name="water-outline" size={14} color={COLORS.ink} accessible={false} />
                 <Text style={styles.intakeMetaText}>
                   Nhiên liệu · {fuelLabel(task.fuel_level)}
                 </Text>
@@ -652,7 +675,7 @@ function TechnicianWorkScreen() {
           <View style={styles.intakeGalleryBox}>
             <View style={styles.intakeGalleryHeader}>
               <View style={styles.intakeGalleryLeft}>
-                <Ionicons name="images-outline" size={14} color={COLORS.brand600} accessible={false} />
+                <Ionicons name="images-outline" size={14} color={COLORS.ink} accessible={false} />
                 <Text style={styles.intakeGalleryTitle}>
                   Ảnh tiếp nhận ({intakeImages.length})
                 </Text>
@@ -852,6 +875,38 @@ function TechnicianWorkScreen() {
         </View>
       )}
 
+      <View style={styles.searchBarWrap}>
+        <Ionicons name="search-outline" size={18} color={COLORS.muted} accessible={false} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Tìm khoang (BAY), biển số, mã phiếu, hạng mục..."
+          placeholderTextColor={COLORS.placeholder}
+          value={searchQuery}
+          onChangeText={(value) => {
+            setSearchQuery(value);
+            setTaskPage(0);
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          accessibilityLabel="Tìm công việc theo khoang, biển số hoặc mã phiếu"
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Xóa từ khóa tìm kiếm"
+            onPress={() => {
+              hapticSelection();
+              setSearchQuery('');
+              setTaskPage(0);
+            }}
+            style={styles.searchClearBtn}
+          >
+            <Ionicons name="close-circle" size={19} color={COLORS.muted} accessible={false} />
+          </TouchableOpacity>
+        )}
+      </View>
+
       {loadError && (
         <View style={styles.loadNotice} accessibilityLiveRegion="polite">
           <Text style={styles.emptyTitle}>Chưa cập nhật được công việc</Text>
@@ -921,37 +976,63 @@ function TechnicianWorkScreen() {
           onContentSizeChange={onContentSizeChange}
           onScroll={onScroll}
           scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             loadError ? undefined : (
               <EmptyStateCard
                 illustration="workshop"
                 title={
-                  techTab === 'HISTORY'
+                  normalizedSearch
+                    ? 'Không tìm thấy công việc phù hợp'
+                    : techTab === 'HISTORY'
                     ? 'Chưa có hạng mục đã hoàn thành'
-                    : tasks.length
+                    : countActive > 0
                     ? 'Không có việc ở trạng thái này'
-                    : 'Chưa có công việc được giao'
+                    : 'Tất cả khoang đã gọn việc'
                 }
                 description={
-                  techTab === 'HISTORY'
+                  normalizedSearch
+                    ? `Không có hạng mục nào khớp "${searchQuery.trim()}". Thử xóa bộ lọc hoặc tìm theo biển số khác.`
+                    : techTab === 'HISTORY'
                     ? 'Các hạng mục hoàn tất sửa chữa trong ca sẽ xuất hiện tại đây.'
-                    : tasks.length
-                    ? 'Chọn xem tất cả để hiển thị các hạng mục còn lại.'
+                    : countActive > 0
+                    ? 'Chuyển sang mục Đang mở để xem toàn bộ việc chưa hoàn tất.'
+                    : countFinished > 0
+                    ? `Bạn đã hoàn thành ${countFinished.toLocaleString('vi-VN')} hạng mục. Mở tab Đã hoàn thành để tra lịch sử.`
                     : 'Khi Quản đốc phân công hạng mục vào khoang, công việc sẽ hiển thị ngay.'
                 }
                 actionLabel={
-                  techTab === 'HISTORY'
-                    ? 'Về danh sách việc'
-                    : tasks.length > 0
-                    ? 'Xem tất cả công việc'
+                  normalizedSearch
+                    ? 'Xóa từ khóa'
+                    : techTab === 'HISTORY'
+                    ? 'Về khoang xưởng'
+                    : countActive > 0
+                    ? 'Xem việc đang mở'
+                    : countFinished > 0
+                    ? 'Xem lịch sử hoàn thành'
                     : undefined
                 }
-                actionIcon={techTab === 'HISTORY' ? 'construct-outline' : 'list-outline'}
+                actionIcon={
+                  normalizedSearch
+                    ? 'close-circle-outline'
+                    : techTab === 'HISTORY'
+                    ? 'construct-outline'
+                    : countActive > 0
+                    ? 'list-outline'
+                    : 'checkmark-done-outline'
+                }
                 onAction={
-                  techTab === 'HISTORY'
+                  normalizedSearch
+                    ? () => {
+                        setSearchQuery('');
+                        setTaskPage(0);
+                      }
+                    : techTab === 'HISTORY'
                     ? () => switchTechTab('ACTIVE')
-                    : tasks.length > 0
+                    : countActive > 0
                     ? () => changeFilter('ALL')
+                    : countFinished > 0
+                    ? () => switchTechTab('HISTORY')
                     : undefined
                 }
               />
@@ -1263,8 +1344,43 @@ const styles = StyleSheet.create({
   emptyBox: { padding: SPACING.xxl, alignItems: 'center', gap: 10, backgroundColor: COLORS.white,
     borderRadius: RADIUS.card, borderColor: COLORS.line, borderWidth: 1 },
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 17, lineHeight: 24, color: COLORS.navy },
-  loadNotice: { padding: SPACING.lg, marginBottom: SPACING.md, gap: 6, backgroundColor: COLORS.warningSoft,
-    borderRadius: RADIUS.md, borderLeftWidth: 3, borderLeftColor: COLORS.warning },
+  loadNotice: {
+    padding: SPACING.lg,
+    marginBottom: SPACING.md,
+    gap: 6,
+    backgroundColor: COLORS.warningSoft,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.warningBg,
+  },
+  searchBarWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: AUTOMOTIVE.border,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 48,
+    marginBottom: SPACING.md,
+    ...SHADOWS.card,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.medium,
+    fontSize: 13.5,
+    color: COLORS.ink,
+    paddingVertical: 10,
+  },
+  searchClearBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   noticeText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20, color: COLORS.muted },
   emptyText: {
     fontFamily: FONTS.regular,
@@ -1325,12 +1441,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
   },
   canopyReloadBtn: {
-    minHeight: 38,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
     borderWidth: 1,

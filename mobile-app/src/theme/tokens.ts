@@ -39,7 +39,7 @@ export const COLORS = {
   white: '#FFFFFF',
   blue: '#1D4ED8',
   bg: '#F6F5F2',
-  placeholder: '#7A7873',
+  placeholder: '#686660',
   pillSurface: '#ECEAE4',
 
   surface: '#FFFFFF',

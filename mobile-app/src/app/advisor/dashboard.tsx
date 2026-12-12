@@ -15,7 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
@@ -39,7 +39,7 @@ import {
   WorkshopHttpError,
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
-import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -47,6 +47,7 @@ import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../componen
 import { AutomotiveBackdrop, AnimatedDockTabs, FloatingDock, VehicleStage } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { WorkshopVehicleForm } from '../../components/WorkshopVehicleForm';
+import { PaginationBar } from '../../components/PaginationBar';
 import { WorkshopQuotationsScreen } from '../../components/WorkshopQuotationsScreen';
 import { WorkshopRecallCarousel, WorkshopRecallModal } from '../../components/WorkshopRecallPanel';
 import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal';
@@ -89,8 +90,39 @@ const appointmentTime = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
 });
 
+const SAVED_CARDS_PER_PAGE = 8;
+const savedCardDateFmt = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Ho_Chi_Minh',
+});
+
+function formatSavedCardTime(value?: string): string | null {
+  if (!value) return null;
+  const ts = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}+07:00`);
+  return Number.isFinite(ts) ? savedCardDateFmt.format(ts) : null;
+}
+
+function savedCardBadgeStyle(status: string): { bg: string; text: string } {
+  const upper = status.toUpperCase();
+  if (upper === 'COMPLETED' || upper === 'CLOSED' || upper === 'QC_PASSED') {
+    return { bg: COLORS.successSoft, text: COLORS.successStrong };
+  }
+  if (upper === 'CANCELLED' || upper === 'REJECTED') {
+    return { bg: COLORS.errorSoft, text: COLORS.error };
+  }
+  if (upper === 'QUOTED' || upper === 'QC_PENDING' || upper === 'PAYMENT_PENDING') {
+    return { bg: COLORS.warningSoft, text: COLORS.warning };
+  }
+  return { bg: COLORS.mist, text: COLORS.ink };
+}
+
 export default function ServiceAdvisorIntakeScreen() {
   const router = useRouter();
+  const reducedMotion = useReducedMotion();
   const { showModal } = useLuxuryModal();
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -98,6 +130,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [advisorTab, setAdvisorTab] = useState<'LOOKUP' | 'INTAKE' | 'SAVED'>('LOOKUP');
+  const [savedCardsPage, setSavedCardsPage] = useState(1);
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
@@ -265,6 +298,7 @@ export default function ServiceAdvisorIntakeScreen() {
         }
         const cards = history.status === 'fulfilled' ? history.value : [];
         setSavedCards(cards);
+        setSavedCardsPage(1);
         setSavedCardsError(history.status === 'rejected');
         const eligibleAppointments = scheduled.status === 'fulfilled' ? scheduled.value : [];
         setAppointmentsError(scheduled.status === 'rejected');
@@ -883,26 +917,33 @@ export default function ServiceAdvisorIntakeScreen() {
             ]}
           />
         </StaffOverview>
-        <View style={styles.stepperBar}>
-          {['Tra VIN', 'Hồ sơ xe', 'Lập phiếu'].map((label, index) => {
-            const step = index + 1;
-            const done = hasProfile && (step < activeStep || intakeComplete);
-            const active = step === activeStep;
-            return (
-              <React.Fragment key={label}>
-                {index > 0 && <View style={[styles.stepConnector, step <= activeStep && styles.stepConnectorActive]} />}
-                <View style={styles.stepItem} accessible accessibilityLabel={`Bước ${step}, ${label}${done ? ', đã xong' : active ? ', hiện tại' : ''}`}>
-                  <View style={[styles.stepCircle, (active || done) && styles.stepCircleActive]}>
-                    {done
-                      ? <Ionicons name="checkmark" size={13} color={COLORS.white} />
-                      : <Text style={[styles.stepNumber, active && styles.stepNumberActive]}>{step}</Text>}
+        {advisorTab !== 'SAVED' && (
+          <View style={styles.stepperBar}>
+            {['Tra VIN', 'Hồ sơ xe', 'Lập phiếu'].map((label, index) => {
+              const step = index + 1;
+              const done = hasProfile && (step < activeStep || intakeComplete);
+              const active = step === activeStep;
+              return (
+                <React.Fragment key={label}>
+                  {index > 0 && <View style={[styles.stepConnector, step <= activeStep && styles.stepConnectorActive]} />}
+                  <View style={styles.stepItem} accessible accessibilityLabel={`Bước ${step}, ${label}${done ? ', đã xong' : active ? ', hiện tại' : ''}`}>
+                    <View style={[styles.stepCircle, (active || done) && styles.stepCircleActive]}>
+                      {done
+                        ? <Ionicons name="checkmark" size={13} color={COLORS.white} />
+                        : <Text style={[styles.stepNumber, active && styles.stepNumberActive]}>{step}</Text>}
+                    </View>
+                    <Text style={[styles.stepLabel, active && styles.stepLabelActive]}>{label}</Text>
                   </View>
-                  <Text style={[styles.stepLabel, active && styles.stepLabelActive]}>{label}</Text>
-                </View>
-              </React.Fragment>
-            );
-          })}
-        </View>
+                </React.Fragment>
+              );
+            })}
+          </View>
+        )}
+
+        <Animated.View
+          key={advisorTab}
+          entering={reducedMotion ? undefined : FadeIn.duration(180)}
+        >
 
         {advisorTab === 'LOOKUP' && <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
@@ -1222,20 +1263,68 @@ export default function ServiceAdvisorIntakeScreen() {
                 onAction={!intakeComplete ? () => switchAdvisorTab('INTAKE') : undefined}
               />
             )}
-            {savedCards.slice(0, 5).map((card) => (
-              <TouchableOpacity
-                key={card.id}
-                style={[styles.photoBtnOutline, styles.savedCardButton]}
-                onPress={() => void openSavedCard(card.id)}
-                disabled={submitting || openingCardId !== null}
-                accessibilityRole="button"
-              >
-                <Text style={styles.photoBtnOutlineText}>{card.jobCardNumber}</Text>
-                {openingCardId === card.id
-                  ? <ActivityIndicator color={COLORS.brand600} />
-                  : <Ionicons name="chevron-forward" size={16} color={COLORS.text} accessible={false} />}
-              </TouchableOpacity>
-            ))}
+            {savedCards.length > 0 && (
+              <>
+                <Text style={styles.savedCountSub}>
+                  {savedCards.length} lệnh sửa chữa của {vehicle.license_plate} · Chạm để xem chi tiết & báo giá
+                </Text>
+                {savedCards
+                  .slice(
+                    (Math.min(savedCardsPage, Math.max(1, Math.ceil(savedCards.length / SAVED_CARDS_PER_PAGE))) - 1) *
+                      SAVED_CARDS_PER_PAGE,
+                    Math.min(savedCardsPage, Math.max(1, Math.ceil(savedCards.length / SAVED_CARDS_PER_PAGE))) *
+                      SAVED_CARDS_PER_PAGE,
+                  )
+                  .map((card) => {
+                    const badge = savedCardBadgeStyle(card.status);
+                    const createdLabel = formatSavedCardTime(card.createdAt);
+                    const metaParts = [
+                      createdLabel,
+                      card.intakeOdometer != null ? `${card.intakeOdometer.toLocaleString('vi-VN')} km` : null,
+                      card.intakePhotos?.length ? `${card.intakePhotos.length} ảnh` : null,
+                    ].filter(Boolean);
+                    return (
+                      <TouchableOpacity
+                        key={card.id}
+                        style={styles.savedCardRow}
+                        onPress={() => void openSavedCard(card.id)}
+                        disabled={submitting || openingCardId !== null}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Mở phiếu ${card.jobCardNumber}, trạng thái ${cardStatusLabel(card.status)}`}
+                      >
+                        <View style={styles.savedCardCopy}>
+                          <View style={styles.savedCardTop}>
+                            <Text style={styles.savedCardCode} numberOfLines={1}>
+                              {card.jobCardNumber}
+                            </Text>
+                            <View style={[styles.savedStatusPill, { backgroundColor: badge.bg }]}>
+                              <Text style={[styles.savedStatusText, { color: badge.text }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                                {cardStatusLabel(card.status)}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text style={styles.savedCardMeta} numberOfLines={1}>
+                            {metaParts.length > 0 ? metaParts.join(' · ') : `VIN ${card.vin}`}
+                          </Text>
+                        </View>
+                        {openingCardId === card.id
+                          ? <ActivityIndicator size="small" color={COLORS.ink} />
+                          : <Ionicons name="chevron-forward" size={17} color={COLORS.muted} accessible={false} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                {savedCards.length > SAVED_CARDS_PER_PAGE && (
+                  <PaginationBar
+                    page={Math.min(savedCardsPage, Math.ceil(savedCards.length / SAVED_CARDS_PER_PAGE))}
+                    totalPages={Math.ceil(savedCards.length / SAVED_CARDS_PER_PAGE)}
+                    onChangePage={(nextPage) => {
+                      setSavedCardsPage(nextPage);
+                      scrollRef.current?.scrollTo({ y: 0, animated: true });
+                    }}
+                  />
+                )}
+              </>
+            )}
             {intakeComplete && (
               <MotionPressable
                 haptic="medium"
@@ -1523,7 +1612,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     </TouchableOpacity>
                     {idx >= (uploadProgress?.nextPhoto ?? 0) && <TouchableOpacity
                       style={styles.removeImgBtn}
-                      hitSlop={HIT_SLOP}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                       onPress={() => handleRemoveImage(idx)}
                       disabled={submitting}
                       accessibilityRole="button"
@@ -1575,6 +1664,7 @@ export default function ServiceAdvisorIntakeScreen() {
             </MotionPressable>
           </View>
         )}
+        </Animated.View>
         {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
       </Animated.ScrollView>
 
@@ -1693,7 +1783,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   stepCircleActive: {
-    backgroundColor: COLORS.brand600,
+    backgroundColor: COLORS.ink,
   },
   stepNumber: {
     fontFamily: FONTS.bold,
@@ -1720,7 +1810,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 6,
   },
   stepConnectorActive: {
-    backgroundColor: COLORS.brand200,
+    backgroundColor: COLORS.ink,
   },
 
   heroCard: {
@@ -1757,7 +1847,7 @@ const styles = StyleSheet.create({
   vinCountText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.brand600,
+    color: COLORS.ink,
   },
   eyebrow: {
     fontFamily: FONTS.bold,
@@ -1800,13 +1890,15 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   scanBtn: {
-    minWidth: 64,
+    minWidth: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     minHeight: 48,
-    backgroundColor: COLORS.brand50,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist2,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
   },
@@ -2133,18 +2225,18 @@ const styles = StyleSheet.create({
   zoneChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 38,
-    gap: 4,
+    minHeight: 44,
+    gap: 5,
     backgroundColor: COLORS.mist,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
   zoneChipActive: {
-    backgroundColor: COLORS.brand600,
-    borderColor: COLORS.brand600,
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
   },
   zoneChipText: {
     fontFamily: FONTS.bold,
@@ -2187,12 +2279,57 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 12,
   },
-  savedCardButton: {
-    flex: 0,
-    minHeight: 46,
-    marginTop: SPACING.sm,
-    paddingHorizontal: SPACING.md,
+  savedCountSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.muted,
+    marginBottom: SPACING.sm,
+  },
+  savedCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.sm,
+    minHeight: 62,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    marginTop: SPACING.sm,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: AUTOMOTIVE.border,
+    backgroundColor: COLORS.surfaceSubtle,
+  },
+  savedCardCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  savedCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  savedCardCode: {
+    flexShrink: 1,
+    fontFamily: FONTS.extraBold,
+    fontSize: 14,
+    color: COLORS.ink,
+  },
+  savedStatusPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  savedStatusText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+  savedCardMeta: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: COLORS.muted,
   },
 
   imageScroll: { marginTop: 12 },
@@ -2239,10 +2376,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 4,
     right: 4,
-    backgroundColor: 'rgba(10,12,16,0.82)',
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    backgroundColor: 'rgba(14,15,17,0.86)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2319,12 +2456,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
     paddingVertical: 3,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.brand50,
+    backgroundColor: COLORS.mist2,
   },
   receptionBadgeText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.brand700,
+    color: COLORS.ink,
   },
   receptionActionBtn: {
     marginTop: SPACING.xs,
@@ -2349,8 +2486,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: COLORS.brand200,
-    backgroundColor: COLORS.brand50,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

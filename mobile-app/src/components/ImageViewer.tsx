@@ -470,6 +470,6 @@ const styles = StyleSheet.create({
   },
   dotActive: {
     width: 18,
-    backgroundColor: COLORS.brand300,
+    backgroundColor: COLORS.white,
   },
 });

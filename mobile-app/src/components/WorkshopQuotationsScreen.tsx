@@ -67,11 +67,11 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
           </View>
           {!selected && <Pressable accessibilityRole="button" accessibilityLabel="Tải lại báo giá"
             disabled={result.state === 'loading'} onPress={reload} style={styles.iconButton}>
-            <Ionicons name="refresh" size={19} color={AUTOMOTIVE.blue} />
+            <Ionicons name="refresh" size={19} color={COLORS.ink} />
           </Pressable>}
         </View>
         <ScrollView key={selected?.id ?? 'list'} contentContainerStyle={styles.content}>
-          {result.state === 'loading' && <ActivityIndicator accessibilityLabel="Đang tải báo giá" color={COLORS.brand600} />}
+          {result.state === 'loading' && <ActivityIndicator accessibilityLabel="Đang tải báo giá" color={COLORS.ink} />}
           {result.state === 'failed' && <Text accessibilityLiveRegion="polite" style={styles.secondary}>{result.message}</Text>}
           {result.state === 'loaded' && result.quotes.length === 0 && <Text style={styles.secondary}>Phiếu này chưa có báo giá dịch vụ.</Text>}
           {result.state === 'loaded' && !selected && result.quotes.map((quote) => (
@@ -137,9 +137,24 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
-  header: { padding: SPACING.md, flexDirection: 'row', alignItems: 'center', gap: SPACING.md, backgroundColor: COLORS.white },
+  header: {
+    padding: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: AUTOMOTIVE.border,
+  },
   headerText: { flex: 1 },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   content: { gap: SPACING.md, padding: SPACING.lg },
   title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   subtitle: { ...TYPOGRAPHY.bodyBold, color: AUTOMOTIVE.midnight },

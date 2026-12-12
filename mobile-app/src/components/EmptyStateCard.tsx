@@ -114,9 +114,9 @@ const styles = StyleSheet.create({
     minHeight: MOTION.touchMinSize,
     paddingHorizontal: SPACING.lg,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.brand50,
+    backgroundColor: COLORS.mist2,
     borderWidth: 1,
-    borderColor: COLORS.brand200,
+    borderColor: COLORS.line,
   },
   actionText: {
     fontFamily: FONTS.bold,
