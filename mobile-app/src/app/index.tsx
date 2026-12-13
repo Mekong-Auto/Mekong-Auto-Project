@@ -38,7 +38,6 @@ import Animated, {
 import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS } from '../theme/tokens';
 import { BrandIntro } from '../components/BrandIntro';
-import { MekongBrand } from '../components/StaffShell';
 import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
@@ -579,18 +578,17 @@ function WelcomeScenicBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
           accessible={false}
         />
       </Animated.View>
-      {/* Progressive bottom dark mineral scrim over the asphalt road (zero dimming on misty sky) */}
+      {/* Subtle bottom mineral veil grounding the Liquid Glass CTA without darkening the road */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id="scenicBottomScrim" x1="0%" y1="0%" x2="0%" y2="100%">
               <Stop offset="0%" stopColor="#06181D" stopOpacity="0" />
-              <Stop offset="34%" stopColor="#06181D" stopOpacity="0.24" />
-              <Stop offset="72%" stopColor="#06181D" stopOpacity="0.72" />
-              <Stop offset="100%" stopColor="#06181D" stopOpacity="0.90" />
+              <Stop offset="55%" stopColor="#06181D" stopOpacity="0.22" />
+              <Stop offset="100%" stopColor="#06181D" stopOpacity="0.52" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="454" width="390" height="390" fill="url(#scenicBottomScrim)" />
+          <Rect x="0" y="610" width="390" height="234" fill="url(#scenicBottomScrim)" />
         </Svg>
       </View>
     </View>
@@ -699,11 +697,8 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const { width, height } = useWindowDimensions();
   const compact = width < 360 || height < 720;
 
-  // UI-thread Reanimated values for staggered Welcome choreography, rising Login sheet & error shake
-  const welcomeBrandOp = useSharedValue(reducedMotion ? 1 : 0);
-  const welcomeTitleY = useSharedValue(reducedMotion ? 0 : 22);
-  const welcomeTitleOp = useSharedValue(reducedMotion ? 1 : 0);
-  const welcomeCtaY = useSharedValue(reducedMotion ? 0 : 22);
+  // UI-thread Reanimated values for Welcome CTA entrance, rising Login sheet & error shake
+  const welcomeCtaY = useSharedValue(reducedMotion ? 0 : 20);
   const welcomeCtaOp = useSharedValue(reducedMotion ? 1 : 0);
   const arrowNudge = useSharedValue(0);
 
@@ -734,28 +729,19 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   useEffect(() => {
     if (step !== 'welcome' || introVisible) return;
     if (reducedMotion) {
-      welcomeBrandOp.set(1);
-      welcomeTitleY.set(0);
-      welcomeTitleOp.set(1);
       welcomeCtaY.set(0);
       welcomeCtaOp.set(1);
       arrowNudge.set(0);
       return;
     }
-    welcomeBrandOp.set(0);
-    welcomeTitleY.set(22);
-    welcomeTitleOp.set(0);
-    welcomeCtaY.set(22);
+    welcomeCtaY.set(20);
     welcomeCtaOp.set(0);
 
-    welcomeBrandOp.set(withTiming(1, { duration: 420, easing: EASE_OUT }));
-    welcomeTitleOp.set(withDelay(80, withTiming(1, { duration: 460, easing: EASE_OUT })));
-    welcomeTitleY.set(withDelay(80, withTiming(0, { duration: 520, easing: EASE_OUT })));
-    welcomeCtaOp.set(withDelay(260, withTiming(1, { duration: 460, easing: EASE_OUT })));
-    welcomeCtaY.set(withDelay(260, withTiming(0, { duration: 520, easing: EASE_OUT })));
+    welcomeCtaOp.set(withDelay(90, withTiming(1, { duration: 420, easing: EASE_OUT })));
+    welcomeCtaY.set(withDelay(90, withTiming(0, { duration: 480, easing: EASE_OUT })));
     arrowNudge.set(
       withDelay(
-        800,
+        650,
         withRepeat(
           withSequence(
             withTiming(4, { duration: 750, easing: Easing.inOut(Easing.sin) }),
@@ -771,11 +757,8 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
     introVisible,
     reducedMotion,
     step,
-    welcomeBrandOp,
     welcomeCtaOp,
     welcomeCtaY,
-    welcomeTitleOp,
-    welcomeTitleY,
   ]);
 
   useEffect(() => {
@@ -806,15 +789,6 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       ),
     );
   }, [reducedMotion, shakeX]);
-
-  const welcomeBrandStyle = useAnimatedStyle(() => ({
-    opacity: welcomeBrandOp.get(),
-  }));
-
-  const welcomeTitleStyle = useAnimatedStyle(() => ({
-    opacity: welcomeTitleOp.get(),
-    transform: [{ translateY: welcomeTitleY.get() }],
-  }));
 
   const welcomeCtaStyle = useAnimatedStyle(() => ({
     opacity: welcomeCtaOp.get(),
@@ -949,75 +923,39 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
             <View style={styles.welcomeContent}>
-              {/* Top-left Liquid Glass brand pill floating cleanly over misty sky */}
-              <Animated.View style={[styles.welcomeBrandRow, welcomeBrandStyle]}>
-                <View
-                  style={[
-                    styles.welcomeLogoPill,
-                    !useWelcomeNativeGlass && styles.welcomeLogoPillOptical,
-                    reduceTransparency && styles.welcomeLogoPillSolid,
+              {/* Single bottom-anchored iOS 26 Liquid Glass CTA over open wide-angle photography */}
+              <Animated.View style={welcomeCtaStyle}>
+                <MotionPressable
+                  haptic="medium"
+                  contentStyle={[
+                    styles.welcomeGlassCta,
+                    !useWelcomeNativeGlass && styles.welcomeGlassCtaOptical,
+                    reduceTransparency && styles.welcomeGlassCtaSolid,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Mekong Auto — Bắt đầu đăng nhập nhân viên"
+                  onPress={() => setStep('login')}
                 >
                   {useWelcomeNativeGlass && (
                     <GlassView
                       pointerEvents="none"
+                      isInteractive
                       colorScheme="light"
                       glassEffectStyle="regular"
-                      tintColor="rgba(255, 255, 255, 0.54)"
-                      style={styles.welcomeLogoGlassBg}
+                      tintColor="rgba(255, 255, 255, 0.72)"
+                      style={styles.welcomeCtaGlassBg}
                     />
                   )}
-                  <MekongBrand width={118} variant="light" />
-                </View>
-              </Animated.View>
-
-              <View style={styles.welcomeStageSpacer} />
-
-              {/* Bottom-anchored left-aligned editorial headline + single iOS 26 Liquid Glass CTA */}
-              <View style={styles.welcomeBottomStack}>
-                <Animated.View style={welcomeTitleStyle}>
-                  <Text
-                    accessibilityRole="header"
-                    accessibilityLabel="Mekong Auto — Vận hành chuẩn 3S"
-                    style={[styles.heroTitle, compact && styles.heroTitleCompact]}
-                  >
-                    {'Vận hành\nchuẩn 3S.'}
+                  <Text style={styles.getStartedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                    Bắt đầu
                   </Text>
-                </Animated.View>
-
-                <Animated.View style={welcomeCtaStyle}>
-                  <MotionPressable
-                    haptic="medium"
-                    contentStyle={[
-                      styles.welcomeGlassCta,
-                      !useWelcomeNativeGlass && styles.welcomeGlassCtaOptical,
-                      reduceTransparency && styles.welcomeGlassCtaSolid,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel="Bắt đầu đăng nhập nhân viên"
-                    onPress={() => setStep('login')}
-                  >
-                    {useWelcomeNativeGlass && (
-                      <GlassView
-                        pointerEvents="none"
-                        isInteractive
-                        colorScheme="light"
-                        glassEffectStyle="regular"
-                        tintColor="rgba(255, 255, 255, 0.72)"
-                        style={styles.welcomeCtaGlassBg}
-                      />
-                    )}
-                    <Text style={styles.getStartedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                      Bắt đầu
-                    </Text>
-                    <View style={styles.welcomeCtaArrowBadge}>
-                      <Animated.View style={arrowNudgeStyle}>
-                        <Ionicons name="arrow-forward" size={18} color={COLORS.white} accessible={false} />
-                      </Animated.View>
-                    </View>
-                  </MotionPressable>
-                </Animated.View>
-              </View>
+                  <View style={styles.welcomeCtaArrowBadge}>
+                    <Animated.View style={arrowNudgeStyle}>
+                      <Ionicons name="arrow-forward" size={18} color={COLORS.white} accessible={false} />
+                    </Animated.View>
+                  </View>
+                </MotionPressable>
+              </Animated.View>
             </View>
           </SafeAreaView>
         </View>
@@ -1312,37 +1250,8 @@ const styles = StyleSheet.create({
   welcomeContent: {
     flex: 1,
     paddingHorizontal: 22,
-    paddingTop: 14,
     paddingBottom: 20,
-    justifyContent: 'space-between',
-  },
-  welcomeBrandRow: {
-    alignItems: 'flex-start',
-  },
-  welcomeLogoPill: {
-    position: 'relative',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    borderCurve: 'continuous',
-    boxShadow: '0 6px 18px rgba(6, 28, 33, 0.14)',
-  },
-  welcomeLogoPillOptical: {
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.90)',
-  },
-  welcomeLogoPillSolid: {
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  welcomeLogoGlassBg: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: RADIUS.pill,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
+    justifyContent: 'flex-end',
   },
   scenicBackdropWrap: {
     ...StyleSheet.absoluteFill,
@@ -1355,28 +1264,6 @@ const styles = StyleSheet.create({
   scenicHeroImg: {
     width: '100%',
     height: '100%',
-  },
-  welcomeStageSpacer: {
-    flex: 1,
-  },
-  welcomeBottomStack: {
-    gap: 20,
-  },
-  heroTitle: {
-    fontSize: 38,
-    lineHeight: 43,
-    letterSpacing: -1.1,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.white,
-    textAlign: 'left',
-    textShadowColor: 'rgba(4, 16, 20, 0.36)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 10,
-  },
-  heroTitleCompact: {
-    fontSize: 33,
-    lineHeight: 38,
-    letterSpacing: -0.9,
   },
   btnGlossTrack: {
     position: 'absolute',
