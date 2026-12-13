@@ -41,7 +41,10 @@ if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg
   sudo chmod a+r /etc/apt/keyrings/docker.gpg
   ARCH="$(dpkg --print-architecture)"
-  CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME}")"
+  VERSION_CODENAME=""
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  CODENAME="${VERSION_CODENAME:-$(lsb_release -cs)}"
   echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu ${CODENAME} stable" \
     | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
   sudo apt-get update -qq
