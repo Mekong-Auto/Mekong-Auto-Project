@@ -47,6 +47,7 @@ import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffR
 import { hapticError, hapticMedium, hapticSelection, hapticSuccess } from '../utils/haptics';
 
 const CAMRY_STUDIO_HERO = require('../../assets/images/brand/camry-mineral-studio.jpg');
+const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 const EMBLEM_LIGHT = require('../../assets/images/brand/emblem-light.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const CAN_USE_NATIVE_LIQUID_GLASS =
@@ -421,11 +422,20 @@ function LiquidGlassRoleTray({
  * Emblem appears centered first, then smoothly glides left as "MekongAuto" slides
  * out cleanly from behind it.
  */
-function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
+function AuraLoginBrandReveal({
+  reducedMotion,
+  compact,
+}: {
+  reducedMotion: boolean;
+  compact: boolean;
+}) {
+  const targetWordWidth = compact ? 172 : 196;
+  const targetWordGap = compact ? 10 : 12;
+
   const emblemOp = useSharedValue(reducedMotion ? 1 : 0);
   const emblemScale = useSharedValue(reducedMotion ? 1 : 0.86);
-  const wordWidth = useSharedValue(reducedMotion ? 168 : 0);
-  const wordGap = useSharedValue(reducedMotion ? 10 : 0);
+  const wordWidth = useSharedValue(reducedMotion ? targetWordWidth : 0);
+  const wordGap = useSharedValue(reducedMotion ? targetWordGap : 0);
   const wordX = useSharedValue(reducedMotion ? 0 : -18);
   const wordOp = useSharedValue(reducedMotion ? 1 : 0);
 
@@ -433,19 +443,29 @@ function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
     if (reducedMotion) {
       emblemOp.set(1);
       emblemScale.set(1);
-      wordWidth.set(168);
-      wordGap.set(10);
+      wordWidth.set(targetWordWidth);
+      wordGap.set(targetWordGap);
       wordX.set(0);
       wordOp.set(1);
       return;
     }
     emblemOp.set(withTiming(1, { duration: 280, easing: EASE_OUT }));
     emblemScale.set(withSpring(1, { duration: 420, dampingRatio: 0.82 }));
-    wordWidth.set(withDelay(240, withTiming(168, { duration: 540, easing: EASE_OUT })));
-    wordGap.set(withDelay(240, withTiming(10, { duration: 460, easing: EASE_OUT })));
+    wordWidth.set(withDelay(240, withTiming(targetWordWidth, { duration: 540, easing: EASE_OUT })));
+    wordGap.set(withDelay(240, withTiming(targetWordGap, { duration: 460, easing: EASE_OUT })));
     wordX.set(withDelay(260, withTiming(0, { duration: 520, easing: EASE_OUT })));
     wordOp.set(withDelay(280, withTiming(1, { duration: 420, easing: EASE_OUT })));
-  }, [emblemOp, emblemScale, reducedMotion, wordGap, wordOp, wordWidth, wordX]);
+  }, [
+    emblemOp,
+    emblemScale,
+    reducedMotion,
+    targetWordGap,
+    targetWordWidth,
+    wordGap,
+    wordOp,
+    wordWidth,
+    wordX,
+  ]);
 
   const emblemStyle = useAnimatedStyle(() => ({
     opacity: emblemOp.get(),
@@ -466,18 +486,32 @@ function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
     <View style={styles.auraBrandRow} accessible accessibilityLabel="Mekong Auto 3S">
       <Animated.View style={emblemStyle}>
         <Image
-          source={EMBLEM_LIGHT}
-          style={styles.auraEmblemImg}
+          source={EMBLEM_DARK}
+          style={[styles.auraEmblemImg, compact && styles.auraEmblemImgCompact]}
           contentFit="contain"
           accessible={false}
         />
       </Animated.View>
       <Animated.View style={[styles.auraWordClip, wordClipStyle]}>
-        <Animated.View style={[styles.auraWordInner, wordTextStyle]}>
-          <Text style={styles.auraWordDark} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+        <Animated.View
+          style={[
+            styles.auraWordInner,
+            { width: targetWordWidth },
+            wordTextStyle,
+          ]}
+        >
+          <Text
+            style={[styles.auraWordWhite, compact && styles.auraWordCompact]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+          >
             Mekong
           </Text>
-          <Text style={styles.auraWordPeacock} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+          <Text
+            style={[styles.auraWordSeaGlass, compact && styles.auraWordCompact]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+          >
             Auto
           </Text>
         </Animated.View>
@@ -967,30 +1001,30 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
   return (
     <View style={styles.loginContainer}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={authOverlayPhase ? 'dark-content' : 'light-content'} />
       <View style={styles.loginTopMeshWrap}>
-        {/* Hybrid Luxury: Bright Porcelain & Sea-Glass Canopy smoothly bridging into Dashboard */}
+        {/* Bản 1 — Peacock Silk: Deep Peacock #062227 -> Login CTA #005F69 -> Sea-Glass mist */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
             <Defs>
-              <LinearGradient id="loginBase" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor="#D7ECF0" />
-                <Stop offset="58%" stopColor="#EBF5F7" />
-                <Stop offset="100%" stopColor="#F4F8F9" />
+              <LinearGradient id="loginBase" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor="#062227" />
+                <Stop offset="52%" stopColor="#005F69" />
+                <Stop offset="100%" stopColor="#288390" />
               </LinearGradient>
-              <RadialGradient id="loginOrbL" cx="18%" cy="14%" rx="58%" ry="60%">
-                <Stop offset="0%" stopColor="#77B2BD" stopOpacity="0.22" />
-                <Stop offset="65%" stopColor="#77B2BD" stopOpacity="0.06" />
-                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              <RadialGradient id="loginOrbR" cx="88%" cy="88%" rx="62%" ry="68%">
+                <Stop offset="0%" stopColor="#8FD4DF" stopOpacity="0.58" />
+                <Stop offset="55%" stopColor="#53A4B3" stopOpacity="0.22" />
+                <Stop offset="100%" stopColor="#005F69" stopOpacity="0" />
               </RadialGradient>
-              <RadialGradient id="loginOrbR" cx="84%" cy="76%" rx="52%" ry="52%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.72" />
-                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              <RadialGradient id="loginOrbL" cx="12%" cy="18%" rx="54%" ry="56%">
+                <Stop offset="0%" stopColor="#051B1F" stopOpacity="0.65" />
+                <Stop offset="100%" stopColor="#051B1F" stopOpacity="0" />
               </RadialGradient>
             </Defs>
             <Rect x="0" y="0" width="400" height="280" fill="url(#loginBase)" />
-            <Rect x="0" y="0" width="400" height="280" fill="url(#loginOrbL)" />
             <Rect x="0" y="0" width="400" height="280" fill="url(#loginOrbR)" />
+            <Rect x="0" y="0" width="400" height="280" fill="url(#loginOrbL)" />
           </Svg>
         </View>
 
@@ -1000,7 +1034,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
             styles.loginTopSafe,
             compact
               ? styles.loginTopSafeCompact
-              : { paddingBottom: Math.max(88, Math.round(height * 0.115)) },
+              : { paddingBottom: Math.max(82, Math.round(height * 0.105)) },
           ]}
         >
           <View style={styles.loginTopBar}>
@@ -1015,7 +1049,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 setStep('welcome');
               }}
             >
-              <Ionicons name="arrow-back" size={20} color={COLORS.ink} accessible={false} />
+              <Ionicons name="arrow-back" size={20} color={COLORS.white} accessible={false} />
             </Pressable>
             <View style={styles.loginHeaderSpacer} />
           </View>
@@ -1024,10 +1058,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               styles.loginBrandCenter,
               compact
                 ? styles.loginBrandCenterCompact
-                : { marginTop: Math.max(54, Math.round(height * 0.072)) },
+                : { marginTop: Math.max(46, Math.round(height * 0.062)) },
             ]}
           >
-            <AuraLoginBrandReveal reducedMotion={reducedMotion} />
+            <AuraLoginBrandReveal reducedMotion={reducedMotion} compact={compact} />
           </View>
         </SafeAreaView>
       </View>
@@ -1337,17 +1371,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  // --- Hybrid Luxury Login Screen (Bright Porcelain Sea-Glass Canopy + Rising White Sheet) ---
+  // --- Bản 1 — Peacock Silk Login Header (Deep Peacock #062227 -> #005F69 -> Sea-Glass mist) ---
   loginTopMeshWrap: {
     position: 'relative',
-    backgroundColor: '#EBF5F7',
+    backgroundColor: '#062227',
     overflow: 'hidden',
   },
   loginTopSafe: {
-    paddingBottom: 68,
+    paddingBottom: 64,
   },
   loginTopSafeCompact: {
-    paddingBottom: 46,
+    paddingBottom: 44,
   },
   loginTopBar: {
     flexDirection: 'row',
@@ -1360,22 +1394,21 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
+    borderColor: 'rgba(255, 255, 255, 0.30)',
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 4px 12px rgba(11, 42, 47, 0.08)',
   },
   loginHeaderSpacer: { width: 44 },
   loginBrandCenter: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 44,
+    marginTop: 40,
     marginBottom: 8,
   },
   loginBrandCenterCompact: {
-    marginTop: 22,
+    marginTop: 20,
     marginBottom: 4,
   },
   auraBrandRow: {
@@ -1384,8 +1417,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   auraEmblemImg: {
-    width: 44,
-    height: 31,
+    width: 56,
+    height: 39,
+  },
+  auraEmblemImgCompact: {
+    width: 48,
+    height: 34,
   },
   auraWordClip: {
     overflow: 'hidden',
@@ -1394,21 +1431,24 @@ const styles = StyleSheet.create({
   auraWordInner: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    width: 168,
   },
-  auraWordDark: {
+  auraWordWhite: {
     fontFamily: FONTS.extraBold,
-    fontSize: 27,
-    lineHeight: 32,
-    letterSpacing: -0.8,
-    color: COLORS.ink,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.6,
+    color: COLORS.white,
   },
-  auraWordPeacock: {
+  auraWordSeaGlass: {
     fontFamily: FONTS.extraBold,
-    fontSize: 27,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.6,
+    color: '#9BD9E3',
+  },
+  auraWordCompact: {
+    fontSize: 26,
     lineHeight: 32,
-    letterSpacing: -0.8,
-    color: COLORS.peacock,
   },
   loginSheet: {
     flex: 1,
@@ -1419,8 +1459,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
-    borderTopWidth: 1,
-    borderColor: COLORS.line,
     overflow: 'hidden',
     ...SHADOWS.modal,
   },
