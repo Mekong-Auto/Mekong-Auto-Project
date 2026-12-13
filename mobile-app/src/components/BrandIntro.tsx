@@ -14,8 +14,8 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { AUTOMOTIVE, COLORS, FONTS } from '../theme/tokens';
+import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { AUTOMOTIVE, FONTS } from '../theme/tokens';
 
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 
@@ -289,12 +289,18 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
           <Defs>
-            <RadialGradient id="splashMineralGlow" cx="50%" cy="44%" rx="68%" ry="46%">
-              <Stop offset="0%" stopColor="#113B42" stopOpacity="1" />
-              <Stop offset="56%" stopColor="#061316" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#050F11" stopOpacity="1" />
+            <LinearGradient id="splashPeacockBase" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#062126" stopOpacity="1" />
+              <Stop offset="54%" stopColor="#082A2F" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#133A41" stopOpacity="1" />
+            </LinearGradient>
+            <RadialGradient id="splashMineralGlow" cx="50%" cy="45%" rx="58%" ry="34%">
+              <Stop offset="0%" stopColor="#77B2BD" stopOpacity="0.22" />
+              <Stop offset="55%" stopColor="#77B2BD" stopOpacity="0.06" />
+              <Stop offset="100%" stopColor="#082A2F" stopOpacity="0" />
             </RadialGradient>
           </Defs>
+          <Rect x="0" y="0" width="400" height="844" fill="url(#splashPeacockBase)" />
           <Rect x="0" y="0" width="400" height="844" fill="url(#splashMineralGlow)" />
         </Svg>
       </View>
@@ -417,6 +423,6 @@ const styles = StyleSheet.create({
     fontSize: 31,
     lineHeight: 37,
     letterSpacing: -0.9,
-    color: COLORS.seaGlass,
+    color: '#8AC9D4',
   },
 });

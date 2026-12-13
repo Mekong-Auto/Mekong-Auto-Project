@@ -103,7 +103,7 @@ export const STAFF_CONTENT: ViewStyle = {
 
 export const AUTOMOTIVE = {
   midnight: '#0B2A2F',
-  authBackground: '#050F11',
+  authBackground: '#06181D',
   steel: '#526C70',
   canvas: '#F4F8F9',
   border: '#DDE9EC',
@@ -117,7 +117,7 @@ export const AUTOMOTIVE = {
   panelRadius: 22,
   surfaceGradient: 'linear-gradient(180deg, #F4F8F9 0%, #EDF4F6 100%)',
   stageGradient: 'linear-gradient(155deg, #F7FAFB 0%, #E6F0F2 100%)',
-  darkStageGradient: 'linear-gradient(180deg, #050F11 0%, #0A191C 52%, #050F11 100%)',
+  darkStageGradient: 'linear-gradient(180deg, #06181D 0%, #0A282E 52%, #143B42 86%, #18424A 100%)',
   canopyGradient: 'linear-gradient(180deg, #FFFFFF 0%, #F4FAFB 100%)',
   canopyTop: '#FFFFFF',
   canopyBottom: '#F4FAFB',

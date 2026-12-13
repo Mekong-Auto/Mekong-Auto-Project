@@ -509,6 +509,20 @@ function WelcomeStudioBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
 
   return (
     <Animated.View style={[styles.studioBackdropWrap, backdropStyle]} pointerEvents="none">
+      {/* Continuous Deep Peacock Mineral canvas matching top #06181D -> bottom #18424A floor */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="studioCanvasBase" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#06181D" />
+              <Stop offset="52%" stopColor="#0A282E" />
+              <Stop offset="86%" stopColor="#143B42" />
+              <Stop offset="100%" stopColor="#18424A" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="390" height="844" fill="url(#studioCanvasBase)" />
+        </Svg>
+      </View>
       <Image
         source={CAMRY_STUDIO_HERO}
         style={styles.studioHeroImg}
@@ -521,28 +535,18 @@ function WelcomeStudioBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
         <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id="studioTopFade" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#050F11" stopOpacity="1" />
-              <Stop offset="42%" stopColor="#050F11" stopOpacity="0.92" />
-              <Stop offset="100%" stopColor="#050F11" stopOpacity="0" />
+              <Stop offset="0%" stopColor="#06181D" stopOpacity="1" />
+              <Stop offset="42%" stopColor="#06181D" stopOpacity="0.92" />
+              <Stop offset="100%" stopColor="#06181D" stopOpacity="0" />
             </LinearGradient>
-            <LinearGradient id="studioBotFade" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#050F11" stopOpacity="0" />
-              <Stop offset="58%" stopColor="#050F11" stopOpacity="0.92" />
-              <Stop offset="100%" stopColor="#050F11" stopOpacity="1" />
-            </LinearGradient>
-            <LinearGradient id="studioLeftFade" x1="0%" y1="0%" x2="100%" y2="0%">
-              <Stop offset="0%" stopColor="#050F11" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#050F11" stopOpacity="0" />
-            </LinearGradient>
-            <LinearGradient id="studioRightFade" x1="0%" y1="0%" x2="100%" y2="0%">
-              <Stop offset="0%" stopColor="#050F11" stopOpacity="0" />
-              <Stop offset="100%" stopColor="#050F11" stopOpacity="1" />
-            </LinearGradient>
+            <RadialGradient id="studioBotFloorPool" cx="50%" cy="100%" rx="68%" ry="96%">
+              <Stop offset="0%" stopColor="#245963" stopOpacity="0.86" />
+              <Stop offset="55%" stopColor="#163C44" stopOpacity="0.94" />
+              <Stop offset="100%" stopColor="#143B42" stopOpacity="0" />
+            </RadialGradient>
           </Defs>
           <Rect x="0" y="0" width="390" height="128" fill="url(#studioTopFade)" />
-          <Rect x="0" y="716" width="390" height="128" fill="url(#studioBotFade)" />
-          <Rect x="0" y="0" width="16" height="844" fill="url(#studioLeftFade)" />
-          <Rect x="374" y="0" width="16" height="844" fill="url(#studioRightFade)" />
+          <Rect x="0" y="698" width="390" height="146" fill="url(#studioBotFloorPool)" />
         </Svg>
       </View>
     </Animated.View>
@@ -1270,7 +1274,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.9,
   },
   heroTitleMuted: {
-    color: '#95B8BF',
+    color: '#A8D5DD',
   },
   studioBackdropWrap: {
     ...StyleSheet.absoluteFill,
@@ -1319,16 +1323,16 @@ const styles = StyleSheet.create({
   getStartedText: {
     fontFamily: FONTS.extraBold,
     fontSize: 16,
-    color: '#072125',
+    color: '#062126',
     letterSpacing: -0.2,
   },
   getStartedCircle: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: 'rgba(119, 178, 189, 0.20)',
+    backgroundColor: 'rgba(119, 178, 189, 0.24)',
     borderWidth: 1,
-    borderColor: 'rgba(119, 178, 189, 0.42)',
+    borderColor: 'rgba(154, 210, 220, 0.50)',
     alignItems: 'center',
     justifyContent: 'center',
   },
