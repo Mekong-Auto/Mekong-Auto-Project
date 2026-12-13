@@ -15,7 +15,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   GlassView,
@@ -685,6 +685,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
   const router = useRouter();
   const { showModal } = useLuxuryModal();
+  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const compact = width < 360 || height < 720;
 
@@ -1034,7 +1035,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
             styles.loginTopSafe,
             compact
               ? styles.loginTopSafeCompact
-              : { paddingBottom: Math.max(82, Math.round(height * 0.105)) },
+              : { paddingBottom: Math.max(40, Math.round(height * 0.048)) },
           ]}
         >
           <View style={styles.loginTopBar}>
@@ -1058,7 +1059,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               styles.loginBrandCenter,
               compact
                 ? styles.loginBrandCenterCompact
-                : { marginTop: Math.max(46, Math.round(height * 0.062)) },
+                : { marginTop: Math.max(10, Math.round(height * 0.016)) },
             ]}
           >
             <AuraLoginBrandReveal reducedMotion={reducedMotion} compact={compact} />
@@ -1072,7 +1073,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       >
         <Animated.View style={[styles.loginSheet, sheetAnimatedStyle]}>
           <ScrollView
-            contentContainerStyle={styles.loginSheetScroll}
+            contentContainerStyle={[
+              styles.loginSheetScroll,
+              { paddingBottom: Math.max(insets.bottom + 4, 16) },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -1378,17 +1382,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   loginTopSafe: {
-    paddingBottom: 64,
+    paddingBottom: 42,
   },
   loginTopSafeCompact: {
-    paddingBottom: 44,
+    paddingBottom: 32,
   },
   loginTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 6,
   },
   backCircleBtn: {
     width: 44,
@@ -1404,12 +1408,12 @@ const styles = StyleSheet.create({
   loginBrandCenter: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 40,
-    marginBottom: 8,
+    marginTop: 14,
+    marginBottom: 4,
   },
   loginBrandCenterCompact: {
-    marginTop: 20,
-    marginBottom: 4,
+    marginTop: 8,
+    marginBottom: 2,
   },
   auraBrandRow: {
     flexDirection: 'row',
@@ -1465,8 +1469,8 @@ const styles = StyleSheet.create({
   loginSheetScroll: {
     flexGrow: 1,
     paddingHorizontal: 24,
-    paddingTop: 26,
-    paddingBottom: 22,
+    paddingTop: 22,
+    paddingBottom: 16,
   },
   sheetHeading: {
     fontFamily: FONTS.extraBold,
@@ -1481,7 +1485,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.muted,
     marginTop: 4,
-    marginBottom: 20,
+    marginBottom: 14,
   },
   formBlock: { gap: 10 },
   inputShell: {
@@ -1528,7 +1532,8 @@ const styles = StyleSheet.create({
   forgotRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    marginTop: -2,
+    marginTop: -6,
+    marginBottom: -4,
   },
   forgotBtn: {
     minHeight: 44,
@@ -1560,7 +1565,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginVertical: 18,
+    marginVertical: 12,
   },
   dividerLine: {
     flex: 1,
@@ -1691,7 +1696,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 'auto',
-    paddingTop: 18,
+    paddingTop: 10,
   },
   signUpHint: {
     fontFamily: FONTS.medium,
