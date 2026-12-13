@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - WORKSHOP SERVICE DOCKERFILE (Java 21 LTS + Spring Boot)
 # Build context: ../../backend
@@ -18,12 +19,14 @@ COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
 # Cài đặt common-library và tải sẵn thư viện phụ thuộc của workshop-service vào cache
-RUN mvn -B -pl common-library -am install -DskipTests \
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl workshop-service dependency:go-offline
 
 # 2. Copy mã nguồn workshop-service và đóng gói file JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY workshop-service/src ./workshop-service/src
-RUN mvn -B -pl workshop-service package -DskipTests
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl workshop-service -am package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Giai đoạn chạy thực tế (Runtime Image gọn nhẹ, chạy bằng user không phải root)

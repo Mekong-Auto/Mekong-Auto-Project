@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - MOBILE WEB (iOS SAFARI / PWA) SERVER DOCKERFILE (SV10 DEVOPS)
 # Builds Expo Web static SPA from mobile-app/ with iOS Add-to-Home-Screen
@@ -7,15 +8,15 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm ci
+
+COPY . .
+
 ARG EXPO_PUBLIC_USE_MOCK_API=true
 ARG EXPO_PUBLIC_USE_MOCK_SOCKET=true
 ARG EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1
 ARG EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress
-
-COPY package.json package-lock.json ./
-RUN npm ci
-
-COPY . .
 
 ENV EXPO_PUBLIC_USE_MOCK_API=${EXPO_PUBLIC_USE_MOCK_API} \
     EXPO_PUBLIC_USE_MOCK_SOCKET=${EXPO_PUBLIC_USE_MOCK_SOCKET} \

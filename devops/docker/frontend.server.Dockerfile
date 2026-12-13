@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - FRONTEND PORTAL SERVER DOCKERFILE (SV10 DEVOPS)
 # Extends frontend build with compile-time VITE_* URLs for HTTPS deployment
@@ -6,6 +7,14 @@
 # =============================================================================
 FROM node:22-alpine AS build
 WORKDIR /app
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/customer-portal/package.json ./apps/customer-portal/package.json
+COPY apps/staff-portal/package.json ./apps/staff-portal/package.json
+COPY apps/admin-portal/package.json ./apps/admin-portal/package.json
+
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm ci
 
 ARG PORTAL_APP=staff-portal
 ARG VITE_AUTH_API_URL=https://api.mekongauto3s.id.vn
@@ -23,14 +32,6 @@ ENV VITE_AUTH_API_URL=${VITE_AUTH_API_URL} \
     VITE_PARTS_API_URL=${VITE_PARTS_API_URL} \
     VITE_FINANCE_API_URL=${VITE_FINANCE_API_URL} \
     VITE_WS_URL=${VITE_WS_URL}
-
-COPY package.json package-lock.json tsconfig.base.json ./
-COPY packages ./packages
-COPY apps/customer-portal/package.json ./apps/customer-portal/package.json
-COPY apps/staff-portal/package.json ./apps/staff-portal/package.json
-COPY apps/admin-portal/package.json ./apps/admin-portal/package.json
-
-RUN npm ci
 
 COPY apps/${PORTAL_APP} ./apps/${PORTAL_APP}
 

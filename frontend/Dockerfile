@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - FRONTEND PORTAL DOCKERFILE (React 19.3 + Vite + Nginx)
 # Build context: ../../frontend
@@ -5,15 +6,15 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-ARG PORTAL_APP=staff-portal
-
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/customer-portal/package.json ./apps/customer-portal/package.json
 COPY apps/staff-portal/package.json ./apps/staff-portal/package.json
 COPY apps/admin-portal/package.json ./apps/admin-portal/package.json
 
-RUN npm ci
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm ci
+
+ARG PORTAL_APP=staff-portal
 
 COPY apps/${PORTAL_APP} ./apps/${PORTAL_APP}
 
