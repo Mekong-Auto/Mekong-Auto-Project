@@ -2,14 +2,13 @@
 import { Platform, ViewStyle } from 'react-native';
 
 /**
- * Design Tokens Mekong Auto 3S — Graphite & Antique Brass (csstools.io · Leica / Polestar)
+ * Design Tokens Mekong Auto 3S — Showroom Luxury (Peacock #005F69 + Sea-Glass "N" #77B2BD + Porcelain Canopy)
  *
- *   Eerie Graphite   #141416 / #18181A  (soft matte dark canopy, auth hero, primary CTA)
- *   White Smoke      #F5F5F3 / #FDFDFC  (glare-free neutral daylight canvas & cards)
- *   Mist Stone       #EAEAE6 / #DFDFDA  (recessed trays & crisp architectural hairlines)
- *   Charcoal Gray    #626266            (calm secondary readable text)
- *   Antique Brass    #A67C52 / #875F37 / #D4B083  (warm living brass accent — 0% AI blue / 0% navy)
- *   Sage & Earth     #2D6A4F (Success) · #B8860B (Warning) · #B83B3B (Alert) · #5E6461 (Moss Info)
+ *   60% Bright Porcelain Canvas : #F4F8F9 canvas · #FFFFFF cards · #E6F0F2 recessed trays · #DDE9EC hairlines
+ *   22% Brand Cool Spectrum     : #005F69 Mekong Peacock (186°, AAA primary CTA) + #77B2BD Sea-Glass "N" (189°, gradient/tint/rim)
+ *   12% Warm Brass Counterpoint : #9C6B3B Antique Brass · #F8F2EA wash · #DEC8B0 rim (Recall & Selected Lead)
+ *    6% Functional Semantics    : #1C2022 Charcoal (Login & License Plate) · #157A5E Pine Emerald (Complete/Live) · #C4513A Terracotta (Hot/Alert)
+ *   0% AI Navy / 0% Generic SaaS Blue
  */
 
 export const FONTS = {
@@ -21,69 +20,79 @@ export const FONTS = {
 } as const;
 
 export const COLORS = {
-  // --- Graphite & White Smoke Neutral Core ---
-  ink: '#18181A',
-  ink2: '#242428',
-  ink3: '#343439',
+  // --- Deep Architectural Mineral Ink & Charcoal Core ---
+  ink: '#0B2A2F',
+  ink2: '#1C2022',
+  ink3: '#2B4549',
+  charcoal: '#1C2022', // Reserved for Welcome/Login CTAs & Vietnamese License Plates
 
-  // --- Antique Brass & Bronze Umber Living Accent (0% AI blue / 0% navy) ---
-  accent: '#A67C52',
-  accentDark: '#875F37',
+  // --- Brand Cool Spectrum: Mekong Peacock (186°) + Sea-Glass "N" (189°) ---
+  peacock: '#005F69',       // Primary CTA surface (7.39:1 AAA vs white)
+  peacockDark: '#00474F',   // Deep text on soft Sea-Glass surfaces (6.74:1+ AA+)
+  peacockPressed: '#004C54',
+  seaGlass: '#77B2BD',      // Exact lower-half "N" hue (189°, mid-tone gradient & active border)
+  seaGlassDeep: '#5F9CA8',
+  seaGlassSoft: '#EDF6F8',  // Soft tinted active chip, secondary action & KPI surface
+  seaGlassBorder: '#C3DFE5',
+
+  // --- Warm Antique Brass Counterpoint (Recall, Selected Lead, Warm Highlights) ---
+  accent: '#9C6B3B',
+  accentDark: '#7A4F26',
   accentLight: '#D4B083',
-  accentSoft: '#F6F1EA',
-  accentBorder: '#E2D4C3',
+  accentSoft: '#F8F2EA',
+  accentBorder: '#DEC8B0',
 
-  // --- Backwards-compatible brand aliases mapped cleanly to Brass & Graphite ---
-  brand50: '#F6F1EA',
-  brand200: '#E2D4C3',
-  brand300: '#D4B083',
-  brand600: '#875F37', // Bronze Umber links & accents (5.4:1 AA+ on soft white)
-  brand700: '#18181A', // Primary Graphite CTA surface
-  mist: '#F5F5F3',     // White Smoke daylight canvas
-  mist2: '#EAEAE6',    // Mist Stone recessed pill/tray
-  muted: '#626266',    // Charcoal Gray muted text
-  line: '#DFDFDA',     // Crisp stone hairline border
+  // --- Backwards-compatible brand aliases mapped cleanly to Peacock & Sea-Glass ---
+  brand50: '#EDF6F8',
+  brand200: '#C3DFE5',
+  brand300: '#77B2BD',
+  brand600: '#005F69', // Primary links & interactive accents (7.39:1 AAA on white)
+  brand700: '#005F69', // Primary Staff CTA surface (Mekong Peacock)
+  mist: '#F4F8F9',     // Bright Porcelain daylight canvas
+  mist2: '#E6F0F2',    // Recessed porcelain-mist tray / segment track
+  muted: '#526C70',    // Calm readable metadata ink (5.7:1 AA+ on white)
+  line: '#DDE9EC',     // Crisp architectural porcelain hairline
 
   // --- Backwards-compatible aliases across all screens ---
-  text: '#18181A',
+  text: '#0B2A2F',
   white: '#FFFFFF',
-  blue: '#875F37',
-  bg: '#F5F5F3',
-  placeholder: '#707075',
-  pillSurface: '#EAEAE6',
+  blue: '#005F69',
+  bg: '#F4F8F9',
+  placeholder: '#637C80',
+  pillSurface: '#E6F0F2',
 
-  surface: '#FDFDFC',
-  surfaceSubtle: '#F8F8F6',
-  inputBg: '#FDFDFC',
-  border: '#DFDFDA',
-  borderInput: '#D6D6D0',
-  brandBlue: '#875F37',
-  brandBlueSoft: '#F6F1EA',
-  brandBlueBorder: '#E2D4C3',
+  surface: '#FFFFFF',
+  surfaceSubtle: '#F7FAFB',
+  inputBg: '#F7FAFB',
+  border: '#DDE9EC',
+  borderInput: '#CFE0E4',
+  brandBlue: '#005F69',
+  brandBlueSoft: '#EDF6F8',
+  brandBlueBorder: '#77B2BD',
 
-  // --- Natural Earthy Semantic Status (Sage Myrtle / Goldenrod / Brick Red / Moss Gray) ---
-  success: '#2D6A4F',
-  successStrong: '#1E4D38',
-  successBg: '#DCEEE5',
-  successSoft: '#EEF6F1',
+  // --- Functional Semantic Status (Pine Emerald / Warm Brass / Terracotta) ---
+  success: '#157A5E',
+  successStrong: '#11644D',
+  successBg: '#B7E4D5',
+  successSoft: '#EAF9F4',
 
-  error: '#B83B3B',
-  errorBright: '#CC4C4C',
-  errorBg: '#F7DADA',
-  errorSoft: '#FCEFEF',
+  error: '#C4513A',
+  errorBright: '#D6634B',
+  errorBg: '#F0C5BC',
+  errorSoft: '#FDF0ED',
 
-  warning: '#9A6F08',
-  warningBright: '#B8860B',
-  warningBg: '#F7ECCB',
-  warningSoft: '#FAF5E6',
+  warning: '#8A5A20',
+  warningBright: '#B07B3C',
+  warningBg: '#E6CFAF',
+  warningSoft: '#F8F2EA',
 
-  info: '#5E6461',
-  infoBg: '#EFEFEA',
+  info: '#526C70',
+  infoBg: '#E6F0F2',
 
-  backdrop: 'rgba(20, 20, 22, 0.62)',
-  navy: '#18181A',
-  navyLine: '#2E2E33',
-  navyMuted: '#A1A1AA',
+  backdrop: 'rgba(11, 42, 47, 0.56)',
+  navy: '#0B2A2F',
+  navyLine: '#2B4549',
+  navyMuted: '#526C70',
 } as const;
 
 export const STAFF_CONTENT: ViewStyle = {
@@ -93,29 +102,32 @@ export const STAFF_CONTENT: ViewStyle = {
 };
 
 export const AUTOMOTIVE = {
-  midnight: '#18181A',
+  midnight: '#0B2A2F',
   authBackground: '#141416',
-  steel: '#626266',
-  canvas: '#F5F5F3',
-  border: '#DFDFDA',
-  glass: 'rgba(253, 253, 252, 0.94)',
+  steel: '#526C70',
+  canvas: '#F4F8F9',
+  border: '#DDE9EC',
+  glass: 'rgba(255, 255, 255, 0.94)',
   glassHighlight: '#FFFFFF',
-  active: '#EAEAE6',
-  blue: '#875F37',
-  accent: '#A67C52',
+  active: '#E6F0F2',
+  blue: '#005F69',
+  accent: '#9C6B3B',
   accentLight: '#D4B083',
-  stage: '#ECECE8',
+  stage: '#ECF3F5',
   panelRadius: 22,
-  surfaceGradient: 'linear-gradient(180deg, #F5F5F3 0%, #F0F0EC 100%)',
-  stageGradient: 'linear-gradient(155deg, #F8F8F6 0%, #EAEAE6 100%)',
+  surfaceGradient: 'linear-gradient(180deg, #F4F8F9 0%, #EDF4F6 100%)',
+  stageGradient: 'linear-gradient(155deg, #F7FAFB 0%, #E6F0F2 100%)',
   darkStageGradient: 'linear-gradient(150deg, #222226 0%, #141416 100%)',
-  canopyGradient: 'linear-gradient(180deg, #141416 0%, #1A1A1E 58%, #202024 100%)',
-  canopyGlass: 'rgba(255, 255, 255, 0.07)',
-  canopyGlassActive: 'rgba(255, 255, 255, 0.16)',
-  canopyLine: 'rgba(255, 255, 255, 0.12)',
-  canopyRim: 'rgba(255, 255, 255, 0.24)',
-  canopyMuted: '#A1A1AA',
-  canopyAccent: '#D4B083',
+  canopyGradient: 'linear-gradient(180deg, #FFFFFF 0%, #F4FAFB 100%)',
+  canopyTop: '#FFFFFF',
+  canopyBottom: '#F4FAFB',
+  canopyBorder: '#D4E6EA',
+  canopyGlass: '#EDF6F8',
+  canopyGlassActive: '#E2F1F4',
+  canopyLine: '#C3DFE5',
+  canopyRim: '#D4E6EA',
+  canopyMuted: '#526C70',
+  canopyAccent: '#77B2BD',
 } as const;
 
 export const SPACING = {
@@ -219,9 +231,9 @@ export const HIT_SLOP = {
 export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
   card: Platform.select({
     ios: {
-      shadowColor: '#0E0F11',
+      shadowColor: '#0B2A2F',
       shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.04,
+      shadowOpacity: 0.05,
       shadowRadius: 8,
     },
     android: { elevation: 1 },
@@ -229,7 +241,7 @@ export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
   }) as ViewStyle,
   modal: Platform.select({
     ios: {
-      shadowColor: '#0E0F11',
+      shadowColor: '#0B2A2F',
       shadowOffset: { width: 0, height: 14 },
       shadowOpacity: 0.16,
       shadowRadius: 28,
@@ -239,7 +251,7 @@ export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
   }) as ViewStyle,
   floating: Platform.select({
     ios: {
-      shadowColor: '#0E0F11',
+      shadowColor: '#0B2A2F',
       shadowOffset: { width: 0, height: 8 },
       shadowOpacity: 0.12,
       shadowRadius: 18,

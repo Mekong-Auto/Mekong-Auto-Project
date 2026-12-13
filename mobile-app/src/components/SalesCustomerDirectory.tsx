@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
   submit: { margin: 3, backgroundColor: COLORS.brand700, borderRadius: RADIUS.sm },
   sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginVertical: SPACING.md },
   sort: { borderColor: AUTOMOTIVE.border, borderWidth: 1, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md },
-  selected: { borderColor: COLORS.accentBorder, backgroundColor: COLORS.accentSoft },
+  selected: { borderColor: COLORS.seaGlass, borderWidth: 1.5, backgroundColor: COLORS.seaGlassSoft },
   panel: {
     padding: SPACING.lg, backgroundColor: COLORS.white, borderWidth: 1,
     borderColor: AUTOMOTIVE.border, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
     minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center',
     gap: SPACING.xs, paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,
   },
-  link: { ...TYPOGRAPHY.bodyBold, color: COLORS.accentDark },
+  link: { ...TYPOGRAPHY.bodyBold, color: COLORS.peacock },
   detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
   contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
 });

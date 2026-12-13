@@ -203,13 +203,13 @@ function LiquidDockTabSlot({
       accessibilityLabel={label}
     >
       <Animated.View style={[styles.tabSlotContent, slotScaleStyle]}>
-        {/* Icon crossfade: muted hairline outline -> crisp solid Obsidian when droplet covers slot */}
+        {/* Icon crossfade: calm mineral outline -> crisp solid Peacock when droplet covers slot */}
         <View style={styles.tabIconBox}>
           <Animated.View style={[styles.tabLayerCenter, inactiveLayerStyle]}>
             <Ionicons name={icon} size={19} color={COLORS.muted} accessible={false} />
           </Animated.View>
           <Animated.View style={[styles.tabLayerCenter, activeLayerStyle]}>
-            <Ionicons name={solidIcon} size={19} color={COLORS.ink} accessible={false} />
+            <Ionicons name={solidIcon} size={19} color={COLORS.peacock} accessible={false} />
           </Animated.View>
         </View>
 
@@ -502,10 +502,10 @@ export function AnimatedDockTabs<T extends string>({
           <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
             <Defs>
               <LinearGradient id="dockLensDispersion" x1="0%" y1="0%" x2="100%" y2="100%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                <Stop offset="34%" stopColor="#F3E6D3" stopOpacity="0.38" />
-                <Stop offset="68%" stopColor="#EFECE6" stopOpacity="0.24" />
-                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.82" />
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.90" />
+                <Stop offset="36%" stopColor="#77B2BD" stopOpacity="0.34" />
+                <Stop offset="70%" stopColor="#EDF6F8" stopOpacity="0.28" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.86" />
               </LinearGradient>
             </Defs>
             <Rect x="0" y="0" width="120" height="56" fill="url(#dockLensDispersion)" />
@@ -560,9 +560,9 @@ export function AnimatedDockTabs<T extends string>({
                 <Svg width="100%" height="100%" viewBox="0 0 360 66" preserveAspectRatio="none">
                   <Defs>
                     <LinearGradient id="dockShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                      <Stop offset="45%" stopColor="#F5F5F3" stopOpacity="0.64" />
-                      <Stop offset="100%" stopColor="#EAEAE6" stopOpacity="0.72" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.90" />
+                      <Stop offset="48%" stopColor="#F4FAFB" stopOpacity="0.72" />
+                      <Stop offset="100%" stopColor="#E6F0F2" stopOpacity="0.78" />
                     </LinearGradient>
                   </Defs>
                   <Rect x="0" y="0" width="360" height="66" fill="url(#dockShellGrad)" />
@@ -738,9 +738,9 @@ function LiquidSegmentSlot({
 }
 
 /**
- * Matte Obsidian Recessed Capsule + Draggable Translucent Liquid Glass Bubble:
- * - Dark Matte Obsidian track (#141519) echoes the StaffOverview canopy above and makes
- *   the translucent luminous Liquid Glass droplet pop with maximum optical clarity.
+ * Recessed Porcelain-Mist Capsule + Draggable Translucent White Crystal Liquid Glass Bubble:
+ * - Soft recessed porcelain track (#E6F0F2 + #CFE2E6 border) harmonizing with the Bản A Canopy
+ *   and highlighting the luminous White Crystal droplet with Sea-Glass "N" (#77B2BD) edge sheen.
  * - Supports 120fps finger scrubbing (1.05× glass bulge, rubber-band edge resistance,
  *   boundary haptic ticks, commit on release) alongside instant tap switching.
  */
@@ -976,7 +976,7 @@ export function SlidingSegmentControl<T extends string>({
             );
           })}
 
-        {/* Draggable translucent Liquid Glass bubble gliding over the dark Matte Obsidian track */}
+        {/* Draggable translucent White Crystal Liquid Glass bubble gliding over the Porcelain track */}
         {slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
@@ -991,9 +991,9 @@ export function SlidingSegmentControl<T extends string>({
               <>
                 <GlassView
                   isInteractive
-                  colorScheme="dark"
+                  colorScheme="light"
                   glassEffectStyle="clear"
-                  tintColor="rgba(255, 255, 255, 0.16)"
+                  tintColor="rgba(255, 255, 255, 0.72)"
                   style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
                 />
                 <Animated.View
@@ -1014,23 +1014,22 @@ export function SlidingSegmentControl<T extends string>({
                     <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                       <Defs>
                         <LinearGradient id={`segBody-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
-                          <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.14" />
-                          <Stop offset="62%" stopColor="#FFFFFF" stopOpacity="0.08" />
-                          <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0.18" />
-                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.30" />
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+                          <Stop offset="28%" stopColor="#FFFFFF" stopOpacity="0.86" />
+                          <Stop offset="66%" stopColor="#EDF6F8" stopOpacity="0.72" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.94" />
                         </LinearGradient>
                         <LinearGradient id={`segMeniscus-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.38" />
-                          <Stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.08" />
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+                          <Stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.32" />
                           <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                         </LinearGradient>
                         <RadialGradient id={`segCausticL-${gradUid}`} cx="16%" cy="12%" rx="44%" ry="66%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
                           <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                         </RadialGradient>
                         <RadialGradient id={`segCausticR-${gradUid}`} cx="86%" cy="92%" rx="42%" ry="64%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                          <Stop offset="0%" stopColor="#EDF6F8" stopOpacity="0.85" />
                           <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                         </RadialGradient>
                       </Defs>
@@ -1046,10 +1045,10 @@ export function SlidingSegmentControl<T extends string>({
                     <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                       <Defs>
                         <LinearGradient id={`segDisp-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
-                          <Stop offset="36%" stopColor="#E6CFAF" stopOpacity="0.20" />
-                          <Stop offset="70%" stopColor="#E8E6E1" stopOpacity="0.12" />
-                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.30" />
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.86" />
+                          <Stop offset="36%" stopColor="#77B2BD" stopOpacity="0.34" />
+                          <Stop offset="70%" stopColor="#EDF6F8" stopOpacity="0.24" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.82" />
                         </LinearGradient>
                       </Defs>
                       <Rect x="0" y="0" width="160" height="54" fill={`url(#segDisp-${gradUid})`} />
@@ -1094,10 +1093,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: OVERSCROLL_CURTAIN_HEIGHT,
-    backgroundColor: '#141416',
+    backgroundColor: AUTOMOTIVE.canopyTop,
   },
   vehicleStage: {
-    backgroundColor: '#ECECE8',
+    backgroundColor: AUTOMOTIVE.stage,
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
   },
@@ -1106,7 +1105,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderRadius: 7,
     borderWidth: 1.5,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.charcoal,
     padding: 2,
   },
   plateOuterCompact: {
@@ -1117,7 +1116,7 @@ const styles = StyleSheet.create({
   plateInner: {
     borderRadius: 4,
     borderWidth: 0.75,
-    borderColor: 'rgba(17, 17, 19, 0.25)',
+    borderColor: 'rgba(28, 32, 34, 0.28)',
     paddingHorizontal: 9,
     paddingVertical: 3,
     backgroundColor: COLORS.white,
@@ -1132,7 +1131,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     letterSpacing: 0.9,
     fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
+    color: COLORS.charcoal,
   },
   plateTextCompact: {
     fontSize: 12,
@@ -1153,7 +1152,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 500,
     borderRadius: 34,
-    boxShadow: '0 14px 34px rgba(17, 17, 19, 0.14), 0 3px 10px rgba(17, 17, 19, 0.07)',
+    boxShadow: '0 14px 34px rgba(11, 42, 47, 0.13), 0 3px 10px rgba(11, 42, 47, 0.06)',
   },
   dockShellWrap: {
     position: 'relative',
@@ -1165,21 +1164,21 @@ const styles = StyleSheet.create({
     borderRadius: 34,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
+    borderColor: 'rgba(119, 178, 189, 0.42)',
   },
   dockOpticalShell: {
     ...StyleSheet.absoluteFill,
     borderRadius: 34,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(253, 253, 252, 0.74)',
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.94)',
+    borderColor: 'rgba(119, 178, 189, 0.44)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98), inset 0 -1px 1.5px rgba(24, 24, 26, 0.06), inset 0 0 0 1px rgba(24, 24, 26, 0.06)',
+      'inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98), inset 0 -1px 1.5px rgba(0, 95, 105, 0.06), inset 0 0 0 1px rgba(119, 178, 189, 0.14)',
   },
   dockSolidFallback: {
-    backgroundColor: '#F5F5F3',
+    backgroundColor: COLORS.mist,
     borderColor: COLORS.borderInput,
   },
   tabBar: {
@@ -1228,7 +1227,7 @@ const styles = StyleSheet.create({
   },
   bubbleSolidFallback: {
     backgroundColor: COLORS.white,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.seaGlass,
   },
   bubbleDragGlint: {
     ...StyleSheet.absoluteFill,
@@ -1281,26 +1280,26 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   tabTextActive: {
-    color: COLORS.ink,
+    color: COLORS.peacock,
     fontFamily: FONTS.bold,
   },
   segmentTrack: {
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: '#18181A',
+    backgroundColor: COLORS.mist2,
     borderCurve: 'continuous',
     padding: SEGMENT_PAD,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: '#CFE2E6',
     boxShadow:
-      '0 6px 18px rgba(24, 24, 26, 0.14), inset 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.08)',
+      'inset 0 2px 4px rgba(11, 42, 47, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.90)',
   },
   segmentDivider: {
     position: 'absolute',
     top: 12,
     bottom: 12,
     width: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    backgroundColor: 'rgba(0, 95, 105, 0.14)',
   },
   segmentDividerHidden: {
     opacity: 0,
@@ -1314,34 +1313,34 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   segmentBubbleElevation: {
-    boxShadow: '0 6px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)',
+    boxShadow: '0 4px 12px rgba(0, 71, 79, 0.11), 0 1px 3px rgba(0, 71, 79, 0.06)',
   },
   segmentNativeGlass: {
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
+    borderColor: 'rgba(119, 178, 189, 0.55)',
   },
   segmentNativeDragRim: {
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
     borderWidth: 1.25,
-    borderColor: 'rgba(255, 255, 255, 0.58)',
-    boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 1.5px rgba(255, 255, 255, 0.65)',
+    borderColor: COLORS.seaGlass,
+    boxShadow: '0 6px 16px rgba(0, 71, 79, 0.14), inset 0 1px 1.5px rgba(255, 255, 255, 0.95)',
   },
   segmentOpticalBubble: {
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
+    borderColor: 'rgba(119, 178, 189, 0.55)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 1.5px rgba(255, 255, 255, 0.48), inset 0 -1px 2px rgba(255, 255, 255, 0.16), inset 0 0 10px rgba(255, 255, 255, 0.06)',
+      'inset 0 1.5px 1.5px rgba(255, 255, 255, 1), inset 0 -1px 1.5px rgba(0, 95, 105, 0.06)',
   },
   segmentSolidFallback: {
-    backgroundColor: '#2A2C33',
-    borderColor: 'rgba(255, 255, 255, 0.38)',
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.seaGlass,
   },
   segmentItem: {
     flex: 1,
@@ -1394,28 +1393,28 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 20,
     fontVariant: ['tabular-nums'],
-    color: '#A1A1AA',
+    color: COLORS.ink3,
   },
   segmentCountActive: {
     fontFamily: FONTS.extraBold,
-    color: COLORS.white,
+    color: COLORS.peacock,
   },
   segmentLabel: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
     lineHeight: 15,
-    color: '#A1A1AA',
+    color: COLORS.muted,
     textAlign: 'center',
   },
   segmentSingleLabel: {
     fontFamily: FONTS.semibold,
     fontSize: 13,
     lineHeight: 18,
-    color: '#A1A1AA',
+    color: COLORS.muted,
     textAlign: 'center',
   },
   segmentLabelActive: {
-    color: COLORS.white,
+    color: COLORS.peacock,
     fontFamily: FONTS.bold,
   },
 });

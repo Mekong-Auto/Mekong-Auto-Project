@@ -16,6 +16,7 @@ import {
   Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Reanimated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -480,8 +481,8 @@ function TechnicianWorkScreen() {
       case 'IN_PROGRESS':
         return (
           <View style={[styles.badge, styles.badgeInProgress]}>
-            <View style={[styles.badgeDot, { backgroundColor: '#52B788' }]} />
-            <Text style={[styles.badgeText, { color: COLORS.white }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.peacock }]} />
+            <Text style={[styles.badgeText, { color: COLORS.peacockDark }]}>
               Đang sửa chữa
             </Text>
           </View>
@@ -665,27 +666,41 @@ function TechnicianWorkScreen() {
                 <Ionicons
                   name="stopwatch-outline"
                   size={15}
-                  color={task.status === 'PAUSED' ? '#E9C46A' : '#D4B083'}
+                  color={task.status === 'PAUSED' ? COLORS.warning : COLORS.peacock}
                   accessible={false}
                 />
                 <Text style={styles.liveClockTitle}>
                   {task.status === 'PAUSED' ? 'ĐÃ TẠM DỪNG' : 'ĐANG THỰC HIỆN'}
                 </Text>
               </View>
-              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: '#E9C46A' }]}>
+              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: COLORS.warning }]}>
                 {formatDurationClock(elapsedSeconds)} / {task.standard_labor_hours}h
               </Text>
             </View>
             <View style={styles.liveClockTrack}>
-              <View
-                style={[
-                  styles.liveClockFill,
-                  {
-                    width: `${Math.max(progressRatio, 18)}%`,
-                    backgroundColor: task.status === 'PAUSED' ? '#E9C46A' : '#52B788',
-                  },
-                ]}
-              />
+              {task.status === 'PAUSED' ? (
+                <View
+                  style={[
+                    styles.liveClockFill,
+                    {
+                      width: `${Math.max(progressRatio, 18)}%`,
+                      backgroundColor: COLORS.warningBright,
+                    },
+                  ]}
+                />
+              ) : (
+                <View style={[styles.liveClockFill, { width: `${Math.max(progressRatio, 18)}%`, overflow: 'hidden' }]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 200 6" preserveAspectRatio="none">
+                    <Defs>
+                      <LinearGradient id={`techProg-${task.task_id}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                        <Stop offset="0%" stopColor={COLORS.peacock} />
+                        <Stop offset="100%" stopColor={COLORS.seaGlass} />
+                      </LinearGradient>
+                    </Defs>
+                    <Rect x="0" y="0" width="200" height="6" fill={`url(#techProg-${task.task_id})`} />
+                  </Svg>
+                </View>
+              )}
             </View>
           </View>
         )}
@@ -838,7 +853,7 @@ function TechnicianWorkScreen() {
               onRefresh();
             }}
           >
-            <Ionicons name="refresh-outline" size={16} color={COLORS.white} accessible={false} />
+            <Ionicons name="refresh-outline" size={16} color={COLORS.peacockDark} accessible={false} />
             <Text style={styles.canopyReloadText}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
           </TouchableOpacity>
         }
@@ -1083,11 +1098,11 @@ function TechnicianWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.ink]}
+              colors={[COLORS.peacock]}
               progressBackgroundColor={COLORS.white}
-              tintColor="#E4E4E7"
+              tintColor={COLORS.peacock}
               title="Đang làm mới tiến độ 25 khoang xưởng..."
-              titleColor="#A1A1AA"
+              titleColor={COLORS.muted}
             />
           }
         />
@@ -1121,7 +1136,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.peacock,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.sm,
     paddingHorizontal: 14,
@@ -1159,11 +1174,11 @@ const styles = StyleSheet.create({
     borderColor: AUTOMOTIVE.border,
   },
   taskCardActive: {
-    borderColor: COLORS.ink,
+    borderColor: COLORS.seaGlass,
     borderWidth: 1.5,
   },
   taskCardHighlighted: {
-    borderColor: COLORS.ink,
+    borderColor: COLORS.peacock,
     borderWidth: 2,
   },
   cardTopRow: {
@@ -1182,14 +1197,16 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   bayTag: {
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlass,
     paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingVertical: 5,
     borderRadius: 8,
   },
   bayTagText: {
     fontFamily: FONTS.extraBold,
-    color: COLORS.white,
+    color: COLORS.peacockDark,
     fontSize: 12,
     letterSpacing: 0.5,
     fontVariant: ['tabular-nums'],
@@ -1204,8 +1221,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeInProgress: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
   },
   badgeDot: {
     width: 6,
@@ -1300,10 +1317,10 @@ const styles = StyleSheet.create({
   liveClockBox: {
     marginTop: SPACING.md,
     padding: 13,
-    backgroundColor: AUTOMOTIVE.authBackground,
+    backgroundColor: COLORS.seaGlassSoft,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: '#2A2A2E',
+    borderColor: COLORS.seaGlassBorder,
   },
   liveClockTop: {
     flexDirection: 'row',
@@ -1320,17 +1337,17 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 12,
     letterSpacing: 0.6,
-    color: '#A1A1AA',
+    color: COLORS.muted,
   },
   liveClockValue: {
     fontFamily: FONTS.extraBold,
     fontSize: 15,
     fontVariant: ['tabular-nums'],
-    color: COLORS.white,
+    color: COLORS.ink,
   },
   liveClockTrack: {
-    height: 5,
-    backgroundColor: '#27272A',
+    height: 6,
+    backgroundColor: COLORS.mist2,
     borderRadius: RADIUS.pill,
     overflow: 'hidden',
   },
@@ -1571,13 +1588,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: COLORS.seaGlassSoft,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.26)',
+    borderColor: COLORS.seaGlassBorder,
   },
   canopyReloadText: {
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.peacockDark,
     fontSize: 12,
   },
   taskBlockedNotice: {

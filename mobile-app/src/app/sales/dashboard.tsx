@@ -1007,9 +1007,9 @@ function SalesWorkScreen() {
       );
     }
     return (
-      <View style={[styles.aiBadge, { backgroundColor: COLORS.mist2, borderColor: COLORS.line }]}>
-        <View style={[styles.aiDot, { backgroundColor: COLORS.muted }]} />
-        <Text style={[styles.aiBadgeText, { color: COLORS.ink }]}>
+      <View style={[styles.aiBadge, { backgroundColor: COLORS.seaGlassSoft, borderColor: COLORS.seaGlassBorder }]}>
+        <View style={[styles.aiDot, { backgroundColor: COLORS.seaGlass }]} />
+        <Text style={[styles.aiBadgeText, { color: COLORS.peacockDark }]}>
           Lạnh · {score}đ
         </Text>
       </View>
@@ -1164,11 +1164,11 @@ function SalesWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.ink]}
+              colors={[COLORS.peacock]}
               progressBackgroundColor={COLORS.white}
-              tintColor="#E4E4E7"
+              tintColor={COLORS.peacock}
               title={showHistory ? 'Đang tải danh sách phiếu…' : 'Đang đồng bộ danh sách Lead và Kho VIN…'}
-              titleColor="#A1A1AA"
+              titleColor={COLORS.muted}
             />
           }
         >
@@ -1208,7 +1208,7 @@ function SalesWorkScreen() {
                     onPress={() => handleSwitchTab('INVENTORY')}
                   >
                     <Text style={styles.featuredActionText}>Kho VIN</Text>
-                    <Ionicons name="arrow-forward" color={COLORS.ink} size={15} accessible={false} />
+                    <Ionicons name="arrow-forward" color={COLORS.peacockDark} size={15} accessible={false} />
                   </MotionPressable>
                 </View>
               </View>
@@ -1343,12 +1343,24 @@ function SalesWorkScreen() {
                 <View style={styles.chipFilterRow}>
                   {leadChips.map((chip) => {
                     const isActive = leadFilter === chip.key;
+                    const activeChipStyle =
+                      chip.key === 'HOT'
+                        ? styles.filterChipActiveHot
+                        : chip.key === 'WARM'
+                        ? styles.filterChipActiveWarm
+                        : styles.filterChipActive;
+                    const activeTextStyle =
+                      chip.key === 'HOT'
+                        ? styles.filterChipTextActiveHot
+                        : chip.key === 'WARM'
+                        ? styles.filterChipTextActiveWarm
+                        : styles.filterChipTextActive;
                     return (
                       <TouchableOpacity
                         key={chip.key}
                         style={[
                           styles.filterChip,
-                          isActive && styles.filterChipActive,
+                          isActive && activeChipStyle,
                         ]}
                         accessibilityRole="button" accessibilityState={{ selected: isActive }}
                         onPress={() => {
@@ -1360,7 +1372,7 @@ function SalesWorkScreen() {
                           maxFontSizeMultiplier={MOTION.maxFontScale}
                           style={[
                             styles.filterChipText,
-                            isActive && styles.filterChipTextActive,
+                            isActive && activeTextStyle,
                           ]}
                         >
                           {chip.label}
@@ -1407,7 +1419,7 @@ function SalesWorkScreen() {
                                 <Ionicons
                                   name="checkmark-circle"
                                   size={16}
-                                  color={COLORS.ink}
+                                  color={COLORS.accent}
                                 />
                               )}
                               <Text style={styles.leadName}>{lead.customer_name}</Text>
@@ -1431,7 +1443,7 @@ function SalesWorkScreen() {
                               accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
                               onPress={() => handleCallLead(lead.customer_phone)}
                             >
-                              <Ionicons name="call-outline" size={16} color={COLORS.ink} />
+                              <Ionicons name="call-outline" size={16} color={COLORS.peacock} />
                               <Text style={styles.callChipBtnText}>
                                 {lead.customer_phone}
                               </Text>
@@ -1444,7 +1456,7 @@ function SalesWorkScreen() {
                               <Ionicons
                                 name="chatbubble-ellipses-outline"
                                 size={17}
-                                color={COLORS.ink}
+                                color={COLORS.peacock}
                               />
                             </TouchableOpacity>
                           </View>
@@ -1499,7 +1511,7 @@ function SalesWorkScreen() {
                       onPress={handleTakeLicensePhoto}
                       disabled={submittingTD}
                     >
-                      <Ionicons name="camera-outline" size={15} color={COLORS.white} />
+                      <Ionicons name="camera-outline" size={15} color={COLORS.peacockDark} />
                       <Text style={styles.photoBtnText}>Chụp bằng lái</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -1507,7 +1519,7 @@ function SalesWorkScreen() {
                       onPress={handlePickLicensePhoto}
                       disabled={submittingTD}
                     >
-                      <Ionicons name="images-outline" size={15} color={COLORS.text} accessible={false} />
+                      <Ionicons name="images-outline" size={15} color={COLORS.ink3} accessible={false} />
                       <Text style={styles.photoBtnOutlineText}>{USE_MOCK_API ? 'Chọn từ thư viện' : 'Chọn ảnh bằng lái'}</Text>
                     </TouchableOpacity>
                   </View>
@@ -1769,38 +1781,40 @@ const styles = StyleSheet.create({
     borderRadius: AUTOMOTIVE.panelRadius,
     overflow: 'hidden',
     marginBottom: SPACING.md,
-    backgroundColor: '#121316',
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: '#24252A',
-    ...SHADOWS.floating,
+    borderColor: COLORS.seaGlassBorder,
+    ...SHADOWS.card,
   },
   featuredHeaderRow: {
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
+    backgroundColor: AUTOMOTIVE.stage,
   },
   featuredCopy: { gap: 3 },
   featuredLabel: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     letterSpacing: 1.0,
-    color: '#A1A1AA',
+    color: COLORS.peacock,
   },
   featuredTitle: {
     fontFamily: FONTS.extraBold,
     fontSize: 25,
     lineHeight: 31,
     letterSpacing: -0.7,
-    color: COLORS.white,
+    color: COLORS.ink,
     marginTop: 2,
   },
   featuredTrim: {
     fontFamily: FONTS.medium,
     fontSize: 13,
     lineHeight: 18,
-    color: '#A1A1AA',
+    color: COLORS.muted,
   },
   featuredStage: {
     alignItems: 'center',
+    backgroundColor: AUTOMOTIVE.stage,
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.xs,
     paddingBottom: SPACING.sm,
@@ -1815,7 +1829,7 @@ const styles = StyleSheet.create({
     width: '72%',
     height: 1.5,
     borderRadius: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(0, 95, 105, 0.14)',
     marginTop: -4,
   },
   featuredFooter: {
@@ -1826,7 +1840,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.09)',
+    borderTopColor: COLORS.line,
   },
   featuredPrice: {
     flexShrink: 1,
@@ -1835,7 +1849,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     letterSpacing: -0.4,
     fontVariant: ['tabular-nums'],
-    color: COLORS.white,
+    color: COLORS.ink,
   },
   featuredAction: {
     flexDirection: 'row',
@@ -1845,13 +1859,15 @@ const styles = StyleSheet.create({
     minHeight: MOTION.touchMinSize,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
     borderRadius: RADIUS.pill,
   },
   featuredActionText: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    color: COLORS.ink,
+    color: COLORS.peacockDark,
   },
   historySegment: {
     marginBottom: SPACING.md,
@@ -1897,15 +1913,26 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 4,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
+    backgroundColor: COLORS.surfaceSubtle,
     borderWidth: 1,
     borderColor: COLORS.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   filterChipActive: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+    borderWidth: 1.5,
+  },
+  filterChipActiveHot: {
+    backgroundColor: COLORS.errorSoft,
+    borderColor: COLORS.error,
+    borderWidth: 1.5,
+  },
+  filterChipActiveWarm: {
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBright,
+    borderWidth: 1.5,
   },
   filterChipText: {
     textAlign: 'center',
@@ -1914,7 +1941,13 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   filterChipTextActive: {
-    color: COLORS.white,
+    color: COLORS.peacockDark,
+  },
+  filterChipTextActiveHot: {
+    color: COLORS.error,
+  },
+  filterChipTextActiveWarm: {
+    color: COLORS.warning,
   },
 
   searchBarWrap: {
@@ -1956,7 +1989,7 @@ const styles = StyleSheet.create({
   },
   resetFilterBtn: {
     marginTop: 12,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.peacock,
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: RADIUS.pill,
@@ -2021,7 +2054,7 @@ const styles = StyleSheet.create({
   leadQuickContactWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     justifyContent: 'space-between', borderTopColor: COLORS.line, borderTopWidth: 1, marginTop: SPACING.sm },
   callChipBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 },
-  callChipBtnText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.accentDark },
+  callChipBtnText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.peacockDark },
   smsChipBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 
   fieldLabel: {
@@ -2070,7 +2103,9 @@ const styles = StyleSheet.create({
   photoBtn: {
     flex: 1,
     height: 44,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
     borderRadius: RADIUS.pill,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -2079,14 +2114,15 @@ const styles = StyleSheet.create({
   },
   photoBtnText: {
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.peacockDark,
     fontSize: 12,
   },
   photoBtnOutline: {
     flex: 1,
     height: 44,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.borderInput,
     borderRadius: RADIUS.pill,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -2095,7 +2131,7 @@ const styles = StyleSheet.create({
   },
   photoBtnOutlineText: {
     fontFamily: FONTS.bold,
-    color: COLORS.text,
+    color: COLORS.ink3,
     fontSize: 12,
   },
 
@@ -2290,8 +2326,8 @@ const styles = StyleSheet.create({
     backgroundColor: AUTOMOTIVE.canvas,
   },
   variantSelectBtnActive: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
     borderWidth: 1.5,
   },
   quoteCarThumb: {

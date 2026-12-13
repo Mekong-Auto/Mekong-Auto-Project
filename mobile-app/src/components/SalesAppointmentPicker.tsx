@@ -214,9 +214,9 @@ const styles = StyleSheet.create({
   },
   day: { width: '14.2857%', minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   dayText: { color: COLORS.ink, fontFamily: FONTS.semibold, fontSize: 14.5 },
-  selectedHalo: { borderRadius: RADIUS.pill, padding: 3, backgroundColor: 'rgba(17, 17, 19, 0.14)' },
+  selectedHalo: { borderRadius: RADIUS.pill, padding: 3, backgroundColor: 'rgba(119, 178, 189, 0.28)' },
   selectedCircle: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.ink,
+    width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.peacock,
     alignItems: 'center', justifyContent: 'center',
   },
   selectedText: { color: COLORS.white, fontFamily: FONTS.bold, fontSize: 14 },
@@ -238,6 +238,6 @@ const styles = StyleSheet.create({
   action: { flex: 1, minHeight: 48, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
   cancel: { backgroundColor: COLORS.mist, borderWidth: 1, borderColor: COLORS.line },
   cancelText: { color: COLORS.ink, fontFamily: FONTS.bold, fontSize: 14 },
-  apply: { backgroundColor: COLORS.ink },
+  apply: { backgroundColor: COLORS.peacock },
   applyText: { color: COLORS.white, fontFamily: FONTS.bold, fontSize: 14 },
 });

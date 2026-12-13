@@ -82,7 +82,7 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
             <Text style={styles.link}>Gỡ khuyến mãi</Text>
           </Pressable>
         )}
-        {saving && <ActivityIndicator accessibilityLabel="Đang cập nhật báo giá" color={COLORS.ink} />}
+        {saving && <ActivityIndicator accessibilityLabel="Đang cập nhật báo giá" color={COLORS.peacock} />}
       </View>
       {writeError !== '' && <Text style={styles.note} accessibilityLiveRegion="polite">{writeError}</Text>}
       {open && (
@@ -94,7 +94,7 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
                 <Text style={styles.link}>Tải lại khuyến mãi</Text>
               </Pressable>
             </>
-          ) : !result ? <ActivityIndicator accessibilityLabel="Đang tải khuyến mãi" color={COLORS.ink} /> : (
+          ) : !result ? <ActivityIndicator accessibilityLabel="Đang tải khuyến mãi" color={COLORS.peacock} /> : (
             <>
               {result.items.length === 0 && <Text style={styles.note}>Trang này không có chương trình đang hiệu lực.</Text>}
               {result.items.map((item) => {
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   heading: { ...TYPOGRAPHY.h3, color: COLORS.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: SPACING.md },
   button: { minHeight: 44, justifyContent: 'center' },
-  link: { color: COLORS.ink, fontFamily: FONTS.bold, fontSize: 14 },
+  link: { color: COLORS.peacock, fontFamily: FONTS.bold, fontSize: 14 },
   note: { ...TYPOGRAPHY.caption, color: COLORS.muted },
   list: { gap: SPACING.xs },
   option: { minHeight: 48, justifyContent: 'center', paddingVertical: SPACING.sm, borderTopWidth: 1, borderColor: COLORS.border },

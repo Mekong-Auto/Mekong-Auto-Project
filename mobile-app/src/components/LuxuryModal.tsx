@@ -169,8 +169,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     }
     return (
-      <View style={[styles.iconCircle, { backgroundColor: COLORS.mist2 }]}>
-        <Ionicons name="help-outline" size={24} color={COLORS.ink} />
+      <View style={[styles.iconCircle, { backgroundColor: COLORS.seaGlassSoft }]}>
+        <Ionicons name="help-outline" size={24} color={COLORS.peacock} />
       </View>
     );
   };
@@ -381,14 +381,14 @@ const styles = StyleSheet.create({
   receiptCodeValue: { fontFamily: FONTS.extraBold, fontSize: 16, lineHeight: 22, color: COLORS.ink },
   receiptBadge: {
     maxWidth: '100%',
-    backgroundColor: COLORS.accentSoft,
+    backgroundColor: COLORS.seaGlassSoft,
     borderWidth: 1,
-    borderColor: COLORS.accentBorder,
+    borderColor: COLORS.seaGlassBorder,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
-  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.accentDark },
+  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.peacockDark },
   divider: { height: 1, backgroundColor: COLORS.line, marginVertical: SPACING.md },
   primaryBox: { gap: 3 },
   primaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
@@ -400,7 +400,7 @@ const styles = StyleSheet.create({
   labelColumn: { flex: 0.9 },
   rowValue: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text },
   valueColumn: { flex: 1.4, textAlign: 'right' },
-  rowValueHighlight: { color: COLORS.accentDark, fontFamily: FONTS.bold },
+  rowValueHighlight: { color: COLORS.peacockDark, fontFamily: FONTS.bold },
   receiptFooter: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: SPACING.md },
   timestampText: { flexShrink: 1, fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
   actionsStacked: { gap: SPACING.xs },

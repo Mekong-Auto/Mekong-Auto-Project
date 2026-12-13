@@ -740,7 +740,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: 1,
     borderTopColor: COLORS.warningBg,
-    backgroundColor: 'rgba(254, 243, 199, 0.45)',
+    backgroundColor: 'rgba(230, 207, 175, 0.34)',
   },
   arrowBtn: {
     width: 36,
@@ -879,8 +879,9 @@ const styles = StyleSheet.create({
     maxWidth: 210,
   },
   switcherPillActive: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBright,
+    borderWidth: 1.5,
   },
   switcherPillNum: {
     fontFamily: FONTS.extraBold,
@@ -888,7 +889,7 @@ const styles = StyleSheet.create({
     color: COLORS.warning,
   },
   switcherPillNumActive: {
-    color: '#FCD34D',
+    color: COLORS.warning,
   },
   switcherPillCode: {
     fontFamily: FONTS.semibold,
@@ -897,7 +898,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   switcherPillCodeActive: {
-    color: COLORS.white,
+    color: COLORS.ink,
+    fontFamily: FONTS.bold,
   },
   modalPagerBox: {
     marginTop: 12,
@@ -1063,7 +1065,7 @@ const styles = StyleSheet.create({
     flex: 1.5,
     minHeight: 48,
     borderRadius: 14,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.peacock,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,

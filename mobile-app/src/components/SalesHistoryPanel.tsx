@@ -51,7 +51,7 @@ export function SalesHistoryPanel({
     return (
       <View style={styles.panel}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
-          <Ionicons name="chevron-back" size={18} color={COLORS.ink} />
+          <Ionicons name="chevron-back" size={18} color={COLORS.peacock} />
           <Text style={styles.link}>Về danh sách</Text>
         </TouchableOpacity>
         <Text style={styles.title} accessibilityRole="header">{detailTitle}</Text>
@@ -78,8 +78,8 @@ export function SalesHistoryPanel({
             accessibilityState={{ busy: openingLicense, disabled: openingLicense }}
           >
             {openingLicense
-              ? <ActivityIndicator size="small" color={COLORS.ink} />
-              : <Ionicons name="image-outline" size={18} color={COLORS.ink} />}
+              ? <ActivityIndicator size="small" color={COLORS.peacock} />
+              : <Ionicons name="image-outline" size={18} color={COLORS.peacock} />}
             <Text style={styles.link}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
           </TouchableOpacity>
         )}
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   },
   title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   inlineButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: SPACING.xs },
-  link: { color: COLORS.ink, fontFamily: FONTS.bold },
+  link: { color: COLORS.peacock, fontFamily: FONTS.bold },
   search: {
     backgroundColor: AUTOMOTIVE.canvas, color: COLORS.text, minHeight: 48,
     paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
   code: { flexShrink: 1, color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
   listCode: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18 },
   badge: {
-    color: COLORS.ink, backgroundColor: COLORS.mist2,
+    color: COLORS.peacockDark, backgroundColor: COLORS.seaGlassSoft,
     paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
     fontSize: 12, fontFamily: FONTS.bold,
   },

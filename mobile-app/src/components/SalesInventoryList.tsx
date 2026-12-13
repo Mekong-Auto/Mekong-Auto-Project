@@ -56,11 +56,11 @@ const getColorSwatchHex = (colorName: string): string => {
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'd')
     .toLowerCase();
-  if (norm.includes('do')) return '#dc2626';
-  if (norm.includes('trang')) return '#f8fafc';
-  if (norm.includes('den')) return '#18181A';
-  if (norm.includes('xanh')) return '#2563eb';
-  return '#64748b';
+  if (norm.includes('do')) return '#B83B3B';
+  if (norm.includes('trang')) return '#F7FAFB';
+  if (norm.includes('den')) return '#1C2022';
+  if (norm.includes('xanh')) return '#1B5E7A';
+  return '#637C80';
 };
 
 export interface VinHoldSelection {
@@ -369,11 +369,11 @@ export function SalesInventoryList({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          colors={[COLORS.ink]}
+          colors={[COLORS.peacock]}
           progressBackgroundColor={COLORS.white}
-          tintColor="#E4E4E7"
+          tintColor={COLORS.peacock}
           title="Đang đồng bộ danh sách kho VIN…"
-          titleColor="#A1A1AA"
+          titleColor={COLORS.muted}
         />
       }
     />
@@ -437,8 +437,8 @@ const styles = StyleSheet.create({
   vinHoldCard: {
     padding: SPACING.lg,
     borderRadius: AUTOMOTIVE.panelRadius,
-    borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderWidth: 1.5,
+    borderColor: COLORS.seaGlass,
     marginBottom: SPACING.md,
     backgroundColor: COLORS.white,
     ...SHADOWS.card,
@@ -666,7 +666,9 @@ const styles = StyleSheet.create({
   resetFilterBtn: {
     marginTop: 8,
     minHeight: MOTION.touchMinSize,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
     paddingHorizontal: 16,
     borderRadius: RADIUS.pill,
     alignItems: 'center',
@@ -675,7 +677,7 @@ const styles = StyleSheet.create({
   },
   resetFilterBtnText: {
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.peacockDark,
     fontSize: 12,
   },
 });

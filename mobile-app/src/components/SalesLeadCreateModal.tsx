@@ -380,8 +380,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipActive: {
-    backgroundColor: COLORS.brand700,
-    borderColor: COLORS.brand700,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+    borderWidth: 1.5,
   },
   chipText: {
     fontFamily: FONTS.semibold,
@@ -389,7 +390,8 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   chipTextActive: {
-    color: COLORS.white,
+    color: COLORS.peacockDark,
+    fontFamily: FONTS.bold,
   },
   budgetRow: {
     flexDirection: 'row',

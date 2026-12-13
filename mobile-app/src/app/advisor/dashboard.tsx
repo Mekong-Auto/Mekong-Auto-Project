@@ -15,6 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Animated, { FadeIn, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -123,7 +124,7 @@ function savedCardBadgeStyle(status: string): { bg: string; text: string } {
   if (upper === 'QUOTED' || upper === 'QC_PENDING' || upper === 'PAYMENT_PENDING') {
     return { bg: COLORS.warningSoft, text: COLORS.warning };
   }
-  return { bg: COLORS.mist, text: COLORS.ink };
+  return { bg: COLORS.seaGlassSoft, text: COLORS.peacockDark };
 }
 
 export default function ServiceAdvisorIntakeScreen() {
@@ -877,11 +878,11 @@ export default function ServiceAdvisorIntakeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[COLORS.ink]}
+            colors={[COLORS.peacock]}
             progressBackgroundColor={COLORS.white}
-            tintColor="#E4E4E7"
+            tintColor={COLORS.peacock}
             title="Đang đồng bộ dữ liệu hồ sơ VIN..."
-            titleColor="#A1A1AA"
+            titleColor={COLORS.muted}
           />
         }
       >
@@ -988,7 +989,7 @@ export default function ServiceAdvisorIntakeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Quét số VIN"
             >
-              <Ionicons name="scan-outline" size={16} color={COLORS.accentDark} />
+              <Ionicons name="scan-outline" size={16} color={COLORS.peacockDark} />
               <Text style={styles.scanBtnText}>Quét</Text>
             </TouchableOpacity>
           </View>
@@ -1143,7 +1144,7 @@ export default function ServiceAdvisorIntakeScreen() {
                       accessibilityLabel="Nhắn tin cho khách hàng"
                       onPress={() => handleSmsCustomer(vehicle.customer_phone)}
                     >
-                      <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.ink} accessible={false} />
+                      <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.peacockDark} accessible={false} />
                     </TouchableOpacity>
                   </View>
                 )}
@@ -1514,20 +1515,30 @@ export default function ServiceAdvisorIntakeScreen() {
             </View>
 
             <View style={styles.fuelGaugeTrack}>
-              <View
-                style={[
-                  styles.fuelGaugeFill,
-                  {
-                    width: `${currentFuelPercent}%`,
-                    backgroundColor:
-                      currentFuelPercent <= 25
-                        ? COLORS.warningBright
-                        : currentFuelPercent === 100
-                        ? COLORS.success
-                        : COLORS.ink,
-                  },
-                ]}
-              />
+              {currentFuelPercent <= 25 || currentFuelPercent === 100 ? (
+                <View
+                  style={[
+                    styles.fuelGaugeFill,
+                    {
+                      width: `${currentFuelPercent}%`,
+                      backgroundColor:
+                        currentFuelPercent <= 25 ? COLORS.warningBright : COLORS.success,
+                    },
+                  ]}
+                />
+              ) : (
+                <View style={[styles.fuelGaugeFill, { width: `${currentFuelPercent}%`, overflow: 'hidden' }]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 200 8" preserveAspectRatio="none">
+                    <Defs>
+                      <LinearGradient id="advisorFuelGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <Stop offset="0%" stopColor={COLORS.peacock} />
+                        <Stop offset="100%" stopColor={COLORS.seaGlass} />
+                      </LinearGradient>
+                    </Defs>
+                    <Rect x="0" y="0" width="200" height="8" fill="url(#advisorFuelGrad)" />
+                  </Svg>
+                </View>
+              )}
             </View>
 
             <View style={styles.optionRow}>
@@ -1580,7 +1591,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     <Ionicons
                       name={z.icon}
                       size={13}
-                      color={isZoneSelected ? COLORS.white : COLORS.muted}
+                      color={isZoneSelected ? COLORS.peacock : COLORS.muted}
                     />
                     <Text
                       style={[
@@ -1601,7 +1612,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 onPress={() => void handlePickPhoto(true)}
                 disabled={submitting || loading || pickingPhoto}
               >
-                <Ionicons name="camera-outline" size={16} color={COLORS.white} />
+                <Ionicons name="camera-outline" size={16} color={COLORS.peacockDark} />
                 <Text style={styles.photoBtnText}>Chụp ({activeZoneLabel})</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1609,7 +1620,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 onPress={() => void handlePickPhoto(false)}
                 disabled={submitting || loading || pickingPhoto}
               >
-                <Ionicons name="images-outline" size={16} color={COLORS.text} />
+                <Ionicons name="images-outline" size={16} color={COLORS.ink3} />
                 <Text style={styles.photoBtnOutlineText}>Chọn từ thư viện</Text>
               </TouchableOpacity>
             </View>
@@ -1808,7 +1819,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   stepCircleActive: {
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.peacock,
   },
   stepNumber: {
     fontFamily: FONTS.bold,
@@ -1835,7 +1846,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 6,
   },
   stepConnectorActive: {
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlass,
   },
 
   heroCard: {
@@ -1921,15 +1932,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     minHeight: 48,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
-    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
+    backgroundColor: COLORS.seaGlassSoft,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
   },
   scanBtnText: {
     fontFamily: FONTS.bold,
-    color: COLORS.accentDark,
+    color: COLORS.peacockDark,
     fontSize: 13,
   },
 
@@ -2150,7 +2161,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     minHeight: MOTION.touchMinSize,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.peacock,
     paddingHorizontal: 14,
     borderRadius: RADIUS.pill,
   },
@@ -2163,9 +2174,9 @@ const styles = StyleSheet.create({
     width: MOTION.touchMinSize,
     height: MOTION.touchMinSize,
     borderRadius: 22,
-    backgroundColor: COLORS.accentSoft,
-    borderWidth: 1,
-    borderColor: COLORS.accentBorder,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2223,7 +2234,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 13,
     fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
+    color: COLORS.peacock,
   },
   fuelGaugeTrack: {
     height: 8,
@@ -2247,15 +2258,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
     alignItems: 'center',
-    backgroundColor: COLORS.mist,
+    backgroundColor: COLORS.surfaceSubtle,
   },
-  optionPillActive: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
+  optionPillActive: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+    borderWidth: 1.5,
+  },
   optionPillText: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
     color: COLORS.muted,
   },
-  optionPillTextActive: { color: COLORS.white, fontFamily: FONTS.bold },
+  optionPillTextActive: { color: COLORS.peacockDark, fontFamily: FONTS.bold },
 
   photoHeaderRow: {
     flexDirection: 'row',
@@ -2289,7 +2304,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 44,
     gap: 5,
-    backgroundColor: COLORS.mist,
+    backgroundColor: COLORS.surfaceSubtle,
     paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
@@ -2297,8 +2312,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
   },
   zoneChipActive: {
-    backgroundColor: COLORS.ink,
-    borderColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+    borderWidth: 1.5,
   },
   zoneChipText: {
     fontFamily: FONTS.bold,
@@ -2306,14 +2322,16 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   zoneChipTextActive: {
-    color: COLORS.white,
+    color: COLORS.peacockDark,
   },
 
   photoActionRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
     height: 46,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
     borderRadius: RADIUS.pill,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -2322,14 +2340,15 @@ const styles = StyleSheet.create({
   },
   photoBtnText: {
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: COLORS.peacockDark,
     fontSize: 12,
   },
   photoBtnOutline: {
     flex: 1,
     height: 46,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.borderInput,
     borderRadius: RADIUS.pill,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -2338,7 +2357,7 @@ const styles = StyleSheet.create({
   },
   photoBtnOutlineText: {
     fontFamily: FONTS.bold,
-    color: COLORS.text,
+    color: COLORS.ink3,
     fontSize: 12,
   },
   savedCountSub: {
@@ -2517,12 +2536,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.sm,
     paddingVertical: 3,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist2,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
   },
   receptionBadgeText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.ink,
+    color: COLORS.peacockDark,
   },
   receptionActionBtn: {
     marginTop: SPACING.xs,
@@ -2546,9 +2567,9 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.mist,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
+    backgroundColor: COLORS.seaGlassSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2557,7 +2578,7 @@ const styles = StyleSheet.create({
   appointmentStepBtnText: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    color: COLORS.brand700,
+    color: COLORS.peacockDark,
   },
   appointmentActionCol: {
     gap: 2,

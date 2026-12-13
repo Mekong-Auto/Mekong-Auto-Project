@@ -1,6 +1,7 @@
 // src/components/StaffShell.tsx
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
+import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
@@ -12,12 +13,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
-import { COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 import { hapticLight } from '../utils/haptics';
 
 const logoLight = require('../../assets/images/brand/logo-lockup.webp');
 const logoDark = require('../../assets/images/brand/logo-lockup-dark.webp');
-const emblemDark = require('../../assets/images/brand/emblem-dark.webp');
+const emblemLight = require('../../assets/images/brand/emblem-light.webp');
 
 export function MekongBrand({
   width = 146,
@@ -41,8 +42,8 @@ export function MekongBrand({
 }
 
 /**
- * Sticky Architectural Matte Obsidian Header that joins StaffOverview cleanly
- * and collapses into a precision cockpit top bar when scrolling.
+ * Sticky Bright Porcelain Header (Bản A — Trắng Sứ Tinh Khiết) that joins StaffOverview
+ * seamlessly and collapses into a crisp white showroom top bar with the on-light Mekong emblem.
  */
 export function StaffHeader({
   onLogout,
@@ -113,16 +114,17 @@ export function StaffHeader({
 
   return (
     <Animated.View style={[styles.header, { paddingTop: insets.top }, collapsedShellStyle]}>
+      <StatusBar style="dark" />
       <View style={styles.headerInner}>
-        {/* Left slot: Full logo crossfades into compact Mekong Emblem when collapsed */}
+        {/* Left slot: Full on-light logo crossfades into compact Mekong Emblem when collapsed */}
         <View style={styles.leftSlot}>
           <Animated.View style={fullLogoStyle}>
-            <MekongBrand width={128} variant="dark" />
+            <MekongBrand width={128} variant="light" />
           </Animated.View>
           {hasCollapsible && (
             <Animated.View style={[styles.compactEmblemWrap, compactEmblemStyle]} pointerEvents="none">
               <View style={styles.compactEmblemCircle}>
-                <Image source={emblemDark} style={styles.compactEmblemImg} contentFit="contain" accessible={false} />
+                <Image source={emblemLight} style={styles.compactEmblemImg} contentFit="contain" accessible={false} />
               </View>
             </Animated.View>
           )}
@@ -142,7 +144,7 @@ export function StaffHeader({
           </Animated.View>
         )}
 
-        {/* Right slot: Optional quick action + clean architectural Logout button */}
+        {/* Right slot: Optional quick action + clean Porcelain Logout pill */}
         <View style={styles.rightSlot}>
           {rightAction}
           <Pressable
@@ -157,7 +159,7 @@ export function StaffHeader({
             }}
             style={({ pressed }) => [styles.logout, (pressed || disabled) && styles.dimmed]}
           >
-            <Ionicons name="log-out-outline" size={15} color="#E4E4E7" accessible={false} />
+            <Ionicons name="log-out-outline" size={15} color={COLORS.peacockDark} accessible={false} />
             <Text style={styles.logoutText} maxFontSizeMultiplier={1.2}>
               Thoát
             </Text>
@@ -242,9 +244,9 @@ export function useCanopyScrollSlack(canopyHeight?: SharedValue<number>) {
 }
 
 /**
- * Architectural Matte Obsidian Telemetry Canopy (Porsche / Polestar editorial console).
- * Zero blurry AI gradient orbs — relies on crisp surface contrast, disciplined typography,
- * and an architectural diagonal metal facet.
+ * Bright Porcelain Telemetry Canopy (Bản A — Trắng Sứ Tinh Khiết).
+ * Pure white top fading subtly into sea-glass mist (#FFFFFF → #F4FAFB) with an
+ * architectural diagonal sheen and crisp #D4E6EA bottom rim.
  */
 export function StaffOverview({
   title,
@@ -294,22 +296,22 @@ export function StaffOverview({
         }
       }}
     >
-      {/* Architectural matte carbon plane with a razor-subtle anodized diagonal facet */}
+      {/* Porcelain white-to-mist plane with an architectural subtle sea-glass facet */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 400 240" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="canopyCarbonBase" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#141416" />
-              <Stop offset="100%" stopColor="#202024" />
+            <LinearGradient id="canopyPorcelainBase" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor={AUTOMOTIVE.canopyTop} />
+              <Stop offset="100%" stopColor={AUTOMOTIVE.canopyBottom} />
             </LinearGradient>
-            <LinearGradient id="canopyFacet" x1="0%" y1="0%" x2="100%" y2="100%">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
-              <Stop offset="28%" stopColor="#FFFFFF" stopOpacity="0.042" />
-              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            <LinearGradient id="canopyPorcelainFacet" x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor={COLORS.seaGlass} stopOpacity="0" />
+              <Stop offset="34%" stopColor={COLORS.seaGlass} stopOpacity="0.065" />
+              <Stop offset="100%" stopColor={COLORS.seaGlass} stopOpacity="0" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="400" height="240" fill="url(#canopyCarbonBase)" />
-          <Polygon points="210,0 400,0 400,240 135,240" fill="url(#canopyFacet)" />
+          <Rect x="0" y="0" width="400" height="240" fill="url(#canopyPorcelainBase)" />
+          <Polygon points="210,0 400,0 400,240 135,240" fill="url(#canopyPorcelainFacet)" />
         </Svg>
       </View>
 
@@ -319,14 +321,25 @@ export function StaffOverview({
             {context}
           </Text>
           {status && (
-            <View style={styles.statusPill}>
+            <View
+              style={[
+                styles.statusPill,
+                isWarningStatus ? styles.statusPillWarning : styles.statusPillLive,
+              ]}
+            >
               <View
                 style={[
                   styles.statusDot,
-                  { backgroundColor: isWarningStatus ? '#E9C46A' : '#52B788' },
+                  { backgroundColor: isWarningStatus ? COLORS.warningBright : COLORS.success },
                 ]}
               />
-              <Text style={styles.statusText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+              <Text
+                style={[
+                  styles.statusText,
+                  { color: isWarningStatus ? COLORS.warning : COLORS.success },
+                ]}
+                maxFontSizeMultiplier={MOTION.maxFontScale}
+              >
                 {status}
               </Text>
             </View>
@@ -351,7 +364,7 @@ export function StaffOverview({
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: '#141416',
+    backgroundColor: AUTOMOTIVE.canopyTop,
     zIndex: 20,
     overflow: 'hidden',
   },
@@ -380,9 +393,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: COLORS.seaGlassSoft,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: COLORS.seaGlassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -401,14 +414,14 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 15,
     lineHeight: 19,
-    color: COLORS.white,
+    color: COLORS.ink,
     letterSpacing: -0.3,
   },
   compactSubtitle: {
     fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 15,
-    color: '#A1A1AA',
+    color: COLORS.muted,
     fontVariant: ['tabular-nums'],
     marginTop: 1,
   },
@@ -426,19 +439,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    backgroundColor: '#F1F7F8',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: '#D2E5E9',
   },
   dimmed: { opacity: 0.58 },
-  logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: '#F4F4F5' },
+  logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.peacockDark },
   collapsedRim: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: AUTOMOTIVE.canopyBorder,
   },
   canopy: {
     marginHorizontal: -SPACING.lg,
@@ -447,7 +460,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.xs,
     paddingBottom: SPACING.xl,
-    backgroundColor: '#141416',
+    backgroundColor: AUTOMOTIVE.canopyTop,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     overflow: 'hidden',
@@ -458,7 +471,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: AUTOMOTIVE.canopyBorder,
   },
   canopyInner: {
     gap: 4,
@@ -484,7 +497,7 @@ const styles = StyleSheet.create({
     fontSize: 28,
     lineHeight: 34,
     letterSpacing: -0.9,
-    color: COLORS.white,
+    color: COLORS.ink,
   },
   context: {
     fontFamily: FONTS.bold,
@@ -492,7 +505,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     letterSpacing: 1.1,
     textTransform: 'uppercase',
-    color: '#A1A1AA',
+    color: COLORS.muted,
   },
   statusPill: {
     flexDirection: 'row',
@@ -501,9 +514,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  statusPillLive: {
+    backgroundColor: COLORS.successSoft,
+    borderColor: COLORS.successBg,
+  },
+  statusPillWarning: {
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBg,
   },
   statusDot: {
     width: 6,
@@ -511,10 +530,9 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   statusText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.bold,
     fontSize: 12,
     lineHeight: 15,
-    color: '#E4E4E7',
   },
   canopyChildren: {
     marginTop: SPACING.md,

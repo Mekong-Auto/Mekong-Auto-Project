@@ -1459,7 +1459,7 @@ const styles = StyleSheet.create({
     color: '#D4D4D8',
   },
   modelPillTextActive: {
-    color: COLORS.ink,
+    color: COLORS.charcoal,
   },
   welcomeBottom: {
     marginTop: 'auto',
@@ -1495,7 +1495,7 @@ const styles = StyleSheet.create({
   getStartedText: {
     fontFamily: FONTS.extraBold,
     fontSize: 16,
-    color: COLORS.ink,
+    color: COLORS.charcoal,
     letterSpacing: -0.2,
   },
   getStartedCircle: {
@@ -1628,7 +1628,7 @@ const styles = StyleSheet.create({
   },
   inputShellFocused: {
     backgroundColor: COLORS.white,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.charcoal,
   },
   inputShellError: {
     backgroundColor: COLORS.errorSoft,
@@ -1674,7 +1674,7 @@ const styles = StyleSheet.create({
   signInPillBtn: {
     minHeight: 54,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.charcoal,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
@@ -1811,7 +1811,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.charcoal,
     alignItems: 'center',
     justifyContent: 'center',
     boxShadow: '0 2px 6px rgba(17, 17, 19, 0.22)',
