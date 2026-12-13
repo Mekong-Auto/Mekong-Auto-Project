@@ -429,8 +429,8 @@ function AuraLoginBrandReveal({
   reducedMotion: boolean;
   compact: boolean;
 }) {
-  const targetWordWidth = compact ? 172 : 196;
-  const targetWordGap = compact ? 10 : 12;
+  const targetWordWidth = compact ? 160 : 184;
+  const targetWordGap = compact ? 10 : 11;
 
   const emblemOp = useSharedValue(reducedMotion ? 1 : 0);
   const emblemScale = useSharedValue(reducedMotion ? 1 : 0.86);
@@ -1035,7 +1035,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
             styles.loginTopSafe,
             compact
               ? styles.loginTopSafeCompact
-              : { paddingBottom: Math.max(40, Math.round(height * 0.048)) },
+              : { paddingBottom: Math.max(60, Math.round(height * 0.072)) },
           ]}
         >
           <View style={styles.loginTopBar}>
@@ -1059,7 +1059,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               styles.loginBrandCenter,
               compact
                 ? styles.loginBrandCenterCompact
-                : { marginTop: Math.max(10, Math.round(height * 0.016)) },
+                : { marginTop: Math.max(18, Math.round(height * 0.025)) },
             ]}
           >
             <AuraLoginBrandReveal reducedMotion={reducedMotion} compact={compact} />
@@ -1382,17 +1382,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   loginTopSafe: {
-    paddingBottom: 42,
+    paddingBottom: 60,
   },
   loginTopSafeCompact: {
-    paddingBottom: 32,
+    paddingBottom: 42,
   },
   loginTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 6,
+    paddingTop: 8,
   },
   backCircleBtn: {
     width: 44,
@@ -1408,11 +1408,11 @@ const styles = StyleSheet.create({
   loginBrandCenter: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 14,
+    marginTop: 20,
     marginBottom: 4,
   },
   loginBrandCenterCompact: {
-    marginTop: 8,
+    marginTop: 10,
     marginBottom: 2,
   },
   auraBrandRow: {
@@ -1469,7 +1469,7 @@ const styles = StyleSheet.create({
   loginSheetScroll: {
     flexGrow: 1,
     paddingHorizontal: 24,
-    paddingTop: 22,
+    paddingTop: 26,
     paddingBottom: 16,
   },
   sheetHeading: {
@@ -1485,9 +1485,9 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.muted,
     marginTop: 4,
-    marginBottom: 14,
+    marginBottom: 18,
   },
-  formBlock: { gap: 10 },
+  formBlock: { gap: 12 },
   inputShell: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1565,7 +1565,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginVertical: 12,
+    marginVertical: 18,
   },
   dividerLine: {
     flex: 1,
@@ -1696,7 +1696,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 'auto',
-    paddingTop: 10,
+    paddingTop: 14,
   },
   signUpHint: {
     fontFamily: FONTS.medium,
