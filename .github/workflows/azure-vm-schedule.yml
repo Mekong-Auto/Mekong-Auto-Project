@@ -32,6 +32,7 @@ jobs:
   manage-vm:
     name: Manage Azure VM (${{ github.event.inputs.action || github.event.schedule }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       RESOURCE_GROUP: rg-mekong-auto-dev
       VM_NAME: vm-mekong-auto-dev
