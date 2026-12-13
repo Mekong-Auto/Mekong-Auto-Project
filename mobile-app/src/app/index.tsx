@@ -44,9 +44,9 @@ import { useLuxuryModal } from '../components/LuxuryModal';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
 import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
 import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
-import { hapticError, hapticMedium, hapticSelection, hapticSuccess } from '../utils/haptics';
+import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
 
-const CAMRY_STUDIO_HERO = require('../../assets/images/brand/camry-mineral-studio.jpg');
+const WELCOME_SCENIC_PHOTO = require('../../assets/images/brand/welcome-scenic-road.jpg');
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 const EMBLEM_LIGHT = require('../../assets/images/brand/emblem-light.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -521,69 +521,79 @@ function AuraLoginBrandReveal({
 }
 
 /**
- * Full-screen seamless Mineral Studio LED backdrop (Toyota Camry 2.5 HEV Pearl White):
- * - Single continuous vertical 9:16 studio canvas blended invisibly into #050F11 across
- *   all phone and tablet aspect ratios (zero horizontal seam above LED bar, zero bumper crop).
+ * Full-bleed real wide-angle vertical scenic photograph (Unsplash — Gidon Wessner, Sony A7 III):
+ * - Native 2:3 vertical framing keeps the Peacock car & sweeping S-curve road at wide natural scale.
+ * - Gentle 14s UI-thread road drift (disabled when Reduce Motion is active) + progressive bottom scrim
+ *   leaving the misty cloud sky crisp and bright at the top.
  */
-function WelcomeStudioBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
+function WelcomeScenicBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
   const stageOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const driftScale = useSharedValue(1);
+  const driftY = useSharedValue(0);
 
   useEffect(() => {
     if (reducedMotion) {
       stageOpacity.set(1);
+      driftScale.set(1);
+      driftY.set(0);
       return;
     }
     stageOpacity.set(0);
-    stageOpacity.set(withDelay(80, withTiming(1, { duration: 460, easing: EASE_OUT })));
-  }, [reducedMotion, stageOpacity]);
+    stageOpacity.set(withTiming(1, { duration: 480, easing: EASE_OUT }));
+    driftScale.set(
+      withRepeat(
+        withSequence(
+          withTiming(1.045, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
+          withTiming(1, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
+        ),
+        -1,
+        false,
+      ),
+    );
+    driftY.set(
+      withRepeat(
+        withSequence(
+          withTiming(-5, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
+          withTiming(0, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
+        ),
+        -1,
+        false,
+      ),
+    );
+  }, [driftScale, driftY, reducedMotion, stageOpacity]);
 
-  const backdropStyle = useAnimatedStyle(() => ({
+  const photoMotionStyle = useAnimatedStyle(() => ({
     opacity: stageOpacity.get(),
+    transform: [{ scale: driftScale.get() }, { translateY: driftY.get() }],
   }));
 
   return (
-    <Animated.View style={[styles.studioBackdropWrap, backdropStyle]} pointerEvents="none">
-      {/* Continuous Deep Peacock Mineral canvas matching top #06181D -> bottom #18424A floor */}
+    <View style={styles.scenicBackdropWrap} pointerEvents="none">
+      <Animated.View style={[styles.scenicPhotoLayer, photoMotionStyle]}>
+        <Image
+          source={WELCOME_SCENIC_PHOTO}
+          style={styles.scenicHeroImg}
+          contentFit="cover"
+          contentPosition="center"
+          priority="high"
+          accessible={false}
+        />
+      </Animated.View>
+      {/* Progressive bottom dark mineral scrim over the asphalt road (zero dimming on misty sky) */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="studioCanvasBase" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#06181D" />
-              <Stop offset="52%" stopColor="#0A282E" />
-              <Stop offset="86%" stopColor="#143B42" />
-              <Stop offset="100%" stopColor="#18424A" />
+            <LinearGradient id="scenicBottomScrim" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#06181D" stopOpacity="0" />
+              <Stop offset="34%" stopColor="#06181D" stopOpacity="0.24" />
+              <Stop offset="72%" stopColor="#06181D" stopOpacity="0.72" />
+              <Stop offset="100%" stopColor="#06181D" stopOpacity="0.90" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="390" height="844" fill="url(#studioCanvasBase)" />
+          <Rect x="0" y="454" width="390" height="390" fill="url(#scenicBottomScrim)" />
         </Svg>
       </View>
-      <Image
-        source={CAMRY_STUDIO_HERO}
-        style={styles.studioHeroImg}
-        contentFit="contain"
-        contentPosition="center"
-        priority="high"
-        accessible={false}
-      />
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
-          <Defs>
-            <LinearGradient id="studioTopFade" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#06181D" stopOpacity="1" />
-              <Stop offset="42%" stopColor="#06181D" stopOpacity="0.92" />
-              <Stop offset="100%" stopColor="#06181D" stopOpacity="0" />
-            </LinearGradient>
-            <RadialGradient id="studioBotFloorPool" cx="50%" cy="100%" rx="68%" ry="96%">
-              <Stop offset="0%" stopColor="#245963" stopOpacity="0.86" />
-              <Stop offset="55%" stopColor="#163C44" stopOpacity="0.94" />
-              <Stop offset="100%" stopColor="#143B42" stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-          <Rect x="0" y="0" width="390" height="128" fill="url(#studioTopFade)" />
-          <Rect x="0" y="698" width="390" height="146" fill="url(#studioBotFloorPool)" />
-        </Svg>
-      </View>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -927,73 +937,88 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       );
     }
 
+    const useWelcomeNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
+
     return (
       <View style={styles.container}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle="dark-content" />
 
-        {/* Single continuous full-screen Mineral Studio LED backdrop */}
-        <WelcomeStudioBackdrop reducedMotion={reducedMotion} />
+        {/* Full-bleed real wide-angle vertical scenic road backdrop (Sony A7 III, zero AI) */}
+        <WelcomeScenicBackdrop reducedMotion={reducedMotion} />
 
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
-            <ScrollView
-              style={styles.fill}
-              contentContainerStyle={styles.welcomeScroll}
-              showsVerticalScrollIndicator={false}
-            >
-              <Animated.View style={[styles.welcomeBrand, welcomeBrandStyle]}>
-                <MekongBrand width={144} variant="dark" />
-              </Animated.View>
-
-              <Animated.View style={[styles.heroContent, welcomeTitleStyle]}>
-                <Text
-                  accessibilityRole="header"
-                  accessibilityLabel="Mekong Auto — Vận hành chuẩn 3S"
-                  style={[styles.heroTitle, compact && styles.heroTitleCompact]}
+            <View style={styles.welcomeContent}>
+              {/* Top-left Liquid Glass brand pill floating cleanly over misty sky */}
+              <Animated.View style={[styles.welcomeBrandRow, welcomeBrandStyle]}>
+                <View
+                  style={[
+                    styles.welcomeLogoPill,
+                    !useWelcomeNativeGlass && styles.welcomeLogoPillOptical,
+                    reduceTransparency && styles.welcomeLogoPillSolid,
+                  ]}
                 >
-                  {'Mekong Auto\n'}
-                  <Text style={styles.heroTitleMuted}>Vận hành chuẩn 3S</Text>
-                </Text>
+                  {useWelcomeNativeGlass && (
+                    <GlassView
+                      pointerEvents="none"
+                      colorScheme="light"
+                      glassEffectStyle="regular"
+                      tintColor="rgba(255, 255, 255, 0.54)"
+                      style={styles.welcomeLogoGlassBg}
+                    />
+                  )}
+                  <MekongBrand width={118} variant="light" />
+                </View>
               </Animated.View>
 
               <View style={styles.welcomeStageSpacer} />
 
-              <Animated.View style={[styles.welcomeBottom, welcomeCtaStyle]}>
-                <View style={styles.getStartedRow}>
+              {/* Bottom-anchored left-aligned editorial headline + single iOS 26 Liquid Glass CTA */}
+              <View style={styles.welcomeBottomStack}>
+                <Animated.View style={welcomeTitleStyle}>
+                  <Text
+                    accessibilityRole="header"
+                    accessibilityLabel="Mekong Auto — Vận hành chuẩn 3S"
+                    style={[styles.heroTitle, compact && styles.heroTitleCompact]}
+                  >
+                    {'Vận hành\nchuẩn 3S.'}
+                  </Text>
+                </Animated.View>
+
+                <Animated.View style={welcomeCtaStyle}>
                   <MotionPressable
                     haptic="medium"
-                    style={styles.getStartedMainFlex}
-                    contentStyle={styles.getStartedBtn}
+                    contentStyle={[
+                      styles.welcomeGlassCta,
+                      !useWelcomeNativeGlass && styles.welcomeGlassCtaOptical,
+                      reduceTransparency && styles.welcomeGlassCtaSolid,
+                    ]}
                     accessibilityRole="button"
                     accessibilityLabel="Bắt đầu đăng nhập nhân viên"
-                    onPress={() => {
-                      hapticMedium();
-                      setStep('login');
-                    }}
+                    onPress={() => setStep('login')}
                   >
-                    <ButtonGlossSweep tone="onLight" reducedMotion={reducedMotion} />
+                    {useWelcomeNativeGlass && (
+                      <GlassView
+                        pointerEvents="none"
+                        isInteractive
+                        colorScheme="light"
+                        glassEffectStyle="regular"
+                        tintColor="rgba(255, 255, 255, 0.72)"
+                        style={styles.welcomeCtaGlassBg}
+                      />
+                    )}
                     <Text style={styles.getStartedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                      Bắt đầu ngay
+                      Bắt đầu
                     </Text>
+                    <View style={styles.welcomeCtaArrowBadge}>
+                      <Animated.View style={arrowNudgeStyle}>
+                        <Ionicons name="arrow-forward" size={18} color={COLORS.white} accessible={false} />
+                      </Animated.View>
+                    </View>
                   </MotionPressable>
-
-                  <MotionPressable
-                    haptic="medium"
-                    contentStyle={styles.getStartedCircle}
-                    accessibilityRole="button"
-                    accessibilityLabel="Mở màn hình đăng nhập"
-                    onPress={() => {
-                      hapticMedium();
-                      setStep('login');
-                    }}
-                  >
-                    <Animated.View style={arrowNudgeStyle}>
-                      <Ionicons name="arrow-forward" size={20} color={COLORS.white} accessible={false} />
-                    </Animated.View>
-                  </MotionPressable>
-                </View>
-              </Animated.View>
-            </ScrollView>
+                </Animated.View>
+              </View>
+            </View>
           </SafeAreaView>
         </View>
       </View>
@@ -1284,58 +1309,75 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     overflow: 'hidden',
   },
-  welcomeScroll: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 22,
-    paddingBottom: 28,
+  welcomeContent: {
+    flex: 1,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 20,
+    justifyContent: 'space-between',
   },
-  welcomeBrand: {
-    alignItems: 'center',
-    paddingVertical: 4,
+  welcomeBrandRow: {
+    alignItems: 'flex-start',
   },
-  heroContent: {
-    marginTop: 28,
-    alignItems: 'center',
+  welcomeLogoPill: {
+    position: 'relative',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    borderCurve: 'continuous',
+    boxShadow: '0 6px 18px rgba(6, 28, 33, 0.14)',
   },
-  heroTitle: {
-    fontSize: 35,
-    lineHeight: 42,
-    letterSpacing: -1.2,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.white,
-    textAlign: 'center',
+  welcomeLogoPillOptical: {
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.90)',
   },
-  heroTitleCompact: {
-    fontSize: 30,
-    lineHeight: 36,
-    letterSpacing: -0.9,
+  welcomeLogoPillSolid: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
   },
-  heroTitleMuted: {
-    color: '#A8D5DD',
-  },
-  studioBackdropWrap: {
+  welcomeLogoGlassBg: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: AUTOMOTIVE.authBackground,
+    borderRadius: RADIUS.pill,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.72)',
   },
-  studioHeroImg: {
+  scenicBackdropWrap: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#0B171A',
+    overflow: 'hidden',
+  },
+  scenicPhotoLayer: {
+    ...StyleSheet.absoluteFill,
+  },
+  scenicHeroImg: {
     width: '100%',
     height: '100%',
   },
   welcomeStageSpacer: {
     flex: 1,
-    minHeight: 280,
   },
-  welcomeBottom: {
-    marginTop: 'auto',
-    paddingTop: 18,
+  welcomeBottomStack: {
+    gap: 20,
   },
-  getStartedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  heroTitle: {
+    fontSize: 38,
+    lineHeight: 43,
+    letterSpacing: -1.1,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.white,
+    textAlign: 'left',
+    textShadowColor: 'rgba(4, 16, 20, 0.36)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 10,
   },
-  getStartedMainFlex: { flex: 1 },
+  heroTitleCompact: {
+    fontSize: 33,
+    lineHeight: 38,
+    letterSpacing: -0.9,
+  },
   btnGlossTrack: {
     position: 'absolute',
     top: -16,
@@ -1348,15 +1390,34 @@ const styles = StyleSheet.create({
   btnGlossOnLight: {
     backgroundColor: 'rgba(0, 95, 105, 0.10)',
   },
-  getStartedBtn: {
-    minHeight: 56,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.white,
+  welcomeGlassCta: {
+    position: 'relative',
+    minHeight: 58,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    overflow: 'hidden',
-    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.28)',
+    justifyContent: 'space-between',
+    paddingLeft: 22,
+    paddingRight: 10,
+    boxShadow: '0 14px 30px rgba(6, 24, 29, 0.30), 0 2px 6px rgba(6, 24, 29, 0.14)',
+  },
+  welcomeGlassCtaOptical: {
+    backgroundColor: 'rgba(255, 255, 255, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.94)',
+  },
+  welcomeGlassCtaSolid: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  welcomeCtaGlassBg: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.78)',
   },
   getStartedText: {
     fontFamily: FONTS.extraBold,
@@ -1364,15 +1425,14 @@ const styles = StyleSheet.create({
     color: '#062126',
     letterSpacing: -0.2,
   },
-  getStartedCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(119, 178, 189, 0.24)',
-    borderWidth: 1,
-    borderColor: 'rgba(154, 210, 220, 0.50)',
+  welcomeCtaArrowBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.peacock,
     alignItems: 'center',
     justifyContent: 'center',
+    boxShadow: '0 4px 10px rgba(0, 95, 105, 0.28)',
   },
 
   // --- Bản 1 — Peacock Silk Login Header (Deep Peacock #062227 -> #005F69 -> Sea-Glass mist) ---
