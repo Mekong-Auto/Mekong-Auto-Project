@@ -68,11 +68,11 @@ if (!html.includes("apple-mobile-web-app-capable")) { \
 fs.writeFileSync("dist/index.html", html, "utf8"); \
 '
 
-FROM nginx:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 RUN printf '%s\n' \
   'server {' \
-  '    listen 80;' \
+  '    listen 8080;' \
   '    server_name _;' \
   '    root /usr/share/nginx/html;' \
   '    index index.html;' \
@@ -96,7 +96,8 @@ RUN printf '%s\n' \
   '    }' \
   '}' > /etc/nginx/conf.d/default.conf
 
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build --chown=101:101 /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+USER 101
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
