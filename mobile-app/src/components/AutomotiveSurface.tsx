@@ -153,6 +153,7 @@ function LiquidDockTabSlot({
   icon,
   selected,
   compact,
+  reduceTransparency,
   indicatorX,
   dragProgress,
   onPress,
@@ -163,6 +164,7 @@ function LiquidDockTabSlot({
   icon: keyof typeof Ionicons.glyphMap;
   selected: boolean;
   compact: boolean;
+  reduceTransparency: boolean;
   indicatorX: SharedValue<number>;
   dragProgress: SharedValue<number>;
   onPress: () => void;
@@ -180,8 +182,9 @@ function LiquidDockTabSlot({
     };
   }, [dragProgress, index, indicatorX, slotWidth]);
 
-  // Clean uniform rounded pill ONLY at rest (dragProgress = 0) on the selected tab
-  const restPillStyle = useAnimatedStyle(() => {
+  // Luminous Sea-Glass mist strictly at rest (dragProgress = 0) beneath the active Liquid Glass
+  // capsule; fades smoothly to 0 as soon as dragging starts so empty gaps stay 100% crystal clear.
+  const restAuraStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     if (slotWidth <= 0) {
       return { opacity: selected ? 1 - dp : 0 };
@@ -233,8 +236,29 @@ function LiquidDockTabSlot({
       accessibilityState={{ selected }}
       accessibilityLabel={label}
     >
-      {/* Calm uniform translucent Sea-Glass rest pill (fades out the instant touch/drag begins) */}
-      <Animated.View pointerEvents="none" style={[styles.restActivePill, restPillStyle]} />
+      {/* Soft Sea-Glass mist beneath the resting Liquid Glass capsule (fades out on drag) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.restAuraWrap,
+          reduceTransparency && styles.restSolidFallback,
+          restAuraStyle,
+        ]}
+      >
+        {!reduceTransparency && (
+          <Svg width="100%" height="100%" viewBox="0 0 110 54" preserveAspectRatio="none">
+            <Defs>
+              <RadialGradient id={`dockRestAura-${slotUid}`} cx="50%" cy="48%" rx="50%" ry="54%">
+                <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.62" />
+                <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.34" />
+                <Stop offset="86%" stopColor="#77B2BD" stopOpacity="0.10" />
+                <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect x="0" y="0" width="110" height="54" fill={`url(#dockRestAura-${slotUid})`} />
+          </Svg>
+        )}
+      </Animated.View>
 
       <Animated.View style={[styles.tabSlotContent, slotScaleStyle]}>
         {/* Icon crossfade + tight 52x52 circular Sea-Glass bloom anchored strictly to this icon */}
@@ -488,16 +512,18 @@ export function AnimatedDockTabs<T extends string>({
     ],
   );
 
-  // Pure 3D overflowing Liquid Glass loupe: stays whisper-quiet at rest (0.04 keeps iOS 26 UIGlassEffect warm!)
-  // and springs generously tall & bouncy (1.42x height, overflowing clearly above & below the dock) on touch/drag!
+  const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
+  const useOpticalGlass = !useNativeGlass && !reduceTransparency;
+  const compactLabels = tabCount >= 4;
+
+  // Always-alive Liquid Glass capsule: refracts calmly at rest (1.0x) and inflates into a tall,
+  // bouncy 3D overflowing crystal loupe (1.42x height) on touch/drag without ever disappearing on release.
   const bubbleTransformStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     const v = dragVelocityRatio.get();
     const scaleX = 1 + dp * 0.14 + v * 0.085;
     const scaleY = 1 + dp * 0.42 - v * 0.06;
-    const opacity = interpolate(dp, [0, 0.16, 1], [0.04, 0.94, 1], Extrapolation.CLAMP);
     return {
-      opacity,
       transform: [
         { translateX: indicatorX.get() },
         { scaleX },
@@ -506,9 +532,23 @@ export function AnimatedDockTabs<T extends string>({
     };
   }, [dragProgress, dragVelocityRatio, indicatorX]);
 
-  const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
-  const useOpticalGlass = !useNativeGlass && !reduceTransparency;
-  const compactLabels = tabCount >= 4;
+  // Whisper-quiet at rest on iOS 26 so native UIGlassEffect specular rim shines cleanly;
+  // ramps up smoothly during drag so the overflowing 3D loupe stays crisp over white content.
+  const crystalRimStyle = useAnimatedStyle(() => {
+    const dp = dragProgress.get();
+    const opacity = useNativeGlass
+      ? interpolate(dp, [0, 0.25, 1], [0.18, 0.85, 1], Extrapolation.CLAMP)
+      : interpolate(dp, [0, 1], [0.78, 1], Extrapolation.CLAMP);
+    return { opacity };
+  }, [dragProgress, useNativeGlass]);
+
+  const loupeDragShadowStyle = useAnimatedStyle(() => {
+    const dp = dragProgress.get();
+    const opacity = useNativeGlass
+      ? interpolate(dp, [0, 0.25, 1], [0, 0.8, 1], Extrapolation.CLAMP)
+      : interpolate(dp, [0, 1], [0.45, 1], Extrapolation.CLAMP);
+    return { opacity };
+  }, [dragProgress, useNativeGlass]);
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -548,7 +588,7 @@ export function AnimatedDockTabs<T extends string>({
           </View>
         )}
 
-        {/* Layer 1: Interactive tab slots (calm rest pill + tight icon-only Sea-Glass touch bloom) */}
+        {/* Layer 1: Interactive tab slots (resting Sea-Glass mist + tight icon-only drag bloom) */}
         <View style={styles.tabBar}>
           {tabs.map(({ id, label, icon }, index) => {
             const selected = activeId === id;
@@ -561,6 +601,7 @@ export function AnimatedDockTabs<T extends string>({
                 icon={icon}
                 selected={selected}
                 compact={compactLabels}
+                reduceTransparency={reduceTransparency}
                 indicatorX={indicatorX}
                 dragProgress={dragProgress}
                 onPress={() => {
@@ -576,18 +617,21 @@ export function AnimatedDockTabs<T extends string>({
           })}
         </View>
 
-        {/* Layer 2 (TOP): Pure 100% Clear 3D Overflowing Liquid Glass Loupe */}
+        {/* Layer 2 (TOP): Always-alive Liquid Glass capsule -> 3D overflowing loupe on drag */}
         {!reduceTransparency && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[
               styles.slidingSlot,
               styles.lensTopLayer,
-              styles.loupePopShadow,
               { width: slotWidth },
               bubbleTransformStyle,
             ]}
           >
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.loupeShadowLayer, styles.loupePopShadow, loupeDragShadowStyle]}
+            />
             {useNativeGlass && (
               <GlassView
                 pointerEvents="none"
@@ -598,7 +642,7 @@ export function AnimatedDockTabs<T extends string>({
               />
             )}
             {/* Crisp 3D crystal top/bottom curved meniscus reflection (0% fill in center) */}
-            <View pointerEvents="none" style={styles.bubbleCrystalRim}>
+            <Animated.View pointerEvents="none" style={[styles.bubbleCrystalRim, crystalRimStyle]}>
               <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockLoupeMeniscus-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
@@ -612,7 +656,7 @@ export function AnimatedDockTabs<T extends string>({
                 </Defs>
                 <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeMeniscus-${dockUid})`} />
               </Svg>
-            </View>
+            </Animated.View>
           </Animated.View>
         )}
       </View>
@@ -633,6 +677,7 @@ function LiquidSegmentSlot({
   count,
   selected,
   hasCount,
+  reduceTransparency,
   slideX,
   dragProgress,
   onPress,
@@ -643,6 +688,7 @@ function LiquidSegmentSlot({
   count?: number;
   selected: boolean;
   hasCount: boolean;
+  reduceTransparency: boolean;
   slideX: SharedValue<number>;
   dragProgress: SharedValue<number>;
   onPress: () => void;
@@ -659,7 +705,7 @@ function LiquidSegmentSlot({
     };
   }, [dragProgress, index, slideX, slotWidth]);
 
-  const segRestPillStyle = useAnimatedStyle(() => {
+  const segRestAuraStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     if (slotWidth <= 0) return { opacity: selected ? 1 - dp : 0 };
     const dist = Math.abs(slideX.get() - index * slotWidth);
@@ -711,11 +757,26 @@ function LiquidSegmentSlot({
       <Animated.View
         pointerEvents="none"
         style={[
-          styles.restActivePill,
+          styles.restAuraWrap,
           { borderRadius: hasCount ? 20 : 24 },
-          segRestPillStyle,
+          reduceTransparency && styles.restSolidFallback,
+          segRestAuraStyle,
         ]}
-      />
+      >
+        {!reduceTransparency && (
+          <Svg width="100%" height="100%" viewBox="0 0 120 48" preserveAspectRatio="none">
+            <Defs>
+              <RadialGradient id={`segRestAura-${segSlotUid}`} cx="50%" cy="50%" rx="50%" ry="54%">
+                <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.56" />
+                <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.30" />
+                <Stop offset="86%" stopColor="#77B2BD" stopOpacity="0.08" />
+                <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect x="0" y="0" width="120" height="48" fill={`url(#segRestAura-${segSlotUid})`} />
+          </Svg>
+        )}
+      </Animated.View>
       <Animated.View pointerEvents="none" style={[styles.segTouchBloom, segTouchBloomStyle]}>
         <Svg width="100%" height="100%" viewBox="0 0 96 48" preserveAspectRatio="none">
           <Defs>
@@ -995,14 +1056,14 @@ export function SlidingSegmentControl<T extends string>({
     ],
   );
 
+  const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
+
   const activePillStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     const v = dragVelocityRatio.get();
     const scaleX = 1 + dp * 0.10 + v * 0.075;
     const scaleY = 1 + dp * 0.34 - v * 0.05;
-    const opacity = interpolate(dp, [0, 0.16, 1], [0.04, 0.94, 1], Extrapolation.CLAMP);
     return {
-      opacity,
       transform: [
         { translateX: slideX.get() },
         { scaleX },
@@ -1011,7 +1072,21 @@ export function SlidingSegmentControl<T extends string>({
     };
   }, [dragProgress, dragVelocityRatio, slideX]);
 
-  const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
+  const segCrystalRimStyle = useAnimatedStyle(() => {
+    const dp = dragProgress.get();
+    const opacity = useNativeGlass
+      ? interpolate(dp, [0, 0.25, 1], [0.22, 0.85, 1], Extrapolation.CLAMP)
+      : interpolate(dp, [0, 1], [0.82, 1], Extrapolation.CLAMP);
+    return { opacity };
+  }, [dragProgress, useNativeGlass]);
+
+  const segDragShadowStyle = useAnimatedStyle(() => {
+    const dp = dragProgress.get();
+    const opacity = useNativeGlass
+      ? interpolate(dp, [0, 0.25, 1], [0, 0.8, 1], Extrapolation.CLAMP)
+      : interpolate(dp, [0, 1], [0.45, 1], Extrapolation.CLAMP);
+    return { opacity };
+  }, [dragProgress, useNativeGlass]);
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -1046,6 +1121,7 @@ export function SlidingSegmentControl<T extends string>({
             count={opt.count}
             selected={opt.key === activeKey}
             hasCount={hasCount}
+            reduceTransparency={reduceTransparency}
             slideX={slideX}
             dragProgress={dragProgress}
             onPress={() => {
@@ -1057,18 +1133,26 @@ export function SlidingSegmentControl<T extends string>({
           />
         ))}
 
-        {/* Top-Layer Pure 100% Clear 3D Overflowing Crystal Loupe */}
+        {/* Top-Layer Always-Alive Liquid Glass Capsule -> 3D Overflowing Crystal Loupe on drag */}
         {!reduceTransparency && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[
               styles.segmentBubbleAnchor,
               styles.lensTopLayer,
-              styles.loupePopShadow,
               { width: slotWidth, borderRadius: bubbleRadius },
               activePillStyle,
             ]}
           >
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.segmentShadowLayer,
+                styles.loupePopShadow,
+                { borderRadius: bubbleRadius },
+                segDragShadowStyle,
+              ]}
+            />
             {useNativeGlass && (
               <GlassView
                 pointerEvents="none"
@@ -1078,7 +1162,14 @@ export function SlidingSegmentControl<T extends string>({
                 style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
               />
             )}
-            <View pointerEvents="none" style={[styles.segmentCrystalRim, { borderRadius: bubbleRadius }]}>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.segmentCrystalRim,
+                { borderRadius: bubbleRadius },
+                segCrystalRimStyle,
+              ]}
+            >
               <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`segLoupeMeniscus-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
@@ -1092,7 +1183,7 @@ export function SlidingSegmentControl<T extends string>({
                 </Defs>
                 <Rect x="0" y="0" width="160" height="54" fill={`url(#segLoupeMeniscus-${gradUid})`} />
               </Svg>
-            </View>
+            </Animated.View>
           </Animated.View>
         )}
       </View>
@@ -1215,15 +1306,23 @@ const styles = StyleSheet.create({
   lensTopLayer: {
     zIndex: 10,
   },
-  restActivePill: {
-    position: 'absolute',
-    left: 2,
-    right: 2,
-    top: 2,
-    bottom: 2,
-    borderRadius: 26,
+  restAuraWrap: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 28,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(119, 178, 189, 0.22)',
+    overflow: 'hidden',
+  },
+  restSolidFallback: {
+    backgroundColor: 'rgba(119, 178, 189, 0.24)',
+  },
+  loupeShadowLayer: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 29,
+    borderCurve: 'continuous',
+  },
+  segmentShadowLayer: {
+    ...StyleSheet.absoluteFill,
+    borderCurve: 'continuous',
   },
   iconTouchBloom: {
     position: 'absolute',
