@@ -33,6 +33,7 @@ jobs:
   parts-integration-test:
     name: Test with PostgreSQL 17
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     services:
       postgres:

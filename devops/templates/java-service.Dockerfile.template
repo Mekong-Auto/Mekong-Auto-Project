@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - DOCKERFILE MẪU CHO CÁC DỊCH VỤ JAVA SPRING BOOT MỚI
 # Dùng cho: api-gateway (8080), identity-service (8081), sales-service (8082),
@@ -27,12 +28,14 @@ COPY parts-service/pom.xml ./parts-service/pom.xml
 COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
-RUN mvn -B -pl common-library -am install -DskipTests \
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl <SERVICE_NAME> dependency:go-offline
 
 # 2. Copy mã nguồn của dịch vụ và đóng gói JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY <SERVICE_NAME>/src ./<SERVICE_NAME>/src
-RUN mvn -B -pl <SERVICE_NAME> package -DskipTests
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl <SERVICE_NAME> -am package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Runtime Image gọn nhẹ, chạy bằng tài khoản thường (non-root)

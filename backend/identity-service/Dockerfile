@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - IDENTITY SERVICE DOCKERFILE (Java 21 LTS + Spring Boot)
 # Build context: ../../backend
@@ -16,11 +17,13 @@ COPY parts-service/pom.xml ./parts-service/pom.xml
 COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
-RUN mvn -B -pl common-library -am install -DskipTests \
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl identity-service dependency:go-offline
 
 COPY identity-service/src ./identity-service/src
-RUN mvn -B -pl identity-service package -DskipTests
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl identity-service -am package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - SALES SERVICE DOCKERFILE (Java 21 LTS + Spring Boot)
 # Build context: ../../backend
@@ -17,12 +18,14 @@ COPY parts-service/pom.xml ./parts-service/pom.xml
 COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
-RUN mvn -B -pl common-library -am install -DskipTests \
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl common-library -am install -DskipTests \
     && mvn -B -pl sales-service dependency:go-offline
 
 # 2. Copy mã nguồn của dịch vụ và đóng gói JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY sales-service/src ./sales-service/src
-RUN mvn -B -pl sales-service package -DskipTests
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn -B -pl sales-service -am package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Runtime Image gọn nhẹ, chạy bằng tài khoản thường (non-root)
@@ -30,7 +33,8 @@ RUN mvn -B -pl sales-service package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-RUN addgroup -S appgroup \
+RUN apk add --no-cache tzdata \
+    && addgroup -S appgroup \
     && adduser -S appuser -G appgroup
 
 ENV TZ=Asia/Ho_Chi_Minh

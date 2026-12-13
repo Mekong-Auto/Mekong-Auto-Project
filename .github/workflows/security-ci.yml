@@ -21,6 +21,7 @@ jobs:
   gitleaks-secret-scan:
     name: Secret Scanning (Gitleaks CLI)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
 
@@ -46,6 +47,7 @@ jobs:
   trivy-vulnerability-scan:
     name: Dependency & IaC Scan (Trivy -> GitHub Security SARIF)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
@@ -97,6 +99,7 @@ jobs:
   workflow-and-config-audit:
     name: CI Workflow Least-Privilege & Public Safety Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
 

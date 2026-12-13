@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - AI SERVICE DOCKERFILE (FastAPI + scikit-learn 1.7.2)
 # =============================================================================
@@ -10,10 +11,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
 # 1. Tận dụng Docker Layer Cache: chỉ cài lại thư viện khi requirements.txt thay đổi
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,id=pip-cache,target=/root/.cache/pip,sharing=locked \
+    pip install --upgrade pip \
+    && pip install -r requirements.txt
 
 # 2. Chỉ copy mã nguồn API và mô hình đã huấn luyện (.joblib)
 COPY app ./app
@@ -30,4 +36,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)" || exit 1
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

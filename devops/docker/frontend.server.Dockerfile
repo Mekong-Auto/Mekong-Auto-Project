@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - FRONTEND PORTAL SERVER DOCKERFILE (SV10 DEVOPS)
 # Extends frontend build with compile-time VITE_* URLs for HTTPS deployment
@@ -6,6 +7,14 @@
 # =============================================================================
 FROM node:22-alpine AS build
 WORKDIR /app
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/customer-portal/package.json ./apps/customer-portal/package.json
+COPY apps/staff-portal/package.json ./apps/staff-portal/package.json
+COPY apps/admin-portal/package.json ./apps/admin-portal/package.json
+
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm ci
 
 ARG PORTAL_APP=staff-portal
 ARG VITE_AUTH_API_URL=https://api.mekongauto3s.id.vn
@@ -23,14 +32,6 @@ ENV VITE_AUTH_API_URL=${VITE_AUTH_API_URL} \
     VITE_PARTS_API_URL=${VITE_PARTS_API_URL} \
     VITE_FINANCE_API_URL=${VITE_FINANCE_API_URL} \
     VITE_WS_URL=${VITE_WS_URL}
-
-COPY package.json package-lock.json tsconfig.base.json ./
-COPY packages ./packages
-COPY apps/customer-portal/package.json ./apps/customer-portal/package.json
-COPY apps/staff-portal/package.json ./apps/staff-portal/package.json
-COPY apps/admin-portal/package.json ./apps/admin-portal/package.json
-
-RUN npm ci
 
 COPY apps/${PORTAL_APP} ./apps/${PORTAL_APP}
 
@@ -67,11 +68,13 @@ if (src.includes("meta.env?.[key]")) { \
 
 RUN npm run build --workspace=apps/${PORTAL_APP}
 
-FROM nginx:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 ARG PORTAL_APP=staff-portal
 
-COPY apps/${PORTAL_APP}/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/apps/${PORTAL_APP}/dist /usr/share/nginx/html
+COPY --chown=101:101 apps/${PORTAL_APP}/nginx.conf /etc/nginx/conf.d/default.conf
+RUN sed -i 's/\r$//; s/listen[[:space:]]\+80;/listen 8080;/g' /etc/nginx/conf.d/default.conf
+COPY --from=build --chown=101:101 /app/apps/${PORTAL_APP}/dist /usr/share/nginx/html
 
-EXPOSE 80
+USER 101
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
