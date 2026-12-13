@@ -487,84 +487,65 @@ function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
 }
 
 /**
- * Mineral Studio LED Hero Stage (Toyota Camry 2.5 HEV Pearl White — native 1248x832 3:2 studio render):
- * - Renders cleanly at 1:1 native sharpness (no continuous scale resampling blur on 3x Retina).
- * - Seamless SVG top/bottom feather fades blend the studio lightbar & floor into the #091618 -> #071214 canvas.
- * - Minimalist 3S staff pillars indicator underneath (zero B2C car-switcher clutter).
+ * Full-screen seamless Mineral Studio LED backdrop (Toyota Camry 2.5 HEV Pearl White):
+ * - Single continuous vertical 9:16 studio canvas blended invisibly into #050F11 across
+ *   all phone and tablet aspect ratios (zero horizontal seam above LED bar, zero bumper crop).
  */
-function ShowroomStudioStage({ reducedMotion }: { reducedMotion: boolean }) {
-  const carY = useSharedValue(reducedMotion ? 0 : 16);
-  const carOpacity = useSharedValue(reducedMotion ? 1 : 0);
+function WelcomeStudioBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
+  const stageOpacity = useSharedValue(reducedMotion ? 1 : 0);
 
   useEffect(() => {
     if (reducedMotion) {
-      carY.set(0);
-      carOpacity.set(1);
+      stageOpacity.set(1);
       return;
     }
-    carY.set(16);
-    carOpacity.set(0);
-    carOpacity.set(withDelay(120, withTiming(1, { duration: 480, easing: EASE_OUT })));
-    carY.set(withDelay(120, withSpring(0, { duration: 600, dampingRatio: 0.88 })));
-  }, [carOpacity, carY, reducedMotion]);
+    stageOpacity.set(0);
+    stageOpacity.set(withDelay(80, withTiming(1, { duration: 460, easing: EASE_OUT })));
+  }, [reducedMotion, stageOpacity]);
 
-  const stageAnimStyle = useAnimatedStyle(() => ({
-    opacity: carOpacity.get(),
-    transform: [{ translateY: carY.get() }],
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: stageOpacity.get(),
   }));
 
   return (
-    <View style={styles.studioStageSection}>
-      <Animated.View style={[styles.studioHeroFrame, stageAnimStyle]}>
-        <Image
-          source={CAMRY_STUDIO_HERO}
-          style={styles.studioHeroImg}
-          contentFit="cover"
-          contentPosition="center"
-          priority="high"
-          accessibilityLabel="Toyota Camry 2.5 HEV trong phòng trưng bày Mekong Auto 3S"
-          accessible
-        />
-        {/* Seamless top & bottom edge feather matching exact #091618 ceiling and #081315 floor */}
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Svg width="100%" height="100%" viewBox="0 0 390 260" preserveAspectRatio="none">
-            <Defs>
-              <LinearGradient id="studioTopFade" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor="#091618" stopOpacity="1" />
-                <Stop offset="55%" stopColor="#091618" stopOpacity="0.45" />
-                <Stop offset="100%" stopColor="#091618" stopOpacity="0" />
-              </LinearGradient>
-              <LinearGradient id="studioBotFade" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor="#081315" stopOpacity="0" />
-                <Stop offset="58%" stopColor="#081315" stopOpacity="0.65" />
-                <Stop offset="100%" stopColor="#081315" stopOpacity="1" />
-              </LinearGradient>
-            </Defs>
-            <Rect x="0" y="0" width="390" height="36" fill="url(#studioTopFade)" />
-            <Rect x="0" y="210" width="390" height="50" fill="url(#studioBotFade)" />
-          </Svg>
-        </View>
-      </Animated.View>
-
-      {/* Clean B2E 3S operational scope strip (replaces B2C model-switcher buttons) */}
-      <View
-        style={styles.staffPillarsStrip}
-        accessible
-        accessibilityLabel="Ứng dụng nội bộ dành cho Cố vấn dịch vụ, Kỹ thuật viên và Tư vấn bán hàng"
-      >
-        <Text style={styles.staffPillarText} maxFontSizeMultiplier={1.15}>
-          Cố vấn
-        </Text>
-        <View style={styles.staffPillarDot} />
-        <Text style={styles.staffPillarText} maxFontSizeMultiplier={1.15}>
-          Kỹ thuật
-        </Text>
-        <View style={styles.staffPillarDot} />
-        <Text style={styles.staffPillarText} maxFontSizeMultiplier={1.15}>
-          Bán hàng
-        </Text>
+    <Animated.View style={[styles.studioBackdropWrap, backdropStyle]} pointerEvents="none">
+      <Image
+        source={CAMRY_STUDIO_HERO}
+        style={styles.studioHeroImg}
+        contentFit="contain"
+        contentPosition="center"
+        priority="high"
+        accessible={false}
+      />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="studioTopFade" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#050F11" stopOpacity="1" />
+              <Stop offset="42%" stopColor="#050F11" stopOpacity="0.92" />
+              <Stop offset="100%" stopColor="#050F11" stopOpacity="0" />
+            </LinearGradient>
+            <LinearGradient id="studioBotFade" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#050F11" stopOpacity="0" />
+              <Stop offset="58%" stopColor="#050F11" stopOpacity="0.92" />
+              <Stop offset="100%" stopColor="#050F11" stopOpacity="1" />
+            </LinearGradient>
+            <LinearGradient id="studioLeftFade" x1="0%" y1="0%" x2="100%" y2="0%">
+              <Stop offset="0%" stopColor="#050F11" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#050F11" stopOpacity="0" />
+            </LinearGradient>
+            <LinearGradient id="studioRightFade" x1="0%" y1="0%" x2="100%" y2="0%">
+              <Stop offset="0%" stopColor="#050F11" stopOpacity="0" />
+              <Stop offset="100%" stopColor="#050F11" stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="390" height="128" fill="url(#studioTopFade)" />
+          <Rect x="0" y="716" width="390" height="128" fill="url(#studioBotFade)" />
+          <Rect x="0" y="0" width="16" height="844" fill="url(#studioLeftFade)" />
+          <Rect x="374" y="0" width="16" height="844" fill="url(#studioRightFade)" />
+        </Svg>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -911,20 +892,8 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
 
-        {/* Full-bleed Mineral Studio LED dark gradient canvas matching the Camry studio floor */}
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
-            <Defs>
-              <LinearGradient id="welcomeMineralBg" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor="#091618" />
-                <Stop offset="48%" stopColor="#0A191C" />
-                <Stop offset="76%" stopColor="#081315" />
-                <Stop offset="100%" stopColor="#050D0F" />
-              </LinearGradient>
-            </Defs>
-            <Rect x="0" y="0" width="400" height="844" fill="url(#welcomeMineralBg)" />
-          </Svg>
-        </View>
+        {/* Single continuous full-screen Mineral Studio LED backdrop */}
+        <WelcomeStudioBackdrop reducedMotion={reducedMotion} />
 
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
@@ -948,7 +917,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 </Text>
               </Animated.View>
 
-              <ShowroomStudioStage reducedMotion={reducedMotion} />
+              <View style={styles.welcomeStageSpacer} />
 
               <Animated.View style={[styles.welcomeBottom, welcomeCtaStyle]}>
                 <View style={styles.getStartedRow}>
@@ -1303,49 +1272,17 @@ const styles = StyleSheet.create({
   heroTitleMuted: {
     color: '#95B8BF',
   },
-  studioStageSection: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  studioHeroFrame: {
-    alignSelf: 'stretch',
-    marginHorizontal: -24,
-    aspectRatio: 1.5,
-    maxHeight: 310,
-    position: 'relative',
-    overflow: 'hidden',
+  studioBackdropWrap: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: AUTOMOTIVE.authBackground,
   },
   studioHeroImg: {
     width: '100%',
     height: '100%',
   },
-  staffPillarsStrip: {
-    marginTop: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(119, 178, 189, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(119, 178, 189, 0.22)',
-  },
-  staffPillarText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    letterSpacing: 0.3,
-    color: '#B5D5DC',
-  },
-  staffPillarDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.seaGlass,
-    opacity: 0.78,
+  welcomeStageSpacer: {
+    flex: 1,
+    minHeight: 280,
   },
   welcomeBottom: {
     marginTop: 'auto',

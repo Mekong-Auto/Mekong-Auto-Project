@@ -290,9 +290,9 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
         <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
           <Defs>
             <RadialGradient id="splashMineralGlow" cx="50%" cy="44%" rx="68%" ry="46%">
-              <Stop offset="0%" stopColor="#123C44" stopOpacity="1" />
-              <Stop offset="56%" stopColor="#091618" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#050E10" stopOpacity="1" />
+              <Stop offset="0%" stopColor="#113B42" stopOpacity="1" />
+              <Stop offset="56%" stopColor="#061316" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#050F11" stopOpacity="1" />
             </RadialGradient>
           </Defs>
           <Rect x="0" y="0" width="400" height="844" fill="url(#splashMineralGlow)" />
