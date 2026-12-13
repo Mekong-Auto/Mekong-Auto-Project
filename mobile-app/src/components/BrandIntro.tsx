@@ -14,7 +14,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, G, Path } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { AUTOMOTIVE, COLORS, FONTS } from '../theme/tokens';
 
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
@@ -162,7 +162,7 @@ function PenTipDot({
 
   return (
     <G>
-      <AnimatedCircle r={11} fill="#FFFFFF" animatedProps={outerProps} />
+      <AnimatedCircle r={11} fill="#9ADCE6" animatedProps={outerProps} />
       <AnimatedCircle r={3.8} fill="#FFFFFF" animatedProps={coreProps} />
     </G>
   );
@@ -286,6 +286,18 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
 
   return (
     <View style={styles.overlay}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
+          <Defs>
+            <RadialGradient id="splashMineralGlow" cx="50%" cy="44%" rx="68%" ry="46%">
+              <Stop offset="0%" stopColor="#123C44" stopOpacity="1" />
+              <Stop offset="56%" stopColor="#091618" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#050E10" stopOpacity="1" />
+            </RadialGradient>
+          </Defs>
+          <Rect x="0" y="0" width="400" height="844" fill="url(#splashMineralGlow)" />
+        </Svg>
+      </View>
       <Pressable
         style={styles.pressFill}
         onPress={handleSkip}
@@ -405,6 +417,6 @@ const styles = StyleSheet.create({
     fontSize: 31,
     lineHeight: 37,
     letterSpacing: -0.9,
-    color: COLORS.accentLight,
+    color: COLORS.seaGlass,
   },
 });

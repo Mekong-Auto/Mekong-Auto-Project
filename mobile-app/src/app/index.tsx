@@ -46,29 +46,8 @@ import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/wo
 import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
 import { hapticError, hapticMedium, hapticSelection, hapticSuccess } from '../utils/haptics';
 
-const SHOWROOM_MODELS = [
-  {
-    id: 'hilux',
-    label: 'Hilux',
-    caption: 'HILUX ADVENTURE 4x4 · SHOWROOM 3S',
-    image: require('../../assets/images/catalog/cutout-hiluxadv-3u5.webp'),
-  },
-  {
-    id: 'cross',
-    label: 'Corolla Cross',
-    caption: 'COROLLA CROSS 1.8 HEV · SHOWROOM 3S',
-    image: require('../../assets/images/catalog/cutout-cross2026-218.webp'),
-  },
-  {
-    id: 'camry',
-    label: 'Camry HEV',
-    caption: 'CAMRY 2.5 HEV · SHOWROOM 3S',
-    image: require('../../assets/images/catalog/cutout-camry2026-089.webp'),
-  },
-] as const;
-
-const SHOWROOM_HORIZON_BLUR = require('../../assets/images/brand/showroom-horizon-blur.webp');
-const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
+const CAMRY_STUDIO_HERO = require('../../assets/images/brand/camry-mineral-studio.jpg');
+const EMBLEM_LIGHT = require('../../assets/images/brand/emblem-light.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const CAN_USE_NATIVE_LIQUID_GLASS =
   Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
@@ -407,7 +386,7 @@ function LiquidGlassRoleTray({
               <Ionicons
                 name={item.icon}
                 size={18}
-                color={isSelected ? COLORS.ink : COLORS.muted}
+                color={isSelected ? COLORS.peacockDark : COLORS.muted}
                 accessible={false}
               />
             </View>
@@ -426,7 +405,7 @@ function LiquidGlassRoleTray({
               <Ionicons
                 name="chevron-forward"
                 size={16}
-                color="#9C9A94"
+                color={COLORS.seaGlassDeep}
                 accessible={false}
               />
             )}
@@ -487,7 +466,7 @@ function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
     <View style={styles.auraBrandRow} accessible accessibilityLabel="Mekong Auto 3S">
       <Animated.View style={emblemStyle}>
         <Image
-          source={EMBLEM_DARK}
+          source={EMBLEM_LIGHT}
           style={styles.auraEmblemImg}
           contentFit="contain"
           accessible={false}
@@ -495,10 +474,10 @@ function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
       </Animated.View>
       <Animated.View style={[styles.auraWordClip, wordClipStyle]}>
         <Animated.View style={[styles.auraWordInner, wordTextStyle]}>
-          <Text style={styles.auraWordWhite} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+          <Text style={styles.auraWordDark} numberOfLines={1} maxFontSizeMultiplier={1.15}>
             Mekong
           </Text>
-          <Text style={styles.auraWordCobalt} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+          <Text style={styles.auraWordPeacock} numberOfLines={1} maxFontSizeMultiplier={1.15}>
             Auto
           </Text>
         </Animated.View>
@@ -508,181 +487,90 @@ function AuraLoginBrandReveal({ reducedMotion }: { reducedMotion: boolean }) {
 }
 
 /**
- * Real Automotive Showroom Depth Stage (Hilux / Corolla Cross / Camry HEV).
- * Strictly limited to 2 background depth layers behind the sharp foreground vehicle:
- *   1. Distant 24px Gaussian-blurred architectural horizon backdrop (opacity 0.22) with delayed parallax.
- *   2. Soft same-tone monochrome radial glow centered behind the car (diameter <= 50% viewport width, ~8% brighter than #0A0B0E).
+ * Mineral Studio LED Hero Stage (Toyota Camry 2.5 HEV Pearl White — native 1248x832 3:2 studio render):
+ * - Renders cleanly at 1:1 native sharpness (no continuous scale resampling blur on 3x Retina).
+ * - Seamless SVG top/bottom feather fades blend the studio lightbar & floor into the #091618 -> #071214 canvas.
+ * - Minimalist 3S staff pillars indicator underneath (zero B2C car-switcher clutter).
  */
-function ShowroomTurntableStage({ reducedMotion }: { reducedMotion: boolean }) {
-  const [activeIdx, setActiveIdx] = useState(0);
-  const current = SHOWROOM_MODELS[activeIdx];
-
-  const carX = useSharedValue(reducedMotion ? 0 : 34);
+function ShowroomStudioStage({ reducedMotion }: { reducedMotion: boolean }) {
+  const carY = useSharedValue(reducedMotion ? 0 : 16);
   const carOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const breathScale = useSharedValue(1);
-  const depthOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const horizonParallaxX = useSharedValue(0);
 
   useEffect(() => {
     if (reducedMotion) {
-      depthOpacity.set(1);
-      return;
-    }
-    depthOpacity.set(withDelay(120, withTiming(1, { duration: 520, easing: EASE_OUT })));
-    breathScale.set(
-      withRepeat(
-        withSequence(
-          withTiming(1.02, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
-          withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        false,
-      ),
-    );
-  }, [breathScale, depthOpacity, reducedMotion]);
-
-  useEffect(() => {
-    const targetHorizonX = (1 - activeIdx) * 14; // +14px (Hilux), 0px (Cross), -14px (Camry)
-    if (reducedMotion) {
-      carX.set(0);
+      carY.set(0);
       carOpacity.set(1);
-      horizonParallaxX.set(targetHorizonX);
       return;
     }
-    carX.set(34);
+    carY.set(16);
     carOpacity.set(0);
-    carX.set(withSpring(0, { duration: 540, dampingRatio: 0.85 }));
-    carOpacity.set(withTiming(1, { duration: 400, easing: EASE_OUT }));
+    carOpacity.set(withDelay(120, withTiming(1, { duration: 480, easing: EASE_OUT })));
+    carY.set(withDelay(120, withSpring(0, { duration: 600, dampingRatio: 0.88 })));
+  }, [carOpacity, carY, reducedMotion]);
 
-    // Distant blurred horizon shifts subtly and ~1 beat slower than the vehicle for true depth parallax
-    horizonParallaxX.set(
-      withDelay(
-        120,
-        withTiming(targetHorizonX, {
-          duration: 960,
-          easing: Easing.bezier(0.22, 1, 0.36, 1),
-        }),
-      ),
-    );
-  }, [activeIdx, carOpacity, carX, horizonParallaxX, reducedMotion]);
-
-  const carStyle = useAnimatedStyle(() => ({
+  const stageAnimStyle = useAnimatedStyle(() => ({
     opacity: carOpacity.get(),
-    transform: [{ translateX: carX.get() }, { scale: breathScale.get() }],
-  }));
-
-  const horizonStyle = useAnimatedStyle(() => ({
-    opacity: depthOpacity.get() * 0.22,
-    transform: [{ translateX: horizonParallaxX.get() }],
-  }));
-
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: depthOpacity.get(),
+    transform: [{ translateY: carY.get() }],
   }));
 
   return (
-    <View style={styles.turntableSection}>
-      <View style={styles.turntableVisual}>
-        {/* Layer 1: Distant heavily blurred (24px Gaussian) minimal horizon silhouette (opacity 22%) with slow parallax */}
-        <Animated.View style={[styles.horizonLayerWrap, horizonStyle]} pointerEvents="none">
-          <Image
-            source={SHOWROOM_HORIZON_BLUR}
-            style={styles.horizonLayerImg}
-            contentFit="cover"
-            accessible={false}
-          />
-        </Animated.View>
-
-        {/* Layer 2: Same-tone soft radial glow (<= 50% width, ~8% brighter) + sleek showroom turntable rings */}
-        <Animated.View style={[StyleSheet.absoluteFill, glowStyle]} pointerEvents="none">
-          <Svg width="100%" height="100%" viewBox="0 0 360 240" preserveAspectRatio="xMidYMid meet">
+    <View style={styles.studioStageSection}>
+      <Animated.View style={[styles.studioHeroFrame, stageAnimStyle]}>
+        <Image
+          source={CAMRY_STUDIO_HERO}
+          style={styles.studioHeroImg}
+          contentFit="cover"
+          contentPosition="center"
+          priority="high"
+          accessibilityLabel="Toyota Camry 2.5 HEV trong phòng trưng bày Mekong Auto 3S"
+          accessible
+        />
+        {/* Seamless top & bottom edge feather matching exact #091618 ceiling and #081315 floor */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Svg width="100%" height="100%" viewBox="0 0 390 260" preserveAspectRatio="none">
             <Defs>
-              <RadialGradient id="sameToneHalo" cx="50%" cy="46%" rx="24%" ry="36%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.09" />
-                <Stop offset="48%" stopColor="#FFFFFF" stopOpacity="0.035" />
-                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-              </RadialGradient>
-              <RadialGradient id="floorPool" cx="50%" cy="50%" rx="50%" ry="50%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.11" />
-                <Stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.03" />
-                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-              </RadialGradient>
-              <LinearGradient id="arcStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.02" />
-                <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.34" />
-                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.02" />
+              <LinearGradient id="studioTopFade" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0%" stopColor="#091618" stopOpacity="1" />
+                <Stop offset="55%" stopColor="#091618" stopOpacity="0.45" />
+                <Stop offset="100%" stopColor="#091618" stopOpacity="0" />
+              </LinearGradient>
+              <LinearGradient id="studioBotFade" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0%" stopColor="#081315" stopOpacity="0" />
+                <Stop offset="58%" stopColor="#081315" stopOpacity="0.65" />
+                <Stop offset="100%" stopColor="#081315" stopOpacity="1" />
               </LinearGradient>
             </Defs>
-            <Rect x="0" y="0" width="360" height="240" fill="url(#sameToneHalo)" />
-            <Ellipse cx="180" cy="196" rx="160" ry="28" fill="url(#floorPool)" />
-            <Ellipse
-              cx="180"
-              cy="196"
-              rx="162"
-              ry="28"
-              fill="none"
-              stroke="url(#arcStroke)"
-              strokeWidth="1.2"
-            />
-            <Ellipse
-              cx="180"
-              cy="196"
-              rx="126"
-              ry="17"
-              fill="none"
-              stroke="rgba(255,255,255,0.08)"
-              strokeWidth="1"
-            />
+            <Rect x="0" y="0" width="390" height="36" fill="url(#studioTopFade)" />
+            <Rect x="0" y="210" width="390" height="50" fill="url(#studioBotFade)" />
           </Svg>
-        </Animated.View>
+        </View>
+      </Animated.View>
 
-        {/* Foreground: Crisp sharp studio vehicle photograph */}
-        <Animated.View style={[styles.turntableCarWrap, carStyle]}>
-          <Image
-            source={current.image}
-            style={styles.turntableCarImg}
-            contentFit="contain"
-            accessibilityLabel={current.caption}
-            accessible
-          />
-        </Animated.View>
-      </View>
-
-      <Text style={styles.turntableCaption} maxFontSizeMultiplier={1.15}>
-        {current.caption}
-      </Text>
-
-      {/* Interactive model switcher */}
-      <View style={styles.modelPillRow} accessibilityRole="tablist">
-        {SHOWROOM_MODELS.map((model, idx) => {
-          const selected = idx === activeIdx;
-          return (
-            <Pressable
-              key={model.id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              onPress={() => {
-                hapticSelection();
-                setActiveIdx(idx);
-              }}
-              style={[styles.modelPill, selected && styles.modelPillActive]}
-            >
-              <Text
-                style={[styles.modelPillText, selected && styles.modelPillTextActive]}
-                maxFontSizeMultiplier={1.15}
-              >
-                {model.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+      {/* Clean B2E 3S operational scope strip (replaces B2C model-switcher buttons) */}
+      <View
+        style={styles.staffPillarsStrip}
+        accessible
+        accessibilityLabel="Ứng dụng nội bộ dành cho Cố vấn dịch vụ, Kỹ thuật viên và Tư vấn bán hàng"
+      >
+        <Text style={styles.staffPillarText} maxFontSizeMultiplier={1.15}>
+          Cố vấn
+        </Text>
+        <View style={styles.staffPillarDot} />
+        <Text style={styles.staffPillarText} maxFontSizeMultiplier={1.15}>
+          Kỹ thuật
+        </Text>
+        <View style={styles.staffPillarDot} />
+        <Text style={styles.staffPillarText} maxFontSizeMultiplier={1.15}>
+          Bán hàng
+        </Text>
       </View>
     </View>
   );
 }
 
 /**
- * Full-screen "Đang đăng nhập…" -> "Chào mừng trở lại" orbital emblem interstitial (video_2.mp4).
+ * Full-screen "Đang đăng nhập…" -> "Chào mừng trở lại" bright Porcelain Sea-Glass bridge
+ * transitioning smoothly from Login directly into the bright Staff Dashboard.
  */
 function SigningInOverlay({
   phase,
@@ -719,13 +607,25 @@ function SigningInOverlay({
 
   return (
     <View style={styles.signingOverlay} accessibilityLiveRegion="polite">
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
+          <Defs>
+            <RadialGradient id="signingPorcelainBg" cx="50%" cy="45%" rx="68%" ry="52%">
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="1" />
+              <Stop offset="58%" stopColor="#EAF4F6" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#DCEEF1" stopOpacity="1" />
+            </RadialGradient>
+          </Defs>
+          <Rect x="0" y="0" width="400" height="844" fill="url(#signingPorcelainBg)" />
+        </Svg>
+      </View>
       <View style={styles.signingCenter}>
         <Animated.View style={[styles.signingOrbit, orbitStyle]} pointerEvents="none">
           <View style={styles.signingSparkleTop} />
           <View style={styles.signingSparkleBottom} />
         </Animated.View>
         <Animated.View style={emblemStyle}>
-          <Image source={EMBLEM_DARK} style={styles.signingEmblem} contentFit="contain" accessible={false} />
+          <Image source={EMBLEM_LIGHT} style={styles.signingEmblem} contentFit="contain" accessible={false} />
         </Animated.View>
       </View>
       <Text style={styles.signingLabel}>
@@ -1011,6 +911,21 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
 
+        {/* Full-bleed Mineral Studio LED dark gradient canvas matching the Camry studio floor */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
+            <Defs>
+              <LinearGradient id="welcomeMineralBg" x1="0%" y1="0%" x2="0%" y2="100%">
+                <Stop offset="0%" stopColor="#091618" />
+                <Stop offset="48%" stopColor="#0A191C" />
+                <Stop offset="76%" stopColor="#081315" />
+                <Stop offset="100%" stopColor="#050D0F" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="400" height="844" fill="url(#welcomeMineralBg)" />
+          </Svg>
+        </View>
+
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
             <ScrollView
@@ -1033,7 +948,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 </Text>
               </Animated.View>
 
-              <ShowroomTurntableStage reducedMotion={reducedMotion} />
+              <ShowroomStudioStage reducedMotion={reducedMotion} />
 
               <Animated.View style={[styles.welcomeBottom, welcomeCtaStyle]}>
                 <View style={styles.getStartedRow}>
@@ -1078,26 +993,26 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="light-content" />
+    <View style={styles.loginContainer}>
+      <StatusBar barStyle="dark-content" />
       <View style={styles.loginTopMeshWrap}>
-        {/* Eerie Graphite to Soft Champagne-Platinum Mist SVG mesh gradient (zero blue/navy tint) */}
+        {/* Hybrid Luxury: Bright Porcelain & Sea-Glass Canopy smoothly bridging into Dashboard */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
             <Defs>
               <LinearGradient id="loginBase" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor="#141416" />
-                <Stop offset="54%" stopColor="#1D1D20" />
-                <Stop offset="100%" stopColor="#353432" />
+                <Stop offset="0%" stopColor="#D7ECF0" />
+                <Stop offset="58%" stopColor="#EBF5F7" />
+                <Stop offset="100%" stopColor="#F4F8F9" />
               </LinearGradient>
-              <RadialGradient id="loginOrbL" cx="18%" cy="94%" rx="60%" ry="58%">
-                <Stop offset="0%" stopColor="#F6F1EA" stopOpacity="0.22" />
-                <Stop offset="60%" stopColor="#D4B083" stopOpacity="0.06" />
+              <RadialGradient id="loginOrbL" cx="18%" cy="14%" rx="58%" ry="60%">
+                <Stop offset="0%" stopColor="#77B2BD" stopOpacity="0.22" />
+                <Stop offset="65%" stopColor="#77B2BD" stopOpacity="0.06" />
                 <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
               </RadialGradient>
-              <RadialGradient id="loginOrbR" cx="84%" cy="82%" rx="50%" ry="52%">
-                <Stop offset="0%" stopColor="#F5F5F3" stopOpacity="0.18" />
-                <Stop offset="100%" stopColor="#F5F5F3" stopOpacity="0" />
+              <RadialGradient id="loginOrbR" cx="84%" cy="76%" rx="52%" ry="52%">
+                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.72" />
+                <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
               </RadialGradient>
             </Defs>
             <Rect x="0" y="0" width="400" height="280" fill="url(#loginBase)" />
@@ -1127,7 +1042,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 setStep('welcome');
               }}
             >
-              <Ionicons name="arrow-back" size={20} color={COLORS.white} accessible={false} />
+              <Ionicons name="arrow-back" size={20} color={COLORS.ink} accessible={false} />
             </Pressable>
             <View style={styles.loginHeaderSpacer} />
           </View>
@@ -1181,7 +1096,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     fieldErrors.username
                       ? COLORS.error
                       : focusedField === 'username'
-                      ? COLORS.ink
+                      ? COLORS.peacock
                       : COLORS.muted
                   }
                 />
@@ -1223,7 +1138,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     fieldErrors.password
                       ? COLORS.error
                       : focusedField === 'password'
-                      ? COLORS.ink
+                      ? COLORS.peacock
                       : COLORS.muted
                   }
                 />
@@ -1350,6 +1265,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   container: { flex: 1, backgroundColor: AUTOMOTIVE.authBackground },
+  loginContainer: { flex: 1, backgroundColor: COLORS.bg },
   welcomeFrame: {
     flex: 1,
     width: '100%',
@@ -1368,7 +1284,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   heroContent: {
-    marginTop: 34,
+    marginTop: 28,
     alignItems: 'center',
   },
   heroTitle: {
@@ -1385,81 +1301,51 @@ const styles = StyleSheet.create({
     letterSpacing: -0.9,
   },
   heroTitleMuted: {
-    color: '#A1A1AA',
+    color: '#95B8BF',
   },
-  turntableSection: {
+  studioStageSection: {
     flex: 1,
-    minHeight: 310,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 14,
+    paddingVertical: 8,
   },
-  turntableVisual: {
-    width: '100%',
-    height: 240,
-    alignItems: 'center',
-    justifyContent: 'center',
+  studioHeroFrame: {
+    alignSelf: 'stretch',
+    marginHorizontal: -24,
+    aspectRatio: 1.5,
+    maxHeight: 310,
     position: 'relative',
-    overflow: 'visible',
+    overflow: 'hidden',
   },
-  horizonLayerWrap: {
-    position: 'absolute',
-    left: -52,
-    right: -52,
-    top: 10,
-    bottom: 4,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  horizonLayerImg: {
+  studioHeroImg: {
     width: '100%',
     height: '100%',
   },
-  turntableCarWrap: {
-    width: '100%',
-    height: 200,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  turntableCarImg: {
-    width: '100%',
-    height: '100%',
-  },
-  turntableCaption: {
-    marginTop: 6,
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    letterSpacing: 1.1,
-    color: '#A1A1AA',
-    textAlign: 'center',
-  },
-  modelPillRow: {
+  staffPillarsStrip: {
     marginTop: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-  },
-  modelPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: 'rgba(119, 178, 189, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(119, 178, 189, 0.22)',
   },
-  modelPillActive: {
-    backgroundColor: COLORS.white,
-    borderColor: COLORS.white,
-  },
-  modelPillText: {
-    fontFamily: FONTS.bold,
+  staffPillarText: {
+    fontFamily: FONTS.semibold,
     fontSize: 12,
-    color: '#D4D4D8',
+    letterSpacing: 0.3,
+    color: '#B5D5DC',
   },
-  modelPillTextActive: {
-    color: COLORS.charcoal,
+  staffPillarDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.seaGlass,
+    opacity: 0.78,
   },
   welcomeBottom: {
     marginTop: 'auto',
@@ -1481,7 +1367,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   btnGlossOnLight: {
-    backgroundColor: 'rgba(17, 17, 19, 0.085)',
+    backgroundColor: 'rgba(0, 95, 105, 0.10)',
   },
   getStartedBtn: {
     minHeight: 56,
@@ -1491,28 +1377,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
     overflow: 'hidden',
+    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.28)',
   },
   getStartedText: {
     fontFamily: FONTS.extraBold,
     fontSize: 16,
-    color: COLORS.charcoal,
+    color: '#072125',
     letterSpacing: -0.2,
   },
   getStartedCircle: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(119, 178, 189, 0.20)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
+    borderColor: 'rgba(119, 178, 189, 0.42)',
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  // --- Video 2 Login Screen (Obsidian-to-Cobalt Mesh Top + Rising White Rounded Sheet) ---
+  // --- Hybrid Luxury Login Screen (Bright Porcelain Sea-Glass Canopy + Rising White Sheet) ---
   loginTopMeshWrap: {
     position: 'relative',
-    backgroundColor: AUTOMOTIVE.authBackground,
+    backgroundColor: '#EBF5F7',
     overflow: 'hidden',
   },
   loginTopSafe: {
@@ -1532,11 +1419,12 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.11)',
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderColor: COLORS.seaGlassBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    boxShadow: '0 4px 12px rgba(11, 42, 47, 0.08)',
   },
   loginHeaderSpacer: { width: 44 },
   loginBrandCenter: {
@@ -1567,19 +1455,19 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     width: 168,
   },
-  auraWordWhite: {
+  auraWordDark: {
     fontFamily: FONTS.extraBold,
     fontSize: 27,
     lineHeight: 32,
     letterSpacing: -0.8,
-    color: COLORS.white,
+    color: COLORS.ink,
   },
-  auraWordCobalt: {
+  auraWordPeacock: {
     fontFamily: FONTS.extraBold,
     fontSize: 27,
     lineHeight: 32,
     letterSpacing: -0.8,
-    color: COLORS.accentLight,
+    color: COLORS.peacock,
   },
   loginSheet: {
     flex: 1,
@@ -1590,6 +1478,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
+    borderTopWidth: 1,
+    borderColor: COLORS.line,
     overflow: 'hidden',
     ...SHADOWS.modal,
   },
@@ -1628,7 +1518,7 @@ const styles = StyleSheet.create({
   },
   inputShellFocused: {
     backgroundColor: COLORS.white,
-    borderColor: COLORS.charcoal,
+    borderColor: COLORS.peacock,
   },
   inputShellError: {
     backgroundColor: COLORS.errorSoft,
@@ -1674,12 +1564,12 @@ const styles = StyleSheet.create({
   signInPillBtn: {
     minHeight: 54,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.charcoal,
+    backgroundColor: COLORS.peacock,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
     overflow: 'hidden',
-    ...SHADOWS.floating,
+    boxShadow: '0 10px 22px rgba(0, 95, 105, 0.24), 0 2px 6px rgba(11, 42, 47, 0.10)',
   },
   signInPillText: {
     fontFamily: FONTS.extraBold,
@@ -1711,16 +1601,16 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: COLORS.mist2,
     borderWidth: 1,
-    borderColor: 'rgba(24, 24, 26, 0.08)',
+    borderColor: 'rgba(11, 42, 47, 0.08)',
     boxShadow:
-      'inset 0 2px 5px rgba(24, 24, 26, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.85)',
+      'inset 0 2px 5px rgba(11, 42, 47, 0.05), inset 0 -1px 0 rgba(255, 255, 255, 0.85)',
   },
   roleTrayDivider: {
     position: 'absolute',
     left: 20,
     right: 20,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(17, 17, 19, 0.09)',
+    backgroundColor: 'rgba(11, 42, 47, 0.09)',
   },
   roleTrayDividerHidden: {
     opacity: 0,
@@ -1736,7 +1626,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   roleLensElevation: {
-    boxShadow: '0 8px 20px rgba(17, 17, 19, 0.14), 0 2px 5px rgba(17, 17, 19, 0.08)',
+    boxShadow: '0 8px 20px rgba(11, 42, 47, 0.12), 0 2px 5px rgba(11, 42, 47, 0.06)',
   },
   roleLensNativeGlass: {
     ...StyleSheet.absoluteFill,
@@ -1754,11 +1644,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.96)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 1.5px rgba(255, 255, 255, 1), inset 0 -1.5px 2px rgba(17, 17, 19, 0.09), inset 0 0 0 1px rgba(17, 17, 19, 0.09)',
+      'inset 0 1.5px 1.5px rgba(255, 255, 255, 1), inset 0 -1.5px 2px rgba(11, 42, 47, 0.08), inset 0 0 0 1px rgba(11, 42, 47, 0.08)',
   },
   roleLensSolidFallback: {
     backgroundColor: COLORS.white,
-    borderColor: COLORS.ink,
+    borderColor: COLORS.peacock,
   },
   roleRowDisabled: {
     opacity: 0.55,
@@ -1774,7 +1664,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   roleTrayRowPressed: {
-    backgroundColor: 'rgba(17, 17, 19, 0.035)',
+    backgroundColor: 'rgba(0, 95, 105, 0.04)',
   },
   roleGlassSheen: {
     position: 'absolute',
@@ -1787,15 +1677,15 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(17, 17, 19, 0.055)',
+    backgroundColor: 'rgba(0, 95, 105, 0.07)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   roleIconWrapGlass: {
-    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(17, 17, 19, 0.10)',
-    boxShadow: '0 2px 6px rgba(17, 17, 19, 0.10), inset 0 1px 1px rgba(255, 255, 255, 1)',
+    borderColor: 'rgba(119, 178, 189, 0.35)',
+    boxShadow: '0 2px 6px rgba(11, 42, 47, 0.09), inset 0 1px 1px rgba(255, 255, 255, 1)',
   },
   roleRowLabel: {
     flex: 1,
@@ -1805,16 +1695,16 @@ const styles = StyleSheet.create({
   },
   roleRowLabelGlass: {
     fontFamily: FONTS.extraBold,
-    color: COLORS.ink,
+    color: COLORS.peacockDark,
   },
   roleCheckActiveBadge: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: COLORS.charcoal,
+    backgroundColor: COLORS.peacock,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 2px 6px rgba(17, 17, 19, 0.22)',
+    boxShadow: '0 2px 6px rgba(0, 95, 105, 0.28)',
   },
   signUpRow: {
     flexDirection: 'row',
@@ -1839,10 +1729,10 @@ const styles = StyleSheet.create({
     color: COLORS.brand600,
   },
 
-  // --- Full-screen Signing-In Interstitial (video_2.mp4) ---
+  // --- Full-screen Signing-In Interstitial (Bright Porcelain Sea-Glass bridge into Dashboard) ---
   signingOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: AUTOMOTIVE.authBackground,
+    backgroundColor: COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 18,
@@ -1862,16 +1752,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   signingSparkleTop: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.peacock,
+  },
+  signingSparkleBottom: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: COLORS.white,
-  },
-  signingSparkleBottom: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: COLORS.brand300,
+    backgroundColor: COLORS.seaGlass,
   },
   signingEmblem: {
     width: 64,
@@ -1880,7 +1770,7 @@ const styles = StyleSheet.create({
   signingLabel: {
     fontFamily: FONTS.semibold,
     fontSize: 15,
-    color: '#E4E4E7',
+    color: COLORS.ink,
     letterSpacing: 0.2,
   },
 });
