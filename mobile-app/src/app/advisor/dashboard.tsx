@@ -988,7 +988,7 @@ export default function ServiceAdvisorIntakeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Quét số VIN"
             >
-              <Ionicons name="scan-outline" size={16} color={COLORS.brand700} />
+              <Ionicons name="scan-outline" size={16} color={COLORS.accentDark} />
               <Text style={styles.scanBtnText}>Quét</Text>
             </TouchableOpacity>
           </View>
@@ -1922,14 +1922,14 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: 48,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.mist2,
+    borderColor: COLORS.accentBorder,
+    backgroundColor: COLORS.accentSoft,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.md,
   },
   scanBtnText: {
     fontFamily: FONTS.bold,
-    color: COLORS.brand700,
+    color: COLORS.accentDark,
     fontSize: 13,
   },
 
@@ -2017,7 +2017,7 @@ const styles = StyleSheet.create({
     borderColor: AUTOMOTIVE.border,
   },
   dossierStage: {
-    backgroundColor: '#ECE9E2',
+    backgroundColor: AUTOMOTIVE.stage,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
     paddingBottom: SPACING.md,
@@ -2163,9 +2163,9 @@ const styles = StyleSheet.create({
     width: MOTION.touchMinSize,
     height: MOTION.touchMinSize,
     borderRadius: 22,
-    backgroundColor: COLORS.mist,
+    backgroundColor: COLORS.accentSoft,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: COLORS.accentBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },

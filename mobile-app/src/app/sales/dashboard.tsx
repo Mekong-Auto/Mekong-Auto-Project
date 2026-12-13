@@ -1977,9 +1977,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
   },
   leadItemSelected: {
-    borderColor: COLORS.ink,
+    borderColor: COLORS.accent,
     borderWidth: 1.5,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.accentSoft,
   },
   leadTopRow: {
     flexDirection: 'row',
@@ -2021,7 +2021,7 @@ const styles = StyleSheet.create({
   leadQuickContactWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     justifyContent: 'space-between', borderTopColor: COLORS.line, borderTopWidth: 1, marginTop: SPACING.sm },
   callChipBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 },
-  callChipBtnText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.brand700 },
+  callChipBtnText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.accentDark },
   smsChipBtn: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 
   fieldLabel: {

@@ -15,7 +15,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Circle, G, Path } from 'react-native-svg';
-import { FONTS } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS } from '../theme/tokens';
 
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 
@@ -358,7 +358,7 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
 const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#0A0B0E',
+    backgroundColor: AUTOMOTIVE.authBackground,
     zIndex: 40,
   },
   pressFill: {
@@ -405,6 +405,6 @@ const styles = StyleSheet.create({
     fontSize: 31,
     lineHeight: 37,
     letterSpacing: -0.9,
-    color: '#2563EB',
+    color: COLORS.accentLight,
   },
 });

@@ -18,10 +18,10 @@ export interface SummaryMetric {
 }
 
 const TELEMETRY_DOT: Record<SummaryTone, string> = {
-  brand: '#FFFFFF',
-  success: '#34D399',
-  warning: '#FBBF24',
-  danger: '#F87171',
+  brand: '#D4B083',
+  success: '#52B788',
+  warning: '#E9C46A',
+  danger: '#E07A5F',
   neutral: '#A1A1AA',
 };
 

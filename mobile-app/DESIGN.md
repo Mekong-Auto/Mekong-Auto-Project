@@ -2,37 +2,41 @@
 
 > Single source of truth for the **Mekong Auto 3S Staff Mobile App** (Expo / React Native).
 > Token implementation: [`src/theme/tokens.ts`](./src/theme/tokens.ts).
+> Palette curated from `https://csstools.io/` — **Bản 3: Mekong Graphite & Brass (88/12)** · **0% AI blue / 0% navy** (official Mekong Auto brand logo preserved).
 
 ---
 
 ## 1. Visual Theme & Atmosphere
 
-**Identity:** **Obsidian Carbon & Warm Porcelain Editorial Cockpit** — inspired by Porsche / Polestar automotive consoles and industrial field-service precision (ServiceTitan / Tekmetric).
+**Identity:** **Graphite & Antique Brass Editorial Cockpit (Leica / Polestar)** — soft, glare-free monochrome foundations (`Eerie Black #141416` / `Graphite Ink #18181A` + `White Smoke #F5F5F3` / `Soft White #FDFDFC`) energized by ~12% warm living natural accents (`Antique Brass #A67C52`, `Sage Myrtle #2D6A4F`, `Dark Goldenrod #B8860B`, `Brick Red #B83B3B`, `Moss Gray #5E6461`).
 
 - **Density:** Balanced Operational (`6/10`) — high legibility in bright outdoor vehicle lots and workshop bays.
 - **Variance:** Intentional Asymmetric (`7/10`) — breaks monotonous symmetrical AI card grids via an asymmetric telemetry header, hairline-divided spec tables, and distinct visual peaks per role.
-- **Motion:** Weighted Tactile Spring (`7/10`) — GPU-only `Reanimated 4` spring physics (`FloatingDock` gliding pill, `SlidingSegmentControl`, `MotionPressable` rebound, capped `StaggeredEntrance`).
-- **Bookended Obsidian Frame:** Matte Obsidian Carbon top canopy (`#0B0C0E → #141519`) + Matte Obsidian floating bottom dock (`#111215` with spring-gliding pure white active capsule) bookend a bright Warm Porcelain (`#F6F5F2`) daylight canvas for zero outdoor glare.
+- **Motion:** Weighted Tactile Liquid Glass (`8/10`) — GPU-only `Reanimated 4` + `Gesture.Pan` 120fps physics (floating overlay Light Liquid Glass dock with draggable magnifying droplet, dark Graphite `SlidingSegmentControl` with draggable Liquid Glass bubble, recessed `Mist Stone` Login role tray with vertical gliding Liquid Glass lens).
+- **Zero-Seam Monolith Canopy:** Matte Eerie Graphite top canopy (`#141416 → #202024`) paired with a GPU overscroll curtain inside `AutomotiveBackdrop` keeps header + pull-to-refresh spinner + overview canopy seamlessly united.
 
 ---
 
-## 2. Color Palette & Semantic Roles
+## 2. Color Palette & Semantic Roles (Bản 3 · Mekong Graphite & Brass)
 
 | Role | Token | Hex / Value | Usage |
 | :--- | :--- | :--- | :--- |
-| Primary Ink & Primary CTA | `COLORS.ink` / `COLORS.brand700` | `#111113` | Headings, primary buttons, bay stamps, active segments, pagination active ring |
-| Architectural Matte Canopy | `AUTOMOTIVE.authBackground` | `#0B0C0E` | Splash, Auth hero, collapsible matte canopy (zero blurry radial orbs) |
-| Floating Cockpit Dock | — | `#111215` | Bottom floating dock housing spring-gliding `#FFFFFF` active pill |
-| Warm Porcelain Canvas | `COLORS.mist` / `COLORS.bg` | `#F6F5F2` | Daylight operational canvas — zero blue-slate tint |
-| Panoramic Showroom Stage | — | `#ECE9E2` | Full-bleed warm limestone vehicle showcase plinth (Advisor & Sales) |
-| Elevated Surface | `COLORS.surface` / `COLORS.white` | `#FFFFFF` | Hero vehicle dossiers, bay cockpit cards, modal sheets |
-| Subtle Spec Well | `COLORS.surfaceSubtle` | `#FAF9F6` | Engraved VIN bars, form inputs, selected lead rows |
-| Warm Stone Pill | `COLORS.mist2` | `#ECEAE4` | Secondary pills, circular modal close buttons, inactive chips |
-| Architectural Hairline | `COLORS.line` | `#E5E3DD` | Crisp `1px` dividers replacing box-in-box nesting |
-| Secondary Text | `COLORS.muted` | `#63625E` | Metadata labels (WCAG AA ≥ 5.6:1 on `#FFFFFF`) |
-| Accessible Placeholder | `COLORS.placeholder` | `#686660` | Input placeholders (WCAG AA ≥ 5.2:1 on `#F6F5F2`) |
-| Surgical Brand Cobalt | `COLORS.brand600` | `#1D4ED8` | **5% cap:** Mekong Auto emblem & explicit login text links ONLY |
-| Semantic Status Dots | `success` / `warning` / `error` | `#047857` / `#B45309` / `#DC2626` | Restrained `6px` status dots and recall/error banners only |
+| Matte Canopy & Auth Hero | `AUTOMOTIVE.authBackground` | `#141416` | Splash, BrandIntro, Auth hero, collapsible canopy & overscroll curtain |
+| Primary Graphite Ink & CTA | `COLORS.ink` / `COLORS.brand700` | `#18181A` | Headings, primary buttons, bay stamps, dark segment track, active page badge |
+| White Smoke Canvas | `COLORS.mist` / `COLORS.bg` | `#F5F5F3` | Glare-free daylight operational canvas — zero blue-slate tint |
+| Soft White Surface | `COLORS.surface` | `#FDFDFC` | Elevated cards, modal sheets, login sheet |
+| Panoramic Stage & Tray | `AUTOMOTIVE.stage` / `COLORS.mist2` | `#ECECE8` / `#EAEAE6` | Vehicle showcase plinths, recessed Liquid Glass role tray, secondary pills |
+| Architectural Hairline | `COLORS.line` | `#DFDFDA` | Crisp `1px` dividers replacing box-in-box nesting |
+| Secondary Text | `COLORS.muted` | `#626266` | Metadata labels (WCAG AA ≥ 5.8:1 on `#FDFDFC`) |
+| Accessible Placeholder | `COLORS.placeholder` | `#707075` | Input placeholders (WCAG AA ≥ 4.7:1 on `#F5F5F3`) |
+| **Antique Brass (Mid)** | `COLORS.accent` | `#A67C52` | Selected lead borders, pagination halo, custom SVG empty-state line accents |
+| **Bronze Umber (Links / Secondary)** | `COLORS.accentDark` / `COLORS.brand600` | `#875F37` | Links (*Quên mật khẩu*, *Liên hệ Quản trị*), secondary action text, receipt highlights (5.4:1 AA+) |
+| **Warm Brass Light (On Dark)** | `COLORS.accentLight` / `COLORS.brand300` | `#D4B083` | `"Auto"` wordmark on dark, telemetry brand dot/rail, active chronometer icon |
+| **Brass Mist Surface** | `COLORS.accentSoft` / `COLORS.accentBorder` | `#F6F1EA` / `#E2D4C3` | Secondary action pills (*Quét*, *Gọi*, *EmptyState CTA*), receipt badges, selected lead wash |
+| **Sage Myrtle (Success)** | `COLORS.success` / `successSoft` | `#2D6A4F` / `#EEF6F1` | Completed tasks, available vehicles, connected realtime indicator (`#52B788` on dark) |
+| **Dark Goldenrod (Warning)** | `COLORS.warning` / `warningBright` / `warningSoft` | `#9A6F08` / `#B8860B` / `#FAF5E6` | Waiting jobs, warm leads, recall banners (`#E9C46A` on dark) |
+| **Brick Red (Alert / Hot)** | `COLORS.error` / `errorSoft` | `#B83B3B` / `#FCEFEF` | Errors, critical recalls, hot leads (`#E07A5F` on dark) |
+| **Moss Gray (Info)** | `COLORS.info` / `infoBg` | `#5E6461` / `#EFEFEA` | Neutral informational tags & cool leads — **0% sky/navy blue** |
 
 ---
 
@@ -57,33 +61,21 @@
 
 ---
 
-## 4. Signature Automotive Components & Role Peaks
+## 4. Signature Automotive Components & Liquid Glass Language
 
-- **Architectural Matte Canopy & Asymmetric Telemetry (`StaffShell.tsx` + `TodaySummaryBar.tsx`):** Replaces the banned 3-equal-glass-box row with a clean `1px`-divided asymmetric split: oversized `38px` hero anchor on the left + two `44pt` hairline telemetry rows on the right, wired to `useCanopyScrollSlack`.
-- **Floating Obsidian Cockpit Dock (`AutomotiveSurface.tsx`):** Dark `#111215` capsule with a Reanimated 4 full-slot spring-gliding pure white `#FFFFFF` active pill + automatic `hapticSelection()`.
-- **Spring-Gliding Segmented Control (`SlidingSegmentControl`):** Physical spring sliding pill for Technician bay filters and Sales mode toggles.
-- **Authentic License Plate Badge (`LicensePlateBadge`):** Crisp double-bordered white metal Vietnamese plate shared across Advisor Vehicle Dossiers and Technician Bay Cockpits.
-- **Role Visual Peaks:**
-  - **Cố vấn dịch vụ:** Borderless architectural 3-step rail; full-bleed panoramic **Vehicle Dossier Card** (plate, large cutout vehicle, engraved VIN strip, open hairline-divided owner/ODO grid); hairline-divided paginated Saved Job Card ledger (`PaginationBar`); multi-campaign horizontal recall carousel.
-  - **Kỹ thuật viên:** Active bay isolation (`Khoang xưởng` shows open/actionable jobs only; `Đã hoàn thành` holds paginated history); accent-insensitive Vietnamese quick search; **Bay Cockpit Card** (industrial bay stamp + plate + 2-column hairline work-order spec grid + Matte Obsidian live chronometer).
-  - **Tư vấn bán hàng:** Matte Obsidian **Featured Test-Drive Hero Card** with pure white pill CTA; full-bleed **Showroom Spec Inventory Cards** (warm limestone panoramic stage, color swatch & dot status overlays, engraved VIN/location bar, `23px` tabular price anchor); monochrome Lead selection & Obsidian-halo calendar picker (`SalesAppointmentPicker`).
+- **Overlay Light Liquid Glass Dock (`FloatingDock` + `AnimatedDockTabs` in `AutomotiveSurface.tsx`):** Floats over scrolled cards with native iOS 26 `GlassContainer` + `GlassView` (and multi-layer optical crystal glass on Android/Web), finger-draggable `1.08×` lens bubble (`Gesture.Pan`), boundary haptics, and UI-thread `-outline` ↔ filled Obsidian icon morphing.
+- **Obsidian Liquid Glass Segmented Control (`SlidingSegmentControl`):** Matte `#18181A` recessed pill track echoing the top canopy with a draggable translucent luminous Liquid Glass bubble and warm brass edge dispersion on drag.
+- **Recessed Login Role Tray (`LiquidGlassRoleTray` in `index.tsx`):** Mist Stone `#EAEAE6` tray with a vertical spring-gliding Liquid Glass lens and high-contrast `#18181A` check badge for outdoor glare clarity.
+- **Bespoke Graphite & Brass SVG Empty States (`EmptyStateCard.tsx`):** Custom vector illustrations (`inventory`, `workshop`, `leads`, `history`) in `#18181A` + `#A67C52` + `#2D6A4F` — zero blue raster art or AI sparkle stars.
+- **Architectural Matte Canopy & Asymmetric Telemetry (`StaffShell.tsx` + `TodaySummaryBar.tsx`):** Seamless GPU overscroll curtain + `1px`-divided asymmetric hero split with Antique Brass & Sage/Goldenrod/Brick status dots.
 
 ---
 
-## 5. Motion & Interaction Grammar (Reanimated 4)
-
-- **Spring Physics:** `withSpring({ duration: 260–300, dampingRatio: 0.82–0.85 })` for gliding dock pills, segment controls, and `MotionPressable` rebounds.
-- **Staggered Cascade:** `StaggeredEntrance` (`260ms`, `cubic-bezier(0.16, 1, 0.3, 1)`, capped to first 5–6 items) for lists and hero cards.
-- **Tab Continuity:** `FadeIn.duration(180)` keyed by active tab; full `useReducedMotion()` fallback across all primitives.
-- **Touch Floor:** Minimum `44×44pt` (`MOTION.touchMinSize = 44`) on all interactive elements.
-
----
-
-## 6. Anti-Patterns (Strict Guardrails — Zero AI Slop)
+## 5. Anti-Patterns (Strict Guardrails — Zero AI Slop)
 
 Future contributors **MUST NOT** introduce:
-1. **3 equal horizontal glassmorphic KPI cards** inside the canopy or dashboards.
-2. **Blurry white/blue radial glow orbs** or navy/purple multi-stop gradients.
-3. **Box-in-box nesting** (bordered grey cards inside white cards) where `1px` architectural hairlines communicate cleaner hierarchy.
-4. **Pastel blue fills (`#EFF4FF` / `#DBEAFE`) or `borderLeftWidth` stripes** on routine cards, spinners, selected rows, or status pills.
+1. **AI blue, cobalt, sky blue, indigo, purple, or navy** (`#1D4ED8`, `#2563EB`, `#60A5FA`, `#0F172A`, `#EFF4FF`, `#E0F2FE`) anywhere in UI chrome (only the official Mekong Auto brand logo asset retains its brand blue).
+2. **AI sparkle stars (`✦`)** or generic neon-blue illustrations in empty states or badges.
+3. **3 equal horizontal glassmorphic KPI cards** inside the canopy or dashboards.
+4. **Box-in-box nesting** where `1px` architectural hairlines (`#DFDFDA`) communicate cleaner hierarchy.
 5. **Sub-`12px` typography**, **sub-`44pt` touch targets**, or implicit system fonts.

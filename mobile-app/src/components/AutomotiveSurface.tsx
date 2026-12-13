@@ -503,8 +503,8 @@ export function AnimatedDockTabs<T extends string>({
             <Defs>
               <LinearGradient id="dockLensDispersion" x1="0%" y1="0%" x2="100%" y2="100%">
                 <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                <Stop offset="34%" stopColor="#DCEBFF" stopOpacity="0.34" />
-                <Stop offset="68%" stopColor="#E9EEF6" stopOpacity="0.24" />
+                <Stop offset="34%" stopColor="#F3E6D3" stopOpacity="0.38" />
+                <Stop offset="68%" stopColor="#EFECE6" stopOpacity="0.24" />
                 <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.82" />
               </LinearGradient>
             </Defs>
@@ -561,8 +561,8 @@ export function AnimatedDockTabs<T extends string>({
                   <Defs>
                     <LinearGradient id="dockShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                       <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                      <Stop offset="45%" stopColor="#F5F4F0" stopOpacity="0.62" />
-                      <Stop offset="100%" stopColor="#ECEAE4" stopOpacity="0.72" />
+                      <Stop offset="45%" stopColor="#F5F5F3" stopOpacity="0.64" />
+                      <Stop offset="100%" stopColor="#EAEAE6" stopOpacity="0.72" />
                     </LinearGradient>
                   </Defs>
                   <Rect x="0" y="0" width="360" height="66" fill="url(#dockShellGrad)" />
@@ -1047,8 +1047,8 @@ export function SlidingSegmentControl<T extends string>({
                       <Defs>
                         <LinearGradient id={`segDisp-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="100%">
                           <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
-                          <Stop offset="36%" stopColor="#BFDBFE" stopOpacity="0.16" />
-                          <Stop offset="70%" stopColor="#E4E4E7" stopOpacity="0.12" />
+                          <Stop offset="36%" stopColor="#E6CFAF" stopOpacity="0.20" />
+                          <Stop offset="70%" stopColor="#E8E6E1" stopOpacity="0.12" />
                           <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.30" />
                         </LinearGradient>
                       </Defs>
@@ -1094,10 +1094,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: OVERSCROLL_CURTAIN_HEIGHT,
-    backgroundColor: '#0B0C0E',
+    backgroundColor: '#141416',
   },
   vehicleStage: {
-    backgroundColor: '#ECE9E2',
+    backgroundColor: '#ECECE8',
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
   },
@@ -1171,15 +1171,15 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderRadius: 34,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(248, 247, 244, 0.72)',
+    backgroundColor: 'rgba(253, 253, 252, 0.74)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.94)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98), inset 0 -1px 1.5px rgba(17, 17, 19, 0.06), inset 0 0 0 1px rgba(17, 17, 19, 0.06)',
+      'inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98), inset 0 -1px 1.5px rgba(24, 24, 26, 0.06), inset 0 0 0 1px rgba(24, 24, 26, 0.06)',
   },
   dockSolidFallback: {
-    backgroundColor: '#F4F3EF',
+    backgroundColor: '#F5F5F3',
     borderColor: COLORS.borderInput,
   },
   tabBar: {
@@ -1287,13 +1287,13 @@ const styles = StyleSheet.create({
   segmentTrack: {
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: '#141519',
+    backgroundColor: '#18181A',
     borderCurve: 'continuous',
     padding: SEGMENT_PAD,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     boxShadow:
-      '0 6px 18px rgba(17, 17, 19, 0.14), inset 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.08)',
+      '0 6px 18px rgba(24, 24, 26, 0.14), inset 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.08)',
   },
   segmentDivider: {
     position: 'absolute',

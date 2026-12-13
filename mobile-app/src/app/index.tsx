@@ -1081,23 +1081,23 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
       <View style={styles.loginTopMeshWrap}>
-        {/* Pure Obsidian Black to Platinum-White Mist SVG mesh gradient (zero navy tint) */}
+        {/* Eerie Graphite to Soft Champagne-Platinum Mist SVG mesh gradient (zero blue/navy tint) */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
             <Defs>
               <LinearGradient id="loginBase" x1="0%" y1="0%" x2="0%" y2="100%">
-                <Stop offset="0%" stopColor="#08090B" />
-                <Stop offset="52%" stopColor="#17181C" />
-                <Stop offset="100%" stopColor="#3B3E46" />
+                <Stop offset="0%" stopColor="#141416" />
+                <Stop offset="54%" stopColor="#1D1D20" />
+                <Stop offset="100%" stopColor="#353432" />
               </LinearGradient>
               <RadialGradient id="loginOrbL" cx="18%" cy="94%" rx="60%" ry="58%">
-                <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
-                <Stop offset="60%" stopColor="#D4D4D8" stopOpacity="0.08" />
+                <Stop offset="0%" stopColor="#F6F1EA" stopOpacity="0.22" />
+                <Stop offset="60%" stopColor="#D4B083" stopOpacity="0.06" />
                 <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
               </RadialGradient>
               <RadialGradient id="loginOrbR" cx="84%" cy="82%" rx="50%" ry="52%">
-                <Stop offset="0%" stopColor="#F4F4F5" stopOpacity="0.22" />
-                <Stop offset="100%" stopColor="#F4F4F5" stopOpacity="0" />
+                <Stop offset="0%" stopColor="#F5F5F3" stopOpacity="0.18" />
+                <Stop offset="100%" stopColor="#F5F5F3" stopOpacity="0" />
               </RadialGradient>
             </Defs>
             <Rect x="0" y="0" width="400" height="280" fill="url(#loginBase)" />
@@ -1349,7 +1349,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  container: { flex: 1, backgroundColor: '#0A0B0E' },
+  container: { flex: 1, backgroundColor: AUTOMOTIVE.authBackground },
   welcomeFrame: {
     flex: 1,
     width: '100%',
@@ -1512,7 +1512,7 @@ const styles = StyleSheet.create({
   // --- Video 2 Login Screen (Obsidian-to-Cobalt Mesh Top + Rising White Rounded Sheet) ---
   loginTopMeshWrap: {
     position: 'relative',
-    backgroundColor: '#0A0B0E',
+    backgroundColor: AUTOMOTIVE.authBackground,
     overflow: 'hidden',
   },
   loginTopSafe: {
@@ -1579,7 +1579,7 @@ const styles = StyleSheet.create({
     fontSize: 27,
     lineHeight: 32,
     letterSpacing: -0.8,
-    color: '#60A5FA',
+    color: COLORS.accentLight,
   },
   loginSheet: {
     flex: 1,
@@ -1587,7 +1587,7 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: 'center',
     marginTop: -24,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
     overflow: 'hidden',
@@ -1709,11 +1709,11 @@ const styles = StyleSheet.create({
     gap: ROLE_ROW_GAP,
     borderRadius: 26,
     borderCurve: 'continuous',
-    backgroundColor: '#ECEAE4',
+    backgroundColor: COLORS.mist2,
     borderWidth: 1,
-    borderColor: 'rgba(17, 17, 19, 0.08)',
+    borderColor: 'rgba(24, 24, 26, 0.08)',
     boxShadow:
-      'inset 0 2px 5px rgba(17, 17, 19, 0.07), inset 0 -1px 0 rgba(255, 255, 255, 0.85)',
+      'inset 0 2px 5px rgba(24, 24, 26, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.85)',
   },
   roleTrayDivider: {
     position: 'absolute',

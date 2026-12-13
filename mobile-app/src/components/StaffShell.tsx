@@ -299,8 +299,8 @@ export function StaffOverview({
         <Svg width="100%" height="100%" viewBox="0 0 400 240" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id="canopyCarbonBase" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#0B0C0E" />
-              <Stop offset="100%" stopColor="#141519" />
+              <Stop offset="0%" stopColor="#141416" />
+              <Stop offset="100%" stopColor="#202024" />
             </LinearGradient>
             <LinearGradient id="canopyFacet" x1="0%" y1="0%" x2="100%" y2="100%">
               <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
@@ -323,7 +323,7 @@ export function StaffOverview({
               <View
                 style={[
                   styles.statusDot,
-                  { backgroundColor: isWarningStatus ? '#FBBF24' : '#34D399' },
+                  { backgroundColor: isWarningStatus ? '#E9C46A' : '#52B788' },
                 ]}
               />
               <Text style={styles.statusText} maxFontSizeMultiplier={MOTION.maxFontScale}>
@@ -351,7 +351,7 @@ export function StaffOverview({
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: '#0B0C0E',
+    backgroundColor: '#141416',
     zIndex: 20,
     overflow: 'hidden',
   },
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.xs,
     paddingBottom: SPACING.xl,
-    backgroundColor: '#0B0C0E',
+    backgroundColor: '#141416',
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     overflow: 'hidden',

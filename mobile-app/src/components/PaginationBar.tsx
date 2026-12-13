@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
   activeHalo: {
     borderRadius: RADIUS.pill,
     padding: 3,
-    backgroundColor: 'rgba(17, 17, 19, 0.14)',
+    backgroundColor: 'rgba(166, 124, 82, 0.22)',
   },
   activeCircle: {
     minWidth: 32,
@@ -400,7 +400,7 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     gap: SPACING.sm,
     borderRadius: RADIUS.card,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     ...SHADOWS.modal,
   },
   heading: {

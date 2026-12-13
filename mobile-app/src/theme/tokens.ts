@@ -2,13 +2,14 @@
 import { Platform, ViewStyle } from 'react-native';
 
 /**
- * Design Tokens Mekong Auto 3S — Obsidian Carbon & Warm Porcelain (Porsche / Polestar Editorial)
+ * Design Tokens Mekong Auto 3S — Graphite & Antique Brass (csstools.io · Leica / Polestar)
  *
- *   Obsidian Carbon  #0E0F11 / #18191D  (dark matte canopy, auth hero, primary CTA)
- *   Warm Porcelain   #F6F5F2 / #FFFFFF  (daylight field workspace — zero blue-slate tint)
- *   Stone Hairline   #E5E3DD            (crisp architectural borders)
- *   Charcoal Muted   #63625E            (secondary readable text)
- *   Brand Cobalt     #1D4ED8            (surgical 5–8% Mekong Auto logo accent)
+ *   Eerie Graphite   #141416 / #18181A  (soft matte dark canopy, auth hero, primary CTA)
+ *   White Smoke      #F5F5F3 / #FDFDFC  (glare-free neutral daylight canvas & cards)
+ *   Mist Stone       #EAEAE6 / #DFDFDA  (recessed trays & crisp architectural hairlines)
+ *   Charcoal Gray    #626266            (calm secondary readable text)
+ *   Antique Brass    #A67C52 / #875F37 / #D4B083  (warm living brass accent — 0% AI blue / 0% navy)
+ *   Sage & Earth     #2D6A4F (Success) · #B8860B (Warning) · #B83B3B (Alert) · #5E6461 (Moss Info)
  */
 
 export const FONTS = {
@@ -20,58 +21,68 @@ export const FONTS = {
 } as const;
 
 export const COLORS = {
-  // --- Obsidian Carbon & Warm Porcelain Core ---
-  ink: '#111113',
-  ink2: '#1C1D21',
-  ink3: '#2A2B30',
-  brand50: '#EFF4FF',
-  brand200: '#C7D8FE',
-  brand300: '#93B4FD',
-  brand600: '#1D4ED8', // Surgical Mekong brand accent (links, active dots, logo)
-  brand700: '#111113', // Primary Obsidian CTA surface (editorial, zero AI blue wash)
-  mist: '#F6F5F2',     // Warm Porcelain canvas
-  mist2: '#ECEAE4',    // Warm Stone subtle pill
-  muted: '#63625E',    // Warm Charcoal muted text
-  line: '#E5E3DD',     // Warm Stone hairline border
+  // --- Graphite & White Smoke Neutral Core ---
+  ink: '#18181A',
+  ink2: '#242428',
+  ink3: '#343439',
+
+  // --- Antique Brass & Bronze Umber Living Accent (0% AI blue / 0% navy) ---
+  accent: '#A67C52',
+  accentDark: '#875F37',
+  accentLight: '#D4B083',
+  accentSoft: '#F6F1EA',
+  accentBorder: '#E2D4C3',
+
+  // --- Backwards-compatible brand aliases mapped cleanly to Brass & Graphite ---
+  brand50: '#F6F1EA',
+  brand200: '#E2D4C3',
+  brand300: '#D4B083',
+  brand600: '#875F37', // Bronze Umber links & accents (5.4:1 AA+ on soft white)
+  brand700: '#18181A', // Primary Graphite CTA surface
+  mist: '#F5F5F3',     // White Smoke daylight canvas
+  mist2: '#EAEAE6',    // Mist Stone recessed pill/tray
+  muted: '#626266',    // Charcoal Gray muted text
+  line: '#DFDFDA',     // Crisp stone hairline border
 
   // --- Backwards-compatible aliases across all screens ---
-  text: '#111113',
+  text: '#18181A',
   white: '#FFFFFF',
-  blue: '#1D4ED8',
-  bg: '#F6F5F2',
-  placeholder: '#686660',
-  pillSurface: '#ECEAE4',
+  blue: '#875F37',
+  bg: '#F5F5F3',
+  placeholder: '#707075',
+  pillSurface: '#EAEAE6',
 
-  surface: '#FFFFFF',
-  surfaceSubtle: '#FAF9F6',
-  inputBg: '#FFFFFF',
-  border: '#E5E3DD',
-  borderInput: '#DFDDD6',
-  brandBlue: '#1D4ED8',
-  brandBlueSoft: '#EFF4FF',
-  brandBlueBorder: '#C7D8FE',
+  surface: '#FDFDFC',
+  surfaceSubtle: '#F8F8F6',
+  inputBg: '#FDFDFC',
+  border: '#DFDFDA',
+  borderInput: '#D6D6D0',
+  brandBlue: '#875F37',
+  brandBlueSoft: '#F6F1EA',
+  brandBlueBorder: '#E2D4C3',
 
-  success: '#047857',
-  successStrong: '#065F46',
-  successBg: '#D1FAE5',
-  successSoft: '#ECFDF5',
+  // --- Natural Earthy Semantic Status (Sage Myrtle / Goldenrod / Brick Red / Moss Gray) ---
+  success: '#2D6A4F',
+  successStrong: '#1E4D38',
+  successBg: '#DCEEE5',
+  successSoft: '#EEF6F1',
 
-  error: '#DC2626',
-  errorBright: '#EF4444',
-  errorBg: '#FEE2E2',
-  errorSoft: '#FEF2F2',
+  error: '#B83B3B',
+  errorBright: '#CC4C4C',
+  errorBg: '#F7DADA',
+  errorSoft: '#FCEFEF',
 
-  warning: '#B45309',
-  warningBright: '#D97706',
-  warningBg: '#FEF3C7',
-  warningSoft: '#FFFBEB',
+  warning: '#9A6F08',
+  warningBright: '#B8860B',
+  warningBg: '#F7ECCB',
+  warningSoft: '#FAF5E6',
 
-  info: '#0369A1',
-  infoBg: '#E0F2FE',
+  info: '#5E6461',
+  infoBg: '#EFEFEA',
 
-  backdrop: 'rgba(14, 15, 17, 0.62)',
-  navy: '#18191D',
-  navyLine: '#2E3036',
+  backdrop: 'rgba(20, 20, 22, 0.62)',
+  navy: '#18181A',
+  navyLine: '#2E2E33',
   navyMuted: '#A1A1AA',
 } as const;
 
@@ -82,27 +93,29 @@ export const STAFF_CONTENT: ViewStyle = {
 };
 
 export const AUTOMOTIVE = {
-  midnight: '#111113',
-  authBackground: '#0E0F11',
-  steel: '#63625E',
-  canvas: '#F6F5F2',
-  border: '#E5E3DD',
-  glass: 'rgba(255, 255, 255, 0.94)',
+  midnight: '#18181A',
+  authBackground: '#141416',
+  steel: '#626266',
+  canvas: '#F5F5F3',
+  border: '#DFDFDA',
+  glass: 'rgba(253, 253, 252, 0.94)',
   glassHighlight: '#FFFFFF',
-  active: '#ECEAE4',
-  blue: '#1D4ED8',
-  stage: '#EFECE6',
+  active: '#EAEAE6',
+  blue: '#875F37',
+  accent: '#A67C52',
+  accentLight: '#D4B083',
+  stage: '#ECECE8',
   panelRadius: 22,
-  surfaceGradient: 'linear-gradient(180deg, #F6F5F2 0%, #F2F0EB 100%)',
-  stageGradient: 'linear-gradient(155deg, #FAF9F6 0%, #ECEAE4 100%)',
-  darkStageGradient: 'linear-gradient(150deg, #1E2026 0%, #0E0F11 100%)',
-  canopyGradient: 'linear-gradient(180deg, #0E0F11 0%, #15161A 58%, #1C1E23 100%)',
+  surfaceGradient: 'linear-gradient(180deg, #F5F5F3 0%, #F0F0EC 100%)',
+  stageGradient: 'linear-gradient(155deg, #F8F8F6 0%, #EAEAE6 100%)',
+  darkStageGradient: 'linear-gradient(150deg, #222226 0%, #141416 100%)',
+  canopyGradient: 'linear-gradient(180deg, #141416 0%, #1A1A1E 58%, #202024 100%)',
   canopyGlass: 'rgba(255, 255, 255, 0.07)',
   canopyGlassActive: 'rgba(255, 255, 255, 0.16)',
   canopyLine: 'rgba(255, 255, 255, 0.12)',
   canopyRim: 'rgba(255, 255, 255, 0.24)',
   canopyMuted: '#A1A1AA',
-  canopyAccent: '#E4E4E7',
+  canopyAccent: '#D4B083',
 } as const;
 
 export const SPACING = {

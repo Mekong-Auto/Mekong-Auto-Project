@@ -58,7 +58,7 @@ const getColorSwatchHex = (colorName: string): string => {
     .toLowerCase();
   if (norm.includes('do')) return '#dc2626';
   if (norm.includes('trang')) return '#f8fafc';
-  if (norm.includes('den')) return '#0f172a';
+  if (norm.includes('den')) return '#18181A';
   if (norm.includes('xanh')) return '#2563eb';
   return '#64748b';
 };
@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   vinStage: {
-    backgroundColor: '#ECE9E2',
+    backgroundColor: AUTOMOTIVE.stage,
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.sm,

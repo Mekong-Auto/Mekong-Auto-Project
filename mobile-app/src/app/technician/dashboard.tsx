@@ -480,7 +480,7 @@ function TechnicianWorkScreen() {
       case 'IN_PROGRESS':
         return (
           <View style={[styles.badge, styles.badgeInProgress]}>
-            <View style={[styles.badgeDot, { backgroundColor: '#34D399' }]} />
+            <View style={[styles.badgeDot, { backgroundColor: '#52B788' }]} />
             <Text style={[styles.badgeText, { color: COLORS.white }]}>
               Đang sửa chữa
             </Text>
@@ -665,14 +665,14 @@ function TechnicianWorkScreen() {
                 <Ionicons
                   name="stopwatch-outline"
                   size={15}
-                  color={task.status === 'PAUSED' ? '#FBBF24' : '#34D399'}
+                  color={task.status === 'PAUSED' ? '#E9C46A' : '#D4B083'}
                   accessible={false}
                 />
                 <Text style={styles.liveClockTitle}>
                   {task.status === 'PAUSED' ? 'ĐÃ TẠM DỪNG' : 'ĐANG THỰC HIỆN'}
                 </Text>
               </View>
-              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: '#FBBF24' }]}>
+              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: '#E9C46A' }]}>
                 {formatDurationClock(elapsedSeconds)} / {task.standard_labor_hours}h
               </Text>
             </View>
@@ -682,7 +682,7 @@ function TechnicianWorkScreen() {
                   styles.liveClockFill,
                   {
                     width: `${Math.max(progressRatio, 18)}%`,
-                    backgroundColor: task.status === 'PAUSED' ? '#FBBF24' : '#34D399',
+                    backgroundColor: task.status === 'PAUSED' ? '#E9C46A' : '#52B788',
                   },
                 ]}
               />
@@ -1300,10 +1300,10 @@ const styles = StyleSheet.create({
   liveClockBox: {
     marginTop: SPACING.md,
     padding: 13,
-    backgroundColor: '#121316',
+    backgroundColor: AUTOMOTIVE.authBackground,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: '#27272A',
+    borderColor: '#2A2A2E',
   },
   liveClockTop: {
     flexDirection: 'row',
