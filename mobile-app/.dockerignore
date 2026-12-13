@@ -19,8 +19,6 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 .metro-health-check*
-.agents/
-.claude/
 tests/
 
 # Local environment files, certificates and signing keys

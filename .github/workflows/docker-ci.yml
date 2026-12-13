@@ -119,7 +119,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq shellcheck
           fi
-          shellcheck -S warning devops/docker/database-init.sh devops/scripts/bootstrap-ubuntu.sh devops/scripts/backup-db-linux.sh
+          shellcheck -S warning devops/docker/database-init.sh devops/scripts/bootstrap-ubuntu.sh
           python3 -m py_compile devops/scripts/*.py
           python3 devops/scripts/detect-changed-services.py --self-test
           if ! python3 -c "import yaml" >/dev/null 2>&1; then

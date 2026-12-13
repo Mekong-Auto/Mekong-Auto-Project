@@ -21,7 +21,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   ca-certificates curl gnupg lsb-release jq git ufw fail2ban unzip
 
 echo "=== [2/6] Configuring ${SWAP_SIZE_GB}G swapfile (idempotent) ==="
-if ! swapon --show | grep -q '/swapfile'; then
+if ! grep -q '/swapfile' < <(swapon --show); then
   if [ ! -f /swapfile ]; then
     sudo fallocate -l "${SWAP_SIZE_GB}G" /swapfile
     sudo chmod 600 /swapfile
