@@ -1,7 +1,6 @@
 // src/components/AutomotiveSurface.tsx
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
-  GlassContainer,
   GlassView,
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
@@ -168,17 +167,39 @@ function LiquidDockTabSlot({
   dragProgress: SharedValue<number>;
   onPress: () => void;
 }) {
+  const slotUid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const solidIcon = filledIconFor(icon);
 
   const slotScaleStyle = useAnimatedStyle(() => {
     if (slotWidth <= 0) return { transform: [{ scale: 1 }] };
     const dist = Math.abs(indicatorX.get() - index * slotWidth);
     const proximity = interpolate(dist, [0, slotWidth * 0.72], [1, 0], Extrapolation.CLAMP);
-    const magScale = 1 + proximity * dragProgress.get() * 0.055;
+    const magScale = 1 + proximity * dragProgress.get() * 0.06;
     return {
       transform: [{ scale: magScale }],
     };
   }, [dragProgress, index, indicatorX, slotWidth]);
+
+  // Localized Sea-Glass aura anchored to THIS icon: blooms only when the crystal lens touches it,
+  // leaving empty gaps between icons 100% pure crystal white while dragging!
+  const slotAuraStyle = useAnimatedStyle(() => {
+    if (slotWidth <= 0) {
+      return { opacity: selected ? 1 : 0, transform: [{ scaleX: 1 }, { scaleY: 1 }] };
+    }
+    const dist = Math.abs(indicatorX.get() - index * slotWidth);
+    const dp = dragProgress.get();
+    const reach = slotWidth * (0.68 + dp * 0.14);
+    const opacity = interpolate(
+      dist,
+      [0, reach * 0.54, reach],
+      [1, 0.72, 0],
+      Extrapolation.CLAMP,
+    );
+    return {
+      opacity,
+      transform: [{ scaleX: 1 - dp * 0.2 }, { scaleY: 1 - dp * 0.06 }],
+    };
+  }, [dragProgress, index, indicatorX, selected, slotWidth]);
 
   const activeLayerStyle = useAnimatedStyle(() => {
     if (slotWidth <= 0) return { opacity: selected ? 1 : 0 };
@@ -202,6 +223,21 @@ function LiquidDockTabSlot({
       accessibilityState={{ selected }}
       accessibilityLabel={label}
     >
+      {/* Localized Sea-Glass glow pinned directly behind this icon/tab */}
+      <Animated.View pointerEvents="none" style={[styles.slotAuraWrap, slotAuraStyle]}>
+        <Svg width="100%" height="100%" viewBox="0 0 110 54" preserveAspectRatio="none">
+          <Defs>
+            <RadialGradient id={`dockSlotAura-${slotUid}`} cx="50%" cy="46%" rx="48%" ry="52%">
+              <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.72" />
+              <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.40" />
+              <Stop offset="86%" stopColor="#77B2BD" stopOpacity="0.12" />
+              <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Rect x="0" y="0" width="110" height="54" fill={`url(#dockSlotAura-${slotUid})`} />
+        </Svg>
+      </Animated.View>
+
       <Animated.View style={[styles.tabSlotContent, slotScaleStyle]}>
         {/* Icon crossfade: calm mineral outline -> crisp deep Peacock inside translucent Sea-Glass droplet */}
         <View style={styles.tabIconBox}>
@@ -437,8 +473,8 @@ export function AnimatedDockTabs<T extends string>({
   const bubbleTransformStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     const stretch = dragVelocityRatio.get() * 0.04;
-    const scaleX = 1 + dp * 0.11 + stretch;
-    const scaleY = 1 + dp * 0.24 - stretch * 0.35;
+    const scaleX = 1 + dp * 0.12 + stretch;
+    const scaleY = 1 + dp * 0.26 - stretch * 0.35;
     return {
       transform: [
         { translateX: indicatorX.get() },
@@ -448,65 +484,13 @@ export function AnimatedDockTabs<T extends string>({
     };
   }, [dragProgress, dragVelocityRatio, indicatorX]);
 
-  const restGlowStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(dragProgress.get(), [0, 1], [1, 0], Extrapolation.CLAMP),
-  }), [dragProgress]);
-
-  const dragHaloStyle = useAnimatedStyle(() => ({
-    opacity: dragProgress.get(),
+  const opticalLensEdgeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(dragProgress.get(), [0, 1], [0.55, 1], Extrapolation.CLAMP),
   }), [dragProgress]);
 
   const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
   const useOpticalGlass = !useNativeGlass && !reduceTransparency;
   const compactLabels = tabCount >= 4;
-
-  const opticalBubble = (
-    <View
-      style={[
-        styles.bubbleOpticalBody,
-        reduceTransparency && styles.bubbleSolidFallback,
-      ]}
-    >
-      {useOpticalGlass && (
-        <>
-          {/* Rest state: silky borderless translucent Sea-Glass jewel */}
-          <Animated.View style={[StyleSheet.absoluteFill, restGlowStyle]} pointerEvents="none">
-            <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
-              <Defs>
-                <RadialGradient id={`dockOptRest-${dockUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                  <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.62" />
-                  <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.38" />
-                  <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                  <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                </RadialGradient>
-              </Defs>
-              <Rect x="0" y="0" width="120" height="56" fill={`url(#dockOptRest-${dockUid})`} />
-            </Svg>
-          </Animated.View>
-          {/* Drag state: feathered center Sea-Glass aura inside pure crystal-clear dome */}
-          <Animated.View style={[StyleSheet.absoluteFill, dragHaloStyle]} pointerEvents="none">
-            <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
-              <Defs>
-                <RadialGradient id={`dockOptDrag-${dockUid}`} cx="50%" cy="46%" rx="34%" ry="42%">
-                  <Stop offset="0%" stopColor="#6FD0DC" stopOpacity="0.72" />
-                  <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.28" />
-                  <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                </RadialGradient>
-                <LinearGradient id={`dockOptTopEdge-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                  <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                  <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.14" />
-                  <Stop offset="76%" stopColor="#FFFFFF" stopOpacity="0.06" />
-                  <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.72" />
-                </LinearGradient>
-              </Defs>
-              <Rect x="0" y="0" width="120" height="56" fill={`url(#dockOptDrag-${dockUid})`} />
-              <Rect x="0" y="0" width="120" height="56" fill={`url(#dockOptTopEdge-${dockUid})`} />
-            </Svg>
-          </Animated.View>
-        </>
-      )}
-    </View>
-  );
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -515,101 +499,38 @@ export function AnimatedDockTabs<T extends string>({
         accessibilityRole="tablist"
         onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
       >
-        {/* Layer 0 & 1: Pure Frosted White Glass Dock + Borderless Crystal Liquid Glass Loupe */}
+        {/* Layer 0: Clean Frosted White Glass Dock Base */}
         {useNativeGlass ? (
-          <GlassContainer spacing={6} pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <GlassView
-              colorScheme="light"
-              glassEffectStyle="regular"
-              tintColor="rgba(255, 255, 255, 0.46)"
-              style={styles.dockNativeShell}
-            />
-            {slotWidth > 0 && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.slidingSlot,
-                  { width: slotWidth },
-                  bubbleTransformStyle,
-                ]}
-              >
-                {/* Behind crystal glass (Rest): silky feathered Sea-Glass jewel fading cleanly before rim */}
-                <Animated.View pointerEvents="none" style={[styles.bubbleNativeAquaSheen, restGlowStyle]}>
-                  <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
-                    <Defs>
-                      <RadialGradient id={`dockNativeRest-${dockUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                        <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.66" />
-                        <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.40" />
-                        <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                        <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                      </RadialGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="120" height="56" fill={`url(#dockNativeRest-${dockUid})`} />
-                  </Svg>
-                </Animated.View>
-                {/* Behind crystal glass (Drag): compact feathered center glow leaving outer lens crystal clear */}
-                <Animated.View pointerEvents="none" style={[styles.bubbleNativeAquaSheen, dragHaloStyle]}>
-                  <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
-                    <Defs>
-                      <RadialGradient id={`dockNativeDrag-${dockUid}`} cx="50%" cy="46%" rx="34%" ry="42%">
-                        <Stop offset="0%" stopColor="#6FD0DC" stopOpacity="0.72" />
-                        <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.28" />
-                        <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                      </RadialGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="120" height="56" fill={`url(#dockNativeDrag-${dockUid})`} />
-                  </Svg>
-                </Animated.View>
-                {/* Pure borderless native iOS 26 clear Liquid Glass dome refracting the glow + live content */}
-                <GlassView
-                  isInteractive
-                  colorScheme="light"
-                  glassEffectStyle="clear"
-                  style={styles.bubbleNativeGlass}
-                />
-              </Animated.View>
-            )}
-          </GlassContainer>
+          <GlassView
+            pointerEvents="none"
+            colorScheme="light"
+            glassEffectStyle="regular"
+            tintColor="rgba(255, 255, 255, 0.50)"
+            style={styles.dockNativeShell}
+          />
         ) : (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {/* Clean Frosted White outer dock shell */}
-            <View
-              style={[
-                styles.dockOpticalShell,
-                reduceTransparency && styles.dockSolidFallback,
-              ]}
-            >
-              {useOpticalGlass && (
-                <Svg width="100%" height="100%" viewBox="0 0 360 66" preserveAspectRatio="none">
-                  <Defs>
-                    <LinearGradient id={`dockShellGrad-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="100%" stopColor="#F7FBFC" stopOpacity="0.90" />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect x="0" y="0" width="360" height="66" fill={`url(#dockShellGrad-${dockUid})`} />
-                </Svg>
-              )}
-            </View>
-
-            {/* Draggable expanding crystal droplet bubble */}
-            {slotWidth > 0 && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.slidingSlot,
-                  styles.bubbleOpticalShadow,
-                  { width: slotWidth },
-                  bubbleTransformStyle,
-                ]}
-              >
-                {opticalBubble}
-              </Animated.View>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.dockOpticalShell,
+              reduceTransparency && styles.dockSolidFallback,
+            ]}
+          >
+            {useOpticalGlass && (
+              <Svg width="100%" height="100%" viewBox="0 0 360 66" preserveAspectRatio="none">
+                <Defs>
+                  <LinearGradient id={`dockShellGrad-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                    <Stop offset="100%" stopColor="#F7FBFC" stopOpacity="0.92" />
+                  </LinearGradient>
+                </Defs>
+                <Rect x="0" y="0" width="360" height="66" fill={`url(#dockShellGrad-${dockUid})`} />
+              </Svg>
             )}
           </View>
         )}
 
-        {/* Layer 2: Interactive tab slots layered cleanly above the sliding glass bubble */}
+        {/* Layer 1: Interactive tab slots with per-icon proximity Sea-Glass blush */}
         <View style={styles.tabBar}>
           {tabs.map(({ id, label, icon }, index) => {
             const selected = activeId === id;
@@ -632,6 +553,45 @@ export function AnimatedDockTabs<T extends string>({
             );
           })}
         </View>
+
+        {/* Layer 2 (TOP): Pure Crystal-Clear Magnifying Glass Loupe refracting the icons & blushes underneath */}
+        {!reduceTransparency && slotWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.slidingSlot,
+              styles.lensTopLayer,
+              !useNativeGlass && styles.bubbleOpticalShadow,
+              { width: slotWidth },
+              bubbleTransformStyle,
+            ]}
+          >
+            {useNativeGlass ? (
+              <GlassView
+                pointerEvents="none"
+                isInteractive
+                colorScheme="light"
+                glassEffectStyle="clear"
+                style={styles.bubbleNativeGlass}
+              />
+            ) : (
+              <Animated.View pointerEvents="none" style={[styles.bubbleOpticalClearLens, opticalLensEdgeStyle]}>
+                <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
+                  <Defs>
+                    <LinearGradient id={`dockOptClearEdge-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+                      <Stop offset="22%" stopColor="#FFFFFF" stopOpacity="0.10" />
+                      <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0" />
+                      <Stop offset="78%" stopColor="#FFFFFF" stopOpacity="0.08" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.72" />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect x="0" y="0" width="120" height="56" fill={`url(#dockOptClearEdge-${dockUid})`} />
+                </Svg>
+              </Animated.View>
+            )}
+          </Animated.View>
+        )}
       </View>
     </GestureDetector>
   );
@@ -664,15 +624,37 @@ function LiquidSegmentSlot({
   dragProgress: SharedValue<number>;
   onPress: () => void;
 }) {
+  const segSlotUid = useId().replace(/[^a-zA-Z0-9]/g, '');
+
   const slotScaleStyle = useAnimatedStyle(() => {
     if (slotWidth <= 0) return { transform: [{ scale: 1 }] };
     const dist = Math.abs(slideX.get() - index * slotWidth);
     const proximity = interpolate(dist, [0, slotWidth * 0.72], [1, 0], Extrapolation.CLAMP);
-    const magScale = 1 + proximity * dragProgress.get() * 0.04;
+    const magScale = 1 + proximity * dragProgress.get() * 0.045;
     return {
       transform: [{ scale: magScale }],
     };
   }, [dragProgress, index, slideX, slotWidth]);
+
+  // Localized Sea-Glass blush anchored to THIS segment label: lights up only on glass contact!
+  const segAuraStyle = useAnimatedStyle(() => {
+    if (slotWidth <= 0) {
+      return { opacity: selected ? 1 : 0, transform: [{ scaleX: 1 }, { scaleY: 1 }] };
+    }
+    const dist = Math.abs(slideX.get() - index * slotWidth);
+    const dp = dragProgress.get();
+    const reach = slotWidth * (0.68 + dp * 0.14);
+    const opacity = interpolate(
+      dist,
+      [0, reach * 0.54, reach],
+      [1, 0.72, 0],
+      Extrapolation.CLAMP,
+    );
+    return {
+      opacity,
+      transform: [{ scaleX: 1 - dp * 0.2 }, { scaleY: 1 - dp * 0.06 }],
+    };
+  }, [dragProgress, index, selected, slideX, slotWidth]);
 
   const activeLayerStyle = useAnimatedStyle(() => {
     if (slotWidth <= 0) return { opacity: selected ? 1 : 0 };
@@ -696,6 +678,19 @@ function LiquidSegmentSlot({
       style={[styles.segmentItem, hasCount && styles.segmentItemTall]}
       onPress={onPress}
     >
+      <Animated.View pointerEvents="none" style={[styles.slotAuraWrap, segAuraStyle]}>
+        <Svg width="100%" height="100%" viewBox="0 0 150 52" preserveAspectRatio="none">
+          <Defs>
+            <RadialGradient id={`segSlotAura-${segSlotUid}`} cx="50%" cy="50%" rx="48%" ry="52%">
+              <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.70" />
+              <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.38" />
+              <Stop offset="86%" stopColor="#77B2BD" stopOpacity="0.12" />
+              <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Rect x="0" y="0" width="150" height="52" fill={`url(#segSlotAura-${segSlotUid})`} />
+        </Svg>
+      </Animated.View>
       <Animated.View style={[styles.segmentSlotContent, slotScaleStyle]}>
         {count !== undefined ? (
           <View style={styles.segmentCountStack}>
@@ -954,8 +949,8 @@ export function SlidingSegmentControl<T extends string>({
   const activePillStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     const stretch = dragVelocityRatio.get() * 0.035;
-    const scaleX = 1 + dp * 0.07 + stretch;
-    const scaleY = 1 + dp * 0.18 - stretch * 0.3;
+    const scaleX = 1 + dp * 0.08 + stretch;
+    const scaleY = 1 + dp * 0.22 - stretch * 0.3;
     return {
       transform: [
         { translateX: slideX.get() },
@@ -965,16 +960,11 @@ export function SlidingSegmentControl<T extends string>({
     };
   }, [dragProgress, dragVelocityRatio, slideX]);
 
-  const segRestGlowStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(dragProgress.get(), [0, 1], [1, 0], Extrapolation.CLAMP),
-  }), [dragProgress]);
-
-  const segDragHaloStyle = useAnimatedStyle(() => ({
-    opacity: dragProgress.get(),
+  const segOpticalEdgeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(dragProgress.get(), [0, 1], [0.55, 1], Extrapolation.CLAMP),
   }), [dragProgress]);
 
   const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
-  const useOpticalGlass = !useNativeGlass && !reduceTransparency;
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -1000,106 +990,6 @@ export function SlidingSegmentControl<T extends string>({
             );
           })}
 
-        {/* Borderless Crystal Liquid Glass Loupe + Feathered Sea-Glass Aura */}
-        {slotWidth > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.segmentBubbleAnchor,
-              { width: slotWidth, borderRadius: bubbleRadius },
-              !useNativeGlass && styles.bubbleOpticalShadow,
-              activePillStyle,
-            ]}
-          >
-            {useNativeGlass ? (
-              <>
-                <Animated.View
-                  pointerEvents="none"
-                  style={[styles.segmentNativeAquaSheen, { borderRadius: bubbleRadius }, segRestGlowStyle]}
-                >
-                  <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
-                    <Defs>
-                      <RadialGradient id={`segNativeRest-${gradUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                        <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.64" />
-                        <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.38" />
-                        <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                        <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                      </RadialGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="160" height="54" fill={`url(#segNativeRest-${gradUid})`} />
-                  </Svg>
-                </Animated.View>
-                <Animated.View
-                  pointerEvents="none"
-                  style={[styles.segmentNativeAquaSheen, { borderRadius: bubbleRadius }, segDragHaloStyle]}
-                >
-                  <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
-                    <Defs>
-                      <RadialGradient id={`segNativeDrag-${gradUid}`} cx="50%" cy="50%" rx="34%" ry="44%">
-                        <Stop offset="0%" stopColor="#6FD0DC" stopOpacity="0.72" />
-                        <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.28" />
-                        <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                      </RadialGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="160" height="54" fill={`url(#segNativeDrag-${gradUid})`} />
-                  </Svg>
-                </Animated.View>
-                <GlassView
-                  isInteractive
-                  colorScheme="light"
-                  glassEffectStyle="clear"
-                  style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
-                />
-              </>
-            ) : (
-              <View
-                style={[
-                  styles.segmentOpticalBubble,
-                  { borderRadius: bubbleRadius },
-                  reduceTransparency && styles.segmentSolidFallback,
-                ]}
-              >
-                {useOpticalGlass && (
-                  <>
-                    <Animated.View style={[StyleSheet.absoluteFill, segRestGlowStyle]} pointerEvents="none">
-                      <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
-                        <Defs>
-                          <RadialGradient id={`segBody-${gradUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                            <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.62" />
-                            <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.38" />
-                            <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                            <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                          </RadialGradient>
-                        </Defs>
-                        <Rect x="0" y="0" width="160" height="54" fill={`url(#segBody-${gradUid})`} />
-                      </Svg>
-                    </Animated.View>
-                    <Animated.View style={[StyleSheet.absoluteFill, segDragHaloStyle]} pointerEvents="none">
-                      <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
-                        <Defs>
-                          <RadialGradient id={`segDrag-${gradUid}`} cx="50%" cy="50%" rx="34%" ry="44%">
-                            <Stop offset="0%" stopColor="#6FD0DC" stopOpacity="0.72" />
-                            <Stop offset="52%" stopColor="#77B2BD" stopOpacity="0.28" />
-                            <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                          </RadialGradient>
-                          <LinearGradient id={`segEdge-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                            <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                            <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.14" />
-                            <Stop offset="76%" stopColor="#FFFFFF" stopOpacity="0.06" />
-                            <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.72" />
-                          </LinearGradient>
-                        </Defs>
-                        <Rect x="0" y="0" width="160" height="54" fill={`url(#segDrag-${gradUid})`} />
-                        <Rect x="0" y="0" width="160" height="54" fill={`url(#segEdge-${gradUid})`} />
-                      </Svg>
-                    </Animated.View>
-                  </>
-                )}
-              </View>
-            )}
-          </Animated.View>
-        )}
-
         {options.map((opt, index) => (
           <LiquidSegmentSlot
             key={opt.key}
@@ -1117,6 +1007,48 @@ export function SlidingSegmentControl<T extends string>({
             }}
           />
         ))}
+
+        {/* Top-Layer Pure Crystal-Clear Magnifying Loupe (0 color inside lens -> refracts active slot blush!) */}
+        {!reduceTransparency && slotWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.segmentBubbleAnchor,
+              styles.lensTopLayer,
+              { width: slotWidth, borderRadius: bubbleRadius },
+              !useNativeGlass && styles.bubbleOpticalShadow,
+              activePillStyle,
+            ]}
+          >
+            {useNativeGlass ? (
+              <GlassView
+                pointerEvents="none"
+                isInteractive
+                colorScheme="light"
+                glassEffectStyle="clear"
+                style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
+              />
+            ) : (
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.segmentOpticalClearLens, { borderRadius: bubbleRadius }, segOpticalEdgeStyle]}
+              >
+                <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
+                  <Defs>
+                    <LinearGradient id={`segOptClearEdge-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+                      <Stop offset="22%" stopColor="#FFFFFF" stopOpacity="0.10" />
+                      <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0" />
+                      <Stop offset="78%" stopColor="#FFFFFF" stopOpacity="0.08" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.72" />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect x="0" y="0" width="160" height="54" fill={`url(#segOptClearEdge-${gradUid})`} />
+                </Svg>
+              </Animated.View>
+            )}
+          </Animated.View>
+        )}
       </View>
     </GestureDetector>
   );
@@ -1234,6 +1166,14 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     zIndex: 1,
   },
+  lensTopLayer: {
+    zIndex: 10,
+  },
+  slotAuraWrap: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 28,
+    overflow: 'hidden',
+  },
   bubbleOpticalShadow: {
     boxShadow: '0 4px 14px rgba(11, 42, 47, 0.08)',
   },
@@ -1242,26 +1182,16 @@ const styles = StyleSheet.create({
     borderRadius: 29,
     borderCurve: 'continuous',
   },
-  bubbleNativeAquaSheen: {
+  bubbleOpticalClearLens: {
     ...StyleSheet.absoluteFill,
     borderRadius: 29,
     borderCurve: 'continuous',
-    overflow: 'hidden',
-  },
-  bubbleOpticalBody: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 29,
-    borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    backgroundColor: 'transparent',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255, 255, 255, 0.92)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 2px rgba(255, 255, 255, 0.95), inset 0 -1px 1.5px rgba(11, 42, 47, 0.06)',
-  },
-  bubbleSolidFallback: {
-    backgroundColor: '#D4EBF0',
-    borderColor: COLORS.seaGlassBorder,
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.96), inset 0 -1px 1.5px rgba(11, 42, 47, 0.07)',
   },
   tabItem: {
     flex: 1,
@@ -1347,24 +1277,15 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
   },
-  segmentNativeAquaSheen: {
+  segmentOpticalClearLens: {
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
-    overflow: 'hidden',
-  },
-  segmentOpticalBubble: {
-    ...StyleSheet.absoluteFill,
-    borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    backgroundColor: 'transparent',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255, 255, 255, 0.92)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 2px rgba(255, 255, 255, 0.95), inset 0 -1px 1.5px rgba(11, 42, 47, 0.06)',
-  },
-  segmentSolidFallback: {
-    backgroundColor: '#D4EBF0',
-    borderColor: COLORS.seaGlassBorder,
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.96), inset 0 -1px 1.5px rgba(11, 42, 47, 0.07)',
   },
   segmentItem: {
     flex: 1,
