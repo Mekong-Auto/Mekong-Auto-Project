@@ -134,7 +134,8 @@ VALUES
     (8,  'ROLE_WAREHOUSE_STAFF',   'Thủ kho phụ tùng',         'Giữ/xuất vật tư, bán lẻ và đặt hàng backorder'),
     (9,  'ROLE_VEHICLE_WAREHOUSE', 'Thủ kho xe',               'Nhập VIN, quản lý bãi và kiểm tra PDI'),
     (10, 'ROLE_FINANCE_CASHIER',   'Kế toán / thủ quỹ',        'Đối soát tiền cọc, hóa đơn và tất toán'),
-    (11, 'ROLE_CUSTOMER',          'Khách hàng',               'Tra cứu, đặt lịch, duyệt báo giá và đánh giá dịch vụ')
+    (11, 'ROLE_CUSTOMER',          'Khách hàng',               'Tra cứu, đặt lịch, duyệt báo giá và đánh giá dịch vụ'),
+    (12, 'ROLE_WARRANTY_SPECIALIST','Chuyên viên bảo hành',    'Tiếp nhận và xử lý claim bảo hành, tra cứu chính sách theo VIN, quản lý chiến dịch triệu hồi')
 ON CONFLICT (role_code) DO UPDATE
 SET role_name = EXCLUDED.role_name,
     description = EXCLUDED.description;
@@ -167,7 +168,9 @@ VALUES
     ('INVOICE_CLEAR',            'FINANCE',  'Tất toán hóa đơn'),
     ('CUSTOMER_PORTAL_READ',     'CUSTOMER', 'Tra cứu thông tin cá nhân'),
     ('CUSTOMER_APPROVE_SERVICE', 'CUSTOMER', 'Duyệt hạng mục dịch vụ'),
-    ('CUSTOMER_REVIEW_CREATE',   'CUSTOMER', 'Gửi đánh giá')
+    ('CUSTOMER_REVIEW_CREATE',   'CUSTOMER', 'Gửi đánh giá'),
+    ('WARRANTY_CLAIM_MANAGE',    'SERVICE',  'Quản lý yêu cầu bảo hành và chính sách bảo hành'),
+    ('RECALL_CAMPAIGN_MANAGE',   'SERVICE',  'Quản lý chiến dịch triệu hồi và mời VIN xử lý')
 ON CONFLICT (permission_code) DO UPDATE
 SET module = EXCLUDED.module,
     description = EXCLUDED.description;
@@ -178,7 +181,7 @@ SELECT r.role_id, p.permission_id
 FROM roles r
 CROSS JOIN permissions p
 WHERE (
-    (r.role_code = 'ROLE_SYSTEM_ADMIN'      AND p.permission_code IN ('IDENTITY_MANAGE', 'AUDIT_READ', 'AI_REPORT_READ')) OR
+    (r.role_code = 'ROLE_SYSTEM_ADMIN'      AND p.permission_code IN ('IDENTITY_MANAGE', 'AUDIT_READ', 'AI_REPORT_READ', 'WARRANTY_CLAIM_MANAGE', 'RECALL_CAMPAIGN_MANAGE')) OR
     (r.role_code = 'ROLE_GENERAL_MANAGER'   AND p.permission_code IN ('AI_REPORT_READ', 'SALES_LEAD_MANAGE', 'VEHICLE_INVENTORY_MANAGE', 'INVOICE_CLEAR', 'AUDIT_READ')) OR
     (r.role_code = 'ROLE_SALES_MANAGER'     AND p.permission_code IN ('SALES_LEAD_MANAGE', 'SALES_DISCOUNT_APPROVE', 'VIN_HOLD_OVERRIDE', 'AI_REPORT_READ')) OR
     (r.role_code = 'ROLE_CAR_SALES_STAFF'   AND p.permission_code IN ('SALES_LEAD_MANAGE', 'TEST_DRIVE_MANAGE', 'SALES_QUOTE_CREATE', 'VIN_HOLD_CREATE')) OR
@@ -188,7 +191,8 @@ WHERE (
     (r.role_code = 'ROLE_WAREHOUSE_STAFF'   AND p.permission_code IN ('PARTS_STOCK_MANAGE', 'PARTS_ISSUE', 'PARTS_BACKORDER_CREATE')) OR
     (r.role_code = 'ROLE_VEHICLE_WAREHOUSE' AND p.permission_code IN ('VEHICLE_PDI', 'VEHICLE_INVENTORY_MANAGE')) OR
     (r.role_code = 'ROLE_FINANCE_CASHIER'   AND p.permission_code IN ('FINANCE_RECEIVE', 'INVOICE_CLEAR')) OR
-    (r.role_code = 'ROLE_CUSTOMER'          AND p.permission_code IN ('CUSTOMER_PORTAL_READ', 'CUSTOMER_APPROVE_SERVICE', 'CUSTOMER_REVIEW_CREATE'))
+    (r.role_code = 'ROLE_CUSTOMER'          AND p.permission_code IN ('CUSTOMER_PORTAL_READ', 'CUSTOMER_APPROVE_SERVICE', 'CUSTOMER_REVIEW_CREATE')) OR
+    (r.role_code = 'ROLE_WARRANTY_SPECIALIST' AND p.permission_code IN ('WARRANTY_CLAIM_MANAGE', 'RECALL_CAMPAIGN_MANAGE', 'SERVICE_INTAKE', 'PARTS_ISSUE'))
 )
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 
@@ -208,6 +212,7 @@ VALUES
     ('11111111-1111-4111-8111-111111111109', 'vehicle.wh',      '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Bùi Thủ Kho Xe (PDI)',         'vehicle.wh@mekongauto.vn',   '0901000109', 'KHO_XE',        'INTERNAL', TRUE),
     ('11111111-1111-4111-8111-111111111110', 'finance.cashier', '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Phạm Thị Thu Quỹ',             'cashier@mekongauto.vn',      '0901000110', 'TAI_CHINH',     'INTERNAL', TRUE),
     ('11111111-1111-4111-8111-111111111111', 'parts.wh',        '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Ngô Thủ Kho Phụ Tùng',         'parts.wh@mekongauto.vn',     '0901000111', 'KHO_PHU_TUNG',  'INTERNAL', TRUE),
+    ('11111111-1111-4111-8111-111111111112', 'warranty',        '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Nguyễn Chuyên Viên Bảo Hành',  'warranty@mekongauto.vn',     '0901000112', 'DICH_VU_XUONG', 'INTERNAL', TRUE),
 
     -- Tài khoản Cổng khách hàng (CUSTOMER) - khớp với user_id trong mekong_sales.customers
     ('11111111-1111-4111-8111-111111111201', 'kh.nguyenvanan',  '$2a$12$Y/cIhsYQXHdgu7fjug2p9.TgRCJCejNP0w3MsAJWKjUPPHKpgR.we', 'Nguyễn Văn An',                'nguyenvanan.bh@gmail.com',   '0908111222', NULL,            'CUSTOMER', TRUE),
@@ -229,7 +234,8 @@ VALUES
     ('11111111-1111-4111-8111-111111111110', 10), -- ROLE_FINANCE_CASHIER
     ('11111111-1111-4111-8111-111111111111', 8),  -- ROLE_WAREHOUSE_STAFF
     ('11111111-1111-4111-8111-111111111201', 11), -- ROLE_CUSTOMER (Nguyễn Văn An)
-    ('11111111-1111-4111-8111-111111111202', 11)  -- ROLE_CUSTOMER (Trần Thị Bích Ngọc)
+    ('11111111-1111-4111-8111-111111111202', 11), -- ROLE_CUSTOMER (Trần Thị Bích Ngọc)
+    ('11111111-1111-4111-8111-111111111112', 12)  -- ROLE_WARRANTY_SPECIALIST (Nguyễn Chuyên Viên Bảo Hành)
 ON CONFLICT (user_id, role_id) DO NOTHING;
 
 -- 7.6 Nhật ký hoạt động mẫu (audit_logs)
