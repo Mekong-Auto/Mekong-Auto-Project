@@ -9,6 +9,7 @@ const DEMO_ACCOUNTS = [
   { label: 'TP Kinh doanh', username: 'sales.manager', role: 'SALES_MANAGER' },
   { label: 'Tư vấn bán xe', username: 'sales.staff01', role: 'CAR_SALES_STAFF' },
   { label: 'Cố vấn dịch vụ', username: 'service.advisor', role: 'SERVICE_ADVISOR' },
+  { label: 'Chuyên viên bảo hành', username: 'warranty', role: 'WARRANTY_SPECIALIST' },
   { label: 'Quản đốc / QC', username: 'foreman.qc', role: 'FOREMAN_QC' },
   { label: 'Kỹ thuật viên', username: 'tech.staff01', role: 'TECHNICIAN' },
   { label: 'Thủ kho xe (PDI)', username: 'vehicle.wh', role: 'VEHICLE_WAREHOUSE' },

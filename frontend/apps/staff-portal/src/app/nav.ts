@@ -84,6 +84,13 @@ export const NAV: NavGroup[] = [
       { id: 'tasks', label: 'Việc của tôi', path: '/staff/service/tasks', icon: Wrench, permission: 'JOB_CARD_UPDATE' },
       { id: 'reception', label: 'Tiếp nhận xe', path: '/staff/service/reception', icon: ScanLine, permission: 'JOB_CARD_UPDATE' },
       { id: 'qc', label: 'Kiểm định QC', path: '/staff/service/qc', icon: ShieldCheck, permission: 'QC_APPROVE' },
+      {
+        id: 'warranty',
+        label: 'Bảo hành & Triệu hồi',
+        path: '/staff/service/warranty',
+        icon: BadgeCheck,
+        roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN'],
+      },
     ],
   },
   {
