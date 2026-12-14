@@ -19,13 +19,15 @@ COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
-    mvn -B -pl common-library -am install -DskipTests \
-    && mvn -B -pl sales-service dependency:go-offline
+    find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
+    mvn -B -Dmaven.artifact.threads=2 -pl common-library -am install -DskipTests \
+    && mvn -B -Dmaven.artifact.threads=2 -pl sales-service dependency:go-offline
 
 # 2. Copy mã nguồn của dịch vụ và đóng gói JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY sales-service/src ./sales-service/src
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
-    mvn -B -pl sales-service -am package -DskipTests
+    find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
+    mvn -B -Dmaven.artifact.threads=2 -pl sales-service -am package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Runtime Image gọn nhẹ, chạy bằng tài khoản thường (non-root)

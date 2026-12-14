@@ -18,12 +18,14 @@ COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
-    mvn -B -pl common-library -am install -DskipTests \
-    && mvn -B -pl identity-service dependency:go-offline
+    find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
+    mvn -B -Dmaven.artifact.threads=2 -pl common-library -am install -DskipTests \
+    && mvn -B -Dmaven.artifact.threads=2 -pl identity-service dependency:go-offline
 
 COPY identity-service/src ./identity-service/src
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
-    mvn -B -pl identity-service -am package -DskipTests
+    find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
+    mvn -B -Dmaven.artifact.threads=2 -pl identity-service -am package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app

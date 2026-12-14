@@ -20,13 +20,15 @@ COPY common-library/src ./common-library/src
 
 # Cài đặt common-library và tải sẵn thư viện phụ thuộc của parts-service vào cache
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
-    mvn -B -pl common-library -am install -DskipTests \
-    && mvn -B -pl parts-service dependency:go-offline
+    find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
+    mvn -B -Dmaven.artifact.threads=2 -pl common-library -am install -DskipTests \
+    && mvn -B -Dmaven.artifact.threads=2 -pl parts-service dependency:go-offline
 
 # 2. Copy mã nguồn parts-service và đóng gói file JAR (dùng luôn common-library đã cài sẵn trong cache)
 COPY parts-service/src ./parts-service/src
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
-    mvn -B -pl parts-service -am package -DskipTests
+    find /root/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true; \
+    mvn -B -Dmaven.artifact.threads=2 -pl parts-service -am package -DskipTests
 
 # -----------------------------------------------------------------------------
 # Giai đoạn chạy thực tế (Runtime Image gọn nhẹ, chạy bằng user không phải root)
