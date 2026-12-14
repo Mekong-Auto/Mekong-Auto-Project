@@ -615,6 +615,7 @@ def evaluate_backend_ci(changed_files: list[str] | None) -> dict[str, Any]:
             "backend/pom.xml",
             ".github/workflows/backend-ci.yml",
             "devops/scripts/detect-changed-services.py",
+            "devops/scripts/mvn-ci.sh",
         ):
             run_all = True
             break
@@ -688,6 +689,7 @@ def evaluate_db_ci(
                 "devops/docker/database-init.sh",
                 ".github/workflows/db-migration-ci.yml",
                 "devops/scripts/detect-changed-services.py",
+                "devops/scripts/mvn-ci.sh",
                 "backend/pom.xml",
                 "Data Mekong-Auto/postgresql/00_create_databases.sql",
             )
@@ -989,6 +991,7 @@ class DetectChangedServicesSelfTest(unittest.TestCase):
             ["backend/common-library/src/main/java/Base.java"],
             [".github/workflows/backend-ci.yml"],
             ["devops/scripts/detect-changed-services.py"],
+            ["devops/scripts/mvn-ci.sh"],
         ):
             res_full = evaluate_backend_ci(full_trigger)
             self.assertTrue(res_full["should_run"])
@@ -1032,6 +1035,14 @@ class DetectChangedServicesSelfTest(unittest.TestCase):
         self.assertEqual(
             evaluate_db_ci(
                 ["devops/scripts/detect-changed-services.py"],
+                "pull_request",
+                True,
+            )["hibernate_services"],
+            list(ALL_HIBERNATE_SERVICES),
+        )
+        self.assertEqual(
+            evaluate_db_ci(
+                ["devops/scripts/mvn-ci.sh"],
                 "pull_request",
                 True,
             )["hibernate_services"],

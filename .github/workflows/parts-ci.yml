@@ -10,6 +10,7 @@ on:
       - 'Data Mekong-Auto/postgresql/00_create_databases.sql'
       - 'Data Mekong-Auto/postgresql/05_parts.sql'
       - 'Data Mekong-Auto/postgresql/migrations/*parts*.sql'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/parts-ci.yml'
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - 'Data Mekong-Auto/postgresql/00_create_databases.sql'
       - 'Data Mekong-Auto/postgresql/05_parts.sql'
       - 'Data Mekong-Auto/postgresql/migrations/*parts*.sql'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/parts-ci.yml'
   workflow_dispatch:
 
@@ -45,7 +47,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -63,6 +65,11 @@ jobs:
 
       - name: Initialize mekong_parts Empty Schema
         run: |
+          set -euo pipefail
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 postgresql-client
+          fi
           PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -c "CREATE DATABASE mekong_parts;"
           PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/00_create_databases.sql"
           PGPASSWORD="parts_ci_secure_2026" psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d mekong_parts -f "Data Mekong-Auto/postgresql/05_parts.sql"
@@ -80,4 +87,4 @@ jobs:
           SPRING_DATASOURCE_PASSWORD: parts_ci_secure_2026
         run: |
           cd backend
-          mvn -B clean verify -pl parts-service -am
+          bash ../devops/scripts/mvn-ci.sh clean verify -pl parts-service -am

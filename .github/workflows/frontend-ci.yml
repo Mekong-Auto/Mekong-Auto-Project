@@ -69,7 +69,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install Dependencies
-        run: npm ci
+        run: npm ci --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000
 
       - name: TypeScript Type-check (All Workspaces)
         run: npm run type-check
@@ -108,7 +108,7 @@ jobs:
           cache-dependency-path: mobile-app/package-lock.json
 
       - name: Install Dependencies
-        run: npm ci
+        run: npm ci --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000
 
       - name: TypeScript Type-check
         run: npx tsc --noEmit

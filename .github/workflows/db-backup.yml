@@ -74,9 +74,23 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          host_keys=""
+          for _ks in 1 2 3; do
+            host_keys="$(ssh-keyscan -T 10 -H "$SSH_HOST" 2>/dev/null || true)"
+            if [ -n "$host_keys" ]; then
+              printf '%s\n' "$host_keys" >> ~/.ssh/known_hosts
+              break
+            fi
+            echo "WARN: ssh-keyscan returned empty (attempt ${_ks}/3); retrying in 5s..." >&2
+            sleep 5
+          done
+          if [ -z "$host_keys" ]; then
+            echo "ERROR: Failed to fetch SSH host keys for ${SSH_HOST} after 3 attempts." >&2
+            exit 1
+          fi
 
-          ssh -i ~/.ssh/id_deploy "${SSH_USER}@${SSH_HOST}" bash -s -- "$ACTION" "$SNAPSHOT" <<'REMOTE' 2>&1 | tee drill-output.log
+          SSH_OPTS=(-i ~/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" bash -s -- "$ACTION" "$SNAPSHOT" <<'REMOTE' 2>&1 | tee drill-output.log
           set -euo pipefail
           ACTION="$1"
           SNAPSHOT="$2"

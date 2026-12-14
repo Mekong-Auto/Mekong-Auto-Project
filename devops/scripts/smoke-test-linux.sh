@@ -3,8 +3,8 @@
 # MEKONG AUTO 3S - LINUX POST-DEPLOY SMOKE TEST (SV10 DEVOPS)
 # Supports two modes:
 #   1) --domain <base_domain> (Azure server mode): verifies Docker healthchecks
-#      for all 21 containers, live HTTPS/TLS endpoints & security headers, real
-#      JWT flow via Caddy, all 10 Prometheus jobs / 21 targets, Blackbox SLA,
+#      for all 22 containers, live HTTPS/TLS endpoints & security headers, real
+#      JWT flow via Caddy, all 10 Prometheus jobs / 22 targets, Blackbox SLA,
 #      TLS cert expiry, and nightly backup freshness.
 #   2) No --domain (local mode): verifies localhost 127.0.0.1 published ports.
 # =============================================================================
@@ -37,12 +37,29 @@ check_status() {
   local url="$2"
   local expected="$3"
   local extra_header="${4:-}"
-  local code
-  if [[ -n "$extra_header" ]]; then
-    code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 -H "$extra_header" "$url" || echo "000")
-  else
-    code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "$url" || echo "000")
-  fi
+  local code="000"
+  local attempt
+  for attempt in 1 2 3; do
+    if [[ -n "$extra_header" ]]; then
+      code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 -H "$extra_header" "$url" 2>/dev/null || echo "000")
+    else
+      code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null || echo "000")
+    fi
+    if [[ "$code" == "$expected" ]]; then
+      break
+    fi
+    case "$code" in
+      000|502|503|504)
+        if [[ "$attempt" -lt 3 ]]; then
+          sleep 2
+          continue
+        fi
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
   if [[ "$code" == "$expected" ]]; then
     echo "  [PASS] $name -> HTTP $code"
     PASS=$((PASS + 1))
@@ -50,6 +67,61 @@ check_status() {
     echo "  [FAIL] $name -> expected HTTP $expected, got HTTP $code ($url)"
     FAIL=$((FAIL + 1))
   fi
+}
+
+fetch_headers() {
+  local url="$1"
+  local hdrs=""
+  local attempt
+  for attempt in 1 2; do
+    hdrs=$(curl -sSI --max-time 10 "$url" 2>/dev/null | tr -d '\r' || true)
+    if [[ -n "$hdrs" ]]; then
+      printf '%s\n' "$hdrs"
+      return 0
+    fi
+    if [[ "$attempt" -lt 2 ]]; then
+      sleep 2
+    fi
+  done
+  return 0
+}
+
+login_get_token() {
+  local url="$1"
+  local payload="$2"
+  local origin_header="${3:-}"
+  local raw="" code="000" body="" token="" attempt
+  for attempt in 1 2; do
+    if [[ -n "$origin_header" ]]; then
+      raw=$(curl -sS --max-time 10 -w $'\n%{http_code}' -X POST "$url" \
+        -H "$origin_header" \
+        -H "Content-Type: application/json" \
+        -d "$payload" 2>/dev/null || printf '\n000')
+    else
+      raw=$(curl -sS --max-time 10 -w $'\n%{http_code}' -X POST "$url" \
+        -H "Content-Type: application/json" \
+        -d "$payload" 2>/dev/null || printf '\n000')
+    fi
+    code="${raw##*$'\n'}"
+    body="${raw%$'\n'*}"
+    token=$(jq -r '.data.accessToken // empty' <<< "$body" 2>/dev/null || true)
+    if [[ -n "$token" ]]; then
+      printf '%s' "$token"
+      return 0
+    fi
+    case "$code" in
+      000|502|503|504)
+        if [[ "$attempt" -lt 2 ]]; then
+          sleep 3
+          continue
+        fi
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+  return 0
 }
 
 check_container_healthy() {
@@ -119,7 +191,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Staff Foreign Origin blocked" "https://staff.${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
   check_status "HTTPS Admin Foreign Origin blocked" "https://admin.${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
 
-  SEC_HDRS=$(curl -sSI --max-time 10 "https://${BASE_DOMAIN}/" 2>/dev/null | tr -d '\r' || true)
+  SEC_HDRS=$(fetch_headers "https://${BASE_DOMAIN}/")
   if grep -qi '^strict-transport-security:' <<< "$SEC_HDRS" \
     && grep -qi '^x-content-type-options:.*nosniff' <<< "$SEC_HDRS" \
     && grep -qi '^x-frame-options:.*SAMEORIGIN' <<< "$SEC_HDRS" \
@@ -131,7 +203,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 
-  STORAGE_HDRS=$(curl -sSI --max-time 10 "https://storage.${BASE_DOMAIN}/minio/health/live" 2>/dev/null | tr -d '\r' || true)
+  STORAGE_HDRS=$(fetch_headers "https://storage.${BASE_DOMAIN}/minio/health/live")
   if grep -qi '^strict-transport-security:' <<< "$STORAGE_HDRS" \
     && grep -qi '^x-content-type-options:.*nosniff' <<< "$STORAGE_HDRS" \
     && ! grep -qi '^server:' <<< "$STORAGE_HDRS"; then
@@ -143,11 +215,10 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   fi
 
   echo "=== [3/5] Checking real JWT Auth flow over HTTPS ==="
-  HTTPS_LOGIN=$(curl -sS --max-time 10 -X POST "https://staff.${BASE_DOMAIN}/api/v1/auth/internal/login" \
-    -H "Origin: https://staff.${BASE_DOMAIN}" \
-    -H "Content-Type: application/json" \
-    -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
-  HTTPS_TOKEN=$(jq -r '.data.accessToken // empty' <<< "$HTTPS_LOGIN" 2>/dev/null || true)
+  HTTPS_TOKEN=$(login_get_token \
+    "https://staff.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+    '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' \
+    "Origin: https://staff.${BASE_DOMAIN}")
   if [[ -n "$HTTPS_TOKEN" ]]; then
     echo "  [PASS] HTTPS Same-Origin Staff JWT login sales.staff01 -> token issued"
     PASS=$((PASS + 1))
@@ -158,11 +229,10 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 
-  ADMIN_LOGIN=$(curl -sS --max-time 10 -X POST "https://admin.${BASE_DOMAIN}/api/v1/auth/internal/login" \
-    -H "Origin: https://admin.${BASE_DOMAIN}" \
-    -H "Content-Type: application/json" \
-    -d '{"identifier":"admin.system","password":"MekongAuto@2026","rememberMe":false}' || true)
-  ADMIN_TOKEN=$(jq -r '.data.accessToken // empty' <<< "$ADMIN_LOGIN" 2>/dev/null || true)
+  ADMIN_TOKEN=$(login_get_token \
+    "https://admin.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+    '{"identifier":"admin.system","password":"MekongAuto@2026","rememberMe":false}' \
+    "Origin: https://admin.${BASE_DOMAIN}")
   if [[ -n "$ADMIN_TOKEN" ]]; then
     echo "  [PASS] HTTPS Same-Origin Admin JWT login admin.system -> token issued"
     PASS=$((PASS + 1))
@@ -172,11 +242,10 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 
-  CUST_LOGIN=$(curl -sS --max-time 10 -X POST "https://${BASE_DOMAIN}/api/v1/auth/customer/login" \
-    -H "Origin: https://${BASE_DOMAIN}" \
-    -H "Content-Type: application/json" \
-    -d '{"identifier":"kh.nguyenvanan","password":"MekongAuto@2026","rememberMe":false}' || true)
-  CUST_TOKEN=$(jq -r '.data.accessToken // empty' <<< "$CUST_LOGIN" 2>/dev/null || true)
+  CUST_TOKEN=$(login_get_token \
+    "https://${BASE_DOMAIN}/api/v1/auth/customer/login" \
+    '{"identifier":"kh.nguyenvanan","password":"MekongAuto@2026","rememberMe":false}' \
+    "Origin: https://${BASE_DOMAIN}")
   if [[ -n "$CUST_TOKEN" ]]; then
     echo "  [PASS] HTTPS Same-Origin Customer JWT login kh.nguyenvanan -> token issued"
     PASS=$((PASS + 1))
@@ -230,12 +299,22 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     fi
   done
 
-  CADV_COUNT=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(container_memory_working_set_bytes%7Bname%3D~%22mekong-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
-  if [[ "$CADV_COUNT" -ge 15 ]]; then
+  CADV_COUNT="0"
+  for _cadv in $(seq 1 6); do
+    CADV_COUNT=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(container_memory_working_set_bytes%7Bname%3D~%22mekong-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
+    if [[ "$CADV_COUNT" =~ ^[0-9]+$ && "$CADV_COUNT" -ge 15 ]]; then
+      break
+    fi
+    if [[ "$_cadv" -lt 6 ]]; then
+      echo "  [wait ${_cadv}/6] waiting for fresh cAdvisor scrape (count=${CADV_COUNT:-0})..."
+      sleep 5
+    fi
+  done
+  if [[ "$CADV_COUNT" =~ ^[0-9]+$ && "$CADV_COUNT" -ge 15 ]]; then
     echo "  [PASS] cAdvisor tracking ${CADV_COUNT} Mekong containers"
     PASS=$((PASS + 1))
   else
-    echo "  [FAIL] cAdvisor tracking only ${CADV_COUNT} Mekong containers (expected >= 15)"
+    echo "  [FAIL] cAdvisor tracking only ${CADV_COUNT:-0} Mekong containers (expected >= 15)"
     FAIL=$((FAIL + 1))
   fi
 
@@ -243,30 +322,59 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     G_USER=$(grep -E '^GRAFANA_ADMIN_USER=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r"' || echo admin)
     G_PASS=$(grep -E '^GRAFANA_ADMIN_PASSWORD=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true)
     if [[ -n "$G_PASS" ]]; then
-      ALERT_RULES=$(curl -sS --max-time 10 -u "${G_USER}:${G_PASS}" "https://monitor.${BASE_DOMAIN}/api/v1/provisioning/alert-rules" 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
-      if [[ "$ALERT_RULES" -ge 8 ]]; then
+      ALERT_RULES="0"
+      for _alert in 1 2 3; do
+        ALERT_RULES=$(curl -sS --max-time 10 -u "${G_USER}:${G_PASS}" "https://monitor.${BASE_DOMAIN}/api/v1/provisioning/alert-rules" 2>/dev/null | jq 'length' 2>/dev/null || echo "0")
+        if [[ "$ALERT_RULES" =~ ^[0-9]+$ && "$ALERT_RULES" -ge 8 ]]; then
+          break
+        fi
+        if [[ "$_alert" -lt 3 ]]; then
+          sleep 3
+        fi
+      done
+      if [[ "$ALERT_RULES" =~ ^[0-9]+$ && "$ALERT_RULES" -ge 8 ]]; then
         echo "  [PASS] Grafana Unified Alerting provisioned (${ALERT_RULES} rules)"
         PASS=$((PASS + 1))
       else
-        echo "  [FAIL] Grafana Unified Alerting rules=${ALERT_RULES} (expected >= 8)"
+        echo "  [FAIL] Grafana Unified Alerting rules=${ALERT_RULES:-0} (expected >= 8)"
         FAIL=$((FAIL + 1))
       fi
     fi
   fi
 
   echo "=== [5/5] Checking Blackbox SLA, TLS Cert Expiry & Backup Freshness ==="
-  PROBE_TOTAL=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(probe_success%7Bjob%3D~%22blackbox-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
-  DOWN_PROBES=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=probe_success%7Bjob%3D~%22blackbox-.*%22%7D%20%3D%3D%200' 2>/dev/null | jq -r '[.data.result[]? | (.metric.service // .metric.instance)] | join(",")' 2>/dev/null || echo "query_error")
-  if [[ "$PROBE_TOTAL" -ge 15 && -z "$DOWN_PROBES" ]]; then
+  PROBE_TOTAL="0"
+  DOWN_PROBES="query_error"
+  for _bb in $(seq 1 9); do
+    PROBE_TOTAL=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(probe_success%7Bjob%3D~%22blackbox-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
+    DOWN_PROBES=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=probe_success%7Bjob%3D~%22blackbox-.*%22%7D%20%3D%3D%200' 2>/dev/null | jq -r '[.data.result[]? | (.metric.service // .metric.instance)] | join(",")' 2>/dev/null || echo "query_error")
+    if [[ "$PROBE_TOTAL" =~ ^[0-9]+$ && "$PROBE_TOTAL" -ge 15 && -z "$DOWN_PROBES" ]]; then
+      break
+    fi
+    if [[ "$_bb" -lt 9 ]]; then
+      echo "  [wait ${_bb}/9] waiting for fresh Blackbox SLA scrape (total=${PROBE_TOTAL:-0}, down=${DOWN_PROBES:-none})..."
+      sleep 5
+    fi
+  done
+  if [[ "$PROBE_TOTAL" =~ ^[0-9]+$ && "$PROBE_TOTAL" -ge 15 && -z "$DOWN_PROBES" ]]; then
     echo "  [PASS] Blackbox SLA probes all UP (${PROBE_TOTAL} endpoints)"
     PASS=$((PASS + 1))
   else
-    echo "  [FAIL] Blackbox SLA probes degraded (total=${PROBE_TOTAL}, down=${DOWN_PROBES:-none})"
+    echo "  [FAIL] Blackbox SLA probes degraded (total=${PROBE_TOTAL:-0}, down=${DOWN_PROBES:-none})"
     FAIL=$((FAIL + 1))
   fi
 
-  TLS_MIN_DAYS=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=((probe_ssl_earliest_cert_expiry%7Bjob%3D%22blackbox-https%22%7D%20%3E%200)%20-%20time())%20%2F%2086400' 2>/dev/null | jq -r '[.data.result[]?.value[1] | tonumber] | if length == 0 then "none" else (min | floor | tostring) end' 2>/dev/null || echo "none")
-  if [[ "$TLS_MIN_DAYS" == "none" ]]; then
+  TLS_MIN_DAYS="none"
+  for _tls_q in $(seq 1 6); do
+    TLS_MIN_DAYS=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=((probe_ssl_earliest_cert_expiry%7Bjob%3D%22blackbox-https%22%7D%20%3E%200)%20-%20time())%20%2F%2086400' 2>/dev/null | jq -r '[.data.result[]?.value[1] | tonumber] | if length == 0 then "none" else (min | floor | tostring) end' 2>/dev/null || echo "none")
+    if [[ "$TLS_MIN_DAYS" =~ ^-?[0-9]+$ ]]; then
+      break
+    fi
+    if [[ "$_tls_q" -lt 6 ]]; then
+      sleep 5
+    fi
+  done
+  if ! [[ "$TLS_MIN_DAYS" =~ ^-?[0-9]+$ ]]; then
     echo "  [FAIL] TLS certificate expiry metrics unavailable from blackbox-https"
     FAIL=$((FAIL + 1))
   elif [[ "$TLS_MIN_DAYS" -le 7 ]]; then
@@ -316,10 +424,9 @@ else
   check_status "MinIO Sales private bucket blocked" "http://127.0.0.1:9000/mekong-sales-private/" "403"
 
   echo "=== [2/2] Checking real JWT Auth flow through local API Gateway ==="
-  LOGIN_JSON=$(curl -sS --max-time 10 -X POST "http://127.0.0.1:8080/api/v1/auth/internal/login" \
-    -H "Content-Type: application/json" \
-    -d '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' || true)
-  TOKEN=$(jq -r '.data.accessToken // empty' <<< "$LOGIN_JSON" 2>/dev/null || true)
+  TOKEN=$(login_get_token \
+    "http://127.0.0.1:8080/api/v1/auth/internal/login" \
+    '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}')
   if [[ -n "$TOKEN" ]]; then
     echo "  [PASS] Local JWT login sales.staff01 -> token issued"
     PASS=$((PASS + 1))

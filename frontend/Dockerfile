@@ -12,7 +12,8 @@ COPY apps/customer-portal/package.json ./apps/customer-portal/package.json
 COPY apps/staff-portal/package.json ./apps/staff-portal/package.json
 COPY apps/admin-portal/package.json ./apps/admin-portal/package.json
 
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm ci
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
+    npm ci --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000
 
 ARG PORTAL_APP=staff-portal
 

@@ -6,11 +6,13 @@ on:
     paths:
       - 'backend/**'
       - 'devops/scripts/detect-changed-services.py'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'devops/scripts/detect-changed-services.py'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/backend-ci.yml'
   workflow_dispatch:
 
@@ -62,8 +64,8 @@ jobs:
           fi
           cd backend
           if [ "$RUN_ALL" = "true" ] || [ -z "$MAVEN_ARGS" ]; then
-            mvn -B clean compile test -DskipTests=false
+            bash ../devops/scripts/mvn-ci.sh clean compile test -DskipTests=false
           else
             read -r -a maven_flags <<< "$MAVEN_ARGS"
-            mvn -B clean compile test "${maven_flags[@]}" -DskipTests=false
+            bash ../devops/scripts/mvn-ci.sh clean compile test "${maven_flags[@]}" -DskipTests=false
           fi

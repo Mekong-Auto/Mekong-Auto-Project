@@ -239,9 +239,9 @@ reload_services_configs() {
     g_user=$(read_env_val GRAFANA_ADMIN_USER admin)
     g_pass=$(read_env_val GRAFANA_ADMIN_PASSWORD "")
     if [[ -n "$g_pass" ]]; then
-      curl -sS -o /dev/null -X POST --max-time 8 -u "${g_user}:${g_pass}" \
+      curl -sS -o /dev/null -X POST --max-time 8 --retry 2 --retry-delay 2 --retry-connrefused -u "${g_user}:${g_pass}" \
         "https://monitor.${BASE_DOMAIN}/api/admin/provisioning/alerting/reload" || true
-      curl -sS -o /dev/null -X POST --max-time 8 -u "${g_user}:${g_pass}" \
+      curl -sS -o /dev/null -X POST --max-time 8 --retry 2 --retry-delay 2 --retry-connrefused -u "${g_user}:${g_pass}" \
         "https://monitor.${BASE_DOMAIN}/api/admin/provisioning/dashboards/reload" || true
     fi
   fi
@@ -352,7 +352,21 @@ export IMAGE_TAG="$NEW_TAG"
 
 if [[ "$MODE" == "ghcr" ]]; then
   echo "=== [4/7] Authenticating to GHCR & pulling ${NEW_TAG} images ==="
-  printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+  LOGGED_IN=0
+  for attempt in 1 2 3; do
+    if printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin; then
+      LOGGED_IN=1
+      break
+    fi
+    echo "GHCR login attempt ${attempt}/3 failed; retrying in 5s..." >&2
+    sleep 5
+  done
+  if [[ "$LOGGED_IN" -ne 1 ]]; then
+    echo "ERROR: docker login ghcr.io failed after 3 attempts." >&2
+    restore_live_config
+    ROLLBACK_DONE=1
+    exit 1
+  fi
 
   PULLED=0
   for attempt in 1 2 3; do
@@ -466,9 +480,25 @@ fi
 
 reload_services_configs
 
-# Wait briefly for Caddy to complete Let's Encrypt TLS issuance on newly added hostnames
+# Warm up all 7 public HTTPS endpoints so Caddy finishes any reload or
+# Let's Encrypt TLS issuance before Blackbox SLA & live smoke checks begin.
+PUBLIC_TLS_URLS=(
+  "https://${BASE_DOMAIN}/"
+  "https://staff.${BASE_DOMAIN}/"
+  "https://admin.${BASE_DOMAIN}/"
+  "https://app.${BASE_DOMAIN}/"
+  "https://api.${BASE_DOMAIN}/health"
+  "https://monitor.${BASE_DOMAIN}/api/health"
+  "https://storage.${BASE_DOMAIN}/minio/health/live"
+)
 for _tls in $(seq 1 15); do
-  if curl -sS -o /dev/null --max-time 4 "https://admin.${BASE_DOMAIN}/" 2>/dev/null; then
+  tls_pending=0
+  for tls_url in "${PUBLIC_TLS_URLS[@]}"; do
+    if ! curl -fsS -o /dev/null --max-time 5 "$tls_url" 2>/dev/null; then
+      tls_pending=1
+    fi
+  done
+  if [[ "$tls_pending" -eq 0 ]]; then
     break
   fi
   sleep 2

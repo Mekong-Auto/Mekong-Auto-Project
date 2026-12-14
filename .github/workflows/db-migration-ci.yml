@@ -12,6 +12,7 @@ on:
       - 'backend/sales-service/**'
       - 'backend/workshop-service/**'
       - 'devops/scripts/detect-changed-services.py'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/db-migration-ci.yml'
   pull_request:
     paths:
@@ -23,6 +24,7 @@ on:
       - 'backend/sales-service/**'
       - 'backend/workshop-service/**'
       - 'devops/scripts/detect-changed-services.py'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/db-migration-ci.yml'
   workflow_dispatch:
     inputs:
@@ -92,8 +94,8 @@ jobs:
       - name: Ensure PostgreSQL Client & Validate database-init.sh
         run: |
           if ! command -v psql >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq postgresql-client
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 postgresql-client
           fi
           sh -n devops/docker/database-init.sh
           python3 -c '
@@ -240,15 +242,15 @@ jobs:
           PGOPTIONS: '-c client_min_messages=warning'
         run: |
           if ! command -v psql >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq postgresql-client
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 postgresql-client
           fi
           SCRIPTS_DIR="$PWD/Data Mekong-Auto/postgresql" sh devops/docker/database-init.sh
 
       - name: Package ${{ matrix.service }} JAR (Skip Unit Tests)
         run: |
           cd backend
-          mvn -B -ntp -pl "${{ matrix.service }}" -am package -DskipTests
+          bash ../devops/scripts/mvn-ci.sh -pl "${{ matrix.service }}" -am package -DskipTests
 
       - name: Boot ${{ matrix.service }} Against PostgreSQL 17 (ddl-auto=validate)
         env:
