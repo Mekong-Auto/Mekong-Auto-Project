@@ -23,6 +23,7 @@ on:
       - 'frontend/package-lock.json'
       - 'frontend/apps/customer-portal/nginx.conf'
       - 'frontend/apps/staff-portal/nginx.conf'
+      - 'frontend/apps/admin-portal/nginx.conf'
       - 'mobile-app/package.json'
       - 'mobile-app/package-lock.json'
       - 'mobile-app/.dockerignore'
@@ -49,6 +50,7 @@ on:
       - 'frontend/package-lock.json'
       - 'frontend/apps/customer-portal/nginx.conf'
       - 'frontend/apps/staff-portal/nginx.conf'
+      - 'frontend/apps/admin-portal/nginx.conf'
       - 'mobile-app/package.json'
       - 'mobile-app/package-lock.json'
       - 'mobile-app/.dockerignore'
@@ -88,12 +90,36 @@ jobs:
 
       - name: Validate Caddyfile Syntax
         run: |
+          set -euo pipefail
+          pulled=0
+          for attempt in 1 2 3; do
+            if docker pull caddy:2.9-alpine; then
+              pulled=1
+              break
+            fi
+            echo "WARN: docker pull caddy:2.9-alpine failed (attempt ${attempt}/3); retrying in 5s..." >&2
+            sleep 5
+          done
+          [ "$pulled" -eq 1 ]
           docker run --rm \
             -v "$PWD/devops/caddy:/etc/caddy:ro" \
             caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
       - name: Validate Prometheus, Blackbox Config & Grafana Dashboard JSON
         run: |
+          set -euo pipefail
+          for img in prom/prometheus:v2.55.1 prom/blackbox-exporter:v0.27.0; do
+            pulled=0
+            for attempt in 1 2 3; do
+              if docker pull "$img"; then
+                pulled=1
+                break
+              fi
+              echo "WARN: docker pull ${img} failed (attempt ${attempt}/3); retrying in 5s..." >&2
+              sleep 5
+            done
+            [ "$pulled" -eq 1 ]
+          done
           docker run --rm --entrypoint promtool \
             -v "$PWD/devops/monitoring/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
@@ -119,15 +145,15 @@ jobs:
             bash -n "$script"
           done
           if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq shellcheck
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 shellcheck
           fi
           shellcheck -S warning devops/docker/database-init.sh devops/scripts/*.sh
           python3 -m py_compile devops/scripts/*.py
           python3 devops/scripts/detect-changed-services.py --self-test
           if ! python3 -c "import yaml" >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq python3-yaml
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 python3-yaml
           fi
           python3 - <<'PY'
           import pathlib, sys, yaml
