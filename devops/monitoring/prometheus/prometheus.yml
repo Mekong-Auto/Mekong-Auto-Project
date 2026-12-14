@@ -30,3 +30,92 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["caddy:2020"]
+
+  - job_name: blackbox-exporter
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["blackbox-exporter:9115"]
+
+  - job_name: blackbox-https
+    scrape_interval: 15s
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["https://mekongauto3s.id.vn/"]
+        labels:
+          service: customer-portal-https
+      - targets: ["https://staff.mekongauto3s.id.vn/"]
+        labels:
+          service: staff-portal-https
+      - targets: ["https://app.mekongauto3s.id.vn/"]
+        labels:
+          service: mobile-web-https
+      - targets: ["https://api.mekongauto3s.id.vn/health"]
+        labels:
+          service: api-gateway-https
+      - targets: ["https://monitor.mekongauto3s.id.vn/api/health"]
+        labels:
+          service: grafana-https
+      - targets: ["https://storage.mekongauto3s.id.vn/minio/health/live"]
+        labels:
+          service: minio-https
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: blackbox-internal
+    scrape_interval: 15s
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: ["http://api-gateway:8080/health"]
+        labels:
+          service: api-gateway
+      - targets: ["http://identity-service:8081/api/v1/auth/health"]
+        labels:
+          service: identity-service
+      - targets: ["http://sales-service:8082/health"]
+        labels:
+          service: sales-service
+      - targets: ["http://parts-service:8085/api/v1/parts/health"]
+        labels:
+          service: parts-service
+      - targets: ["http://ai-service:8000/"]
+        labels:
+          service: ai-service
+      - targets: ["http://mockoon-oem:3001/api/v1/oem/recalls"]
+        labels:
+          service: mockoon-oem
+      - targets: ["http://minio:9000/minio/health/live"]
+        labels:
+          service: minio
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: blackbox-internal-auth
+    scrape_interval: 15s
+    metrics_path: /probe
+    params:
+      module: [http_2xx_or_401]
+    static_configs:
+      - targets: ["http://workshop-service:8084/"]
+        labels:
+          service: workshop-service
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
