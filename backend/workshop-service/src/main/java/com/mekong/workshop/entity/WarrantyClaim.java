@@ -47,4 +47,14 @@ public class WarrantyClaim {
 
     @Column(name = "job_card_id")
     private java.util.UUID jobCardId;
+
+    @Column(name = "status_updated_by", length = 255)
+    private String statusUpdatedBy;
+
+    @Column(name = "status_updated_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime statusUpdatedAt;
+
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
 }

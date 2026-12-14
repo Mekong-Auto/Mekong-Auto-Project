@@ -102,6 +102,7 @@ public class ReceptionService {
     private final ObjectMapper objectMapper;
     private JobCardRepository jobCardRepository;
     private InspectionCatalogService inspectionCatalogService;
+    private WarrantyPolicySummaryService warrantyPolicySummaryService;
 
     public ReceptionService(AppointmentRepository appointmentRepository,
                             AppointmentHistoryRepository appointmentHistoryRepository,
@@ -137,6 +138,11 @@ public class ReceptionService {
     @Autowired
     public void setInspectionCatalogService(InspectionCatalogService service) {
         this.inspectionCatalogService = service;
+    }
+
+    @Autowired
+    public void setWarrantyPolicySummaryService(WarrantyPolicySummaryService service) {
+        this.warrantyPolicySummaryService = service;
     }
 
     @Transactional(readOnly = true)
@@ -787,7 +793,9 @@ public class ReceptionService {
                 reception.getPreliminarySymptoms(), reception.getPreliminaryFindings(),
                 reception.getPreliminaryChecks() == null ? List.of() : reception.getPreliminaryChecks(),
                 reception.getDiagnosedBy(), reception.getDiagnosedAt(),
-                reception.getInspectionPackageCode(), readJsonList(reception.getInspectionSystemCodes()));
+                reception.getInspectionPackageCode(), readJsonList(reception.getInspectionSystemCodes()),
+                warrantyPolicySummaryService == null ? null
+                        : warrantyPolicySummaryService.forVin(reception.getVin()));
     }
 
     private CustomerVehicle createVehicle(

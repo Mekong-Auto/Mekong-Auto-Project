@@ -134,6 +134,9 @@ public class JobCard {
     @jakarta.persistence.Transient
     private Boolean warrantyOverride;
 
+    @jakarta.persistence.Transient
+    private String warrantyOverrideReason;
+
     @Column(name = "cancelled_reason", length = 1000)
     private String cancelledReason;
 

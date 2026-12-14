@@ -43,6 +43,7 @@ public class JobCardResponseMapper {
     private final ServiceQuotationRepository quotationRepository;
     private final JobCardIntakePhotoRepository intakePhotoRepository;
     private final MinioStorageService minioStorageService;
+    private WarrantyPolicySummaryService warrantyPolicySummaryService;
 
     public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
                                  ServiceBayRepository serviceBayRepository,
@@ -58,6 +59,11 @@ public class JobCardResponseMapper {
         this.quotationRepository = quotationRepository;
         this.intakePhotoRepository = intakePhotoRepository;
         this.minioStorageService = minioStorageService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setWarrantyPolicySummaryService(WarrantyPolicySummaryService service) {
+        this.warrantyPolicySummaryService = service;
     }
 
     public JobCardResponse toResponse(JobCard jobCard) {
@@ -96,6 +102,9 @@ public class JobCardResponseMapper {
         Map<UUID, List<JobCardIntakePhoto>> photosByCardId =
                 intakePhotoRepository.findByJobCardIdInOrderByCreatedAtAsc(jobCardIds).stream()
                         .collect(Collectors.groupingBy(JobCardIntakePhoto::getJobCardId));
+        Map<String, com.mekong.workshop.dto.WarrantyPolicyResponseDTO> policiesByVin =
+                warrantyPolicySummaryService == null ? Map.of()
+                        : warrantyPolicySummaryService.forVins(jobCards.stream().map(JobCard::getVin).toList());
 
         return jobCards.stream().map(jobCard -> {
             List<JobTask> tasks = tasksByCardId.getOrDefault(jobCard.getId(), List.of()).stream()
@@ -142,7 +151,8 @@ public class JobCardResponseMapper {
                     jobCard.getInspectionFeeQuoted(), jobCard.getInspectionFeePayable(),
                     toVietnamOffset(jobCard.getInspectionFeeCollectedAt()), jobCard.getBillingMode(),
                     jobCard.getRecallCampaignId(), jobCard.getRecallCampaignVinId(),
-                    jobCard.getWarrantyClaimId());
+                    jobCard.getWarrantyClaimId(), jobCard.getVin() == null
+                            ? null : policiesByVin.get(jobCard.getVin()));
         }).toList();
     }
 
@@ -173,6 +183,9 @@ public class JobCardResponseMapper {
                 .filter(java.util.Objects::nonNull).forEach(personnelIds::add);
         Map<UUID, WorkshopPersonnel> personnelById = personnelRepository.findAllById(personnelIds).stream()
                 .collect(Collectors.toMap(WorkshopPersonnel::getId, Function.identity()));
+        Map<String, com.mekong.workshop.dto.WarrantyPolicyResponseDTO> policiesByVin =
+                warrantyPolicySummaryService == null ? Map.of()
+                        : warrantyPolicySummaryService.forVins(cards.stream().map(JobCard::getVin).toList());
 
         List<JobCardListResponse> responses = cards.stream().map(card -> {
             List<JobTask> tasks = tasksByCardId.getOrDefault(card.getId(), List.of());
@@ -210,7 +223,8 @@ public class JobCardResponseMapper {
                     toVietnamOffset(card.getHandedOffAt()), card.getHandedOffBy(), card.getResolution(),
                     card.getInspectionPackageCode(), card.getInspectionFeeQuoted(), card.getInspectionFeePayable(),
                     toVietnamOffset(card.getInspectionFeeCollectedAt()), card.getBillingMode(),
-                    card.getRecallCampaignId(), card.getRecallCampaignVinId(), card.getWarrantyClaimId());
+                    card.getRecallCampaignId(), card.getRecallCampaignVinId(), card.getWarrantyClaimId(),
+                    card.getVin() == null ? null : policiesByVin.get(card.getVin()));
         }).toList();
         return new PageImpl<>(responses, jobCards.getPageable(), jobCards.getTotalElements());
     }

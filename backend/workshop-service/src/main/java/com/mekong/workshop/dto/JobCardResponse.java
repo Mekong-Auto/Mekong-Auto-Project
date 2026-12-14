@@ -44,5 +44,6 @@ public record JobCardResponse(
         String billingMode,
         UUID recallCampaignId,
         UUID recallCampaignVinId,
-        Long warrantyClaimId) {
+        Long warrantyClaimId,
+        WarrantyPolicyResponseDTO warrantyPolicy) {
 }

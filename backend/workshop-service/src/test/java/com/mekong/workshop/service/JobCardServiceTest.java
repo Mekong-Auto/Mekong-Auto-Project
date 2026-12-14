@@ -17,6 +17,7 @@ import com.mekong.workshop.entity.RecallCampaignVin;
 import com.mekong.workshop.entity.MaintenancePackage;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceOperation;
+import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
@@ -58,6 +59,7 @@ import org.springframework.data.domain.PageRequest;
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -112,6 +114,9 @@ class JobCardServiceTest {
     private WarrantyClaimRepository warrantyClaimRepository;
 
     @Mock
+    private FinancePaymentVerifier financePaymentVerifier;
+
+    @Mock
     private ReceptionRepository receptionRepository;
 
     @Mock
@@ -152,6 +157,7 @@ class JobCardServiceTest {
         jobCardService.setServiceBayRepository(serviceBayRepository);
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
         jobCardService.setWarrantyClaimRepository(warrantyClaimRepository);
+        jobCardService.setFinancePaymentVerifier(financePaymentVerifier);
         jobCardService.setServiceCatalogDependencies(maintenancePackageRepository,
                 maintenancePackageOperationRepository, serviceOperationRepository, inspectionCatalogService);
         lenient().when(customerVehicleRepository.findByVinForUpdate(anyString()))
@@ -314,7 +320,7 @@ class JobCardServiceTest {
         card.setBillingMode("RECALL_ONLY");
         card.setJobCardNumber("JC-RECALL-01");
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
-        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(policyTask(jobCardId, "RECALL")));
         when(jobCardRepository.save(card)).thenReturn(card);
 
         InvoiceDTO invoice = jobCardService.checkout(jobCardId, "advisor");
@@ -334,6 +340,7 @@ class JobCardServiceTest {
         JobCard card = jobCard(jobCardId, "PAYMENT_PENDING");
         card.setVin("RL4BZ3CDX00000001");
         card.setJobCardNumber("JC-RECALL-02");
+        card.setBillingMode("RECALL_ONLY");
         card.setRecallCampaignId(campaignId);
         card.setRecallCampaignVinId(campaignVinId);
         RecallCampaignVin campaignVin = new RecallCampaignVin();
@@ -341,6 +348,7 @@ class JobCardServiceTest {
         campaignVin.setCampaignId(campaignId);
         campaignVin.setVin(card.getVin());
         campaignVin.setCompletionStatus("NOT_STARTED");
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(policyTask(jobCardId, "RECALL")));
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
         when(jobCardRepository.save(card)).thenReturn(card);
         when(recallCampaignVinRepository.findByIdForUpdate(campaignVinId))
@@ -355,6 +363,7 @@ class JobCardServiceTest {
         assertEquals("JC-RECALL-02", campaignVin.getJobCardNumber());
         assertTrue(campaignVin.getCompletedAt() != null);
         verify(recallCampaignVinRepository, times(1)).save(campaignVin);
+        verify(financePaymentVerifier, never()).requirePaid(anyString(), eq(jobCardId), any());
     }
 
     @Test
@@ -1402,6 +1411,8 @@ class JobCardServiceTest {
     void handoverCompletesPaymentPendingJobCardAndWritesHistory() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "PAYMENT_PENDING");
+        jobCard.setBillingMode("WARRANTY_ONLY");
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(policyTask(jobCardId, "WARRANTY")));
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
 
@@ -1413,6 +1424,48 @@ class JobCardServiceTest {
         verify(statusHistoryRepository).save(historyCaptor.capture());
         assertEquals("COMPLETED", historyCaptor.getValue().getStatus());
         assertEquals("advisor", historyCaptor.getValue().getChangedBy());
+        verify(financePaymentVerifier, never()).requirePaid(anyString(), eq(jobCardId), any());
+    }
+
+    @Test
+    void mixedBillingHandoverVerifiesCustomerApprovedInvoice() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "PAYMENT_PENDING");
+        card.setBillingMode("MIXED");
+        JobTask policyTask = policyTask(jobCardId, "WARRANTY");
+        JobTask customerTask = policyTask(jobCardId, "CUSTOMER");
+        customerTask.setApprovalStatus("APPROVED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(policyTask, customerTask));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(approvedQuotation(jobCardId)));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        JobCard completed = jobCardService.handover(jobCardId, "cashier");
+
+        assertEquals("COMPLETED", completed.getStatus());
+        verify(financePaymentVerifier).requirePaid(
+                "SRV-JC-DEMO-001", jobCardId, new BigDecimal("165.00"));
+    }
+
+    @Test
+    void customerInvoiceHandoverFailsClosedWhenFinanceAdapterIsUnavailable() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "PAYMENT_PENDING");
+        card.setBillingMode("CUSTOMER_PAY");
+        JobTask customerTask = policyTask(jobCardId, "CUSTOMER");
+        customerTask.setApprovalStatus("APPROVED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(approvedQuotation(jobCardId)));
+        jobCardService.setFinancePaymentVerifier(new UnavailableFinancePaymentVerifier());
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.handover(jobCardId, "cashier"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatus());
+        assertEquals("FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE", exception.getCode());
+        verify(jobCardRepository, never()).save(card);
     }
 
     @Test
@@ -1559,6 +1612,20 @@ class JobCardServiceTest {
         jobCard.setCustomerId(UUID.randomUUID());
         jobCard.setStatus(status);
         return jobCard;
+    }
+
+    private JobTask policyTask(UUID jobCardId, String billingParty) {
+        JobTask task = new JobTask();
+        task.setId(UUID.randomUUID());
+        task.setJobCardId(jobCardId);
+        task.setTaskName("Policy service");
+        task.setTaskType("REPAIR");
+        task.setBillingParty(billingParty);
+        task.setApprovalStatus("NOT_REQUIRED");
+        task.setStatus("FINISHED");
+        task.setStandardLaborHours(BigDecimal.ONE);
+        task.setHourlyRate(BigDecimal.ZERO);
+        return task;
     }
 
     private ServiceQuotation approvedQuotation(UUID jobCardId) {

@@ -1,6 +1,6 @@
 # Workshop Reception — nghiệp vụ, API và kiểm thử
 
-> **Cập nhật:** 2026-12-12
+> **Cập nhật:** 2026-12-14
 > **Phạm vi:** khách tại quầy, lịch hẹn, tiếp nhận xe, chẩn đoán sơ bộ, hạng mục yêu cầu và bàn giao sang Job Card.
 
 Reception là hồ sơ tiếp nhận tại xưởng, tách biệt với Appointment và Job Card. Đặt lịch không tự tạo Reception; check-in chỉ tạo Reception, không tự tạo Job Card hoặc cho phép sửa chữa. Xem thêm tài liệu tổng thể tại [appointment-feature.md](./appointment-feature.md).
@@ -47,6 +47,8 @@ Khách / lịch hẹn
 | `Reception` | Ghi nhận xe/khách đã đến, kiểm tra ban đầu, hạng mục yêu cầu, checklist và xác nhận bàn giao |
 | `JobCard` | Theo dõi lệnh việc sau khi Reception được chốt `RECEIVED` |
 | `JobTask` | Biểu diễn từng công việc, chẩn đoán, hạng mục gói hoặc phần phát sinh cần duyệt |
+
+Với lịch gói kiểm tra, `inspectionPackageCode` và `inspectionSystemCodes` là dữ liệu typed được lưu qua Appointment → Reception → Job Card; không lấy marker trong `note` làm nguồn sự thật.
 
 ## 2. Trạng thái và quy tắc nghiệp vụ
 
@@ -120,6 +122,23 @@ Chỉ cho cập nhật khi Reception `CHECKING` hoặc `WAITING`. Cần có ít 
 
 Khi bàn giao `GENERAL_REPAIR`, hệ thống tạo task `DIAGNOSIS` 0đ/`NOT_REQUIRED`. Task chẩn đoán phải hoàn tất và có ghi chú kết quả trước khi Job Card chuyển `QUOTED`. Findings được chuyển thành task `REPAIR` nguồn `DIAGNOSIS_FINDING`, trạng thái chờ duyệt; liên kết nguồn chống tạo trùng.
 
+### Gói kiểm tra và báo cáo có cấu trúc
+
+- Reception response giữ `inspectionPackageCode` và `inspectionSystemCodes` sau khi tiếp nhận; bàn giao Job Card không cần đọc marker note để khôi phục lựa chọn.
+- Job Card có gói kiểm tra tạo report cùng các item theo nhóm hệ thống. Item hỗ trợ `PASS`, `NEEDS_WORK`, `NOT_CHECKED`, findings và measurements JSONB.
+- KTV cập nhật report item được giao; `FOREMAN_QC` nghiệm thu qua `PATCH /job-cards/{jobCardId}/inspection-reports/{reportId}/foreman-accept`. Sau khi `ACCEPTED`, report bị khóa.
+- `POST /job-cards/{jobCardId}/inspection-reports/{reportId}/generate-repair-tasks` tạo task `REPAIR` chờ duyệt cho item `NEEDS_WORK`, idempotent theo `report_item_id`.
+- Phí/giảm giá theo gói được tính từ catalog backend. Report acceptance không đồng nghĩa khách đã duyệt báo giá hoặc đã thanh toán.
+
+### Warranty Specialist: policy và Recall
+
+- Tra chính sách: `GET /vehicles/{vin}/warranty-policy` trả `eligible`, `endDate`, `kmLimit`, `currentMileage`, `kmRemaining`, `reason`.
+- Quản lý warranty policy: `GET/POST/PUT/PATCH /admin/warranty-policies[/{code}[/active]]`.
+- Quản lý recall campaign và VIN ảnh hưởng: `/admin/recall-campaigns`, `/admin/recall-campaigns/{id}`, `/admin/recall-campaigns/{id}/vins[/{vinId}]`.
+- Các API quản lý chính sách/campaign/VIN nêu trên cho `ADMIN` và `WARRANTY_SPECIALIST`; quyền được chặn ở security config/controller.
+- Khi tạo Job Card Warranty, server kiểm lại hạn ngày/km; trường hợp không đủ điều kiện trả `422`. Override cần role quản lý và lý do được ghi audit. Task `WARRANTY` chỉ được phân công/thi công khi claim `APPROVED`.
+- Handover hóa đơn 0đ policy-only không cần xác nhận thu tiền. Với hóa đơn dương, verifier hiện fail-closed bằng `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE` cho tới khi Finance có API đối chiếu thanh toán. Recall VIN và claim duyệt được cập nhật hoàn tất cùng transaction handover.
+
 ## 4. Hạng mục và quyền quyết định
 
 - Hạng mục có thể thuộc `MAINTENANCE_PACKAGE`, `OPERATION`, `REPAIR`, `DIAGNOSTIC`, `PARTS` hoặc loại được hỗ trợ khác. Giá/giờ công operation được lấy từ catalog server-side và lưu snapshot.
@@ -160,8 +179,11 @@ Với request `GENERAL_REPAIR`, thiếu mọi dữ liệu chẩn đoán sơ bộ
 | `030_workshop_vehicle_dispatch_and_job_card_visibility.sql` | Phân công cấp xe và thời điểm/người bàn giao Job Card |
 | `031_workshop_diagnosis_inspection_packages_and_item_approval.sql` | Chẩn đoán sơ bộ Reception, approval origin, gói kiểm tra và trạng thái mới |
 | `032_workshop_policy_billing_warranty_recall.sql` | Billing party/mode và liên kết claim/campaign trên Job Card |
+| `033_workshop_admin_master_data.sql` | Skill tags, nhóm hệ thống trong gói kiểm tra và warranty policy catalog |
+| `034_workshop_inspection_reports_typed_selection.sql` | Typed selection Appointment/Reception và inspection report/items |
+| `035_workshop_warranty_claim_status_audit.sql` | Người cập nhật, thời điểm và lý do đổi trạng thái Warranty Claim |
 
-Migration 032 đã được áp dụng trong DB local/dev của lượt kiểm chứng gần nhất. Việc này không xác nhận migration đã áp dụng trên production.
+Migration 032 đã được áp dụng trong lượt kiểm chứng local/dev lịch sử; schema đọc ngày 2026-12-14 có 033–034 nhưng chưa có cột audit của 035. Cần áp dụng migration 035 trước khi chạy code mới. Không có xác nhận áp dụng production.
 
 ## 9. Kiểm thử và tình trạng xác minh
 
@@ -171,13 +193,13 @@ Lệnh kiểm thử module:
 mvn -B -ntp -pl workshop-service -am test
 ```
 
-Kết quả suite Workshop gần nhất trong đợt BE-WS-31–34: **259/259**, 0 failure/error/skipped. Đây là unit test với dependency giả lập; cần phân biệt với các lượt runtime qua API Gateway.
+Kết quả Maven suite gần nhất (2026-12-14): **294/294**, 0 failure/error/skipped. Đây là unit/MockMvc với dependency giả lập; không phải full E2E qua database hoặc container.
 
-Trong lượt xác minh gần nhất, container `mekong-workshop-service` healthy, API Gateway health trả `UP`, Hibernate `ddl-auto: validate` khởi động được sau khi áp dụng migration 032. Smoke nghiệp vụ ghi nhận các đường Warranty-only/Recall-only 0đ hoàn tất; các fixture smoke đã được xóa và baseline DB được đối chiếu lại. Không coi các kết quả này là nghiệm thu Mobile, Finance hoặc production.
+Lượt smoke lịch sử xác nhận container `mekong-workshop-service` healthy và Hibernate `ddl-auto: validate` với schema 032; Warranty-only/Recall-only 0đ hoàn tất, fixture được dọn. Lượt đó không bao phủ migrations 033–035. Chưa có bằng chứng hiện tại Hibernate validate trên PostgreSQL 17 với migration 035, hay full E2E xuyên suốt bốn service flows. Không coi smoke cũ là nghiệm thu Finance hoặc production.
 
 ## 10. Các giới hạn cần theo dõi
 
-1. Hóa đơn hiện là DTO, chưa lưu bền vững ở Workshop/Finance; chưa có tích hợp thu tiền và đối soát giao dịch thật.
+1. Hóa đơn hiện là DTO, chưa lưu bền vững. Hóa đơn dương bị chặn handover `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE` đến khi có Finance verifier; đường 0đ không cần collection.
 2. Walk-in/customer counter phụ thuộc Identity Service; cần bảo đảm Identity sẵn sàng và dữ liệu tài khoản nhân viên/role đúng ở môi trường tích hợp.
 3. Luồng Mobile/WebSocket authenticated chưa được xác minh end-to-end trên image mới nhất.
 4. Gửi SMS/Zalo/email nhắc lịch hoặc mời Recall chưa tích hợp nhà cung cấp; API hiện chỉ ghi nhận kết quả tác nghiệp.

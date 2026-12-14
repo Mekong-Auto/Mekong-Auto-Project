@@ -1,7 +1,7 @@
 # Workshop Service — tài liệu tổng hợp Backend
 
 > Phạm vi: đặt lịch, tiếp nhận, chẩn đoán, điều phối, báo giá, thi công, kiểm tra chất lượng và quyết toán tại xưởng.
-> Cập nhật lần cuối: **2026-12-12**.
+> Cập nhật lần cuối: **2026-12-14**.
 
 Tài liệu này mô tả hành vi hiện có của `workshop-service`, API chính, các ranh giới tích hợp và bằng chứng kiểm thử. “Đã triển khai” nghĩa là logic/contract có trong source; không mặc định đồng nghĩa với đã nghiệm thu production.
 
@@ -10,26 +10,28 @@ Tài liệu này mô tả hành vi hiện có của `workshop-service`, API chí
 | Thuộc tính | Giá trị |
 | --- | --- |
 | Module | `backend/workshop-service` |
-| Nhánh / HEAD khi cập nhật | `feature/workshop-service` / `bce1ab1` |
+| Nhánh / HEAD khi cập nhật | `feature/workshop-service` / `252bdb0f6488f0ebc356b5297db7c1136f1cf158` |
 | Cổng | `8084` |
 | Runtime | Java 21, Spring Boot 3.5.16 |
 | Cơ sở dữ liệu | PostgreSQL 17, `mekong_workshop` |
 | Múi giờ API | `Asia/Ho_Chi_Minh`; thời điểm trả theo ISO-8601 có offset `+07:00` |
-| Migration Workshop mới nhất | `032_workshop_policy_billing_warranty_recall.sql` |
+| Migration Workshop mới nhất | `035_workshop_warranty_claim_status_audit.sql` |
 
 ### Tình trạng và bằng chứng gần nhất
 
 | Hạng mục | Kết quả | Phạm vi bằng chứng |
 | --- | --- | --- |
-| Unit test Workshop | `mvn -B -ntp -pl workshop-service -am test`: **259/259**, 0 failure/error/skipped | Unit/mock; không thay thế kiểm thử tích hợp |
+| Unit test Workshop | `mvn -B -ntp -pl workshop-service -am test`: **294/294**, kết thúc `2026-12-14 12:41:03 +07:00` | Unit/mock; không thay thế kiểm thử tích hợp |
 | Kiểm tra diff | `git diff --check`: PASS | Kiểm tra whitespace |
 | Migration 032 | Đã áp dụng vào `mekong_workshop`; migration có DDL cho billing, claim và recall | DB dev/local, không phải DB production |
+| Migration 033–034 | Warranty catalog, JSONB skill/package tags, typed inspection selections và report schema | Có trong schema dev local được đọc; không đồng nghĩa production |
+| Migration 035 | Audit trạng thái Warranty Claim | Mapping tĩnh khớp DDL; cột audit chưa có trong DB local ở lần đối chiếu 2026-12-14; cần áp dụng trước khi chạy Hibernate validate/service mới |
 | Khởi động ứng dụng | `mekong-workshop-service` healthy; Hibernate `ddl-auto: validate` khởi động thành công | Container sau lần rebuild của đợt BE-WS-31–34 |
 | Gateway | `/health` trả `UP` | Health probe, không phải toàn bộ API |
 | Smoke nghiệp vụ | Gói kiểm tra, warranty-policy, luồng Warranty-only và Recall-only 0đ hoàn tất; campaign VIN được đánh dấu `COMPLETED` | API Gateway + DB dev |
 | Dọn dữ liệu smoke | Fixture được xóa; các bảng chính trở về baseline | DB dev; không tác động dữ liệu nghiệp vụ |
 
-**Phân biệt mức xác minh:** Maven suite là unit test dùng mock. Smoke API xác minh các luồng nêu trên trên môi trường local; không chứng minh tất cả tích hợp, thiết bị Mobile, Finance hoặc production đã được nghiệm thu.
+**Phân biệt mức xác minh:** Maven suite là unit/MockMvc test dùng dependency cô lập. Smoke API lịch sử xác minh một số luồng trên môi trường local; không chứng minh tất cả tích hợp, thiết bị Mobile, Finance hoặc production đã được nghiệm thu. Chưa có `WorkshopFourFlowsEndToEndTest.java` và chưa có Hibernate `ddl-auto=validate` trên PostgreSQL 17 với đầy đủ migration 035.
 
 ### Lịch sử các đợt Workshop Backend
 
@@ -41,6 +43,7 @@ Tài liệu này mô tả hành vi hiện có của `workshop-service`, API chí
 | 2026-12-11 — BE-WS-01, 02, 04, 05, 06 | Điều phối cấp xe; bỏ tự xung đột tài nguyên; gate phân công trước thi công; lọc Job Card theo vai trò; KTV cập nhật ghi chú task được giao | `030` |
 | 2026-12-11 đến 12 — BE-WS-08–17, 27, 28 | Chẩn đoán sơ bộ, task diagnosis/findings, gói bảo dưỡng và approval origin, gói kiểm tra, trạng thái kiểm tra, duyệt từng mục và tự chuyển trạng thái báo giá | `031` |
 | 2026-12-12 — BE-WS-31–34 | Billing theo khách/bảo hành/triệu hồi; liên kết claim/campaign; kiểm tra warranty-policy; checkout 0đ cho luồng chỉ do chính sách chi trả | `032` |
+| 2026-12-14 — Warranty/inspection follow-up | Audit claim, summary chính sách Warranty, adapter thanh toán fail-closed và report schema | `033`–`035` |
 
 Các migration nằm trong `Data Mekong-Auto/postgresql/migrations/`. Migration Identity riêng không thuộc reactor Workshop.
 
@@ -81,11 +84,11 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | Job Task | Quản lý trạng thái, approval, KTV/khoang, nguồn phát sinh và `billingParty`; KTV chỉ sửa ghi chú task được giao. | Kiểm tra quyền, trạng thái và tranh chấp tài nguyên |
 | Service Quotation | Báo giá theo labor/parts/inspection fee; tổng chỉ tính hạng mục khách chịu phí đủ điều kiện; duyệt từng mục, audit duyệt và portal guard. | Parts reservation có điều kiện; approval metadata gồm actor, channel, timestamp |
 | Bảo dưỡng | Task trong gói có `IN_PACKAGE`/`NOT_REQUIRED`; chỉ phần phát sinh ngoài gói đi qua báo giá khách. | Cho phép bỏ qua quotation khi Job Card chỉ có nội dung gói đủ điều kiện |
-| Gói kiểm tra | Danh mục gói và nhóm kiểm tra; báo giá phí kiểm tra; task `DIAGNOSIS` theo nhóm; hỗ trợ resolution `PENDING`, `INSPECTION_ONLY`, `REPAIR`. | Migration 031; có luồng hoàn tất kiểm tra riêng |
-| Warranty | Kiểm tra chính sách theo ngày/km; claim gắn Job Card; task chi trả bởi Warranty không cộng vào báo giá khách. | Migration 032; chỉ claim `APPROVED` mới cho phép phân công/thi công task Warranty |
+| Gói kiểm tra | Typed `inspectionPackageCode`/`systemCodes` qua Appointment → Reception → Job Card; report `PASS`/`NEEDS_WORK`/`NOT_CHECKED`, foreman acceptance và tạo repair task idempotent. | Migrations 031, 033, 034; có unit tests cho report workflow |
+| Warranty | Lookup policy trả điều kiện ngày/km; claim có state machine và audit actor/time/reason; task chỉ thi công sau `APPROVED`. | Migrations 032, 033, 035; 035 chưa áp dụng DB local |
 | Recall | Liên kết campaign/VIN, tạo task chi trả bởi Recall; đánh dấu VIN chiến dịch hoàn tất cùng giao dịch bàn giao Job Card. | Migration 032; chưa gửi email/SMS thật |
 | Dispatch | Chọn bay trống (tự chọn nếu không truyền), phân công KTV chính/phụ và task đủ điều kiện; trả danh sách task bị bỏ qua. | `/dispatch`; bỏ qua xung đột của chính Job Card |
-| Checkout / payment | Checkout kiểm tra QC, approval và billing mode; tạo Invoice DTO, gồm đường hóa đơn 0đ cho policy-only. | Invoice chưa lưu bền vững; không tích hợp xác nhận giao dịch Finance |
+| Checkout / payment | Checkout kiểm tra QC, approval, billing mode; policy-only 0đ đi thẳng tới handover. Hóa đơn dương gọi `FinancePaymentVerifier`. | Adapter hiện fail-closed `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE`; chưa có Finance verifier thật, invoice vẫn là DTO |
 | Parts / Backorder | Reserve/release, issue và tạo/tra cứu backorder theo contract Parts. | Phụ thuộc Parts Service hoạt động và API tương thích |
 | QC, CSAT, Recall catalog, dashboard | QC theo Job Card, survey, quản lý chiến dịch và số liệu tổng hợp. | Có API; mức tích hợp bên ngoài khác nhau theo luồng |
 
@@ -102,7 +105,7 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | Method | Endpoint | Quyền |
 |---|---|---|
 | GET | `/api/v1/services/maintenance-packages?mileageMilestone=&model=` | Authenticated |
-| POST | `/api/v1/services/maintenance-packages` | `SERVICE_ADVISOR` |
+| POST | `/api/v1/services/admin/maintenance-packages` | `ADMIN` |
 | GET | `/api/v1/services/service-operations?model=&category=` | Authenticated |
 | GET | `/api/v1/services/inspection-packages` | Authenticated |
 | GET | `/api/v1/services/inspection-groups` | Authenticated |
@@ -110,11 +113,17 @@ VIN được kiểm tra theo độ dài 17 ký tự và phải có trong `custom
 | POST | `/api/v1/services/customers/counter` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | GET | `/api/v1/services/customers?phone=&name=&page=1&size=20` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | GET | `/api/v1/services/vehicles/{vin}/warranty-policy` | Authenticated theo security của vehicle API |
+| GET/POST/PUT/PATCH | `/api/v1/services/admin/warranty-policies[/{code}[/active]]` | `ADMIN`, `WARRANTY_SPECIALIST` |
+| GET/POST/PUT | `/api/v1/services/admin/recall-campaigns[/{id}]` | `ADMIN`, `WARRANTY_SPECIALIST` |
+| GET/POST/PUT/DELETE | `/api/v1/services/admin/recall-campaigns/{id}/vins[/{vinId}]` | `ADMIN`, `WARRANTY_SPECIALIST` |
+| GET/POST/PATCH | `/api/v1/services/job-cards/{jobCardId}/inspection-reports[/{reportId}/items/{itemId}]` | `TECHNICIAN`, `FOREMAN_QC`, `SERVICE_ADVISOR` theo thao tác |
+| PATCH | `/api/v1/services/job-cards/{jobCardId}/inspection-reports/{reportId}/foreman-accept` | `FOREMAN_QC`, `ADMIN`, `MANAGER`, `GM` |
+| POST | `/api/v1/services/job-cards/{jobCardId}/inspection-reports/{reportId}/generate-repair-tasks` | `FOREMAN_QC`, `SERVICE_ADVISOR`, `ADMIN`, `MANAGER`, `GM` |
 | GET | `/api/v1/services/maintenance-reminders` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
 | GET | `/api/v1/services/maintenance-reminders/mine` | `CUSTOMER` |
 | POST/GET | `/api/v1/services/job-cards/{id}/csat` | POST `CUSTOMER`; GET customer/staff |
 | GET | `/api/v1/services/csat` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
-| GET/POST | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
+| GET/POST | `/api/v1/services/recalls/campaigns` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST`; quản lý catalog qua `/admin/recall-campaigns` |
 | GET | `/api/v1/services/recalls/campaigns/{id}/affected-vehicles` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
 | POST | `/api/v1/services/recalls/campaigns/{id}/invite` | `SERVICE_ADVISOR`, `FOREMAN_QC`, `WARRANTY_SPECIALIST` |
 | GET | `/api/v1/services/dashboard/summary` | `SERVICE_ADVISOR`, `FOREMAN_QC` |
@@ -247,7 +256,7 @@ Nếu Job Card có báo giá `APPROVED` chứa item phụ tùng, Workshop gọi 
 
 #### Handover / Complete
 
-`PATCH /api/v1/services/job-cards/{id}/handover` dành cho `SERVICE_ADVISOR`, với alias `/complete`. API chỉ chấp nhận Job Card ở trạng thái `PAYMENT_PENDING`, chuyển sang `COMPLETED`, cập nhật `endTime` và ghi `COMPLETED` vào `job_card_status_history`; nếu có `recallCampaignVinId`, cùng transaction cập nhật VIN chiến dịch thành `COMPLETED`. Các trạng thái khác trả `409`. API cập nhật status thông thường không được dùng để bỏ qua bước handover. Đây là cập nhật trạng thái xưởng, không phải xác nhận giao dịch thanh toán từ Finance.
+`PATCH /api/v1/services/job-cards/{id}/handover` dành cho `SERVICE_ADVISOR`, với alias `/complete`. API chỉ chấp nhận Job Card ở `PAYMENT_PENDING`, chuyển sang `COMPLETED`, cập nhật `endTime` và ghi status history. Hóa đơn 0đ không cần xác nhận thu tiền. Với hóa đơn dương, adapter hiện trả `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE` do Finance chưa cung cấp verifier; khi tích hợp xong, handover chỉ hoàn tất sau khi verifier xác nhận invoice đã thanh toán. Recall VIN và claim đã duyệt được cập nhật hoàn tất idempotent cùng transaction. Các trạng thái khác trả `409`; không thể bỏ qua handover qua API cập nhật status thường.
 
 `PATCH /api/v1/services/job-cards/{id}` bổ sung thông tin RO gồm `foremanId`, `intakeOdometer`, `fuelLevel`, `initialSymptoms`; cập nhật chi tiết tạo change log. Không cho cập nhật khi Job Card `COMPLETED`, `CLOSED`, `CANCELLED` hoặc `PAYMENT_PENDING`. `GET /api/v1/services/job-cards/{id}/change-logs` trả lịch sử thay đổi.
 
@@ -413,6 +422,10 @@ Warranty policy được tra qua `GET /api/v1/services/vehicles/{vin}/warranty-p
 
 Job Card Recall phải liên kết đúng campaign VIN của chính chiếc xe. Khi handover chuyển Job Card sang `COMPLETED`, backend cập nhật `recall_campaign_vins` (`completion_status`, `completed_at`, `job_card_number`) idempotent trong cùng transaction. Với `MIXED`, chỉ phần `CUSTOMER` đi qua báo giá/quy trình thanh toán khách; task policy vẫn tách riêng.
 
+### Lựa chọn gói và báo cáo kiểm tra typed
+
+`inspectionPackageCode` và `inspectionSystemCodes` được lưu thành các trường có kiểu ở Appointment, Reception và Job Card; lựa chọn đi theo luồng đặt lịch/tiếp nhận/bàn giao, không dựa vào marker trong `note`. Báo cáo kiểm tra được lưu ở `inspection_reports`/`inspection_report_items`, dùng trạng thái item `PASS`, `NEEDS_WORK`, `NOT_CHECKED`, findings và measurements JSONB. KTV cập nhật item được phân công; Quản đốc nghiệm thu qua `foreman-accept`, sau đó report bị khóa. `generate-repair-tasks` chỉ sinh task `REPAIR` từ `NEEDS_WORK` sau nghiệm thu và idempotent theo `report_item_id`.
+
 **Thứ tự ổn định (stable sort)**: `/vehicles/mine` trả về sắp xếp theo `deliveredAt DESC, vin ASC` để khách không bị "nhảy xe" giữa các lần tải. FE coi phần tử đầu tiên là xe mặc định khi localStorage/URL không có VIN.
 
 | `GET` | `/warranty-claims/mine` | Danh sách claim bảo hành của Customer | `200` |
@@ -556,7 +569,7 @@ Khi tạo Job Card từ Appointment:
 2. Service Advisor tạo Job Task và báo giá.
 3. Job Task có thể được gán kỹ thuật viên và khoang sửa chữa.
 4. QC Inspection phải đạt `PASSED` trước các bước cuối quy trình.
-5. Checkout tạo Invoice DTO và đưa Job Card sang `PAYMENT_PENDING`; invoice/payment Finance chưa được tích hợp.
+5. Checkout tạo Invoice DTO và đưa Job Card sang `PAYMENT_PENDING`; hóa đơn 0đ handover được, hóa đơn dương đang fail-closed 503 đến khi có Finance verifier.
 
 Các thành phần dữ liệu dạng danh sách có cấu trúc phức tạp được lưu dưới dạng JSONB:
 
@@ -896,7 +909,7 @@ cd backend
 mvn -B -ntp -pl workshop-service -am test
 ```
 
-**Kết quả mới nhất (2026-12-12, đợt BE-WS-31–34): 259/259 test, 0 failure, 0 error, 0 skipped.** Đây là unit test với dependency giả lập. `git diff --check` cũng PASS sau đợt code đó. Kết quả không chứng minh toàn bộ HTTP integration, Mobile, Finance hoặc production.
+**Kết quả Maven mới nhất (2026-12-14): 294/294 test, 0 failure, 0 error, 0 skipped.** Đây là unit/MockMvc với dependency giả lập. Chưa có bằng chứng suite E2E xuyên suốt bốn service flows hoặc Hibernate validate trên PostgreSQL 17 cùng migration 035. Kết quả không chứng minh Finance thật, Mobile hoặc production.
 
 Kết quả lịch sử: **126 test** ngày 2026-12-01, **151 test** ngày 2026-12-03, **211 test** ngày 2026-12-08. Số test tăng theo các đợt phát triển; chỉ kết quả mới nhất được xem là suite hiện hành.
 
@@ -912,7 +925,7 @@ Kết quả lịch sử: **126 test** ngày 2026-12-01, **151 test** ngày 2026-
 
 Smoke ngày **2026-12-01** là bằng chứng lịch sử cho image thời điểm đó: health/ownership, reminder, public recall và MinIO. Không dùng lượt smoke cũ để khẳng định trạng thái image hiện tại.
 
-Trong lượt xác minh mới nhất sau BE-WS-31–34, `mekong-workshop-service` healthy, API Gateway `/health` trả `UP`; schema 032 được kiểm tra khi Hibernate `ddl-auto: validate` khởi động. Qua API Gateway, catalog trả 3 gói và 9 nhóm; quote `GENERAL` cho 9 nhóm với resolution `REPAIR` trả phí gốc 300.000đ, giảm 300.000đ, phải trả 0đ. Warranty policy trả `eligible=true` trên VIN fixture. Các luồng Warranty-only và Recall-only đi tới `COMPLETED`, Invoice DTO 0đ; Recall VIN được ghi `COMPLETED`. Fixture smoke đã được xóa và số lượng các bảng chính đối chiếu về baseline.
+Smoke sau BE-WS-31–34 là bằng chứng lịch sử: `mekong-workshop-service` healthy, Gateway `/health` trả `UP`, và Hibernate validate trên schema 032 khởi động được; Warranty-only/Recall-only 0đ hoàn tất, VIN Recall được đánh dấu `COMPLETED` và fixture được dọn. Lượt đó không bao phủ migrations 033–035; đặc biệt migration 035 chưa áp dụng ở DB local theo lần đối chiếu ngày 2026-12-14.
 
 Các smoke trên chỉ chứng minh các endpoint/luồng đã nêu trên môi trường local/dev. Chưa có bằng chứng end-to-end cho Mobile/WebSocket, Finance/payment thật hoặc production.
 
@@ -1181,7 +1194,7 @@ hoặc utilization lịch sử từng bay vẫn nằm ngoài phạm vi hiện t�
 
 ### Các điểm cần xác minh/hoàn thiện trước production
 
-1. Tích hợp Finance để lưu invoice và xác nhận giao dịch thật; hiện `handover` là chuyển trạng thái xưởng từ `PAYMENT_PENDING`, không kiểm tra sổ giao dịch.
+1. Tích hợp Finance verifier để xác nhận thanh toán thật và lưu invoice; hiện hóa đơn dương bị fail-closed `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE`, hóa đơn 0đ được bàn giao trực tiếp.
 2. `PATCH /job-cards/{id}/status` không nên được dùng để đi vòng qua `checkout`; cần rà soát/chốt policy để `QC_PASSED -> PAYMENT_PENDING` luôn enforce báo giá, pending approvals và billing mode.
 3. Loại bỏ fallback customer demo `11111111-1111-4111-8111-111111111201` khi tạo Customer Vehicle; bắt buộc xác định owner hợp lệ từ Identity.
 4. Trước khi nghiệm thu KTV B bằng JWT, xác nhận user/role Identity được đồng bộ với personnel UUID `11111111-1111-4111-8111-111111111112`; không dùng UUID `...1109` của tài khoản kho xe.
@@ -1202,5 +1215,8 @@ Các migration Workshop sau nền tảng `008_workshop_vehicle_job_card_timeline
 | `030_workshop_vehicle_dispatch_and_job_card_visibility.sql` | Phân công cấp xe và metadata bàn giao Job Card |
 | `031_workshop_diagnosis_inspection_packages_and_item_approval.sql` | Chẩn đoán sơ bộ, gói kiểm tra, approval origin và trạng thái mới |
 | `032_workshop_policy_billing_warranty_recall.sql` | Billing party/mode, liên kết Warranty/Recall và trạng thái hoàn tất chiến dịch; đã áp dụng ở DB local/dev |
+| `033_workshop_admin_master_data.sql` | Skill tags, mã nhóm hệ thống trong gói kiểm tra, warranty policy catalog |
+| `034_workshop_inspection_reports_typed_selection.sql` | Typed selection Appointment/Reception, inspection report/items |
+| `035_workshop_warranty_claim_status_audit.sql` | Actor/time/reason audit cho chuyển trạng thái Warranty Claim; chưa áp dụng DB local ở lần đối chiếu 2026-12-14 |
 
 `029_identity_customer_profiles.sql` là migration Identity riêng cho hồ sơ khách tại quầy. Môi trường triển khai cần áp dụng migration theo đúng thứ tự trước khi bật code tương ứng; Compose migration runner và seed dev không thay thế quy trình migration production.

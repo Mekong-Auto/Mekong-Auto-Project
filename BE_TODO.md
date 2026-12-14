@@ -1,14 +1,14 @@
-# BE_TODO — Toàn bộ việc backend workshop còn phải làm
+# BE_TODO — Việc backend workshop
 
-**Chốt ngày 11/12/2026.** Đây là file duy nhất để BE bám vào; thay thế `WORKSHOP_BE_TODO_CONSOLIDATED_2026-12-11.md` (giữ lại chỉ để tra cứu lịch sử). Mọi yêu cầu đang mở từ 01/12 đến 11/12 đã được gộp, kèm 7 mục bổ sung sau khi rà lại tài liệu luồng kiểm tra.
+**Danh sách yêu cầu gốc chốt ngày 11/12/2026; trạng thái được cập nhật ngày 14/12/2026.** Đây là file duy nhất để BE bám vào; thay thế `WORKSHOP_BE_TODO_CONSOLIDATED_2026-12-11.md` (giữ lại chỉ để tra cứu lịch sử). Mọi yêu cầu đang mở từ 01/12 đến 11/12 đã được gộp, kèm 7 mục bổ sung sau khi rà lại tài liệu luồng kiểm tra.
 
 Nguồn đã gộp: `WORKSHOP_BE_TASKS_2026-12-08.md`, `WORKSHOP_BE_TASKS_2026-12-09.md`, `WORKSHOP_BE_TASKS_BOOKING_RECEPTION_2026-12-09.md`, `WORKSHOP_BE_TASKS_RECEPTION_FLOW_2026-12-09.md`, `WORKSHOP_FLOW_BOOKING_TO_JOBCARD_2026-12-09.md`, `WORKSHOP_BE_TASKS_FE_CONSOLIDATION_2026-12-10.md`, `WORKSHOP_BE_TASKS_DISPATCH_2026-12-11.md`, `WORKSHOP_BE_TASKS_INSPECTION_2026-12-11.md`, `HUONG_DAN_QUY_TRINH_KIEM_TRA_THEO_GOI_2026-12-11.md`, `WORKSHOP_BE_TASKS_P3_2026-12-03.md`, `WORKSHOP_SERVICE_TYPES_BE_2026-12-11.md`, `WORKSHOP_CUSTOMER_PORTAL_BE_NOTES.md`, `WORKSHOP_CUSTOMER_GAPS.md`, `PARTS_SERVICE_WORKSHOP_BE_NOTES.md`.
 
 ## 0. Mốc đối chiếu & quy ước
 
-- Nhánh `feature/sv07-staff-portal`, HEAD `fcdb045` (11/12, phần này chỉ FE + tài liệu).
-- **Commit BE cuối: `2ead83e` (09/12 21:59)** — “BE-P3-30,39,40,41,42,43,44 + luồng khách tại quầy”. Sau đó **không có commit backend nào**; working tree `backend/` sạch.
-- Mọi kết luận “chưa làm / một phần” là **đối chiếu code tại HEAD**, không chạy thử. Đợt này không build, không test, không gọi DB/runtime.
+- Mốc kiểm tra hiện tại: nhánh `feature/workshop-service`, HEAD `252bdb0f6488f0ebc356b5297db7c1136f1cf158` (14/12/2026). Có thay đổi chưa commit trong Workshop/backend và tài liệu; không suy ra trạng thái các nhánh khác.
+- Các mục chi tiết bên dưới là backlog/nhận định lịch sử được tổng hợp từ yêu cầu 01/12–11/12. Khi mâu thuẫn với §0.2, **§0.2 là trạng thái mới hơn**. Chưa rà lại từng nhận định lịch sử trong 42 mục theo từng dòng.
+- Đợt rà hiện tại đã đọc code, controller và migrations 033–035; chạy Maven suite như ghi tại §0.2. Không áp migration vào DB, không chạy container hay xác nhận Finance thật.
 - Mã `BE-P3-39…44` từng bị dùng hai lần: bản 09/12 (requestMode, nhắc khách, khách quầy, audit duyệt) đã xong ở `2ead83e`; bản 11/12 (điều độ, gói, ảnh, hiển thị) mới là các mục còn mở. File này dùng mã `BE-WS-xx` và ghi kèm mã cũ.
 - Ưu tiên: **[P0]** FE đang dựng luồng và bị chặn/sai nghiệp vụ; **[P1]** cần để đúng nghiệp vụ trước khi coi là hoàn thiện; **[P2]** báo cáo/hoàn thiện, không chặn.
 - Đợt bảo hành/triệu hồi (BE-WS-31…35) mirror theo `WORKSHOP_SERVICE_TYPES_BE_2026-12-11.md`; đợt rà kiểm tra (BE-WS-36…42) lấy từ `WORKSHOP_BE_TASKS_INSPECTION_2026-12-11.md`.
@@ -59,6 +59,26 @@ Nguồn đã gộp: `WORKSHOP_BE_TASKS_2026-12-08.md`, `WORKSHOP_BE_TASKS_2026-1
 | BE-WS-40 | P1 | Bộ test bắt buộc cho luồng kiểm tra | Kiểm tra (bổ sung) |
 | BE-WS-41 | P1 | Endpoint cổng khách cho báo cáo kiểm tra | Kiểm tra (bổ sung) |
 | BE-WS-42 | P1 | `modelCode` chuẩn hoá + chặn dòng xe ngoài danh mục | Kiểm tra (bổ sung) |
+
+### 0.2 Trạng thái cập nhật 14/12/2026 — ưu tiên hơn các nhận định “Hiện tại” bên dưới
+
+| Phạm vi | Trạng thái hiện tại |
+|---|---|
+| Vehicle dispatch, kiểm tra bận theo Job Card, chuyển trạng thái khi task thi công, lọc/phân trang danh sách | Có implementation backend; đã có unit/controller coverage. Không phải toàn bộ luồng đã kiểm chứng bằng runtime E2E. |
+| General Repair / Inspection Package | Có preliminary diagnosis, typed package/system selection, inspection report với `PASS`/`NEEDS_WORK`/`NOT_CHECKED`, foreman acceptance và tạo repair task idempotent; line-item approval có logic ở code. Chưa có full lifecycle E2E test suite cho hai loại dịch vụ. |
+| Warranty / Recall | Có claim state machine/audit, policy summary và validate ngày/km, billing party/mode, Recall VIN completion idempotent. Migration 035 phải được áp dụng trước khi schema khớp code mới. |
+| Admin catalog / RBAC | Admin management endpoints cho bays, technicians/skills, service operations, maintenance/inspection packages, warranty policies, recall campaigns/VINs; policy/recall management cho `ADMIN`/`WARRANTY_SPECIALIST`. Xem controller/security tests; chưa là xác nhận security runtime trên identity thật. |
+| Checkout / Finance | Hóa đơn policy-only 0đ có thể handover; invoice dương fail-closed qua `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE` cho tới khi có Finance verifier thật. |
+| Schema | So khớp tĩnh các mapping liên quan 033–035 với DDL không phát hiện lệch kiểu/tên cột trong các trường mới; schema local đã đọc có 033–034 nhưng thiếu các cột audit của 035. Chưa chạy Hibernate `ddl-auto=validate` trên PostgreSQL 17 với đầy đủ migration 035. |
+| E2E | Chưa có `WorkshopFourFlowsEndToEndTest.java`; chưa có bằng chứng test xuyên suốt Reception → Job Card → Dispatch → Execution → QC → Checkout → Handover cho bốn service types và `MIXED`. Không tính unit/MockMvc thành E2E. |
+
+- **BE-WS-31 — Đã triển khai trong code:** `billing_party`/`billing_mode` được dùng để tách hạng mục khách trả khỏi hạng mục bảo hành/triệu hồi; DTO trả nguồn chi trả. Các luồng báo giá và hóa đơn lọc task `CUSTOMER`.
+- **BE-WS-32 — Đã triển khai trong code:** Job Card liên kết chiến dịch/VIN triệu hồi; VIN được đánh dấu hoàn tất khi bàn giao, xử lý lặp idempotent.
+- **BE-WS-33 — Một phần:** Có tra cứu tóm tắt chính sách VIN, validate hạn/ngày và km, claim state machine, kiểm tra trạng thái claim cho task, và ghi lý do/quyền override quản lý vào change log. Trạng thái claim có các cột audit trong migration `035_workshop_warranty_claim_status_audit.sql`. Cần áp dụng migration trước khi triển khai; chưa kiểm chứng DB thật. Cần xác nhận thêm quy trình tái sử dụng claim mở và hoàn tất toàn bộ tích hợp vận hành.
+- **BE-WS-34 — Một phần, fail-closed với hóa đơn > 0:** checkout/handover 0đ cho job chỉ thuộc chính sách được hỗ trợ; hóa đơn có số tiền dương gọi `FinancePaymentVerifier`. Hiện Finance chưa có API xác minh thanh toán, nên adapter trả `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE`; không được coi khoản tiền là đã thu. Luồng `MIXED` chỉ tính phần khách trả theo báo giá được duyệt.
+- **BE-WS-35 — Đã triển khai trong code:** DTO Reception/Job Card có summary chính sách; không dùng marker note làm nguồn dữ liệu chính.
+- **Xác minh:** `mvn -B -ntp -pl workshop-service -am test` chạy từ thư mục `backend/`, kết thúc `2026-12-14 12:41:03 +07:00`: **294 tests, 0 failure/error/skipped**. Đây là unit/MockMvc với dependency cô lập; không phải kiểm thử DB, Finance hoặc triển khai runtime.
+- **Còn mở:** migration 035 chưa áp dụng ở DB local được đối chiếu; chưa có verifier Finance thật; chưa chạy Hibernate validate với đủ schema; chưa tạo/chạy `WorkshopFourFlowsEndToEndTest.java`. Bộ test hiện có kiểm tra các hành vi thành phần (state machine, checkout/handover, billing, recall idempotency), chưa chứng minh một vòng E2E tích hợp cho đủ `PERIODIC_MAINTENANCE`, `GENERAL_REPAIR`, `INSPECTION_PACKAGE`, `WARRANTY_CLAIM`/`RECALL_SERVICE` và `MIXED`.
 
 ---
 
@@ -476,7 +496,7 @@ Nguồn đã gộp: `WORKSHOP_BE_TASKS_2026-12-08.md`, `WORKSHOP_BE_TASKS_2026-1
 | BE-P3-11 | Chỉ KTV đổi trạng thái task | Advisor/foreman vẫn được `status/complete` (`SecurityConfig.java:178-180`) | P1 |
 | BE-P3-12 | Danh sách cố vấn/quản đốc | Chưa có `GET /personnel`; FE không còn dùng | P3 |
 | BE-P3-13 | QC fail quay lại thi công | Không có `QC_PENDING → IN_PROGRESS`, task `FINISHED` không mở lại | P1 |
-| BE-P3-14 | Finance xác nhận thu tiền dịch vụ | Không có `POST /job-cards/{id}/payment-confirm`; `handover` chỉ kiểm trạng thái | P1 |
+| BE-P3-14 | Finance xác nhận thu tiền dịch vụ | Handover hóa đơn > 0 gọi `FinancePaymentVerifier`; adapter hiện fail-closed 503 do Finance chưa có API. Chưa xác minh thanh toán thật | P1 |
 | BE-P3-15 | Gửi nhắc bảo dưỡng | Chỉ có GET reminders, không có POST/`remindedAt` | P2 |
 | BE-P3-17 | Tải KTV theo ca | Không có `GET /technicians/workload` | P2 |
 | BE-P3-18 | Trạng thái `WAITING_PARTS` | Không có | P2 |

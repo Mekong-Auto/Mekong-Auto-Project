@@ -73,36 +73,10 @@ public class VehicleService {
 
     public WarrantyPolicyResponseDTO getWarrantyPolicy(String vin, UUID customerId) {
         CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
-        java.time.LocalDate today = java.time.LocalDate.now(
-                java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         WarrantyPolicy rule = vehicle.getModelCode() == null || warrantyPolicyRepository == null
                 ? null : warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue(vehicle.getModelCode())
                         .orElse(null);
-        java.time.LocalDate endDate = rule == null
-                ? vehicle.getWarrantyEndDate()
-                : vehicle.getDeliveredAt() == null ? null
-                        : vehicle.getDeliveredAt().plusMonths(rule.getWarrantyMonths());
-        Integer kmLimit = rule != null ? rule.getWarrantyKmLimit() : vehicle.getWarrantyKmLimit();
-        boolean dateEligible = endDate != null && !endDate.isBefore(today);
-        boolean mileageEligible = kmLimit == null
-                || (vehicle.getCurrentMileage() != null && vehicle.getCurrentMileage() <= kmLimit);
-        Integer kmRemaining = kmLimit == null || vehicle.getCurrentMileage() == null
-                ? null : Math.max(0, kmLimit - vehicle.getCurrentMileage());
-        String reason;
-        if (endDate == null) {
-            reason = "WARRANTY_NOT_CONFIGURED";
-        } else if (!dateEligible) {
-            reason = "WARRANTY_EXPIRED";
-        } else if (kmLimit != null && vehicle.getCurrentMileage() == null) {
-            reason = "CURRENT_MILEAGE_UNAVAILABLE";
-        } else if (!mileageEligible) {
-            reason = "WARRANTY_KM_EXCEEDED";
-        } else {
-            reason = "ELIGIBLE";
-        }
-        return new WarrantyPolicyResponseDTO(dateEligible && mileageEligible,
-                endDate, kmLimit,
-                vehicle.getCurrentMileage(), kmRemaining, reason);
+        return WarrantyPolicySummaryService.summarize(vehicle, rule);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
