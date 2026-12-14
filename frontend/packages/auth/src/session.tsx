@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthSession, CurrentUser } from '@mekong/types';
-import { apiEndpoints } from '@mekong/api-client';
 import { permissionsForRoles } from './permissions';
 import { getDefaultRouteForRoles } from './roles';
-import { logoutAllSessions, refreshWithCookie, type AuthPortalScope } from './auth-api';
+import { logoutAllSessions, logoutWithSession, refreshWithCookie, type AuthPortalScope } from './auth-api';
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -116,21 +115,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     persistPortalHint(null);
     setSession(null);
 
-    if (current?.accessToken && !current.accessToken.startsWith('demo')) {
-      const portalScope = current.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
-      try {
-        await fetch(`${apiEndpoints.auth}/api/v1/auth/${portalScope}/logout`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${current.accessToken}`,
-          },
-          credentials: 'include',
-          body: JSON.stringify({ refreshToken: current.refreshToken ?? '' }),
-        });
-      } catch {
-        // Bỏ qua lỗi mạng khi đăng xuất cục bộ
-      }
+    if (current) {
+      await logoutWithSession(current);
     }
   }, [session]);
 

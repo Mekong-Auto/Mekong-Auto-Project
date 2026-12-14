@@ -1,6 +1,6 @@
 # Danh sách Tài khoản & Mật khẩu cho từng Role (Mekong Auto 3S)
 
-Tài liệu này tổng hợp toàn bộ **11 vai trò (Role)** và **13 tài khoản mẫu** có sẵn trong cơ sở dữ liệu `mekong_identity` (`Data Mekong-Auto/postgresql/01_identity.sql`).
+Tài liệu này tổng hợp toàn bộ **12 vai trò (Role)** và **14 tài khoản mẫu** có sẵn trong cơ sở dữ liệu `mekong_identity` (`Data Mekong-Auto/postgresql/01_identity.sql`).
 
 - **Mật khẩu mặc định chung cho tất cả tài khoản mẫu:** `MekongAuto@2026`
 - **Cổng Quản trị (`ADMIN`: System Admin, GM, Sales Manager):** `http://localhost:5175/login` (`POST /api/v1/auth/internal/login`)

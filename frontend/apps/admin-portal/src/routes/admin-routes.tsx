@@ -18,6 +18,23 @@ function RequireAdminAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function RequireAdminRole({ roles, children }: { roles: string[]; children: ReactNode }) {
+  const { user } = useAuth();
+  const userRoles = user?.roles ?? [];
+  const allowed = roles.some((r) => userRoles.includes(r) || userRoles.includes(`ROLE_${r}`));
+  if (!allowed) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-white p-8 text-center">
+        <p className="text-xs font-bold tracking-wider text-red-600 uppercase">403 · Không có quyền truy cập</p>
+        <p className="mt-2 text-sm text-muted">
+          Tài khoản của bạn không được cấp quyền truy cập phân hệ này ({roles.join(', ')}).
+        </p>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
 function AdminHomeRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
@@ -37,11 +54,46 @@ const routes: RouteObject[] = [
     ),
     children: [
       { index: true, element: <AdminHomeRedirect /> },
-      { path: 'system', element: <AdminOverviewPage section="system" /> },
-      { path: 'executive', element: <AdminOverviewPage section="executive" /> },
-      { path: 'sales-manager', element: <AdminOverviewPage section="sales-manager" /> },
-      { path: 'warranty', element: <AdminWarrantyPage /> },
-      { path: 'workshop-catalog', element: <AdminWorkshopCatalogPage /> },
+      {
+        path: 'system',
+        element: (
+          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
+            <AdminOverviewPage section="system" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'executive',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminOverviewPage section="executive" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'sales-manager',
+        element: (
+          <RequireAdminRole roles={['SALES_MANAGER', 'GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminOverviewPage section="sales-manager" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'warranty',
+        element: (
+          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
+            <AdminWarrantyPage />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'workshop-catalog',
+        element: (
+          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
+            <AdminWorkshopCatalogPage />
+          </RequireAdminRole>
+        ),
+      },
     ],
   },
   { path: '*', element: <Navigate to="/login" replace /> },

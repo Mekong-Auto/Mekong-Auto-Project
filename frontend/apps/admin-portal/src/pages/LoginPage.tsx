@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
-import { getDefaultRouteForRoles, getPortalForRoles, loginWithIdentity, useAuth } from '@mekong/auth';
+import { portalUrls } from '@mekong/api-client';
+import { getDefaultRouteForRoles, getPortalForRoles, loginWithIdentity, logoutWithSession, useAuth } from '@mekong/auth';
 
 const ADMIN_DEMO_ACCOUNTS = [
   { label: 'Admin Hệ thống', username: 'admin.system', role: 'SYSTEM_ADMIN' },
@@ -10,7 +11,7 @@ const ADMIN_DEMO_ACCOUNTS = [
 ];
 
 export function LoginPage() {
-  const { isAuthenticated, isInitializing, user, signIn, signOut } = useAuth();
+  const { isAuthenticated, isInitializing, user, signIn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [identifier, setIdentifier] = useState('');
@@ -36,12 +37,20 @@ export function LoginPage() {
       const session = await loginWithIdentity(identifier.trim(), password, 'internal');
       const portal = getPortalForRoles(session.user.roles);
       if (portal !== 'admin') {
-        await signOut();
-        setError(
-          portal === 'staff'
-            ? 'Tài khoản nhân viên vận hành vui lòng đăng nhập tại Cổng Nhân viên (http://localhost:5174/login).'
-            : 'Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng (http://localhost:5173/login).',
-        );
+        await logoutWithSession(session);
+        if (portal === 'staff') {
+          setError(
+            portalUrls.staff
+              ? `Tài khoản nhân viên vận hành vui lòng đăng nhập tại Cổng Nhân viên (${portalUrls.staff}/login).`
+              : 'Tài khoản nhân viên vận hành vui lòng đăng nhập tại Cổng Nhân viên.',
+          );
+        } else {
+          setError(
+            portalUrls.customer
+              ? `Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng (${portalUrls.customer}/login).`
+              : 'Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng.',
+          );
+        }
         return;
       }
       signIn(session);
@@ -101,7 +110,7 @@ export function LoginPage() {
 
       <div className="flex items-center justify-center bg-white px-6 py-12">
         <div className="w-full max-w-sm">
-          <p className="text-[11px] font-bold tracking-[0.18em] text-brand-600 uppercase">Admin Portal (:5175)</p>
+          <p className="text-[11px] font-bold tracking-[0.18em] text-brand-600 uppercase">Admin Portal</p>
           <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Đăng nhập Quản trị</h2>
           <p className="mt-2 text-[13px] text-muted">
             Sử dụng tài khoản Quản trị hệ thống, Giám đốc hoặc Trưởng phòng kinh doanh.
@@ -174,12 +183,14 @@ export function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-xs text-muted">
-            Nhân viên vận hành?{' '}
-            <a href="http://localhost:5174/login" className="font-semibold text-ink underline">
-              Chuyển sang Staff Portal (:5174)
-            </a>
-          </p>
+          {portalUrls.staff && (
+            <p className="mt-6 text-center text-xs text-muted">
+              Nhân viên vận hành?{' '}
+              <a href={`${portalUrls.staff}/login`} className="font-semibold text-ink underline">
+                Chuyển sang Staff Portal
+              </a>
+            </p>
+          )}
         </div>
       </div>
     </div>

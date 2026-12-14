@@ -41,9 +41,9 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
         </div>
         <div className="rounded-2xl border border-line bg-white p-5">
           <BarChart3 size={20} className="text-ink" />
-          <p className="mt-3 text-sm font-bold text-ink">Cổng tách biệt (:5175)</p>
+          <p className="mt-3 text-sm font-bold text-ink">Cổng quản trị tách biệt</p>
           <p className="mt-1 text-xs text-muted">
-            Hoạt động độc lập với Staff Portal (:5174) và Customer Portal (:5173) qua API Gateway (:8080).
+            Hoạt động độc lập với Staff Portal và Customer Portal qua API Gateway tập trung.
           </p>
         </div>
         <div className="rounded-2xl border border-line bg-white p-5">
@@ -59,7 +59,7 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
 export function AdminWarrantyPage() {
   const { session } = useAuth();
   const [campaigns, setCampaigns] = useState<Array<{ id: string; title?: string; campaignCode?: string; status?: string }>>([]);
-  const [claims, setClaims] = useState<Array<{ id: string; vin?: string; status?: string }>>([]);
+  const [claims, setClaims] = useState<Array<{ id: number | string; vin?: string; status?: string }>>([]);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -73,13 +73,21 @@ export function AdminWarrantyPage() {
         fetch(`${apiEndpoints.workshop}/api/v1/services/recalls/campaigns`, { headers }),
         fetch(`${apiEndpoints.workshop}/api/v1/services/warranty-claims`, { headers }),
       ]);
+      const errs: string[] = [];
       if (cRes.ok) {
         const d = await cRes.json();
         setCampaigns(Array.isArray(d) ? d : (d.data ?? []));
+      } else {
+        errs.push(`Recall Campaigns (HTTP ${cRes.status})`);
       }
       if (wRes.ok) {
         const w = await wRes.json();
         setClaims(Array.isArray(w) ? w : (w.data ?? []));
+      } else {
+        errs.push(`Warranty Claims (HTTP ${wRes.status})`);
+      }
+      if (errs.length > 0) {
+        setError(`Không thể tải đầy đủ dữ liệu: ${errs.join(', ')}.`);
       }
     } catch {
       setError('Không thể tải dữ liệu bảo hành và chiến dịch triệu hồi.');
@@ -97,7 +105,7 @@ export function AdminWarrantyPage() {
           <p className="text-[11px] font-bold tracking-[0.16em] text-brand-600 uppercase">Dùng chung Admin & Warranty Specialist</p>
           <h1 className="mt-1 text-2xl font-extrabold text-ink">Chính sách Bảo hành & Chiến dịch Triệu hồi</h1>
           <p className="mt-1 text-sm text-muted">
-            Endpoint quản trị `/api/v1/services/admin/warranty-policies/**` và `/api/v1/services/admin/recall-campaigns/**` được mở cho cả ADMIN và WARRANTY_SPECIALIST.
+            Quản lý tập trung chiến dịch triệu hồi và các yêu cầu bảo hành theo phân quyền hệ thống.
           </p>
         </div>
         <button
@@ -139,8 +147,8 @@ export function AdminWarrantyPage() {
               <p className="text-muted">Chưa có warranty claim.</p>
             ) : (
               claims.map((cl) => (
-                <div key={cl.id} className="rounded-xl border border-line p-3">
-                  <p className="font-mono font-bold text-ink">{cl.vin ?? cl.id}</p>
+                <div key={String(cl.id)} className="rounded-xl border border-line p-3">
+                  <p className="font-mono font-bold text-ink">{cl.vin ?? `#${String(cl.id)}`}</p>
                   <p className="text-muted">Trạng thái: {cl.status ?? 'PENDING'}</p>
                 </div>
               ))

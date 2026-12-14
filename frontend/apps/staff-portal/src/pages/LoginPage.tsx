@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Lock, LogIn, User } from 'lucide-react';
-import { getDefaultRouteForRoles, getPortalForRoles, loginWithIdentity, useAuth } from '@mekong/auth';
+import { portalUrls } from '@mekong/api-client';
+import { getDefaultRouteForRoles, getPortalForRoles, loginWithIdentity, logoutWithSession, useAuth } from '@mekong/auth';
 
 const DEMO_ACCOUNTS = [
   { label: 'Tư vấn bán xe', username: 'sales.staff01', role: 'CAR_SALES_STAFF' },
@@ -15,7 +16,8 @@ const DEMO_ACCOUNTS = [
 ];
 
 export function LoginPage() {
-  const { isAuthenticated, isInitializing, user, signIn, signOut } = useAuth();
+  const { isAuthenticated, isInitializing, user, signIn } = useAuth();
+  const hasDedicatedAdminPortal = Boolean(portalUrls.admin);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [identifier, setIdentifier] = useState('');
@@ -26,12 +28,16 @@ export function LoginPage() {
 
   if (isInitializing) return null;
 
-  if (isAuthenticated && user && getPortalForRoles(user.roles) === 'staff') {
-    const target = user.mustChangePassword
-      ? '/change-password'
-      : (user.defaultRoute ?? getDefaultRouteForRoles(user.roles));
-    if (!target.startsWith('/customer') && !target.startsWith('/admin')) {
-      return <Navigate to={target} replace />;
+  if (isAuthenticated && user) {
+    const portal = getPortalForRoles(user.roles);
+    const allowedInStaff = portal === 'staff' || (portal === 'admin' && !hasDedicatedAdminPortal);
+    if (allowedInStaff) {
+      const target = user.mustChangePassword
+        ? '/change-password'
+        : (user.defaultRoute ?? getDefaultRouteForRoles(user.roles));
+      if (!target.startsWith('/customer') && (!hasDedicatedAdminPortal || !target.startsWith('/admin'))) {
+        return <Navigate to={target} replace />;
+      }
     }
   }
 
@@ -42,13 +48,22 @@ export function LoginPage() {
     try {
       const session = await loginWithIdentity(identifier.trim(), password, 'internal');
       const portal = getPortalForRoles(session.user.roles);
-      if (portal !== 'staff') {
-        await signOut();
-        setError(
-          portal === 'admin'
-            ? 'Tài khoản Quản trị / Quản lý vui lòng đăng nhập tại Cổng Quản trị (http://localhost:5175/login).'
-            : 'Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng (http://localhost:5173/login).',
-        );
+      const allowedInStaff = portal === 'staff' || (portal === 'admin' && !hasDedicatedAdminPortal);
+      if (!allowedInStaff) {
+        await logoutWithSession(session);
+        if (portal === 'admin') {
+          setError(
+            portalUrls.admin
+              ? `Tài khoản Quản trị / Quản lý vui lòng đăng nhập tại Cổng Quản trị (${portalUrls.admin}/login).`
+              : 'Tài khoản Quản trị / Quản lý vui lòng đăng nhập tại Cổng Quản trị.',
+          );
+        } else {
+          setError(
+            portalUrls.customer
+              ? `Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng (${portalUrls.customer}/login).`
+              : 'Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng.',
+          );
+        }
         return;
       }
       signIn(session);
