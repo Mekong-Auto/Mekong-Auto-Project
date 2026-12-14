@@ -23,6 +23,7 @@ ALL_SERVICES: tuple[str, ...] = (
     "workshop-service",
     "customer-portal",
     "staff-portal",
+    "admin-portal",
     "mobile-web",
 )
 
@@ -110,6 +111,12 @@ DOCKER_CI_DEFINITIONS: dict[str, dict[str, str]] = {
         "dockerfile": "./frontend/Dockerfile",
         "build_args": "PORTAL_APP=staff-portal",
     },
+    "admin-portal": {
+        "service": "admin-portal",
+        "context": "./frontend",
+        "dockerfile": "./frontend/Dockerfile",
+        "build_args": "PORTAL_APP=admin-portal",
+    },
     "mobile-web": {
         "service": "mobile-web",
         "context": "./mobile-app",
@@ -176,6 +183,9 @@ CD_DEFINITIONS: dict[str, dict[str, str]] = {
                 "VITE_PARTS_API_URL=https://mekongauto3s.id.vn",
                 "VITE_FINANCE_API_URL=https://mekongauto3s.id.vn",
                 "VITE_WS_URL=wss://mekongauto3s.id.vn",
+                "VITE_CUSTOMER_PORTAL_URL=https://mekongauto3s.id.vn",
+                "VITE_STAFF_PORTAL_URL=https://staff.mekongauto3s.id.vn",
+                "VITE_ADMIN_PORTAL_URL=https://admin.mekongauto3s.id.vn",
             ]
         ),
     },
@@ -193,6 +203,29 @@ CD_DEFINITIONS: dict[str, dict[str, str]] = {
                 "VITE_PARTS_API_URL=https://staff.mekongauto3s.id.vn",
                 "VITE_FINANCE_API_URL=https://staff.mekongauto3s.id.vn",
                 "VITE_WS_URL=wss://staff.mekongauto3s.id.vn",
+                "VITE_CUSTOMER_PORTAL_URL=https://mekongauto3s.id.vn",
+                "VITE_STAFF_PORTAL_URL=https://staff.mekongauto3s.id.vn",
+                "VITE_ADMIN_PORTAL_URL=https://admin.mekongauto3s.id.vn",
+            ]
+        ),
+    },
+    "admin-portal": {
+        "service": "admin-portal",
+        "context": "./frontend",
+        "dockerfile": "./devops/docker/frontend.server.Dockerfile",
+        "build_args": "\n".join(
+            [
+                "PORTAL_APP=admin-portal",
+                "VITE_AUTH_API_URL=https://admin.mekongauto3s.id.vn",
+                "VITE_SALES_API_URL=https://admin.mekongauto3s.id.vn",
+                "VITE_VEHICLE_API_URL=https://admin.mekongauto3s.id.vn",
+                "VITE_WORKSHOP_API_URL=https://admin.mekongauto3s.id.vn",
+                "VITE_PARTS_API_URL=https://admin.mekongauto3s.id.vn",
+                "VITE_FINANCE_API_URL=https://admin.mekongauto3s.id.vn",
+                "VITE_WS_URL=wss://admin.mekongauto3s.id.vn",
+                "VITE_CUSTOMER_PORTAL_URL=https://mekongauto3s.id.vn",
+                "VITE_STAFF_PORTAL_URL=https://staff.mekongauto3s.id.vn",
+                "VITE_ADMIN_PORTAL_URL=https://admin.mekongauto3s.id.vn",
             ]
         ),
     },
@@ -401,12 +434,12 @@ def classify_container_changes(
                     break
 
         if f.startswith("frontend/") and not f.endswith(".md"):
-            changed_names.update(("customer-portal", "staff-portal"))
+            changed_names.update(("customer-portal", "staff-portal", "admin-portal"))
         elif f == "devops/docker/frontend.server.Dockerfile":
             if include_server_frontend_alias:
                 changed_names.add("customer-portal-server")
             else:
-                changed_names.update(("customer-portal", "staff-portal"))
+                changed_names.update(("customer-portal", "staff-portal", "admin-portal"))
         elif (f.startswith("mobile-app/") and not f.endswith(".md")) or (
             f == "devops/docker/mobile-web.server.Dockerfile"
         ):
@@ -1091,6 +1124,14 @@ class DetectChangedServicesSelfTest(unittest.TestCase):
         self.assertIn(
             "VITE_AUTH_API_URL=https://staff.mekongauto3s.id.vn",
             by_name["staff-portal"]["build_args"],
+        )
+        self.assertIn(
+            "VITE_ADMIN_PORTAL_URL=https://admin.mekongauto3s.id.vn",
+            by_name["staff-portal"]["build_args"],
+        )
+        self.assertIn(
+            "VITE_AUTH_API_URL=https://admin.mekongauto3s.id.vn",
+            by_name["admin-portal"]["build_args"],
         )
         self.assertIn(
             "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",

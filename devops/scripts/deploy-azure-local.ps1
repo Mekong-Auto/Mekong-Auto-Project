@@ -39,6 +39,7 @@ $AllServices = @(
     "workshop-service",
     "customer-portal",
     "staff-portal",
+    "admin-portal",
     "mobile-web"
 )
 
@@ -183,6 +184,7 @@ try {
                         } elseif (($f -like "frontend/*" -and -not ($f -like "*.md")) -or $f -eq "devops/docker/frontend.server.Dockerfile") {
                             [void]$changedServices.Add("customer-portal")
                             [void]$changedServices.Add("staff-portal")
+                            [void]$changedServices.Add("admin-portal")
                         } elseif (($f -like "mobile-app/*" -and -not ($f -like "*.md")) -or $f -eq "devops/docker/mobile-web.server.Dockerfile") {
                             [void]$changedServices.Add("mobile-web")
                         }
@@ -233,7 +235,7 @@ try {
     if (@($changedList | Where-Object { $_ -in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service") }).Count -gt 0) {
         $archivePaths.Add("backend")
     }
-    if ($changedServices.Contains("customer-portal") -or $changedServices.Contains("staff-portal")) {
+    if ($changedServices.Contains("customer-portal") -or $changedServices.Contains("staff-portal") -or $changedServices.Contains("admin-portal")) {
         $archivePaths.Add("frontend")
     }
     if ($changedServices.Contains("mobile-web")) {

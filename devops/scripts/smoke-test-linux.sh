@@ -66,7 +66,7 @@ check_container_healthy() {
 }
 
 if [[ -n "$BASE_DOMAIN" ]]; then
-  echo "=== [1/5] Checking Docker container health (21 server containers) ==="
+  echo "=== [1/5] Checking Docker container health (22 server containers) ==="
   for c in \
     mekong-postgres-17 \
     mekong-redis \
@@ -80,6 +80,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     mekong-api-gateway \
     mekong-customer-portal \
     mekong-staff-portal \
+    mekong-admin-portal \
     mekong-mobile-web \
     mekong-caddy \
     mekong-prometheus \
@@ -96,6 +97,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Root Customer Portal" "https://${BASE_DOMAIN}/" "200"
   check_status "HTTPS Portal Subdomain" "https://portal.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Staff Portal" "https://staff.${BASE_DOMAIN}/" "200"
+  check_status "HTTPS Admin Portal" "https://admin.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Mobile Web (iOS PWA)" "https://app.${BASE_DOMAIN}/" "200"
   check_status "HTTPS Mobile Web Manifest" "https://app.${BASE_DOMAIN}/manifest.json" "200"
   check_status "HTTPS Grafana Monitoring /api/health" "https://monitor.${BASE_DOMAIN}/api/health" "200"
@@ -115,6 +117,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   check_status "HTTPS Same-Origin Foreign Origin blocked (/api/v1)" "https://${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
   check_status "HTTPS Same-Origin Foreign Origin blocked (/api/workshop)" "https://${BASE_DOMAIN}/api/workshop/maintenance-packages" "403" "Origin: https://evil.example"
   check_status "HTTPS Staff Foreign Origin blocked" "https://staff.${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
+  check_status "HTTPS Admin Foreign Origin blocked" "https://admin.${BASE_DOMAIN}/api/v1/parts/health" "403" "Origin: https://evil.example"
 
   SEC_HDRS=$(curl -sSI --max-time 10 "https://${BASE_DOMAIN}/" 2>/dev/null | tr -d '\r' || true)
   if grep -qi '^strict-transport-security:' <<< "$SEC_HDRS" \
@@ -155,6 +158,20 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 
+  ADMIN_LOGIN=$(curl -sS --max-time 10 -X POST "https://admin.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+    -H "Origin: https://admin.${BASE_DOMAIN}" \
+    -H "Content-Type: application/json" \
+    -d '{"identifier":"admin.system","password":"MekongAuto@2026","rememberMe":false}' || true)
+  ADMIN_TOKEN=$(jq -r '.data.accessToken // empty' <<< "$ADMIN_LOGIN" 2>/dev/null || true)
+  if [[ -n "$ADMIN_TOKEN" ]]; then
+    echo "  [PASS] HTTPS Same-Origin Admin JWT login admin.system -> token issued"
+    PASS=$((PASS + 1))
+    check_status "HTTPS Admin Same-Origin Warranty Claims with JWT" "https://admin.${BASE_DOMAIN}/api/v1/services/warranty-claims" "200" "Authorization: Bearer $ADMIN_TOKEN"
+  else
+    echo "  [FAIL] HTTPS Same-Origin Admin JWT login admin.system failed"
+    FAIL=$((FAIL + 1))
+  fi
+
   CUST_LOGIN=$(curl -sS --max-time 10 -X POST "https://${BASE_DOMAIN}/api/v1/auth/customer/login" \
     -H "Origin: https://${BASE_DOMAIN}" \
     -H "Content-Type: application/json" \
@@ -168,7 +185,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 
-  echo "=== [4/5] Checking Prometheus active scrape targets (10 jobs / 21 targets) ==="
+  echo "=== [4/5] Checking Prometheus active scrape targets (10 jobs / 22 targets) ==="
   PROM_JOBS=(
     prometheus
     node-exporter
@@ -240,7 +257,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   echo "=== [5/5] Checking Blackbox SLA, TLS Cert Expiry & Backup Freshness ==="
   PROBE_TOTAL=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(probe_success%7Bjob%3D~%22blackbox-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
   DOWN_PROBES=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=probe_success%7Bjob%3D~%22blackbox-.*%22%7D%20%3D%3D%200' 2>/dev/null | jq -r '[.data.result[]? | (.metric.service // .metric.instance)] | join(",")' 2>/dev/null || echo "query_error")
-  if [[ "$PROBE_TOTAL" -ge 14 && -z "$DOWN_PROBES" ]]; then
+  if [[ "$PROBE_TOTAL" -ge 15 && -z "$DOWN_PROBES" ]]; then
     echo "  [PASS] Blackbox SLA probes all UP (${PROBE_TOTAL} endpoints)"
     PASS=$((PASS + 1))
   else
@@ -294,6 +311,7 @@ else
   check_status "Workshop public recall" "http://127.0.0.1:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
   check_status "Customer Portal :5173" "http://127.0.0.1:5173/" "200"
   check_status "Staff Portal :5174" "http://127.0.0.1:5174/" "200"
+  check_status "Admin Portal :5175" "http://127.0.0.1:5175/" "200"
   check_status "MinIO Workshop demo photo" "http://127.0.0.1:9000/mekong-workshop/job-cards/33333333-3333-3333-3333-333333333333/intake/90000000-0000-4000-8000-000000000001.png" "200"
   check_status "MinIO Sales private bucket blocked" "http://127.0.0.1:9000/mekong-sales-private/" "403"
 

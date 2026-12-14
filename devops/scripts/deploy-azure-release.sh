@@ -424,6 +424,7 @@ REQUIRED_HEALTHY_CONTAINERS=(
   mekong-ai-service
   mekong-customer-portal
   mekong-staff-portal
+  mekong-admin-portal
   mekong-mobile-web
   mekong-prometheus
   mekong-grafana
@@ -441,7 +442,7 @@ for i in $(seq 1 48); do
   done
 
   if [[ "${#not_ready[@]}" -eq 0 ]]; then
-    echo "All 9 app + 3 monitoring containers healthy after $((i * 5))s."
+    echo "All 10 app + 3 monitoring containers healthy after $((i * 5))s."
     READY=1
     break
   fi
@@ -464,6 +465,14 @@ if [[ "$cadv_status" == "unhealthy" ]]; then
 fi
 
 reload_services_configs
+
+# Wait briefly for Caddy to complete Let's Encrypt TLS issuance on newly added hostnames
+for _tls in $(seq 1 15); do
+  if curl -sS -o /dev/null --max-time 4 "https://admin.${BASE_DOMAIN}/" 2>/dev/null; then
+    break
+  fi
+  sleep 2
+done
 
 echo "=== [7/7] Running live HTTPS & Observability smoke test (${BASE_DOMAIN}) ==="
 if [[ "$READY" -eq 1 ]] && ./devops/scripts/smoke-test-linux.sh --domain "$BASE_DOMAIN"; then
