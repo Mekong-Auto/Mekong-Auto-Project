@@ -1,211 +1,181 @@
-# SỔ TAY VẬN HÀNH, TRIỂN KHAI & TÓM TẮT NÂNG CẤP DEVOPS — MEKONG AUTO 3S (ĐỀ TÀI 16)
+# SỔ TAY VẬN HÀNH, TRIỂN KHAI & KIẾN TRÚC DEVOPS — MEKONG AUTO 3S (ĐỀ TÀI 16)
 
 > **Người phụ trách:** SV10 — QA Automation & DevOps  
-> **Phạm vi:** Hạ tầng Docker Staging, CI/CD GitHub Actions, Bảo mật cấu hình (Secrets), Sao lưu/Khôi phục CSDL (Backup/Restore), Kiểm tra sức khỏe hệ thống (Healthcheck & Smoke Test) và Bộ mẫu hỗ trợ đồng đội phát triển.
+> **Phạm vi:** Hạ tầng Docker Staging & Azure Cloud, Smart CI/CD GitHub Actions, DevSecOps (Gitleaks, Trivy, ShellCheck), Observability 2.0 (Prometheus, Grafana, Blackbox Exporter), Disaster Recovery (Backup/Restore/Drill 1 chạm), Bảo trì tự động Azure VM, Phân phối Mobile APK 1 mã QR cố định và Kiểm thử tải k6 / Postman.  
+> **Ngân sách hạ tầng bổ sung:** `$0.00` (tối ưu trên Azure VM `Standard_B2as_v2` 8 GiB RAM + 2 GiB Swap).
 
 ---
 
-## PHẦN 1. TÓM TẮT TOÀN BỘ THAY ĐỔI DEVOPS ĐÃ THỰC HIỆN
+## PHẦN 1. KIẾN TRÚC TỔNG THỂ & HẠ TẦNG AZURE CLOUD (21 CONTAINER)
 
-*(Cam kết an toàn: 100% thay đổi chỉ nằm trong phạm vi hạ tầng DevOps/CI — **không chỉnh sửa hay xóa bất kỳ dòng code chức năng nào của các thành viên khác**).*
+### 1.1. Mô hình triển khai & bảo mật mạng Azure VM
+- **Cổng công khai duy nhất:** Chỉ `mekong-caddy` (`caddy:2.9-alpine`) mở cổng `80/tcp`, `443/tcp`, `443/udp` với chứng chỉ Let's Encrypt Auto-HTTPS; toàn bộ microservice, PostgreSQL 17, Redis, MinIO và Monitoring giao tiếp nội bộ trên mạng Docker bridge riêng.
+- **Tách subdomain & Same-Origin Proxy:**
+  - `https://mekongauto3s.id.vn` & `https://portal.mekongauto3s.id.vn`: Customer Portal (Nginx non-root `USER 101`, cổng nội bộ `8080`, proxy `/api/v1/*`, `/api/workshop/*`, `/api/public/*` cùng origin).
+  - `https://staff.mekongauto3s.id.vn`: Staff Portal (Nginx non-root `USER 101`, cổng nội bộ `8080`).
+  - `https://app.mekongauto3s.id.vn`: Mobile Web PWA (`mobile-web`, Nginx non-root `USER 101`, cổng nội bộ `8080`).
+  - `https://api.mekongauto3s.id.vn`: API Gateway Spring Cloud (`:8080`, REST + WebSocket `WSS`).
+  - `https://storage.mekongauto3s.id.vn`: MinIO Object Storage (chỉ mở `s3:GetObject` cho `mekong-workshop/job-cards/*` và `mekong-downloads/*.apk|*.sha256`; chặn `ListBucket` và khóa private bucket `mekong-sales-private`, `mekong-backups` ở `403`, kèm `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, ẩn `Server` và `X-Powered-By`).
+  - `https://monitor.mekongauto3s.id.vn`: Grafana Unified Alerting & Dashboards (bắt buộc đăng nhập, ẩn khỏi anonymous).
+- **Container Hardening:**
+  - 3 container Frontend/Mobile Web chạy bằng `nginxinc/nginx-unprivileged:1.27-alpine` (`USER 101`, lắng nghe cổng `8080` trong container, ánh xạ `5173:8080` và `5174:8080` khi chạy local).
+  - Các container Java 21 (`api-gateway`, `identity-service`, `sales-service`, `parts-service`, `workshop-service`) kế thừa cấu hình chuẩn từ anchor YAML `x-java-common` (`restart: on-failure:5`, `mem_limit: 512m` — riêng Gateway `384m`, `security_opt: ["no-new-privileges:true"]`) mà không ghi đè `environment:` riêng của từng dịch vụ.
+  - Bật `security_opt: ["no-new-privileges:true"]` cho toàn bộ các container stateless (7 dịch vụ Java, `ai-service`, `minio`, `minio-init`, `adminer`, `redis`, `mockoon-oem`, `customer-portal`, `staff-portal`, `mobile-web`, `caddy`, `prometheus`, `redis-exporter`, `postgres-exporter`, `grafana`, `blackbox-exporter`). Riêng `postgres`, `database-init` và `cadvisor` giữ quyền theo yêu cầu hệ thống.
+  - Bổ sung gói `tzdata` cho cả `sales-service` (Alpine) và `ai-service` (Debian slim) để bảo đảm `TZ=Asia/Ho_Chi_Minh` (`+07`) đồng bộ thời gian trên mọi container.
+  - Đặt `ARG`/`ENV` sau bước `RUN npm ci` trong các Dockerfile Frontend/Mobile để tái sử dụng 100% cache `node_modules` giữa `customer-portal` và `staff-portal`.
 
-### 1.1. Chuẩn hóa Cấu hình, Bảo mật & Cổng giả lập hãng xe (Mockoon)
-- **[devops/mockoon/oem-factory-mock.json](mockoon/oem-factory-mock.json):** Sửa mã xe đang về từ hãng từ 15 ký tự (`MK2026VN9990101`) sang đúng chuẩn **17 ký tự VIN** (`RL4BZ3CDX99900101`), đủ **50 VIN triệu hồi 17 ký tự** (`RL4BZ3CDX00000001` → `0050`), đủ 4 API giả lập hãng và bổ sung endpoint khóa công khai RS256 **`GET /api/v1/oem/jwks.json`** phục vụ xác thực OAuth2 JWT nội bộ cho `sales-service` trên Staging (không lưu khóa bí mật vào mã nguồn).
-- **[devops/docker/.env.example](docker/.env.example):** Tạo file cấu hình biến môi trường mẫu (PostgreSQL 17, MinIO, OAuth2 JWKS, địa chỉ nội bộ giữa các dịch vụ) để quản lý mật khẩu tách biệt khỏi mã nguồn.
-- **[.gitignore](../.gitignore):** Chặn `devops/docker/.env`, `devops/docker/.db-backup/`, `devops/backups/` và file tóm tắt chạy tạm `qa-reports/evd_02_k6_summary.json` để tránh đẩy nhầm mật khẩu hoặc file sinh tạm lên Git.
-- **Dọn dẹp rác hạ tầng cũ:** Xóa thư mục SQL Server 2022 cũ không còn dùng (`devops/docker/mssql/`), thư mục rỗng (`devops/docker/backend/`) và file backup 15.714 dòng bị merge nhầm (`devops/docker/.db-backup/backup-20261121.sql`).
+### 1.2. Bản đồ 21 Container hoạt động & Ngân sách RAM trên Azure VM (`5,520 MiB` = `5.39 GiB`)
 
-### 1.2. Đóng gói Container tối ưu (Dockerfile & `.dockerignore`)
-- **[ai-service/.dockerignore](../ai-service/.dockerignore) & [backend/.dockerignore](../backend/.dockerignore):** Loại bỏ file rác trên máy cá nhân (`.venv312/`, `target/`, `notebooks/`, `__pycache__/`, `.git/`, `*.md`, `*.log`...) giúp build nhanh và nhẹ hơn rất nhiều.
-- **[ai-service/Dockerfile](../ai-service/Dockerfile):** Tạo mới Dockerfile cho dịch vụ AI (`Python 3.12-slim`), tận dụng bộ nhớ đệm `requirements.txt`, cài múi giờ Việt Nam (`TZ=Asia/Ho_Chi_Minh`), chỉ đóng gói `app/` + `models/`, chạy bằng user thường (`appuser`), có `HEALTHCHECK` tự động.
-- **[backend/sales-service/Dockerfile](../backend/sales-service/Dockerfile), [backend/parts-service/Dockerfile](../backend/parts-service/Dockerfile) & [backend/workshop-service/Dockerfile](../backend/workshop-service/Dockerfile):** Chuẩn hóa cả 3 Dockerfile Java 21 dùng multi-stage build, copy `pom.xml` + `common-library` trước để tận dụng Docker Layer Cache, thiết lập `ENV TZ=Asia/Ho_Chi_Minh` (chống lệch giờ lịch hẹn 7 tiếng), chạy bằng user thường (`appuser`), mở đủ cổng (`8082`, `8085`, `8084`) và có `HEALTHCHECK` (riêng `sales-service` dùng `nc` sẵn có trong base image kèm `Dockerfile.dockerignore` theo PR #62).
+| Nhóm | Dịch vụ / Container | Cổng nội bộ | `mem_limit` | Ghi chú |
+| :--- | :--- | :---: | :---: | :--- |
+| Dữ liệu | `mekong-postgres-17` | `5432` | `768m` | PostgreSQL 17 (6 DB UTF-8) |
+| Lưu trữ | `mekong-minio` | `9000` / `9001` | `384m` | Digest cố định, `mekong-downloads` chỉ `GetObject` APK/SHA256 |
+| Cache | `mekong-redis` | `6379` | `128m` | Blacklist JWT + session cache |
+| Giả lập | `mekong-mockoon-oem` | `3001` | `160m` | 50 VIN triệu hồi 17 ký tự + JWKS |
+| AI | `mekong-ai-service` | `8000` | `512m` | FastAPI + scikit-learn 1.7.2, endpoint `/` |
+| Backend | `mekong-identity-service` | `8081` | `512m` | JWKS RS256 + Cookie `Secure`/`SameSite` |
+| Backend | `mekong-sales-service` | `8082` | `512m` | Sales + AI Scoring + MinIO private |
+| Backend | `mekong-workshop-service` | `8084` | `512m` | Workshop + WebSocket + MinIO + OEM |
+| Backend | `mekong-parts-service` | `8085` | `512m` | 6.000 phụ tùng + Pessimistic Lock |
+| Gateway | `mekong-api-gateway` | `8080` | `384m` | Spring Cloud Gateway |
+| Web FE | `mekong-customer-portal` | `8080` | `64m` | Non-root Nginx (`5173:8080` local) |
+| Web FE | `mekong-staff-portal` | `8080` | `64m` | Non-root Nginx (`5174:8080` local) |
+| Mobile | `mekong-mobile-web` | `8080` | `64m` | Non-root Nginx PWA |
+| Edge TLS | `mekong-caddy` | `80` / `443` | `128m` | Reverse Proxy + Auto-HTTPS + Metrics `:2020` |
+| Giám sát | `mekong-prometheus` | `9090` | `256m` | Retention 7d / 2GB, `--web.enable-lifecycle` |
+| Giám sát | `mekong-grafana` | `3000` | `256m` | Unified Alerting (8 rules) + 3 Dashboards |
+| Giám sát | `mekong-cadvisor` | `8080` | `128m` | Tắt `disk,diskIO`, `--housekeeping_interval=30s`, `--storage_duration=1m`, `--enable_load_reader=false` |
+| Giám sát | `mekong-node-exporter` | `9100` | `48m` | CPU / RAM / Disk / Network VM |
+| Giám sát | `mekong-postgres-exporter` | `9187` | `48m` | Chỉ số kết nối & transaction PostgreSQL 17 |
+| Giám sát | `mekong-redis-exporter` | `9121` | `32m` | Chỉ số Redis 7 |
+| Giám sát | `mekong-blackbox-exporter` | `9115` | `48m` | SLA probe HTTPS + Internal HTTP + TLS expiry |
+| **Tổng** | **21 Container đang chạy** | — | **`5,520 MiB`** | **`5.39 GiB`** / 8 GiB RAM + 2 GiB Swap |
 
-### 1.3. Nâng cấp `docker-compose.yml` chạy 1 lệnh ổn định
-- **[devops/docker/docker-compose.yml](docker/docker-compose.yml):**
-  - Bỏ dòng `version: '3.8'` lỗi thời; tham số hóa toàn bộ mật khẩu/cấu hình sang `${BIEN:-mac_dinh}` (vẫn giữ nguyên giá trị mặc định để máy đồng đội chạy bình thường không cần cấu hình thêm).
-  - **Tự động quét mọi file SQL migration mới (`001..099`):** `database-init` tự động phát hiện và nạp toàn bộ migration mới theo đúng thứ tự số trên cả 6 database khi đồng đội cập nhật code, không cần sửa thủ công `docker-compose.yml`.
-  - **Chống ghi đè seed khi chạy lại:** Bọc cả `workshop_seed.sql` và `mekong_parts_6000sp.sql` bằng điều kiện `APP_ENV != production` và kiểm tra số dòng đã có (`< 50` xe / `< 6000` phụ tùng) để chạy `docker compose up -d` nhiều lần liên tiếp không làm mất dữ liệu test.
-  - **Giới hạn RAM chống tràn bộ nhớ:** Gắn `mem_limit: 512m` (riêng `api-gateway` `384m`) và `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0` cho toàn bộ 7 dịch vụ Java + `ai-service`.
-  - **Ghim phiên bản ảnh Docker cố định (`@sha256:...`):** Ghim cố định digest của `minio`, `mockoon-oem` và `adminer` để tránh thay đổi bất ngờ trước ngày bảo vệ.
-  - Khắc phục triệt để lỗi khởi động sai thứ tự (**Race Condition**): các dịch vụ Backend chỉ bật sau khi `postgres` khỏe (`service_healthy`) **và** `database-init` chạy tạo bảng xong (`service_completed_successfully`); thêm `healthcheck` & `restart: unless-stopped`.
-  - Gắn `profiles: ["pending"]` cho 2 dịch vụ khung rỗng chưa có code (`vehicle-service`, `finance-service`) và `profiles: ["frontend"]` cho 2 cổng web (`customer-portal`, `staff-portal`) để lệnh mặc định khởi chạy xanh 100% các backend đã hoàn thiện.
-
-### 1.4. Nâng cấp 5 luồng CI/CD tự động trên GitHub Actions
-- **[.github/workflows/frontend-ci.yml](../.github/workflows/frontend-ci.yml):** Thay "CI giả" bằng kiểm tra thật cho cả **Web Frontend** (`npm ci` có cache, `type-check`, `vitest`, `build` cả 3 portal, cảnh báo `lint`) và **Mobile App** (`npm ci`, chạy 2 file test tự động `.cjs`, cảnh báo `lint`).
-- **[.github/workflows/docker-ci.yml](../.github/workflows/docker-ci.yml):** Tự động kiểm tra `docker compose config` (cả 3 profile: mặc định, `frontend`, `pending`), kiểm tra chuẩn 17 ký tự VIN của Mockoon và build thử **8 Docker image** (`ai-service`, `api-gateway`, `identity-service`, `sales-service`, `parts-service`, `workshop-service`, `customer-portal`, `staff-portal`) với Buildx cache (`ignore-error=true`).
-- **[backend-ci.yml](../.github/workflows/backend-ci.yml), [ai-ci.yml](../.github/workflows/ai-ci.yml), [parts-ci.yml](../.github/workflows/parts-ci.yml):** Giữ nguyên bộ test của nhóm, bổ sung `concurrency` (tự hủy lần chạy cũ khi push liên tiếp), quét động mọi file migration mới và `workflow_dispatch` (nút chạy tay trên GitHub Actions).
-
-### 1.5. Bộ Script Vận hành, Kịch bản Tải k6 & Bộ Mẫu hỗ trợ đồng đội
-- **[devops/scripts/start-infra.ps1](scripts/start-infra.ps1):** Bật nhanh chỉ phần hạ tầng nền (6 CSDL, Redis, MinIO + `minio-init`, Adminer, Mockoon) cho các bạn Dev code trên máy cá nhân.
-- **[devops/scripts/start-sales-https-tunnel.ps1](scripts/start-sales-https-tunnel.ps1):** Mở đường hầm HTTPS có chứng chỉ TLS tin cậy (Cloudflare Quick Tunnel qua Docker) trỏ vào `sales-service:8082` để điện thoại thật kiểm thử luồng ảnh GPLX (P21) qua `SALES_LICENSE_STORAGE_PUBLIC_ORIGIN`.
-- **[devops/scripts/smoke-test.ps1](scripts/smoke-test.ps1):** Tự động kiểm tra sức khỏe toàn hệ thống (6 DB, Redis, MinIO private bucket `403`, Adminer, Mockoon OEM, AI, Identity + JWKS, API Gateway + chặn `401`, luồng sống `Login -> Gateway -> Sales Leads`, Parts, Workshop và tùy chọn `-IncludeFrontend` kiểm tra `5173`/`5174` + chống popup `WWW-Authenticate`).
-- **[devops/scripts/backup-db.ps1](scripts/backup-db.ps1) & [devops/scripts/restore-db.ps1](scripts/restore-db.ps1):** Sao lưu và khôi phục 1 hoặc cả 6 CSDL PostgreSQL 17, dùng `pg_dump -f` + `docker cp` + `psql -f` để bảo toàn 100% tiếng Việt UTF-8 trên Windows, có tự dọn bản cũ và bước xác nhận `YES` chống ghi đè nhầm.
-- **Bộ 4 kịch bản kiểm thử đồng thời & chịu tải k6 (`EVD_02`):**
-  - [devops/k6/tc_conc_01_hold_vin.js](k6/tc_conc_01_hold_vin.js): 20 VUs tranh chấp giữ cùng 1 mã VIN trên `sales-service` (`1 × 201` + `19 × 409`).
-  - [devops/k6/tc_conc_02_workshop_intake_slot.js](k6/tc_conc_02_workshop_intake_slot.js): 30 VUs khóa công suất 25 khoang (`lockActiveBays`) + 20 VUs tiếp nhận Job Card trùng lịch hẹn (`1 × 201` + `19 × 200`).
-  - [devops/k6/tc_conc_03_parts_stock_race.js](k6/tc_conc_03_parts_stock_race.js): 25 VUs tranh chấp mua 1 đơn vị tồn cuối POS trên `parts-service` (`1 × 201` + `24 × 409`, tồn cuối `= 0`).
-  - [devops/k6/tc_perf_01_gateway_auth_load.js](k6/tc_perf_01_gateway_auth_load.js): 50 VUs chịu tải API Gateway `:8080` + RS256 JWKS + 4 Microservices (`p(95) < 500 ms`, lỗi `< 1%`).
-- **Bộ báo cáo bằng chứng QA (`qa-reports/`):** [evd_01_postman_report.md](../qa-reports/evd_01_postman_report.md), [evd_02_k6_report.md](../qa-reports/evd_02_k6_report.md), [EVD_03_BUG_TRACKER.md](../qa-reports/EVD_03_BUG_TRACKER.md) và [evd_04_backup_restore_report.md](../qa-reports/evd_04_backup_restore_report.md).
-- **[devops/templates/](templates/):** Bộ file mẫu `java-service.Dockerfile.template` và `application-service.yml.template` giúp 5 dịch vụ Backend sắp hoàn thiện ghép vào Docker chỉ trong 30 giây.
-
----
-
-## PHẦN 2. BẢN ĐỒ CỔNG & DỊCH VỤ (PORT MAP)
-
-| Dịch vụ | Container | Cổng | Đường dẫn kiểm tra nhanh | Trạng thái |
-| :--- | :--- | :---: | :--- | :--- |
-| PostgreSQL 17 (6 DB) | `mekong-postgres-17` | `5432` | `pg_isready -U postgres` | Đang hoạt động (`healthy`) |
-| Adminer (Web xem DB) | `mekong-adminer` | `8087` | `http://localhost:8087` | Đang hoạt động |
-| Redis 7 | `mekong-redis` | `6379` | `redis-cli ping` → `PONG` | Đang hoạt động (`healthy`) |
-| MinIO (Lưu ảnh S3) | `mekong-minio` | `9000` / `9001` | `http://localhost:9000/minio/health/live` | Đang hoạt động (`healthy`) |
-| Mockoon OEM Factory | `mekong-mockoon-oem` | `3001` | `http://localhost:3001/api/v1/oem/recalls` | Đang hoạt động (`healthy`) |
-| AI Service (FastAPI) | `mekong-ai-service` | `8000` | `http://localhost:8000/` | Đang hoạt động (`healthy`) |
-| API Gateway (Spring Cloud) | `mekong-api-gateway` | `8080` | `http://localhost:8080/health` | Đang hoạt động (`healthy`) |
-| Identity Service (JWT/Auth) | `mekong-identity-service` | `8081` | `http://localhost:8081/api/v1/auth/health` | Đang hoạt động (`healthy`) |
-| Sales Service | `mekong-sales-service` | `8082` | `http://localhost:8082/health` | Đang hoạt động (`healthy`) |
-| Workshop Service | `mekong-workshop-service` | `8084` | `http://localhost:8084/` | Đang hoạt động (`healthy`) |
-| Parts Service | `mekong-parts-service` | `8085` | `http://localhost:8085/api/v1/parts/health` | Đang hoạt động (`healthy`) |
-| Customer Portal (Nginx) | `mekong-customer-portal` | `5173` | `http://localhost:5173/login` | Profile `frontend` (`healthy`) |
-| Staff Portal (Nginx) | `mekong-staff-portal` | `5174` | `http://localhost:5174/login` | Profile `frontend` (`healthy`) |
-| 2 dịch vụ chờ code | `vehicle-service`, `finance-service` | `8083`, `8086` | Profile `pending` | Sẵn sàng gỡ `pending` khi có code |
+*(Lưu ý: `mekong-adminer` (`128m`) thuộc profile `debug-tools` chỉ bật tạm khi gỡ lỗi DB; `vehicle-service:8083` và `finance-service:8086` thuộc profile `pending` cho tới khi có mã nguồn hoàn chỉnh).*
 
 ---
 
-## PHẦN 3. HƯỚNG DẪN CHẠY HỆ THỐNG (TỪNG BƯỚC)
+## PHẦN 2. SMART CI/CD & HỢP NHẤT LÕI DEPLOY (`deploy-azure-release.sh`)
 
-> **Điều kiện trước khi chạy:** Đã cài và **mở sẵn Docker Desktop** (biểu tượng cá voi báo *Engine running*). Mọi lệnh dưới đây chạy tại **thư mục gốc `Mekong-Auto-Project`**.
+### 2.1. Bộ phân loại thay đổi dùng chung (`devops/scripts/detect-changed-services.py`)
+- Là nguồn sự thật duy nhất cho cả 6 chế độ (`--mode cd|docker-ci|db-ci|backend-ci|frontend-ci|local-deploy`), kèm `--self-test` kiểm thử đơn vị 10/10 ca.
+- **Chống build thừa & chống lỗi `HTTP 429` Maven Central:**
+  - `backend-ci.yml`: dùng `fetch-depth: 0` và chỉ chạy `mvn -B clean compile test -pl <modules> -am` cho các module thay đổi (bỏ qua hoàn toàn nếu chỉ sửa `Dockerfile`/`.md`).
+  - `docker-ci.yml`: chỉ chạy job `build-images` (`push: false`) khi `github.event_name != 'push'` (tránh build đúp 9–10 image song song với `cd-deploy-dev.yml` lúc merge vào `develop`), đồng thời giới hạn `strategy.max-parallel: 3`.
+  - `cd-deploy-dev.yml`: `build-and-push` đặt `max-parallel: 3`; các dịch vụ không đổi được alias manifest tức thì qua `docker buildx imagetools create` ở job `retag-unchanged` (`permissions: packages: write` chỉ cấp riêng cho 2 job cần đẩy image).
+  - Toàn bộ workflow đều khai báo `permissions:` tối thiểu ở cấp cao nhất và `timeout-minutes` chống treo job.
 
-### Bước 1: (Tùy chọn) Tạo file cấu hình môi trường `.env`
-Nếu muốn dùng mật khẩu riêng (nếu bỏ qua, hệ thống tự dùng giá trị mặc định an toàn cho local):
+### 2.2. Quy trình triển khai chuẩn duy nhất (`devops/scripts/deploy-azure-release.sh`)
+Cả **GitHub Actions CD (`--mode ghcr`)** và **Deploy trực tiếp từ máy Windows (`deploy-azure-local.ps1` -> `deploy-azure-remote.sh --mode local-build`)** đều chạy qua cùng một script lõi `deploy-azure-release.sh`:
+1. **Chụp snapshot trước khi ghi đè:** Lưu `devops/{caddy,docker,monitoring}` đang chạy (loại trừ `.env` và `backups/`) vào `/tmp/mekong-rollback-cfg-$$` trước khi đồng bộ từ `--stage-dir`.
+2. **Bảo mật token GHCR:** Đọc token qua `--ghcr-token-stdin` (từ `stdin`, không truyền qua tham số dòng lệnh, không dùng heredoc đè `stdin`), và luôn `docker logout ghcr.io` trong `trap cleanup EXIT`.
+3. **Đồng bộ & kiểm tra SQL:** Chuẩn hóa LF (`sed -i 's/\r$//'`), phân quyền `+x`, tính `.last_sql_checksum` trên `database-init.sh` + `Data Mekong-Auto/postgresql/` (**loại trừ `*/upgrades/*`**) để tự chạy `database-init` khi cấu trúc/seed thay đổi.
+4. **Chờ sẵn sàng đầy đủ & tự hồi phục cAdvisor:** Đợi toàn bộ 9 container ứng dụng (bao gồm `mekong-workshop-service`, `mekong-customer-portal`, `mekong-staff-portal`, `mekong-mobile-web`) + 3 container giám sát (`prometheus`, `grafana`, `blackbox-exporter`) đạt `healthy`. Nếu `mekong-cadvisor` đang `unhealthy`, tự động `docker restart mekong-cadvisor` và chờ `healthy`.
+5. **Nạp nóng cấu hình & Smoke Test 5 bước:** Reload Caddy, Prometheus (`/-/reload`), Blackbox Exporter (`/-/reload`), Grafana Provisioning API, rồi chạy `smoke-test-linux.sh --domain "$BASE_DOMAIN"`.
+6. **Chốt hoặc Rollback nguyên tử:**
+   - **PASS:** Ghi `.current_image_tag`, cập nhật `IMAGE_TAG` trong `devops/docker/.env`, gọi `./devops/scripts/vm-maintenance.sh --install-cron` để gắn lịch bảo trì tuần, và dọn image cũ `> 48h`.
+   - **FAIL:** Gửi cảnh báo HTML tiếng Việt qua `send-gmail-alert.py`, **khôi phục đồng thời cả thư mục cấu hình từ snapshot lẫn `IMAGE_TAG` về `$PREV_TAG`**, bật lại container và reload cấu hình cũ.
+
+---
+
+## PHẦN 3. OBSERVABILITY 2.0 (BLACKBOX SLA, CẢNH BÁO & DASHBOARD)
+
+- **Blackbox Exporter (`devops/monitoring/blackbox/blackbox.yml`):**
+  - `http_2xx`: kiểm tra 6 endpoint HTTPS công khai (`customer-portal-https`, `staff-portal-https`, `mobile-web-https`, `api-gateway-https`, `grafana-https`, `minio-https`) và 7 endpoint nội bộ (`api-gateway`, `identity-service`, `sales-service`, `parts-service`, `ai-service` tại `/`, `mockoon-oem`, `minio`).
+  - `http_2xx_or_401`: kiểm tra `workshop-service:8084/` (chấp nhận HTTP `200`/`401`).
+- **Prometheus (`devops/monitoring/prometheus/prometheus.yml`):** Đủ 10 job (`prometheus`, `node-exporter`, `cadvisor`, `redis-exporter`, `postgres-exporter`, `caddy`, `blackbox-exporter`, `blackbox-https`, `blackbox-internal`, `blackbox-internal-auth`) phủ 21 target active.
+- **Grafana Alerting (8 rules tiếng Việt trong `alert-rules.yml`):**
+  1. `mekong-core-container-down`: `< 14` container cốt lõi hoạt động.
+  2. `mekong-scrape-target-down`: `up{job!~"blackbox-(https|internal.*)"} < 1` (tránh báo giả hàng loạt từ target probe).
+  3. `mekong-vm-ram-high`: RAM Azure VM `> 85%`.
+  4. `mekong-vm-disk-high`: Ổ đĩa `/` Azure VM `> 85%`.
+  5. `mekong-https-5xx-spike`: Tỷ lệ lỗi HTTP `5xx` qua Caddy `> 5%`.
+  6. `mekong-service-endpoint-down`: `probe_success{job=~"blackbox-.*"} < 1` (báo đích danh `{{ $labels.service }}`).
+  7. `mekong-tls-cert-expiring`: Chứng chỉ TLS còn `< 14` ngày.
+  8. `mekong-postgres-conn-high`: Tỷ lệ kết nối PostgreSQL 17 `> 80%`.
+- **3 Grafana Dashboards:** `mekong-overview.json` (hiển thị 21 containers & 7 target hạ tầng), `mekong-sla-services.json` (bảng trạng thái từng service, độ trễ `ms`, đếm ngược TLS, gauge kết nối PostgreSQL, Top CPU/RAM), và dashboard chi tiết hạ tầng đi kèm.
+
+---
+
+## PHẦN 4. DEVSECOPS, SAO LƯU / KHÔI PHỤC (DR) & BẢO TRÌ VM
+
+### 4.1. DevSecOps Gate (`.github/workflows/security-ci.yml`)
+- **Gitleaks v8.24.2:** Quét bí mật lộ lọt trên lịch sử commit.
+- **Trivy v0.77.0:** Quét lỗ hổng `CRITICAL,HIGH` và cấu hình sai IaC/Dockerfile, xuất SARIF lên GitHub Security Code Scanning.
+- **Workflow & Public Safety Audit:** Bắt buộc top-level `permissions:`, cấm `pull_request_target`, cấm nội suy trực tiếp nội dung event không tin cậy vào `run:`, cấm commit `.env` thật.
+- **ShellCheck & Format Gate (`docker-ci.yml`):** Kiểm tra `shellcheck -S warning devops/docker/database-init.sh devops/scripts/*.sh`, LF 100%, YAML, JSON (`>= 3` dashboards), `promtool check config`, `blackbox-exporter --config.check`, `caddy validate` và `docker compose config -q` cho cả 6 tổ hợp profile.
+
+### 4.2. Sao lưu, Khôi phục & Diễn tập DR (`backup-db-linux.sh`, `restore-db-linux.sh`, `db-backup.yml`)
+- **Backup đêm (`backup-db-linux.sh`):** Chạy `pg_dump --encoding=UTF8 --clean --if-exists --no-owner --no-privileges`, nén `gzip -9`, tạo `SHA256SUMS`, đồng bộ lên bucket private `mekong-backups` trên MinIO (tự tra động `MINIO_NET` & `MINIO_IMG` từ `mekong-minio`), xoay vòng 7 ngày và gửi email cảnh báo khi lỗi.
+- **Restore & Diễn tập DR (`restore-db-linux.sh`):**
+  - Kiểm tra toàn vẹn `SHA256SUMS` và `gzip -t` trước khi chạm vào database.
+  - Chế độ `--drill`: Tạo DB tạm `mekong_drill_<db>_$$`, nạp thử tất cả 6 DB (`table_count >= 5`), kiểm tra dữ liệu & UTF-8 tiếng Việt nhiều byte (`octet_length > char_length`) trên 5 DB có dữ liệu mẫu (`identity`, `sales`, `vehicle`, `workshop`, `parts`; không ép `mekong_finance` vì chưa có seed), sau đó tự xóa sạch DB tạm trong `trap EXIT`.
+  - Chế độ khôi phục thật (`--yes [--stop-apps] [--from-minio] [--db <name>]`): Có tùy chọn dừng 4 service Java khi nạp lại và tự bật lại ở `trap EXIT`.
+- **1-Click GitHub Actions (`db-backup.yml`):** Chạy tay qua `Actions -> Database Backup & Restore Drill` với 3 lựa chọn: `drill-all`, `backup-only`, `drill-from-minio` (kèm kiểm regex timestamp chống command injection và xuất Artifact báo cáo Markdown).
+
+### 4.3. Bảo trì tuần Azure VM (`devops/scripts/vm-maintenance.sh`)
+- Lịch chạy tự động Chủ Nhật `23:00` giờ VN (cài đặt idempotent qua `--install-cron` cuối mỗi lần deploy thành công).
+- Dọn BuildKit cache `> 7` ngày (`168h`), dọn dangling image, xóa an toàn các tag `sha-*` cũ theo từng repository bằng `docker image rm "${repo}:${tag}"` (luôn giữ `:develop`, `.current_image_tag`, `IMAGE_TAG` trong `.env` và 2 tag `sha-*` mới nhất), cắt gọn `backup.log` / `maintenance.log` khi `> 5 MiB`, và gửi Báo cáo Sức khỏe Tuần HTML tiếng Việt qua `send-gmail-alert.py`.
+
+---
+
+## PHẦN 5. PHÂN PHỐI MOBILE ANDROID APK & HƯỚNG DẪN CHẠY NHANH
+
+### 5.1. Build & Phát hành APK 1 mã QR cố định (`.github/workflows/mobile-android-apk.yml`)
+- Workflow chạy tay với lựa chọn `build_mode` (`demo` | `live`) và `publish_to_minio` (mặc định `false` — chỉ bật khi phát hành bản chính thức).
+- Trong workspace CI tự động xóa `mobile-app/.env*` trước `npx expo prebuild` để tránh cờ `EXPO_PUBLIC_USE_MOCK_API=true` ghi đè cấu hình bản `live`; sinh file `.sha256` sạch tên file và upload Artifact trước khi đẩy lên VM.
+- Khi `publish_to_minio=true`, script tự copy APK lên MinIO qua mạng nội bộ Docker (`MINIO_NET` tra động) tại địa chỉ cố định:
+  - APK: `https://storage.mekongauto3s.id.vn/mekong-downloads/mekong-auto-3s-latest.apk` (`Content-Type: application/vnd.android.package-archive`, `Cache-Control: no-cache`)
+  - SHA-256: `https://storage.mekongauto3s.id.vn/mekong-downloads/mekong-auto-3s-latest.apk.sha256`
+
+### 5.2. Các lệnh vận hành thường dùng
+
+**1. Chạy local trên Windows (Docker Desktop):**
 ```powershell
 Copy-Item devops/docker/.env.example devops/docker/.env
-```
-
-### Bước 2: Khởi chạy toàn bộ hệ thống Staging bằng 1 lệnh
-```powershell
-# Khởi chạy toàn bộ Backend + AI + API Gateway + Identity + Hạ tầng:
-docker compose -f devops/docker/docker-compose.yml up --build -d
-
-# Khởi chạy đầy đủ kèm cả Customer Portal (5173) và Staff Portal (5174):
 docker compose -f devops/docker/docker-compose.yml --profile frontend up --build -d
-```
-*(Nếu bạn là Dev chỉ cần bật **CSDL + Redis + MinIO + Mockoon** để code trên IntelliJ/VS Code mà không cần build Java/AI Docker, chỉ cần chạy):*
-```powershell
-powershell -ExecutionPolicy Bypass -File .\devops\scripts\start-infra.ps1
-```
-
-### Bước 3: Kiểm tra trạng thái container, chạy Smoke Test & Kiểm thử tải k6 (`EVD_02`)
-```powershell
-docker compose -f devops/docker/docker-compose.yml ps -a
 powershell -ExecutionPolicy Bypass -File .\devops\scripts\smoke-test.ps1 -IncludeFrontend
+```
 
-# Chạy toàn bộ 4 kịch bản k6 đồng thời & chịu tải (EVD_02):
+**2. Deploy trực tiếp từ Windows lên Azure VM (`$0.00` Actions minutes):**
+```powershell
+powershell -ExecutionPolicy Bypass -File .\devops\scripts\deploy-azure-local.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File .\devops\scripts\deploy-azure-local.ps1
+```
+
+**3. Kiểm tra sức khỏe & SLA trực tiếp trên Azure VM:**
+```bash
+cd /opt/mekong-auto
+./devops/scripts/smoke-test-linux.sh --domain mekongauto3s.id.vn
+./devops/scripts/restore-db-linux.sh --drill --stamp latest
+./devops/scripts/vm-maintenance.sh --dry-run
+```
+
+**4. Diễn tập kiểm thử tải & tranh chấp k6 (`EVD_02`):**
+```powershell
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_01_hold_vin.js
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_02_workshop_intake_slot.js
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_03_parts_stock_race.js
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_perf_01_gateway_auth_load.js
 ```
 
-### Bước 4: Xem nhật ký (Logs) khi cần kiểm tra lỗi
-```powershell
-# Xem log khởi tạo 6 CSDL và nạp 6.000 phụ tùng
-docker logs mekong-database-init --tail 50
-
-# Xem log trực tiếp (real-time) của một dịch vụ bất kỳ
-docker logs -f mekong-parts-service
-docker logs -f mekong-ai-service
-docker logs -f mekong-workshop-service
-```
-
-### Bước 5: Tắt hệ thống khi không dùng
-```powershell
-# Tắt container nhưng GIỮ NGUYÊN dữ liệu CSDL
-docker compose -f devops/docker/docker-compose.yml down
-
-# Tắt và XÓA SẠCH ổ dữ liệu để test cài mới từ đầu (cẩn thận khi dùng!)
-docker compose -f devops/docker/docker-compose.yml down -v
-```
-
-### Bước 6: Kích hoạt lưu trữ ảnh GPLX riêng tư cho Sales (P21 — MinIO Private + HTTPS Mobile)
-Container `mekong-minio-init` tự động tạo bucket private `mekong-sales-private` (khóa `anonymous = none`, không public-read) mỗi khi chạy `docker compose up -d`. Để bật đầy đủ tính năng P21 trên `sales-service` và test từ điện thoại thật:
-1. Tạo file `devops/docker/.env` (không commit lên Git) và đặt credential riêng cho Sales (khác `minioadmin`, secret tối thiểu 16 ký tự):
-   ```dotenv
-   SALES_LICENSE_IMAGE_STORAGE_ENABLED=true
-   SALES_LICENSE_STORAGE_ENDPOINT=http://minio:9000
-   SALES_LICENSE_STORAGE_BUCKET=mekong-sales-private
-   SALES_LICENSE_STORAGE_ACCESS_KEY=sales-license-svc
-   SALES_LICENSE_STORAGE_SECRET_KEY=<secret-ngau-nhien-toi-thieu-16-ky-tu>
-   ```
-2. Chạy script mở đường hầm HTTPS chứng chỉ tin cậy (Cloudflare Quick Tunnel) ở 1 cửa sổ PowerShell riêng:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\devops\scripts\start-sales-https-tunnel.ps1
-   ```
-3. Lấy URL `https://<random>.trycloudflare.com` dán vào `SALES_LICENSE_STORAGE_PUBLIC_ORIGIN` trong `devops/docker/.env`, sau đó nạp lại `minio-init` và `sales-service`:
-   ```powershell
-   docker compose -f devops/docker/docker-compose.yml up -d --force-recreate minio-init sales-service
-   ```
-   - `minio-init` sẽ tự động tạo user IAM riêng và gắn policy `sales-license-images-policy` chỉ cho phép `GetBucketLocation`, `PutObject`, `GetObject` và `ListBucket` (khóa theo prefix `sales/license-images/*`) trên bucket private của Sales — cấm xóa object, cấm tạo bucket, cấm đổi policy và cấm truy cập `mekong-workshop`.
-
 ---
 
-## PHẦN 4. HƯỚNG DẪN SAO LƯU & KHÔI PHỤC DỮ LIỆU (BACKUP & RECOVERY)
+## PHẦN 6. BẢNG KHẮC PHỤC SỰ CỐ NHANH (TROUBLESHOOTING)
 
-### 4.1. Sao lưu toàn bộ 6 CSDL (tự tạo thư mục theo ngày giờ trong `devops/backups/`)
-```powershell
-powershell -ExecutionPolicy Bypass -File .\devops\scripts\backup-db.ps1
-```
-- Sao lưu riêng 1 CSDL (ví dụ `mekong_parts`):
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\devops\scripts\backup-db.ps1 -Database mekong_parts
-  ```
-- Script tự động giữ lại **5 bản sao lưu gần nhất** và tự xóa bản cũ hơn (có thể đổi bằng `-KeepLatest 10`).
-
-### 4.2. Khôi phục dữ liệu khi gặp sự cố / xóa nhầm
-- **Khôi phục 1 CSDL cụ thể** (thay `<TEN_THU_MUC>` bằng tên thư mục ngày giờ trong `devops\backups\`):
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\devops\scripts\restore-db.ps1 -BackupFile devops\backups\<TEN_THU_MUC>\mekong_parts.sql -Database mekong_parts
-  ```
-- **Khôi phục toàn bộ cả 6 CSDL cùng lúc:**
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\devops\scripts\restore-db.ps1 -BackupDir devops\backups\<TEN_THU_MUC>
-  ```
-- Script sẽ hỏi xác nhận gõ chữ **`YES`** trước khi ghi đè để tránh bấm nhầm.
-
----
-
-## PHẦN 5. HƯỚNG DẪN GHÉP DỊCH VỤ MỚI CHO ĐỒNG ĐỘI (KHI 2 BACKEND CÒN LẠI CODE XONG)
-
-Khi các bạn phụ trách `vehicle-service` (`8083`) và `finance-service` (`8086`) hoàn thiện code:
-1. Copy `devops/templates/application-service.yml.template` vào `backend/<ten-dich-vu>/src/main/resources/application.yml` và điền đúng cổng + tên DB theo bảng trong file mẫu.
-2. Copy `devops/templates/java-service.Dockerfile.template` vào `backend/<ten-dich-vu>/Dockerfile` và thay `<SERVICE_NAME>`, `<PORT>`, `<HEALTH_PATH>`.
-3. Mở `devops/docker/docker-compose.yml`, xóa dòng `profiles: ["pending"]` ở dịch vụ tương ứng.
-4. Bổ sung dịch vụ mới vào danh sách `matrix` trong `.github/workflows/docker-ci.yml` và thêm 1 dòng kiểm tra vào `devops/scripts/smoke-test.ps1`.
-5. Chạy `docker compose -f devops/docker/docker-compose.yml up --build -d <ten-dich-vu>` và chạy lại `smoke-test.ps1` để kiểm chứng.
-
----
-
-## PHẦN 6. KHẮC PHỤC SỰ CỐ THƯỜNG GẶP (TROUBLESHOOTING)
-
-| Hiện tượng | Nguyên nhân | Cách xử lý nhanh |
+| Hiện tượng | Nguyên nhân thường gặp | Hướng xử lý chuẩn |
 | :--- | :--- | :--- |
-| Container ứng dụng gặp lỗi code lúc khởi động | Nếu thành viên đẩy nhầm code lỗi (ví dụ quên `@Autowired` hoặc sai cấu hình), cơ chế `restart: on-failure:5` sẽ thử lại 5 lần rồi **tự dừng hẳn (0% CPU)** để bảo vệ máy không bị treo. | Xem nguyên nhân bằng `docker logs <ten-container> --tail 50`, sau khi sửa xong chạy lại `docker compose -f devops/docker/docker-compose.yml up --build -d <ten-dich-vu>`. |
-| Windows chặn chạy file `.ps1` (*"running scripts is disabled"*) | Chính sách mặc định ExecutionPolicy của Windows PowerShell. | Thêm tiền tố `powershell -ExecutionPolicy Bypass -File .\devops\scripts\...` như các lệnh ở Phần 3 và Phần 4. |
-| Báo lỗi cổng đã bị chiếm (`port is already allocated`) | Trên máy đang chạy sẵn PostgreSQL/Redis local hoặc Java chạy ngoài IDE cùng cổng (`5432`, `8084`, `8085`, `8000`). | Tắt dịch vụ/IDE đang chiếm cổng đó rồi chạy lại `docker compose up -d`. |
-| `docker info` báo không kết nối được `dockerDesktopLinuxEngine` | Chưa mở ứng dụng Docker Desktop trên Windows. | Mở Docker Desktop, chờ khoảng 20–30 giây cho báo *Engine running* rồi chạy lại lệnh. |
+| `mekong-cadvisor` báo `unhealthy` | Quét overlayfs chậm nếu thiếu cờ tắt `disk,diskIO` hoặc lúc vừa khởi động tải cao | Đã tắt `disk,diskIO`, tăng `--housekeeping_interval=30s`; khi deploy, `deploy-azure-release.sh` tự động `docker restart mekong-cadvisor` nếu `unhealthy` |
+| Maven Central trả `HTTP 429` khi merge `develop` | `docker-ci.yml` và `cd-deploy-dev.yml` chạy build đúp cùng lúc quá nhiều luồng | `docker-ci.yml` tắt `build-images` khi `push`, cả hai workflow giới hạn `max-parallel: 3` |
+| `cd-deploy-dev.yml` báo VM không kết nối được ở khung giờ đêm | Azure VM tự tắt tiết kiệm chi phí từ `00:00` đến `07:00` VN (`azure-vm-schedule.yml`) | Với `push`, image đã đẩy lên GHCR an toàn; bật VM qua `Actions -> Azure VM Schedule -> start` rồi chạy lại `workflow_dispatch` nếu cần deploy ngay |
+| Lỗi `CORS` hoặc popup `WWW-Authenticate` trên Portal | Gọi chéo domain hoặc thiếu proxy same-origin | Đảm bảo truy cập đúng subdomain HTTPS qua Caddy; kiểm tra header `Origin` và chạy `smoke-test-linux.sh --domain mekongauto3s.id.vn` |
+| Lỗi tiếng Việt mất dấu khi backup/restore trên Windows | Dùng chuyển hướng `>` trên PowerShell thay vì `pg_dump -f` + `docker cp` | Luôn dùng `devops/scripts/backup-db.ps1` và `restore-db.ps1` (hoặc `backup-db-linux.sh` / `restore-db-linux.sh` trên Linux) |
 
 ---
 
-## PHẦN 7. KẾT QUẢ KIỂM CHỨNG THỰC TẾ (CẬP NHẬT 01/12/2026)
+## PHẦN 7. LỘ TRÌNH CẢI TIẾN TƯƠNG LAI *(ROADMAP — CHƯA TRIỂN KHAI TRONG ĐỢT NÀY)*
 
-- **AI Service (`pytest tests/ -v`):** `10/10 PASSED` (`5.57s`).
-- **Backend Java (`mvn -B test`, JDK 21):** `BUILD SUCCESS` trên toàn bộ module hiện hành — `api-gateway` (`7/7`), `identity-service` (`9/9`), `sales-service` (`436/436`), `workshop-service` (`141/141`), `parts-service` & `common-library`.
-- **Web Frontend & Mobile:** `type-check` `11/11` PASS, `vitest` `93/93` PASS, `build` `3/3` portal PASS; Mobile `33/33` unit tests PASS.
-- **Docker Compose & Container sống thực tế (sau PR #76 & PR #77):** Toàn bộ hạ tầng + 6 dịch vụ ứng dụng (`ai-service`, `api-gateway`, `identity-service`, `sales-service`, `workshop-service`, `parts-service`) + 2 cổng Frontend (`customer-portal`, `staff-portal`, profile `frontend`) đều `healthy`, `database-init` tự nạp sạch 6 CSDL + migrations `001..018`.
-- **Kiểm thử đồng thời & chịu tải `grafana/k6` (`EVD_02` — 4/4 PASS):**
-  - `TC_CONC_01` (Sales VIN lock, 20 VUs, JWT thật): **1 × `201` + 19 × `409` + 0 lỗi** (`p(95) = 119.12 ms`).
-  - `TC_CONC_02` (Workshop PR #76 qua Gateway `:8080`, JWT thật): Slot Lock 30 VUs/25 khoang **25 × `200` + 5 × `409`** (`p(95) = 276.03 ms`); Idempotent Intake 20 VUs **1 × `201` + 19 × `200`** (`p(95) = 119.16 ms`).
-  - `TC_CONC_03` (Parts POS Stock Race qua Gateway `:8080`, 25 VUs vs 1 chiếc): **1 × `201` + 24 × `409` + 0 lỗi**, tồn cuối `= 0` (`p(95) = 117.50 ms`).
-  - `TC_PERF_01` (API Gateway + 4 Microservices, 50 VUs / 25s): **9,960 requests (`389.5 req/s`)**, tỷ lệ lỗi **`0.00%`**, `avg = 77.61 ms`, **`p(95) = 140.36 ms`** (`< 500 ms` SLA).
-- **Backup & Restore UTF-8 thực tế (`EVD_04`):** Sao lưu thành công 6/6 CSDL (`8,210.22 KB`), khôi phục đối chiếu khớp **100% số dòng & MD5 tiếng Việt UTF-8** trên `mekong_identity` (14), `mekong_parts` (6,002), `mekong_sales` (424) và ghi đè trực tiếp `mekong_finance` (`EXIT 0`).
-- **GitHub Actions YAML:** Hợp lệ 5/5 workflow (`ai-ci`, `backend-ci`, `frontend-ci`, `parts-ci`, `docker-ci` build 8 image & validate 3 profile).
-- **Postman Collection Suites (`EVD_01` — 115/115 assertions PASS):** `Auth_Gateway_Security` (**17/17**), `AI_LeadScoring` (**8/8**), `Sim02_Recall_Backorder_Claim` (**9/9**), `E2E_VIN_Lifecycle` (**33/33**, JWT thật + PR #76), `RBAC_11Roles` (**48/48 sống**, JWT thật + PR #76; chỉ `7.1` chờ `vehicle-service:8083`).
+1. **Mở rộng lên 23 container khi `vehicle-service:8083` & `finance-service:8086` hoàn thiện:** Gỡ `profiles: ["pending"]` trong `docker-compose.yml`, bổ sung 2 dịch vụ vào `detect-changed-services.py`, `prometheus.yml` và `smoke-test-linux.sh` (dự kiến ~`6.39 GiB` / 8 GiB RAM + 2 GiB Swap).
+2. **Trivy Container Image Scan trong `cd-deploy-dev.yml`:** Quét CVE lớp OS Alpine/Debian ngay sau bước build/push image lên GHCR (xuất SARIF non-blocking, `$0.00`).
+3. **Off-VM Cloud Backup (Cloudflare R2 Free 10 GB / Azure Blob):** Đẩy thêm một bản snapshot mã hóa ra ngoài ổ đĩa Azure VM để bảo vệ dữ liệu ngay cả khi hỏng toàn bộ OS disk.
+4. **Centralized Logging (Loki + Promtail):** Triển khai tập trung log nếu nâng cấp VM lên `>= 16 GiB` RAM (trên VM 8 GiB hiện tại, Docker `json-file` xoay vòng `10m × 3` là phương án tối ưu nhất về RAM/CPU).
