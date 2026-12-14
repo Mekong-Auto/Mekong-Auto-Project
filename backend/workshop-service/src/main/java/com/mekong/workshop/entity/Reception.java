@@ -13,7 +13,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -80,7 +79,7 @@ public class Reception {
 
     @Column(name = "preliminary_checks", columnDefinition = "text[]")
     @JdbcTypeCode(SqlTypes.ARRAY)
-    private List<String> preliminaryChecks;
+    private String[] preliminaryChecks;
 
     @Column(name = "inspection_package_code", length = 32)
     private String inspectionPackageCode;

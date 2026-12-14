@@ -773,7 +773,7 @@ public class JobCardService {
         if (reception.getPreliminaryFindings() != null && !reception.getPreliminaryFindings().isBlank()) {
             notes.add("Đánh giá sơ bộ: " + reception.getPreliminaryFindings().trim());
         }
-        if (reception.getPreliminaryChecks() != null && !reception.getPreliminaryChecks().isEmpty()) {
+        if (reception.getPreliminaryChecks() != null && reception.getPreliminaryChecks().length > 0) {
             notes.add("Hướng kiểm tra sơ bộ: " + String.join("; ", reception.getPreliminaryChecks()));
         }
         if (reception.getAdditionalDamageNote() != null && !reception.getAdditionalDamageNote().isBlank()) {
@@ -978,7 +978,7 @@ public class JobCardService {
         if (reception.getPreliminaryFindings() != null && !reception.getPreliminaryFindings().isBlank()) {
             details.add("Đánh giá sơ bộ: " + reception.getPreliminaryFindings().trim());
         }
-        if (reception.getPreliminaryChecks() != null && !reception.getPreliminaryChecks().isEmpty()) {
+        if (reception.getPreliminaryChecks() != null && reception.getPreliminaryChecks().length > 0) {
             details.add("Hướng kiểm tra: " + String.join("; ", reception.getPreliminaryChecks()));
         }
         JobTask task = new JobTask();
@@ -1040,7 +1040,7 @@ public class JobCardService {
     private boolean hasPreliminaryDiagnosis(Reception reception) {
         return (reception.getPreliminarySymptoms() != null && !reception.getPreliminarySymptoms().isBlank())
                 || (reception.getPreliminaryFindings() != null && !reception.getPreliminaryFindings().isBlank())
-                || (reception.getPreliminaryChecks() != null && !reception.getPreliminaryChecks().isEmpty());
+                || (reception.getPreliminaryChecks() != null && reception.getPreliminaryChecks().length > 0);
     }
 
     private InspectionSelection inspectionSelection(Reception reception) {

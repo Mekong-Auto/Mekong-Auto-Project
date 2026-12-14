@@ -4,6 +4,7 @@ import com.mekong.workshop.dto.OemRecallCampaign;
 import com.mekong.workshop.dto.RecallCampaign;
 import com.mekong.workshop.dto.RecallCheckResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -24,7 +25,8 @@ public class RecallService {
     private final RecallCampaignRepository campaignRepository;
     private final RecallCampaignVinRepository vinRepository;
 
-    public RecallService(RestClient workshopOemRestClient, RecallCampaignRepository campaignRepository,
+    public RecallService(@Qualifier("workshopOemRestClient") RestClient workshopOemRestClient,
+                         RecallCampaignRepository campaignRepository,
                          RecallCampaignVinRepository vinRepository) {
         this.oemRestClient = workshopOemRestClient;
         this.campaignRepository = campaignRepository;

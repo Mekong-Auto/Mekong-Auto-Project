@@ -512,7 +512,7 @@ public class ReceptionService {
                 "Không được ghi quá 20 hướng kiểm tra sơ bộ.");
         reception.setPreliminarySymptoms(trimToNull(request.symptoms()));
         reception.setPreliminaryFindings(trimToNull(request.findings()));
-        reception.setPreliminaryChecks(checks);
+        reception.setPreliminaryChecks(checks.toArray(String[]::new));
         reception.setDiagnosedBy(authentication.getName());
         reception.setDiagnosedAt(now());
         reception.setUpdatedAt(now());
@@ -791,7 +791,7 @@ public class ReceptionService {
                 reception.getCancelledBy(), reception.getCancellationReason(), reception.getCreatedBy(),
                 reception.getCreatedAt(), reception.getUpdatedAt(), items, photos,
                 reception.getPreliminarySymptoms(), reception.getPreliminaryFindings(),
-                reception.getPreliminaryChecks() == null ? List.of() : reception.getPreliminaryChecks(),
+                reception.getPreliminaryChecks() == null ? List.of() : List.of(reception.getPreliminaryChecks()),
                 reception.getDiagnosedBy(), reception.getDiagnosedAt(),
                 reception.getInspectionPackageCode(), readJsonList(reception.getInspectionSystemCodes()),
                 warrantyPolicySummaryService == null ? null
