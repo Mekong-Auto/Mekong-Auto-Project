@@ -9,6 +9,14 @@
 # Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ dòng profiles của dịch vụ đó.
 # =============================================================================
 
+x-java-common: &java-common
+  restart: on-failure:5
+  mem_limit: 512m
+  security_opt:
+    - no-new-privileges:true
+  networks:
+    - mekong-net
+
 services:
   # ===========================================================================
   # 1. HẠ TẦNG DỮ LIỆU, LƯU TRỮ & CACHE
@@ -17,6 +25,7 @@ services:
     image: postgres:17-alpine
     container_name: mekong-postgres-17
     restart: unless-stopped
+    mem_limit: 768m
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
@@ -40,6 +49,9 @@ services:
     image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
     container_name: mekong-minio
     restart: unless-stopped
+    mem_limit: 384m
+    security_opt:
+      - no-new-privileges:true
     command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
@@ -62,6 +74,8 @@ services:
     image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
     container_name: mekong-minio-init
     restart: "no"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       minio:
         condition: service_healthy
@@ -104,6 +118,28 @@ services:
         mc mb --ignore-existing "local/mekong-backups"
         mc anonymous set none "local/mekong-backups" >/dev/null
         echo "Private buckets '$$SALES_BUCKET' & 'mekong-backups' ensured (anonymous access = none)."
+
+        # 2B. Provision bucket tải APK Android công khai có giới hạn (chỉ GetObject cho *.apk & *.sha256, cấm ListBucket)
+        mc mb --ignore-existing "local/mekong-downloads"
+        cat <<EOF > /tmp/downloads-anonymous-policy.json
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": "*",
+              "Action": ["s3:GetObject"],
+              "Resource": [
+                "arn:aws:s3:::mekong-downloads/*.apk",
+                "arn:aws:s3:::mekong-downloads/*.sha256"
+              ]
+            }
+          ]
+        }
+        EOF
+        mc anonymous set-json /tmp/downloads-anonymous-policy.json "local/mekong-downloads" >/dev/null
+        rm -f /tmp/downloads-anonymous-policy.json
+        echo "Downloads bucket 'mekong-downloads' ensured (anonymous GetObject for *.apk and *.sha256 only, no ListBucket)."
 
         # 3. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
         case "$$SALES_ACCESS_KEY:$$SALES_SECRET_KEY" in
@@ -190,6 +226,9 @@ services:
     image: adminer:latest@sha256:400af848ac3f57938abde4867677df1b195674d232c8896a27d111d04b9c088c
     container_name: mekong-adminer
     restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
     environment:
       ADMINER_DEFAULT_SERVER: postgres
     ports:
@@ -204,6 +243,9 @@ services:
     image: redis:7-alpine
     container_name: mekong-redis
     restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "6379:6379"
     healthcheck:
@@ -221,6 +263,9 @@ services:
     image: mockoon/cli:latest@sha256:1d40ef410f57e5698f9c6e42f790648d270a61fdb2b5f9d29f1aac1b3688888f
     container_name: mekong-mockoon-oem
     restart: unless-stopped
+    mem_limit: 160m
+    security_opt:
+      - no-new-privileges:true
     command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
     ports:
       - "3001:3001"
@@ -245,6 +290,8 @@ services:
     container_name: mekong-ai-service
     restart: on-failure:5
     mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8000:8000"
     environment:
@@ -265,12 +312,11 @@ services:
   # Giới hạn RAM 512MB + JVM 75% để chạy đồng thời đủ 7 dịch vụ không bị tràn RAM
   # ===========================================================================
   sales-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: sales-service/Dockerfile
     container_name: mekong-sales-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8082:8082"
     environment:
@@ -318,16 +364,13 @@ services:
       timeout: 5s
       start_period: 35s
       retries: 5
-    networks:
-      - mekong-net
 
   parts-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: parts-service/Dockerfile
     container_name: mekong-parts-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8085:8085"
     environment:
@@ -350,16 +393,13 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
-    networks:
-      - mekong-net
 
   workshop-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: workshop-service/Dockerfile
     container_name: mekong-workshop-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8084:8084"
     environment:
@@ -401,18 +441,16 @@ services:
       timeout: 5s
       start_period: 40s
       retries: 5
-    networks:
-      - mekong-net
 
   # ===========================================================================
   # 4B. CỔNG API GATEWAY & DỊCH VỤ XÁC THỰC IDENTITY (SV01)
   # ===========================================================================
   api-gateway:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: api-gateway/Dockerfile
     container_name: mekong-api-gateway
-    restart: on-failure:5
     mem_limit: 384m
     ports:
       - "8080:8080"
@@ -444,16 +482,13 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
-    networks:
-      - mekong-net
 
   identity-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: identity-service/Dockerfile
     container_name: mekong-identity-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8081:8081"
     environment:
@@ -479,20 +514,17 @@ services:
       timeout: 5s
       start_period: 35s
       retries: 5
-    networks:
-      - mekong-net
 
   # ===========================================================================
   # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
   # ===========================================================================
   vehicle-service:
+    <<: *java-common
     profiles: ["pending"]
     build:
       context: ../../backend
       dockerfile: vehicle-service/Dockerfile
     container_name: mekong-vehicle-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8083:8083"
     environment:
@@ -506,17 +538,14 @@ services:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
-    networks:
-      - mekong-net
 
   finance-service:
+    <<: *java-common
     profiles: ["pending"]
     build:
       context: ../../backend
       dockerfile: finance-service/Dockerfile
     container_name: mekong-finance-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8086:8086"
     environment:
@@ -530,8 +559,6 @@ services:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
-    networks:
-      - mekong-net
 
   # ===========================================================================
   # 6. FRONTEND PORTALS (React 19.3 + Vite + Nginx)
@@ -545,6 +572,9 @@ services:
         PORTAL_APP: customer-portal
     container_name: mekong-customer-portal
     restart: unless-stopped
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "5173:8080"
     depends_on:
@@ -570,6 +600,9 @@ services:
         PORTAL_APP: staff-portal
     container_name: mekong-staff-portal
     restart: unless-stopped
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "5174:8080"
     depends_on:
