@@ -14,6 +14,7 @@ import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionResponseDTO;
 import com.mekong.workshop.dto.ReceptionVehicleUpdateRequest;
 import com.mekong.workshop.dto.ReceptionWalkInRequest;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.entity.ReceptionIntakePhoto;
 import com.mekong.workshop.service.ReceptionIntakePhotoService;
 import com.mekong.workshop.service.ReceptionService;
@@ -120,6 +121,14 @@ public class ReceptionController {
             @Valid @RequestBody ReceptionPreliminaryDiagnosisRequest request,
             Authentication authentication) {
         return receptionService.updatePreliminaryDiagnosis(receptionId, request, authentication);
+    }
+
+    @PatchMapping("/{receptionId}/inspection-selection")
+    public ReceptionResponseDTO updateInspectionSelection(
+            @PathVariable(name = "receptionId") UUID receptionId,
+            @Valid @RequestBody InspectionSelectionRequest request,
+            Authentication authentication) {
+        return receptionService.updateInspectionSelection(receptionId, request, authentication);
     }
 
     @PatchMapping("/{receptionId}/items/{itemId}/approval")

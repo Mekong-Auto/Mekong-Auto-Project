@@ -118,6 +118,7 @@ public class JobCardService {
     private InspectionCatalogService inspectionCatalogService;
     private WarrantyClaimRepository warrantyClaimRepository;
     private WarrantyPolicyRepository warrantyPolicyRepository;
+    private com.mekong.workshop.repository.InspectionReportRepository inspectionReportRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -156,6 +157,12 @@ public class JobCardService {
     @Autowired
     public void setWarrantyPolicyRepository(WarrantyPolicyRepository repository) {
         this.warrantyPolicyRepository = repository;
+    }
+
+    @Autowired
+    public void setInspectionReportRepository(
+            com.mekong.workshop.repository.InspectionReportRepository repository) {
+        this.inspectionReportRepository = repository;
     }
 
     @Autowired
@@ -517,6 +524,12 @@ public class JobCardService {
         jobCard.setServiceType(toJobCardServiceType(appointment.getServiceType()));
         jobCard.setInitialSymptoms(appendAppointmentNote(
                 jobCard.getInitialSymptoms(), appointment.getNote()));
+        InspectionSelection selection = reception == null
+                ? inspectionSelection(appointment.getInspectionPackageCode(), appointment.getInspectionSystemCodes())
+                : inspectionSelection(reception);
+        if (selection != null) {
+            applyInspectionSelection(jobCard, selection);
+        }
         jobCard.setHandedOffAt(LocalDateTime.now(VIETNAM_ZONE));
         jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId(), authentication));
         JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
@@ -588,7 +601,7 @@ public class JobCardService {
             }
             serviceType = requestedServiceType;
         }
-        InspectionSelection inspectionSelection = inspectionSelection(reception.getCheckInNote());
+        InspectionSelection inspectionSelection = inspectionSelection(reception);
         if ("GENERAL_REPAIR".equals(serviceType) && inspectionSelection == null
                 && !hasPreliminaryDiagnosis(reception)) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PRELIMINARY_DIAGNOSIS_REQUIRED",
@@ -1032,6 +1045,31 @@ public class JobCardService {
         return new InspectionSelection(packageCode.toUpperCase(java.util.Locale.ROOT), systems);
     }
 
+    private InspectionSelection inspectionSelection(Reception reception) {
+        if (reception.getInspectionPackageCode() != null
+                && !reception.getInspectionPackageCode().isBlank()) {
+            return inspectionSelection(reception.getInspectionPackageCode(),
+                    reception.getInspectionSystemCodes());
+        }
+        return inspectionSelection(reception.getCheckInNote());
+    }
+
+    private InspectionSelection inspectionSelection(String packageCode, String systemsJson) {
+        if (packageCode == null || packageCode.isBlank()) return null;
+        try {
+            List<String> systems = systemsJson == null || systemsJson.isBlank()
+                    ? List.of()
+                    : objectMapper.readValue(systemsJson,
+                            new com.fasterxml.jackson.core.type.TypeReference<List<String>>() { });
+            return new InspectionSelection(packageCode.trim().toUpperCase(java.util.Locale.ROOT),
+                    systems.stream().map(code -> code.trim().toUpperCase(java.util.Locale.ROOT))
+                            .distinct().toList());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "INSPECTION_SYSTEMS_INVALID",
+                    "Danh sách hệ thống kiểm tra đã lưu không hợp lệ.", exception);
+        }
+    }
+
     private void applyInspectionSelection(JobCard jobCard, InspectionSelection selection) {
         if (inspectionCatalogService == null) {
             throw new IllegalStateException("Inspection catalog dependency is not configured");
@@ -1468,10 +1506,16 @@ public class JobCardService {
         if ("QUOTED".equals(normalizedStatus)
                 && ("INSPECTING".equals(jobCard.getStatus())
                         || "GENERAL_REPAIR".equals(jobCard.getServiceType())
-                        || jobCard.getInspectionPackageCode() != null)
-                && !hasInspectionResult(jobCard.getId())) {
-            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
-                    "Cần hoàn tất và ghi kết quả ít nhất một task chẩn đoán trước khi lập báo giá.");
+                        || jobCard.getInspectionPackageCode() != null)) {
+            boolean resultReady = jobCard.getInspectionPackageCode() != null
+                    ? inspectionReportRepository != null
+                        && inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCard.getId())
+                                .map(report -> "ACCEPTED".equals(report.getStatus())).orElse(false)
+                    : hasInspectionResult(jobCard.getId());
+            if (!resultReady) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
+                        "Cần hoàn tất báo cáo kiểm tra và được Quản đốc nghiệm thu trước khi lập báo giá.");
+            }
         }
         if ("INSPECTION_COMPLETED".equals(normalizedStatus)) {
             validateInspectionCompletion(jobCard);

@@ -47,6 +47,8 @@ public class ServiceQuotationService {
     private final JobCardStatusHistoryRepository statusHistoryRepository;
     private final WorkshopPersonnelRepository personnelRepository;
     private final IdentityCustomerClient identityCustomerClient;
+    private com.mekong.workshop.repository.InspectionReportRepository inspectionReportRepository;
+    private com.mekong.workshop.repository.InspectionReportItemRepository inspectionReportItemRepository;
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
@@ -64,6 +66,14 @@ public class ServiceQuotationService {
         this.statusHistoryRepository = statusHistoryRepository;
         this.personnelRepository = personnelRepository;
         this.identityCustomerClient = identityCustomerClient;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setInspectionReportRepositories(
+            com.mekong.workshop.repository.InspectionReportRepository reports,
+            com.mekong.workshop.repository.InspectionReportItemRepository items) {
+        this.inspectionReportRepository = reports;
+        this.inspectionReportItemRepository = items;
     }
 
 
@@ -557,6 +567,23 @@ public class ServiceQuotationService {
     }
 
     private void requireInspectionResults(UUID jobCardId) {
+        com.mekong.workshop.entity.JobCard card = jobCardRepository.findById(jobCardId)
+                .orElseThrow(this::jobCardNotFound);
+        if (card.getInspectionPackageCode() != null) {
+            com.mekong.workshop.entity.InspectionReport report = inspectionReportRepository == null
+                    ? null : inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
+                            .filter(item -> "ACCEPTED".equals(item.getStatus())).orElse(null);
+            if (report == null) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPORT_NOT_ACCEPTED",
+                        "Cần có báo cáo kiểm tra được Quản đốc nghiệm thu trước khi gửi báo giá.");
+            }
+            if (inspectionReportItemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(
+                    report.getId()).stream().anyMatch(item -> "NOT_CHECKED".equals(item.getStatus()))) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPORT_INCOMPLETE",
+                        "Báo cáo kiểm tra còn hạng mục chưa kiểm tra.");
+            }
+            return;
+        }
         List<JobTask> diagnosis = jobTaskRepository.findByJobCardId(jobCardId).stream()
                 .filter(task -> "DIAGNOSIS".equals(task.getTaskType()))
                 .toList();
@@ -594,5 +621,10 @@ public class ServiceQuotationService {
     private BusinessException quotationNotFound() {
         return new BusinessException(HttpStatus.NOT_FOUND, "QUOTATION_NOT_FOUND",
                 "Không tìm thấy báo giá.");
+    }
+
+    private BusinessException jobCardNotFound() {
+        return new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                "Không tìm thấy phiếu sửa chữa.");
     }
 }

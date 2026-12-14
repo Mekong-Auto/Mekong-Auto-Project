@@ -13,7 +13,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/services/admin")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
 public class AdminMasterDataController {
     private final AdminMasterDataService service;
 
@@ -22,34 +22,40 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/service-bays")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<ServiceBay> getBays() {
         return service.listBays();
     }
 
     @PostMapping("/service-bays")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public ServiceBay createBay(@Valid @RequestBody AdminMasterDataRequests.ServiceBayRequest request) {
         return service.saveBay(null, request);
     }
 
     @PutMapping("/service-bays/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ServiceBay updateBay(@PathVariable(name = "id") Short id,
                                 @Valid @RequestBody AdminMasterDataRequests.ServiceBayRequest request) {
         return service.saveBay(id, request);
     }
 
     @PatchMapping("/service-bays/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
     public ServiceBay setBayActive(@PathVariable(name = "id") Short id,
                                    @RequestBody AdminMasterDataRequests.ActiveRequest request) {
         return service.setBayActive(id, request.active());
     }
 
     @GetMapping("/technicians")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<WorkshopPersonnel> getTechnicians() {
         return service.listPersonnel();
     }
 
     @PostMapping("/technicians")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public WorkshopPersonnel createTechnician(
             @Valid @RequestBody AdminMasterDataRequests.TechnicianRequest request) {
@@ -57,6 +63,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/technicians/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public WorkshopPersonnel updateTechnician(
             @PathVariable(name = "id") UUID id,
             @Valid @RequestBody AdminMasterDataRequests.TechnicianRequest request) {
@@ -64,6 +71,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/technicians/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
     public WorkshopPersonnel setTechnicianActive(
             @PathVariable(name = "id") UUID id,
             @RequestBody AdminMasterDataRequests.ActiveRequest request) {
@@ -71,11 +79,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/service-operations")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<ServiceOperation> getOperations() {
         return service.listOperations();
     }
 
     @PostMapping("/service-operations")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public ServiceOperation createOperation(
             @Valid @RequestBody AdminMasterDataRequests.ServiceOperationRequest request) {
@@ -83,6 +93,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/service-operations/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ServiceOperation updateOperation(
             @PathVariable(name = "id") UUID id,
             @Valid @RequestBody AdminMasterDataRequests.ServiceOperationRequest request) {
@@ -90,6 +101,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/service-operations/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
     public ServiceOperation setOperationActive(
             @PathVariable(name = "id") UUID id,
             @RequestBody AdminMasterDataRequests.ActiveRequest request) {
@@ -97,11 +109,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/maintenance-packages")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<MaintenancePackage> getMaintenancePackages() {
         return service.listMaintenancePackages();
     }
 
     @PostMapping("/maintenance-packages")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public MaintenancePackage createMaintenancePackage(
             @Valid @RequestBody AdminMasterDataRequests.MaintenancePackageRequest request) {
@@ -109,6 +123,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/maintenance-packages/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public MaintenancePackage updateMaintenancePackage(
             @PathVariable(name = "id") UUID id,
             @Valid @RequestBody AdminMasterDataRequests.MaintenancePackageRequest request) {
@@ -116,6 +131,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/maintenance-packages/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
     public MaintenancePackage setMaintenancePackageActive(
             @PathVariable(name = "id") UUID id,
             @RequestBody AdminMasterDataRequests.ActiveRequest request) {
@@ -123,17 +139,20 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/maintenance-packages/{id}/operations")
+    @PreAuthorize("hasRole('ADMIN')")
     public MaintenancePackage setPackageOperations(
             @PathVariable(name = "id") UUID id, @RequestBody List<UUID> operationIds) {
         return service.replacePackageOperations(id, operationIds);
     }
 
     @GetMapping("/maintenance-packages/{id}/model-prices")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<MaintenancePackageModelPrice> getModelPrices(@PathVariable(name = "id") UUID id) {
         return service.listMaintenanceModelPrices(id);
     }
 
     @PutMapping("/maintenance-packages/{id}/model-prices")
+    @PreAuthorize("hasRole('ADMIN')")
     public MaintenancePackageModelPrice setModelPrice(
             @PathVariable(name = "id") UUID id,
             @Valid @RequestBody AdminMasterDataRequests.MaintenanceModelPriceRequest request) {
@@ -141,6 +160,7 @@ public class AdminMasterDataController {
     }
 
     @DeleteMapping("/maintenance-packages/{id}/model-prices/{modelCode}")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteModelPrice(@PathVariable(name = "id") UUID id,
                                 @PathVariable(name = "modelCode") String modelCode) {
@@ -148,11 +168,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/inspection-packages")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<InspectionPackage> getInspectionPackages() {
         return service.listInspectionPackages();
     }
 
     @PostMapping("/inspection-packages")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public InspectionPackage createInspectionPackage(
             @Valid @RequestBody AdminMasterDataRequests.InspectionPackageRequest request) {
@@ -160,6 +182,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/inspection-packages/{code}")
+    @PreAuthorize("hasRole('ADMIN')")
     public InspectionPackage updateInspectionPackage(
             @PathVariable(name = "code") String code,
             @Valid @RequestBody AdminMasterDataRequests.InspectionPackageRequest request) {
@@ -167,6 +190,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/inspection-packages/{code}/active")
+    @PreAuthorize("hasRole('ADMIN')")
     public InspectionPackage setInspectionPackageActive(
             @PathVariable(name = "code") String code,
             @RequestBody AdminMasterDataRequests.ActiveRequest request) {
@@ -174,6 +198,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/inspection-packages/{code}/discount-rule")
+    @PreAuthorize("hasRole('ADMIN')")
     public InspectionPackage setInspectionDiscount(
             @PathVariable(name = "code") String code,
             @Valid @RequestBody AdminMasterDataRequests.InspectionDiscountRequest request) {
@@ -181,11 +206,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/inspection-groups")
+    @PreAuthorize("hasRole('ADMIN')")
     public List<InspectionGroup> getInspectionGroups() {
         return service.listInspectionGroups();
     }
 
     @PostMapping("/inspection-groups")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public InspectionGroup createInspectionGroup(
             @Valid @RequestBody AdminMasterDataRequests.InspectionGroupRequest request) {
@@ -193,6 +220,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/inspection-groups/{code}")
+    @PreAuthorize("hasRole('ADMIN')")
     public InspectionGroup updateInspectionGroup(
             @PathVariable(name = "code") String code,
             @Valid @RequestBody AdminMasterDataRequests.InspectionGroupRequest request) {
@@ -200,6 +228,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/inspection-groups/{code}/active")
+    @PreAuthorize("hasRole('ADMIN')")
     public InspectionGroup setInspectionGroupActive(
             @PathVariable(name = "code") String code,
             @RequestBody AdminMasterDataRequests.ActiveRequest request) {
@@ -207,11 +236,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/warranty-policies")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public List<WarrantyPolicy> getWarrantyPolicies() {
         return service.listWarrantyPolicies();
     }
 
     @PostMapping("/warranty-policies")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     @ResponseStatus(HttpStatus.CREATED)
     public WarrantyPolicy createWarrantyPolicy(
             @Valid @RequestBody AdminMasterDataRequests.WarrantyPolicyRequest request) {
@@ -219,6 +250,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/warranty-policies/{code}")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public WarrantyPolicy updateWarrantyPolicy(
             @PathVariable(name = "code") String code,
             @Valid @RequestBody AdminMasterDataRequests.WarrantyPolicyRequest request) {
@@ -226,6 +258,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/warranty-policies/{code}/active")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public WarrantyPolicy setWarrantyPolicyActive(
             @PathVariable(name = "code") String code,
             @RequestBody AdminMasterDataRequests.ActiveRequest request) {
@@ -233,11 +266,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/recall-campaigns")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public List<RecallCampaignEntity> getRecallCampaigns() {
         return service.listRecallCampaigns();
     }
 
     @PostMapping("/recall-campaigns")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     @ResponseStatus(HttpStatus.CREATED)
     public RecallCampaignEntity createRecallCampaign(
             @Valid @RequestBody AdminMasterDataRequests.RecallCampaignRequest request) {
@@ -245,6 +280,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/recall-campaigns/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public RecallCampaignEntity updateRecallCampaign(
             @PathVariable(name = "id") UUID id,
             @Valid @RequestBody AdminMasterDataRequests.RecallCampaignRequest request) {
@@ -252,11 +288,13 @@ public class AdminMasterDataController {
     }
 
     @GetMapping("/recall-campaigns/{id}/vins")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public List<RecallCampaignVin> getCampaignVins(@PathVariable(name = "id") UUID id) {
         return service.listRecallVins(id);
     }
 
     @PostMapping("/recall-campaigns/{id}/vins")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     @ResponseStatus(HttpStatus.CREATED)
     public RecallCampaignVin addCampaignVin(
             @PathVariable(name = "id") UUID id,
@@ -265,6 +303,7 @@ public class AdminMasterDataController {
     }
 
     @PutMapping("/recall-campaigns/{id}/vins/{vinId}")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     public RecallCampaignVin updateCampaignVin(
             @PathVariable(name = "id") UUID id,
             @PathVariable(name = "vinId") UUID vinId,
@@ -273,6 +312,7 @@ public class AdminMasterDataController {
     }
 
     @DeleteMapping("/recall-campaigns/{id}/vins/{vinId}")
+    @PreAuthorize("hasAnyRole('ADMIN','WARRANTY_SPECIALIST')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeCampaignVin(
             @PathVariable(name = "id") UUID id, @PathVariable(name = "vinId") UUID vinId) {

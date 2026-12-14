@@ -103,6 +103,26 @@ class AdminMasterDataControllerSecurityTest {
         verify(service, times(1)).listBays();
     }
 
+    @Test
+    void warrantySpecialistCanManageWarrantyAndRecallCatalogsButNotWorkshopCatalog() throws Exception {
+        when(service.listWarrantyPolicies()).thenReturn(List.of());
+        when(service.listRecallCampaigns()).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/services/admin/warranty-policies")
+                        .with(user("warranty").roles("WARRANTY_SPECIALIST")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/services/admin/recall-campaigns")
+                        .with(user("warranty").roles("WARRANTY_SPECIALIST")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                        .with(user("warranty").roles("WARRANTY_SPECIALIST")))
+                .andExpect(status().isForbidden());
+
+        verify(service).listWarrantyPolicies();
+        verify(service).listRecallCampaigns();
+        verify(service, never()).listBays();
+    }
+
     @Configuration
     @EnableWebSecurity
     @EnableMethodSecurity
@@ -121,7 +141,9 @@ class AdminMasterDataControllerSecurityTest {
                     User.withUsername("advisor").password("{noop}password").roles("SERVICE_ADVISOR").build(),
                     User.withUsername("technician").password("{noop}password").roles("TECHNICIAN").build(),
                     User.withUsername("customer").password("{noop}password").roles("CUSTOMER").build(),
-                    User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build());
+                    User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build(),
+                    User.withUsername("warranty").password("{noop}password")
+                            .roles("WARRANTY_SPECIALIST").build());
         }
     }
 }

@@ -82,6 +82,13 @@ public class Reception {
     @JdbcTypeCode(SqlTypes.ARRAY)
     private List<String> preliminaryChecks;
 
+    @Column(name = "inspection_package_code", length = 32)
+    private String inspectionPackageCode;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "inspection_system_codes", nullable = false, columnDefinition = "jsonb")
+    private String inspectionSystemCodes = "[]";
+
     @Column(name = "diagnosed_by", length = 128)
     private String diagnosedBy;
 

@@ -13,6 +13,8 @@ import com.mekong.workshop.dto.AppointmentRescheduleRequest;
 import com.mekong.workshop.dto.AppointmentReminderRequest;
 import com.mekong.workshop.dto.AppointmentRequestMode;
 import com.mekong.workshop.dto.AppointmentResponseDTO;
+import com.mekong.workshop.dto.InspectionPackageQuoteRequest;
+import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.AppointmentHistory;
 import com.mekong.workshop.entity.AppointmentReminder;
@@ -64,6 +66,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -121,6 +124,12 @@ public class AppointmentService {
     @Autowired
     private WorkshopPersonnelRepository workshopPersonnelRepository;
 
+    @Autowired
+    private InspectionCatalogService inspectionCatalogService;
+
+    @Autowired
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
     @PostConstruct
     void validateTimingConfiguration() {
         if (noShowGraceMinutes < 0 || arrivalToleranceMinutes < 0 || reminderGraceMinutes < 0) {
@@ -145,6 +154,23 @@ public class AppointmentService {
         require(modelCode != null && VehicleModelCodes.SUPPORTED.contains(modelCode), HttpStatus.UNPROCESSABLE_ENTITY,
                 "UNSUPPORTED_VEHICLE_MODEL", "Xe không thuộc danh mục model được hỗ trợ đặt lịch.");
         String serviceType = normalizeServiceType(request.serviceType());
+        String inspectionPackageCode = trimToNull(request.inspectionPackageCode());
+        List<String> inspectionSystemCodes = normalizeInspectionSystemCodes(request.systemCodes());
+        if (inspectionPackageCode != null || !inspectionSystemCodes.isEmpty()) {
+            require(inspectionPackageCode != null && !inspectionSystemCodes.isEmpty(),
+                    HttpStatus.BAD_REQUEST, "INSPECTION_SELECTION_REQUIRED",
+                    "Cần chọn cả gói và ít nhất một hệ thống kiểm tra.");
+            require("INSPECTION_PACKAGE".equals(serviceType), HttpStatus.BAD_REQUEST,
+                    "INSPECTION_SERVICE_TYPE_REQUIRED",
+                    "Gói kiểm tra chỉ áp dụng cho lịch INSPECTION_PACKAGE.");
+            InspectionPackageQuoteResponse quote = inspectionCatalogService.quote(
+                    inspectionPackageCode, new InspectionPackageQuoteRequest(inspectionSystemCodes, "PENDING"));
+            inspectionPackageCode = quote.packageCode();
+        } else {
+            require(!"INSPECTION_PACKAGE".equals(serviceType), HttpStatus.BAD_REQUEST,
+                    "INSPECTION_SELECTION_REQUIRED",
+                    "Lịch kiểm tra gói cần mã gói và danh sách hệ thống.");
+        }
         AppointmentRequestMode requestMode = request.requestMode();
         if ("GENERAL_REPAIR".equals(serviceType)) {
             require(requestMode != null, HttpStatus.BAD_REQUEST, "REQUEST_MODE_REQUIRED",
@@ -196,6 +222,9 @@ public class AppointmentService {
         appointment.setLicensePlate(vehicle.getLicensePlate());
         appointment.setAppointmentCode(generateAppointmentCode());
         appointment.setEstimatedDurationMinutes(resolvedItems.durationMinutes());
+        appointment.setInspectionPackageCode(inspectionPackageCode);
+        appointment.setInspectionSystemCodes(
+                inspectionSystemCodes.isEmpty() ? "[]" : writeJson(inspectionSystemCodes));
 
         Appointment saved = appointmentRepository.save(appointment);
         for (ResolvedItem resolvedItem : resolvedItems.items()) {
@@ -666,9 +695,10 @@ public class AppointmentService {
 
     private String normalizeServiceType(String serviceType) {
         String normalized = serviceType == null ? "" : serviceType.trim().toUpperCase(Locale.ROOT);
-        require(Set.of("PERIODIC_MAINTENANCE", "GENERAL_REPAIR", "RECALL").contains(normalized),
+        require(Set.of("PERIODIC_MAINTENANCE", "GENERAL_REPAIR", "RECALL",
+                        "INSPECTION_PACKAGE", "WARRANTY_CLAIM", "RECALL_SERVICE").contains(normalized),
                 HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
-                "Loại lịch hẹn chỉ được là PERIODIC_MAINTENANCE, GENERAL_REPAIR hoặc RECALL.");
+                "Loại lịch hẹn không hợp lệ.");
         return normalized;
     }
 
@@ -726,6 +756,25 @@ public class AppointmentService {
 
     private String trimToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private List<String> normalizeInspectionSystemCodes(List<String> codes) {
+        if (codes == null) return List.of();
+        return codes.stream()
+                .map(this::trimToNull)
+                .filter(Objects::nonNull)
+                .map(value -> value.toUpperCase(Locale.ROOT))
+                .toList();
+    }
+
+    private String writeJson(List<String> value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "INSPECTION_SELECTION_SERIALIZATION_FAILED",
+                    "Không thể lưu lựa chọn hệ thống kiểm tra.", exception);
+        }
     }
 
     private Appointment findForUpdate(UUID id) {
@@ -795,7 +844,18 @@ public class AppointmentService {
                 noShowGraceMinutes, arrivalToleranceMinutes, lastRemindedAt,
                 reminder == null ? null : reminder.getLastRemindedBy(),
                 reminder == null ? null : reminder.getLastReminderResult(),
-                reminder == null ? 0 : Math.toIntExact(reminder.getReminderCount()), reminderDue);
+                reminder == null ? 0 : Math.toIntExact(reminder.getReminderCount()), reminderDue,
+                appointment.getInspectionPackageCode(), readInspectionSystemCodes(appointment.getInspectionSystemCodes()));
+    }
+
+    private List<String> readInspectionSystemCodes(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<>() {});
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "INSPECTION_SELECTION_INVALID", "Không thể đọc lựa chọn hệ thống kiểm tra.", exception);
+        }
     }
 
     private List<AppointmentItemResponseDTO> itemResponses(UUID appointmentId) {

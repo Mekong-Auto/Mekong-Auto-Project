@@ -41,5 +41,7 @@ public record ReceptionResponseDTO(
         String preliminaryFindings,
         List<String> preliminaryChecks,
         String diagnosedBy,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime diagnosedAt) {
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime diagnosedAt,
+        String inspectionPackageCode,
+        List<String> inspectionSystemCodes) {
 }

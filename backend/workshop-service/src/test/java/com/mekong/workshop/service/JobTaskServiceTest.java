@@ -13,6 +13,8 @@ import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.ServiceOperation;
+import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -30,6 +32,7 @@ import com.mekong.workshop.exception.BusinessException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -52,6 +55,8 @@ class JobTaskServiceTest {
     private final JobTaskRepository jobTaskRepository = mock(JobTaskRepository.class);
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
     private final JobCardChangeLogRepository changeLogRepository = mock(JobCardChangeLogRepository.class);
+    private final JobCardStatusHistoryRepository statusHistoryRepository =
+            mock(JobCardStatusHistoryRepository.class);
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final ServiceBayRepository serviceBayRepository = mock(ServiceBayRepository.class);
     private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
@@ -72,6 +77,7 @@ class JobTaskServiceTest {
     void setUp() {
         jobTaskService.setWarrantyClaimRepository(warrantyClaimRepository);
         jobTaskService.setJobCardService(jobCardService);
+        jobTaskService.setStatusHistoryRepository(statusHistoryRepository);
         taskId = UUID.randomUUID();
         jobCardId = UUID.randomUUID();
         jobCard = new JobCard();
@@ -843,6 +849,53 @@ class JobTaskServiceTest {
 
         assertEquals("REJECTED", rejected.getApprovalStatus());
         verify(changeLogRepository).save(any(com.mekong.workshop.entity.JobCardChangeLog.class));
+    }
+
+    @Test
+    void approvingOneLineItemUpdatesQuotationAndParentStatusAsPartialApproval() {
+        UUID customerId = UUID.randomUUID();
+        UUID secondTaskId = UUID.randomUUID();
+        jobCard.setCustomerId(customerId);
+        jobCard.setStatus("QUOTED");
+        task.setBillingParty("CUSTOMER");
+        task.setApprovalStatus("PENDING_APPROVAL");
+        task.setTaskType("REPAIR");
+        task.setStandardLaborHours(new BigDecimal("1"));
+        task.setHourlyRate(new BigDecimal("100"));
+        JobTask secondTask = new JobTask();
+        secondTask.setId(secondTaskId);
+        secondTask.setJobCardId(jobCardId);
+        secondTask.setBillingParty("CUSTOMER");
+        secondTask.setApprovalStatus("PENDING_APPROVAL");
+        secondTask.setTaskType("REPAIR");
+        secondTask.setStatus("PENDING");
+        secondTask.setStandardLaborHours(new BigDecimal("2"));
+        secondTask.setHourlyRate(new BigDecimal("100"));
+
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setJobCardId(jobCardId);
+        quotation.setCurrent(true);
+        quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setTotalLaborCost(new BigDecimal("300"));
+        quotation.setTotalPartsCost(BigDecimal.ZERO);
+        quotation.setTotalInspectionFee(BigDecimal.ZERO);
+        quotation.setTaxAmount(new BigDecimal("30"));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task, secondTask));
+        when(jobTaskRepository.save(task)).thenReturn(task);
+        when(quotationRepository.save(quotation)).thenReturn(quotation);
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+        var customer = customerAuthentication(customerId);
+
+        jobTaskService.approve(jobCardId, taskId,
+                new com.mekong.workshop.dto.JobTaskApprovalRequest("APPROVED", null), customer);
+
+        assertEquals("APPROVED", task.getApprovalStatus());
+        assertEquals("PENDING_APPROVAL", secondTask.getApprovalStatus());
+        assertEquals("PARTIALLY_APPROVED", quotation.getStatus());
+        assertEquals(new BigDecimal("100.00"), quotation.getTotalLaborCost());
+        assertEquals("CUSTOMER_APPROVED", jobCard.getStatus());
+        verify(statusHistoryRepository).save(any());
     }
 
     @Test

@@ -101,6 +101,7 @@ public class ReceptionService {
     private final ResourceAvailabilityService resourceAvailabilityService;
     private final ObjectMapper objectMapper;
     private JobCardRepository jobCardRepository;
+    private InspectionCatalogService inspectionCatalogService;
 
     public ReceptionService(AppointmentRepository appointmentRepository,
                             AppointmentHistoryRepository appointmentHistoryRepository,
@@ -131,6 +132,11 @@ public class ReceptionService {
     @Autowired
     public void setJobCardRepository(JobCardRepository repository) {
         this.jobCardRepository = repository;
+    }
+
+    @Autowired
+    public void setInspectionCatalogService(InspectionCatalogService service) {
+        this.inspectionCatalogService = service;
     }
 
     @Transactional(readOnly = true)
@@ -315,6 +321,11 @@ public class ReceptionService {
 
         Reception reception = newReception("APPOINTMENT", appointment.getId(), vehicle.getVin(),
                 appointment.getCustomerId(), receptionNote, authentication);
+        String inspectionCode = request.inspectionPackageCode() == null
+                ? appointment.getInspectionPackageCode() : request.inspectionPackageCode();
+        List<String> inspectionSystems = request.systemCodes() == null
+                ? readJsonList(appointment.getInspectionSystemCodes()) : request.systemCodes();
+        applyInspectionSelection(reception, inspectionCode, inspectionSystems);
         reception = receptionRepository.saveAndFlush(reception);
         String creationReason = cancelledReception == null
                 ? checkInNote
@@ -397,6 +408,7 @@ public class ReceptionService {
 
         Reception reception = newReception(
                 "WALK_IN", null, vin, request.customerId(), request.note(), authentication);
+        applyInspectionSelection(reception, request.inspectionPackageCode(), request.systemCodes());
         if (vehicleProfileUpdated) {
             reception.setVehicleUpdatedAt(now());
             reception.setVehicleUpdatedBy(authentication.getName());
@@ -497,6 +509,23 @@ public class ReceptionService {
         reception.setPreliminaryChecks(checks);
         reception.setDiagnosedBy(authentication.getName());
         reception.setDiagnosedAt(now());
+        reception.setUpdatedAt(now());
+        receptionRepository.save(reception);
+        return toResponse(reception);
+    }
+
+    @Transactional
+    public ReceptionResponseDTO updateInspectionSelection(
+            UUID receptionId, com.mekong.workshop.dto.InspectionSelectionRequest request,
+            Authentication authentication) {
+        requireStaff(authentication);
+        Reception reception = findReceptionForUpdate(receptionId);
+        require(OPEN_STATUSES.contains(reception.getStatus()), HttpStatus.CONFLICT,
+                "RECEPTION_INSPECTION_SELECTION_LOCKED",
+                "Chỉ có thể cập nhật lựa chọn kiểm tra khi Reception đang CHECKING hoặc WAITING.");
+        require(request != null, HttpStatus.BAD_REQUEST, "INSPECTION_SELECTION_REQUIRED",
+                "Lựa chọn gói kiểm tra là bắt buộc.");
+        applyInspectionSelection(reception, request.inspectionPackageCode(), request.systemCodes());
         reception.setUpdatedAt(now());
         receptionRepository.save(reception);
         return toResponse(reception);
@@ -757,7 +786,8 @@ public class ReceptionService {
                 reception.getCreatedAt(), reception.getUpdatedAt(), items, photos,
                 reception.getPreliminarySymptoms(), reception.getPreliminaryFindings(),
                 reception.getPreliminaryChecks() == null ? List.of() : reception.getPreliminaryChecks(),
-                reception.getDiagnosedBy(), reception.getDiagnosedAt());
+                reception.getDiagnosedBy(), reception.getDiagnosedAt(),
+                reception.getInspectionPackageCode(), readJsonList(reception.getInspectionSystemCodes()));
     }
 
     private CustomerVehicle createVehicle(
@@ -1016,6 +1046,34 @@ public class ReceptionService {
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not serialize Reception checklist", exception);
         }
+    }
+
+    private List<String> readJsonList(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Stored Reception inspection selection is invalid JSON", exception);
+        }
+    }
+
+    private void applyInspectionSelection(Reception reception, String packageCode, List<String> systemCodes) {
+        boolean hasPackage = packageCode != null && !packageCode.isBlank();
+        boolean hasSystems = systemCodes != null && !systemCodes.isEmpty();
+        require(hasPackage == hasSystems, HttpStatus.BAD_REQUEST, "INSPECTION_SELECTION_REQUIRED",
+                "Cần chọn đồng thời gói kiểm tra và ít nhất một hệ thống.");
+        if (!hasPackage) {
+            reception.setInspectionPackageCode(null);
+            reception.setInspectionSystemCodes("[]");
+            return;
+        }
+        List<String> normalizedSystems = systemCodes.stream()
+                .map(code -> code == null ? "" : code.trim().toUpperCase(Locale.ROOT))
+                .toList();
+        var quote = inspectionCatalogService.quote(packageCode,
+                new com.mekong.workshop.dto.InspectionPackageQuoteRequest(normalizedSystems, "PENDING"));
+        reception.setInspectionPackageCode(quote.packageCode());
+        reception.setInspectionSystemCodes(writeJson(normalizedSystems));
     }
 
     private String normalizeVin(String value) {

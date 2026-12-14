@@ -36,5 +36,7 @@ public record AppointmentResponseDTO(
         String lastRemindedBy,
         String lastReminderResult,
         int reminderCount,
-        boolean reminderDue) {
+        boolean reminderDue,
+        String inspectionPackageCode,
+        List<String> inspectionSystemCodes) {
 }
