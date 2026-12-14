@@ -584,6 +584,29 @@ services:
     networks:
       - mekong-net
 
+  admin-portal:
+    profiles: ["frontend"]
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        PORTAL_APP: admin-portal
+    container_name: mekong-admin-portal
+    restart: unless-stopped
+    ports:
+      - "5175:8080"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - mekong-net
+
 volumes:
   postgres_data:
   minio_data:

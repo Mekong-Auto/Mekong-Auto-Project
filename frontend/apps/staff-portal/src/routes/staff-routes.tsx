@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
-import { getDefaultRouteForRoles, useAuth } from '@mekong/auth';
+import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
 import { StaffLayout } from '../layouts/StaffLayout';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { DashboardPage } from '../pages/DashboardPage';
@@ -22,7 +22,7 @@ function RequireStaffAuth({ children }: { children: ReactNode }) {
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace />;
   }
-  if (user.roles.includes('CUSTOMER')) {
+  if (user.roles.includes('CUSTOMER') || getPortalForRoles(user.roles) !== 'staff') {
     return <Navigate to="/login" replace />;
   }
   if (user.mustChangePassword) {
@@ -67,20 +67,6 @@ const routes: RouteObject[] = [
           </RequirePermission>
         ),
       },
-      { path: '*', element: <NotFoundPage /> },
-    ],
-  },
-  {
-    path: '/admin',
-    element: (
-      <RequireStaffAuth>
-        <StaffLayout />
-      </RequireStaffAuth>
-    ),
-    children: [
-      { path: 'system', element: <DashboardPage /> },
-      { path: 'executive', element: <ReportsPage /> },
-      { path: 'sales-manager', element: <ReportsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
