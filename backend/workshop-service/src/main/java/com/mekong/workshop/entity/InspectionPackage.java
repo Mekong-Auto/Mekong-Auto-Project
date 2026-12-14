@@ -10,6 +10,8 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "inspection_packages")
@@ -44,6 +46,10 @@ public class InspectionPackage {
 
     @Column(name = "repair_discount_percent", nullable = false, precision = 5, scale = 2)
     private BigDecimal repairDiscountPercent;
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "included_system_codes", nullable = false, columnDefinition = "jsonb")
+    private List<String> includedSystemCodes = new ArrayList<>();
 
     @Column(name = "duration_minutes", nullable = false)
     private Integer durationMinutes;

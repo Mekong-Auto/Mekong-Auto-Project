@@ -1,0 +1,127 @@
+package com.mekong.workshop.controller;
+
+import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.service.AdminMasterDataService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = AdminMasterDataController.class)
+@Import({AdminMasterDataController.class, AdminMasterDataControllerSecurityTest.SecurityTestConfiguration.class})
+class AdminMasterDataControllerSecurityTest {
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private AdminMasterDataService service;
+
+    @Test
+    void adminCanCreateServiceBay() throws Exception {
+        ServiceBay bay = new ServiceBay();
+        bay.setId((short) 1);
+        bay.setBayNumber("BAY-TEST");
+        bay.setActive(true);
+        when(service.saveBay(eq(null), any())).thenReturn(bay);
+
+        mockMvc.perform(post("/api/v1/services/admin/service-bays")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bayNumber\":\"BAY-TEST\",\"active\":true}"))
+                .andExpect(status().isCreated());
+
+        verify(service).saveBay(eq(null), any());
+    }
+
+    @Test
+    void adminCanUpdateServiceBayButStaffCannot() throws Exception {
+        ServiceBay bay = new ServiceBay();
+        bay.setId((short) 7);
+        bay.setBayNumber("BAY-07");
+        bay.setActive(true);
+        when(service.saveBay(eq((short) 7), any())).thenReturn(bay);
+
+        mockMvc.perform(put("/api/v1/services/admin/service-bays/7")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bayNumber\":\"BAY-07\",\"active\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/services/admin/service-bays/7")
+                        .with(user("advisor").roles("SERVICE_ADVISOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bayNumber\":\"BAY-07\",\"active\":true}"))
+                .andExpect(status().isForbidden());
+
+        verify(service, times(1)).saveBay(eq((short) 7), any());
+    }
+
+    @Test
+    void staffAndCustomerCannotAccessAdminCatalog() throws Exception {
+        mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                        .with(user("advisor").roles("SERVICE_ADVISOR")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                        .with(user("technician").roles("TECHNICIAN")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                        .with(user("customer").roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void adminCanReadCatalogWhileStaffCannotUseManagementReadEndpoint() throws Exception {
+        when(service.listBays()).thenReturn(List.of());
+        mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                        .with(user("foreman").roles("FOREMAN_QC")))
+                .andExpect(status().isForbidden());
+
+        verify(service, times(1)).listBays();
+    }
+
+    @Configuration
+    @EnableWebSecurity
+    @EnableMethodSecurity
+    static class SecurityTestConfiguration {
+        @org.springframework.context.annotation.Bean
+        SecurityFilterChain testSecurityFilterChain(HttpSecurity http) throws Exception {
+            return http.csrf(csrf -> csrf.disable())
+                    .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
+                    .build();
+        }
+
+        @org.springframework.context.annotation.Bean
+        UserDetailsService testUsers() {
+            return new InMemoryUserDetailsManager(
+                    User.withUsername("admin").password("{noop}password").roles("ADMIN").build(),
+                    User.withUsername("advisor").password("{noop}password").roles("SERVICE_ADVISOR").build(),
+                    User.withUsername("technician").password("{noop}password").roles("TECHNICIAN").build(),
+                    User.withUsername("customer").password("{noop}password").roles("CUSTOMER").build(),
+                    User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build());
+        }
+    }
+}

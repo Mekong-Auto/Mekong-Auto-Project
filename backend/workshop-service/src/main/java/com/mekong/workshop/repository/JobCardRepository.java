@@ -125,6 +125,8 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     boolean existsByReceptionId(UUID receptionId);
 
+    boolean existsByRecallCampaignVinId(UUID recallCampaignVinId);
+
     java.util.Optional<JobCard> findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
             String vin, List<String> terminalStatuses);
 

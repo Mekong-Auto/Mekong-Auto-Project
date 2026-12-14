@@ -12,6 +12,8 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.repository.WarrantyPolicyRepository;
+import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,7 @@ public class VehicleService {
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
     private final MaintenancePackageRepository maintenancePackageRepository;
+    private WarrantyPolicyRepository warrantyPolicyRepository;
 
     public VehicleService(CustomerVehicleRepository customerVehicleRepository,
                           JobCardRepository jobCardRepository,
@@ -72,19 +75,25 @@ public class VehicleService {
         CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
         java.time.LocalDate today = java.time.LocalDate.now(
                 java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-        boolean dateEligible = vehicle.getWarrantyEndDate() != null
-                && !vehicle.getWarrantyEndDate().isBefore(today);
-        boolean mileageEligible = vehicle.getWarrantyKmLimit() == null
-                || (vehicle.getCurrentMileage() != null
-                        && vehicle.getCurrentMileage() <= vehicle.getWarrantyKmLimit());
-        Integer kmRemaining = vehicle.getWarrantyKmLimit() == null || vehicle.getCurrentMileage() == null
-                ? null : Math.max(0, vehicle.getWarrantyKmLimit() - vehicle.getCurrentMileage());
+        WarrantyPolicy rule = vehicle.getModelCode() == null || warrantyPolicyRepository == null
+                ? null : warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue(vehicle.getModelCode())
+                        .orElse(null);
+        java.time.LocalDate endDate = rule == null
+                ? vehicle.getWarrantyEndDate()
+                : vehicle.getDeliveredAt() == null ? null
+                        : vehicle.getDeliveredAt().plusMonths(rule.getWarrantyMonths());
+        Integer kmLimit = rule != null ? rule.getWarrantyKmLimit() : vehicle.getWarrantyKmLimit();
+        boolean dateEligible = endDate != null && !endDate.isBefore(today);
+        boolean mileageEligible = kmLimit == null
+                || (vehicle.getCurrentMileage() != null && vehicle.getCurrentMileage() <= kmLimit);
+        Integer kmRemaining = kmLimit == null || vehicle.getCurrentMileage() == null
+                ? null : Math.max(0, kmLimit - vehicle.getCurrentMileage());
         String reason;
-        if (vehicle.getWarrantyEndDate() == null) {
+        if (endDate == null) {
             reason = "WARRANTY_NOT_CONFIGURED";
         } else if (!dateEligible) {
             reason = "WARRANTY_EXPIRED";
-        } else if (vehicle.getWarrantyKmLimit() != null && vehicle.getCurrentMileage() == null) {
+        } else if (kmLimit != null && vehicle.getCurrentMileage() == null) {
             reason = "CURRENT_MILEAGE_UNAVAILABLE";
         } else if (!mileageEligible) {
             reason = "WARRANTY_KM_EXCEEDED";
@@ -92,8 +101,13 @@ public class VehicleService {
             reason = "ELIGIBLE";
         }
         return new WarrantyPolicyResponseDTO(dateEligible && mileageEligible,
-                vehicle.getWarrantyEndDate(), vehicle.getWarrantyKmLimit(),
+                endDate, kmLimit,
                 vehicle.getCurrentMileage(), kmRemaining, reason);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setWarrantyPolicyRepository(WarrantyPolicyRepository repository) {
+        this.warrantyPolicyRepository = repository;
     }
 
     public List<VehicleProfileDTO> getMine(UUID customerId) {

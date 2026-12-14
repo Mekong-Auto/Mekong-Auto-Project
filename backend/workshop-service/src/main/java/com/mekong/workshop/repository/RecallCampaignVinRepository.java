@@ -11,6 +11,7 @@ import java.util.*;
 public interface RecallCampaignVinRepository extends JpaRepository<RecallCampaignVin, UUID> {
     List<RecallCampaignVin> findByCampaignId(UUID campaignId);
     List<RecallCampaignVin> findByCampaignIdAndInvitedFalse(UUID campaignId);
+    Optional<RecallCampaignVin> findByCampaignIdAndVinIgnoreCase(UUID campaignId, String vin);
     List<RecallCampaignVin> findByVinAndResolvedFalseAndCampaignIdIn(String vin, List<UUID> campaignIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

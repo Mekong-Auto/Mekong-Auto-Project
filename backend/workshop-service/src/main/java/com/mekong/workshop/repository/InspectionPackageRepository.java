@@ -10,4 +10,6 @@ public interface InspectionPackageRepository extends JpaRepository<InspectionPac
     List<InspectionPackage> findByActiveTrueOrderByCodeAsc();
 
     Optional<InspectionPackage> findByCodeIgnoreCaseAndActiveTrue(String code);
+
+    List<InspectionPackage> findAllByOrderByCodeAsc();
 }

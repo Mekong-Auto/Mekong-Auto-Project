@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public interface ServiceOperationRepository extends JpaRepository<ServiceOperation, UUID> {
     Optional<ServiceOperation> findByOperationCodeAndActiveTrue(String operationCode);
+    Optional<ServiceOperation> findByOperationCodeIgnoreCase(String operationCode);
 
     @Query("""
             SELECT operation

@@ -43,6 +43,7 @@ import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import com.mekong.workshop.repository.WarrantyClaimRepository;
+import com.mekong.workshop.repository.WarrantyPolicyRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
@@ -116,6 +117,7 @@ public class JobCardService {
     private ServiceOperationRepository serviceOperationRepository;
     private InspectionCatalogService inspectionCatalogService;
     private WarrantyClaimRepository warrantyClaimRepository;
+    private WarrantyPolicyRepository warrantyPolicyRepository;
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -149,6 +151,11 @@ public class JobCardService {
     @Autowired
     public void setWarrantyClaimRepository(WarrantyClaimRepository repository) {
         this.warrantyClaimRepository = repository;
+    }
+
+    @Autowired
+    public void setWarrantyPolicyRepository(WarrantyPolicyRepository repository) {
+        this.warrantyPolicyRepository = repository;
     }
 
     @Autowired
@@ -387,17 +394,25 @@ public class JobCardService {
 
     private void validateWarrantyEligibility(CustomerVehicle vehicle) {
         java.time.LocalDate today = java.time.LocalDate.now(VIETNAM_ZONE);
-        if (vehicle.getWarrantyEndDate() == null || vehicle.getWarrantyEndDate().isBefore(today)) {
+        com.mekong.workshop.entity.WarrantyPolicy policy =
+                vehicle.getModelCode() == null || warrantyPolicyRepository == null ? null
+                        : warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue(vehicle.getModelCode())
+                                .orElse(null);
+        java.time.LocalDate endDate = policy == null
+                ? vehicle.getWarrantyEndDate()
+                : vehicle.getDeliveredAt() == null ? null
+                        : vehicle.getDeliveredAt().plusMonths(policy.getWarrantyMonths());
+        Integer kmLimit = policy == null ? vehicle.getWarrantyKmLimit() : policy.getWarrantyKmLimit();
+        if (endDate == null || endDate.isBefore(today)) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_EXPIRED",
                     "Thời hạn bảo hành của xe đã hết.");
         }
-        if (vehicle.getWarrantyKmLimit() != null
+        if (kmLimit != null
                 && vehicle.getCurrentMileage() == null) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CURRENT_MILEAGE_REQUIRED",
                     "Cần có số km hiện tại để xác nhận điều kiện bảo hành.");
         }
-        if (vehicle.getWarrantyKmLimit() != null
-                && vehicle.getCurrentMileage() > vehicle.getWarrantyKmLimit()) {
+        if (kmLimit != null && vehicle.getCurrentMileage() > kmLimit) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_KM_EXCEEDED",
                     "Số km hiện tại đã vượt quá giới hạn bảo hành.");
         }

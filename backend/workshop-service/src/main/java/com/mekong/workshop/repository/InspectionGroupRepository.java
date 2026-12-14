@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface InspectionGroupRepository extends JpaRepository<InspectionGroup, String> {
     List<InspectionGroup> findByActiveTrueOrderBySortOrderAscCodeAsc();
+
+    List<InspectionGroup> findAllByOrderBySortOrderAscCodeAsc();
 }

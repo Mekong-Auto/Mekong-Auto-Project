@@ -12,7 +12,9 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.repository.WarrantyPolicyRepository;
 import com.mekong.workshop.entity.MaintenancePackage;
+import com.mekong.workshop.entity.WarrantyPolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -40,6 +42,11 @@ class VehicleServiceTest {
     private final VehicleService service = new VehicleService(
             vehicleRepository, jobCardRepository, quotationRepository, taskRepository,
             maintenancePackageRepository);
+    private final WarrantyPolicyRepository warrantyPolicyRepository = mock(WarrantyPolicyRepository.class);
+
+    VehicleServiceTest() {
+        service.setWarrantyPolicyRepository(warrantyPolicyRepository);
+    }
 
     @Test
     void returnsVehicleProfileForOwner() {
@@ -58,6 +65,45 @@ class VehicleServiceTest {
         assertEquals(customerId, profile.customerId());
         assertEquals("Nguyễn Văn An", profile.customerName());
         assertEquals("0908111222", profile.customerPhone());
+    }
+
+    @Test
+    void usesModelPolicyFromVehicleDeliveryDateInsteadOfLegacyLimits() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setModelCode("MODEL-X");
+        vehicle.setDeliveredAt(LocalDate.now().minusMonths(12));
+        vehicle.setWarrantyEndDate(LocalDate.now().minusDays(1));
+        vehicle.setWarrantyKmLimit(60000);
+        WarrantyPolicy rule = new WarrantyPolicy();
+        rule.setWarrantyMonths(36);
+        rule.setWarrantyKmLimit(80000);
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue("MODEL-X"))
+                .thenReturn(Optional.of(rule));
+
+        WarrantyPolicyResponseDTO policy = service.getWarrantyPolicy(VIN, customerId);
+
+        assertEquals(vehicle.getDeliveredAt().plusMonths(36), policy.endDate());
+        assertEquals(80000, policy.kmLimit());
+        assertEquals(65000, policy.kmRemaining());
+        org.junit.jupiter.api.Assertions.assertTrue(policy.eligible());
+    }
+
+    @Test
+    void doesNotUseLegacyWarrantyWhenCatalogPolicyRequiresMissingDeliveryDate() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setModelCode("MODEL-X");
+        vehicle.setDeliveredAt(null);
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue("MODEL-X"))
+                .thenReturn(Optional.of(new WarrantyPolicy()));
+
+        WarrantyPolicyResponseDTO policy = service.getWarrantyPolicy(VIN, customerId);
+
+        org.junit.jupiter.api.Assertions.assertFalse(policy.eligible());
+        assertEquals("WARRANTY_NOT_CONFIGURED", policy.reason());
     }
 
     @Test

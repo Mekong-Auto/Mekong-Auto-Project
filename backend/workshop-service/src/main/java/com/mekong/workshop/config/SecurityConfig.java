@@ -9,6 +9,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.GrantedAuthority;
@@ -41,6 +42,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
@@ -63,6 +65,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/api/v1/services/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/public/recalls/check/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/receptions/appointments/lookup")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
@@ -128,18 +131,28 @@ public class SecurityConfig {
                                         "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
-                                        "WARRANTY_SPECIALIST")
+                                        "WARRANTY_SPECIALIST", "ADMIN", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/warranty-policy")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
+                                        "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/customer-vehicles")
                                 .hasAnyRole("SERVICE_ADVISOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/service-bays", "/api/v1/services/technicians")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
                                         "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-packages")
-                                .authenticated()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/service-operations")
-                                .authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-packages",
+                                "/api/v1/services/service-operations")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
+                                        "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/inspection-packages",
+                                "/api/v1/services/inspection-groups")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
+                                        "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/inspection-packages/*/quote")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
+                                        "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/maintenance-packages")
-                                .hasRole("SERVICE_ADVISOR")
+                                .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-reminders/mine")
                                 .hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-reminders")
@@ -152,9 +165,11 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/recalls/campaigns",
                                 "/api/v1/services/recalls/campaigns/*/affected-vehicles")
-                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/services/recalls/campaigns",
-                                "/api/v1/services/recalls/campaigns/*/invite")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
+                                        "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/recalls/campaigns")
+                                .hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/recalls/campaigns/*/invite")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/dashboard/summary")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
@@ -229,9 +244,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/warranty-claims/*/status")
-                                .hasAnyRole("SERVICE_ADVISOR", "WARRANTY_SPECIALIST")
+                                .hasAnyRole("SERVICE_ADVISOR", "WARRANTY_SPECIALIST",
+                                        "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/warranty-claims/**")
-                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "WARRANTY_SPECIALIST")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
+                                        "MANAGER", "GM", "ADMIN", "SERVICE_MANAGER")
 
                         .anyRequest().authenticated());
         if (!production) {

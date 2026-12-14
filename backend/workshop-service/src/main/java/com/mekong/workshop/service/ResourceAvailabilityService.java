@@ -97,7 +97,8 @@ public class ResourceAvailabilityService {
                         personnel.getId(),
                         personnel.getFullName(),
                         personnel.getRoleCode(),
-                        busyTechnicianIds.contains(personnel.getId()) ? "BUSY" : "AVAILABLE"))
+                        !personnel.isActive() ? "INACTIVE"
+                                : busyTechnicianIds.contains(personnel.getId()) ? "BUSY" : "AVAILABLE"))
                 .toList();
     }
 

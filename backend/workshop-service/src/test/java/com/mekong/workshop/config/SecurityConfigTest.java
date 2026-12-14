@@ -13,6 +13,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -152,5 +153,11 @@ class SecurityConfigTest {
                 "userDetailsService", java.util.UUID.class).getAnnotation(Profile.class);
 
         assertTrue(java.util.Arrays.asList(profile.value()).contains("!prod"));
+    }
+
+    @Test
+    void methodSecurityIsEnabledForControllerPreAuthorizeRules() {
+        assertTrue(java.util.Arrays.stream(SecurityConfig.class.getAnnotations())
+                .anyMatch(annotation -> annotation.annotationType().equals(EnableMethodSecurity.class)));
     }
 }

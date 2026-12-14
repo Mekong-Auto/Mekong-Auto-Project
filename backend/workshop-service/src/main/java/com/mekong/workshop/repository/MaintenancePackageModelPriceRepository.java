@@ -10,4 +10,6 @@ public interface MaintenancePackageModelPriceRepository
         extends JpaRepository<MaintenancePackageModelPrice, UUID> {
     List<MaintenancePackageModelPrice> findByMaintenancePackageIdInAndModelCodeIgnoreCase(
             List<UUID> maintenancePackageIds, String modelCode);
+
+    List<MaintenancePackageModelPrice> findByMaintenancePackageIdOrderByModelCodeAsc(UUID maintenancePackageId);
 }
