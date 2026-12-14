@@ -212,6 +212,23 @@ jobs:
             exit 1
           fi
 
+          cat <<'POLICY' > "${STAGE_DIR}/downloads-policy.json"
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": ["s3:GetObject"],
+                "Resource": [
+                  "arn:aws:s3:::mekong-downloads/*.apk",
+                  "arn:aws:s3:::mekong-downloads/*.sha256"
+                ]
+              }
+            ]
+          }
+          POLICY
+
           docker run --rm \
             --network "$MINIO_NET" \
             -v "${STAGE_DIR}:/apk-src:ro" \
@@ -223,6 +240,8 @@ jobs:
             "$MINIO_IMG" -c '
               set -eu
               mc alias set local http://mekong-minio:9000 "$MC_USER" "$MC_PASS" >/dev/null
+              mc mb --ignore-existing local/mekong-downloads >/dev/null
+              mc anonymous set-json /apk-src/downloads-policy.json local/mekong-downloads >/dev/null
               mc cp --quiet \
                 --attr "Content-Type=application/vnd.android.package-archive;Cache-Control=no-cache" \
                 "/apk-src/${MC_APK_FILE}" \
@@ -234,3 +253,12 @@ jobs:
               echo "Published fixed latest APK & SHA256 to mekong-downloads."
             '
           REMOTE
+
+          SHA256_VALUE="$(awk '{print $1}' "mobile-app/dist-apk/${SHA_FILE}")"
+          {
+            echo "### Android APK Published to MinIO"
+            echo "- **Fixed Download URL (QR):** https://storage.mekongauto3s.id.vn/mekong-downloads/mekong-auto-3s-latest.apk"
+            echo "- **Checksum URL:** https://storage.mekongauto3s.id.vn/mekong-downloads/mekong-auto-3s-latest.apk.sha256"
+            echo "- **Build Mode:** \`${BUILD_MODE}\`"
+            echo "- **SHA-256:** \`${SHA256_VALUE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
