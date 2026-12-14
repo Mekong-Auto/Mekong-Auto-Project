@@ -1,9 +1,9 @@
 # =============================================================================
 # MEKONG AUTO 3S - OBSERVABILITY & MONITORING STACK (SV10 DEVOPS)
-# Stack: Prometheus + Grafana + Node Exporter + cAdvisor + Redis Exporter + Postgres Exporter
+# Stack: Prometheus + Grafana + Node Exporter + cAdvisor + Redis Exporter + Postgres Exporter + Blackbox Exporter
 # Security: No internal exporter/Prometheus ports are published to the host.
 #           Grafana is exposed ONLY through Caddy Auto-HTTPS (https://monitor.<BASE_DOMAIN>).
-# Resource budget: ~768 MB mem_limit sum (~280-350 MB actual RSS on Azure B2ms 8 GiB RAM).
+# Resource budget: 816 MiB mem_limit sum (~300-380 MB actual RSS on Azure B2ms 8 GiB RAM).
 #
 # Usage (Azure server):
 #   docker compose -f devops/docker/docker-compose.yml \
@@ -18,6 +18,8 @@ services:
     profiles: ["monitoring"]
     restart: unless-stopped
     mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -52,6 +54,12 @@ services:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/rootfs:ro,rslave
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9100/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     networks:
       - mekong-net
 
@@ -63,10 +71,12 @@ services:
     privileged: true
     mem_limit: 128m
     command:
-      - "--housekeeping_interval=10s"
+      - "--housekeeping_interval=30s"
+      - "--storage_duration=1m"
+      - "--enable_load_reader=false"
       - "--docker_only=true"
       - "--store_container_labels=false"
-      - "--disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,process,referenced_memory,resctrl,sched,tcp,udp"
+      - "--disable_metrics=advtcp,cpu_topology,cpuset,disk,diskIO,hugetlb,memory_numa,process,referenced_memory,resctrl,sched,tcp,udp"
     devices:
       - /dev/kmsg:/dev/kmsg
     volumes:
@@ -92,6 +102,8 @@ services:
     profiles: ["monitoring"]
     restart: unless-stopped
     mem_limit: 32m
+    security_opt:
+      - no-new-privileges:true
     environment:
       - REDIS_ADDR=redis://redis:6379
     depends_on:
@@ -112,6 +124,8 @@ services:
     profiles: ["monitoring"]
     restart: unless-stopped
     mem_limit: 48m
+    security_opt:
+      - no-new-privileges:true
     environment:
       - DATA_SOURCE_URI=postgres:5432/${POSTGRES_DB:-postgres}?sslmode=disable
       - DATA_SOURCE_USER=${POSTGRES_USER:-postgres}
@@ -119,6 +133,33 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9187/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks:
+      - mekong-net
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.27.0
+    container_name: mekong-blackbox-exporter
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    mem_limit: 48m
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "--config.file=/etc/blackbox_exporter/blackbox.yml"
+    volumes:
+      - ../monitoring/blackbox:/etc/blackbox_exporter:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9115/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     networks:
       - mekong-net
 
@@ -128,6 +169,8 @@ services:
     profiles: ["monitoring"]
     restart: unless-stopped
     mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
     environment:
       - TZ=Asia/Ho_Chi_Minh
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}

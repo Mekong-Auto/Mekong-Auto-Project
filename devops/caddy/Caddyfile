@@ -157,7 +157,12 @@ api.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 
 # MinIO Object Storage (Workshop public photos; Sales private bucket stays 403)
 storage.{$BASE_DOMAIN:mekongauto3s.id.vn} {
-	header -Server
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+		-X-Powered-By
+	}
 	request_body {
 		max_size 25MB
 	}

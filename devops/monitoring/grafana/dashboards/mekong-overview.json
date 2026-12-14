@@ -20,7 +20,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Tổng quan sức khỏe hạ tầng & lưu lượng sống (Azure VM + 20 Containers)",
+      "title": "Tổng quan sức khỏe hạ tầng & lưu lượng sống (Azure VM + 21 Containers)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -50,7 +50,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(up)",
+          "expr": "sum(up{job!~\"blackbox-(https|internal.*)\"})",
           "instant": true,
           "refId": "A"
         }
@@ -68,11 +68,11 @@
               },
               {
                 "color": "yellow",
-                "value": 4
+                "value": 5
               },
               {
                 "color": "green",
-                "value": 6
+                "value": 7
               }
             ]
           }

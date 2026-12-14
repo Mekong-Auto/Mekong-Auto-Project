@@ -1,0 +1,134 @@
+name: Database Backup & Restore Drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Backup/DR action to run on Azure VM'
+        required: true
+        default: 'drill-all'
+        type: choice
+        options:
+          - drill-all
+          - backup-only
+          - drill-from-minio
+      snapshot:
+        description: 'Snapshot timestamp for drill-from-minio (latest or YYYYMMDD-HHMMSS)'
+        required: false
+        default: 'latest'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup-drill
+  cancel-in-progress: false
+
+jobs:
+  backup-and-drill:
+    name: PostgreSQL 17 Backup & Restore Drill (${{ github.event.inputs.action || 'drill-all' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Validate Dispatch Inputs
+        env:
+          ACTION: ${{ github.event.inputs.action || 'drill-all' }}
+          SNAPSHOT: ${{ github.event.inputs.snapshot || 'latest' }}
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            drill-all|backup-only|drill-from-minio) ;;
+            *)
+              echo "ERROR: Invalid action '${ACTION}'." >&2
+              exit 1
+              ;;
+          esac
+          if [[ ! "$SNAPSHOT" =~ ^(latest|20[0-9]{6}-[0-9]{6})$ ]]; then
+            echo "ERROR: Invalid snapshot '${SNAPSHOT}'. Expected 'latest' or '20YYYYMMDD-HHMMSS'." >&2
+            exit 1
+          fi
+          echo "Validated inputs: action=${ACTION}, snapshot=${SNAPSHOT}"
+
+      - name: Run Backup / Restore Drill on Azure VM via SSH
+        id: run_drill
+        env:
+          ACTION: ${{ github.event.inputs.action || 'drill-all' }}
+          SNAPSHOT: ${{ github.event.inputs.snapshot || 'latest' }}
+          SSH_HOST: ${{ secrets.AZURE_VM_HOST }}
+          SSH_USER: ${{ secrets.AZURE_VM_USER }}
+          SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "ERROR: Missing AZURE_VM_HOST, AZURE_VM_USER, or AZURE_VM_SSH_KEY secrets." >&2
+            exit 1
+          fi
+
+          if ! timeout 5 bash -c "exec 3<>/dev/tcp/${SSH_HOST}/22" 2>/dev/null; then
+            echo "ERROR: Azure VM (${SSH_HOST}:22) is unreachable. Start the VM first via Azure VM Schedule." >&2
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -i ~/.ssh/id_deploy "${SSH_USER}@${SSH_HOST}" bash -s -- "$ACTION" "$SNAPSHOT" <<'REMOTE' 2>&1 | tee drill-output.log
+          set -euo pipefail
+          ACTION="$1"
+          SNAPSHOT="$2"
+          cd /opt/mekong-auto
+
+          sed -i 's/\r$//' devops/scripts/backup-db-linux.sh devops/scripts/restore-db-linux.sh 2>/dev/null || true
+          chmod +x devops/scripts/backup-db-linux.sh devops/scripts/restore-db-linux.sh
+
+          case "$ACTION" in
+            drill-all)
+              ./devops/scripts/backup-db-linux.sh
+              ./devops/scripts/restore-db-linux.sh --drill --stamp latest
+              ;;
+            backup-only)
+              ./devops/scripts/backup-db-linux.sh
+              ;;
+            drill-from-minio)
+              ./devops/scripts/restore-db-linux.sh --from-minio --drill --stamp "$SNAPSHOT"
+              ;;
+          esac
+          REMOTE
+
+      - name: Generate Report & Step Summary
+        if: always()
+        env:
+          ACTION: ${{ github.event.inputs.action || 'drill-all' }}
+          SNAPSHOT: ${{ github.event.inputs.snapshot || 'latest' }}
+          JOB_STATUS: ${{ steps.run_drill.outcome }}
+        run: |
+          {
+            echo "## PostgreSQL 17 Backup & Restore Drill Report"
+            echo ""
+            echo "- **Action:** \`${ACTION}\`"
+            echo "- **Snapshot:** \`${SNAPSHOT}\`"
+            echo "- **Outcome:** \`${JOB_STATUS}\`"
+            echo "- **Timestamp (UTC):** \`$(date -u '+%Y-%m-%d %H:%M:%S UTC')\`"
+            echo ""
+            if [ -f drill-output.log ]; then
+              echo "### Execution Log"
+              echo '```text'
+              tail -n 200 drill-output.log
+              echo '```'
+            else
+              echo "_No remote execution log captured (SSH preflight or connection failed)._"
+            fi
+          } > db-backup-drill-report.md
+          cat db-backup-drill-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Drill Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-drill-report
+          path: db-backup-drill-report.md
+          retention-days: 30

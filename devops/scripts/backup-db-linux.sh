@@ -90,7 +90,7 @@ MINIO_ACCESS_KEY="$(read_env_val MINIO_ACCESS_KEY minioadmin)"
 MINIO_SECRET_KEY="$(read_env_val MINIO_SECRET_KEY minioadmin)"
 
 CURRENT_STEP="check-postgres-container"
-if ! docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
+if [[ "$(docker ps --filter "name=^/${CONTAINER_NAME}$" --filter "status=running" --format '{{.Names}}')" != "$CONTAINER_NAME" ]]; then
   echo "ERROR: PostgreSQL container '${CONTAINER_NAME}' is not running." >&2
   exit 1
 fi
@@ -164,7 +164,7 @@ if [[ "$VERIFY_RESTORE" -eq 1 ]]; then
 fi
 
 MINIO_STATUS="skipped"
-if [[ "$SKIP_MINIO" -eq 0 ]] && docker ps --format '{{.Names}}' | grep -qx "$MINIO_CONTAINER"; then
+if [[ "$SKIP_MINIO" -eq 0 && "$(docker ps --filter "name=^/${MINIO_CONTAINER}$" --filter "status=running" --format '{{.Names}}')" == "$MINIO_CONTAINER" ]]; then
   CURRENT_STEP="minio-sync"
   echo "=== [MINIO SYNC] Uploading snapshot ${STAMP} to private bucket '${MINIO_BACKUP_BUCKET}' ==="
   MINIO_NET=$(docker inspect --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$MINIO_CONTAINER")

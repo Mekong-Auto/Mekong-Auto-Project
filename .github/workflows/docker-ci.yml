@@ -92,15 +92,18 @@ jobs:
             -v "$PWD/devops/caddy:/etc/caddy:ro" \
             caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
-      - name: Validate Prometheus Config & Grafana Dashboard JSON
+      - name: Validate Prometheus, Blackbox Config & Grafana Dashboard JSON
         run: |
           docker run --rm --entrypoint promtool \
             -v "$PWD/devops/monitoring/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm \
+            -v "$PWD/devops/monitoring/blackbox:/etc/blackbox_exporter:ro" \
+            prom/blackbox-exporter:v0.27.0 --config.file=/etc/blackbox_exporter/blackbox.yml --config.check
           python3 - <<'PY'
           import json, pathlib
           dashboards = sorted(pathlib.Path("devops/monitoring/grafana/dashboards").glob("*.json"))
-          assert len(dashboards) >= 2, "Expected at least 2 Grafana dashboards"
+          assert len(dashboards) >= 3, "Expected at least 3 Grafana dashboards"
           for p in dashboards:
               data = json.load(p.open(encoding="utf-8"))
               assert data.get("uid") and data.get("panels"), f"Invalid dashboard: {p}"
@@ -119,7 +122,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq shellcheck
           fi
-          shellcheck -S warning devops/docker/database-init.sh devops/scripts/bootstrap-ubuntu.sh
+          shellcheck -S warning devops/docker/database-init.sh devops/scripts/*.sh
           python3 -m py_compile devops/scripts/*.py
           python3 devops/scripts/detect-changed-services.py --self-test
           if ! python3 -c "import yaml" >/dev/null 2>&1; then
@@ -193,9 +196,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: validate-config
-    if: ${{ needs.validate-config.outputs.services_matrix != '[]' }}
+    if: ${{ github.event_name != 'push' && needs.validate-config.outputs.services_matrix != '[]' }}
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include: ${{ fromJson(needs.validate-config.outputs.services_matrix) }}
 
