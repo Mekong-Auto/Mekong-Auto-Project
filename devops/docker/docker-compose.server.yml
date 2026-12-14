@@ -71,6 +71,11 @@ services:
     restart: unless-stopped
     ports: !reset []
 
+  admin-portal:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-admin-portal:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset []
+
   mobile-web:
     image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-mobile-web:${IMAGE_TAG:-develop}
     container_name: mekong-mobile-web

@@ -22,6 +22,9 @@ services:
         VITE_PARTS_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
         VITE_FINANCE_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
         VITE_WS_URL: wss://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_CUSTOMER_PORTAL_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_STAFF_PORTAL_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_ADMIN_PORTAL_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
 
   staff-portal:
     build:
@@ -36,6 +39,26 @@ services:
         VITE_PARTS_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
         VITE_FINANCE_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
         VITE_WS_URL: wss://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_CUSTOMER_PORTAL_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_STAFF_PORTAL_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_ADMIN_PORTAL_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+
+  admin-portal:
+    build:
+      context: ../../frontend
+      dockerfile: ../devops/docker/frontend.server.Dockerfile
+      args:
+        PORTAL_APP: admin-portal
+        VITE_AUTH_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_SALES_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_VEHICLE_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WORKSHOP_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_PARTS_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_FINANCE_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WS_URL: wss://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_CUSTOMER_PORTAL_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_STAFF_PORTAL_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_ADMIN_PORTAL_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
 
   mobile-web:
     build:

@@ -6,13 +6,14 @@
 
 ---
 
-## PHẦN 1. KIẾN TRÚC TỔNG THỂ & HẠ TẦNG AZURE CLOUD (21 CONTAINER)
+## PHẦN 1. KIẾN TRÚC TỔNG THỂ & HẠ TẦNG AZURE CLOUD (22 CONTAINER)
 
 ### 1.1. Mô hình triển khai & bảo mật mạng Azure VM
 - **Cổng công khai duy nhất:** Chỉ `mekong-caddy` (`caddy:2.9-alpine`) mở cổng `80/tcp`, `443/tcp`, `443/udp` với chứng chỉ Let's Encrypt Auto-HTTPS; toàn bộ microservice, PostgreSQL 17, Redis, MinIO và Monitoring giao tiếp nội bộ trên mạng Docker bridge riêng.
 - **Tách subdomain & Same-Origin Proxy:**
   - `https://mekongauto3s.id.vn` & `https://portal.mekongauto3s.id.vn`: Customer Portal (Nginx non-root `USER 101`, cổng nội bộ `8080`, proxy `/api/v1/*`, `/api/workshop/*`, `/api/public/*` cùng origin).
   - `https://staff.mekongauto3s.id.vn`: Staff Portal (Nginx non-root `USER 101`, cổng nội bộ `8080`).
+  - `https://admin.mekongauto3s.id.vn`: Admin Portal cho `SYSTEM_ADMIN`, `GENERAL_MANAGER`, `SALES_MANAGER` (Nginx non-root `USER 101`, cổng nội bộ `8080`, proxy `/api/v1/*` cùng origin).
   - `https://app.mekongauto3s.id.vn`: Mobile Web PWA (`mobile-web`, Nginx non-root `USER 101`, cổng nội bộ `8080`).
   - `https://api.mekongauto3s.id.vn`: API Gateway Spring Cloud (`:8080`, REST + WebSocket `WSS`).
   - `https://storage.mekongauto3s.id.vn`: MinIO Object Storage (chỉ mở `s3:GetObject` cho `mekong-workshop/job-cards/*` và `mekong-downloads/*.apk|*.sha256`; chặn `ListBucket` và khóa private bucket `mekong-sales-private`, `mekong-backups` ở `403`, kèm `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, ẩn `Server` và `X-Powered-By`).
@@ -24,7 +25,7 @@
   - Bổ sung gói `tzdata` cho cả `sales-service` (Alpine) và `ai-service` (Debian slim) để bảo đảm `TZ=Asia/Ho_Chi_Minh` (`+07`) đồng bộ thời gian trên mọi container.
   - Đặt `ARG`/`ENV` sau bước `RUN npm ci` trong các Dockerfile Frontend/Mobile để tái sử dụng 100% cache `node_modules` giữa `customer-portal` và `staff-portal`.
 
-### 1.2. Bản đồ 21 Container hoạt động & Ngân sách RAM trên Azure VM (`5,520 MiB` = `5.39 GiB`)
+### 1.2. Bản đồ 22 Container hoạt động & Ngân sách RAM trên Azure VM (`5,584 MiB` = `5.45 GiB`)
 
 | Nhóm | Dịch vụ / Container | Cổng nội bộ | `mem_limit` | Ghi chú |
 | :--- | :--- | :---: | :---: | :--- |
@@ -40,6 +41,7 @@
 | Gateway | `mekong-api-gateway` | `8080` | `384m` | Spring Cloud Gateway |
 | Web FE | `mekong-customer-portal` | `8080` | `64m` | Non-root Nginx (`5173:8080` local) |
 | Web FE | `mekong-staff-portal` | `8080` | `64m` | Non-root Nginx (`5174:8080` local) |
+| Web FE | `mekong-admin-portal` | `8080` | `64m` | Non-root Nginx (`5175:8080` local, `admin.`) |
 | Mobile | `mekong-mobile-web` | `8080` | `64m` | Non-root Nginx PWA |
 | Edge TLS | `mekong-caddy` | `80` / `443` | `128m` | Reverse Proxy + Auto-HTTPS + Metrics `:2020` |
 | Giám sát | `mekong-prometheus` | `9090` | `256m` | Retention 7d / 2GB, `--web.enable-lifecycle` |
@@ -49,7 +51,7 @@
 | Giám sát | `mekong-postgres-exporter` | `9187` | `48m` | Chỉ số kết nối & transaction PostgreSQL 17 |
 | Giám sát | `mekong-redis-exporter` | `9121` | `32m` | Chỉ số Redis 7 |
 | Giám sát | `mekong-blackbox-exporter` | `9115` | `48m` | SLA probe HTTPS + Internal HTTP + TLS expiry |
-| **Tổng** | **21 Container đang chạy** | — | **`5,520 MiB`** | **`5.39 GiB`** / 8 GiB RAM + 2 GiB Swap |
+| **Tổng** | **22 Container đang chạy** | — | **`5,584 MiB`** | **`5.45 GiB`** / 8 GiB RAM + 2 GiB Swap |
 
 *(Lưu ý: `mekong-adminer` (`128m`) thuộc profile `debug-tools` chỉ bật tạm khi gỡ lỗi DB; `vehicle-service:8083` và `finance-service:8086` thuộc profile `pending` cho tới khi có mã nguồn hoàn chỉnh).*
 

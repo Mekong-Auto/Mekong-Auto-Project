@@ -48,6 +48,9 @@ scrape_configs:
       - targets: ["https://staff.mekongauto3s.id.vn/"]
         labels:
           service: staff-portal-https
+      - targets: ["https://admin.mekongauto3s.id.vn/"]
+        labels:
+          service: admin-portal-https
       - targets: ["https://app.mekongauto3s.id.vn/"]
         labels:
           service: mobile-web-https
