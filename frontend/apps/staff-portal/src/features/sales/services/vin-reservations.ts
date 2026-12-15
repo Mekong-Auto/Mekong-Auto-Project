@@ -183,3 +183,19 @@ export async function cancelVinReservation(
   }
   return payload.data;
 }
+
+export async function extendVinReservation(
+  id: string,
+  minutes: number,
+  accessToken: string,
+): Promise<VinReservationResponse> {
+  const payload = await postSalesApi<unknown>(
+    `vin-reservations/${encodeURIComponent(id)}/extend`,
+    accessToken,
+    { minutes },
+  );
+  if (!isVinReservation(payload.data)) {
+    throw new SalesApiError('Sales API trả về thông tin gia hạn VIN không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
