@@ -24,5 +24,9 @@ public record AppointmentResponseDTO(
         String customerPhone,
         String vehicleModel,
         Integer estimatedDurationMinutes,
-        List<AppointmentItemResponseDTO> items) {
+        List<AppointmentItemResponseDTO> items,
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime arrivedAt,
+        Integer earlyMinutes,
+        Integer lateMinutes,
+        String punctualityStatus) {
 }

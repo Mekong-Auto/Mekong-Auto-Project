@@ -1,4 +1,4 @@
-import { apiEndpoints } from '@mekong/api-client';
+import { getSalesApi } from './sales-api';
 
 export interface VehicleModelOption {
   id: number;
@@ -8,18 +8,19 @@ export interface VehicleModelOption {
   manufacturer: string;
 }
 
+export interface VehicleVariantOption {
+  id: number;
+  modelId: number;
+  name: string;
+  price: number;
+}
+
 export class VehicleCatalogError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message);
     this.name = 'VehicleCatalogError';
   }
 }
-
-export const FALLBACK_VEHICLE_MODELS: VehicleModelOption[] = [
-  { id: 1, modelCode: 'COROLLA_CROSS', modelName: 'Corolla Cross', segment: 'SUV', manufacturer: 'Toyota' },
-  { id: 2, modelCode: 'COROLLA_ALTIS', modelName: 'Corolla Altis', segment: 'Sedan', manufacturer: 'Toyota' },
-  { id: 3, modelCode: 'HILUX', modelName: 'Hilux', segment: 'Pickup', manufacturer: 'Toyota' },
-];
 
 export async function getVehicleModels(
   accessToken: string,
@@ -29,52 +30,12 @@ export async function getVehicleModels(
     throw new VehicleCatalogError('Cần đăng nhập Staff Portal để tải danh mục dòng xe.');
   }
 
-  const baseUrl = apiEndpoints.vehicle.replace(/\/+$/, '').replace(/\/api\/v1\/vehicles$/, '');
-  const url = new URL(`${baseUrl}/api/v1/vehicles/models`, window.location.origin);
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      signal,
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    return FALLBACK_VEHICLE_MODELS;
-  }
-  const body = await response.text();
-  let payload: unknown = null;
-  if (body) {
-    try {
-      payload = JSON.parse(body) as unknown;
-    } catch {
-      if (response.ok) {
-        throw new VehicleCatalogError('Vehicle API trả về nội dung không phải JSON hợp lệ.');
-      }
-    }
-  }
-
-  if (!response.ok) {
-    if ([404, 500, 502, 503, 504].includes(response.status)) {
-      return FALLBACK_VEHICLE_MODELS;
-    }
-    const message =
-      payload &&
-      typeof payload === 'object' &&
-      'message' in payload &&
-      typeof payload.message === 'string'
-        ? payload.message
-        : `Không tải được danh mục dòng xe (HTTP ${response.status}).`;
-    throw new VehicleCatalogError(message, response.status);
-  }
-
-  if (!payload || typeof payload !== 'object' || !('data' in payload) || !Array.isArray(payload.data)) {
+  const { data } = await getSalesApi<unknown[]>('vehicle-catalog/models', accessToken, undefined, signal);
+  if (!Array.isArray(data)) {
     throw new VehicleCatalogError('Vehicle API trả về danh mục dòng xe không đúng cấu trúc.');
   }
 
-  return payload.data.map((item: unknown) => {
+  return data.map((item: unknown) => {
     if (!item || typeof item !== 'object') {
       throw new VehicleCatalogError('Vehicle API trả về một dòng xe không hợp lệ.');
     }
@@ -95,6 +56,54 @@ export async function getVehicleModels(
       modelName: model.modelName,
       segment: model.segment,
       manufacturer: model.manufacturer,
+    };
+  });
+}
+
+export async function getVehicleVariants(
+  accessToken: string,
+  modelId: number,
+  signal?: AbortSignal,
+): Promise<VehicleVariantOption[]> {
+  if (!accessToken || accessToken.startsWith('demo.')) {
+    throw new VehicleCatalogError('Cần đăng nhập Staff Portal để tải danh mục mẫu xe.');
+  }
+  if (!Number.isInteger(modelId) || modelId < 1) {
+    throw new VehicleCatalogError('Dòng xe được chọn không hợp lệ.');
+  }
+
+  const { data } = await getSalesApi<unknown[]>(
+    `vehicle-catalog/models/${modelId}/variants`,
+    accessToken,
+    undefined,
+    signal,
+  );
+  if (!Array.isArray(data)) {
+    throw new VehicleCatalogError('Vehicle API trả về danh mục mẫu xe không đúng cấu trúc.');
+  }
+
+  return data.map((item: unknown) => {
+    if (!item || typeof item !== 'object') {
+      throw new VehicleCatalogError('Vehicle API trả về một mẫu xe không hợp lệ.');
+    }
+    const variant = item as Record<string, unknown>;
+    if (
+      typeof variant.id !== 'number' ||
+      !Number.isInteger(variant.id) ||
+      typeof variant.modelId !== 'number' ||
+      variant.modelId !== modelId ||
+      typeof variant.name !== 'string' ||
+      typeof variant.price !== 'number' ||
+      !Number.isFinite(variant.price) ||
+      variant.price <= 0
+    ) {
+      throw new VehicleCatalogError('Vehicle API trả về thông tin mẫu xe không hợp lệ.');
+    }
+    return {
+      id: variant.id,
+      modelId: variant.modelId,
+      name: variant.name,
+      price: variant.price,
     };
   });
 }

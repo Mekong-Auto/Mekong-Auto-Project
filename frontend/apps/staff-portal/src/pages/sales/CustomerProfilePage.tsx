@@ -370,6 +370,13 @@ export function CustomerProfilePage({
     : (customerLeadsQuery.data?.items ?? []);
   const latestLead =
     [...customerLeads].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null;
+  const testDriveLead =
+    [...customerLeads]
+      .filter(
+        (lead) =>
+          lead.assignedSalesStaffId && lead.status !== 'WON' && lead.status !== 'LOST',
+      )
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null;
   const activityQueries = useQueries({
     queries: customerLeads.map((lead) => ({
       queryKey: ['sales', 'lead-activities', user?.id, lead.id],
@@ -786,12 +793,18 @@ export function CustomerProfilePage({
                 <p className="p-4 text-[12px] text-muted">Chưa có lịch lái thử.</p>
               )}
               <div className="border-t border-line p-4">
-                <Link
-                  to={`/staff/sales/leads?customerId=${encodeURIComponent(customerId)}`}
-                  className="text-[11.5px] font-bold text-brand-700 hover:underline"
-                >
-                  Mở Lead để đặt lịch lái thử
-                </Link>
+                {canWrite && !demoOnly ? (
+                  <Link
+                    to={
+                      testDriveLead
+                        ? `/staff/sales/test-drives?leadId=${encodeURIComponent(testDriveLead.id)}&new=1`
+                        : '/staff/sales/test-drives?new=1'
+                    }
+                    className="text-[11.5px] font-bold text-brand-700 hover:underline"
+                  >
+                    Đặt lịch lái thử
+                  </Link>
+                ) : null}
               </div>
             </Card>
           ) : null}

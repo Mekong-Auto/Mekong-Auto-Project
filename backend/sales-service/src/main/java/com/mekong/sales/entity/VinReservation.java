@@ -36,6 +36,8 @@ public class VinReservation {
     private OffsetDateTime expiresAt;
     @Column(name = "release_reason", length = 500)
     private String releaseReason;
+    @Column(name = "note", length = 500)
+    private String note;
     @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -88,6 +90,8 @@ public class VinReservation {
     public VinReservationStatus getStatus() { return status; }
     public OffsetDateTime getExpiresAt() { return expiresAt; }
     public String getReleaseReason() { return releaseReason; }
+    public String getNote() { return note; }
+    public void setNote(String value) { note = value; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
 }

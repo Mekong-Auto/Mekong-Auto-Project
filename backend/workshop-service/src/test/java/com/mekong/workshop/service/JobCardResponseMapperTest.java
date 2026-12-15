@@ -19,11 +19,12 @@ import org.mockito.ArgumentMatchers;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JobCardResponseMapperTest {
@@ -59,15 +60,16 @@ class JobCardResponseMapperTest {
         task.setBayId((short) 7);
         task.setTechnicianId(technicianId);
         task.setTaskName("Brake inspection");
-        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task));
+        when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of(task));
 
         ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn((short) 7);
         when(bay.getBayNumber()).thenReturn("BAY-07");
-        when(bayRepository.findById((short) 7)).thenReturn(Optional.of(bay));
+        when(bayRepository.findAllById(ArgumentMatchers.<Iterable<Short>>any())).thenReturn(List.of(bay));
         when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of(
                 new WorkshopPersonnel(advisorId, "Advisor Demo", "SERVICE_ADVISOR"),
                 new WorkshopPersonnel(technicianId, "Technician Demo", "TECHNICIAN")));
-        when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of(
+        when(historyRepository.findByJobCardIdInOrderByChangedAtAscIdAsc(List.of(jobCardId))).thenReturn(List.of(
                 new JobCardStatusHistory(1L, jobCardId, "INTAKE", promisedAt.minusHours(1), "advisor")));
 
         JobCardResponse response = mapper.toResponse(jobCard);
@@ -98,13 +100,14 @@ class JobCardResponseMapperTest {
         activeTask.setBayId((short) 7);
         activeTask.setTaskName("Z active task");
         activeTask.setStatus("IN_PROGRESS");
-        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(completedTask, activeTask));
+        when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of(completedTask, activeTask));
 
         ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn((short) 7);
         when(bay.getBayNumber()).thenReturn("BAY-07");
-        when(bayRepository.findById((short) 7)).thenReturn(Optional.of(bay));
+        when(bayRepository.findAllById(ArgumentMatchers.<Iterable<Short>>any())).thenReturn(List.of(bay));
         when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
-        when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of());
+        when(historyRepository.findByJobCardIdInOrderByChangedAtAscIdAsc(List.of(jobCardId))).thenReturn(List.of());
 
         assertEquals("BAY-07", mapper.toResponse(jobCard).bayNumber());
     }
@@ -117,10 +120,10 @@ class JobCardResponseMapperTest {
         JobCardIntakePhoto photo = new JobCardIntakePhoto(
                 jobCardId, "job-cards/" + jobCardId + "/intake/photo.png",
                 "http://minio:9000/stale/photo.png", "image/png");
-        when(taskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of());
         when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
-        when(historyRepository.findByJobCardIdOrderByChangedAtAscIdAsc(jobCardId)).thenReturn(List.of());
-        when(intakePhotoRepository.findByJobCardIdOrderByCreatedAtAsc(jobCardId)).thenReturn(List.of(photo));
+        when(historyRepository.findByJobCardIdInOrderByChangedAtAscIdAsc(List.of(jobCardId))).thenReturn(List.of());
+        when(intakePhotoRepository.findByJobCardIdInOrderByCreatedAtAsc(List.of(jobCardId))).thenReturn(List.of(photo));
         when(minioStorageService.publicUrlForObject(photo.getObjectKey()))
                 .thenReturn("http://192.168.1.15:9000/mekong-workshop/" + photo.getObjectKey());
 
@@ -128,5 +131,30 @@ class JobCardResponseMapperTest {
 
         assertEquals(List.of("http://192.168.1.15:9000/mekong-workshop/" + photo.getObjectKey()),
                 response.intakePhotos());
+    }
+
+    @Test
+    void loadsRelatedDataOnceForMultipleJobCards() {
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        List<UUID> cardIds = List.of(firstId, secondId);
+        when(taskRepository.findByJobCardIdIn(cardIds)).thenReturn(List.of());
+        when(bayRepository.findAllById(ArgumentMatchers.<Iterable<Short>>any())).thenReturn(List.of());
+        when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
+        when(historyRepository.findByJobCardIdInOrderByChangedAtAscIdAsc(cardIds)).thenReturn(List.of());
+        when(quotationRepository.findByJobCardIdIn(cardIds)).thenReturn(List.of());
+        when(intakePhotoRepository.findByJobCardIdInOrderByCreatedAtAsc(cardIds)).thenReturn(List.of());
+
+        JobCard first = new JobCard();
+        first.setId(firstId);
+        JobCard second = new JobCard();
+        second.setId(secondId);
+        List<JobCardResponse> responses = mapper.toResponses(List.of(first, second));
+
+        assertEquals(2, responses.size());
+        verify(taskRepository, times(1)).findByJobCardIdIn(cardIds);
+        verify(historyRepository, times(1)).findByJobCardIdInOrderByChangedAtAscIdAsc(cardIds);
+        verify(quotationRepository, times(1)).findByJobCardIdIn(cardIds);
+        verify(intakePhotoRepository, times(1)).findByJobCardIdInOrderByCreatedAtAsc(cardIds);
     }
 }

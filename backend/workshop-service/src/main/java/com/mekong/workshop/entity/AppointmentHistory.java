@@ -52,6 +52,15 @@ public class AppointmentHistory {
     @Column(length = 1000)
     private String reason;
 
+    @Column(name = "early_minutes")
+    private Integer earlyMinutes;
+
+    @Column(name = "late_minutes")
+    private Integer lateMinutes;
+
+    @Column(name = "punctuality_status", length = 16)
+    private String punctualityStatus;
+
     @Column(name = "changed_at", nullable = false)
     @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime changedAt;

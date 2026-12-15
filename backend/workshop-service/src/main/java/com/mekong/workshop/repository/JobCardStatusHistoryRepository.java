@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface JobCardStatusHistoryRepository extends JpaRepository<JobCardStatusHistory, Long> {
 
     List<JobCardStatusHistory> findByJobCardIdOrderByChangedAtAscIdAsc(UUID jobCardId);
+
+    List<JobCardStatusHistory> findByJobCardIdInOrderByChangedAtAscIdAsc(List<UUID> jobCardIds);
 }

@@ -2,6 +2,7 @@ export type Role =
   | 'CUSTOMER'
   | 'CAR_SALES_STAFF'
   | 'SERVICE_ADVISOR'
+  | 'WARRANTY_SPECIALIST'
   | 'FOREMAN_QC'
   | 'TECHNICIAN'
   | 'WAREHOUSE_STAFF'
@@ -17,6 +18,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   CUSTOMER: 'Khách hàng',
   CAR_SALES_STAFF: 'Tư vấn bán xe',
   SERVICE_ADVISOR: 'Cố vấn dịch vụ',
+  WARRANTY_SPECIALIST: 'Chuyên viên bảo hành',
   FOREMAN_QC: 'Quản đốc xưởng / QC',
   TECHNICIAN: 'Kỹ thuật viên',
   WAREHOUSE_STAFF: 'Thủ kho phụ tùng',
@@ -31,6 +33,7 @@ export const ROLE_DEFAULT_ROUTE: Record<Role, string> = {
   CUSTOMER: '/customer/garage',
   CAR_SALES_STAFF: '/staff/sales/leads',
   SERVICE_ADVISOR: '/staff/service/reception',
+  WARRANTY_SPECIALIST: '/staff/service/warranty',
   FOREMAN_QC: '/staff/service/kanban',
   TECHNICIAN: '/staff/service/tasks',
   WAREHOUSE_STAFF: '/staff/parts/inventory',
@@ -45,6 +48,7 @@ export const ROLE_PORTAL: Record<Role, PortalKind> = {
   CUSTOMER: 'customer',
   CAR_SALES_STAFF: 'staff',
   SERVICE_ADVISOR: 'staff',
+  WARRANTY_SPECIALIST: 'staff',
   FOREMAN_QC: 'staff',
   TECHNICIAN: 'staff',
   WAREHOUSE_STAFF: 'staff',

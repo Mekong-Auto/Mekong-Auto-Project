@@ -15,6 +15,7 @@ public class CreateVinReservationRequest {
     private UUID leadId;
     private UUID quotationId;
     private String vin;
+    private String note;
     private VinHoldType holdType = VinHoldType.STOCK_HOLD;
 
     @NotNull public UUID getLeadId() { return leadId; }
@@ -24,6 +25,18 @@ public class CreateVinReservationRequest {
     @NotNull @Pattern(regexp = VIN_PATTERN)
     public String getVin() { return vin; }
     public void setVin(String value) { vin = normalizeVin(value); }
+    @jakarta.validation.constraints.Size(max = 500)
+    public String getNote() { return note; }
+    public void setNote(JsonNode value) {
+        if (value == null || value.isNull()) {
+            note = null;
+        } else {
+            if (!value.isTextual() || value.textValue().indexOf(0) >= 0) {
+                throw new IllegalArgumentException("Invalid note");
+            }
+            note = value.textValue().isBlank() ? null : value.textValue().strip();
+        }
+    }
     public VinHoldType getHoldType() { return holdType; }
     public void setHoldType(JsonNode value) {
         if (value == null || !value.isTextual()) throw new IllegalArgumentException("Invalid holdType");

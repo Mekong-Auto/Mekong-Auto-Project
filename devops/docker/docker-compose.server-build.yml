@@ -1,0 +1,71 @@
+# =============================================================================
+# MEKONG AUTO 3S - AZURE VM LOCAL BUILD OVERRIDE COMPOSE (SV10 DEVOPS)
+# Used ONLY by devops/scripts/deploy-azure-remote.sh when building changed
+# services directly on the Azure VM ($0.00 cost, zero GHCR dependency).
+# Usage on Azure VM:
+#   docker compose -f devops/docker/docker-compose.yml \
+#     -f devops/docker/docker-compose.server.yml \
+#     -f devops/docker/docker-compose.server-build.yml \
+#     --profile frontend --env-file devops/docker/.env build <service>
+# =============================================================================
+services:
+  customer-portal:
+    build:
+      context: ../../frontend
+      dockerfile: ../devops/docker/frontend.server.Dockerfile
+      args:
+        PORTAL_APP: customer-portal
+        VITE_AUTH_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_SALES_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_VEHICLE_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WORKSHOP_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_PARTS_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_FINANCE_API_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WS_URL: wss://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_CUSTOMER_PORTAL_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_STAFF_PORTAL_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_ADMIN_PORTAL_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+
+  staff-portal:
+    build:
+      context: ../../frontend
+      dockerfile: ../devops/docker/frontend.server.Dockerfile
+      args:
+        PORTAL_APP: staff-portal
+        VITE_AUTH_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_SALES_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_VEHICLE_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WORKSHOP_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_PARTS_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_FINANCE_API_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WS_URL: wss://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_CUSTOMER_PORTAL_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_STAFF_PORTAL_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_ADMIN_PORTAL_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+
+  admin-portal:
+    build:
+      context: ../../frontend
+      dockerfile: ../devops/docker/frontend.server.Dockerfile
+      args:
+        PORTAL_APP: admin-portal
+        VITE_AUTH_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_SALES_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_VEHICLE_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WORKSHOP_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_PARTS_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_FINANCE_API_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_WS_URL: wss://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_CUSTOMER_PORTAL_URL: https://${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_STAFF_PORTAL_URL: https://staff.${BASE_DOMAIN:-mekongauto3s.id.vn}
+        VITE_ADMIN_PORTAL_URL: https://admin.${BASE_DOMAIN:-mekongauto3s.id.vn}
+
+  mobile-web:
+    build:
+      context: ../../mobile-app
+      dockerfile: ../devops/docker/mobile-web.server.Dockerfile
+      args:
+        EXPO_PUBLIC_USE_MOCK_API: ${MOBILE_WEB_USE_MOCK_API:-true}
+        EXPO_PUBLIC_USE_MOCK_SOCKET: ${MOBILE_WEB_USE_MOCK_SOCKET:-true}
+        EXPO_PUBLIC_API_BASE_URL: https://api.${BASE_DOMAIN:-mekongauto3s.id.vn}/api/v1
+        EXPO_PUBLIC_WS_URL: wss://api.${BASE_DOMAIN:-mekongauto3s.id.vn}/ws/service-progress

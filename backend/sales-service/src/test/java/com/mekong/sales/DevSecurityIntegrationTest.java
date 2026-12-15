@@ -116,6 +116,17 @@ class DevSecurityIntegrationTest {
         mvc.perform(get("/api/v1/sales/test-only/actor")).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void vehicleCatalogReadIsLimitedToSalesRoles() throws Exception {
+        String path = "/api/v1/sales/vehicle-catalog/models";
+        for (String role : new String[]{"CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER"}) {
+            mvc.perform(get(path).header("X-Dev-User-Id", USER).header("X-Dev-Role", role))
+                    .andExpect(status().isNotFound());
+        }
+        mvc.perform(get(path).header("X-Dev-User-Id", USER).header("X-Dev-Role", "CUSTOMER"))
+                .andExpect(status().isForbidden());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "SALES_STAFF", "ROLE_CAR_SALES_STAFF", "UNKNOWN", ""})
     void rejectsUnsupportedRoles(String role) throws Exception {

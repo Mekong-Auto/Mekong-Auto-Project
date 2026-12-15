@@ -31,7 +31,7 @@ public class Reception {
     @Column(name = "reception_type", nullable = false, length = 16)
     private String receptionType;
 
-    @Column(name = "appointment_id", unique = true)
+    @Column(name = "appointment_id")
     private UUID appointmentId;
 
     @Column(nullable = false, length = 17)
