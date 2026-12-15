@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import {
@@ -93,7 +93,7 @@ const STATUS_LABEL: Record<
 const HOUR_START = 8;
 const HOUR_END = 18;
 const SLOT_HEIGHT = 68;
-const TEST_DRIVE_SLOT_MINUTES = 15;
+const TEST_DRIVE_SLOT_MINUTES = 60;
 const TEST_DRIVE_TIME_SLOTS = Array.from(
   { length: ((HOUR_END - HOUR_START) * 60) / TEST_DRIVE_SLOT_MINUTES },
   (_, index) => {
@@ -119,14 +119,14 @@ function nextAvailableAppointment(now = new Date()) {
     next.getMinutes() + TEST_DRIVE_SLOT_MINUTES - (next.getMinutes() % TEST_DRIVE_SLOT_MINUTES),
   );
   if (next.getHours() < HOUR_START) {
-    next.setHours(HOUR_START);
+    next.setHours(HOUR_START, 0, 0, 0);
   } else if (next.getHours() >= HOUR_END) {
     next.setDate(next.getDate() + 1);
-    next.setHours(HOUR_START);
+    next.setHours(HOUR_START, 0, 0, 0);
   }
   return {
     appointmentDate: localDateKey(next),
-    appointmentTime: `${String(next.getHours()).padStart(2, '0')}:00`,
+    appointmentTime: `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`,
   };
 }
 
@@ -287,6 +287,7 @@ export function TestDrivesPage() {
   const leadsQuery = useLeadMetrics(LEAD_FILTERS, apiReady);
   const assigneesQuery = useLeadAssignees(apiReady);
   const createMutation = useCreateTestDrive();
+  const resetCreateMutation = createMutation.reset;
   const patchMutation = usePatchTestDrive();
   const uploadMutation = useUploadTestDriveLicenseImage();
   const resetUploadMutation = uploadMutation.reset;
@@ -323,8 +324,9 @@ export function TestDrivesPage() {
   const rows = appointmentsQuery.data?.items ?? EMPTY_TEST_DRIVES;
   const slotDurationMinutes = useMemo(() => configuredTestDriveSlotMinutes(rows), [rows]);
   const leads = leadsQuery.data?.items ?? EMPTY_LEADS;
-  const eligibleLeads = leads.filter(
-    (lead) => lead.assignedSalesStaffId && lead.status !== 'WON' && lead.status !== 'LOST',
+  const eligibleLeads = useMemo(
+    () => leads.filter((lead) => lead.assignedSalesStaffId && lead.status !== 'WON' && lead.status !== 'LOST'),
+    [leads],
   );
   const leadsById = useMemo(() => new Map(leads.map((lead) => [lead.id, lead])), [leads]);
   const staffById = useMemo(
@@ -357,15 +359,6 @@ export function TestDrivesPage() {
     resetUploadMutation();
     if (licenseFileInputRef.current) licenseFileInputRef.current.value = '';
   }, [resetUploadMutation, routeLeadId]);
-
-  useEffect(() => {
-    if (searchParams.get('new') === '1') {
-      setCreateOpen(true);
-      const nextParams = new URLSearchParams(searchParams);
-      nextParams.delete('new');
-      setSearchParams(nextParams, { replace: true });
-    }
-  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!licenseFile) {
@@ -422,10 +415,10 @@ export function TestDrivesPage() {
   const cancelledCount = rows.filter((row) => row.status === 'CANCELLED').length;
   const selectedLead = eligibleLeads.find((lead) => lead.id === form.leadId);
   const selectedLeadEmail = selectedLead?.customer?.email ?? selectedLead?.contactEmail ?? '';
-  const getAvailableTime = (date: string, leadId: string, vin: string) => {
+  const getAvailableTime = useCallback((date: string, leadId: string, vin: string) => {
     const staffId = eligibleLeads.find((lead) => lead.id === leadId)?.assignedSalesStaffId;
     return firstAvailableTestDriveTime(date, rows, vin, staffId, slotDurationMinutes);
-  };
+  }, [eligibleLeads, rows, slotDurationMinutes]);
 
   const moveCalendar = (direction: -1 | 1) => {
     if (calendarScale === 'DAY') {
@@ -437,16 +430,16 @@ export function TestDrivesPage() {
     }
   };
 
-  const clearLicenseFile = () => {
+  const clearLicenseFile = useCallback(() => {
     setLicenseFile(null);
     setUploadedLicenseImage(null);
-    uploadMutation.reset();
-    createMutation.reset();
+    resetUploadMutation();
+    resetCreateMutation();
     setFormError('');
     if (licenseFileInputRef.current) licenseFileInputRef.current.value = '';
-  };
+  }, [resetCreateMutation, resetUploadMutation]);
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     const nextForm = initialForm(searchParams.get('leadId') ?? '');
     setForm({
       ...nextForm,
@@ -454,7 +447,16 @@ export function TestDrivesPage() {
     });
     clearLicenseFile();
     setCreateOpen(true);
-  };
+  }, [clearLicenseFile, getAvailableTime, searchParams]);
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      if (canWriteAppointments) openCreate();
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('new');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [canWriteAppointments, openCreate, searchParams, setSearchParams]);
 
   const createAppointment = () => {
     const appointmentDate = parseTestDriveDateAndTime(form.appointmentDate, form.appointmentTime);
@@ -468,6 +470,18 @@ export function TestDrivesPage() {
     }
     if (!appointmentDate || appointmentDate <= new Date()) {
       setFormError('Vui lòng chọn ngày và khung giờ hợp lệ trong tương lai.');
+      return;
+    }
+    if (
+      hasTestDriveConflict(
+        rows,
+        appointmentDate,
+        form.vin,
+        selectedLead?.assignedSalesStaffId,
+        slotDurationMinutes,
+      )
+    ) {
+      setFormError('Xe hoặc nhân viên phụ trách đã có lịch trong khung giờ này. Vui lòng chọn giờ khác.');
       return;
     }
     if (
@@ -970,7 +984,7 @@ export function TestDrivesPage() {
       </Card>
 
       <Modal
-        open={createOpen}
+        open={createOpen && canWriteAppointments}
         onClose={() => setCreateOpen(false)}
         title="Đăng ký lịch lái thử"
         fitViewport
@@ -1082,11 +1096,32 @@ export function TestDrivesPage() {
                 value={form.vin}
                 onChange={(event) => {
                   const vin = event.target.value.toUpperCase();
-                  setForm((current) => ({
-                    ...current,
-                    vin,
-                    appointmentTime: getAvailableTime(current.appointmentDate, current.leadId, vin),
-                  }));
+                  setForm((current) => {
+                    const currentAppointment = parseTestDriveDateAndTime(
+                      current.appointmentDate,
+                      current.appointmentTime,
+                    );
+                    const staffId = eligibleLeads.find(
+                      (lead) => lead.id === current.leadId,
+                    )?.assignedSalesStaffId;
+                    const keepCurrentTime =
+                      currentAppointment !== null &&
+                      currentAppointment > new Date() &&
+                      !hasTestDriveConflict(
+                        rows,
+                        currentAppointment,
+                        vin,
+                        staffId,
+                        slotDurationMinutes,
+                      );
+                    return {
+                      ...current,
+                      vin,
+                      appointmentTime: keepCurrentTime
+                        ? current.appointmentTime
+                        : getAvailableTime(current.appointmentDate, current.leadId, vin),
+                    };
+                  });
                   setFormError('');
                 }}
                 placeholder="Nhập VIN 17 ký tự"
@@ -1112,10 +1147,19 @@ export function TestDrivesPage() {
                 }}
               />
             </Field>
+            <Field label="Giờ lái thử" required hint="Nhập giờ hoặc chọn một khung giờ gợi ý bên dưới.">
+              <Input
+                type="time"
+                step={60}
+                value={form.appointmentTime}
+                onChange={(event) => {
+                  setForm((current) => ({ ...current, appointmentTime: event.target.value }));
+                  setFormError('');
+                }}
+              />
+            </Field>
             <div className="space-y-2">
-              <p className="text-[11.5px] font-bold text-ink">
-                Khung giờ <span className="text-red-500">*</span>
-              </p>
+              <p className="text-[11.5px] font-bold text-ink">Khung giờ gợi ý</p>
               <div className="grid max-h-64 grid-cols-2 gap-3 overflow-y-auto pr-1">
                 {TEST_DRIVE_TIME_SLOTS.map((time) => {
                   const candidate = parseTestDriveDateAndTime(form.appointmentDate, time);
@@ -1124,7 +1168,7 @@ export function TestDrivesPage() {
                     !candidate ||
                     candidate <= new Date() ||
                     hasTestDriveConflict(rows, candidate, form.vin, staffId, slotDurationMinutes);
-                  const endMinutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + TEST_DRIVE_SLOT_MINUTES;
+                  const endMinutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + slotDurationMinutes;
                   const label = `${time} – ${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
                   return (
                     <button
@@ -1148,7 +1192,7 @@ export function TestDrivesPage() {
                 })}
               </div>
               <p className="text-[11px] text-muted">
-                Mỗi khung giờ kéo dài 15 phút. Hệ thống xác nhận xe và nhân viên còn trống khi lưu.
+                Mỗi khung giờ kéo dài {slotDurationMinutes} phút. Hệ thống xác nhận xe và nhân viên còn trống khi lưu.
               </p>
             </div>
           </section>

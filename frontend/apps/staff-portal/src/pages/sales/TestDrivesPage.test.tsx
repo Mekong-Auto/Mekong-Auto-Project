@@ -132,6 +132,8 @@ vi.mock('../../features/sales/hooks/use-leads', () => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  mockHooks.auth.user.roles = ['CAR_SALES_STAFF'];
   mockHooks.createMutation.isError = false;
   mockHooks.createMutation.error = null;
 });
@@ -168,14 +170,68 @@ describe('TestDrivesPage booking form', () => {
     const timeSlots = screen.getAllByRole('button').filter((button) =>
       /^\d{2}:\d{2} – \d{2}:\d{2}$/.test(button.textContent ?? ''),
     );
-    expect(timeSlots).toHaveLength(40);
+    expect(timeSlots).toHaveLength(10);
     expect(
-      (screen.getByRole('button', { name: '08:00 – 08:15' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: '08:00 – 09:00' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(screen.getByRole('button', { name: '08:15 – 08:30' })).toBeTruthy();
-    const slot = screen.getByRole('button', { name: '09:00 – 09:15' });
+    expect(screen.getByRole('button', { name: '09:00 – 10:00' })).toBeTruthy();
+    expect(screen.getByText(/Mỗi khung giờ kéo dài 60 phút/)).toBeTruthy();
+    const timeInput = screen.getByLabelText(/Giờ lái thử/) as HTMLInputElement;
+    fireEvent.change(timeInput, { target: { value: '09:15' } });
+    expect(timeInput.value).toBe('09:15');
+    const slot = screen.getByRole('button', { name: '09:00 – 10:00' });
     fireEvent.click(slot);
     expect(slot.getAttribute('aria-pressed')).toBe('true');
+    expect(timeInput.value).toBe('09:00');
+  });
+
+  it('rounds the default slot forward and preserves a chosen time while entering a VIN', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 0, 1, 9, 20));
+    render(
+      <MemoryRouter initialEntries={['/staff/sales/test-drives?new=1']}>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: '10:00 – 11:00' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    fireEvent.change(screen.getByLabelText(/Ngày lái thử/), { target: { value: '2099-12-01' } });
+    const selectedSlot = screen.getByRole('button', { name: '13:00 – 14:00' });
+    fireEvent.click(selectedSlot);
+    fireEvent.change(screen.getByLabelText(/VIN xe lái thử/), {
+      target: { value: 'MR2KUAA94N0040869' },
+    });
+
+    expect(selectedSlot.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('resets the default slot to opening time when rounding before business hours', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 0, 1, 7, 20));
+    render(
+      <MemoryRouter initialEntries={['/staff/sales/test-drives?new=1']}>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: '08:00 – 09:00' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('does not open the create form for a read-only manager on the new route', () => {
+    mockHooks.auth.user.roles = ['GENERAL_MANAGER'];
+    render(
+      <MemoryRouter initialEntries={['/staff/sales/test-drives?new=1']}>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('dialog', { name: 'Đăng ký lịch lái thử' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Đăng ký lịch mới/ })).toBeNull();
   });
 
   it('explains the backend reason when a booked slot conflicts', () => {
