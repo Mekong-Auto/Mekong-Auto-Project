@@ -35,11 +35,11 @@ interface MyTask {
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const role = user?.roles[0];
+  const roles = (user?.roles ?? []).map((item) => (item.startsWith('ROLE_') ? item.slice(5) : item));
+  const role = roles[0];
   const can = (permission: string) => user?.permissions.includes(permission) ?? false;
   // BE chỉ mở /dashboard/summary cho cố vấn và quản đốc.
-  const canViewSummary =
-    user?.roles.some((item) => item === 'SERVICE_ADVISOR' || item === 'FOREMAN_QC') ?? false;
+  const canViewSummary = roles.some((item) => item === 'SERVICE_ADVISOR' || item === 'FOREMAN_QC');
 
   const jobsQuery = useQuery({
     queryKey: ['staff-job-cards'],

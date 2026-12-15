@@ -23,15 +23,15 @@ import {
   Textarea,
 } from '@mekong/ui';
 import { formatDate, formatDateTime } from '@mekong/ui';
-import { statusOf } from '../../shared/lib/status';
+import { warrantyStatusOf } from '../../shared/lib/warranty-status';
 import { FilterBar } from '../../shared/components/filter-bar';
 import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 import { DatePicker } from '../../shared/components/date-picker';
 import { cn } from '@mekong/ui';
 
-type Filter = 'ALL' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'PAID';
+type Filter = 'ALL' | 'SUBMITTED' | 'OPEN' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
-const FLOW = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'PAID', 'CLOSED'];
+const FLOW = ['SUBMITTED', 'OPEN', 'PENDING_APPROVAL', 'APPROVED'];
 
 const EMPTY_FORM = { vin: '', customerName: '', issue: '' };
 
@@ -78,11 +78,11 @@ export function WarrantyClaimsPage() {
   });
 
   const statusMutation = useMutation({
-    mutationFn: (input: { claim: StaffWarrantyClaim; status: string }) =>
-      updateStaffWarrantyClaimStatus(input.claim.id, input.status),
+    mutationFn: (input: { claim: StaffWarrantyClaim; status: string; reason?: string }) =>
+      updateStaffWarrantyClaimStatus(input.claim.id, input.status, input.reason),
     onSuccess: (claim) => {
       void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
-      notify(`Hồ sơ #${claim.id} → ${statusOf(claim.status).label}.`);
+      notify(`Hồ sơ #${claim.id} → ${warrantyStatusOf(claim.status).label}.`);
     },
     onError: (mutationError) => {
       setError(describeWorkshopError(mutationError, 'Không cập nhật được trạng thái hồ sơ.'));
@@ -109,10 +109,26 @@ export function WarrantyClaimsPage() {
     },
   });
 
+  const updateStatus = (claim: StaffWarrantyClaim, status: string) => {
+    let reason: string | undefined;
+    if (status === 'REJECTED') {
+      const rawReason = window.prompt('Nhập lý do từ chối hồ sơ bảo hành:');
+      if (!rawReason || !rawReason.trim()) {
+        setError('Cần nhập lý do khi từ chối hồ sơ bảo hành.');
+        setFlash(null);
+        return;
+      }
+      reason = rawReason.trim();
+    }
+    statusMutation.mutate({ claim, status, reason });
+  };
+
   const submitted = claims.filter((row) => row.status === 'SUBMITTED').length;
-  const reviewing = claims.filter((row) => row.status === 'UNDER_REVIEW').length;
+  const inProgress = claims.filter((row) => row.status === 'OPEN' || row.status === 'PENDING_APPROVAL').length;
   const approved = claims.filter((row) => row.status === 'APPROVED').length;
-  const paid = claims.filter((row) => row.status === 'PAID' || row.status === 'CLOSED').length;
+  const rejectedOrClosed = claims.filter(
+    (row) => row.status === 'REJECTED' || row.status === 'COMPLETED' || row.status === 'CLOSED' || row.status === 'CANCELLED',
+  ).length;
   const stepIndex = selected ? FLOW.indexOf(selected.status) : -1;
 
   return (
@@ -120,11 +136,11 @@ export function WarrantyClaimsPage() {
       <PageHeader
         eyebrow="Bảo hành & triệu hồi · Chuyên viên bảo hành"
         title="Hồ sơ bảo hành"
-        sub="Lập hồ sơ claim, gửi hãng và theo dõi duyệt/chi trả trên workshop-service."
+        sub="Lập hồ sơ claim, gửi hãng và theo dõi duyệt/từ chối trên workshop-service."
         actions={
           <>
             <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
-              {submitted + reviewing} đang xử lý
+              {submitted + inProgress} đang xử lý
             </Badge>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus size={15} /> Lập hồ sơ
@@ -146,10 +162,10 @@ export function WarrantyClaimsPage() {
 
       <div className="grid gap-3 sm:grid-cols-4">
         {[
-          { label: 'Chờ gửi hãng', value: submitted, hint: 'Hồ sơ mới lập' },
-          { label: 'Hãng đang duyệt', value: reviewing, hint: 'Đã gửi hãng' },
-          { label: 'Được bảo hành', value: approved, hint: 'Chờ chi trả' },
-          { label: 'Đã chi trả', value: paid, hint: 'Đã đóng hoặc đã trả' },
+          { label: 'Chờ xử lý', value: submitted, hint: 'Hồ sơ mới lập' },
+          { label: 'Đang xử lý', value: inProgress, hint: 'Đang mở / chờ duyệt' },
+          { label: 'Được bảo hành', value: approved, hint: 'Hãng đã duyệt' },
+          { label: 'Từ chối / đã đóng', value: rejectedOrClosed, hint: 'Từ chối, hoàn tất hoặc hủy' },
         ].map((item) => (
           <Card key={item.label} className="p-4">
             <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">{item.label}</p>
@@ -164,7 +180,7 @@ export function WarrantyClaimsPage() {
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="Tìm mã hồ sơ, VIN, khách…"
+            placeholder="Tìm mã hồ sơ, VIN, khách."
             className="w-full min-w-44 flex-1 sm:max-w-80"
           />
           <div className="w-40">
@@ -189,16 +205,17 @@ export function WarrantyClaimsPage() {
             </Button>
           ) : null}
         </div>
-        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+        <div className="flex w-full items-center gap-2 overflow-x-auto border-t border-line/70 pt-2">
           <Segmented
             value={filter}
             onChange={setFilter}
             items={[
               { id: 'ALL', label: 'Tất cả', count: claims.length },
-              { id: 'SUBMITTED', label: 'Chờ gửi' },
-              { id: 'UNDER_REVIEW', label: 'Đang duyệt' },
-              { id: 'APPROVED', label: 'Được duyệt' },
-              { id: 'PAID', label: 'Đã trả' },
+              { id: 'SUBMITTED', label: 'Chờ xử lý' },
+              { id: 'OPEN', label: 'Đang xử lý' },
+              { id: 'PENDING_APPROVAL', label: 'Chờ duyệt' },
+              { id: 'APPROVED', label: 'Đã duyệt' },
+              { id: 'REJECTED', label: 'Từ chối' },
             ]}
           />
         </div>
@@ -208,7 +225,7 @@ export function WarrantyClaimsPage() {
         {claimsQuery.isPending ? (
           <div className="flex items-center justify-center gap-3 p-10 text-[12px] font-semibold text-muted">
             <span className="size-5 animate-spin rounded-full border-2 border-line border-t-ink" />
-            Đang tải hồ sơ bảo hành…
+            Đang tải hồ sơ bảo hành.
           </div>
         ) : claimsQuery.isError ? (
           <p className="px-4 py-8 text-center text-[12px] text-red-600">
@@ -228,7 +245,7 @@ export function WarrantyClaimsPage() {
                 render: (row) => (
                   <div>
                     <p className="font-mono text-[11px] whitespace-nowrap text-ink">WC-{row.id}</p>
-                    <p className="text-[10.5px] text-muted">{row.claimDate ? formatDate(row.claimDate) : '—'}</p>
+                    <p className="text-[10.5px] text-muted">{row.claimDate ? formatDate(row.claimDate) : '-'}</p>
                   </div>
                 ),
               },
@@ -240,21 +257,21 @@ export function WarrantyClaimsPage() {
               {
                 key: 'customer',
                 header: 'Khách hàng',
-                render: (row) => <span className="font-semibold text-ink">{row.customerName ?? '—'}</span>,
+                render: (row) => <span className="font-semibold text-ink">{row.customerName ?? '-'}</span>,
               },
               {
                 key: 'issue',
                 header: 'Nội dung',
                 render: (row) => (
-                  <span className="line-clamp-2 max-w-[320px] text-[11.5px] text-ink-3">{row.issueDescription ?? '—'}</span>
+                  <span className="line-clamp-2 max-w-[320px] text-[11.5px] text-ink-3">{row.issueDescription ?? '-'}</span>
                 ),
               },
               {
                 key: 'status',
                 header: 'Trạng thái',
                 render: (row) => (
-                  <Badge tone={statusOf(row.status).tone} className="whitespace-nowrap">
-                    {statusOf(row.status).label}
+                  <Badge tone={warrantyStatusOf(row.status).tone} className="whitespace-nowrap">
+                    {warrantyStatusOf(row.status).label}
                   </Badge>
                 ),
               },
@@ -277,52 +294,50 @@ export function WarrantyClaimsPage() {
         open={Boolean(selected)}
         onClose={() => setSelectedId(null)}
         title={selected ? `Hồ sơ WC-${selected.id}` : ''}
-        sub={selected ? `${selected.vin} · lập ${selected.claimDate ? formatDate(selected.claimDate) : '—'}` : undefined}
+        sub={selected ? `${selected.vin} · lập ${selected.claimDate ? formatDate(selected.claimDate) : '-'}` : undefined}
         width="lg"
         footer={
           selected ? (
             <div className="flex flex-wrap justify-end gap-2">
               {selected.status === 'SUBMITTED' ? (
                 <Button
+                  variant="outline"
                   disabled={statusMutation.isPending}
-                  onClick={() => statusMutation.mutate({ claim: selected, status: 'UNDER_REVIEW' })}
+                  onClick={() => updateStatus(selected, 'OPEN')}
                 >
-                  <Send size={14} /> Gửi hãng
+                  Nhận xử lý
                 </Button>
               ) : null}
-              {selected.status === 'UNDER_REVIEW' ? (
+              {selected.status === 'SUBMITTED' || selected.status === 'OPEN' ? (
+                <Button
+                  variant="outline"
+                  disabled={statusMutation.isPending}
+                  onClick={() => updateStatus(selected, 'PENDING_APPROVAL')}
+                >
+                  <Send size={14} /> Gửi duyệt
+                </Button>
+              ) : null}
+              {selected.status === 'SUBMITTED' || selected.status === 'OPEN' || selected.status === 'PENDING_APPROVAL' ? (
                 <>
                   <Button
                     variant="outline"
                     disabled={statusMutation.isPending}
-                    onClick={() => statusMutation.mutate({ claim: selected, status: 'REJECTED' })}
+                    onClick={() => updateStatus(selected, 'REJECTED')}
                   >
                     <XCircle size={14} /> Từ chối
                   </Button>
                   <Button
                     disabled={statusMutation.isPending}
-                    onClick={() => statusMutation.mutate({ claim: selected, status: 'APPROVED' })}
+                    onClick={() => updateStatus(selected, 'APPROVED')}
                   >
-                    <CheckCircle2 size={14} /> Hãng duyệt
+                    <CheckCircle2 size={14} /> Duyệt hồ sơ
                   </Button>
                 </>
               ) : null}
-              {selected.status === 'APPROVED' ? (
-                <Button
-                  disabled={statusMutation.isPending}
-                  onClick={() => statusMutation.mutate({ claim: selected, status: 'PAID' })}
-                >
-                  Xác nhận hãng đã chi trả
-                </Button>
-              ) : null}
-              {selected.status === 'PAID' ? (
-                <Button
-                  variant="outline"
-                  disabled={statusMutation.isPending}
-                  onClick={() => statusMutation.mutate({ claim: selected, status: 'CLOSED' })}
-                >
-                  Đóng hồ sơ
-                </Button>
+              {selected.status !== 'SUBMITTED' &&
+              selected.status !== 'OPEN' &&
+              selected.status !== 'PENDING_APPROVAL' ? (
+                <p className="text-[11px] font-semibold text-muted">Hồ sơ đã ở trạng thái cuối, không còn thao tác chuyển trạng thái.</p>
               ) : null}
             </div>
           ) : null
@@ -330,13 +345,13 @@ export function WarrantyClaimsPage() {
       >
         {selected ? (
           <div className="flex flex-col gap-4">
-            <Badge tone={statusOf(selected.status).tone}>{statusOf(selected.status).label}</Badge>
+            <Badge tone={warrantyStatusOf(selected.status).tone}>{warrantyStatusOf(selected.status).label}</Badge>
 
             <div className="grid gap-2 text-[11.5px] sm:grid-cols-2">
               {[
                 ['VIN', selected.vin],
-                ['Khách hàng', selected.customerName ?? '—'],
-                ['Ngày lập', selected.claimDate ? formatDateTime(selected.claimDate) : '—'],
+                ['Khách hàng', selected.customerName ?? '-'],
+                ['Ngày lập', selected.claimDate ? formatDateTime(selected.claimDate) : '-'],
                 ['Minh chứng', selected.evidenceImages === '[]' ? 'Chưa có ảnh' : 'Có ảnh đính kèm'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-line p-2.5">
@@ -346,14 +361,28 @@ export function WarrantyClaimsPage() {
               ))}
             </div>
 
-            <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.issueDescription ?? '—'}</div>
+            {selected.statusReason ? (
+              <div className="rounded-xl border border-line bg-mist/60 p-3 text-[11.5px]">
+                <p className="text-[10px] tracking-wide text-muted uppercase">Lý do xử lý</p>
+                <p className="mt-1 font-semibold text-ink">{selected.statusReason}</p>
+                {(selected.statusUpdatedBy || selected.statusUpdatedAt) && (
+                  <p className="mt-1 text-[10.5px] text-muted">
+                    {selected.statusUpdatedBy ? `Bởi ${selected.statusUpdatedBy}` : ''}
+                    {selected.statusUpdatedBy && selected.statusUpdatedAt ? ' · ' : ''}
+                    {selected.statusUpdatedAt ? formatDateTime(selected.statusUpdatedAt) : ''}
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.issueDescription ?? '-'}</div>
 
             <div>
               <p className="mb-2 text-[11px] font-bold text-ink">Tiến trình hồ sơ</p>
               <ol className="flex flex-col gap-0">
                 {FLOW.map((step, index) => {
                   const rejected = selected.status === 'REJECTED';
-                  const done = rejected ? step === 'SUBMITTED' || step === 'UNDER_REVIEW' : index <= stepIndex;
+                  const done = rejected ? index === 0 : stepIndex >= 0 && index <= stepIndex;
                   return (
                     <li key={step} className="flex gap-2.5">
                       <div className="flex flex-col items-center">
@@ -368,14 +397,14 @@ export function WarrantyClaimsPage() {
                         {index < FLOW.length - 1 ? <span className="my-0.5 h-4 w-px bg-line" /> : null}
                       </div>
                       <span className={cn('pb-2 text-[11px]', done ? 'font-bold text-ink' : 'text-muted')}>
-                        {statusOf(step).label}
+                        {warrantyStatusOf(step).label}
                       </span>
                     </li>
                   );
                 })}
                 {selected.status === 'REJECTED' ? (
                   <li className="flex items-center gap-2 pl-0.5 text-[11px] font-bold text-red-600">
-                    <XCircle size={12} /> Hãng từ chối — không chi trả
+                    <XCircle size={12} /> Hãng từ chối - không chi trả
                   </li>
                 ) : null}
               </ol>
@@ -426,14 +455,14 @@ export function WarrantyClaimsPage() {
             <Textarea
               value={form.issue}
               onChange={(event) => setForm({ ...form, issue: event.target.value })}
-              placeholder="Mô tả hiện tượng, điều kiện phát sinh…"
+              placeholder="Mô tả hiện tượng, điều kiện phát sinh."
             />
           </Field>
         </div>
       </Modal>
 
       <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; bấm “Gửi hãng” để chuyển UNDER_REVIEW.
+        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; xử lý theo luồng SUBMITTED → OPEN → PENDING_APPROVAL → APPROVED/REJECTED. Từ chối bắt buộc nhập lý do.
       </p>
     </div>
   );

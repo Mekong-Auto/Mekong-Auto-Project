@@ -261,6 +261,9 @@ export interface StaffWarrantyClaim {
   customerName?: string | null;
   issueDescription?: string | null;
   status: string;
+  statusReason?: string | null;
+  statusUpdatedBy?: string | null;
+  statusUpdatedAt?: string | null;
   claimDate?: string | null;
   evidenceImages: string;
 }
@@ -953,11 +956,13 @@ export async function createStaffWarrantyClaim(payload: CreateStaffWarrantyClaim
 export async function updateStaffWarrantyClaimStatus(
   claimId: number,
   status: string,
+  reason?: string,
 ): Promise<StaffWarrantyClaim> {
+  const trimmedReason = reason?.trim();
   const { data } = await staffWorkshopHttp.patch<StaffWarrantyClaim>(
     `/warranty-claims/${claimId}/status`,
     null,
-    { params: { status } },
+    { params: { status, ...(trimmedReason ? { reason: trimmedReason } : {}) } },
   );
   return data;
 }
