@@ -26,4 +26,8 @@ public class RecallCampaignVin {
     private boolean resolved;
     @Column(name = "completion_status", length = 32)
     private String completionStatus;
+    @Column(name = "completed_at")
+    private OffsetDateTime completedAt;
+    @Column(name = "job_card_number", length = 32)
+    private String jobCardNumber;
 }

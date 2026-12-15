@@ -2,6 +2,7 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
+import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
 import com.mekong.workshop.service.VehicleService;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -9,6 +10,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
@@ -46,6 +48,20 @@ class VehicleControllerTest {
 
         assertSame(expected, actual);
         verify(vehicleService).getServiceHistory(VIN, customerId);
+    }
+
+    @Test
+    void forwardsAuthenticatedCustomerIdToWarrantyPolicyLookup() {
+        UUID customerId = UUID.randomUUID();
+        WarrantyPolicyResponseDTO expected = new WarrantyPolicyResponseDTO(
+                true, LocalDate.of(2027, 12, 31), 100000, 25000, 75000, "ELIGIBLE");
+        when(vehicleService.getWarrantyPolicy(VIN, customerId)).thenReturn(expected);
+
+        WarrantyPolicyResponseDTO actual =
+                controller.getWarrantyPolicy(VIN, customerAuthentication(customerId));
+
+        assertSame(expected, actual);
+        verify(vehicleService).getWarrantyPolicy(VIN, customerId);
     }
 
     private UsernamePasswordAuthenticationToken customerAuthentication(UUID customerId) {

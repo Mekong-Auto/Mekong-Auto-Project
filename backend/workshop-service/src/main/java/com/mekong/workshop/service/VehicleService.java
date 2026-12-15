@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
+import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
@@ -11,6 +12,8 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.repository.WarrantyPolicyRepository;
+import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -33,6 +36,7 @@ public class VehicleService {
     private final ServiceQuotationRepository quotationRepository;
     private final JobTaskRepository jobTaskRepository;
     private final MaintenancePackageRepository maintenancePackageRepository;
+    private WarrantyPolicyRepository warrantyPolicyRepository;
 
     public VehicleService(CustomerVehicleRepository customerVehicleRepository,
                           JobCardRepository jobCardRepository,
@@ -65,6 +69,19 @@ public class VehicleService {
                 vehicle.getCustomerId(),
                 vehicle.getCustomerName(),
                 vehicle.getCustomerPhone());
+    }
+
+    public WarrantyPolicyResponseDTO getWarrantyPolicy(String vin, UUID customerId) {
+        CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
+        WarrantyPolicy rule = vehicle.getModelCode() == null || warrantyPolicyRepository == null
+                ? null : warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue(vehicle.getModelCode())
+                        .orElse(null);
+        return WarrantyPolicySummaryService.summarize(vehicle, rule);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setWarrantyPolicyRepository(WarrantyPolicyRepository repository) {
+        this.warrantyPolicyRepository = repository;
     }
 
     public List<VehicleProfileDTO> getMine(UUID customerId) {

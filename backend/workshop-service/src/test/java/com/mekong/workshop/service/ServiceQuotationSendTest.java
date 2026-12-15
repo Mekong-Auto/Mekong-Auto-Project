@@ -6,6 +6,7 @@ import com.mekong.workshop.dto.PartsCatalogItemDTO;
 import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -38,11 +39,12 @@ class ServiceQuotationSendTest {
 
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final PartsClient partsClient = mock(PartsClient.class);
+    private final JobTaskRepository jobTasks = mock(JobTaskRepository.class);
     private final JobCardRepository jobCards = mock(JobCardRepository.class);
     private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
     private final IdentityCustomerClient identityCustomerClient = mock(IdentityCustomerClient.class);
     private final ServiceQuotationService service = new ServiceQuotationService(
-            quotationRepository, mock(JobTaskRepository.class), jobCards,
+            quotationRepository, jobTasks, jobCards,
             new ObjectMapper(), partsClient, mock(JobCardStatusHistoryRepository.class), personnelRepository,
             identityCustomerClient);
 
@@ -68,17 +70,72 @@ class ServiceQuotationSendTest {
     @Test
     void sendsDraftQuotationToCustomer() {
         UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
         ServiceQuotation quotation = new ServiceQuotation();
         quotation.setId(quotationId);
+        quotation.setJobCardId(jobCardId);
         quotation.setStatus("DRAFT");
+        JobCard card = activeJobCard(jobCardId);
         when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
         when(quotationRepository.save(quotation)).thenReturn(quotation);
+        when(jobCards.save(card)).thenReturn(card);
 
         ServiceQuotation sent = service.send(quotationId);
 
         assertEquals("SENT_TO_CUSTOMER", sent.getStatus());
+        assertEquals("QUOTED", card.getStatus());
         assertNotNull(sent.getSentAt());
         verify(quotationRepository).save(quotation);
+        verify(jobCards).save(card);
+    }
+
+    @Test
+    void generalRepairQuotationCannotBeSentBeforeInspectionResult() {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setId(quotationId);
+        quotation.setJobCardId(jobCardId);
+        quotation.setStatus("DRAFT");
+        JobCard card = activeJobCard(jobCardId);
+        card.setServiceType("GENERAL_REPAIR");
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(quotation));
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTasks.findByJobCardId(jobCardId)).thenReturn(List.of());
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.send(quotationId));
+
+        assertEquals("INSPECTION_RESULT_REQUIRED", exception.getCode());
+        assertEquals("DRAFT", quotation.getStatus());
+        verify(quotationRepository, never()).save(any());
+    }
+
+    @Test
+    void approvingQuotationMovesQuotedJobCardToCustomerApproved() {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
+        quotation.setPartsItems("[]");
+        quotation.setTotalPartsCost(BigDecimal.ZERO);
+        JobCard card = activeJobCard(jobCardId);
+        card.setStatus("QUOTED");
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(quotationRepository.saveAndFlush(quotation)).thenReturn(quotation);
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobCards.save(card)).thenReturn(card);
+
+        service.approveAsActor(quotationId, advisorAuthentication(), "Bearer token");
+
+        assertEquals("APPROVED", quotation.getStatus());
+        assertEquals("CUSTOMER_APPROVED", card.getStatus());
+        verify(jobCards).save(card);
     }
 
     @Test
@@ -346,7 +403,7 @@ class ServiceQuotationSendTest {
         service.listForStaff(null, null, null, null, null, authentication);
 
         verify(quotationRepository).findStaffSummaries(
-                false, null, false, null, "%", false, null, false, null);
+                false, "", false, null, "%", false, null, false, null);
     }
 
     @Test

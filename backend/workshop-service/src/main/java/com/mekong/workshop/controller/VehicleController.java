@@ -3,6 +3,7 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
+import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
 import com.mekong.workshop.service.VehicleService;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,12 @@ public class VehicleController {
     @GetMapping("/mine")
     public List<VehicleProfileDTO> getMine(Authentication authentication) {
         return vehicleService.getMine(WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @GetMapping("/{vin}/warranty-policy")
+    public WarrantyPolicyResponseDTO getWarrantyPolicy(
+            @PathVariable(name = "vin") String vin, Authentication authentication) {
+        return vehicleService.getWarrantyPolicy(vin, WorkshopCustomerIdentity.customerId(authentication));
     }
 
     @GetMapping("/{vin}/service-history")

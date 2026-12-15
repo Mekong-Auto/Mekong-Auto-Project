@@ -39,6 +39,9 @@ public class ServiceQuotation {
     @Column(name = "total_parts_cost", nullable = false)
     private BigDecimal totalPartsCost;
 
+    @Column(name = "total_inspection_fee", nullable = false, precision = 15, scale = 2)
+    private BigDecimal totalInspectionFee = BigDecimal.ZERO;
+
     @Column(name = "tax_amount", nullable = false)
     private BigDecimal taxAmount;
 

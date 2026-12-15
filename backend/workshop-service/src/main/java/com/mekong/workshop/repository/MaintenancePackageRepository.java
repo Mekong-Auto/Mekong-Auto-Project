@@ -9,4 +9,5 @@ public interface MaintenancePackageRepository extends JpaRepository<MaintenanceP
     java.util.Optional<MaintenancePackage> findByCodeIgnoreCaseAndActiveTrue(String code);
     List<MaintenancePackage> findByActiveTrueAndMileageMilestone(Integer mileageMilestone);
     List<MaintenancePackage> findByActiveTrueOrderByMileageMilestoneAsc();
+    List<MaintenancePackage> findAllByOrderByMileageMilestoneAsc();
 }
