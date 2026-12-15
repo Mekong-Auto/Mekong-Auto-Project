@@ -17,5 +17,15 @@ public record RecallAffectedVehicleDTO(
         String customerPhone,
         String licensePlate,
         String vehicleModel,
-        LocalDate soldAt) {
+        LocalDate soldAt,
+        OffsetDateTime completedAt,
+        String jobCardNumber) {
+
+    public RecallAffectedVehicleDTO(
+            UUID id, UUID campaignId, String vin, boolean invited, OffsetDateTime invitedAt,
+            boolean resolved, String completionStatus, UUID customerId, String customerName,
+            String customerPhone, String licensePlate, String vehicleModel, LocalDate soldAt) {
+        this(id, campaignId, vin, invited, invitedAt, resolved, completionStatus, customerId,
+                customerName, customerPhone, licensePlate, vehicleModel, soldAt, null, null);
+    }
 }

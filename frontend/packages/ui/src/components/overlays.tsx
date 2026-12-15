@@ -25,6 +25,7 @@ export function Drawer({
   children,
   footer,
   width = 'md',
+  fitViewport = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -33,6 +34,7 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
   width?: 'md' | 'lg';
+  fitViewport?: boolean;
 }) {
   useEscape(open, onClose);
   if (!open) return null;
@@ -75,6 +77,7 @@ export function Modal({
   title,
   children,
   footer,
+  width = 'md',
   fitViewport = false,
 }: {
   open: boolean;
@@ -82,6 +85,7 @@ export function Modal({
   title: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  width?: 'md' | 'lg';
   fitViewport?: boolean;
 }) {
   useEscape(open, onClose);
@@ -94,7 +98,8 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         className={cn(
-          'fade-in relative flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl',
+          'fade-in relative flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl',
+          width === 'lg' ? 'max-w-2xl' : 'max-w-md',
           fitViewport ? 'h-[calc(100dvh-2rem)]' : 'max-h-[calc(100dvh-2rem)]',
         )}
       >

@@ -8,6 +8,7 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -16,7 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -27,10 +30,11 @@ class ServiceQuotationServiceTest {
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
     private final ServiceQuotationService service = new ServiceQuotationService(
             quotationRepository, jobTaskRepository, jobCardRepository, new ObjectMapper(),
-            mock(PartsClient.class), mock(JobCardStatusHistoryRepository.class));
+            mock(PartsClient.class), mock(JobCardStatusHistoryRepository.class),
+            mock(WorkshopPersonnelRepository.class), mock(IdentityCustomerClient.class));
 
     @Test
-    void quotationTotalsExcludeCancelledAndRejectedTasks() {
+    void quotationTotalsExcludeCancelledRejectedPendingAndDiagnosisTasks() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = new JobCard();
         jobCard.setId(jobCardId);
@@ -39,7 +43,11 @@ class ServiceQuotationServiceTest {
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(
                 task("PENDING", "NOT_REQUIRED", "2.00", "100.00"),
                 task("CANCELLED", "NOT_REQUIRED", "8.00", "200.00"),
-                task("PENDING", "REJECTED", "10.00", "300.00")));
+                task("PENDING", "REJECTED", "10.00", "300.00"),
+                task("PENDING", "PENDING_APPROVAL", "9.00", "400.00"),
+                task("PENDING", "NOT_REQUIRED", "3.00", "500.00", "DIAGNOSIS"),
+                policyTask("WARRANTY", "PENDING", "NOT_REQUIRED", "40.00", "900.00"),
+                policyTask("RECALL", "PENDING", "NOT_REQUIRED", "30.00", "800.00")));
         when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
         when(quotationRepository.save(any(ServiceQuotation.class)))
@@ -53,12 +61,53 @@ class ServiceQuotationServiceTest {
         assertEquals(new BigDecimal("275.00"), quotation.getGrandTotal());
     }
 
+    @Test
+    void deactivatesAndFlushesPreviousCurrentQuotationBeforeSavingNewVersion() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        jobCard.setStatus("INTAKE");
+        ServiceQuotation current = new ServiceQuotation();
+        current.setId(UUID.randomUUID());
+        current.setJobCardId(jobCardId);
+        current.setQuotationVersion(4);
+        current.setCurrent(true);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(current));
+        when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
+        when(quotationRepository.save(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ServiceQuotation quotation = service.generate(
+                jobCardId, BigDecimal.ZERO, BigDecimal.ZERO);
+
+        assertFalse(current.isCurrent());
+        assertEquals(5, quotation.getQuotationVersion());
+        org.mockito.InOrder order = inOrder(quotationRepository);
+        order.verify(quotationRepository).saveAllAndFlush(List.of(current));
+        order.verify(quotationRepository).save(quotation);
+    }
+
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {
+        return task(status, approvalStatus, hours, hourlyRate, "REPAIR");
+    }
+
+    private JobTask task(
+            String status, String approvalStatus, String hours, String hourlyRate, String taskType) {
         JobTask task = new JobTask();
         task.setStatus(status);
         task.setApprovalStatus(approvalStatus);
+        task.setTaskType(taskType);
         task.setStandardLaborHours(new BigDecimal(hours));
         task.setHourlyRate(new BigDecimal(hourlyRate));
+        return task;
+    }
+
+    private JobTask policyTask(
+            String billingParty, String status, String approvalStatus, String hours, String hourlyRate) {
+        JobTask task = task(status, approvalStatus, hours, hourlyRate);
+        task.setBillingParty(billingParty);
         return task;
     }
 }

@@ -123,7 +123,7 @@ export function LoginPage() {
         <div className="w-full max-w-sm">
           <h2 className="text-2xl font-extrabold text-ink">Đăng nhập nhân sự</h2>
           <p className="mt-1.5 text-[13px] text-muted">
-            Sử dụng tài khoản nội bộ được cấp qua API Gateway (:8080).
+            Sử dụng tài khoản nội bộ được cấp bởi quản trị hệ thống.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">

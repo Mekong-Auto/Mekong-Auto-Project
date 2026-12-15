@@ -1,0 +1,440 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Plus, Send, ShieldAlert, XCircle } from 'lucide-react';
+import {
+  createStaffWarrantyClaim,
+  describeWorkshopError,
+  listStaffWarrantyClaims,
+  updateStaffWarrantyClaimStatus,
+  type StaffWarrantyClaim,
+} from '@mekong/api-client';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Drawer,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  SearchInput,
+  Segmented,
+  Textarea,
+} from '@mekong/ui';
+import { formatDate, formatDateTime } from '@mekong/ui';
+import { statusOf } from '../../shared/lib/status';
+import { FilterBar } from '../../shared/components/filter-bar';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
+import { DatePicker } from '../../shared/components/date-picker';
+import { cn } from '@mekong/ui';
+
+type Filter = 'ALL' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'PAID';
+
+const FLOW = ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'PAID', 'CLOSED'];
+
+const EMPTY_FORM = { vin: '', customerName: '', issue: '' };
+
+export function WarrantyClaimsPage() {
+  const queryClient = useQueryClient();
+  const [filter, setFilter] = useState<Filter>('ALL');
+  const [query, setQuery] = useState('');
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const claimsQuery = useQuery({
+    queryKey: ['staff-warranty-claims'],
+    queryFn: () => listStaffWarrantyClaims(),
+    staleTime: 30_000,
+  });
+  const claims = claimsQuery.data ?? [];
+  const selected = claims.find((row) => row.id === selectedId) ?? null;
+
+  const visible = useMemo(
+    () =>
+      claims.filter((row) => {
+        const matchFilter = filter === 'ALL' || row.status === filter;
+        const claimDay = row.claimDate?.slice(0, 10) ?? '';
+        const matchFrom = !fromDay || (claimDay !== '' && claimDay >= fromDay);
+        const matchTo = !toDay || (claimDay !== '' && claimDay <= toDay);
+        const text = `${row.id} ${row.vin} ${row.customerName ?? ''} ${row.issueDescription ?? ''}`.toLowerCase();
+        return matchFilter && matchFrom && matchTo && text.includes(query.toLowerCase());
+      }),
+    [claims, filter, fromDay, toDay, query],
+  );
+
+  const notify = (message: string) => {
+    setFlash(message);
+    setError(null);
+    setTimeout(() => setFlash(null), 3500);
+  };
+  const pagination = useClientPagination(visible, {
+    resetKey: `${filter}|${fromDay}|${toDay}|${query}`,
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (input: { claim: StaffWarrantyClaim; status: string }) =>
+      updateStaffWarrantyClaimStatus(input.claim.id, input.status),
+    onSuccess: (claim) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
+      notify(`Hồ sơ #${claim.id} → ${statusOf(claim.status).label}.`);
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không cập nhật được trạng thái hồ sơ.'));
+      setFlash(null);
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createStaffWarrantyClaim({
+        vin: form.vin.trim().toUpperCase(),
+        ...(form.customerName.trim() ? { customerName: form.customerName.trim() } : {}),
+        issueDescription: form.issue.trim(),
+      }),
+    onSuccess: (claim) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
+      setForm(EMPTY_FORM);
+      setCreateOpen(false);
+      notify(`Đã lập hồ sơ #${claim.id} cho VIN ${claim.vin}.`);
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không lập được hồ sơ. Kiểm tra VIN và hạn bảo hành.'));
+      setFlash(null);
+    },
+  });
+
+  const submitted = claims.filter((row) => row.status === 'SUBMITTED').length;
+  const reviewing = claims.filter((row) => row.status === 'UNDER_REVIEW').length;
+  const approved = claims.filter((row) => row.status === 'APPROVED').length;
+  const paid = claims.filter((row) => row.status === 'PAID' || row.status === 'CLOSED').length;
+  const stepIndex = selected ? FLOW.indexOf(selected.status) : -1;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        eyebrow="Bảo hành & triệu hồi · Chuyên viên bảo hành"
+        title="Hồ sơ bảo hành"
+        sub="Lập hồ sơ claim, gửi hãng và theo dõi duyệt/chi trả trên workshop-service."
+        actions={
+          <>
+            <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
+              {submitted + reviewing} đang xử lý
+            </Badge>
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus size={15} /> Lập hồ sơ
+            </Button>
+          </>
+        }
+      />
+
+      {flash ? (
+        <div className="fade-in flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[12px] font-semibold text-emerald-800">
+          <CheckCircle2 size={15} /> {flash}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="fade-in rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] font-semibold text-red-700">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        {[
+          { label: 'Chờ gửi hãng', value: submitted, hint: 'Hồ sơ mới lập' },
+          { label: 'Hãng đang duyệt', value: reviewing, hint: 'Đã gửi hãng' },
+          { label: 'Được bảo hành', value: approved, hint: 'Chờ chi trả' },
+          { label: 'Đã chi trả', value: paid, hint: 'Đã đóng hoặc đã trả' },
+        ].map((item) => (
+          <Card key={item.label} className="p-4">
+            <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">{item.label}</p>
+            <p className="mt-1 text-[20px] font-extrabold text-ink tabular-nums">{item.value}</p>
+            <p className="text-[11px] text-muted">{item.hint}</p>
+          </Card>
+        ))}
+      </div>
+
+      <FilterBar className="gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm mã hồ sơ, VIN, khách…"
+            className="w-full min-w-44 flex-1 sm:max-w-80"
+          />
+          <div className="w-40">
+            <DatePicker value={fromDay} onChange={setFromDay} ariaLabel="Từ ngày" />
+          </div>
+          <span className="text-[11.5px] font-semibold text-muted">→</span>
+          <div className="w-40">
+            <DatePicker value={toDay} onChange={setToDay} ariaLabel="Đến ngày" />
+          </div>
+          {filter !== 'ALL' || query || fromDay || toDay ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setFilter('ALL');
+                setQuery('');
+                setFromDay('');
+                setToDay('');
+              }}
+            >
+              Bỏ lọc
+            </Button>
+          ) : null}
+        </div>
+        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: claims.length },
+              { id: 'SUBMITTED', label: 'Chờ gửi' },
+              { id: 'UNDER_REVIEW', label: 'Đang duyệt' },
+              { id: 'APPROVED', label: 'Được duyệt' },
+              { id: 'PAID', label: 'Đã trả' },
+            ]}
+          />
+        </div>
+      </FilterBar>
+
+      <Card>
+        {claimsQuery.isPending ? (
+          <div className="flex items-center justify-center gap-3 p-10 text-[12px] font-semibold text-muted">
+            <span className="size-5 animate-spin rounded-full border-2 border-line border-t-ink" />
+            Đang tải hồ sơ bảo hành…
+          </div>
+        ) : claimsQuery.isError ? (
+          <p className="px-4 py-8 text-center text-[12px] text-red-600">
+            {describeWorkshopError(claimsQuery.error, 'Không tải được hồ sơ bảo hành.')}
+          </p>
+        ) : visible.length === 0 ? (
+          <p className="px-4 py-8 text-center text-[12px] text-muted">Chưa có hồ sơ nào.</p>
+        ) : (
+          <DataTable
+            rows={pagination.pageItems}
+            rowKey={(row) => String(row.id)}
+            onRowClick={(row) => setSelectedId(row.id)}
+            columns={[
+              {
+                key: 'id',
+                header: 'Hồ sơ',
+                render: (row) => (
+                  <div>
+                    <p className="font-mono text-[11px] whitespace-nowrap text-ink">WC-{row.id}</p>
+                    <p className="text-[10.5px] text-muted">{row.claimDate ? formatDate(row.claimDate) : '—'}</p>
+                  </div>
+                ),
+              },
+              {
+                key: 'vehicle',
+                header: 'VIN',
+                render: (row) => <span className="font-mono text-[10.5px] text-ink">{row.vin}</span>,
+              },
+              {
+                key: 'customer',
+                header: 'Khách hàng',
+                render: (row) => <span className="font-semibold text-ink">{row.customerName ?? '—'}</span>,
+              },
+              {
+                key: 'issue',
+                header: 'Nội dung',
+                render: (row) => (
+                  <span className="line-clamp-2 max-w-[320px] text-[11.5px] text-ink-3">{row.issueDescription ?? '—'}</span>
+                ),
+              },
+              {
+                key: 'status',
+                header: 'Trạng thái',
+                render: (row) => (
+                  <Badge tone={statusOf(row.status).tone} className="whitespace-nowrap">
+                    {statusOf(row.status).label}
+                  </Badge>
+                ),
+              },
+            ]}
+          />
+        )}
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          itemLabel="hồ sơ"
+        />
+      </Card>
+
+      <Drawer
+        open={Boolean(selected)}
+        onClose={() => setSelectedId(null)}
+        title={selected ? `Hồ sơ WC-${selected.id}` : ''}
+        sub={selected ? `${selected.vin} · lập ${selected.claimDate ? formatDate(selected.claimDate) : '—'}` : undefined}
+        width="lg"
+        footer={
+          selected ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              {selected.status === 'SUBMITTED' ? (
+                <Button
+                  disabled={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate({ claim: selected, status: 'UNDER_REVIEW' })}
+                >
+                  <Send size={14} /> Gửi hãng
+                </Button>
+              ) : null}
+              {selected.status === 'UNDER_REVIEW' ? (
+                <>
+                  <Button
+                    variant="outline"
+                    disabled={statusMutation.isPending}
+                    onClick={() => statusMutation.mutate({ claim: selected, status: 'REJECTED' })}
+                  >
+                    <XCircle size={14} /> Từ chối
+                  </Button>
+                  <Button
+                    disabled={statusMutation.isPending}
+                    onClick={() => statusMutation.mutate({ claim: selected, status: 'APPROVED' })}
+                  >
+                    <CheckCircle2 size={14} /> Hãng duyệt
+                  </Button>
+                </>
+              ) : null}
+              {selected.status === 'APPROVED' ? (
+                <Button
+                  disabled={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate({ claim: selected, status: 'PAID' })}
+                >
+                  Xác nhận hãng đã chi trả
+                </Button>
+              ) : null}
+              {selected.status === 'PAID' ? (
+                <Button
+                  variant="outline"
+                  disabled={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate({ claim: selected, status: 'CLOSED' })}
+                >
+                  Đóng hồ sơ
+                </Button>
+              ) : null}
+            </div>
+          ) : null
+        }
+      >
+        {selected ? (
+          <div className="flex flex-col gap-4">
+            <Badge tone={statusOf(selected.status).tone}>{statusOf(selected.status).label}</Badge>
+
+            <div className="grid gap-2 text-[11.5px] sm:grid-cols-2">
+              {[
+                ['VIN', selected.vin],
+                ['Khách hàng', selected.customerName ?? '—'],
+                ['Ngày lập', selected.claimDate ? formatDateTime(selected.claimDate) : '—'],
+                ['Minh chứng', selected.evidenceImages === '[]' ? 'Chưa có ảnh' : 'Có ảnh đính kèm'],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl border border-line p-2.5">
+                  <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
+                  <p className="mt-0.5 font-bold text-ink">{value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.issueDescription ?? '—'}</div>
+
+            <div>
+              <p className="mb-2 text-[11px] font-bold text-ink">Tiến trình hồ sơ</p>
+              <ol className="flex flex-col gap-0">
+                {FLOW.map((step, index) => {
+                  const rejected = selected.status === 'REJECTED';
+                  const done = rejected ? step === 'SUBMITTED' || step === 'UNDER_REVIEW' : index <= stepIndex;
+                  return (
+                    <li key={step} className="flex gap-2.5">
+                      <div className="flex flex-col items-center">
+                        <span
+                          className={cn(
+                            'grid size-4 place-items-center rounded-full border text-[8px] font-extrabold',
+                            done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-line bg-white text-muted',
+                          )}
+                        >
+                          {done ? '✓' : index + 1}
+                        </span>
+                        {index < FLOW.length - 1 ? <span className="my-0.5 h-4 w-px bg-line" /> : null}
+                      </div>
+                      <span className={cn('pb-2 text-[11px]', done ? 'font-bold text-ink' : 'text-muted')}>
+                        {statusOf(step).label}
+                      </span>
+                    </li>
+                  );
+                })}
+                {selected.status === 'REJECTED' ? (
+                  <li className="flex items-center gap-2 pl-0.5 text-[11px] font-bold text-red-600">
+                    <XCircle size={12} /> Hãng từ chối — không chi trả
+                  </li>
+                ) : null}
+              </ol>
+            </div>
+
+            <p className="rounded-xl bg-mist p-3 text-[10.5px] leading-relaxed text-muted">
+              BE lưu VIN, khách, nội dung, trạng thái và ngày lập; chưa có số tiền bồi hoàn và upload minh chứng.
+            </p>
+          </div>
+        ) : null}
+      </Drawer>
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Lập hồ sơ bảo hành"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              onClick={() => createMutation.mutate()}
+              disabled={!form.vin.trim() || !form.issue.trim() || createMutation.isPending}
+            >
+              Tạo hồ sơ
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <Field label="VIN (xe đã bán)" required hint="17 ký tự; BE kiểm xe tồn tại và còn hạn bảo hành.">
+            <Input
+              value={form.vin}
+              onChange={(event) => setForm({ ...form, vin: event.target.value })}
+              placeholder="RL4BZ3CDX00000001"
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Tên khách hàng">
+            <Input
+              value={form.customerName}
+              onChange={(event) => setForm({ ...form, customerName: event.target.value })}
+              placeholder="Không bắt buộc"
+            />
+          </Field>
+          <Field label="Nội dung lỗi" required>
+            <Textarea
+              value={form.issue}
+              onChange={(event) => setForm({ ...form, issue: event.target.value })}
+              placeholder="Mô tả hiện tượng, điều kiện phát sinh…"
+            />
+          </Field>
+        </div>
+      </Modal>
+
+      <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
+        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; bấm “Gửi hãng” để chuyển UNDER_REVIEW.
+      </p>
+    </div>
+  );
+}

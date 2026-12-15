@@ -18,5 +18,6 @@ public record ReceptionItemDTO(
         boolean repairAuthorized,
         String approvalReason,
         String approvedBy,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime approvedAt) {
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime approvedAt,
+        String approvalOrigin) {
 }

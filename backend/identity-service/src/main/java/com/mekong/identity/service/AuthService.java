@@ -6,6 +6,7 @@ import com.mekong.identity.entity.PermissionEntity;
 import com.mekong.identity.entity.RoleEntity;
 import com.mekong.identity.entity.UserEntity;
 import com.mekong.identity.repository.AuditLogRepository;
+import com.mekong.identity.repository.CustomerProfileRepository;
 import com.mekong.identity.repository.RoleRepository;
 import com.mekong.identity.repository.UserRepository;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -29,6 +30,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final AuditLogRepository auditLogRepository;
+    private final CustomerProfileRepository customerProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordPolicyService passwordPolicyService;
     private final SecurityRateLimitService rateLimitService;
@@ -44,6 +46,7 @@ public class AuthService {
             UserRepository userRepository,
             RoleRepository roleRepository,
             AuditLogRepository auditLogRepository,
+            CustomerProfileRepository customerProfileRepository,
             PasswordEncoder passwordEncoder,
             PasswordPolicyService passwordPolicyService,
             SecurityRateLimitService rateLimitService,
@@ -55,6 +58,7 @@ public class AuthService {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.auditLogRepository = auditLogRepository;
+        this.customerProfileRepository = customerProfileRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordPolicyService = passwordPolicyService;
         this.rateLimitService = rateLimitService;
@@ -75,14 +79,16 @@ public class AuthService {
         passwordPolicyService.validate(request.password());
 
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
-        String normalizedPhone = request.phone().trim();
+        String normalizedPhone = CustomerPhoneNormalizer.normalize(request.phone());
         String fullName = request.fullName().trim().replaceAll("\\s+", " ");
 
+        var existingProfile = customerProfileRepository.findByPhone(normalizedPhone);
+        if (existingProfile.map(profile -> profile.getUserId() != null).orElse(false)
+                || (existingProfile.isEmpty() && userRepository.existsByPhone(normalizedPhone))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Số điện thoại này đã được đăng ký");
+        }
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email này đã được đăng ký");
-        }
-        if (userRepository.existsByPhone(normalizedPhone)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Số điện thoại này đã được đăng ký");
         }
 
         RoleEntity customerRole = roleRepository.findByRoleCode("ROLE_CUSTOMER")
@@ -90,7 +96,9 @@ public class AuthService {
 
         LocalDateTime now = LocalDateTime.now();
         UserEntity user = new UserEntity();
-        user.setUserId(UUID.randomUUID());
+        UUID userId = existingProfile.map(com.mekong.identity.entity.CustomerProfile::getCustomerId)
+                .orElseGet(UUID::randomUUID);
+        user.setUserId(userId);
         user.setUsername(generateCustomerUsername(normalizedEmail));
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setFullName(fullName);
@@ -104,6 +112,18 @@ public class AuthService {
         user.setUpdatedAt(now);
         user.setRoles(new HashSet<>(Set.of(customerRole)));
         userRepository.save(user);
+        com.mekong.identity.entity.CustomerProfile profile = existingProfile.orElseGet(
+                com.mekong.identity.entity.CustomerProfile::new);
+        profile.setCustomerId(userId);
+        profile.setUserId(userId);
+        profile.setFullName(fullName);
+        profile.setPhone(normalizedPhone);
+        profile.setEmail(normalizedEmail);
+        if (profile.getCreatedAt() == null) {
+            profile.setCreatedAt(now);
+        }
+        profile.setUpdatedAt(now);
+        customerProfileRepository.save(profile);
 
         redisTemplate.opsForValue().set(PENDING_VERIFY_PREFIX + user.getUserId(), "1", Duration.ofHours(24));
         String otp = otpService.issueOtp(user.getUserId(), OtpService.Purpose.REGISTER_VERIFY);

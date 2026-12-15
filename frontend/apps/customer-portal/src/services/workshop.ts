@@ -2,6 +2,7 @@ import {
   ApiError,
   approveQuotation,
   checkPublicRecall,
+  decideJobTaskApproval,
   getJobCard as apiGetJobCard,
   getJobTasks,
   listJobCardsByVin,
@@ -58,6 +59,9 @@ interface JobTaskApi {
   technicianName?: string;
   bayId?: number;
   bayNumber?: string;
+  /** NOT_REQUIRED | PENDING_APPROVAL | APPROVED | REJECTED */
+  approvalStatus?: string | null;
+  notes?: string | null;
 }
 
 interface QuotationApi {
@@ -162,6 +166,8 @@ function mapTasks(tasks: JobTaskApi[]): JobCard['tasks'] {
     bay: task.bayNumber?.trim() || (task.bayId ? `K${task.bayId}` : undefined),
     technician: task.technicianName?.trim() || (task.technicianId ? 'Kỹ thuật viên' : undefined),
     hours: task.standardLaborHours ?? 0,
+    approvalStatus: task.approvalStatus ?? null,
+    notes: task.notes ?? null,
   }));
 }
 
@@ -173,6 +179,20 @@ function lastMatchingIndex(
     if (predicate(quotes[index])) return index;
   }
   return -1;
+}
+
+function mapQuoteHistory(quotes: QuotationApi[]): NonNullable<JobCard['quoteHistory']> {
+  return quotes
+    .map((quote) => ({
+      version: quote.quotationVersion ?? 0,
+      status: quote.status,
+      labor: quote.totalLaborCost ?? 0,
+      parts: quote.totalPartsCost ?? 0,
+      tax: quote.taxAmount ?? 0,
+      total: quote.grandTotal ?? 0,
+      approvedAt: asUtc(quote.customerApprovedAt),
+    }))
+    .sort((a, b) => a.version - b.version);
 }
 
 function mapQuote(
@@ -305,12 +325,14 @@ function toJobCardView(
 ): JobCard {
   const profile = vehicle ? mapVehicle(vehicle, job.intakeOdometer, [job]) : null;
   const status = stageFromStatus(job.status);
-  const quote = mapQuote(quotes, job.currentQuotationId);
+  const visibleQuotes = quotes.filter((quote) => quote.status !== 'DRAFT');
+  const quote = mapQuote(visibleQuotes, job.currentQuotationId);
   const updatedAt =
     asUtc(job.statusHistory?.at(-1)?.changedAt ?? job.endTime ?? job.startTime ?? job.createdAt) ??
     '';
 
   return {
+    id: job.id,
     number: job.jobCardNumber,
     vin: job.vin,
     plate: profile?.plate ?? 'Đang cập nhật',
@@ -329,8 +351,9 @@ function toJobCardView(
     stages: buildStages(status, job),
     tasks: mapTasks(tasks),
     quote,
-    hasQuote: quotes.length > 0,
+    hasQuote: visibleQuotes.length > 0,
     quoteStatus: quote.status,
+    quoteHistory: visibleQuotes.length > 0 ? mapQuoteHistory(visibleQuotes) : undefined,
     cancelledReason: job.cancelledReason,
     source,
   };
@@ -358,6 +381,12 @@ async function optional<T>(task: () => Promise<T>, fallback: T): Promise<T> {
 async function getVehicleProfile(vin: string): Promise<VehicleProfileApi> {
   const { data } = await workshopHttp.get<VehicleProfileApi>(`/vehicles/${encodeURIComponent(vin)}`);
   return data;
+}
+
+/** Mã dòng xe chuẩn (COROLLA-CROSS…) để gọi danh mục có thao tác riêng của dòng xe. */
+export async function getVehicleModelCode(vin: string): Promise<string | null> {
+  const profile = await getVehicleProfile(vin);
+  return profile.modelCode?.trim() || null;
 }
 
 async function getServiceHistory(vin: string): Promise<VehicleServiceHistoryApi[]> {
@@ -489,6 +518,16 @@ export async function approveQuote(quotationId: string): Promise<void> {
 
 export async function rejectQuote(quotationId: string, reason?: string): Promise<void> {
   await rejectQuotation(quotationId, reason);
+}
+
+/** Khách duyệt / từ chối hạng mục đang PENDING_APPROVAL; từ chối bắt buộc lý do. */
+export async function decideTaskApproval(
+  jobCardId: string,
+  taskId: string,
+  status: 'APPROVED' | 'REJECTED',
+  reason?: string,
+): Promise<void> {
+  await decideJobTaskApproval(jobCardId, taskId, status, reason);
 }
 
 export interface MaintenanceReminder {

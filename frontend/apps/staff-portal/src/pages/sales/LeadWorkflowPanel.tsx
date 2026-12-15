@@ -4,6 +4,7 @@ import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-re
 import { useAuth } from '@mekong/auth';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, Button, Card } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import {
   AI_SCORING_SNAPSHOT_NOTE,
   resolveLeadAiDisplay,
@@ -176,12 +177,13 @@ function QuotationDialog({ lead, onClose }: { lead: LeadResponse; onClose: () =>
         </div>
         <label className="block text-[11px] font-bold text-ink">
           Báo giá có hiệu lực đến <span className="font-normal text-muted">(không bắt buộc)</span>
-          <input
-            type="datetime-local"
+          <DatePicker
+            mode="datetime"
             min={toLocalDateTimeInput(new Date(Date.now() + 60_000))}
             value={validUntil}
-            onChange={(event) => setValidUntil(event.target.value)}
-            className={fieldClass}
+            onChange={setValidUntil}
+            ariaLabel="Báo giá có hiệu lực đến"
+            className="mt-1.5"
           />
         </label>
         {mutation.isError ? (

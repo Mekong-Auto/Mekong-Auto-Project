@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { getJobCard } from '../services/account';
-import { approveQuote, rejectQuote } from '../services/workshop';
+import { approveQuote, decideTaskApproval, rejectQuote } from '../services/workshop';
 import { usePreferredVin } from '../lib/use-preferred-vin';
 import { describeApiError } from '../lib/api-error';
 import { cn } from '../lib/cn';
@@ -79,6 +79,10 @@ export function RepairTrackingPage() {
   });
   const [pending, setPending] = useState<'APPROVE' | 'REJECT' | null>(null);
   const [actionError, setActionError] = useState('');
+  const [rejectingTask, setRejectingTask] = useState<string | null>(null);
+  const [taskRejectReason, setTaskRejectReason] = useState('');
+  const [taskPending, setTaskPending] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState('');
 
   const decideQuote = async (action: 'APPROVE' | 'REJECT') => {
     if (!jobCard?.quote.id || !jobCard.quote.canApprove) return;
@@ -92,6 +96,36 @@ export function RepairTrackingPage() {
       setActionError(describeApiError(nextError, 'Không gửi được yêu cầu, vui lòng thử lại.'));
     } finally {
       setPending(null);
+    }
+  };
+
+  const approveTask = async (taskId: string) => {
+    if (!jobCard?.id) return;
+    setTaskPending(taskId);
+    setTaskError('');
+    try {
+      await decideTaskApproval(jobCard.id, taskId, 'APPROVED');
+      await refetch();
+    } catch (nextError) {
+      setTaskError(describeApiError(nextError, 'Không gửi được quyết định, vui lòng thử lại.'));
+    } finally {
+      setTaskPending(null);
+    }
+  };
+
+  const rejectTask = async () => {
+    if (!jobCard?.id || !rejectingTask || taskRejectReason.trim().length === 0) return;
+    setTaskPending(rejectingTask);
+    setTaskError('');
+    try {
+      await decideTaskApproval(jobCard.id, rejectingTask, 'REJECTED', taskRejectReason.trim());
+      setRejectingTask(null);
+      setTaskRejectReason('');
+      await refetch();
+    } catch (nextError) {
+      setTaskError(describeApiError(nextError, 'Không gửi được quyết định, vui lòng thử lại.'));
+    } finally {
+      setTaskPending(null);
     }
   };
 
@@ -183,6 +217,16 @@ export function RepairTrackingPage() {
   const currentQuoteBadge = jobCard.quote.status
     ? quoteBadge[jobCard.quote.status]
     : undefined;
+
+  const approvedBase = [...(jobCard.quoteHistory ?? [])]
+    .filter((round) => round.status === 'APPROVED')
+    .sort((a, b) => b.version - a.version)[0];
+  const showFollowUp =
+    Boolean(approvedBase) &&
+    Boolean(jobCard.hasQuote) &&
+    !jobCard.quote.approved &&
+    (jobCard.quote.status === 'SENT_TO_CUSTOMER' || jobCard.quote.status === 'PARTIALLY_APPROVED');
+  const followUpDelta = approvedBase ? jobCard.quote.total - approvedBase.total : 0;
 
   const currentIndex = Math.max(
     0,
@@ -396,6 +440,22 @@ export function RepairTrackingPage() {
               </dl>
             ) : null}
 
+            {showFollowUp && approvedBase ? (
+              <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
+                <p className="font-bold">
+                  Bạn đã duyệt báo giá gốc v{approvedBase.version} ({formatVND(approvedBase.total)}).
+                </p>
+                <p className="mt-1">
+                  Vòng mới đang chờ duyệt là bản phát sinh/điều chỉnh — chênh lệch so với bản gốc:{' '}
+                  <span className="font-bold tabular-nums">
+                    {followUpDelta >= 0 ? '+' : '−'}
+                    {formatVND(Math.abs(followUpDelta))}
+                  </span>
+                  . Bản gốc giữ nguyên; duyệt vòng này để xưởng thực hiện phần thay đổi.
+                </p>
+              </div>
+            ) : null}
+
             {jobCard.quote.approvedAt ? (
               <p className="mt-3 text-[11.5px] text-muted">
                 Bạn đã phê duyệt lúc {formatDateTime(jobCard.quote.approvedAt)}.
@@ -471,46 +531,116 @@ export function RepairTrackingPage() {
               Xưởng chưa cập nhật hạng mục cho xe này.
             </p>
           ) : null}
-          {jobCard.tasks.map((task) => (
-            <div key={task.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <span
-                  className={cn(
-                    'inline-flex size-8 shrink-0 items-center justify-center rounded-full',
-                    task.status === 'FINISHED'
-                      ? 'bg-emerald-50 text-emerald-600'
-                      : task.status === 'IN_PROGRESS'
-                        ? 'bg-brand-50 text-brand-600'
-                        : 'bg-mist text-muted',
-                  )}
-                >
-                  {task.status === 'FINISHED' ? <Check size={14} /> : <Wrench size={14} />}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-semibold text-ink">{task.name}</p>
-                  <p className="text-[11.5px] text-muted">
-                    {[
-                      task.technician,
-                      task.bay,
-                      task.hours > 0 ? `${task.hours} giờ công` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'Chưa phân công'}
-                  </p>
+          {jobCard.tasks.map((task) => {
+            const needsApproval = task.approvalStatus === 'PENDING_APPROVAL';
+            return (
+              <div key={task.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={cn(
+                        'inline-flex size-8 shrink-0 items-center justify-center rounded-full',
+                        task.status === 'FINISHED'
+                          ? 'bg-emerald-50 text-emerald-600'
+                          : task.status === 'IN_PROGRESS'
+                            ? 'bg-brand-50 text-brand-600'
+                            : 'bg-mist text-muted',
+                      )}
+                    >
+                      {task.status === 'FINISHED' ? <Check size={14} /> : <Wrench size={14} />}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-semibold text-ink">{task.name}</p>
+                      <p className="text-[11.5px] text-muted">
+                        {[
+                          task.technician,
+                          task.bay,
+                          task.hours > 0 ? `${task.hours} giờ công` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Chưa phân công'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {needsApproval ? <Badge tone="warning">Cần bạn duyệt</Badge> : null}
+                    {task.approvalStatus === 'REJECTED' ? <Badge tone="danger">Bạn đã từ chối</Badge> : null}
+                    {task.approvalStatus === 'APPROVED' ? <Badge tone="success">Bạn đã duyệt</Badge> : null}
+                    <Badge
+                      tone={
+                        task.status === 'FINISHED' ? 'success' : task.status === 'IN_PROGRESS' ? 'brand' : 'neutral'
+                      }
+                    >
+                      {taskStatusLabel[task.status] ?? task.status}
+                    </Badge>
+                  </div>
                 </div>
+
+                {needsApproval &&
+                !['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING'].includes(jobCard.status) ? (
+                  rejectingTask === task.id ? (
+                    <div className="mt-3 grid gap-2 rounded-2xl border border-line p-3">
+                      <p className="text-[11.5px] font-semibold text-ink">
+                        Cho xưởng biết lý do bạn chưa đồng ý hạng mục này
+                      </p>
+                      <textarea
+                        value={taskRejectReason}
+                        onChange={(event) => setTaskRejectReason(event.target.value)}
+                        maxLength={1000}
+                        rows={2}
+                        placeholder="Ví dụ: chưa cần thay phụ tùng này, muốn kiểm tra thêm…"
+                        className="w-full rounded-xl border border-line bg-white px-3 py-2 text-[12.5px] text-ink placeholder:text-muted/60 focus:border-ink focus:outline-none"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setRejectingTask(null);
+                            setTaskRejectReason('');
+                          }}
+                        >
+                          Huỷ
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={!taskRejectReason.trim() || taskPending === task.id}
+                          onClick={rejectTask}
+                        >
+                          {taskPending === task.id ? 'Đang gửi…' : 'Gửi từ chối'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" disabled={taskPending === task.id} onClick={() => approveTask(task.id)}>
+                        <Check size={14} /> {taskPending === task.id ? 'Đang gửi…' : 'Đồng ý hạng mục'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={taskPending === task.id}
+                        onClick={() => {
+                          setRejectingTask(task.id);
+                          setTaskRejectReason('');
+                        }}
+                      >
+                        <X size={14} /> Từ chối
+                      </Button>
+                    </div>
+                  )
+                ) : null}
               </div>
-              <Badge
-                tone={
-                  task.status === 'FINISHED' ? 'success' : task.status === 'IN_PROGRESS' ? 'brand' : 'neutral'
-                }
-              >
-                {taskStatusLabel[task.status] ?? task.status}
-              </Badge>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
+        {taskError ? <p className="mt-3 text-[11.5px] text-red-600">{taskError}</p> : null}
+
         <div className="mt-4 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
+          {jobCard.tasks.some((task) => task.approvalStatus === 'PENDING_APPROVAL')
+            ? 'Hạng mục đang chờ bạn duyệt sẽ được xưởng tạm giữ cho tới khi bạn đồng ý hoặc từ chối. '
+            : ''}
           Bạn sẽ nhận thông báo khi xe chuyển sang bước nghiệm thu QC. Nếu cần thay đổi, hãy gọi cố vấn trước
           khi quá trình sửa chữa hoàn tất.
           <Link to="/customer/service-bookings" className="ml-1 font-semibold text-brand-600">

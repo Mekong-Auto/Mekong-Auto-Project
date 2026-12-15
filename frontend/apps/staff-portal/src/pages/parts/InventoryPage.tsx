@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowDownToLine, Boxes, PackageSearch, RefreshCw, X } from 'lucide-react';
@@ -212,7 +213,7 @@ export function InventoryPage() {
             { id: 'OUT', label: 'Hết hàng', count: totalOutStock },
           ]}
         />
-        <select
+        <DropdownSelect
           value={location}
           onChange={(e) => {
             setLocation(e.target.value);
@@ -225,8 +226,8 @@ export function InventoryPage() {
               {z.label}
             </option>
           ))}
-        </select>
-        <select
+        </DropdownSelect>
+        <DropdownSelect
           value={sort}
           onChange={(e) => {
             setSort(e.target.value);
@@ -239,7 +240,7 @@ export function InventoryPage() {
           <option value="quantityAvailable,desc">Khả dụng cao nhất</option>
           <option value="quantityReserved,desc">Giữ chỗ nhiều nhất</option>
           <option value="warehouseLocation,asc">Vị trí kệ (A - Z)</option>
-        </select>
+        </DropdownSelect>
       </div>
 
       <Card>

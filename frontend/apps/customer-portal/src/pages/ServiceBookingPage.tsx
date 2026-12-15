@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import {
   ArrowLeft,
   ArrowRight,
+  CarFront,
   Check,
+  ClipboardCheck,
   Clock,
-  Paintbrush,
   Settings2,
   ShieldCheck,
   Wrench,
@@ -16,18 +18,35 @@ import { cn } from '../lib/cn';
 import { describeApiError } from '../lib/api-error';
 import { formatVND } from '../lib/format';
 import { maintenancePackages, type MaintenancePackage } from '../data/content';
-import { createServiceBooking, type AppointmentServiceType } from '../services/bookings';
+import {
+  REPAIR_REQUEST_NOTE_PREFIX,
+  buildInspectionBookingNote,
+  customerInspectionPackageOf,
+  customerInspectionPackages,
+  customerInspectionPriceFor,
+  customerInspectionSystemName,
+  customerInspectionSystems,
+} from '../data/inspection';
+import {
+  checkBookingAvailability,
+  createServiceBooking,
+  describeAvailabilityReason,
+  listMyVehicles,
+  type AppointmentItemPayload,
+  type AppointmentServiceType,
+} from '../services/bookings';
 import {
   isValidVin,
   normalizeVin,
   preferredWorkshopVin,
   rememberWorkshopVin,
 } from '../lib/workshop-vin';
+import { isSupportedVehicleModel } from '../lib/supported-models';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
 import { DatePicker } from '../components/ui/DatePicker';
-import { TimeSlotPicker } from '../components/ui/TimeSlotPicker';
+import { TimeSlotPicker, TIME_SLOTS, type SlotStatus } from '../components/ui/TimeSlotPicker';
 import { Container, Eyebrow } from '../components/ui/Section';
 
 const serviceTypes: Array<{
@@ -63,19 +82,151 @@ const serviceTypes: Array<{
     apiType: 'RECALL',
   },
   {
-    id: 'body',
-    name: 'Đồng sơn & thân vỏ',
-    description: 'Sửa chữa va chạm, sơn lại và đánh bóng.',
-    duration: '1 – 3 ngày',
-    icon: Paintbrush,
+    id: 'check-request',
+    name: 'Kiểm tra – sửa chữa theo yêu cầu',
+    description: 'Xưởng chỉ kiểm tra báo lỗi, hoặc chỉ sửa đúng hạng mục bạn yêu cầu.',
+    duration: 'Theo yêu cầu',
+    icon: ClipboardCheck,
     apiType: 'GENERAL_REPAIR',
   },
 ];
 
+const requestModes: Array<{
+  id: 'inspection' | 'repair-request';
+  name: string;
+  description: string;
+  duration: string;
+}> = [
+  {
+    id: 'inspection',
+    name: 'Chỉ kiểm tra',
+    description: 'Xưởng kiểm tra, báo lỗi và báo giá — không sửa. Chỉ thu phí kiểm tra.',
+    duration: 'Khoảng 60 phút',
+  },
+  {
+    id: 'repair-request',
+    name: 'Sửa chữa theo yêu cầu',
+    description: 'Xưởng chỉ xử lý đúng các hạng mục bạn nêu, không làm phát sinh ngoài yêu cầu.',
+    duration: 'Theo hạng mục',
+  },
+];
+
+interface InspectionPackageChooserProps {
+  code: string;
+  systems: string[];
+  error?: string;
+  onCodeChange: (code: string) => void;
+  onSystemsChange: (systems: string[]) => void;
+}
+
+function InspectionPackageChooser({
+  code,
+  systems,
+  error,
+  onCodeChange,
+  onSystemsChange,
+}: InspectionPackageChooserProps) {
+  const pkg = customerInspectionPackageOf(code);
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">Chọn gói kiểm tra</p>
+        <span className="text-[11px] text-muted">Có thể đổi gói tại quầy</span>
+      </div>
+      <div className="mt-3 grid gap-2">
+        {customerInspectionPackages.map((item) => {
+          const active = item.code === code;
+          return (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => onCodeChange(item.code)}
+              className={cn(
+                'rounded-xl border bg-white p-3 text-left transition-colors',
+                active ? 'border-ink' : 'border-line hover:border-ink/25',
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-bold text-ink">Gói {item.name}</span>
+                <span className="text-[12px] font-semibold text-ink">
+                  {item.systemSelection === 'ALL' ? formatVND(item.price) : `từ ${formatVND(item.price)}`}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">{item.summary}</p>
+              <p className="mt-1 text-[11px] font-medium text-brand-700">
+                {item.systemSelection === 'ALL'
+                  ? 'Toàn xe 9 hệ thống'
+                  : `${item.includedSystems} hệ thống trong giá · +${item.extraSystemPrice.toLocaleString('vi-VN')}đ/hệ thống thêm`}{' '}
+                · Khoảng {item.durationMinutes} phút
+              </p>
+              <p className="mt-0.5 text-[11px] font-medium text-brand-700">{item.repairBenefit}</p>
+            </button>
+          );
+        })}
+      </div>
+
+      {pkg.systemSelection === 'CHOOSE_MULTIPLE' ? (
+        <div className="mt-4">
+          <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
+            Hệ thống cần kiểm tra (chọn tối thiểu {pkg.minSystems})
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {customerInspectionSystems.map((system) => {
+              const checked = systems.includes(system.code);
+              return (
+                <label
+                  key={system.code}
+                  className={cn(
+                    'flex cursor-pointer items-start gap-2.5 rounded-xl border bg-white p-3 transition-colors',
+                    checked ? 'border-ink' : 'border-line hover:border-ink/25',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) =>
+                      onSystemsChange(
+                        event.target.checked
+                          ? [...systems, system.code]
+                          : systems.filter((item) => item !== system.code),
+                      )
+                    }
+                    className="mt-0.5 size-4 accent-ink"
+                  />
+                  <span>
+                    <span className="block text-[12.5px] font-bold text-ink">{system.name}</span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                      {system.summary}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="text-muted">
+              Gồm {pkg.includedSystems} hệ thống trong giá; từ hệ thống thứ {pkg.includedSystems + 1} cộng +
+              {pkg.extraSystemPrice.toLocaleString('vi-VN')}đ/hệ thống.
+            </span>
+            <span className="font-bold text-ink">
+              Tạm tính: {formatVND(customerInspectionPriceFor(pkg, systems.length))}
+            </span>
+          </div>
+          {error ? <p className="mt-2 text-[11.5px] font-medium text-red-600">{error}</p> : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function ServiceBookingPage() {
   const [params] = useSearchParams();
+  const { isAuthenticated } = useAuth();
   const [step, setStep] = useState(0);
   const [serviceType, setServiceType] = useState('maintenance');
+  const [requestMode, setRequestMode] = useState<'inspection' | 'repair-request'>('inspection');
+  const [inspectionCode, setInspectionCode] = useState('GENERAL');
+  const [inspectionSystems, setInspectionSystems] = useState<string[]>([]);
   const [pkg, setPkg] = useState<MaintenancePackage>(maintenancePackages[0]);
   const [vin, setVin] = useState(() => preferredWorkshopVin(params.get('vin')) ?? '');
   const [plate, setPlate] = useState('');
@@ -83,13 +234,37 @@ export function ServiceBookingPage() {
   const [slot, setSlot] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [slotStatus, setSlotStatus] = useState<Record<string, SlotStatus | undefined>>({});
+  const [checkingSlots, setCheckingSlots] = useState(false);
 
   const service = useMemo(
     () => serviceTypes.find((item) => item.id === serviceType) ?? serviceTypes[0],
     [serviceType],
   );
 
+  const myVehicles = useQuery({
+    queryKey: ['my-vehicles'],
+    queryFn: listMyVehicles,
+    enabled: isAuthenticated,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  // Xưởng chỉ tiếp nhận các dòng xe trong danh mục hỗ trợ; ẩn xe không hỗ trợ khỏi gợi ý chọn nhanh.
+  const supportedGarageVehicles = useMemo(
+    () => (myVehicles.data ?? []).filter((vehicle) => isSupportedVehicleModel(vehicle.model)),
+    [myVehicles.data],
+  );
+
   const mutation = useMutation({ mutationFn: createServiceBooking });
+
+  const bookingItems = useMemo<AppointmentItemPayload[] | undefined>(
+    () =>
+      serviceType === 'maintenance'
+        ? [{ type: 'MAINTENANCE_PACKAGE' as const, code: `MAINT-${pkg.km}` }]
+        : undefined,
+    [serviceType, pkg.km],
+  );
 
   useEffect(() => {
     if (!mutation.isSuccess) return;
@@ -97,21 +272,115 @@ export function ServiceBookingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [mutation.isSuccess, vin]);
 
-  const estimate = serviceType === 'maintenance' ? pkg.price : 0;
+  useEffect(() => {
+    if (!isValidVin(vin) || !date) {
+      setSlotStatus({});
+      setCheckingSlots(false);
+      return;
+    }
+    let cancelled = false;
+    setCheckingSlots(true);
+    const timer = setTimeout(async () => {
+      const entries = await Promise.all(
+        TIME_SLOTS.map(async (candidate) => {
+          try {
+            const result = await checkBookingAvailability({
+              vin,
+              date,
+              timeSlot: candidate,
+              items: bookingItems,
+            });
+            const status: SlotStatus =
+              result.status === 'AVAILABLE'
+                ? { state: 'available' }
+                : { state: 'blocked', reason: describeAvailabilityReason(result.reason) };
+            return [candidate, status] as const;
+          } catch {
+            return [candidate, undefined] as const;
+          }
+        }),
+      );
+      if (cancelled) return;
+      setSlotStatus(Object.fromEntries(entries));
+      setCheckingSlots(false);
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      setCheckingSlots(false);
+    };
+  }, [vin, date, bookingItems]);
+
+  useEffect(() => {
+    if (slot && slotStatus[slot]?.state === 'blocked') {
+      setSlot('');
+      setErrors((current) => ({
+        ...current,
+        slot: slotStatus[slot]?.reason ?? 'Khung giờ này không còn khả dụng.',
+      }));
+    }
+  }, [slot, slotStatus]);
+
+  const isCheckRequest = serviceType === 'check-request';
+  const requestModeInfo = requestModes.find((mode) => mode.id === requestMode) ?? requestModes[0];
+  const inspectionPackage = customerInspectionPackageOf(inspectionCode);
+  const inspectionNeedsSystems = inspectionPackage.systemSelection === 'CHOOSE_MULTIPLE';
+  const showsInspectionPackage = isCheckRequest && requestMode === 'inspection';
+  const inspectionFee = showsInspectionPackage
+    ? customerInspectionPriceFor(inspectionPackage, inspectionSystems.length)
+    : 0;
+  const estimate = serviceType === 'maintenance' ? pkg.price : inspectionFee;
   const today = format(new Date(), 'yyyy-MM-dd');
+  const noteRequired = isCheckRequest && requestMode === 'repair-request';
+  const noteLabel = !isCheckRequest
+    ? 'Mô tả tình trạng'
+    : requestMode === 'inspection'
+      ? 'Mô tả lỗi cần kiểm tra'
+      : 'Yêu cầu sửa chữa cụ thể';
+  const notePlaceholder = !isCheckRequest
+    ? 'Ví dụ: xe có tiếng kêu khi phanh, đèn cảnh báo động cơ sáng…'
+    : requestMode === 'inspection'
+      ? 'Ví dụ: kiểm tra gầm và hệ thống phanh sau khi đi đường ngập…'
+      : 'Ví dụ: thay má phanh trước, cân chỉnh thước lái, sơn lại cánh cửa trái…';
 
   const next = () => {
     const nextErrors: Record<string, string> = {};
     if (step === 1) {
+      if (showsInspectionPackage && inspectionNeedsSystems) {
+        if (inspectionSystems.length < inspectionPackage.minSystems) {
+          nextErrors.systems = `Chọn ít nhất ${inspectionPackage.minSystems} hệ thống cần kiểm tra`;
+        }
+      }
       if (!isValidVin(vin)) nextErrors.vin = 'Nhập số VIN gồm 17 ký tự (không gồm I, O, Q)';
       if (!date) nextErrors.date = 'Chọn ngày mong muốn';
+      else if (new Date(`${date}T00:00:00`).getDay() === 0) {
+        nextErrors.date = 'Chủ nhật xưởng nghỉ. Vui lòng chọn ngày khác.';
+      }
       if (!slot) nextErrors.slot = 'Chọn khung giờ';
+      else if (slotStatus[slot]?.state === 'blocked') {
+        nextErrors.slot = slotStatus[slot]?.reason ?? 'Khung giờ này không còn khả dụng.';
+      }
+      if (noteRequired && !note.trim()) {
+        nextErrors.note = 'Vui lòng nêu các hạng mục bạn muốn xưởng sửa chữa';
+      }
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length === 0) setStep((value) => Math.min(value + 1, 2));
   };
 
   const submit = () => {
+    // BE chưa có trường hình thức/gói (BE-P3-39); ghi token vào note để cổng nhân viên
+    // dựng sẵn gói + hệ thống. Tiền tố [CHỈ KIỂM TRA] khớp heuristic
+    // ReceptionService.isInspectionRequest sau khi BE viết hoa ghi chú.
+    const noteText = isCheckRequest
+      ? requestMode === 'inspection'
+        ? buildInspectionBookingNote({
+            packageCode: inspectionPackage.code,
+            systems: inspectionNeedsSystems ? inspectionSystems : [],
+            note,
+          })
+        : [REPAIR_REQUEST_NOTE_PREFIX, note.trim()].filter(Boolean).join(' ')
+      : note.trim();
     mutation.mutate({
       serviceType: service.apiType,
       packageKm: serviceType === 'maintenance' ? pkg.km : undefined,
@@ -119,7 +388,8 @@ export function ServiceBookingPage() {
       plate: plate.trim() || undefined,
       date,
       timeSlot: slot,
-      note: note.trim() || undefined,
+      note: noteText || undefined,
+      items: bookingItems,
     });
   };
 
@@ -151,6 +421,9 @@ export function ServiceBookingPage() {
               Mã lịch hẹn <span className="font-bold text-ink">{mutation.data.code}</span>. Cố vấn dịch vụ sẽ
               gọi xác nhận và gửi báo giá dự kiến trước ngày hẹn.
             </p>
+            <div className="mt-3 flex justify-center">
+              <Badge tone="warning">Chờ xưởng xác nhận</Badge>
+            </div>
             <dl className="mx-auto mt-6 max-w-sm space-y-2 rounded-2xl bg-mist p-4 text-left text-[13px]">
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Dịch vụ</dt>
@@ -160,6 +433,22 @@ export function ServiceBookingPage() {
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted">Mốc bảo dưỡng</dt>
                   <dd className="font-semibold text-ink">{pkg.label}</dd>
+                </div>
+              ) : null}
+              {isCheckRequest ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted">Hình thức</dt>
+                  <dd className="font-semibold text-ink">{requestModeInfo.name}</dd>
+                </div>
+              ) : null}
+              {showsInspectionPackage ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted">Gói kiểm tra</dt>
+                  <dd className="text-right font-semibold text-ink">
+                    {inspectionPackage.name} ·{' '}
+                    {formatVND(customerInspectionPriceFor(inspectionPackage, inspectionSystems.length))}
+                    {inspectionNeedsSystems ? ` (${inspectionSystems.length} hệ thống)` : ''}
+                  </dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-4">
@@ -261,9 +550,17 @@ export function ServiceBookingPage() {
 
                     {serviceType === 'maintenance' ? (
                       <div className="mt-6 rounded-2xl bg-mist p-4">
-                        <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
-                          Chọn mốc bảo dưỡng
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
+                            Chọn mốc bảo dưỡng
+                          </p>
+                          <Link
+                            to="/customer/service-prices"
+                            className="text-[12px] font-bold text-brand-600 hover:text-brand-700 hover:underline"
+                          >
+                            Xem bảng giá dịch vụ
+                          </Link>
+                        </div>
                         <div className="mt-3 grid gap-2 sm:grid-cols-2">
                           {maintenancePackages.map((item) => (
                             <button
@@ -284,6 +581,41 @@ export function ServiceBookingPage() {
                               <p className="mt-1 text-[11px] text-muted">{item.items.join(' · ')}</p>
                             </button>
                           ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {isCheckRequest ? (
+                      <div className="mt-6 rounded-2xl bg-mist p-4">
+                        <p className="text-[12px] font-bold tracking-[0.12em] text-muted uppercase">
+                          Chọn hình thức
+                        </p>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                          {requestModes.map((mode) => {
+                            const active = mode.id === requestMode;
+                            return (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                onClick={() => {
+                                  setRequestMode(mode.id);
+                                  setErrors((current) => ({ ...current, note: '', systems: '' }));
+                                }}
+                                className={cn(
+                                  'rounded-xl border bg-white p-3 text-left transition-colors',
+                                  active ? 'border-ink' : 'border-line hover:border-ink/25',
+                                )}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[13px] font-bold text-ink">{mode.name}</span>
+                                  <span className="text-[11px] text-muted">{mode.duration}</span>
+                                </div>
+                                <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                                  {mode.description}
+                                </p>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     ) : null}
@@ -311,6 +643,45 @@ export function ServiceBookingPage() {
                         />
                       </Field>
 
+                      {supportedGarageVehicles.length ? (
+                        <div className="rounded-2xl bg-mist p-3">
+                          <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
+                            <CarFront size={12} />
+                            Chọn nhanh xe trong garage
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {supportedGarageVehicles.map((vehicle) => {
+                              const active = normalizeVin(vin) === vehicle.vin;
+                              const name = [vehicle.brand, vehicle.model, vehicle.variant]
+                                .filter(Boolean)
+                                .join(' ');
+                              return (
+                                <button
+                                  key={vehicle.vin}
+                                  type="button"
+                                  onClick={() => {
+                                    setVin(vehicle.vin);
+                                    if (vehicle.licensePlate) setPlate(vehicle.licensePlate);
+                                    setErrors((current) => ({ ...current, vin: '' }));
+                                  }}
+                                  className={cn(
+                                    'rounded-xl border bg-white px-3 py-2 text-left transition-colors',
+                                    active ? 'border-ink' : 'border-line hover:border-ink/30',
+                                  )}
+                                >
+                                  <span className="block font-mono text-[11.5px] font-bold text-ink">
+                                    {vehicle.vin}
+                                  </span>
+                                  <span className="block text-[10.5px] text-muted">
+                                    {[name, vehicle.licensePlate].filter(Boolean).join(' · ') || 'Xe của tôi'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+
                       <Field label="Biển số (nếu có)" htmlFor="plate" hint="Giúp cố vấn nhận diện xe nhanh hơn">
                         <Input
                           id="plate"
@@ -325,15 +696,51 @@ export function ServiceBookingPage() {
                       </Field>
 
                       <Field label="Khung giờ" required error={errors.slot}>
-                        <TimeSlotPicker value={slot} onChange={setSlot} />
+                        <TimeSlotPicker
+                          value={slot}
+                          onChange={(nextSlot) => {
+                            setSlot(nextSlot);
+                            setErrors((current) => ({ ...current, slot: '' }));
+                          }}
+                          statusBySlot={isValidVin(vin) && date ? slotStatus : undefined}
+                          checking={checkingSlots}
+                        />
                       </Field>
 
-                      <Field label="Mô tả tình trạng" htmlFor="note">
+                      {showsInspectionPackage ? (
+                        <div className="rounded-2xl bg-mist p-4">
+                          <InspectionPackageChooser
+                            code={inspectionCode}
+                            systems={inspectionSystems}
+                            error={errors.systems}
+                            onCodeChange={(next) => {
+                              setInspectionCode(next);
+                              const nextPackage = customerInspectionPackageOf(next);
+                              if (nextPackage.systemSelection === 'ALL') setInspectionSystems([]);
+                              setErrors((current) => ({ ...current, systems: '' }));
+                            }}
+                            onSystemsChange={(next) => {
+                              setInspectionSystems(next);
+                              setErrors((current) => ({ ...current, systems: '' }));
+                            }}
+                          />
+                        </div>
+                      ) : null}
+
+                      <Field
+                        label={noteLabel}
+                        htmlFor="note"
+                        required={noteRequired}
+                        error={errors.note}
+                      >
                         <Textarea
                           id="note"
                           value={note}
-                          onChange={(event) => setNote(event.target.value)}
-                          placeholder="Ví dụ: xe có tiếng kêu khi phanh, đèn cảnh báo động cơ sáng…"
+                          onChange={(event) => {
+                            setNote(event.target.value);
+                            setErrors((current) => ({ ...current, note: '' }));
+                          }}
+                          placeholder={notePlaceholder}
                         />
                       </Field>
                     </div>
@@ -348,6 +755,35 @@ export function ServiceBookingPage() {
                         { label: 'Dịch vụ', value: service.name },
                         ...(serviceType === 'maintenance'
                           ? [{ label: 'Mốc bảo dưỡng', value: `${pkg.label} · ${pkg.duration}` }]
+                          : []),
+                        ...(isCheckRequest
+                          ? [
+                              {
+                                label: 'Hình thức',
+                                value: `${requestModeInfo.name} · ${requestModeInfo.duration}`,
+                              },
+                              ...(showsInspectionPackage
+                                ? [
+                                    {
+                                      label: 'Gói kiểm tra',
+                                      value: `${inspectionPackage.name} · ${formatVND(
+                                        customerInspectionPriceFor(inspectionPackage, inspectionSystems.length),
+                                      )}`,
+                                    },
+                                  ]
+                                : []),
+                              ...(showsInspectionPackage && inspectionNeedsSystems
+                                ? [
+                                    {
+                                      label: 'Hệ thống',
+                                      value:
+                                        inspectionSystems
+                                          .map(customerInspectionSystemName)
+                                          .join(', ') || '—',
+                                    },
+                                  ]
+                                : []),
+                            ]
                           : []),
                         { label: 'Số VIN', value: vin.toUpperCase() || '—' },
                         { label: 'Biển số', value: plate.toUpperCase() || 'Chưa cung cấp' },
@@ -415,10 +851,27 @@ export function ServiceBookingPage() {
                     <span className="text-right font-semibold text-ink">{pkg.label}</span>
                   </div>
                 ) : null}
+                {isCheckRequest ? (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-muted">Hình thức</span>
+                    <span className="text-right font-semibold text-ink">{requestModeInfo.name}</span>
+                  </div>
+                ) : null}
+                {showsInspectionPackage ? (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-muted">Gói kiểm tra</span>
+                    <span className="text-right font-semibold text-ink">{inspectionPackage.name}</span>
+                  </div>
+                ) : null}
                 <div className="flex items-start justify-between gap-4">
                   <span className="text-muted">Thời lượng</span>
                   <span className="flex items-center gap-1.5 text-right font-semibold text-ink">
-                    <Clock size={13} /> {service.duration}
+                    <Clock size={13} />{' '}
+                    {showsInspectionPackage
+                      ? `${inspectionPackage.durationMinutes} phút`
+                      : isCheckRequest
+                        ? requestModeInfo.duration
+                        : service.duration}
                   </span>
                 </div>
                 <div className="flex items-start justify-between gap-4">
@@ -432,20 +885,37 @@ export function ServiceBookingPage() {
               <div className="mt-5 border-t border-line pt-5">
                 <div className="flex items-end justify-between">
                   <span className="text-[12px] text-muted">
-                    {estimate > 0 ? 'Chi phí dự kiến' : 'Chi phí'}
+                    {estimate > 0
+                      ? showsInspectionPackage
+                        ? 'Phí kiểm tra dự kiến'
+                        : 'Chi phí dự kiến'
+                      : 'Chi phí'}
                   </span>
                   <span className="text-xl font-extrabold text-ink tabular-nums">
                     {estimate > 0 ? formatVND(estimate) : 'Báo giá sau kiểm tra'}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted">
-                  Đã gồm công và phụ tùng cơ bản, chưa gồm VAT và hạng mục phát sinh.
+                  {showsInspectionPackage
+                    ? `Thu theo giá gói khi chỉ kiểm tra. ${inspectionPackage.repairBenefit}`
+                    : 'Đã gồm công và phụ tùng cơ bản, chưa gồm VAT và hạng mục phát sinh.'}
                 </p>
               </div>
 
               <div className="mt-5 flex items-center gap-2 rounded-2xl bg-mist p-3">
-                <Badge tone="success">Miễn phí</Badge>
-                <span className="text-[11.5px] text-muted">Rửa xe và kiểm tra 20 hạng mục</span>
+                {isCheckRequest && requestMode === 'inspection' ? (
+                  <>
+                    <Badge tone="warning">Phí kiểm tra</Badge>
+                    <span className="text-[11.5px] text-muted">
+                      Chỉ thu phí kiểm tra, báo lỗi và báo giá — không sửa xe
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Badge tone="success">Miễn phí</Badge>
+                    <span className="text-[11.5px] text-muted">Rửa xe và kiểm tra 20 hạng mục</span>
+                  </>
+                )}
               </div>
 
               <a

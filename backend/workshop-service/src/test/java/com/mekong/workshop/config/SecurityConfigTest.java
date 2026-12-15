@@ -13,6 +13,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +38,8 @@ class SecurityConfigTest {
         assertEquals(
                 java.util.List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
                 configuration.getAllowedMethods());
+        assertEquals(java.util.List.of("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages"),
+                configuration.getExposedHeaders());
     }
 
     @Test
@@ -103,6 +106,22 @@ class SecurityConfigTest {
     }
 
     @Test
+    void jwtMapsManagerRolesUsedByDispatchAndJobCardVisibility() {
+        JwtAuthenticationConverter converter = new SecurityConfig()
+                .workshopJwtAuthenticationConverter("roles");
+        Jwt jwt = Jwt.withTokenValue("token")
+                .header("alg", "none")
+                .subject("manager-user")
+                .claim("roles", java.util.List.of("MANAGER", "ROLE_GM"))
+                .build();
+
+        var authorities = converter.convert(jwt).getAuthorities();
+
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_MANAGER")));
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_GM")));
+    }
+
+    @Test
     void productionProfileFailsFastWithoutJwtConfiguration() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
@@ -134,5 +153,11 @@ class SecurityConfigTest {
                 "userDetailsService", java.util.UUID.class).getAnnotation(Profile.class);
 
         assertTrue(java.util.Arrays.asList(profile.value()).contains("!prod"));
+    }
+
+    @Test
+    void methodSecurityIsEnabledForControllerPreAuthorizeRules() {
+        assertTrue(java.util.Arrays.stream(SecurityConfig.class.getAnnotations())
+                .anyMatch(annotation -> annotation.annotationType().equals(EnableMethodSecurity.class)));
     }
 }

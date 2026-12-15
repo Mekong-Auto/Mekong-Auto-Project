@@ -47,6 +47,9 @@ public class ServiceRequestItem {
     @Column(name = "approval_status", nullable = false, length = 20)
     private String approvalStatus = "PENDING_APPROVAL";
 
+    @Column(name = "approval_origin", nullable = false, length = 24)
+    private String approvalOrigin = "RECEPTION_ADDON";
+
     @Column(name = "repair_authorized", nullable = false)
     private boolean repairAuthorized;
 
