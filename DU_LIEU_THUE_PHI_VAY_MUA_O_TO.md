@@ -148,3 +148,9 @@ Thời điểm lập hóa đơn khi ngân hàng giải ngân cần kế toán x�
 ## 11. Trạng thái xác minh
 
 Nội dung ban đầu dựa trên thông tin và ảnh người dùng cung cấp. Công cụ tra cứu web chính thức không trả kết quả trong phiên soạn này. Vì vậy các mức phần trăm/số tiền cụ thể phải được kế toán đối chiếu với văn bản hiện hành trước khi đưa vào code, báo giá hoặc hóa đơn. Khi chốt, bổ sung số hiệu văn bản, điều/khoản, ngày hiệu lực và địa phương áp dụng cạnh từng mức.
+
+## 12. Bản áp dụng tạm thời để gửi test
+
+Theo lệnh người dùng, nhánh `feature/finance-temporary-tax-rules` có API mô phỏng `POST /api/v1/finance/tax-preview` áp tập giả định trong tài liệu này. Hướng dẫn và request mẫu tại [TEMPORARY_TAX_TEST.md](backend/finance-service/TEMPORARY_TAX_TEST.md).
+
+Mặc định tắt, profile `tax-test` bật VAT xe giả định 10%, tách giá đã/chưa gồm VAT, không cộng lãi vay vào VAT xe; các phí tham khảo chỉ tính khi chủ động chọn. Response gắn nhãn tạm thời và phiên bản policy. Đây là phép tính để QA kiểm, không phải nguồn pháp lý, hóa đơn, xác nhận tiền hoặc quyền sửa dữ liệu Sales/Workshop/Parts.

@@ -1,5 +1,7 @@
 # Finance Service — Tích hợp Workshop & Parts
 
+Nhánh thuế tạm thời bổ sung API mô phỏng xe/vay/phí tại [TEMPORARY_TAX_TEST.md](TEMPORARY_TAX_TEST.md), mặc định tắt. API này không thay chính sách hóa đơn nguồn dưới đây.
+
 Tài liệu mô tả contract API hiện có của `finance-service` và adapter đọc nguồn (`FinanceSourceReader`) trong `com.mekong.finance.client`.
 
 > **Giới hạn hiện tại (đọc kỹ trước khi tích hợp):**

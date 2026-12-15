@@ -26,6 +26,10 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
 finance:
+  temporary-tax:
+    enabled: false
+    policy-version: TEMP-VEHICLE-20261216
+    vehicle-vat-rate: 0.10
   security:
     issuer: ${FINANCE_JWT_ISSUER:http://identity-service:8081}
     jwk-set-uri: ${FINANCE_JWT_JWK_SET_URI:http://localhost:8081/.well-known/jwks.json}
