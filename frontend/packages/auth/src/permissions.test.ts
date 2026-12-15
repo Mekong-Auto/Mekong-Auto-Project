@@ -30,12 +30,12 @@ describe('RBAC theo mô hình vận hành', () => {
     expect(permissions).not.toContain('QC_APPROVE');
   });
 
-  it('Cố vấn dịch vụ không có quyền truy cập chức năng báo giá kinh doanh', () => {
+  it('Cố vấn dịch vụ có thể gửi báo giá sửa chữa nhưng không truy cập luồng báo giá kinh doanh', () => {
     const permissions = permissionsForRoles(['SERVICE_ADVISOR']);
     expect(permissions).toContain('JOB_CARD_VIEW');
     expect(permissions).toContain('WARRANTY_CLAIM_MANAGE');
     expect(permissions).not.toContain('LEAD_VIEW');
-    expect(permissions).not.toContain('QUOTE_CREATE');
+    expect(permissions).toContain('QUOTE_CREATE');
   });
 
   it('Chuyên viên bảo hành có quyền xử lý bảo hành và triệu hồi', () => {

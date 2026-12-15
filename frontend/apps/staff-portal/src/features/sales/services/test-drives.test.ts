@@ -18,6 +18,7 @@ vi.mock('./sales-api', () => ({
 }));
 
 import {
+  classifyTestDriveLicenseImageUrl,
   listTestDrives,
   getTestDriveLicenseImage,
   patchTestDrive,
@@ -107,6 +108,30 @@ describe('test drive API service', () => {
       ),
     ).rejects.toThrow('Đường dẫn ảnh giấy phép lái xe không hợp lệ.');
     expect(salesApi.blob).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes protected API images from valid external image URLs', () => {
+    expect(
+      classifyTestDriveLicenseImageUrl(
+        'lead-1',
+        '/api/v1/sales/test-drives/license-images/lead-1/image-1',
+      ),
+    ).toEqual({ kind: 'internal', imageId: 'image-1' });
+    expect(
+      classifyTestDriveLicenseImageUrl(
+        'lead-1',
+        'https://storage.mekongauto.vn/licenses/gplx_sample.jpg',
+      ),
+    ).toEqual({
+      kind: 'external',
+      url: 'https://storage.mekongauto.vn/licenses/gplx_sample.jpg',
+    });
+    expect(
+      classifyTestDriveLicenseImageUrl(
+        'lead-1',
+        'https://sales.example/api/v1/sales/test-drives/license-images/lead-2/image-1',
+      ),
+    ).toEqual({ kind: 'invalid' });
   });
 
   it('uses the backend status and feedback endpoints', async () => {

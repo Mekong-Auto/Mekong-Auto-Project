@@ -346,14 +346,21 @@ export function CreateQuotePage() {
   const discount = currency(discountAmount);
   const registration = currency(registrationFeeEstimated);
   const insurance = currency(insuranceEstimated);
-  const amountInputsValid = [
+  const amountValues = [
     basePrice,
     discountAmount,
     registrationFeeEstimated,
     insuranceEstimated,
-  ]
-    .map(Number)
-    .every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_AMOUNT);
+  ];
+  const amountInputsValid = amountValues.every((value) => {
+    const amount = Number(value);
+    return (
+      (value.trim() === '' || /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value)) &&
+      Number.isFinite(amount) &&
+      amount >= 0 &&
+      amount <= MAX_AMOUNT
+    );
+  });
   const vehicleAfterDiscount = Math.max(0, price - discount);
   const total = vehicleAfterDiscount + accessoriesAmount + registration + insurance;
   const accessoryLinesValid = accessories.every(
@@ -455,9 +462,12 @@ export function CreateQuotePage() {
     setAccessories((current) => {
       const selected = current.find((line) => line.part.partId === part.partId);
       if (selected) {
+        const quantity = Number(selected.quantity);
+        const nextQuantity =
+          Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) + 1 : 1;
         return current.map((line) =>
           line.part.partId === part.partId
-            ? { ...line, quantity: String(Number(line.quantity) + 1) }
+            ? { ...line, quantity: String(nextQuantity) }
             : line,
         );
       }
@@ -486,6 +496,8 @@ export function CreateQuotePage() {
     setInsuranceEstimated('0');
     setPartSearch('');
     setAccessories([]);
+    setValidUntil(localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)));
+    setPreviewOpen(false);
   };
 
   return (

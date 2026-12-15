@@ -164,4 +164,28 @@ describe('Quotes page', () => {
     expect(screen.getByRole('heading', { name: 'Quản lý báo giá' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Tạo báo giá/ })).toBeNull();
   });
+
+  it('aligns the total footer under the total column for team quotes', async () => {
+    authMock.roles = ['GENERAL_MANAGER'];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith('/sales/quotations')) {
+          return response([quotation], 200, { page: 1, pageSize: 100, total: 1, totalPages: 1 });
+        }
+        if (path.endsWith('/sales/leads')) {
+          return response([lead], 200, { page: 1, pageSize: 100, total: 1, totalPages: 1 });
+        }
+        return response([], 200, { page: 1, pageSize: 100, total: 0, totalPages: 0 });
+      }),
+    );
+    mount();
+
+    const totalLabel = await screen.findByText('Tổng giá trị 1 báo giá');
+    const footerRow = totalLabel.closest('tr');
+
+    expect(footerRow).not.toBeNull();
+    expect(Array.from(footerRow!.querySelectorAll('td')).map((cell) => cell.colSpan)).toEqual([6, 1, 3]);
+  });
 });

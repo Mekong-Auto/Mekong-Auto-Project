@@ -1010,13 +1010,13 @@ export function QuotesPage() {
             ]}
             footer={
               <tr>
-                <td colSpan={5} className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wide text-muted">
+                <td colSpan={canViewTeam ? 6 : 5} className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wide text-muted">
                   Tổng giá trị {filtered.length} báo giá
                 </td>
                 <td className="px-4 py-3 text-right text-[13px] font-extrabold tabular-nums text-ink">
                   {formatVND(total)}
                 </td>
-                <td colSpan={canViewTeam ? 4 : 3} />
+                <td colSpan={3} />
               </tr>
             }
           />
