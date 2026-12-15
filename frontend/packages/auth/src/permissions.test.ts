@@ -5,6 +5,8 @@ describe('RBAC theo mô hình vận hành', () => {
   it('Giám đốc xem được nhưng không thao tác nghiệp vụ', () => {
     const permissions = permissionsForRoles(['GENERAL_MANAGER']);
     expect(permissions).toContain('QUOTE_APPROVE');
+    expect(permissions).toContain('LEAD_VIEW');
+    expect(permissions).not.toContain('QUOTE_CREATE');
     expect(permissions).toContain('JOB_CARD_VIEW');
     expect(permissions).not.toContain('JOB_CARD_UPDATE');
     expect(permissions).not.toContain('PARTS_ISSUE');
@@ -22,9 +24,16 @@ describe('RBAC theo mô hình vận hành', () => {
   });
 
   it('nhiều vai trò thì hợp quyền (kiêm nhiệm)', () => {
-    const permissions = permissionsForRoles(['TECHNICIAN', 'SERVICE_ADVISOR']);
+    const permissions = permissionsForRoles(['TECHNICIAN', 'SALES_MANAGER']);
     expect(permissions).toContain('JOB_CARD_UPDATE');
     expect(permissions).toContain('QUOTE_CREATE');
     expect(permissions).not.toContain('QC_APPROVE');
+  });
+
+  it('Cố vấn dịch vụ không có quyền truy cập chức năng báo giá kinh doanh', () => {
+    const permissions = permissionsForRoles(['SERVICE_ADVISOR']);
+    expect(permissions).toContain('JOB_CARD_VIEW');
+    expect(permissions).not.toContain('LEAD_VIEW');
+    expect(permissions).not.toContain('QUOTE_CREATE');
   });
 });

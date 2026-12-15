@@ -314,7 +314,8 @@ function QuoteDetails({
   lead,
   vehicleName,
   staffName,
-  isManager,
+  canViewTeam,
+  canApprove,
   canDecide,
   decisionPending,
   actionError,
@@ -326,7 +327,8 @@ function QuoteDetails({
   lead?: LeadResponse;
   vehicleName: string;
   staffName: string;
-  isManager: boolean;
+  canViewTeam: boolean;
+  canApprove: boolean;
   canDecide: boolean;
   decisionPending: boolean;
   actionError: string;
@@ -386,7 +388,7 @@ function QuoteDetails({
               <p className="mt-1 text-[13px] font-bold text-ink">{vehicleName}</p>
               <p className="mt-1 text-[11px] text-muted">Mã phiên bản: {quote.variantId}</p>
             </div>
-            {isManager ? (
+            {canViewTeam ? (
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Nhân viên lập</p>
                 <p className="mt-1 text-[13px] font-bold text-ink">{staffName}</p>
@@ -451,7 +453,7 @@ function QuoteDetails({
               </p>
             ) : null}
           </div>
-          {isManager && quote.approvalStatus === 'PENDING' ? (
+          {canApprove && quote.approvalStatus === 'PENDING' ? (
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
               <Button size="sm" variant="outline" disabled>
                 Yêu cầu điều chỉnh
@@ -549,14 +551,19 @@ export function QuotesPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';
   const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
-  const isManager = user?.roles?.includes('SALES_MANAGER') ?? false;
+  const roles = user?.roles ?? [];
+  const canViewTeam = roles.some((role) => role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER');
+  const canApprove = roles.includes('SALES_MANAGER');
+  const canCreate = roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER');
   const [filter, setFilter] = useState<QuoteFilter>('ALL');
   const [query, setQuery] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState('');
-  const [selectedQuote, setSelectedQuote] = useState<QuotationResponse | null>(null);
-  const [rejectingQuote, setRejectingQuote] = useState<QuotationResponse | null>(null);
+  const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
+  const [rejectingQuoteId, setRejectingQuoteId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+  const [detailsError, setDetailsError] = useState('');
+  const [rejectError, setRejectError] = useState('');
 
   const quotationsQuery = useQuery({
     queryKey: ['sales', 'quotations', user?.id],
@@ -564,16 +571,18 @@ export function QuotesPage() {
     enabled: apiReady,
   });
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
+  const selectedQuote = quotations.find((quotation) => quotation.id === selectedQuoteId) ?? null;
+  const rejectingQuote = quotations.find((quotation) => quotation.id === rejectingQuoteId) ?? null;
   const staffQuery = useQuery({
     queryKey: ['sales', 'quotation-staff-directory', user?.id],
     queryFn: () => listLeadAssignees(accessToken),
-    enabled: apiReady && isManager,
+    enabled: apiReady && canViewTeam,
     staleTime: 5 * 60 * 1000,
   });
   const contractsQuery = useQuery({
     queryKey: ['sales', 'quotation-contracts', user?.id],
     queryFn: () => listAllSalesContracts(accessToken),
-    enabled: apiReady && isManager,
+    enabled: apiReady && canViewTeam,
     staleTime: 60_000,
   });
   const leadsQuery = useQuery({
@@ -613,10 +622,10 @@ export function QuotesPage() {
     [staffQuery.data],
   );
   const scopeQuotations = useMemo(
-    () => (isManager && selectedStaffId
+    () => (canViewTeam && selectedStaffId
       ? quotations.filter((quotation) => quotation.salesStaffId === selectedStaffId)
       : quotations),
-    [isManager, quotations, selectedStaffId],
+    [canViewTeam, quotations, selectedStaffId],
   );
 
   const submitMutation = useMutation({
@@ -634,6 +643,7 @@ export function QuotesPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
       ]);
     },
     onError: (error) => {
@@ -644,44 +654,46 @@ export function QuotesPage() {
 
   const approveMutation = useMutation({
     mutationFn: (quotationId: string) => {
-      if (!apiReady || !isManager) throw new Error('Chỉ trưởng phòng kinh doanh mới được phê duyệt báo giá.');
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được phê duyệt báo giá.');
       return approveQuotation(quotationId, accessToken);
     },
     onSuccess: async (quotation) => {
       setActionError('');
+      setDetailsError('');
       setActionMessage(`Đã phê duyệt báo giá ${quotation.quotationCode}.`);
-      setSelectedQuote(null);
+      setSelectedQuoteId(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
       ]);
-    },
-    onError: (error) => {
-      setActionMessage('');
-      setActionError(error instanceof Error ? error.message : 'Không thể phê duyệt báo giá.');
     },
   });
 
   const rejectMutation = useMutation({
     mutationFn: ({ quotationId, reason }: { quotationId: string; reason: string }) => {
-      if (!apiReady || !isManager) throw new Error('Chỉ trưởng phòng kinh doanh mới được từ chối báo giá.');
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được từ chối báo giá.');
       return rejectQuotation(quotationId, reason, accessToken);
     },
     onSuccess: async (quotation) => {
       setActionError('');
+      setRejectError('');
       setActionMessage(`Đã từ chối báo giá ${quotation.quotationCode} và lưu lý do.`);
-      setRejectingQuote(null);
-      setSelectedQuote(null);
+      setRejectingQuoteId(null);
+      setSelectedQuoteId(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
       ]);
     },
-    onError: (error) => {
-      setActionMessage('');
-      setActionError(error instanceof Error ? error.message : 'Không thể từ chối báo giá.');
-    },
   });
+
+  const closeRejectDialog = () => {
+    setRejectingQuoteId(null);
+    setRejectError('');
+    rejectMutation.reset();
+  };
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -712,21 +724,23 @@ export function QuotesPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Kinh doanh · Sales"
-        title={isManager ? 'Quản lý báo giá' : 'Báo giá xe'}
-        sub={isManager
+        title={canViewTeam ? 'Quản lý báo giá' : 'Báo giá xe'}
+        sub={canViewTeam
           ? 'Theo dõi báo giá của đội ngũ, kiểm soát chiết khấu và xử lý yêu cầu phê duyệt.'
           : 'Theo dõi báo giá, xem chi tiết và gửi quản lý duyệt.'}
         actions={
-          <Link
-            to="/staff/sales/quotes/new"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 text-[12px] font-bold text-white shadow-sm transition hover:bg-brand-800"
-          >
-            <FilePlus2 size={15} /> Tạo báo giá
-          </Link>
+          canCreate ? (
+            <Link
+              to="/staff/sales/quotes/new"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 text-[12px] font-bold text-white shadow-sm transition hover:bg-brand-800"
+            >
+              <FilePlus2 size={15} /> Tạo báo giá
+            </Link>
+          ) : null
         }
       />
 
-      {isManager && !quotationsQuery.isLoading && !quotationsQuery.isError ? (
+      {canViewTeam && !quotationsQuery.isLoading && !quotationsQuery.isError ? (
         <>
           <ManagerDashboard
             quotations={scopeQuotations}
@@ -750,7 +764,7 @@ export function QuotesPage() {
           placeholder="Tìm khách hoặc mã báo giá…"
           className="w-full sm:w-72"
         />
-        {isManager ? (
+        {canViewTeam ? (
           <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-muted">
             Nhân viên
             <select
@@ -820,7 +834,7 @@ export function QuotesPage() {
               Không tải được tên phiên bản; danh sách đang hiển thị mã phiên bản.
             </p>
           ) : null}
-          {contractsQuery.isError && isManager ? (
+          {contractsQuery.isError && canViewTeam ? (
             <p role="alert" className="border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-[11px] text-amber-900">
               Không tải được dữ liệu hợp đồng; thống kê chuyển đổi đang để trống.
             </p>
@@ -829,7 +843,7 @@ export function QuotesPage() {
             rows={filtered}
             rowKey={(row) => row.id}
             columns={[
-              ...(isManager
+              ...(canViewTeam
                 ? [{
                     key: 'staff',
                     header: 'Nhân viên lập',
@@ -915,19 +929,22 @@ export function QuotesPage() {
                 key: 'actions',
                 header: 'Thao tác',
                 render: (row) => {
-                  const canDecide = isManager &&
+                  const canDecide = canApprove &&
                     row.approvalStatus === 'PENDING' &&
                     row.salesStaffId !== user?.id;
                   const canSubmit = row.approvalStatus === 'DRAFT' &&
                     row.salesStaffId === user?.id &&
-                    user?.roles?.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER');
+                    canCreate;
                   return (
                     <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
                         variant="outline"
                         aria-label={`Xem báo giá ${row.quotationCode}`}
-                        onClick={() => setSelectedQuote(row)}
+                        onClick={() => {
+                          setDetailsError('');
+                          setSelectedQuoteId(row.id);
+                        }}
                       >
                         <Eye size={14} /> Xem
                       </Button>
@@ -947,7 +964,7 @@ export function QuotesPage() {
                           {submitMutation.isPending && submitMutation.variables === row.id ? 'Đang gửi' : 'Gửi duyệt'}
                         </Button>
                       ) : null}
-                      {isManager && row.approvalStatus === 'PENDING' ? (
+                      {canApprove && row.approvalStatus === 'PENDING' ? (
                         <>
                           <Button
                             size="sm"
@@ -958,7 +975,9 @@ export function QuotesPage() {
                             onClick={() => {
                               setActionError('');
                               setActionMessage('');
-                              setRejectingQuote(row);
+                              setRejectError('');
+                              rejectMutation.reset();
+                              setRejectingQuoteId(row.id);
                             }}
                           >
                             <Ban size={14} /> Từ chối
@@ -968,7 +987,16 @@ export function QuotesPage() {
                             aria-label={`Phê duyệt báo giá ${row.quotationCode}`}
                             disabled={!canDecide || approveMutation.isPending}
                             title={!canDecide ? 'Không thể tự duyệt hoặc từ chối báo giá do chính bạn lập.' : undefined}
-                            onClick={() => approveMutation.mutate(row.id)}
+                            onClick={() =>
+                              approveMutation.mutate(row.id, {
+                                onError: (error) => {
+                                  setActionMessage('');
+                                  setActionError(
+                                    error instanceof Error ? error.message : 'Không thể phê duyệt báo giá.',
+                                  );
+                                },
+                              })
+                            }
                           >
                             <Check size={14} />
                             {approveMutation.isPending && approveMutation.variables === row.id ? 'Đang duyệt' : 'Duyệt'}
@@ -988,7 +1016,7 @@ export function QuotesPage() {
                 <td className="px-4 py-3 text-right text-[13px] font-extrabold tabular-nums text-ink">
                   {formatVND(total)}
                 </td>
-                <td colSpan={isManager ? 4 : 3} />
+                <td colSpan={canViewTeam ? 4 : 3} />
               </tr>
             }
           />
@@ -1006,26 +1034,54 @@ export function QuotesPage() {
           lead={leadsById.get(selectedQuote.leadId)}
           vehicleName={vehicleName(selectedQuote)}
           staffName={staffNames.get(selectedQuote.salesStaffId) ?? `Nhân viên ${selectedQuote.salesStaffId.slice(0, 8)}`}
-          isManager={isManager}
-          canDecide={selectedQuote.salesStaffId !== user?.id}
+          canViewTeam={canViewTeam}
+          canApprove={canApprove}
+          canDecide={canApprove && selectedQuote.salesStaffId !== user?.id}
           decisionPending={approveMutation.isPending || rejectMutation.isPending}
-          actionError={actionError}
-          onApprove={() => approveMutation.mutate(selectedQuote.id)}
+          actionError={detailsError}
+          onApprove={() =>
+            approveMutation.mutate(selectedQuote.id, {
+              onError: (error) => {
+                setDetailsError(
+                  error instanceof Error ? error.message : 'Không thể phê duyệt báo giá.',
+                );
+              },
+            })
+          }
           onReject={() => {
             setActionError('');
             setActionMessage('');
-            setRejectingQuote(selectedQuote);
+            setDetailsError('');
+            setRejectError('');
+            rejectMutation.reset();
+            setRejectingQuoteId(selectedQuote.id);
           }}
-          onClose={() => setSelectedQuote(null)}
+          onClose={() => {
+            setSelectedQuoteId(null);
+            setDetailsError('');
+          }}
         />
       ) : null}
       {rejectingQuote ? (
         <RejectDialog
+          key={rejectingQuote.id}
           quote={rejectingQuote}
           isPending={rejectMutation.isPending}
-          error={rejectMutation.isError ? actionError : ''}
-          onClose={() => setRejectingQuote(null)}
-          onSubmit={(reason) => rejectMutation.mutate({ quotationId: rejectingQuote.id, reason })}
+          error={rejectError}
+          onClose={closeRejectDialog}
+          onSubmit={(reason) => {
+            setRejectError('');
+            rejectMutation.mutate(
+              { quotationId: rejectingQuote.id, reason },
+              {
+                onError: (error) => {
+                  setRejectError(
+                    error instanceof Error ? error.message : 'Không thể từ chối báo giá.',
+                  );
+                },
+              },
+            );
+          }}
         />
       ) : null}
     </div>

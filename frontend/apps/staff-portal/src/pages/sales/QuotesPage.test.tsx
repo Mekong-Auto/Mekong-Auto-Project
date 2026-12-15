@@ -6,13 +6,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { QuotesPage } from './QuotesPage';
 
+const authMock = vi.hoisted(() => ({ roles: ['CAR_SALES_STAFF'] as string[] }));
+
 vi.mock('@mekong/api-client', () => ({
   apiEndpoints: { sales: 'http://localhost:8082' },
 }));
 vi.mock('@mekong/auth', () => ({
   useAuth: () => ({
     session: { accessToken: 'test-token' },
-    user: { id: 'staff-1', roles: ['CAR_SALES_STAFF'] },
+    user: { id: 'staff-1', roles: authMock.roles },
   }),
 }));
 
@@ -89,6 +91,7 @@ function mount() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  authMock.roles = ['CAR_SALES_STAFF'];
 });
 
 describe('Quotes page', () => {
@@ -147,5 +150,18 @@ describe('Quotes page', () => {
         init?.method === 'POST',
     );
     expect(submitCall).toBeDefined();
+  });
+
+  it('lets a general manager view the team quotes without a create action', async () => {
+    authMock.roles = ['GENERAL_MANAGER'];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response([], 200, { page: 1, pageSize: 100, total: 0, totalPages: 0 })),
+    );
+    mount();
+
+    await screen.findByText('Chưa có báo giá trong danh sách này.');
+    expect(screen.getByRole('heading', { name: 'Quản lý báo giá' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Tạo báo giá/ })).toBeNull();
   });
 });

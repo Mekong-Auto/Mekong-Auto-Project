@@ -196,7 +196,11 @@ export function useCreateLeadQuotation(leadId: string | null) {
       return createQuotation(request, session.accessToken);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, leadId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, leadId] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
+      ]);
     },
   });
 }
@@ -213,9 +217,13 @@ export function useSubmitLeadQuotation(leadId: string | null) {
       return submitQuotation(quotationId, session.accessToken);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ['sales', 'lead-quotations', user?.id, leadId],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'lead-quotations', user?.id, leadId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
+      ]);
     },
   });
 }

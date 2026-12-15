@@ -50,7 +50,7 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/quotes',
     element: (
-      <RequirePermission permission="QUOTE_CREATE">
+      <RequirePermission permission="LEAD_VIEW">
         <QuotesPage />
       </RequirePermission>
     ),

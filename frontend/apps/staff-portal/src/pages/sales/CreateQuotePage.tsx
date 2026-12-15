@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, PageHeader, formatVND } from '@mekong/ui';
@@ -60,6 +60,10 @@ function leadName(lead: LeadResponse): string {
 
 function leadPhone(lead: LeadResponse): string {
   return lead.customer?.phone ?? lead.contactPhone ?? 'Chưa có số điện thoại';
+}
+
+function isSelectableLead(lead: LeadResponse): boolean {
+  return Boolean(lead.assignedSalesStaffId) && lead.status !== 'WON' && lead.status !== 'LOST';
 }
 
 function apiError(error: unknown): string {
@@ -250,6 +254,7 @@ export function CreateQuotePage() {
   );
   const leadsQuery = useLeads(filters, apiReady);
   const [selectedLead, setSelectedLead] = useState<LeadResponse | null>(null);
+  const hydratedLeadIdRef = useRef<string | null>(null);
   const leadIdFromUrl = searchParams.get('leadId');
   const linkedLeadQuery = useLead(leadIdFromUrl, apiReady);
   const vehicleModelsQuery = useQuery({
@@ -301,29 +306,41 @@ export function CreateQuotePage() {
   const parts = partsQuery.data?.content ?? [];
   const selectedVariant = vehicleVariants.find((variant) => String(variant.id) === variantId);
   const selectableLeads = useMemo(
-    () =>
-      leads.filter(
-        (lead) =>
-          lead.assignedSalesStaffId &&
-          lead.status !== 'WON' &&
-          lead.status !== 'LOST',
-      ),
+    () => leads.filter(isSelectableLead),
     [leads],
   );
   useEffect(() => {
-    if (!leadIdFromUrl || selectedLead) return;
-    const linkedLead = leads.find((lead) => lead.id === leadIdFromUrl);
-    if (linkedLead) setSelectedLead(linkedLead);
-  }, [leadIdFromUrl, leads, selectedLead]);
-  useEffect(() => {
-    if (!selectedLead && linkedLeadQuery.data) setSelectedLead(linkedLeadQuery.data);
-  }, [linkedLeadQuery.data, selectedLead]);
+    if (!leadIdFromUrl) {
+      hydratedLeadIdRef.current = null;
+      return;
+    }
+    if (hydratedLeadIdRef.current === leadIdFromUrl) return;
+
+    const linkedLead =
+      selectableLeads.find((lead) => lead.id === leadIdFromUrl) ??
+      (linkedLeadQuery.data?.id === leadIdFromUrl && isSelectableLead(linkedLeadQuery.data)
+        ? linkedLeadQuery.data
+        : null);
+    if (linkedLead) {
+      hydratedLeadIdRef.current = leadIdFromUrl;
+      setSelectedLead(linkedLead);
+    } else if (leadsQuery.isFetched && linkedLeadQuery.isFetched) {
+      hydratedLeadIdRef.current = leadIdFromUrl;
+    }
+  }, [
+    leadIdFromUrl,
+    leadsQuery.isFetched,
+    linkedLeadQuery.data,
+    linkedLeadQuery.isFetched,
+    selectableLeads,
+  ]);
 
   const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
   const submitMutation = useSubmitLeadQuotation(selectedLead?.id ?? null);
-  const accessoriesAmount = accessories.reduce(
-    (sum, line) => sum + currency(line.quantity) * line.part.retailPrice,
-    0,
+  const accessoriesAmount = Number(
+    accessories
+      .reduce((sum, line) => sum + currency(line.quantity) * line.part.retailPrice, 0)
+      .toFixed(2),
   );
   const price = currency(basePrice);
   const discount = currency(discountAmount);
