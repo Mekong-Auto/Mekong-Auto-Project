@@ -5,7 +5,6 @@ export type Role =
   | 'WARRANTY_SPECIALIST'
   | 'FOREMAN_QC'
   | 'TECHNICIAN'
-  | 'WARRANTY_SPECIALIST'
   | 'WAREHOUSE_STAFF'
   | 'VEHICLE_WAREHOUSE'
   | 'FINANCE_CASHIER'
@@ -28,7 +27,6 @@ export const ROLE_LABELS: Record<Role, string> = {
   SYSTEM_ADMIN: 'Quản trị hệ thống',
   GENERAL_MANAGER: 'Giám đốc đại lý',
   SALES_MANAGER: 'Trưởng phòng kinh doanh',
-  WARRANTY_SPECIALIST: 'Chuyên viên bảo hành · triệu hồi',
 };
 
 export const ROLE_DEFAULT_ROUTE: Record<Role, string> = {
@@ -42,7 +40,6 @@ export const ROLE_DEFAULT_ROUTE: Record<Role, string> = {
   VEHICLE_WAREHOUSE: '/staff/vehicle/vins',
   FINANCE_CASHIER: '/staff/finance/queue',
   SALES_MANAGER: '/admin/sales-manager',
-  WARRANTY_SPECIALIST: '/staff/service/warranty-claims',
   GENERAL_MANAGER: '/admin/executive',
   SYSTEM_ADMIN: '/admin/system',
 };
@@ -58,7 +55,6 @@ export const ROLE_PORTAL: Record<Role, PortalKind> = {
   VEHICLE_WAREHOUSE: 'staff',
   FINANCE_CASHIER: 'staff',
   SALES_MANAGER: 'admin',
-  WARRANTY_SPECIALIST: 'staff',
   GENERAL_MANAGER: 'admin',
   SYSTEM_ADMIN: 'admin',
 };
