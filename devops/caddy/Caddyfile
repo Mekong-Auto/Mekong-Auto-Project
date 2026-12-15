@@ -3,7 +3,20 @@
 # Domain: mekongauto3s.id.vn (Let's Encrypt TLS automatic on ports 80/443)
 # =============================================================================
 {
-	email {$CADDY_ACME_EMAIL:hienmx1853@ut.edu.vn}
+	email {$CADDY_ACME_EMAIL:admin@mekongauto3s.id.vn}
+	metrics
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=()"
+		-Server
+		-X-Powered-By
+	}
 }
 
 # Customer Portal (root + portal subdomain)
@@ -11,6 +24,7 @@
 # avoids downstream hardcoded localhost CORS rejections, and blocks foreign origins.
 {$BASE_DOMAIN:mekongauto3s.id.vn}, portal.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	encode zstd gzip
+	import security_headers
 
 	@foreign_origin_customer {
 		path /api/*
@@ -81,19 +95,20 @@
 		request_body {
 			max_size 25MB
 		}
-		reverse_proxy customer-portal:80 {
+		reverse_proxy customer-portal:8080 {
 			header_up -Origin
 		}
 	}
 
 	handle {
-		reverse_proxy customer-portal:80
+		reverse_proxy customer-portal:8080
 	}
 }
 
 # Staff Portal
 staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	encode zstd gzip
+	import security_headers
 
 	@foreign_origin_staff {
 		path /api/v1/*
@@ -118,18 +133,52 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	}
 
 	handle {
-		reverse_proxy staff-portal:80
+		reverse_proxy staff-portal:8080
+	}
+}
+
+# Admin Portal (SYSTEM_ADMIN, GENERAL_MANAGER, SALES_MANAGER)
+admin.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	encode zstd gzip
+	import security_headers
+
+	@foreign_origin_admin {
+		path /api/v1/*
+		header Origin *
+		not header Origin https://admin.{$BASE_DOMAIN:mekongauto3s.id.vn}
+	}
+	handle @foreign_origin_admin {
+		respond "Forbidden origin" 403
+	}
+
+	@admin_api {
+		path /api/v1/* /.well-known/jwks.json /ws-workshop* /ws/service-progress*
+	}
+	handle @admin_api {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy api-gateway:8080 {
+			flush_interval -1
+			header_up -Origin
+		}
+	}
+
+	handle {
+		reverse_proxy admin-portal:8080
 	}
 }
 
 # Mobile Web App (iOS Safari / PWA Add-to-Home-Screen)
 app.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	encode zstd gzip
-	reverse_proxy mobile-web:80
+	import security_headers
+	reverse_proxy mobile-web:8080
 }
 
 # API Gateway (REST API + WebSocket WSS /ws/service-progress & /ws-workshop)
 api.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	import security_headers
 	request_body {
 		max_size 25MB
 	}
@@ -140,6 +189,12 @@ api.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 
 # MinIO Object Storage (Workshop public photos; Sales private bucket stays 403)
 storage.{$BASE_DOMAIN:mekongauto3s.id.vn} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+		-X-Powered-By
+	}
 	request_body {
 		max_size 25MB
 	}
@@ -149,5 +204,11 @@ storage.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 # Grafana Monitoring Dashboard (active when monitoring profile is enabled)
 monitor.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	encode zstd gzip
+	import security_headers
 	reverse_proxy grafana:3000
+}
+
+# Internal read-only Prometheus metrics endpoint (private mekong-net only; port 2020 not published)
+:2020 {
+	metrics /metrics
 }

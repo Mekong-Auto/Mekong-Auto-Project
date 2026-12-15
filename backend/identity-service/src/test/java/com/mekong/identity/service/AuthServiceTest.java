@@ -151,6 +151,8 @@ class AuthServiceTest {
         assertThat(result.response().accessToken()).isEqualTo("signed-access-token");
         assertThat(result.refreshToken()).isEqualTo("raw-refresh-token");
         assertThat(result.response().user().defaultRoute()).isEqualTo("/staff/sales/leads");
+        assertThat(RoleRouteResolver.resolveDefaultRoute(List.of("ROLE_WARRANTY_SPECIALIST")))
+                .isEqualTo("/staff/service/warranty");
         verify(rateLimitService).clearFailures("sales.staff01", "127.0.0.1");
         verify(auditLogRepository).save(any());
     }

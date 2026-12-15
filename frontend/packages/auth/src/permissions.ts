@@ -17,7 +17,6 @@ export type Permission =
   | 'WARRANTY_VIEW'
   | 'WARRANTY_MANAGE'
   | 'RECALL_VIEW'
-  | 'RECALL_MANAGE'
   | 'PARTS_VIEW'
   | 'PARTS_ISSUE'
   | 'BACKORDER_CREATE'
@@ -25,7 +24,9 @@ export type Permission =
   | 'PAYMENT_CONFIRM'
   | 'PAYMENT_SETTLE'
   | 'REPORT_VIEW'
-  | 'USER_MANAGE';
+  | 'USER_MANAGE'
+  | 'WARRANTY_CLAIM_MANAGE'
+  | 'RECALL_MANAGE';
 
 /** Quyền chỉ đọc — dùng cho quản lý khi cần xem mọi phân hệ vận hành. */
 const VIEW_ALL: Permission[] = ['LEAD_VIEW', 'VIN_VIEW', 'JOB_CARD_VIEW', 'PARTS_VIEW', 'REPORT_VIEW'];
@@ -53,6 +54,7 @@ export const permissionsByRole: Record<string, Permission[]> = {
     'MAINTENANCE_VIEW',
     'HANDOVER_MANAGE',
     'WARRANTY_VIEW',
+    'WARRANTY_CLAIM_MANAGE',
   ],
   FOREMAN_QC: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE', 'JOB_CARD_ASSIGN', 'QC_APPROVE', 'REPORT_VIEW', 'APPOINTMENT_VIEW'],
   TECHNICIAN: ['JOB_CARD_VIEW', 'JOB_CARD_UPDATE'],
@@ -61,14 +63,15 @@ export const permissionsByRole: Record<string, Permission[]> = {
     'VIN_VIEW',
     'WARRANTY_VIEW',
     'WARRANTY_MANAGE',
+    'WARRANTY_CLAIM_MANAGE',
     'RECALL_VIEW',
     'RECALL_MANAGE',
   ],
   WAREHOUSE_STAFF: ['PARTS_VIEW', 'PARTS_ISSUE', 'BACKORDER_CREATE', 'VIN_VIEW'],
   VEHICLE_WAREHOUSE: ['VIN_VIEW', 'PDI_UPDATE'],
-  FINANCE_CASHIER: ['PAYMENT_CONFIRM', 'PAYMENT_SETTLE', 'JOB_CARD_VIEW'],
+  FINANCE_CASHIER: ['PAYMENT_CONFIRM', 'PAYMENT_SETTLE', 'JOB_CARD_VIEW', 'VIN_HOLD'],
   SYSTEM_ADMIN: ['USER_MANAGE', 'REPORT_VIEW'],
-  GENERAL_MANAGER: [...VIEW_ALL, 'QUOTE_APPROVE'],
+  GENERAL_MANAGER: [...VIEW_ALL, 'QUOTE_APPROVE', 'VIN_HOLD'],
 };
 
 export function permissionsForRoles(roles: string[]): Permission[] {

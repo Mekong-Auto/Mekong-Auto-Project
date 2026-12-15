@@ -6,15 +6,26 @@ export interface FrontendEnv {
   partsApiUrl: string;
   financeApiUrl: string;
   wsUrl: string;
+  customerPortalUrl: string;
+  staffPortalUrl: string;
+  adminPortalUrl: string;
 }
 
-// `vite build` chỉ thay thế tĩnh `import.meta.env.VITE_*`; truy cập động qua biến sẽ rơi về localhost.
 export const env: FrontendEnv = {
-  authApiUrl: import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8080',
-  salesApiUrl: import.meta.env.VITE_SALES_API_URL || 'http://localhost:8082',
-  vehicleApiUrl: import.meta.env.VITE_VEHICLE_API_URL || 'http://localhost:8083',
-  workshopApiUrl: import.meta.env.VITE_WORKSHOP_API_URL || 'http://localhost:8084',
-  partsApiUrl: import.meta.env.VITE_PARTS_API_URL || 'http://localhost:8085',
-  financeApiUrl: import.meta.env.VITE_FINANCE_API_URL || 'http://localhost:8086',
-  wsUrl: import.meta.env.VITE_WS_URL || 'ws://localhost:8084',
+  authApiUrl: (import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8080').trim(),
+  salesApiUrl: (import.meta.env.VITE_SALES_API_URL || 'http://localhost:8082').trim(),
+  vehicleApiUrl: (import.meta.env.VITE_VEHICLE_API_URL || 'http://localhost:8083').trim(),
+  workshopApiUrl: (import.meta.env.VITE_WORKSHOP_API_URL || 'http://localhost:8084').trim(),
+  partsApiUrl: (import.meta.env.VITE_PARTS_API_URL || 'http://localhost:8085').trim(),
+  financeApiUrl: (import.meta.env.VITE_FINANCE_API_URL || 'http://localhost:8086').trim(),
+  wsUrl: (import.meta.env.VITE_WS_URL || 'ws://localhost:8084').trim(),
+  customerPortalUrl: (
+    import.meta.env.VITE_CUSTOMER_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5173' : '')
+  ).trim(),
+  staffPortalUrl: (
+    import.meta.env.VITE_STAFF_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5174' : '')
+  ).trim(),
+  adminPortalUrl: (
+    import.meta.env.VITE_ADMIN_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5175' : '')
+  ).trim(),
 };

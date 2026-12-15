@@ -23,6 +23,14 @@ export function RequirePermission({ permission, children }: { permission: Permis
   return <>{children}</>;
 }
 
+export function RequireRole({ roles, children }: { roles: string[]; children: ReactNode }) {
+  const { user } = useAuth();
+  const userRoles = user?.roles ?? [];
+  const allowed = roles.some((r) => userRoles.includes(r) || userRoles.includes(`ROLE_${r}`));
+  if (!allowed) return <Forbidden permission={roles.join(' | ')} />;
+  return <>{children}</>;
+}
+
 export function Forbidden({ permission }: { permission?: string }) {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-line bg-white px-6 py-14 text-center">

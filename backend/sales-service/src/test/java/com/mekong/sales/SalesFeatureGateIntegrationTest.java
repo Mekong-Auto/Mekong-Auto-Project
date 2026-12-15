@@ -1,5 +1,6 @@
 package com.mekong.sales;
 
+import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.repository.*;
 import com.mekong.sales.service.*;
 import jakarta.persistence.EntityManager;
@@ -17,7 +18,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"debug=false", "sales.security.dev-auth-enabled=true",
-        "sales.vehicle.dev-jdbc-enabled=false",
+        "sales.vehicle.dev-jdbc-enabled=true",
+        "spring.datasource.url=jdbc:postgresql://localhost:5432/mekong_sales",
+        "spring.datasource.username=test", "spring.datasource.password=test",
         "sales.features.vin-reservations-enabled=false",
         "sales.features.contracts-enabled=false",
         "sales.features.bank-loan-dossiers-enabled=false",
@@ -55,6 +58,7 @@ class SalesFeatureGateIntegrationTest {
     @MockitoBean ContractRepository contractRepository;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
+    @MockitoBean VehicleClient vehicleClient;
     @Test
     void bankLoanFeatureDisabledReturns503() throws Exception {
         String path = "/api/v1/sales/bank-loan-dossiers";
@@ -73,6 +77,8 @@ class SalesFeatureGateIntegrationTest {
                 {"8.5b", "PATCH", "test-drives/" + ID + "/status"},
                 {"8.5b", "PATCH", "test-drives/" + ID + "/feedback"},
                 {"8.5c", "GET", "quotations"}, {"8.5c", "GET", "quotations/" + ID},
+                {"8.5c", "GET", "vehicle-catalog/models"},
+                {"8.5c", "GET", "vehicle-catalog/models/1/variants"},
                 {"8.5c", "POST", "quotations"}, {"8.5c", "PATCH", "quotations/" + ID},
                 {"8.5c", "POST", "quotations/" + ID + "/submit"},
                 {"8.5c", "POST", "quotations/" + ID + "/approve"},
@@ -95,7 +101,7 @@ class SalesFeatureGateIntegrationTest {
                     .andExpect(jsonPath("$.message").isString()).andExpect(jsonPath("$.timestamp").isString())
                     .andExpect(jsonPath("$.path").value(path));
         }
-        verifyNoInteractions(quotations, testDrives, contracts, reservations, analytics, customerProgress);
+        verifyNoInteractions(quotations, testDrives, contracts, reservations, analytics, customerProgress, vehicleClient);
     }
 
     @Test

@@ -1,0 +1,22 @@
+{{- if .Message -}}
+{{ .Message }}
+{{- else -}}
+{{- if gt (len .Alerts.Firing) 0 -}}
+CẢNH BÁO SỰ CỐ HỆ THỐNG — MEKONG AUTO 3S
+{{- range .Alerts.Firing }}
+- Cảnh báo   : {{ .Labels.alertname }}
+- Tình trạng : {{ .Annotations.summary }}
+- Chi tiết   : {{ .Annotations.description }}
+- Thời điểm  : {{ .StartsAt.Local.Format "02/01/2006 15:04:05" }} (Giờ VN)
+{{- end }}
+{{- end }}
+{{- if gt (len .Alerts.Resolved) 0 -}}
+HỆ THỐNG ĐÃ PHỤC HỒI BÌNH THƯỜNG — MEKONG AUTO 3S
+{{- range .Alerts.Resolved }}
+- Cảnh báo   : {{ .Labels.alertname }}
+- Kết quả    : {{ if .Annotations.resolved_summary }}{{ .Annotations.resolved_summary }}{{ else }}Chỉ số hệ thống đã trở về ngưỡng an toàn.{{ end }}
+- Phục hồi   : {{ .EndsAt.Local.Format "02/01/2006 15:04:05" }} (Giờ VN)
+{{- end }}
+{{- end }}
+Bảng giám sát: https://monitor.mekongauto3s.id.vn
+{{- end }}

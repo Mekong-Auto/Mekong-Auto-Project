@@ -32,6 +32,7 @@ jobs:
   manage-vm:
     name: Manage Azure VM (${{ github.event.inputs.action || github.event.schedule }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       RESOURCE_GROUP: rg-mekong-auto-dev
       VM_NAME: vm-mekong-auto-dev
@@ -43,12 +44,23 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             ACTION="${{ github.event.inputs.action }}"
           else
+            VN_HOUR="$(TZ=Asia/Ho_Chi_Minh date +%H)"
             case "${{ github.event.schedule }}" in
               "7 17 * * *"|"37 17 * * *")
-                ACTION="stop"
+                if [ "$VN_HOUR" != "00" ] && [ "$VN_HOUR" != "01" ]; then
+                  echo "WARNING: Delayed GitHub stop cron fired at VN hour ${VN_HOUR}:xx (outside 00:00-01:59). Skipping to protect active VM!"
+                  ACTION="skip"
+                else
+                  ACTION="stop"
+                fi
                 ;;
               "53 23 * * *"|"13 0 * * *")
-                ACTION="start"
+                if [ "$VN_HOUR" != "06" ] && [ "$VN_HOUR" != "07" ] && [ "$VN_HOUR" != "08" ]; then
+                  echo "WARNING: Delayed GitHub start cron fired at VN hour ${VN_HOUR}:xx (outside 06:00-08:59). Skipping."
+                  ACTION="skip"
+                else
+                  ACTION="start"
+                fi
                 ;;
               *)
                 echo "ERROR: Unrecognized cron schedule '${{ github.event.schedule }}'" >&2
@@ -60,11 +72,13 @@ jobs:
           echo "Resolved action: ${ACTION} (trigger=${{ github.event_name }}, schedule=${{ github.event.schedule }})"
 
       - name: Login to Azure (Service Principal)
+        if: steps.resolve.outputs.action != 'skip'
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       - name: Execute VM action
+        if: steps.resolve.outputs.action != 'skip'
         run: |
           ACTION="${{ steps.resolve.outputs.action }}"
           CURRENT_STATE="$(az vm get-instance-view \
