@@ -2,13 +2,15 @@
 
 ## Gói chia sẻ source — 12/12/2026
 
+**Mốc Git:** nhánh `feature/sales-lead-contact-delivery`, HEAD `09c4ebc6a4cce22a12ac594b1c6978d6aefb465e`. Đã push hai commit: `d2bf361` (P26, contact, seed, migration và regression) → `09c4ebc` (helper/hướng dẫn Docker và kiểm chứng mở rộng). File prompt không nằm trong Git; dump/manifest dữ liệu thật, credential và log local không nằm trong gói. Chưa xác minh CI mới hoặc PR/merge develop/deployment. Cập nhật ba tài liệu lần này chỉ ở working tree, không chạy lại test/runtime.
+
 **Đính chính môi trường:** nhóm chạy Docker Compose. Lượt cập nhật Windows DB ở phần lịch sử không cập nhật volume Docker. Gói bổ sung đường Docker-native và helper `sales_docker_db.py`: chạy đúng container/socket, backup Custom + SHA-256 ngoài repo trước SQL ghi, lọc migration Sales, chạy manifest/backfill có rollback mặc định. Không tự cập nhật volume Docker existing; cần chạy quy trình trong hướng dẫn ở môi trường đó.
 
 Kiểm bổ sung Docker: **30 case PASS**, gồm check đúng socket, backup/restore 1.000 Lead, migration replay và backfill rollback/commit chạy bằng helper. Evidence `%TEMP%\mekong-contact-delivery-docker-cli-test.log`; không chạy lại BE/FE vì lần bổ sung này chỉ đổi helper/test SQL và tài liệu, không đổi production BE/FE.
 
 Nhánh mới `feature/sales-lead-contact-delivery` từ `53240d0`, chứa các merge develop/test-drive/báo giá và code P26 đang bàn giao. Theo yêu cầu người dùng, Leader trực tiếp đóng gói/kiểm thử/commit/push lên nhánh mới; file prompt và toàn bộ backup/log/credential local nằm ngoài commit.
 
-Kiểm bản đóng gói ngày 12/12: **26 case SQL/PostgreSQL17 PASS**, **564/564 Sales JDK21 PASS**, **55/55 Sales FE PASS** (một worker, không file parallelism), Staff TypeScript/build PASS. Lượt FE song song có 3 lỗi/timeout, lượt tuần tự sau Maven đạt mà không nới assertion hoặc bỏ test. Evidence ngoài repo: `%TEMP%\mekong-contact-delivery-package-test.log`, `mekong-contact-delivery-maven.log`, `mekong-contact-delivery-fe-sequential.log`, `mekong-contact-delivery-fe-build.log`.
+Kiểm gói nền `d2bf361`: **26 case SQL/PostgreSQL17 PASS**, **564/564 Sales JDK21 PASS**, **55/55 Sales FE PASS** (một worker, không file parallelism), Staff TypeScript/build PASS. Sau bổ sung Docker `09c4ebc`, tổng SQL suite là **30 case PASS**, không cộng số hai lượt. Lượt FE song song có 3 lỗi/timeout, lượt tuần tự sau Maven đạt mà không nới assertion hoặc bỏ test. Evidence ngoài repo: `%TEMP%\mekong-contact-delivery-package-test.log`, `mekong-contact-delivery-maven.log`, `mekong-contact-delivery-fe-sequential.log`, `mekong-contact-delivery-fe-build.log`.
 
 - Seed `03_sales.sql` bổ sung tên/SĐT chỉ cho 400 Lead có Customer tương ứng, ngay khi INSERT; `ON CONFLICT DO NOTHING` giữ dòng existing, 600 Lead không nguồn vẫn NULL. Không chạy lại base seed để nâng DB có dữ liệu.
 - `026_sales_vin_mhf.sql` cập nhật bốn CHECK VIN đúng source, validate dữ liệu và kiểm row hash bất biến, có thể replay. Backfill contact existing là script thủ công tách khỏi bootstrap, theo manifest UUID/fingerprint và trường đã duyệt, không ghi đè contact đang đúng; file mặc định ROLLBACK, chỉ đổi câu cuối khi được duyệt COMMIT. Hướng dẫn đầy đủ: [LEAD_CONTACT_DELIVERY.md](<Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md>).
@@ -16,7 +18,22 @@ Kiểm bản đóng gói ngày 12/12: **26 case SQL/PostgreSQL17 PASS**, **564/5
 - DB Windows qua pgAdmin đã áp DDL019–025 (giữ status promotion legacy), backfill 400 contact và bốn CHECK MHF. Đã SELECT sau COMMIT: 1.000 Lead, 400 Customer, 400 contact hoàn chỉnh, 600 chưa có nguồn; conversion provenance vẫn NULL. Trường nghiệp vụ/owner/tiền/điểm AI giữ nguyên; updated_at của dòng được điền contact đổi theo trigger hợp lệ. Identity/Vehicle và volume PostgreSQL Docker không bị thay đổi.
 - Backup `%TEMP%\mekong-sales-db-sync-20261212\mekong_sales-before-sync.dump`, SHA-256 `EF8A15F165D878E9C31DEB6D2D4E533EA21A8DD59F32B80C81671C0A03842A0F`; giữ nguyên bản gốc. Clone restore chỉ loại metadata cột pg_attver không tương thích stock PostgreSQL17; row hash đối chiếu độc lập 13/13 bảng khớp. Các lượt rollback/replay và JAR Hibernate validate/health UP trên bản sao đã đạt; không đồng nghĩa API live/FE/MinIO đã nghiệm thu.
 
-Nội dung ngày 07–08/12 dưới đây được giữ làm lịch sử. Khi người khác clone, họ có schema/seed/migration/script/test, nhưng DB của họ vẫn phải chạy quy trình phù hợp; không tự có dữ liệu của máy người phát triển.
+### Contract P26 đã có trong gói push
+
+- `PATCH /api/v1/sales/test-drives/{id}/assignment`, body `{salesStaffId}`: Manager-only ở URL/controller/service; nhân viên nhận active Sales, chỉ lịch SCHEDULED chưa bắt đầu. Cùng staff không ghi lại; trùng slot trả409, trạng thái cuối/đã bắt đầu trả422. Không đổi owner Lead hoặc các hồ sơ khác; không thêm bảng audit phân công.
+- `GET /api/v1/sales/test-drives/{id}/license-image`: Staff owner lịch/Manager/GM đọc đúng managed image hiện gắn với lịch; legacy external URL trả422, không fetch URL tùy ý. Owner lịch mới không vì thế có quyền mọi ảnh của Lead; endpoint ảnh theo Lead giữ ownership cũ. No-store/nosniff và stream cleanup giữ nguyên.
+- TestDriveResponse thêm nullable `modelId`, `modelName`, `variantId`, `variantName`; list dùng batch lookup. Giữ nguyên catalog `listModels/listVariantsByModelId` từ nhánh báo giá, không thay bằng adapter cũ. Picker Lead trong FE hiển thị tên/SĐT/mã Lead.
+- Upload `POST /api/v1/sales/test-drives/license-images` tái dùng, không thêm endpoint trùng. Cả đọc ảnh theo lịch lẫn endpoint ảnh cũ chịu test-drive/storage gate. Cần MinIO private, HTTPS public origin, credential riêng và authenticated fetch phía FE; code/test PASS không chứng minh lỗi upload deployment đã hết.
+
+### Người nhận clone và chạy Docker
+
+Lấy nhánh `feature/sales-lead-contact-delivery` và làm theo [LEAD_CONTACT_DELIVERY.md](<Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md>). Fresh Compose dùng base/seed và migration từ source; existing container cần backup/restore, kiểm schema rồi migration theo service. Helper `sales_docker_db.py` hỗ trợ `check`, `backup`, `migrate`, `run`; dùng socket container nên không cập nhật nhầm PostgreSQL Windows. Backfill contact chỉ theo manifest UUID/fingerprint được duyệt, mặc định rollback; không đưa manifest thật vào Git. Không chạy lại base03 trên existing hoặc dùng `down -v` để xóa dữ liệu.
+
+Trạng thái nghiệm thu: Windows Sales DB đã cập nhật; Docker cô lập đã qua 30 case; **volume Docker existing của nhóm chưa cập nhật/nghiệm thu**. JWT/Identity, Vehicle HTTP, MinIO/HTTPS/browser và race DB thật còn riêng. Không tự mở bước rollout khi chưa được giao.
+
+## Lịch sử khảo sát và nghiệm thu trước gói 12/12
+
+Nội dung ngày 07–08/12 dưới đây được giữ làm lịch sử, kể cả lời ghi chưa commit/push hoặc chưa có endpoint. Không dùng các mốc đó thay hiện trạng đầu tài liệu. Khi người khác clone, họ có schema/seed/migration/script/test, nhưng DB của họ vẫn phải chạy quy trình phù hợp; không tự có dữ liệu của máy người phát triển.
 
 Cập nhật **08/12/2026**: nhánh mới `feature/sales-p26-test-drive-manager-support`, nền `0cde27429efda387e276856e8d6cc098b1b563a8`. Commit nền chứa regression và tài liệu đã push trên nhánh AI, không gồm file prompt. P26 đang bước khảo sát/plan, chưa sửa source. Các mốc `83b9f29` và working tree ngày 07/12 bên dưới là lịch sử. Giữ tên file cũ để các liên kết bàn giao tiếp tục dùng được.
 
@@ -38,10 +55,10 @@ Theo lệnh người dùng ngày 07/12/2026, Leader chủ yếu **tạo prompt v
 - Một đầu mối Git do người dùng giao; không build chung `target/` đồng thời. Chốt hash/log sau khi agent ngừng sửa. Xét duyệt từng mục PASS/FAIL/chưa xác minh, tách mock, PostgreSQL cô lập, runtime và DB gốc. Không coi báo cáo hoặc JAR cũ là bằng chứng bản cuối.
 - Giữ bước A (khảo sát/plan) và B (code/test); dừng đúng mốc người dùng yêu cầu. Không tự mở phase tiếp theo.
 
-## 2. Git và phạm vi đã tích hợp
+## 2. Lịch sử Git và phạm vi đã tích hợp đến mốc AI
 
 - Workspace: `D:\HKDN\hỗ trợ fix`; remote `https://github.com/Mekong-Auto/Mekong-Auto-Project.git`.
-- Nhánh hiện tại: `feature/sales-ai-lead-scoring`; HEAD code và remote-tracking tương ứng: `83b9f2906ca2bdfefb6eefa8f6517eb21a3ea81e`. Mốc này có trước đợt sửa 3 tài liệu, không xác nhận đã merge `develop`.
+- Nhánh tại mốc lịch sử: `feature/sales-ai-lead-scoring`; HEAD code `83b9f2906ca2bdfefb6eefa8f6517eb21a3ea81e`. Nhánh hiện tại `feature/sales-lead-contact-delivery` và các merge develop/test-drive/báo giá được ghi ở đầu tài liệu.
 - Ba nhánh nguồn đã tích hợp theo commit tại đợt bàn giao: Customer `feature/tao-giao-dien-customer` (`46269d4`), Lead `feature/tao-giao-dien-lead` (`80dda52`, đã nằm trong Customer), backend `feature/lead-customer-backend` (`b6f8619`). Không tự kết luận các thay đổi phát sinh sau các mốc này cũng đã đồng bộ.
 
 | Mốc | Nội dung |
@@ -138,7 +155,7 @@ FE Lead hiển thị badge trạng thái, chỉ coi SCORED là điểm/phân lo�
 - `SALES_AI_SCORING_ENABLED` mặc định true; `AI_SERVICE_URL` mặc định `http://ai-service:8000`; connect/read mặc định 500/1500 ms (`SALES_AI_CONNECT_TIMEOUT_MS`, `SALES_AI_READ_TIMEOUT_MS`); supported IDs mặc định `1,2,3` (`SALES_AI_SUPPORTED_MODEL_IDS`). Không retry HTTP AI, không theo redirect; base URL/timeout được validate.
 - Test overlay chỉ tắt AI trong `src/test/resources/config/application.yml`, giữ cấu hình main. Đã bỏ `src/test/resources/application.yml` từng che main gây 157 context errors; sửa kiểm tra null/scheme của `LeadScoringConfig`. Lỗi IDE missing symbol cũ không được coi là lỗi Maven hiện tại khi build sạch đã pass.
 - Build/package JDK 21 của mốc `83b9f29`: `mvn -B -pl sales-service -am clean test package`, **489 test / 0 failure / 0 error / 0 skipped**. Frontend Node 22: **123 test**, type-check và build 3 portal đạt theo log bàn giao. Đợt regression BE bổ sung 529 test xem mục 2; không tạo JAR mới.
-- JAR hiện tại SHA-256: `AEF2EBCD17F5F95EA8AF1D1E52E800606C5CA1CD759A9AB1A1FD80AA64EA4AAB`.
+- JAR lịch sử tại mốc AI SHA-256: `AEF2EBCD17F5F95EA8AF1D1E52E800606C5CA1CD759A9AB1A1FD80AA64EA4AAB`; không dùng hash này để xác nhận JAR hiện tại. JAR validate DB clone ngày12/12 có SHA-256 `F41CD9E3A631FF250CBD2CD6915C96EB5796AA701B6C8D8036149E3A236DA4C6`.
 - Runtime PostgreSQL 17 + FastAPI cô lập: kết quả thực probability 0.3716 → score 37.16/COLD, status SCORED/version `rf-balanced-v1`; POST/GET/list giữ nguyên. Thiếu budget, model 4 và upstream ngừng đều có fallback phù hợp.
 - Malformed riêng: upstream nhận 1 POST, trả `1e1000000`; Sales 201/INVALID_RESPONSE (1.271 s), GET/list giữ status, không có model version/thời điểm.
 - Timeout riêng: upstream nhận 1 POST và chờ 3.5 s > read timeout 1500 ms; Sales 201/UNAVAILABLE (2.43 s), không retry, GET/list giữ status. Không dùng lượt probe DNS lỗi trước đó làm bằng chứng malformed.

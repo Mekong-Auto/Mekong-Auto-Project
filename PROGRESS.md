@@ -2,15 +2,29 @@
 
 ## Bàn giao source lên nhánh mới — 12/12/2026
 
+- **Mốc hiện tại:** `feature/sales-lead-contact-delivery` tại `09c4ebc6a4cce22a12ac594b1c6978d6aefb465e`. **Đã push** `d2bf361` và `09c4ebc` lên nhánh cùng tên. Chưa xác minh CI mới, PR/merge develop hoặc deployment nhóm. Lượt này chỉ cập nhật ba tài liệu, không chạy lại test/runtime và chưa commit/push phần tài liệu mới.
 - Theo đính chính của người dùng, đích triển khai của nhóm là Docker. Đã bổ sung hướng dẫn Compose fresh/existing, Docker-native và helper `sales_docker_db.py` chạy SQL trong container bằng Unix socket, backup ngoài repo và tách manifest/backfill. Windows DB đã cập nhật không đồng nghĩa Docker volume đã cập nhật; chưa tác động volume existing của người dùng.
 - Bộ Docker mở rộng đã **30 case PASS**, kiểm cả helper/backup restore/migration replay/backfill qua container. Code BE/FE không đổi trong lần bổ sung Docker; giữ kết quả gói nền 564 BE/55 FE. Hướng dẫn có cách dùng Docker-native không cần Python/psql host và helper Python tùy chọn có backup tự động.
 - Nhánh `feature/sales-lead-contact-delivery` từ `53240d0`. Đã tích hợp develop `b99609f`, test-drive `411d1cc`, báo giá `4d0e3ab`; giữ cả catalog adapter mới và batch lookup P26. Người dùng giao Leader trực tiếp đóng gói/commit/push, loại trừ file prompt và dữ liệu máy cá nhân.
 - Source có seed 400 contact từ đúng Customer, không gán contact giả cho 600 Lead còn lại; migration `026_sales_vin_mhf.sql`; bộ input/backfill manifest thủ công mặc định ROLLBACK, hướng dẫn [LEAD_CONTACT_DELIVERY.md](<Data Mekong-Auto/postgresql/upgrades/LEAD_CONTACT_DELIVERY.md>) và test Docker tái lập. Không backfill tự động trong bootstrap hoặc tự gán lịch sử chuyển đổi.
 - Windows DB `mekong_sales` đã nâng qua pgAdmin theo lệnh: DDL019–025, 400 contact, bốn CHECK VIN MHF; tổng 1000 Lead/400 Customer giữ nguyên. Đã kiểm backup restore, rollback/replay/checksum và JAR validate/health trên clone. Evidence ngoài repo `%TEMP%\mekong-sales-db-sync-20261212\`. Không đổi DB Identity/Vehicle/Docker volume gốc, không chạy API live/FE/MinIO trong đợt này.
 - UI chọn Lead trong đặt lịch có dạng `Tên · SĐT · Mã Lead`. Các trạng thái chưa commit/push, HEAD cũ hoặc DB chưa nâng cấp bên dưới thuộc các mốc lịch sử, không dùng thay kết quả bàn giao mới nhất.
-- Kết quả bản đóng gói: **26 SQL cases PASS; 564/564 BE PASS; 55/55 Sales FE PASS; Staff type-check/build PASS**. FE chạy tuần tự một worker sau khi lượt song song có 3 lỗi/timeout; giữ nguyên test/assertion. Log/checksum ngoài repo; script test tái lập nằm trong source. Chỉ commit/push nhánh bàn giao mới, không đưa prompt hoặc dump vào Git.
+- Kết quả bản `d2bf361`: **26 SQL cases PASS; 564/564 BE PASS; 55/55 Sales FE PASS; Staff type-check/build PASS**. Bản Docker `09c4ebc` mở rộng SQL suite lên **30 case PASS**, không phải 56. FE chạy tuần tự một worker sau khi lượt song song có 3 lỗi/timeout; giữ nguyên test/assertion. Log/checksum ngoài repo; script tái lập trong source. Prompt/dump/credential không được push.
 
-Cập nhật **08/12/2026**: nhánh `feature/sales-p26-test-drive-manager-support` vừa tạo từ `0cde27429efda387e276856e8d6cc098b1b563a8`. Mốc regression/tài liệu trước đã commit và push trên `feature/sales-ai-lead-scoring`, loại trừ file prompt. Các mô tả chưa commit và HEAD `83b9f29` ở các mục ngày 07/12 là lịch sử; chưa xác nhận merge develop hoặc triển khai DB gốc.
+| Phần bàn giao hiện tại | Đã có trong source/push | Còn giới hạn |
+|---|---|---|
+| P26 phân công lịch | Manager-only PATCH `/api/v1/sales/test-drives/{id}/assignment`, active staff, lịch SCHEDULED chưa bắt đầu, conflict/no-op; không đổi Lead owner | Không thêm audit schema; race PostgreSQL trên deployment chưa nghiệm thu |
+| Ảnh GPLX | Upload hiện có; GET ảnh theo lịch đúng owner lịch/Manager/GM, chỉ ảnh hiện gắn với lịch; auth/gate/private storage giữ nguyên | Chưa smoke MinIO/HTTPS/JWT/browser thật; không tự bật storage flag |
+| Dòng xe/phiên bản lịch | Bốn field xe nullable, batch lookup; giữ catalog API từ nhánh báo giá mới | Vehicle service production/HTTP chưa nghiệm thu |
+| Tên/SĐT Lead | UI picker `Tên · SĐT · Mã Lead`; seed mới 400 contact, 600 chưa có nguồn giữ NULL | DB existing phải backfill theo manifest đã duyệt, không tự có dữ liệu khi clone |
+| Migration Docker | Helper/container socket + backup; migration Sales đến026; rollback/commit/replay có test | Chưa chạy trên volume Docker existing của nhóm; không xóa volume/seed đè |
+| Windows DB riêng | Đã SELECT sau COMMIT: 1.000 Lead/400 Customer/400 contact, bốn CHECK MHF | Không đại diện DB Docker, không sửa Identity/Vehicle |
+
+Không có lệnh mở phase mới. Bước vận hành tiếp theo, nếu được giao, là kiểm container/volume Docker của nhóm, backup/restore rồi áp migration phù hợp; credential qua cấu hình riêng, không chat/log. Không nhầm với kết quả kiểm thử Docker cô lập.
+
+## Lịch sử trước gói bàn giao 12/12
+
+Mốc **08/12/2026**: nhánh `feature/sales-p26-test-drive-manager-support` tạo từ `0cde27429efda387e276856e8d6cc098b1b563a8`. Các trạng thái khảo sát/chưa commit phía dưới chỉ đúng tại thời điểm ghi nhận; xem mục hiện tại phía trên để biết kết quả đóng gói/push và môi trường DB.
 
 ## P26 — hỗ trợ FE lịch lái thử/Manager, bước A ngày 08/12
 
@@ -27,7 +41,7 @@ Mặc định Agent 1–2 triển khai theo file sở hữu riêng, Agent 3 revi
 
 **Luật cố định bổ sung:** người dùng chuyển prompt và báo cáo giữa Leader với các agent. Leader không tự liên hệ/khởi chạy/giao việc trực tiếp; chỉ gửi prompt, nhận báo cáo qua người dùng và xét duyệt. Không tự bắt đầu việc mới khi đợt hiện tại đã hoàn tất.
 
-## Hiện trạng mới nhất
+## Tổng hợp lịch sử tại mốc 07–08/12 (đã có thay đổi sau đó)
 
 | Hạng mục | Đã hoàn thành | Giới hạn nghiệm thu |
 |---|---|---|
@@ -37,7 +51,7 @@ Mặc định Agent 1–2 triển khai theo file sở hữu riêng, Agent 3 revi
 | SQL v1→v2 | Migration thủ công có mapping/timezone/archive/guard, rollback/replay/negative test đạt trên PostgreSQL 17 cô lập. | Chưa áp dụng/nghiệm thu DB gốc; mapping dữ liệu thật cần duyệt. |
 | Bootstrap 6 DB | Global preflight trước ghi; legacy/unknown abort; fresh/replay kiểm chứng. | Preflight bảng/cột không thay full validate; có 3 thay đổi Workshop đã biết khi replay. |
 | Hai SQL danh mục | `02_vehicle.sql`, `03_sales.sql` đã push: 8 dòng xe, 32 phiên bản, 300 VIN. | Không seed lại DB existing; cần mapping ID/code và rà dữ liệu tham chiếu. |
-| Tests/CI | Sales local mới nhất **534/534**; mốc đóng gói trước đó 489/489 và FE 123/123, type-check/build 3 portal. | CI thành công thuộc `83b9f29`; chưa CI cho thay đổi working tree. Test/mock không thay runtime production. |
+| Tests/CI tại mốc lịch sử | Sales local **534/534**; mốc đóng gói trước đó 489/489 và FE 123/123, type-check/build 3 portal. | CI thành công thuộc `83b9f29`; mốc local mới nhất 564 BE/55 FE/30 SQL xem đầu tài liệu. Test/mock không thay runtime production. |
 
 ## Chốt bổ sung binding và VIN–variant — 07/12/2026: PASS
 
