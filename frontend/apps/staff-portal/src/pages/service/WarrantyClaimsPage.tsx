@@ -25,6 +25,8 @@ import {
 import { formatDate, formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
+import { DatePicker } from '../../shared/components/date-picker';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'PAID';
@@ -71,6 +73,9 @@ export function WarrantyClaimsPage() {
     setError(null);
     setTimeout(() => setFlash(null), 3500);
   };
+  const pagination = useClientPagination(visible, {
+    resetKey: `${filter}|${fromDay}|${toDay}|${query}`,
+  });
 
   const statusMutation = useMutation({
     mutationFn: (input: { claim: StaffWarrantyClaim; status: string }) =>
@@ -163,11 +168,11 @@ export function WarrantyClaimsPage() {
             className="w-full min-w-44 flex-1 sm:max-w-80"
           />
           <div className="w-40">
-            <Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} aria-label="Từ ngày" />
+            <DatePicker value={fromDay} onChange={setFromDay} ariaLabel="Từ ngày" />
           </div>
           <span className="text-[11.5px] font-semibold text-muted">→</span>
           <div className="w-40">
-            <Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} aria-label="Đến ngày" />
+            <DatePicker value={toDay} onChange={setToDay} ariaLabel="Đến ngày" />
           </div>
           {filter !== 'ALL' || query || fromDay || toDay ? (
             <Button
@@ -213,7 +218,7 @@ export function WarrantyClaimsPage() {
           <p className="px-4 py-8 text-center text-[12px] text-muted">Chưa có hồ sơ nào.</p>
         ) : (
           <DataTable
-            rows={visible}
+            rows={pagination.pageItems}
             rowKey={(row) => String(row.id)}
             onRowClick={(row) => setSelectedId(row.id)}
             columns={[
@@ -256,6 +261,16 @@ export function WarrantyClaimsPage() {
             ]}
           />
         )}
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          itemLabel="hồ sơ"
+        />
       </Card>
 
       <Drawer

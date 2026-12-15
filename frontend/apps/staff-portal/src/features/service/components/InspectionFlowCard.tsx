@@ -1,3 +1,4 @@
+import { DropdownSelect as Select } from '../../../shared/components/dropdown-select';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, ClipboardCheck, Plus, Send, ShieldCheck, Trash2, Wrench } from 'lucide-react';
@@ -6,17 +7,7 @@ import {
   updateStaffJobCardTask,
   type StaffJobTask,
 } from '@mekong/api-client';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHead,
-  Field,
-  Input,
-  Select,
-  formatDateTime,
-  formatVND,
-} from '@mekong/ui';
+import { Badge, Button, Card, CardHead, Field, Input, formatDateTime, formatVND } from '@mekong/ui';
 import { cn } from '@mekong/ui';
 import {
   INSPECTION_RESULT_LABEL,

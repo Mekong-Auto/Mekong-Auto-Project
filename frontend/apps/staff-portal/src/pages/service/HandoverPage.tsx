@@ -1,14 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CircleDollarSign, FileText, Handshake, Lock, ShieldCheck } from 'lucide-react';
 import {
   checkoutStaffJobCard,
   describeWorkshopError,
+  getStaffJobCard,
   getStaffVehicle,
   handoverStaffJobCard,
   listStaffJobCards,
+  listStaffJobTasks,
   listStaffQuotations,
   updateStaffJobCardStatus,
+  type StaffInvoice,
+  type StaffJobCard,
+  type StaffJobTask,
 } from '@mekong/api-client';
 import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
@@ -30,13 +36,36 @@ const CHECKLIST = [
 const VISIBLE_STATUSES = ['QC_PASSED', 'PAYMENT_PENDING', 'COMPLETED', 'CLOSED'];
 const STATUS_ORDER: Record<string, number> = { QC_PASSED: 0, PAYMENT_PENDING: 1, COMPLETED: 2, CLOSED: 3 };
 
-/** Job Card bảo hành/triệu hồi không có phát sinh khách trả: không lập hóa đơn/thu tiền. */
-function isPolicyBilling(initialSymptoms?: string | null): boolean {
-  const meta = parseFlowMeta(initialSymptoms).meta;
+/** Dùng cho danh sách khi chưa tải tasks của từng lệnh: chỉ suy theo billingMode/marker. */
+function policyBillingByMode(job: StaffJobCard): boolean {
+  if (job.billingMode === 'WARRANTY_ONLY' || job.billingMode === 'RECALL_ONLY') return true;
+  if (job.billingMode === 'MIXED') return false;
+  const meta = parseFlowMeta(job.initialSymptoms).meta;
   return Boolean(meta.verifyBranch) && meta.customerPayExtras !== true;
 }
 
-function VehicleLabel({ vin }: { vin: string }) {  const vehicleQuery = useQuery({
+/** Job Card chỉ chính sách chi trả: không thu tiền khách (BE tự xuất hóa đơn 0đ khi checkout). */
+export function isPolicyOnlyJob(job: StaffJobCard, tasks: StaffJobTask[]): boolean {
+  const mode = job.billingMode ?? '';
+  if (['WARRANTY_ONLY', 'RECALL_ONLY', 'MIXED'].includes(mode)) {
+    const active = tasks.filter((task) => task.status !== 'CANCELLED');
+    if (active.length === 0) {
+      return mode === 'WARRANTY_ONLY' || mode === 'RECALL_ONLY';
+    }
+    const hasPolicyTask = active.some((task) => task.billingParty === 'WARRANTY' || task.billingParty === 'RECALL');
+    const hasBillableCustomerTask = active.some(
+      (task) =>
+        (task.billingParty ?? 'CUSTOMER') === 'CUSTOMER' &&
+        ['APPROVED', 'NOT_REQUIRED'].includes(task.approvalStatus ?? 'NOT_REQUIRED'),
+    );
+    return hasPolicyTask && !hasBillableCustomerTask;
+  }
+  const meta = parseFlowMeta(job.initialSymptoms).meta;
+  return Boolean(meta.verifyBranch) && meta.customerPayExtras !== true;
+}
+
+function VehicleLabel({ vin }: { vin: string }) {
+  const vehicleQuery = useQuery({
     queryKey: ['staff-vehicle', vin],
     queryFn: () => getStaffVehicle(vin),
     retry: false,
@@ -47,47 +76,69 @@ function VehicleLabel({ vin }: { vin: string }) {  const vehicleQuery = useQuery
 
 export function HandoverPage() {
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Finance chưa có API xác nhận thu tiền — đây là trạng thái mô phỏng trong phiên làm việc.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryJobId = searchParams.get('jobCardId');
+  const [selectedId, setSelectedId] = useState<string | null>(queryJobId);
+  // Finance chưa có API xác nhận thu tiền — trạng thái này chỉ mô phỏng trong phiên, không phải giao dịch thật.
   const [payments, setPayments] = useState<Record<string, PaymentState>>({});
-  const [invoices, setInvoices] = useState<Record<string, string>>({});
+  const [invoices, setInvoices] = useState<Record<string, StaffInvoice>>({});
   const [checks, setChecks] = useState<Record<string, string[]>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (queryJobId) setSelectedId(queryJobId);
+  }, [queryJobId]);
+
   const jobsQuery = useQuery({
-    queryKey: ['staff-job-cards'],
-    queryFn: () => listStaffJobCards(),
+    queryKey: ['staff-job-cards', 'handover-list'],
+    queryFn: () => listStaffJobCards({ page: 0, size: 200, includeHistorical: true }),
     staleTime: 15_000,
   });
-  const jobs = useMemo(
-    () =>
-      (jobsQuery.data ?? [])
-        .filter((job) => VISIBLE_STATUSES.includes(job.status))
-        .sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)),
-    [jobsQuery.data],
-  );
+  const deepLinkedQuery = useQuery({
+    queryKey: ['staff-job-card', queryJobId],
+    queryFn: () => getStaffJobCard(queryJobId as string),
+    enabled: Boolean(queryJobId),
+    retry: false,
+  });
+  const jobs = useMemo(() => {
+    const base = (jobsQuery.data ?? []).filter((job) => VISIBLE_STATUSES.includes(job.status));
+    const deepLinked = deepLinkedQuery.data;
+    if (deepLinked && !base.some((job) => job.id === deepLinked.id)) {
+      base.unshift(deepLinked);
+    }
+    return base.sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9));
+  }, [jobsQuery.data, deepLinkedQuery.data]);
   const selected = jobs.find((job) => job.id === selectedId) ?? jobs[0] ?? null;
   const effectiveId = selected?.id ?? '';
   const selectedMeta = selected ? parseFlowMeta(selected.initialSymptoms).meta : {};
-  const policyBilling = selected ? isPolicyBilling(selected.initialSymptoms) : false;
 
-  const quotationsQuery = useQuery({
-    queryKey: ['staff-quotations', effectiveId],
-    queryFn: () => listStaffQuotations(effectiveId),
+  const tasksQuery = useQuery({
+    queryKey: ['staff-job-tasks', effectiveId],
+    queryFn: () => listStaffJobTasks(effectiveId),
     enabled: Boolean(effectiveId),
+  });
+  const quotationKeyId = effectiveId;
+  const quotationsQuery = useQuery({
+    queryKey: ['staff-quotations', quotationKeyId],
+    queryFn: () => listStaffQuotations(quotationKeyId),
+    enabled: Boolean(quotationKeyId),
   });
   const currentQuotation = useMemo(() => {
     const list = quotationsQuery.data ?? [];
     return list.find((item) => item.current) ?? list[list.length - 1] ?? null;
   }, [quotationsQuery.data]);
 
+  const policyBilling = selected ? isPolicyOnlyJob(selected, tasksQuery.data ?? []) : false;
+  const invoice = selected ? invoices[selected.id] : undefined;
+  const zeroInvoice = policyBilling || invoice?.totalAmount === 0;
   const checked = selected ? (checks[selected.id] ?? []) : [];
-  // Bảo hành/triệu hồi không phát sinh khách trả: coi như đã "thu đủ" để mở bàn giao,
-  // thay cho bước thu tiền (BE chưa có luồng quyết toán 0đ — xem tài liệu BE).
-  const payment = selected ? (payments[selected.id] ?? (policyBilling ? 'CONFIRMED' : 'PENDING')) : 'PENDING';
+  const payment = selected ? (payments[selected.id] ?? (zeroInvoice ? 'CONFIRMED' : 'PENDING')) : 'PENDING';
   const canHandover = Boolean(
-    selected && payment === 'CONFIRMED' && checked.length === CHECKLIST.length && selected.status === 'PAYMENT_PENDING',
+    selected &&
+      selected.status === 'PAYMENT_PENDING' &&
+      payment === 'CONFIRMED' &&
+      checked.length === CHECKLIST.length,
   );
 
   const notify = (message: string) => {
@@ -96,20 +147,43 @@ export function HandoverPage() {
     setTimeout(() => setFlash(null), 4000);
   };
 
-  const invalidateJobs = () => {
+  const invalidateJob = (jobCardId: string, vin?: string | null) => {
     void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
-    void queryClient.invalidateQueries({ queryKey: ['staff-service-bays'] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-card', jobCardId] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', jobCardId] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-quotations', jobCardId] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-service-bays', jobCardId] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-technicians', jobCardId] });
+    if (vin) {
+      void queryClient.invalidateQueries({ queryKey: ['staff-recall-check', vin] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims', vin] });
+    }
   };
 
   const checkoutMutation = useMutation({
     mutationFn: (jobCardId: string) => checkoutStaffJobCard(jobCardId),
-    onSuccess: (invoice, jobCardId) => {
-      setInvoices((current) => ({ ...current, [jobCardId]: invoice.invoiceNumber }));
-      invalidateJobs();
-      notify(`Đã lập hóa đơn ${invoice.invoiceNumber} · ${formatVND(invoice.totalAmount)} — Job Card sang PAYMENT_PENDING.`);
+    onSuccess: (result, jobCardId) => {
+      setInvoices((current) => ({ ...current, [jobCardId]: result }));
+      queryClient.setQueryData<StaffJobCard>(['staff-job-card', jobCardId], (current) =>
+        current ? { ...current, status: 'PAYMENT_PENDING' } : current,
+      );
+      queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'handover-list'], (current) =>
+        current
+          ? current.map((job) => (job.id === jobCardId ? { ...job, status: 'PAYMENT_PENDING' } : job))
+          : current,
+      );
+      invalidateJob(jobCardId, selected?.vin);
+      notify(
+        `Đã lập hóa đơn ${result.invoiceNumber} · ${formatVND(result.totalAmount)} — Job Card sang PAYMENT_PENDING.`,
+      );
     },
     onError: (mutationError) => {
-      setError(describeWorkshopError(mutationError, 'Không lập được hóa đơn quyết toán.'));
+      setError(
+        describeWorkshopError(
+          mutationError,
+          'Không lập được hóa đơn quyết toán. Kiểm tra báo giá đã duyệt và kết quả QC mới nhất.',
+        ),
+      );
       setFlash(null);
     },
   });
@@ -117,11 +191,20 @@ export function HandoverPage() {
   const handoverMutation = useMutation({
     mutationFn: (jobCardId: string) => handoverStaffJobCard(jobCardId),
     onSuccess: (job) => {
-      invalidateJobs();
-      notify(`${job.jobCardNumber} đã bàn giao — trạng thái COMPLETED.`);
+      queryClient.setQueryData<StaffJobCard>(['staff-job-card', job.id], job);
+      queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'handover-list'], (current) =>
+        current ? current.map((item) => (item.id === job.id ? job : item)) : current,
+      );
+      invalidateJob(job.id, job.vin);
+      notify(`${job.jobCardNumber} đã bàn giao — trạng thái ${job.status}.`);
     },
     onError: (mutationError) => {
-      setError(describeWorkshopError(mutationError, 'Không bàn giao được. Kiểm tra lại trạng thái Job Card.'));
+      setError(
+        describeWorkshopError(
+          mutationError,
+          'Không bàn giao được. Job Card phải ở PAYMENT_PENDING; hóa đơn có tiền cần Finance xác nhận thanh toán.',
+        ),
+      );
       setFlash(null);
     },
   });
@@ -129,7 +212,8 @@ export function HandoverPage() {
   const closeMutation = useMutation({
     mutationFn: (jobCardId: string) => updateStaffJobCardStatus(jobCardId, 'CLOSED'),
     onSuccess: (job) => {
-      invalidateJobs();
+      queryClient.setQueryData<StaffJobCard>(['staff-job-card', job.id], job);
+      invalidateJob(job.id, job.vin);
       notify(`${job.jobCardNumber} đã đóng hồ sơ.`);
     },
     onError: (mutationError) => {
@@ -146,16 +230,22 @@ export function HandoverPage() {
 
   const confirmPayment = (jobId: string) => {
     setPayments((current) => ({ ...current, [jobId]: 'CONFIRMED' }));
-    notify('Đã ghi nhận đủ tiền (mô phỏng) — có thể bàn giao xe.');
+    notify('Đã ghi nhận đủ tiền (mô phỏng trong phiên — không phải giao dịch Finance thật) — có thể bàn giao xe.');
+  };
+
+  const selectJob = (jobId: string) => {
+    setSelectedId(jobId);
+    const next = new URLSearchParams(searchParams);
+    next.set('jobCardId', jobId);
+    setSearchParams(next, { replace: true });
   };
 
   const waitingPayment = jobs.filter(
-    (job) => job.status === 'PAYMENT_PENDING' && !isPolicyBilling(job.initialSymptoms) && payments[job.id] !== 'CONFIRMED',
+    (job) => job.status === 'PAYMENT_PENDING' && !policyBillingByMode(job) && payments[job.id] !== 'CONFIRMED',
   ).length;
   const readyToHandover = jobs.filter(
     (job) =>
-      job.status === 'PAYMENT_PENDING' &&
-      (isPolicyBilling(job.initialSymptoms) || payments[job.id] === 'CONFIRMED'),
+      job.status === 'PAYMENT_PENDING' && (policyBillingByMode(job) || payments[job.id] === 'CONFIRMED'),
   ).length;
 
   return (
@@ -163,7 +253,7 @@ export function HandoverPage() {
       <PageHeader
         eyebrow="Xưởng dịch vụ · Cố vấn dịch vụ"
         title="Quyết toán & giao xe"
-        sub="QC đạt → lập hóa đơn → thu tiền → bàn giao → đóng hồ sơ. Mọi bước đều ghi xuống workshop-service."
+        sub="QC đạt → lập hóa đơn (checkout) → thu tiền → bàn giao → đóng hồ sơ. Checkout và bàn giao ghi xuống workshop-service."
         actions={
           <>
             <Badge tone="danger" className="px-3 py-1.5 text-[11px]">
@@ -189,9 +279,12 @@ export function HandoverPage() {
 
       <div className="grid gap-4 md:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="self-start">
-          <CardHead title="Xe chờ quyết toán" sub={`${jobs.length} lệnh · dữ liệu thật`} />
+          <CardHead
+            title="Xe chờ quyết toán"
+            sub={`${jobs.length} lệnh · trạng thái thật từ workshop-service`}
+          />
           <div className="flex max-h-[640px] flex-col gap-1.5 overflow-y-auto p-2">
-            {jobsQuery.isPending ? (
+            {jobsQuery.isPending && !selected ? (
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">Đang tải…</p>
             ) : jobs.length === 0 ? (
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">
@@ -199,13 +292,13 @@ export function HandoverPage() {
               </p>
             ) : (
               jobs.map((job) => {
-                const jobPolicyBilling = isPolicyBilling(job.initialSymptoms);
+                const jobPolicyBilling = policyBillingByMode(job);
                 const pay = payments[job.id] ?? (jobPolicyBilling ? 'CONFIRMED' : 'PENDING');
                 return (
                   <button
                     key={job.id}
                     type="button"
-                    onClick={() => setSelectedId(job.id)}
+                    onClick={() => selectJob(job.id)}
                     className={cn(
                       'rounded-xl border p-3 text-left transition-colors',
                       job.id === effectiveId ? 'border-ink bg-mist/60' : 'border-line hover:border-ink/20',
@@ -229,7 +322,7 @@ export function HandoverPage() {
                         {jobPolicyBilling
                           ? 'Chính sách chi trả'
                           : pay === 'CONFIRMED'
-                            ? 'Đã thu tiền'
+                            ? 'Đã thu tiền (mô phỏng)'
                             : 'Chờ thu tiền'}
                       </p>
                     ) : null}
@@ -250,7 +343,27 @@ export function HandoverPage() {
                   action={<Badge tone={statusOf(selected.status).tone}>{statusOf(selected.status).label}</Badge>}
                 />
                 <div className="flex flex-col gap-2 px-4 py-3 text-[12px]">
-                  {currentQuotation ? (
+                  {invoice ? (
+                    <>
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                        Hóa đơn {invoice.invoiceNumber} (BE trả về)
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted">Tạm tính</span>
+                        <span className="font-semibold tabular-nums">{formatVND(invoice.subtotal)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted">Thuế</span>
+                        <span className="font-semibold tabular-nums">{formatVND(invoice.taxAmount)}</span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between border-t border-line pt-2">
+                        <span className="font-extrabold text-ink">Tổng hóa đơn quyết toán</span>
+                        <span className="text-[17px] font-extrabold text-ink tabular-nums">
+                          {formatVND(invoice.totalAmount)}
+                        </span>
+                      </div>
+                    </>
+                  ) : currentQuotation ? (
                     <>
                       <div className="flex justify-between">
                         <span className="text-muted">Công lao động</span>
@@ -272,11 +385,17 @@ export function HandoverPage() {
                       </div>
                       <p className="text-[10.5px] text-muted">
                         Báo giá v{currentQuotation.quotationVersion} · {currentQuotation.status}
-                        {invoices[selected.id] ? ` · Hóa đơn ${invoices[selected.id]}` : ''}
+                        {selected.status === 'PAYMENT_PENDING'
+                          ? ' · Hóa đơn đã lập ở phiên trước (BE chưa có API đọc lại hóa đơn sau reload).'
+                          : ''}
                       </p>
                     </>
-                  ) : quotationsQuery.isPending ? (
+                  ) : quotationsQuery.isPending || tasksQuery.isPending ? (
                     <p className="text-[11.5px] text-muted">Đang tải báo giá…</p>
+                  ) : policyBilling && selected.status !== 'QC_PASSED' ? (
+                    <p className="text-[11.5px] font-semibold text-emerald-700">
+                      Chính sách chi trả — hóa đơn 0đ do BE phát hành khi checkout.
+                    </p>
                   ) : (
                     <p className="text-[11.5px] text-red-600">Job Card chưa có báo giá — không thể lập hóa đơn.</p>
                   )}
@@ -285,13 +404,17 @@ export function HandoverPage() {
                   <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
                     <Button
                       onClick={() => checkoutMutation.mutate(selected.id)}
-                      disabled={checkoutMutation.isPending}
+                      disabled={checkoutMutation.isPending || tasksQuery.isPending}
                     >
                       <FileText size={14} />{' '}
-                      {isPolicyBilling(selected.initialSymptoms) ? 'Lập hóa đơn 0đ (chờ BE)' : 'Lập hóa đơn quyết toán'}
+                      {checkoutMutation.isPending
+                        ? 'Đang lập hóa đơn…'
+                        : policyBilling
+                          ? 'Lập hóa đơn 0đ & chuyển PAYMENT_PENDING'
+                          : 'Lập hóa đơn quyết toán'}
                     </Button>
                     <span className="text-[10.5px] text-muted">
-                      BE yêu cầu báo giá APPROVED và QC mới nhất PASSED.
+                      BE yêu cầu báo giá APPROVED (hoặc không còn hạng mục khách phải trả) và QC mới nhất PASSED.
                     </span>
                   </div>
                 ) : null}
@@ -300,8 +423,9 @@ export function HandoverPage() {
               {policyBilling ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[11.5px] font-semibold leading-relaxed text-amber-800">
                   Job Card {selectedMeta.verifyBranch ? VERIFY_BRANCH_LABEL[selectedMeta.verifyBranch] : 'chính sách'} ·
-                  chi phí do hãng/chính sách chi trả, khách không thanh toán. Bàn giao mở ngay khi Job Card sang
-                  PAYMENT_PENDING; BE chưa có luồng quyết toán 0đ nên hóa đơn/quyết toán vẫn đi theo bước hiện có.
+                  chi phí bảo hành/triệu hồi do hãng chi trả, khách không thanh toán phần này. Nếu có phát sinh khách
+                  trả, hệ thống tách theo hạng mục (billingParty CUSTOMER) và chỉ thu phần ngoài; checkout sẽ xuất
+                  hóa đơn theo đúng phần khách trả.
                 </div>
               ) : null}
 
@@ -309,20 +433,20 @@ export function HandoverPage() {
                 <CardHead
                   title="Thanh toán"
                   sub={
-                    policyBilling
-                      ? 'Bảo hành/triệu hồi: không thu tiền khách — bước này được bỏ qua khi bàn giao.'
-                      : 'Kế toán/finance-service xác nhận thu tiền (BE-P3-14) — ở đây ghi nhận mô phỏng để mở bước bàn giao.'
+                    zeroInvoice
+                      ? 'Hóa đơn 0đ / chính sách chi trả: không thu tiền khách — bỏ qua bước xác nhận thanh toán.'
+                      : 'Mô phỏng ghi nhận đủ tiền trong phiên (chưa gọi Finance). Bàn giao thật với hóa đơn > 0đ cần Finance xác nhận thanh toán; nếu chưa kết nối BE trả 503.'
                   }
                   action={
-                    <Badge tone={policyBilling || payment === 'CONFIRMED' ? 'success' : 'danger'}>
-                      {policyBilling ? 'Chính sách chi trả' : payment === 'CONFIRMED' ? 'Đã thu tiền' : 'Chờ thu tiền'}
+                    <Badge tone={zeroInvoice || payment === 'CONFIRMED' ? 'success' : 'danger'}>
+                      {zeroInvoice ? 'Không thu khách' : payment === 'CONFIRMED' ? 'Đã thu (mô phỏng)' : 'Chờ thu tiền'}
                     </Badge>
                   }
                 />
                 <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-                  {policyBilling ? (
+                  {zeroInvoice ? (
                     <span className="text-[11px] font-semibold text-emerald-700">
-                      Miễn thu khách — đủ điều kiện bàn giao theo chính sách.
+                      Không thu tiền khách — đủ điều kiện bàn giao theo chính sách / hóa đơn 0đ.
                     </span>
                   ) : (
                     <>
@@ -336,7 +460,9 @@ export function HandoverPage() {
                         <CircleDollarSign size={14} /> Ghi nhận đã thu tiền (mô phỏng)
                       </Button>
                       {payment === 'CONFIRMED' ? (
-                        <span className="text-[10.5px] font-semibold text-emerald-700">Đủ điều kiện bàn giao</span>
+                        <span className="text-[10.5px] font-semibold text-emerald-700">
+                          Đủ điều kiện bàn giao (mô phỏng)
+                        </span>
                       ) : null}
                     </>
                   )}
@@ -376,13 +502,15 @@ export function HandoverPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
                   <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-                    <ShieldCheck size={12} /> Bàn giao chỉ mở khi Job Card PAYMENT_PENDING và đã xác nhận đủ tiền.
+                    <ShieldCheck size={12} /> Bàn giao chỉ mở khi Job Card PAYMENT_PENDING, đủ checklist và đủ điều kiện
+                    thanh toán (hoặc hóa đơn 0đ).
                   </p>
                   <Button
                     disabled={!canHandover || handoverMutation.isPending}
                     onClick={() => handoverMutation.mutate(selected.id)}
                   >
-                    <Handshake size={15} /> Xác nhận bàn giao
+                    <Handshake size={15} />{' '}
+                    {handoverMutation.isPending ? 'Đang bàn giao…' : 'Xác nhận bàn giao'}
                   </Button>
                 </div>
               </Card>
@@ -392,7 +520,8 @@ export function HandoverPage() {
                   <CardHead title="Đóng hồ sơ" sub="Chỉ áp dụng cho Job Card đã bàn giao (COMPLETED)." />
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-                      <Lock size={12} /> Đóng phiếu khi đã đủ chứng từ, không còn chỉnh sửa.
+                      <Lock size={12} /> Đã bàn giao — các thao tác thu tiền/checklist đã khóa. Đóng phiếu khi đủ chứng
+                      từ.
                     </p>
                     <Button
                       variant="outline"
@@ -403,6 +532,11 @@ export function HandoverPage() {
                     </Button>
                   </div>
                 </Card>
+              ) : null}
+              {selected.status === 'CLOSED' ? (
+                <div className="rounded-xl border border-line bg-mist/40 px-4 py-2.5 text-[11.5px] font-semibold text-ink-3">
+                  Hồ sơ đã đóng (CLOSED) — chỉ xem lại, không thao tác tiếp.
+                </div>
               ) : null}
             </>
           ) : (

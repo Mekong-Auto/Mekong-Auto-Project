@@ -1,3 +1,4 @@
+import { DropdownSelect as Select } from '../../../shared/components/dropdown-select';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
@@ -8,7 +9,7 @@ import {
   type CreateStaffQuotationPart,
   type StaffQuotation,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, Drawer, Field, Input, Select } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, Drawer, Field, Input } from '@mekong/ui';
 import { formatVND } from '@mekong/ui';
 import { laborOfTasks, quotationPartsOf } from './quotation-utils';
 

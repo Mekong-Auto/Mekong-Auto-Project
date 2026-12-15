@@ -112,6 +112,34 @@ export interface StaffJobCard {
   advisorPhone?: string | null;
   currentQuotationId?: string | null;
   intakePhotos?: string[];
+  receptionId?: string | null;
+  vehicleVariantId?: number | null;
+  primaryBayId?: number | null;
+  leadTechnicianId?: string | null;
+  helperTechnicianId?: string | null;
+  handedOffAt?: string | null;
+  handedOffBy?: string | null;
+  resolution?: string | null;
+  inspectionPackageCode?: string | null;
+  inspectionFeeQuoted?: number | null;
+  inspectionFeePayable?: number | null;
+  inspectionFeeCollectedAt?: string | null;
+  /** CUSTOMER_PAY | WARRANTY_ONLY | RECALL_ONLY | MIXED. */
+  billingMode?: 'CUSTOMER_PAY' | 'WARRANTY_ONLY' | 'RECALL_ONLY' | 'MIXED' | string | null;
+  recallCampaignId?: string | null;
+  recallCampaignVinId?: string | null;
+  warrantyClaimId?: number | null;
+  warrantyPolicy?: StaffWarrantyPolicy | null;
+}
+
+export interface StaffWarrantyPolicy {
+  eligible: boolean;
+  endDate?: string | null;
+  kmLimit?: number | null;
+  currentMileage?: number | null;
+  kmRemaining?: number | null;
+  /** ELIGIBLE | WARRANTY_NOT_CONFIGURED | WARRANTY_EXPIRED | CURRENT_MILEAGE_UNAVAILABLE | WARRANTY_KM_EXCEEDED. */
+  reason?: string | null;
 }
 
 export interface StaffJobTask {
@@ -136,6 +164,9 @@ export interface StaffJobTask {
   finishedAt?: string | null;
   technicianName?: string | null;
   bayNumber?: string | null;
+  /** CUSTOMER | WARRANTY | RECALL - hạng mục bảo hành/triệu hồi luôn 0đ. */
+  billingParty?: 'CUSTOMER' | 'WARRANTY' | 'RECALL' | string | null;
+  approvalOrigin?: string | null;
 }
 
 export interface StaffQuotationPart {
@@ -297,7 +328,7 @@ export interface StaffTechnician {
   id: string;
   fullName: string;
   roleCode: string;
-  status: 'BUSY' | 'AVAILABLE';
+  status: 'BUSY' | 'AVAILABLE' | 'INACTIVE';
 }
 
 /** Bản ghi `qc_inspections`; `checklistItems` là JSON text. */
@@ -337,6 +368,7 @@ export interface StaffVehicleProfile {
   customerId?: string | null;
   customerName?: string | null;
   customerPhone?: string | null;
+  warrantyPolicy?: StaffWarrantyPolicy | null;
 }
 
 export type StaffJobCardServiceType =
@@ -491,9 +523,57 @@ export async function createStaffJobCardFromAppointment(
   return data;
 }
 
-export async function listStaffJobCards(params: { vin?: string; status?: string } = {}): Promise<StaffJobCard[]> {
+export interface StaffJobCardListParams {
+  vin?: string;
+  status?: string;
+  /** 0-based (BE workshop-service). */
+  page?: number;
+  /** Mặc định 50, tối đa 200. */
+  size?: number;
+  /** yyyy-MM-dd, lọc theo ngày tạo Job Card (bao gồm hai đầu). */
+  fromDate?: string;
+  toDate?: string;
+  includeHistorical?: boolean;
+}
+
+export interface StaffPaginationMeta {
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface StaffListPage<T> {
+  data: T[];
+  meta: StaffPaginationMeta;
+}
+
+function readPaginationMeta(headers: unknown, itemCount: number): StaffPaginationMeta {
+  const source = (headers ?? {}) as Record<string, unknown>;
+  const read = (key: string) => {
+    if (typeof source[key] === 'string' || typeof source[key] === 'number') return String(source[key]);
+    const match = Object.keys(source).find((candidate) => candidate.toLowerCase() === key.toLowerCase());
+    const value = match ? source[match] : undefined;
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+  };
+  const total = Number(read('X-Total-Count') ?? itemCount) || 0;
+  const page = Number(read('X-Page') ?? 0) || 0;
+  const pageSize = Number(read('X-Page-Size') ?? itemCount) || 0;
+  const totalPages = Number(read('X-Total-Pages') ?? (pageSize > 0 ? Math.ceil(total / pageSize) : 0)) || 0;
+  return { total, page, pageSize, totalPages };
+}
+
+export async function listStaffJobCards(params: StaffJobCardListParams = {}): Promise<StaffJobCard[]> {
   const { data } = await staffWorkshopHttp.get<StaffJobCard[]>('/job-cards', { params });
   return data;
+}
+
+/** Danh sách kèm meta phân trang đọc từ header `X-Total-Count`, `X-Page`, `X-Page-Size`, `X-Total-Pages`. */
+export async function listStaffJobCardsPage(
+  params: StaffJobCardListParams = {},
+): Promise<StaffListPage<StaffJobCard>> {
+  const response = await staffWorkshopHttp.get<StaffJobCard[]>('/job-cards', { params });
+  return { data: response.data, meta: readPaginationMeta(response.headers, response.data.length) };
 }
 
 /** BE chỉ cho chuyển theo cạnh INTAKE → QUOTED → CUSTOMER_APPROVED → … (xem JobCardService). */
@@ -588,22 +668,59 @@ export async function handoverStaffJobCard(jobCardId: string): Promise<StaffJobC
   return data;
 }
 
-export async function getStaffServiceBays(): Promise<StaffServiceBay[]> {
-  const { data } = await staffWorkshopHttp.get<StaffServiceBay[]>('/service-bays');
+export async function getStaffServiceBays(jobCardId?: string): Promise<StaffServiceBay[]> {
+  const { data } = await staffWorkshopHttp.get<StaffServiceBay[]>('/service-bays', {
+    params: jobCardId ? { jobCardId } : {},
+  });
   return data;
 }
 
-export async function listStaffTechnicians(): Promise<StaffTechnician[]> {
-  const { data } = await staffWorkshopHttp.get<StaffTechnician[]>('/technicians');
+/** Bản ghi admin `PATCH /admin/service-bays/{id}/active` (BE chỉ cho ROLE_ADMIN). */
+export interface StaffServiceBayRecord {
+  id: number;
+  bayNumber: string;
+  active: boolean;
+}
+
+export async function setStaffServiceBayActive(bayId: number, active: boolean): Promise<StaffServiceBayRecord> {
+  const { data } = await staffWorkshopHttp.patch<StaffServiceBayRecord>(`/admin/service-bays/${bayId}/active`, {
+    active,
+  });
   return data;
+}
+
+export async function listStaffTechnicians(jobCardId?: string): Promise<StaffTechnician[]> {
+  const { data } = await staffWorkshopHttp.get<StaffTechnician[]>('/technicians', {
+    params: jobCardId ? { jobCardId } : {},
+  });
+  return data;
+}
+
+export interface StaffTechnicianTaskListParams {
+  technicianId?: string;
+  /** 0-based (BE workshop-service). */
+  page?: number;
+  /** Mặc định 50, tối đa 200. */
+  size?: number;
+  /** yyyy-MM-dd. */
+  fromDate?: string;
+  toDate?: string;
+  includeHistorical?: boolean;
 }
 
 /** BE tự lọc theo KTV đang đăng nhập nếu token là TECHNICIAN. */
 export async function listStaffTechnicianTasks(
-  params: { technicianId?: string } = {},
+  params: StaffTechnicianTaskListParams = {},
 ): Promise<StaffJobTask[]> {
   const { data } = await staffWorkshopHttp.get<StaffJobTask[]>('/job-cards/technician-tasks', { params });
   return data;
+}
+
+export async function listStaffTechnicianTasksPage(
+  params: StaffTechnicianTaskListParams = {},
+): Promise<StaffListPage<StaffJobTask>> {
+  const response = await staffWorkshopHttp.get<StaffJobTask[]>('/job-cards/technician-tasks', { params });
+  return { data: response.data, meta: readPaginationMeta(response.headers, response.data.length) };
 }
 
 /** Luồng hợp lệ: PENDING→DISPATCHED|IN_PROGRESS; DISPATCHED→IN_PROGRESS; IN_PROGRESS→PAUSED|FINISHED; PAUSED→IN_PROGRESS|FINISHED. */
@@ -620,16 +737,70 @@ export async function updateStaffJobTaskStatus(
   return data;
 }
 
-/** Cố vấn/quản đốc gán KTV và khoang cho hạng mục (BE kiểm KTV tồn tại/active). */
+export interface StaffJobTaskAssignment {
+  technicianId: string;
+  bayId: number;
+}
+
+/** Cố vấn/quản đốc gán KTV và khoang cho hạng mục; BE bắt buộc cả hai và kiểm KTV/khoang active. */
 export async function assignStaffJobTask(
   jobCardId: string,
   taskId: string,
-  assignment: { technicianId?: string; bayId?: number },
+  assignment: StaffJobTaskAssignment,
 ): Promise<StaffJobTask> {
+  if (!assignment.technicianId || assignment.bayId == null || !Number.isFinite(assignment.bayId)) {
+    throw new Error('Cần chọn đủ kỹ thuật viên và khoang trước khi phân công hạng mục.');
+  }
   const { data } = await staffWorkshopHttp.patch<StaffJobTask>(
     `/job-cards/${jobCardId}/tasks/${taskId}/assignment`,
     null,
-    { params: assignment },
+    { params: { technicianId: assignment.technicianId, bayId: assignment.bayId } },
+  );
+  return data;
+}
+
+export interface StaffJobCardDispatchPayload {
+  /** BE cho phép bỏ trống nhưng panel luôn yêu cầu chọn khoang. */
+  bayId?: number;
+  leadTechnicianId: string;
+  helperTechnicianId?: string;
+}
+
+export interface StaffSkippedTask {
+  taskId: string;
+  taskName: string;
+  approvalStatus?: string | null;
+}
+
+export interface StaffJobCardDispatchResponse {
+  jobCardId: string;
+  bayId?: number | null;
+  bayNumber?: string | null;
+  leadTechnicianId: string;
+  leadTechnicianName?: string | null;
+  helperTechnicianId?: string | null;
+  helperTechnicianName?: string | null;
+  dispatchedTaskCount: number;
+  skippedTasks: StaffSkippedTask[];
+}
+
+/** Phân công cấp xe: gán khoang + 1-2 KTV cho các hạng mục đủ điều kiện; không đổi vòng đời Job Card. */
+export async function dispatchStaffJobCard(
+  jobCardId: string,
+  payload: StaffJobCardDispatchPayload,
+): Promise<StaffJobCardDispatchResponse> {
+  if (!payload.leadTechnicianId) {
+    throw new Error('Cần chọn kỹ thuật viên chính.');
+  }
+  if (payload.helperTechnicianId && payload.helperTechnicianId === payload.leadTechnicianId) {
+    throw new Error('Kỹ thuật viên phụ phải khác kỹ thuật viên chính.');
+  }
+  if (payload.bayId == null) {
+    throw new Error('Cần chọn khoang dịch vụ trước khi phân công.');
+  }
+  const { data } = await staffWorkshopHttp.patch<StaffJobCardDispatchResponse>(
+    `/job-cards/${jobCardId}/dispatch`,
+    payload,
   );
   return data;
 }
@@ -661,7 +832,7 @@ export async function listStaffQuotations(jobCardId: string): Promise<StaffQuota
   return data;
 }
 
-/** Danh sách toàn xưởng, sắp `created_at DESC`; BE chưa phân trang server-side. */
+/** Danh sách toàn xưởng, sắp `created_at DESC`; dùng bản Page để đọc header phân trang. */
 export async function listAllStaffQuotations(
   params: StaffQuotationListParams = {},
 ): Promise<StaffQuotationSummary[]> {
@@ -1139,9 +1310,21 @@ export async function listStaffReceptions(
 /* ------------------------------------------------------------------ */
 
 /** Chỉ Reception RECEIVED mới mở được Job Card; 409 OPEN_JOB_CARD_EXISTS kèm `details.jobCardId`. */
+export interface CreateStaffJobCardFromReceptionPayload {
+  foremanId?: string;
+  reason?: string;
+  recallCampaignId?: string;
+  recallCampaignVinId?: string;
+  warrantyClaimId?: number;
+  billingMode?: 'CUSTOMER_PAY' | 'WARRANTY_ONLY' | 'RECALL_ONLY' | 'MIXED';
+  warrantyOverride?: boolean;
+  serviceType?: StaffJobCardServiceType | string;
+  warrantyOverrideReason?: string;
+}
+
 export async function createStaffJobCardFromReception(
   receptionId: string,
-  payload: { foremanId?: string; reason?: string } = {},
+  payload: CreateStaffJobCardFromReceptionPayload = {},
 ): Promise<StaffJobCard> {
   const { data } = await staffWorkshopHttp.post<StaffJobCard>(
     `/job-cards/from-reception/${receptionId}`,

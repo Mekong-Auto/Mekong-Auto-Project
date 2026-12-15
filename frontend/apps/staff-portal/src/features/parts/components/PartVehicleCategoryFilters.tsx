@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../../shared/components/dropdown-select';
 import { Car, Layers, X } from 'lucide-react';
 import {
   CAR_MODELS,
@@ -28,7 +29,7 @@ export function PartVehicleCategoryFilters({
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative flex items-center">
         <Car size={14} className="pointer-events-none absolute left-3 text-muted" />
-        <select
+        <DropdownSelect
           aria-label="Lọc theo dòng xe"
           value={selectedModel}
           onChange={(e) => onModelChange(e.target.value)}
@@ -39,12 +40,12 @@ export function PartVehicleCategoryFilters({
               {model === DEFAULT_CAR_MODEL ? 'Tất cả dòng xe' : `Xe ${model}`}
             </option>
           ))}
-        </select>
+        </DropdownSelect>
       </div>
 
       <div className="relative flex items-center">
         <Layers size={14} className="pointer-events-none absolute left-3 text-muted" />
-        <select
+        <DropdownSelect
           aria-label="Lọc theo dòng sản phẩm"
           value={selectedCategory}
           onChange={(e) => onCategoryChange(e.target.value)}
@@ -55,7 +56,7 @@ export function PartVehicleCategoryFilters({
               {category.label}
             </option>
           ))}
-        </select>
+        </DropdownSelect>
       </div>
 
       {hasActiveFilter && onReset ? (

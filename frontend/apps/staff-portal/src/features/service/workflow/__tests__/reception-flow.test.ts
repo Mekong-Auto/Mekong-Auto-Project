@@ -178,6 +178,49 @@ describe('suy ra làn xử lý', () => {
     );
     expect(stageIndex({ status: 'KHONG_CO', lane, diagnosisState: 'NONE' })).toBe(-1);
   });
+
+  it('FE-WS-05: QC_PENDING ở bước QC, QC_PASSED chuyển sang Quyết toán, PAYMENT_PENDING sang Bàn giao', () => {
+    const lane = 'FAST_LANE' as const;
+    const stages = flowStages(lane);
+    const qcAt = stages.findIndex((stage) => stage.id === 'QC');
+    const paymentAt = stages.findIndex((stage) => stage.id === 'PAYMENT_PENDING');
+    const handoverAt = stages.findIndex((stage) => stage.id === 'HANDOVER');
+    expect(paymentAt).toBe(qcAt + 1);
+    expect(handoverAt).toBe(paymentAt + 1);
+    expect(stageIndex({ status: 'QC_PENDING', lane, diagnosisState: 'NONE' })).toBe(qcAt);
+    expect(stageIndex({ status: 'QC_PASSED', lane, diagnosisState: 'NONE' })).toBe(paymentAt);
+    expect(stageIndex({ status: 'PAYMENT_PENDING', lane, diagnosisState: 'NONE' })).toBe(handoverAt);
+    expect(stageIndex({ status: 'COMPLETED', lane, diagnosisState: 'NONE' })).toBe(stages.length);
+    expect(stageIndex({ status: 'CLOSED', lane, diagnosisState: 'NONE' })).toBe(stages.length);
+  });
+
+  it('FE-WS-05: luồng chính sách không thu tiền không chèn bước Quyết toán', () => {
+    const lane = 'VERIFY_FIRST' as const;
+    const stages = flowStages(lane, { customerPayExtras: false });
+    expect(stages.map((stage) => stage.id)).not.toContain('PAYMENT_PENDING');
+    const qcAt = stages.findIndex((stage) => stage.id === 'QC');
+    expect(stageIndex({ status: 'QC_PENDING', lane, verifyStarted: true, customerPayExtras: false, diagnosisState: 'NONE' })).toBe(qcAt);
+    expect(stageIndex({ status: 'QC_PASSED', lane, verifyStarted: true, customerPayExtras: false, diagnosisState: 'NONE' })).toBe(
+      stages.findIndex((stage) => stage.id === 'HANDOVER'),
+    );
+    expect(stageIndex({ status: 'PAYMENT_PENDING', lane, verifyStarted: true, customerPayExtras: false, diagnosisState: 'NONE' })).toBe(
+      stages.findIndex((stage) => stage.id === 'HANDOVER'),
+    );
+    expect(stageIndex({ status: 'COMPLETED', lane, verifyStarted: true, customerPayExtras: false, diagnosisState: 'NONE' })).toBe(
+      stages.length,
+    );
+  });
+
+  it('FE-WS-05: luồng chính sách có phát sinh khách trả vẫn có bước Quyết toán', () => {
+    const lane = 'VERIFY_FIRST' as const;
+    const stages = flowStages(lane, { customerPayExtras: true });
+    const qcAt = stages.findIndex((stage) => stage.id === 'QC');
+    expect(stages[qcAt + 1]?.id).toBe('PAYMENT_PENDING');
+    expect(stageIndex({ status: 'QC_PASSED', lane, verifyStarted: true, customerPayExtras: true, diagnosisState: 'NONE' })).toBe(qcAt + 1);
+    expect(stageIndex({ status: 'PAYMENT_PENDING', lane, verifyStarted: true, customerPayExtras: true, diagnosisState: 'NONE' })).toBe(
+      stages.findIndex((stage) => stage.id === 'HANDOVER'),
+    );
+  });
 });
 
 describe('hạng mục chẩn đoán', () => {
@@ -228,7 +271,7 @@ describe('hạng mục chẩn đoán', () => {
 describe('cổng gửi báo giá', () => {
   it('chưa có hạng mục hợp lệ thì chặn', () => {
     const guard = quotationSendGuard([]);
-    expect(guard.blockers[0]).toContain('Chưa có hạng mục hợp lệ');
+    expect(guard.blockers[0]).toContain('Chưa có hạng mục khách phải trả');
   });
 
   it('hạng mục thiếu giờ công bị chặn, hạng mục đã huỷ/từ chối bị bỏ qua', () => {

@@ -28,6 +28,8 @@ import {
 import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
+import { DatePicker } from '../../shared/components/date-picker';
 import { Can } from '../../app/guards';
 import { QuotationComposer } from '../../features/service/quotation/QuotationComposer';
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
@@ -83,6 +85,9 @@ export function QuotationsPage() {
   );
 
   const selected = rows.find((row) => row.quotationId === selectedId) ?? null;
+  const pagination = useClientPagination(visible, {
+    resetKey: `${filter}|${fromDay}|${toDay}|${query}`,
+  });
 
   const detailQuery = useQuery({
     queryKey: ['staff-quotations', selected?.jobCardId],
@@ -214,11 +219,11 @@ export function QuotationsPage() {
             className="w-full min-w-44 flex-1 sm:max-w-80"
           />
           <div className="w-40">
-            <Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} aria-label="Từ ngày" />
+            <DatePicker value={fromDay} onChange={setFromDay} ariaLabel="Từ ngày" />
           </div>
           <span className="text-[11.5px] font-semibold text-muted">→</span>
           <div className="w-40">
-            <Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} aria-label="Đến ngày" />
+            <DatePicker value={toDay} onChange={setToDay} ariaLabel="Đến ngày" />
           </div>
           {filter !== 'ALL' || query || fromDay || toDay ? (
             <Button
@@ -263,7 +268,7 @@ export function QuotationsPage() {
           />
         ) : (
           <DataTable<StaffQuotationSummary>
-            rows={visible}
+            rows={pagination.pageItems}
             rowKey={(row) => row.quotationId}
             onRowClick={(row) => setSelectedId(row.quotationId)}
             empty={
@@ -370,6 +375,16 @@ export function QuotationsPage() {
             ]}
           />
         )}
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          itemLabel="báo giá"
+        />
       </Card>
 
       <p className="flex items-center gap-1.5 text-[10.5px] text-muted">

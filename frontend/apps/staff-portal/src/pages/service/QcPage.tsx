@@ -24,6 +24,16 @@ const CHECKLIST = [
   'Chụp ảnh bàn giao 4 góc xe',
 ];
 
+/** FE-WS-04: hạng mục CANCELLED không tính vào điều kiện hoàn thành QC. */
+export function activeQcTasks(tasks: Array<{ status: string }>) {
+  return tasks.filter((task) => task.status !== 'CANCELLED');
+}
+
+export function qcAllFinished(tasks: Array<{ status: string }>): boolean {
+  const active = activeQcTasks(tasks);
+  return active.length > 0 && active.every((task) => task.status === 'FINISHED');
+}
+
 function VehicleLabel({ vin }: { vin: string }) {
   const vehicleQuery = useQuery({
     queryKey: ['staff-vehicle', vin],
@@ -66,9 +76,11 @@ export function QcPage() {
     () => [...(inspectionsQuery.data ?? [])].sort((a, b) => new Date(b.inspectedAt).getTime() - new Date(a.inspectedAt).getTime()),
     [inspectionsQuery.data],
   );
-  const allFinished = tasks.length > 0 && tasks.every((task) => task.status === 'FINISHED');
+  const activeTasks = useMemo(() => activeQcTasks(tasks), [tasks]);
+  const allFinished = qcAllFinished(tasks);
   const allChecked = checked.length === CHECKLIST.length;
   const busy = tasksQuery.isPending || inspectionsQuery.isPending;
+  const canPassQc = allFinished && allChecked && activeTasks.length > 0;
 
   const notify = (message: string) => {
     setFlash(message);
@@ -94,6 +106,7 @@ export function QcPage() {
     onSuccess: (inspection, jobCardId) => {
       void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-job-cards', 'QC_PENDING'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-card', jobCardId] });
       void queryClient.invalidateQueries({ queryKey: ['staff-qc-inspections', jobCardId] });
       resetForm();
       setSelectedId(null);
@@ -226,13 +239,15 @@ export function QcPage() {
                   <div className="flex items-center justify-between border-b border-line px-3 py-2">
                     <p className="text-[11px] font-extrabold tracking-wide text-muted uppercase">Hạng mục công việc</p>
                     <Badge tone={allFinished ? 'success' : 'warn'}>
-                      {tasks.filter((task) => task.status === 'FINISHED').length}/{tasks.length} hoàn thành
+                      {activeTasks.filter((task) => task.status === 'FINISHED').length}/{activeTasks.length} hoàn thành
                     </Badge>
                   </div>
                   <div className="divide-y divide-line/70">
-                    {tasks.length === 0 ? (
+                    {activeTasks.length === 0 ? (
                       <p className="px-3 py-4 text-center text-[11.5px] text-amber-700">
-                        Job Card chưa có hạng mục — BE sẽ từ chối phiếu QC.
+                        {tasks.length > 0
+                          ? 'Toàn bộ hạng mục đã hủy — không có hạng mục hợp lệ để nghiệm thu QC.'
+                          : 'Job Card chưa có hạng mục — BE sẽ từ chối phiếu QC.'}
                       </p>
                     ) : (
                       tasks.map((task) => (
@@ -243,9 +258,9 @@ export function QcPage() {
                       ))
                     )}
                   </div>
-                  {!allFinished && tasks.length > 0 ? (
+                  {!allFinished && activeTasks.length > 0 ? (
                     <p className="border-t border-line px-3 py-2 text-[10.5px] text-amber-700">
-                      KTV phải hoàn thành tất cả hạng mục trước khi nghiệm thu QC.
+                      KTV phải hoàn thành tất cả hạng mục còn hiệu lực trước khi nghiệm thu QC (hạng mục đã hủy được bỏ qua).
                     </p>
                   ) : null}
                 </div>
@@ -314,7 +329,7 @@ export function QcPage() {
                   </Button>
                   <Button
                     onClick={() => selected && passMutation.mutate(selected.id)}
-                    disabled={!allChecked || !allFinished || passMutation.isPending || failMutation.isPending}
+                    disabled={!canPassQc || passMutation.isPending || failMutation.isPending}
                   >
                     <ClipboardCheck size={15} /> Xác nhận QC đạt
                   </Button>

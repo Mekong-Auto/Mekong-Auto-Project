@@ -1,11 +1,12 @@
+import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import {
   ArrowLeft,
   ArrowRight,
-  Camera,
   CheckCircle2,
   ClipboardCheck,
   History,
@@ -41,6 +42,7 @@ import {
   listStaffJobCards,
   listStaffJobTasks,
   listStaffMaintenancePackages,
+  listStaffRecallVins,
   listStaffReceptions,
   listStaffWarrantyClaims,
   lookupStaffReceptionAppointments,
@@ -53,6 +55,7 @@ import {
   updateStaffReceptionVehicle,
   uploadStaffIntakeImages,
   uploadStaffReceptionImages,
+  type CreateStaffJobCardFromReceptionPayload,
   type CreateStaffWalkInReceptionPayload,
   type ReceiveStaffReceptionPayload,
   type StaffJobCard,
@@ -70,23 +73,10 @@ import {
   type StaffWarrantyClaim,
   type UpdateStaffReceptionVehiclePayload,
 } from '@mekong/api-client';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHead,
-  Field,
-  Input,
-  Modal,
-  PageHeader,
-  Select,
-  Textarea,
-  formatDateTime,
-  formatVND,
-  type Tone,
-} from '@mekong/ui';
+import { Badge, Button, Card, CardHead, Field, Input, Modal, PageHeader, Textarea, formatDateTime, formatVND, type Tone } from '@mekong/ui';
 import { cn } from '@mekong/ui';
 import { CustomerPicker } from '../../shared/components/customer-picker';
+import { DatePicker } from '../../shared/components/date-picker';
 import {
   FLOW_LANE_META,
   REQUEST_MODE_LABEL,
@@ -115,16 +105,24 @@ import {
   parseInspectionSelection,
 } from '../../features/service/workflow/inspection';
 import {
+  receptionEventLabel,
+  receptionHistoryReason,
+  receptionHistoryTransition,
+  receptionRoleLabel,
+} from '../../features/service/workflow/reception-history';
+import {
   VERIFY_BRANCH_LABEL,
   evaluateWarrantyPolicy,
   findOpenWarrantyClaim,
+  isRecallVinReadyForHandoff,
   orderedRecallCampaigns,
   recallCampaignName,
   recallLaborHours,
   recallRemedyLabel,
-  recallTaskName,
+  resolveReceptionBillingMode,
+  resolveWarrantyOverride,
   suggestVerifyBranch,
-  warrantyTaskName,
+  verifyHandoffValidationError,
   type VerifyBranch,
   type WarrantyPolicyState,
 } from '../../features/service/workflow/warranty-recall';
@@ -224,13 +222,6 @@ const PREDIAG_CHECKS = [
   'Lốp & cân bằng',
   'Thân vỏ / khung gầm',
 ];
-
-const EVENT_LABEL: Record<string, string> = {
-  CREATED: 'Tạo phiếu tiếp nhận',
-  CHECKING_STARTED: 'Bắt đầu kiểm tra',
-  RECEIVED: 'Chốt tiếp nhận',
-  CANCELLED: 'Huỷ tiếp nhận',
-};
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
@@ -765,6 +756,11 @@ function openConflictFromError(error: unknown): OpenConflict | null {
 }
 
 export function ReceptionPage() {
+  const { user } = useAuth();
+  // BE chỉ cho ROLE_MANAGER/GM/ADMIN/SERVICE_MANAGER ghi đè điều kiện bảo hành.
+  const canOverrideWarranty = user?.roles.some((role) =>
+    ['MANAGER', 'GM', 'ADMIN', 'SERVICE_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
+  ) ?? false;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
@@ -818,6 +814,8 @@ export function ReceptionPage() {
     verifyBranch: VerifyBranch | '';
     recallCampaignId: string;
     customerPayExtras: boolean;
+    warrantyOverride: boolean;
+    warrantyOverrideReason: string;
   }>({
     requestMode: 'INSPECT_THEN_REPAIR',
     promisedAt: '',
@@ -827,6 +825,8 @@ export function ReceptionPage() {
     verifyBranch: '',
     recallCampaignId: '',
     customerPayExtras: false,
+    warrantyOverride: false,
+    warrantyOverrideReason: '',
   });
   const [receptionStep, setReceptionStep] = useState(0);
   const [handoverSheet, setHandoverSheet] = useState<HandoverSheetData | null>(null);
@@ -1065,12 +1065,44 @@ export function ReceptionPage() {
   );
   const selectedRecallCampaign =
     recallCampaigns.find((campaign) => campaign.id === handoffForm.recallCampaignId) ?? recallCampaigns[0] ?? null;
+  const recallVinsQuery = useQuery({
+    queryKey: ['staff-recall-vins', selectedRecallCampaign?.id],
+    queryFn: () => listStaffRecallVins(selectedRecallCampaign!.id),
+    enabled: Boolean(isVerifyReception && handoffForm.verifyBranch === 'RECALL' && selectedRecallCampaign?.id),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const matchedRecallVin = useMemo(
+    () =>
+      (recallVinsQuery.data ?? []).find(
+        (row) => row.vin.toUpperCase() === (reception?.vin ?? '').trim().toUpperCase(),
+      ) ?? null,
+    [recallVinsQuery.data, reception?.vin],
+  );
   const suggestedVerifyBranch = suggestVerifyBranch(receptionServiceType, recallCampaigns, warrantyPolicy);
   const verifyBranch = handoffForm.verifyBranch;
+  const hasCustomerExtras =
+    (reception?.items.length ?? 0) > 0 || handoffForm.customerPayExtras;
+  const billingMode = resolveReceptionBillingMode(verifyBranch, hasCustomerExtras);
+  const warrantyOverride = resolveWarrantyOverride(
+    canOverrideWarranty,
+    handoffForm.warrantyOverride,
+    handoffForm.warrantyOverrideReason,
+  );
+  const warrantyOverrideValid = warrantyOverride.valid;
+  const warrantyBlocked = verifyBranch === 'WARRANTY' && warrantyPolicy.state !== 'ACTIVE';
+  const recallReady = isRecallVinReadyForHandoff({
+    campaignSelected: Boolean(selectedRecallCampaign),
+    matchedVin: matchedRecallVin,
+    loading: recallVinsQuery.isPending,
+    failed: recallVinsQuery.isError,
+  });
   const verifyReady =
     isVerifyReception &&
     Boolean(verifyBranch) &&
-    (verifyBranch === 'RECALL' ? Boolean(selectedRecallCampaign) : warrantyPolicy.state !== 'UNKNOWN');
+    (verifyBranch === 'RECALL'
+      ? recallReady
+      : warrantyPolicy.state === 'ACTIVE' || warrantyOverrideValid);
   const openWarrantyClaim = useMemo(
     () => findOpenWarrantyClaim(warrantyClaimsQuery.data ?? []),
     [warrantyClaimsQuery.data],
@@ -1267,25 +1299,24 @@ export function ReceptionPage() {
     onError: onMutationError('Không trả phiếu về chờ khoang được.'),
   });
 
-  // "Bàn giao xưởng": tạo Job Card + chốt hình thức/hẹn trả/ghi chú bàn giao + mở việc kiểm tra khi cần.
-  // BE chưa có requestMode/promisedAt và trạng thái INSPECTING nên FE mang các giá trị này trong marker
-  // [WORKSHOP-FLOW] của initialSymptoms (đã ghi rõ trong tài liệu bàn giao BE).
+  // "Bàn giao xưởng": tạo Job Card (kèm billingMode/liên kết chính sách để BE tự sinh task 0đ)
+  // và ghi marker [WORKSHOP-FLOW] trong initialSymptoms cho các bước FE hiển thị.
   const handoffMutation = useMutation({
     mutationFn: async () => {
       // Bảo hành/triệu hồi: chốt nhánh theo chính sách trước khi mở hồ sơ để việc 0đ có căn cứ.
       const verify: VerifyBranch | null =
         isVerifyReception && handoffForm.verifyBranch ? handoffForm.verifyBranch : null;
-      if (isVerifyReception) {
-        if (!verify) {
-          throw new Error('Chọn nhánh xác minh bảo hành hoặc triệu hồi trước khi bàn giao.');
-        }
-        if (verify === 'RECALL' && !selectedRecallCampaign) {
-          throw new Error('Chưa chọn chiến dịch triệu hồi cho VIN này.');
-        }
-        if (verify === 'WARRANTY' && warrantyPolicy.state === 'UNKNOWN') {
-          throw new Error('Hồ sơ xe chưa có hạn bảo hành — bổ sung ở Sửa hồ sơ xe trước khi bàn giao.');
-        }
-      }
+      const verifyError = verifyHandoffValidationError({
+        isVerifyReception,
+        branch: handoffForm.verifyBranch,
+        campaignSelected: Boolean(selectedRecallCampaign),
+        matchedVin: matchedRecallVin,
+        warrantyState: warrantyPolicy.state,
+        canOverride: canOverrideWarranty,
+        overrideChecked: handoffForm.warrantyOverride,
+        overrideReason: handoffForm.warrantyOverrideReason,
+      });
+      if (verifyError) throw new Error(verifyError);
       const issueText =
         prediag.symptoms.trim() ||
         parseInspectionSelection(reception?.checkInNote).body ||
@@ -1308,7 +1339,30 @@ export function ReceptionPage() {
           });
         }
       }
-      const card = await createStaffJobCardFromReception(receptionId!, {});
+      const cardPayload: CreateStaffJobCardFromReceptionPayload = {
+        ...(verify ? { billingMode } : {}),
+        ...(verify === 'RECALL' && selectedRecallCampaign && matchedRecallVin
+          ? {
+              recallCampaignId: selectedRecallCampaign.id,
+              recallCampaignVinId: matchedRecallVin.id,
+            }
+          : {}),
+        ...(verify === 'WARRANTY' && warrantyClaim
+          ? {
+              warrantyClaimId: warrantyClaim.id,
+              ...(warrantyOverrideValid
+                ? {
+                    warrantyOverride: true,
+                    warrantyOverrideReason: warrantyOverride.reason,
+                    reason: warrantyOverride.reason,
+                  }
+                : {}),
+            }
+          : {}),
+      };
+      // BE tự tạo hạng mục 0đ theo claim/chiến dịch triệu hồi và giữ billing_party riêng;
+      // FE không tạo tay để tránh trùng hạng mục chính sách.
+      const card = await createStaffJobCardFromReception(receptionId!, cardPayload);
       // Gói kiểm tra đã chọn (từ lịch hẹn hoặc đổi tại quầy) quyết định làn xử lý:
       // kiểm tra trước rồi mới báo giá / quyết định sửa. Gói bảo dưỡng là làn nhanh.
       const mode: RequestMode = inspectionPackage
@@ -1361,7 +1415,7 @@ export function ReceptionPage() {
               verifyBranch: verify,
               verifiedAt: handedOffAt,
               verifyNote: handoffNote || undefined,
-              customerPayExtras: handoffForm.customerPayExtras,
+              customerPayExtras: hasCustomerExtras,
               ...(verify === 'RECALL' && selectedRecallCampaign
                 ? {
                     recallCampaignId: selectedRecallCampaign.id,
@@ -1382,52 +1436,9 @@ export function ReceptionPage() {
         initialSymptoms: encodeFlowMeta(card.initialSymptoms, meta),
       });
 
-      if (verify) {
-        // Một hạng mục 0đ đại diện chính sách; phát sinh khách trả vẫn thêm báo giá riêng
-        // (BE chưa có cột billing_party — FE đánh dấu bằng taskType RECALL / tiền tố [BẢO HÀNH]).
-        if (verify === 'RECALL' && selectedRecallCampaign) {
-          await createStaffJobTask(card.id, {
-            taskName: recallTaskName(selectedRecallCampaign),
-            standardLaborHours: recallLaborHours(selectedRecallCampaign),
-            hourlyRate: 0,
-            taskType: 'RECALL',
-            approvalStatus: 'NOT_REQUIRED',
-            sourceType: 'ADVISOR_ADDED',
-            notes: [
-              `Chiến dịch ${selectedRecallCampaign.campaignCode}: ${selectedRecallCampaign.title}`,
-              `Biện pháp: ${recallRemedyLabel(selectedRecallCampaign.remedyType)}`,
-              selectedRecallCampaign.requiredPartCode
-                ? `Phụ tùng thu hồi: ${selectedRecallCampaign.requiredPartCode}`
-                : '',
-              'Chi phí do chính sách triệu hồi chi trả — khách không thanh toán.',
-              handoffNote ? `Dặn dò: ${handoffNote}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n'),
-          });
-        } else if (verify === 'WARRANTY') {
-          await createStaffJobTask(card.id, {
-            taskName: warrantyTaskName(issueText),
-            standardLaborHours: 1,
-            hourlyRate: 0,
-            taskType: 'REPAIR',
-            approvalStatus: 'NOT_REQUIRED',
-            sourceType: 'ADVISOR_ADDED',
-            notes: [
-              `[WARRANTY] Claim #${warrantyClaim?.id ?? '—'} · hạn bảo hành ${warrantyPolicy.endDate ?? '—'}`,
-              `Số km hiện tại ${warrantyPolicy.currentMileage?.toLocaleString('vi-VN') ?? '—'}${
-                warrantyPolicy.kmLimit != null
-                  ? ` / hạn mức ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
-                  : ''
-              }`,
-              'Chi phí do bảo hành chi trả — khách không thanh toán.',
-              handoffNote ? `Dặn dò: ${handoffNote}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n'),
-          });
-        }
-      } else if (inspectionPackage) {
+      // Hạng mục bảo hành/triệu hồi do BE tự tạo (0đ, billing_party riêng) khi tạo Job Card.
+      // Việc ngoài chính sách đã là hạng mục tiếp nhận nên BE tự sinh task khách trả.
+      if (!verify && inspectionPackage) {
         // Mỗi nhóm hệ thống một hạng mục DIAGNOSIS để quản đốc giao nhiều KTV.
         // BE tự tạo sẵn một hạng mục chẩn đoán từ phiếu tiếp nhận — dùng lại thay vì tạo trùng.
         const existingTasks = await listStaffJobTasks(card.id);
@@ -1463,7 +1474,7 @@ export function ReceptionPage() {
           }
           index += 1;
         }
-      } else if (isGeneralRepairReception) {
+      } else if (!verify && isGeneralRepairReception) {
         // Sửa chữa chung: chuyển nguyên chẩn đoán sơ bộ của cố vấn thành việc kiểm tra cho KTV.
         await createStaffJobTask(card.id, {
           taskName: 'Kiểm tra, chẩn đoán theo mô tả khách',
@@ -1480,7 +1491,7 @@ export function ReceptionPage() {
             note: handoffNote,
           }),
         });
-      } else if (handoffForm.needInspection) {
+      } else if (!verify && handoffForm.needInspection) {
         const symptoms =
           (reception?.items ?? [])
             .map((item) => item.name ?? item.itemCode ?? item.itemType)
@@ -1555,7 +1566,7 @@ export function ReceptionPage() {
                   : null,
               claimId: verify === 'WARRANTY' ? (warrantyClaim?.id ?? null) : null,
               warrantyEndDate: verify === 'WARRANTY' ? warrantyPolicy.endDate : null,
-              customerPayExtras: handoffForm.customerPayExtras,
+              customerPayExtras: hasCustomerExtras,
               note: handoffNote || null,
             }
           : null,
@@ -1581,6 +1592,9 @@ export function ReceptionPage() {
       queryClient.invalidateQueries({ queryKey: ['staff-receptions'] });
       queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
       queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims', reception?.vin] });
+      queryClient.invalidateQueries({ queryKey: ['staff-recall-check', reception?.vin] });
+      queryClient.invalidateQueries({ queryKey: ['staff-recall-vins'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-job-card'] });
       const photoCount = reception?.photos.length ?? 0;
       const photoNote =
         photoCount > 0
@@ -1633,6 +1647,8 @@ export function ReceptionPage() {
       verifyBranch: '',
       recallCampaignId: '',
       customerPayExtras: false,
+      warrantyOverride: false,
+      warrantyOverrideReason: '',
     });
     handoffMutation.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1895,11 +1911,7 @@ export function ReceptionPage() {
     <PageHeader
       eyebrow="Xưởng dịch vụ · Tiếp nhận xe"
       title={reception ? reception.receptionCode : 'Tiếp nhận xe'}
-      sub={
-        reception
-          ? `VIN ${reception.vin} · ${RECEPTION_STATUS[reception.status].label}`
-          : 'Check-in lịch hẹn hoặc tạo phiếu cho khách vãng lai.'
-      }
+      sub={reception ? `VIN ${reception.vin} · ${RECEPTION_STATUS[reception.status].label}` : undefined}
       actions={
         reception ? (
           <Button variant="outline" onClick={backToIntake}>
@@ -1967,10 +1979,7 @@ export function ReceptionPage() {
         <>
           {deepLinkAppointmentId ? (
             <Card>
-              <CardHead
-                title="Lịch hẹn được chọn từ trang Lịch hẹn"
-                sub="Check-in sẽ tạo phiếu tiếp nhận và chuyển lịch hẹn sang Đã đến."
-              />
+              <CardHead title="Lịch hẹn được chọn từ trang Lịch hẹn" />
               <div className="p-4">
                 {deepLinkQuery.isPending ? (
                   <p className="text-[12px] text-muted">Đang tải lịch hẹn…</p>
@@ -2049,13 +2058,13 @@ export function ReceptionPage() {
                 </Select>
               </div>
               <div className="w-40">
-                <Input
-                  type="date"
+                <DatePicker
                   value={listFilter.date}
-                  onChange={(event) => {
+                  onChange={(value) => {
                     setListPage(1);
-                    setListFilter((current) => ({ ...current, date: event.target.value }));
+                    setListFilter((current) => ({ ...current, date: value }));
                   }}
+                  ariaLabel="Lọc theo ngày"
                 />
               </div>
               <div className="flex min-w-52 flex-1 items-center gap-2">
@@ -2234,10 +2243,6 @@ export function ReceptionPage() {
                   <Button onClick={submitLookup} disabled={!lookupValue.trim() || lookupQuery.isFetching}>
                     <Search size={14} /> {lookupQuery.isFetching ? 'Đang tra…' : 'Tra lịch có thể tiếp nhận'}
                   </Button>
-                  <p className="text-[10.5px] leading-relaxed text-muted">
-                    BE chỉ trả lịch đang Chờ xác nhận / Đã xác nhận / Đã đến. Mỗi VIN chỉ mở một phiếu tiếp nhận tại
-                    một thời điểm.
-                  </p>
                 </div>
 
                 <div className="min-h-[180px]">
@@ -2308,7 +2313,6 @@ export function ReceptionPage() {
                   label="Khách hàng"
                   required
                   className="sm:col-span-2"
-                  hint="Tìm theo SĐT/tên, tạo khách mới nếu lần đầu. Tên và SĐT bên dưới tự điền theo khách đã chọn."
                   value={{
                     customerId: walkIn.customerId,
                     fullName: walkIn.customerName,
@@ -2323,7 +2327,7 @@ export function ReceptionPage() {
                     })
                   }
                 />
-                <Field label="VIN" required hint="17 ký tự; nếu chưa có hồ sơ, BE tự tạo từ thông tin bên dưới.">
+                <Field label="VIN" required hint="17 ký tự.">
                   <Input
                     value={walkIn.vin}
                     onChange={(event) => setWalkIn({ ...walkIn, vin: event.target.value.toUpperCase() })}
@@ -2510,7 +2514,6 @@ export function ReceptionPage() {
             <Card>
               <CardHead
                 title="Phiếu đã huỷ"
-                sub="Không thể thao tác tiếp trên phiếu này."
                 action={
                   <Badge tone={RECEPTION_STATUS[reception.status].tone}>
                     {RECEPTION_STATUS[reception.status].label}
@@ -2520,8 +2523,7 @@ export function ReceptionPage() {
               <div className="grid gap-3 p-4">
                 <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[11.5px] font-semibold leading-relaxed text-red-700">
                   Phiếu đã bị huỷ{reception.cancelledBy ? ` bởi ${reception.cancelledBy}` : ''}
-                  {reception.cancellationReason ? ` · Lý do: ${reception.cancellationReason}` : ''}. Không thể thao tác
-                  tiếp trên phiếu này. Nếu xe vẫn đến, tạo phiếu tiếp nhận mới từ lịch hẹn hoặc khách vãng lai.
+                  {reception.cancellationReason ? ` · Lý do: ${reception.cancellationReason}` : ''}.
                 </div>
                 <div>
                   <Button size="sm" onClick={backToIntake}>
@@ -2636,7 +2638,6 @@ export function ReceptionPage() {
                 <Card>
                   <CardHead
                     title="Gói kiểm tra"
-                    sub="Gói quyết định phạm vi và phí kiểm tra; có sửa chữa hay không chỉ chốt sau khi có kết quả."
                     action={
                       <Badge tone={inspectionPackage ? 'brand' : 'warn'}>
                         {inspectionPackage ? inspectionPackage.name : 'Chưa chọn gói'}
@@ -2779,9 +2780,6 @@ export function ReceptionPage() {
                         : reception.checkInNote}
                     </p>
                   ) : null}
-                  <p className="mx-4 mb-4 text-[10.5px] leading-relaxed text-muted">
-                    Đối chiếu VIN, biển số và tên khách trước khi chụp ảnh hiện trạng. Hồ sơ sai thì bấm «Sửa hồ sơ xe».
-                  </p>
                 </Card>
               ) : null}
 
@@ -2789,7 +2787,6 @@ export function ReceptionPage() {
                 <Card>
                   <CardHead
                     title="Chốt tiếp nhận"
-                    sub="Ghi người bàn giao, số km, nhiên liệu, checklist ngoại thất và chữ ký khách."
                     action={
                       <Badge
                         tone={receptionReceived ? 'success' : reception.status === 'CHECKING' ? 'brand' : 'warn'}
@@ -2854,10 +2851,6 @@ export function ReceptionPage() {
                       </>
                     ) : reception.status === 'CHECKING' ? (
                       <>
-                        <div className="rounded-xl border border-line bg-mist/50 px-3 py-2 text-[11px] leading-relaxed text-ink-3">
-                          Phiếu đã vào làn kiểm tra. Ghi hiện trạng, checklist ngoại thất và xác nhận khách đã ký biên
-                          bản ngay bên dưới.
-                        </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field label="Người bàn giao xe" required>
                             <Input
@@ -2888,11 +2881,7 @@ export function ReceptionPage() {
                               ))}
                             </Select>
                           </Field>
-                          <Field
-                            label="Khách đã đồng ý/ký nhận"
-                            required
-                            hint="Bắt buộc — nếu khách không ký, huỷ phiếu kèm lý do."
-                          >
+                          <Field label="Khách đã đồng ý/ký nhận" required>
                             <label className="flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[12px] font-semibold text-ink">
                               <input
                                 type="checkbox"
@@ -2935,7 +2924,7 @@ export function ReceptionPage() {
                                 );
                               })}
                             </div>
-                            <Field label="Mục khác" className="mt-2" hint="Mỗi dòng hoặc mỗi dấu phẩy một mục.">
+                            <Field label="Mục khác" className="mt-2">
                               <Input
                                 value={receiveForm.extraChecklist}
                                 onChange={(event) =>
@@ -2960,8 +2949,8 @@ export function ReceptionPage() {
                               )}
                             >
                               {receiveChecklist.length
-                                ? `Sẽ lưu ${receiveChecklist.length} mục: ${receiveForm.checklist.length} từ checklist, ${receiveExtraEntries.length} mục khác.`
-                                : 'Chưa có mục nào — chọn ít nhất một nút hoặc ghi vào «Mục khác».'}
+                                ? `Đã chọn ${receiveChecklist.length} mục`
+                                : 'Chọn ít nhất một mục checklist.'}
                             </p>
                           </div>
                           <Field label="Ghi chú nội thất" className="sm:col-span-2">
@@ -3001,7 +2990,7 @@ export function ReceptionPage() {
                         </div>
                         {!canReceive ? (
                           <p className="text-[10.5px] font-semibold text-amber-700">
-                            Cần đủ người bàn giao, số km, ít nhất một mục checklist và xác nhận của khách.
+                            Thiếu thông tin bắt buộc để chốt tiếp nhận.
                           </p>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
@@ -3041,7 +3030,6 @@ export function ReceptionPage() {
                 <Card>
                   <CardHead
                     title="Bàn giao xưởng"
-                    sub="Tạo Job Card, chốt hình thức xử lý, giờ hẹn trả và mở việc kiểm tra cho xưởng."
                     action={
                       <Badge tone={handoverSheet || receptionReceived ? 'success' : 'neutral'}>
                         {handoverSheet ? 'Đã bàn giao' : receptionReceived ? 'Sẵn sàng' : 'Chưa thể bàn giao'}
@@ -3062,8 +3050,7 @@ export function ReceptionPage() {
                                   : ''}
                             </p>
                             <p className="mt-0.5 text-ink-3">
-                              Hẹn trả {promisedAtLabel(handoverSheet.promisedAt || handoffForm.promisedAt)} · quản đốc
-                              dùng phiếu bàn giao để giao khoang/KTV.
+                              Hẹn trả {promisedAtLabel(handoverSheet.promisedAt || handoffForm.promisedAt)}
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -3077,10 +3064,6 @@ export function ReceptionPage() {
                               Vào Job Card {handoverSheet.jobCardNumber}
                             </Button>
                           </div>
-                          <p className="text-[10.5px] leading-relaxed text-muted">
-                            Phiếu dựng từ dữ liệu phiếu tiếp nhận và Job Card — bấm «Xem / in phiếu bàn giao» để mở
-                            lại bản in.
-                          </p>
                         </>
                       ) : (
                         <>
@@ -3091,21 +3074,17 @@ export function ReceptionPage() {
                                 {formatVND(inspectionFee?.payable ?? inspectionPackage.price)}
                               </p>
                               <p className="mt-0.5 text-ink-3">
-                                Giao xưởng kiểm tra {inspectionGroups.length} nhóm hệ thống (
-                                {inspectionGroups.map((group) => group.name).join(', ') || 'chưa chọn'}). Có sửa chữa hay
-                                không sẽ chốt sau khi có kết quả.
+                                Hệ thống kiểm tra ({inspectionGroups.length}):{' '}
+                                {inspectionGroups.map((group) => group.name).join(', ') || 'chưa chọn'}
                               </p>
                             </div>
                           ) : isPackageReception ? (
                             <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-[11px] leading-relaxed">
                               <p className="font-extrabold text-ink">
                                 Gói bảo dưỡng: {maintenancePackageItem?.name ?? maintenancePackageItem?.itemCode}
-                              </p>
-                              <p className="mt-0.5 text-ink-3">
-                                Khách đã chọn gói khi đặt lịch — phần trong gói không phải chờ khách duyệt lại.
                                 {packageExtrasCount > 0
-                                  ? ` ${packageExtrasCount} hạng mục phát sinh ngoài gói sẽ cần khách duyệt khi báo giá.`
-                                  : ' Không có hạng mục phát sinh ngoài gói.'}
+                                  ? ` · ${packageExtrasCount} hạng mục phát sinh ngoài gói`
+                                  : ' · Không có phát sinh'}
                               </p>
                             </div>
                           ) : isVerifyReception ? (
@@ -3115,27 +3094,17 @@ export function ReceptionPage() {
                                   ? 'Triệu hồi · xác minh theo chiến dịch của hãng'
                                   : 'Bảo hành · xác minh theo hạn bảo hành/số km'}
                               </p>
-                              <p className="mt-0.5 text-ink-3">
-                                Chọn nhánh chính sách bên dưới. Việc thuộc bảo hành/triệu hồi đi 0đ và không chờ
-                                khách duyệt giá; chỉ phát sinh ngoài chính sách mới báo giá và thu khách.
-                              </p>
                             </div>
                           ) : isGeneralRepairReception ? (
                             <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-[11px] leading-relaxed">
                               <p className="font-extrabold text-ink">Sửa chữa chung · kiểm tra trước rồi báo giá</p>
-                              <p className="mt-0.5 text-ink-3">
-                                {prediagReady
-                                  ? 'Đã có chẩn đoán sơ bộ — bàn giao để quản đốc giao KTV kiểm tra. Kết quả KTV ghi nhận là căn cứ báo giá.'
-                                  : 'Cần ghi chẩn đoán sơ bộ ở bước 2 (Gói & hạng mục) trước khi bàn giao.'}
-                              </p>
+                              {!prediagReady ? (
+                                <p className="mt-0.5 text-ink-3">Cần ghi chẩn đoán sơ bộ ở bước 2 trước khi bàn giao.</p>
+                              ) : null}
                             </div>
                           ) : (
                             <>
-                              <Field
-                                label="Hình thức khách chọn"
-                                required
-                                hint="Quyết định làn xử lý: báo giá ngay hay kiểm tra trước."
-                              >
+                              <Field label="Hình thức khách chọn" required>
                                 <Select
                                   value={handoffForm.requestMode}
                                   onChange={(event) => {
@@ -3192,11 +3161,6 @@ export function ReceptionPage() {
                                           </Badge>
                                         )}
                                       </span>
-                                      <span className="mt-0.5 block text-[10px] font-normal text-muted">
-                                        {branch === 'WARRANTY'
-                                          ? 'Đối chiếu hạn bảo hành và số km; tạo/gắn claim bảo hành.'
-                                          : 'Đối chiếu chiến dịch triệu hồi chứa VIN; việc theo biện pháp của hãng.'}
-                                      </span>
                                     </button>
                                   );
                                 })}
@@ -3213,7 +3177,6 @@ export function ReceptionPage() {
                                     <Field
                                       label="Chiến dịch áp dụng"
                                       required
-                                      hint="Danh sách chiến dịch chứa VIN này — ưu tiên chiến dịch đang hiệu lực."
                                     >
                                       <Select
                                         value={handoffForm.recallCampaignId}
@@ -3243,6 +3206,23 @@ export function ReceptionPage() {
                                         . Chi phí do hãng chi trả, khách không thanh toán.
                                       </p>
                                     ) : null}
+                                    {recallVinsQuery.isPending ? (
+                                      <p className="text-[10.5px] font-semibold text-muted">
+                                        Đang đối chiếu VIN trong danh sách chiến dịch…
+                                      </p>
+                                    ) : recallVinsQuery.isError ? (
+                                      <p className="rounded-lg bg-red-50 px-3 py-2 text-[10.5px] font-semibold text-red-700">
+                                        Không đọc được danh sách VIN của chiến dịch — thử lại trước khi bàn giao.
+                                      </p>
+                                    ) : matchedRecallVin?.resolved ? (
+                                      <p className="rounded-lg bg-red-50 px-3 py-2 text-[10.5px] font-semibold text-red-700">
+                                        VIN đã hoàn tất chiến dịch triệu hồi này — hệ thống chặn tạo lại phiếu 0đ trùng.
+                                      </p>
+                                    ) : matchedRecallVin ? null : (
+                                      <p className="rounded-lg bg-red-50 px-3 py-2 text-[10.5px] font-semibold text-red-700">
+                                        VIN không thuộc danh sách xe của chiến dịch đã chọn.
+                                      </p>
+                                    )}
                                   </>
                                 )
                               ) : verifyBranch === 'WARRANTY' ? (
@@ -3275,6 +3255,51 @@ export function ReceptionPage() {
                                       ? `Dùng lại claim mở #${openWarrantyClaim.id} cho VIN này.`
                                       : 'Chưa có claim mở — hệ thống tạo claim bảo hành mới khi bàn giao.'}
                                   </p>
+                                  {warrantyBlocked ? (
+                                    <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-800">
+                                      <p className="font-bold">
+                                        Xe quá hạn bảo hành hoặc vượt số km — chặn tạo phiếu bảo hành 0đ. Chỉ tiếp tục
+                                        khi quản lý duyệt ghi đè.
+                                      </p>
+                                      {canOverrideWarranty ? (
+                                        <div className="mt-2 flex flex-col gap-1.5">
+                                          <label className="flex items-center gap-2 font-semibold text-red-900">
+                                            <input
+                                              type="checkbox"
+                                              checked={handoffForm.warrantyOverride}
+                                              onChange={(event) =>
+                                                setHandoffForm((current) => ({
+                                                  ...current,
+                                                  warrantyOverride: event.target.checked,
+                                                  ...(event.target.checked
+                                                    ? {}
+                                                    : { warrantyOverrideReason: '' }),
+                                                }))
+                                              }
+                                            />
+                                            Quản lý duyệt ghi đè điều kiện bảo hành
+                                          </label>
+                                          {handoffForm.warrantyOverride ? (
+                                            <Input
+                                              value={handoffForm.warrantyOverrideReason}
+                                              onChange={(event) =>
+                                                setHandoffForm((current) => ({
+                                                  ...current,
+                                                  warrantyOverrideReason: event.target.value,
+                                                }))
+                                              }
+                                              placeholder="Lý do quản lý duyệt ghi đè (bắt buộc)"
+                                            />
+                                          ) : null}
+                                        </div>
+                                      ) : (
+                                        <p className="mt-1">
+                                          Chỉ quản lý (MANAGER/GM/ADMIN/SERVICE_MANAGER) được duyệt ghi đè; tài khoản
+                                          hiện tại không đủ quyền.
+                                        </p>
+                                      )}
+                                    </div>
+                                  ) : null}
                                 </div>
                               ) : null}
                               <label className="flex items-center gap-2 text-[11.5px] font-semibold text-ink">
@@ -3288,22 +3313,36 @@ export function ReceptionPage() {
                                     }))
                                   }
                                 />
-                                Có hạng mục khách tự trả ngoài chính sách (báo giá & thu khách)
+                                Có việc khách tự trả ngoài chính sách — chỉ báo giá & thu phần ngoài; việc bảo hành/triệu
+                                hồi vẫn giữ 0đ
                               </label>
                               {handoffForm.customerPayExtras && (reception?.items.length ?? 0) === 0 ? (
                                 <p className="text-[10.5px] font-semibold text-amber-700">
                                   Chưa có hạng mục khách trả trên phiếu — thêm ở bước 2 hoặc trên Job Card trước khi báo giá.
                                 </p>
                               ) : null}
+                              <p className="rounded-lg bg-mist px-3 py-2 text-[10.5px] leading-relaxed text-ink-3">
+                                Chế độ thanh toán:{' '}
+                                <span className="font-bold text-ink">
+                                  {billingMode === 'MIXED'
+                                    ? 'MIXED — bảo hành/triệu hồi 0đ + thu riêng phần khách trả'
+                                    : billingMode === 'WARRANTY_ONLY'
+                                      ? 'WARRANTY_ONLY — toàn bộ 0đ'
+                                      : billingMode === 'RECALL_ONLY'
+                                        ? 'RECALL_ONLY — toàn bộ 0đ'
+                                        : 'CUSTOMER_PAY'}
+                                </span>
+                              </p>
                             </div>
                           ) : null}
-                          <Field label="Hẹn trả khách" required hint="Bắt buộc để quản đốc xếp khoang/KTV.">
-                            <Input
-                              type="datetime-local"
+                          <Field label="Hẹn trả khách" required>
+                            <DatePicker
+                              mode="datetime"
                               value={handoffForm.promisedAt}
-                              onChange={(event) =>
-                                setHandoffForm((current) => ({ ...current, promisedAt: event.target.value }))
+                              onChange={(value) =>
+                                setHandoffForm((current) => ({ ...current, promisedAt: value }))
                               }
+                              ariaLabel="Hẹn trả khách"
                             />
                           </Field>
                           <Field label="Ghi chú bàn giao">
@@ -3315,18 +3354,6 @@ export function ReceptionPage() {
                               placeholder="Chìa khóa, giấy tờ xe, không rửa xe, khách lấy gấp, chỉ định kiểm tra…"
                             />
                           </Field>
-                          {inspectionPackage ? (
-                            <div className="rounded-lg bg-mist px-3 py-2 text-[10.5px] leading-relaxed text-ink-3">
-                              <p className="font-bold text-ink">
-                                Câu hỏi gợi ý ghi lời khách (không tự kết luận nguyên nhân)
-                              </p>
-                              <p className="mt-0.5">
-                                Hiện tượng xảy ra thế nào? Khi chạy hay đứng yên? Thường xuyên hay thỉnh thoảng? Khi
-                                tăng tốc, phanh, đánh lái hay qua đường xấu? Bắt đầu từ khi nào? Đã sửa vấn đề này
-                                chưa?
-                              </p>
-                            </div>
-                          ) : null}
                           <label className="flex items-center gap-2 text-[12px] font-semibold text-ink">
                             <input
                               type="checkbox"
@@ -3379,8 +3406,16 @@ export function ReceptionPage() {
                                 {!verifyBranch
                                   ? 'Chọn nhánh bảo hành hoặc triệu hồi trước khi bàn giao.'
                                   : verifyBranch === 'RECALL'
-                                    ? 'Chọn chiến dịch triệu hồi chứa VIN trước khi bàn giao.'
-                                    : 'Bổ sung hạn bảo hành cho hồ sơ xe trước khi bàn giao.'}
+                                    ? recallVinsQuery.isPending
+                                      ? 'Đang đối chiếu VIN trong chiến dịch triệu hồi…'
+                                      : matchedRecallVin?.resolved
+                                        ? 'VIN đã hoàn tất chiến dịch triệu hồi này — không tạo phiếu 0đ trùng.'
+                                        : 'Chọn chiến dịch triệu hồi chứa VIN hợp lệ trước khi bàn giao.'
+                                    : warrantyPolicy.state !== 'ACTIVE'
+                                      ? canOverrideWarranty
+                                        ? 'Xe không đủ điều kiện bảo hành — quản lý cần đánh dấu duyệt ghi đè và ghi lý do trước khi bàn giao.'
+                                        : 'Xe quá hạn bảo hành hoặc vượt số km — chặn tạo phiếu 0đ; cần quản lý duyệt ghi đè.'
+                                      : 'Bổ sung hạn bảo hành cho hồ sơ xe trước khi bàn giao.'}
                               </span>
                             ) : null}
                             {isInspectionReception && !inspectionReady ? (
@@ -3391,15 +3426,6 @@ export function ReceptionPage() {
                               </span>
                             ) : null}
                           </div>
-                          <p className="text-[10.5px] leading-relaxed text-muted">
-                            Bàn giao xong hệ thống mở Job Card và hiện «Phiếu bàn giao xưởng» để in kèm hồ sơ.
-                            {isVerifyReception
-                              ? ' Việc thuộc bảo hành/triệu hồi đi 0đ; phần quyết toán 0đ và ghi nhận hoàn tất chiến dịch cần BE bổ sung (xem tài liệu BE).'
-                              : ''}
-                            {isPackageReception && packageExtrasCount === 0
-                              ? ' Gói bảo dưỡng giữ nguyên phạm vi khách đã chọn; thêm việc ngoài gói thì mới cần khách duyệt.'
-                              : ''}
-                          </p>
                         </>
                       )
                     ) : (
@@ -3422,7 +3448,6 @@ export function ReceptionPage() {
                 <Card>
                   <CardHead
                     title="Chẩn đoán sơ bộ (sửa chữa chung)"
-                    sub="Khách chưa biết chính xác cần sửa gì — cố vấn ghi triệu chứng, hạng mục cần kiểm tra và đánh giá sơ bộ trước khi bàn giao."
                     action={
                       <Badge tone={prediagReady ? 'success' : 'warn'}>
                         {prediagReady ? 'Đã ghi' : 'Chưa đủ'}
@@ -3430,11 +3455,7 @@ export function ReceptionPage() {
                     }
                   />
                   <div className="grid gap-3 p-4">
-                    <Field
-                      label="Triệu chứng khách khai"
-                      required
-                      hint="Ghi đúng lời khách: hiện tượng, khi nào, thường xuyên hay thỉnh thoảng, từ khi nào."
-                    >
+                    <Field label="Triệu chứng khách khai" required>
                       <Textarea
                         value={prediag.symptoms}
                         onChange={(event) => setPrediag((current) => ({ ...current, symptoms: event.target.value }))}
@@ -3443,9 +3464,6 @@ export function ReceptionPage() {
                     </Field>
                     <div>
                       <p className="text-[11px] font-bold text-ink">Hạng mục cần KTV kiểm tra</p>
-                      <p className="mt-0.5 text-[10.5px] text-muted">
-                        Chọn hướng kiểm tra theo đánh giá sơ bộ — KTV có thể kiểm tra thêm khi phát hiện bất thường.
-                      </p>
                       <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                         {PREDIAG_CHECKS.map((check) => {
                           const checked = prediag.checks.includes(check);
@@ -3475,20 +3493,13 @@ export function ReceptionPage() {
                         })}
                       </div>
                     </div>
-                    <Field
-                      label="Đánh giá sơ bộ của cố vấn"
-                      hint="Không kết luận thay KTV — chỉ ghi cảm nhận ban đầu, vị trí nghi vấn và yêu cầu đặc biệt."
-                    >
+                    <Field label="Đánh giá sơ bộ của cố vấn">
                       <Textarea
                         value={prediag.findings}
                         onChange={(event) => setPrediag((current) => ({ ...current, findings: event.target.value }))}
                         placeholder="Ví dụ: nghi cao su cân bằng hoặc rô-tuyn; kiểm tra thêm bạc đạn khi nâng gầm."
                       />
                     </Field>
-                    <p className="rounded-lg bg-mist px-3 py-2 text-[10.5px] leading-relaxed text-ink-3">
-                      Chẩn đoán sơ bộ in trên phiếu bàn giao và chuyển thành chỉ dẫn kiểm tra cho KTV. Sau khi KTV ghi
-                      kết quả, cố vấn lập báo giá theo đúng phát hiện; khách duyệt mục nào xưởng làm mục đó.
-                    </p>
                   </div>
                 </Card>
               ) : null}
@@ -3508,12 +3519,12 @@ export function ReceptionPage() {
                   }
                   sub={
                     isInspectionReception
-                      ? 'Việc kiểm tra trong gói do xưởng tự sinh khi bàn giao — cố vấn không nhập tay và khách không phải duyệt lại. Chỉ ghi việc làm thêm ngoài gói.'
+                      ? 'Chỉ ghi việc làm thêm ngoài gói.'
                       : isPackageReception
-                        ? 'Phần trong gói bảo dưỡng khách đã chọn khi đặt lịch — không phải duyệt lại. Chỉ ghi việc phát sinh ngoài gói; phần này khách sẽ duyệt theo báo giá.'
+                        ? 'Chỉ ghi việc phát sinh ngoài gói.'
                         : isVerifyReception
-                          ? 'Việc thuộc bảo hành/triệu hồi do xưởng xác minh và đi 0đ. Chỉ ghi hạng mục khách đồng ý tự trả ngoài chính sách; phần này báo giá và khách duyệt như bình thường.'
-                          : 'Chỉ ghi việc khách yêu cầu rõ ràng tại quầy. Phát hiện sau khi KTV kiểm tra sẽ thành hạng mục báo giá riêng.'
+                          ? 'Chỉ ghi hạng mục khách tự trả ngoài chính sách.'
+                          : 'Việc khách yêu cầu tại quầy.'
                   }
                 />
                 <div className="p-4">
@@ -4007,7 +4018,7 @@ export function ReceptionPage() {
 
               {receptionStep === 2 ? (
               <Card>
-                <CardHead title="Lịch sử phiếu" sub="BE ghi audit cho từng bước và người thao tác." />
+                <CardHead title="Lịch sử phiếu" />
                 <div className="p-4">
                   {historyQuery.isPending ? (
                     <p className="text-[11.5px] text-muted">Đang tải…</p>
@@ -4017,35 +4028,35 @@ export function ReceptionPage() {
                     <p className="text-[11.5px] text-muted">Chưa có bản ghi.</p>
                   ) : (
                     <ul className="grid gap-2.5">
-                      {(historyQuery.data ?? []).map((entry) => (
-                        <li key={entry.id}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1 text-[11.5px] font-bold text-ink">
-                              <History size={11} className="text-muted" />
-                              {EVENT_LABEL[entry.eventType] ?? entry.eventType}
-                            </span>
-                            <span className="text-[10.5px] text-muted">{formatDateTime(entry.changedAt)}</span>
-                          </div>
-                          <p className="text-[10.5px] text-muted">
-                            {entry.previousStatus && entry.newStatus && entry.previousStatus !== entry.newStatus
-                              ? `${entry.previousStatus} → ${entry.newStatus}`
-                              : entry.newStatus ?? ''}
-                            {entry.actorRole ? ` · ${entry.actorRole}` : ''}
-                          </p>
-                          {entry.reason ? <p className="text-[10.5px] text-muted">Lý do: {entry.reason}</p> : null}
-                        </li>
-                      ))}
+                      {(historyQuery.data ?? []).map((entry) => {
+                        const transition = receptionHistoryTransition(entry);
+                        const role = receptionRoleLabel(entry.actorRole);
+                        const reason = receptionHistoryReason(entry);
+                        const meta = [transition, role].filter(Boolean).join(' · ');
+                        return (
+                          <li key={entry.id}>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1 text-[11.5px] font-bold text-ink">
+                                <History size={11} className="text-muted" />
+                                {receptionEventLabel(entry.eventType)}
+                              </span>
+                              <span className="text-[10.5px] text-muted">{formatDateTime(entry.changedAt)}</span>
+                            </div>
+                            {meta ? <p className="text-[10.5px] text-muted">{meta}</p> : null}
+                            {reason ? (
+                              <p className="text-[10.5px] text-muted">
+                                {reason.label}: {reason.text}
+                              </p>
+                            ) : null}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
               </Card>
               ) : null}
 
-              <p className="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-muted">
-                <Camera size={12} className="mt-0.5 shrink-0" />
-                Danh sách phiếu phía trên lấy từ workshop-service (lọc theo trạng thái/ngày/VIN). Check-in lại đúng
-                lịch hẹn đã đi (idempotent) cũng trả về phiếu đang mở. Mỗi VIN chỉ mở một phiếu tại một thời điểm.
-              </p>
             </div>
           </div>
 
@@ -4102,17 +4113,14 @@ export function ReceptionPage() {
               {checkInTarget.scheduledTime ? ` · ${formatDateTime(checkInTarget.scheduledTime)}` : ''}
             </p>
             <p className="mt-1 text-[11px] text-muted">
-              Trạng thái: {APPOINTMENT_STATUS_LABEL[checkInTarget.status] ?? checkInTarget.status}. Check-in chuyển lịch
-              sang Đã đến và mở phiếu tiếp nhận.
+              Trạng thái: {APPOINTMENT_STATUS_LABEL[checkInTarget.status] ?? checkInTarget.status}
             </p>
             <Field
               label="Ghi chú check-in"
               required={checkInTarget.status === 'PENDING_CONFIRMATION'}
               className="mt-3"
               hint={
-                checkInTarget.status === 'PENDING_CONFIRMATION'
-                  ? 'Lịch chưa xác nhận: BE bắt buộc ghi chú khi tiếp nhận.'
-                  : 'Tuỳ chọn — lưu vào lịch sử lịch hẹn và phiếu.'
+                checkInTarget.status === 'PENDING_CONFIRMATION' ? 'Bắt buộc với lịch chưa xác nhận.' : undefined
               }
             >
               <Textarea

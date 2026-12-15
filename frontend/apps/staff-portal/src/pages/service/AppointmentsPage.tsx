@@ -1,3 +1,4 @@
+import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,28 +43,13 @@ import {
   type StaffReminderResult,
   type StaffServiceType,
 } from '@mekong/api-client';
-import {
-  Badge,
-  Button,
-  Card,
-  DataTable,
-  Drawer,
-  Field,
-  Input,
-  Modal,
-  PageHeader,
-  SearchInput,
-  Segmented,
-  Select,
-  Textarea,
-  TIME_SLOTS,
-  TimeSlotPicker,
-  slotStartTime,
-} from '@mekong/ui';
+import { Badge, Button, Card, DataTable, Drawer, Field, Input, Modal, PageHeader, SearchInput, Segmented, Textarea, TIME_SLOTS, TimeSlotPicker, slotStartTime } from '@mekong/ui';
 import { formatDate, formatDateTime, formatTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
+import { DatePicker } from '../../shared/components/date-picker';
 import { CustomerPicker } from '../../shared/components/customer-picker';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 import {
   ACTIVE_INSPECTION_PACKAGES,
   INSPECTION_GROUPS,
@@ -375,6 +361,10 @@ export function AppointmentsPage() {
       }),
     [sorted, filter, serviceFilter, day, search, now],
   );
+
+  const pagination = useClientPagination(visible, {
+    resetKey: `${filter}|${serviceFilter}|${day}|${search}`,
+  });
 
   const reminderRows = useMemo(
     () =>
@@ -899,11 +889,11 @@ export function AppointmentsPage() {
             </Select>
           </div>
           <div className="w-40">
-            <Input
-              type="date"
+            <DatePicker
               value={day}
-              onChange={(event) => setDay(event.target.value)}
-              aria-label="Lọc theo ngày"
+              onChange={setDay}
+              ariaLabel="Lọc theo ngày"
+              clearable
             />
           </div>
           {day || filter !== 'ALL' || serviceFilter !== 'ALL' || search ? (
@@ -979,7 +969,7 @@ export function AppointmentsPage() {
       ) : (
         <Card>
           <DataTable
-            rows={visible}
+            rows={pagination.pageItems}
             rowKey={(row) => row.id}
             onRowClick={(row) => setSelectedId(row.id)}
             columns={[
@@ -1075,6 +1065,16 @@ export function AppointmentsPage() {
                 ),
               },
             ]}
+          />
+          <PaginationBar
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={pagination.total}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            itemLabel="lịch hẹn"
           />
         </Card>
       )}
@@ -1384,11 +1384,11 @@ export function AppointmentsPage() {
         </p>
         <div className="mt-3 grid gap-3">
           <Field label="Ngày mới" required className="sm:max-w-[220px]">
-            <Input
-              type="date"
+            <DatePicker
               value={rescheduleDate}
               min={toDateValue(new Date())}
-              onChange={(event) => setRescheduleDate(event.target.value)}
+              onChange={setRescheduleDate}
+              ariaLabel="Ngày mới"
             />
           </Field>
           <Field label="Khung giờ" required hint="T2–T7, 08:00–17:30, mỗi khung 30 phút.">
@@ -1418,6 +1418,7 @@ export function AppointmentsPage() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Đặt lịch mới"
+        width="lg"
         footer={
           <>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
@@ -1429,7 +1430,7 @@ export function AppointmentsPage() {
           </>
         }
       >
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <CustomerPicker
             className="sm:col-span-2"
             hint="Tìm theo SĐT/tên hoặc tạo khách mới. Tự điền khi tra VIN ra chủ xe."
@@ -1761,11 +1762,11 @@ export function AppointmentsPage() {
             />
           </Field>
           <Field label="Ngày hẹn" required className="sm:col-span-2" hint="Múi giờ Việt Nam">
-            <Input
-              type="date"
+            <DatePicker
               value={form.scheduleDate}
               min={toDateValue(new Date())}
-              onChange={(event) => setForm({ ...form, scheduleDate: event.target.value })}
+              onChange={(value) => setForm({ ...form, scheduleDate: value })}
+              ariaLabel="Ngày hẹn"
               className="max-w-[220px]"
             />
           </Field>

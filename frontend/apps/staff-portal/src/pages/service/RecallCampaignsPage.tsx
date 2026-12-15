@@ -1,3 +1,4 @@
+import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CarFront, CheckCircle2, Megaphone, Plus, Search, Send, TriangleAlert } from 'lucide-react';
@@ -10,23 +11,10 @@ import {
   listStaffRecallVins,
   type StaffRecallCheck,
 } from '@mekong/api-client';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHead,
-  DataTable,
-  Field,
-  Input,
-  Modal,
-  PageHeader,
-  SearchInput,
-  Segmented,
-  Select,
-  Textarea,
-} from '@mekong/ui';
+import { Badge, Button, Card, CardHead, DataTable, Field, Input, Modal, PageHeader, SearchInput, Segmented, Textarea } from '@mekong/ui';
 import { formatDate, formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 import { cn } from '@mekong/ui';
 
 type VinFilter = 'ALL' | 'INVITED' | 'NOT_INVITED' | 'DONE';
@@ -97,6 +85,9 @@ export function RecallCampaignsPage() {
     setError(null);
     setTimeout(() => setFlash(null), 3500);
   };
+  const pagination = useClientPagination(visibleVins, {
+    resetKey: `${effectiveId}|${filter}|${query}`,
+  });
 
   const refreshVins = () => {
     void queryClient.invalidateQueries({ queryKey: ['staff-recall-vins', effectiveId] });
@@ -345,8 +336,9 @@ export function RecallCampaignsPage() {
               {vinsQuery.isPending ? (
                 <p className="px-4 py-8 text-center text-[11.5px] text-muted">Đang tải VIN…</p>
               ) : (
-                <DataTable
-                  rows={visibleVins}
+                <>
+                  <DataTable
+                    rows={pagination.pageItems}
                   rowKey={(row) => row.id}
                   columns={[
                     {
@@ -411,8 +403,19 @@ export function RecallCampaignsPage() {
                           </Button>
                         ),
                     },
-                  ]}
-                />
+                    ]}
+                  />
+                  <PaginationBar
+                    page={pagination.page}
+                    pageSize={pagination.pageSize}
+                    total={pagination.total}
+                    startIndex={pagination.startIndex}
+                    endIndex={pagination.endIndex}
+                    onPageChange={pagination.setPage}
+                    onPageSizeChange={pagination.setPageSize}
+                    itemLabel="VIN"
+                  />
+                </>
               )}
             </Card>
 

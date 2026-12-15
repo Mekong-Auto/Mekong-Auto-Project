@@ -75,12 +75,14 @@ export function Modal({
   title,
   children,
   footer,
+  width = 'md',
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  width?: 'md' | 'lg';
 }) {
   useEscape(open, onClose);
   if (!open) return null;
@@ -91,7 +93,10 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        className="fade-in relative flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl"
+        className={cn(
+          'fade-in relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl',
+          width === 'lg' ? 'max-w-2xl' : 'max-w-md',
+        )}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <p className="text-[15px] font-extrabold text-ink">{title}</p>

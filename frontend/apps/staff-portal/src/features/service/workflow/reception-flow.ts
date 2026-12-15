@@ -574,12 +574,15 @@ export function stageIndex(params: {
       case 'IN_PROGRESS':
         return indexOf('IN_PROGRESS');
       case 'QC_PENDING':
-      case 'QC_PASSED':
         return indexOf('QC');
+      case 'QC_PASSED':
+        // QC đã xong: bước kế tiếp (Quyết toán nếu có thu tiền, ngược lại Bàn giao) là bước hiện tại.
+        return Math.min(indexOf('QC') + 1, stages.length - 1);
       case 'PAYMENT_PENDING':
-        return params.customerPayExtras ? indexOf('PAYMENT_PENDING') : indexOf('HANDOVER');
+        return indexOf('HANDOVER');
       case 'COMPLETED':
       case 'CLOSED':
+        return stages.length;
       case 'INSPECTION_COMPLETED':
         return indexOf('HANDOVER');
       default:
@@ -597,12 +600,14 @@ export function stageIndex(params: {
     case 'IN_PROGRESS':
       return indexOf('IN_PROGRESS');
     case 'QC_PENDING':
-    case 'QC_PASSED':
       return indexOf('QC');
+    case 'QC_PASSED':
+      return Math.min(indexOf('QC') + 1, stages.length - 1);
     case 'PAYMENT_PENDING':
-      return indexOf('PAYMENT_PENDING');
+      return indexOf('HANDOVER');
     case 'COMPLETED':
     case 'CLOSED':
+      return stages.length;
     case 'INSPECTION_COMPLETED':
       return indexOf('HANDOVER');
     default:
@@ -770,7 +775,7 @@ export function handoffChecklist(params: {
       label: 'Chốt giờ hẹn trả khách',
       ok: Boolean(meta.promisedAt),
       detail: meta.promisedAt ?? 'Chưa nhập',
-      hint: 'Quản đốc dùng để xếp khoang/KTV; BE chưa lưu field này (xem tài liệu BE).',
+      hint: 'Quản đốc dùng để xếp khoang/KTV; PATCH Job Card hiện chưa nhận promisedAt nên FE giữ trong hồ sơ.',
     },
     {
       id: 'handoffNote',

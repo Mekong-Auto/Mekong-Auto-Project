@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -27,6 +28,7 @@ import {
   checkStaffRecallByVin,
   createStaffJobTask,
   describeWorkshopError,
+  dispatchStaffJobCard,
   getStaffJobCard,
   getStaffReception,
   getStaffServiceBays,
@@ -48,8 +50,11 @@ import {
   type StaffFuelLevel,
   type StaffJobTask,
   type StaffQuotation,
+  type StaffServiceBay,
+  type StaffSkippedTask,
+  type StaffTechnician,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, Drawer, EmptyState, Field, Input, Modal, PageHeader, Select, Textarea } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, Drawer, EmptyState, Field, Input, Modal, PageHeader, Textarea } from '@mekong/ui';
 import { useAuth } from '@mekong/auth';
 import { Can } from '../../app/guards';
 import { formatCompact, formatDate, formatDateTime, formatVND } from '@mekong/ui';
@@ -65,6 +70,8 @@ import { QuotationComposer } from '../../features/service/quotation/QuotationCom
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
 import { InspectionFlowCard } from '../../features/service/components/InspectionFlowCard';
 import { WarrantyRecallPanel } from '../../features/service/components/WarrantyRecallPanel';
+import { SearchableSelect, type PickerOption } from '../../features/service/components/SearchableSelect';
+import { DatePicker } from '../../shared/components/date-picker';
 import {
   ACTIVE_INSPECTION_PACKAGES,
   INSPECTION_GROUPS,
@@ -99,6 +106,7 @@ import {
   type FlowMeta,
   type RequestMode,
 } from '../../features/service/workflow/reception-flow';
+import { describeJobCardChangeLog } from '../../features/service/workflow/job-card-change-log';
 import { branchTasksOf, isRecallTask, isZeroCostTask, VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
 
 /** BE chặn sửa/huỷ Job Card ở các trạng thái này (JobCardService.updateDetails/cancel). */
@@ -111,19 +119,6 @@ const FUEL_OPTIONS: { value: StaffFuelLevel; label: string }[] = [
   { value: 'QUARTER', label: '1/4' },
   { value: 'EMPTY', label: 'Cạn' },
 ];
-
-const CHANGE_LOG_LABEL: Record<string, string> = {
-  CREATED_FROM_RECEPTION: 'Tạo từ phiếu tiếp nhận',
-  CREATED_FROM_APPOINTMENT: 'Tạo từ lịch hẹn',
-  RO_UPDATED: 'Cập nhật thông tin',
-  RO_CANCELLED: 'Huỷ lệnh sửa chữa',
-  TASK_CREATED: 'Thêm hạng mục',
-  TASK_UPDATED: 'Sửa hạng mục',
-  TASK_CANCELLED: 'Huỷ hạng mục',
-  TASK_APPROVAL_UPDATED: 'Khách duyệt hạng mục',
-  TASK_RESOURCE_RELEASED: 'Giải phóng KTV/khoang',
-  DIAGNOSIS: 'Ghi chẩn đoán',
-};
 
 const BACKORDER_STATUS_LABEL: Record<string, string> = {
   ORDERED_FACTORY: 'Đã đặt nhà máy',
@@ -147,6 +142,46 @@ function jobCardErrorMessage(error: unknown, fallback: string): string {
   return describeWorkshopError(error, fallback);
 }
 
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function bayPickerOption(bay: StaffServiceBay, selectedValue: string): PickerOption {
+  const busy = bay.status === 'BUSY';
+  return {
+    value: String(bay.id),
+    label: `Khoang ${bay.bayNumber}`,
+    sublabel: busy ? 'Đang có xe trong khoang' : 'Sẵn sàng tiếp nhận xe',
+    status: busy ? 'busy' : 'available',
+    statusLabel: busy ? 'Đang bận' : 'Sẵn sàng',
+    disabled: busy && String(bay.id) !== selectedValue,
+    keywords: `khoang bay ${bay.bayNumber}`,
+  };
+}
+
+function technicianPickerOption(technician: StaffTechnician, selectedValue: string): PickerOption {
+  const status =
+    technician.status === 'AVAILABLE'
+      ? 'available'
+      : technician.status === 'BUSY'
+        ? 'busy'
+        : 'inactive';
+  return {
+    value: technician.id,
+    label: technician.fullName,
+    sublabel: 'Kỹ thuật viên',
+    leading: initialsOf(technician.fullName),
+    status,
+    statusLabel:
+      status === 'available' ? 'Sẵn sàng' : status === 'busy' ? 'Đang bận' : 'Ngừng hoạt động',
+    disabled: technician.status !== 'AVAILABLE' && technician.id !== selectedValue,
+    keywords: `ky thuat vien ktv ${technician.fullName}`,
+  };
+}
+
 export function JobCardDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -155,6 +190,7 @@ export function JobCardDetailPage() {
   const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
   const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
   const canUpdate = user?.permissions.includes('JOB_CARD_UPDATE') ?? false;
+  const canHandover = user?.permissions.includes('HANDOVER_MANAGE') ?? false;
   // BE chỉ cho SERVICE_ADVISOR/FOREMAN_QC PATCH notes hạng mục (SecurityConfig) — KTV chưa ghi được checklist.
   const canRecordInspection =
     user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
@@ -200,8 +236,21 @@ export function JobCardDetailPage() {
   const [packageChangeError, setPackageChangeError] = useState('');
   // null = bám theo bước đang hoạt động; số = người dùng đang xem một bước khác.
   const [stageView, setStageView] = useState<number | null>(null);
+  const [activityTab, setActivityTab] = useState<'logs' | 'history'>('logs');
   // Mặc định giao khoang/KTV cho cả xe; bảng phân công từng hạng mục chỉ mở khi cần chia việc (ngoại lệ).
   const [perTaskAssignOpen, setPerTaskAssignOpen] = useState(false);
+  const [dispatchForm, setDispatchForm] = useState({
+    bayId: '',
+    leadTechnicianId: '',
+    helperTechnicianId: '',
+  });
+  const [dispatchError, setDispatchError] = useState('');
+  const [dispatchSkipped, setDispatchSkipped] = useState<StaffSkippedTask[]>([]);
+  const [taskAssignDrafts, setTaskAssignDrafts] = useState<
+    Record<string, { technicianId: string; bayId: string }>
+  >({});
+  const [taskAssignErrors, setTaskAssignErrors] = useState<Record<string, string>>({});
+  const [pendingAssignTaskId, setPendingAssignTaskId] = useState<string | null>(null);
 
   const jobQuery = useQuery({
     queryKey: ['staff-job-card', id],
@@ -270,16 +319,16 @@ export function JobCardDetailPage() {
     enabled: Boolean(id),
   });
   const techniciansQuery = useQuery({
-    queryKey: ['staff-technicians'],
-    queryFn: () => listStaffTechnicians(),
-    enabled: canAssign,
+    queryKey: ['staff-technicians', id],
+    queryFn: () => listStaffTechnicians(id),
+    enabled: canAssign && Boolean(id),
     retry: false,
     staleTime: 60_000,
   });
   const baysQuery = useQuery({
-    queryKey: ['staff-service-bays'],
-    queryFn: () => getStaffServiceBays(),
-    enabled: canAssign,
+    queryKey: ['staff-service-bays', id],
+    queryFn: () => getStaffServiceBays(id),
+    enabled: canAssign && Boolean(id),
     retry: false,
     staleTime: 60_000,
   });
@@ -337,9 +386,17 @@ export function JobCardDetailPage() {
     setStageView(null);
   }, [jobQuery.data?.status]);
 
+  const flashTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    },
+    [],
+  );
   const notify = (message: string) => {
     setFlash(message);
-    setTimeout(() => setFlash(null), 3200);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlash(null), 3200);
   };
 
   const refreshQuotations = () => {
@@ -378,27 +435,79 @@ export function JobCardDetailPage() {
   const invalidateAssignments = () => {
     void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
     void queryClient.invalidateQueries({ queryKey: ['staff-job-card', id] });
-    void queryClient.invalidateQueries({ queryKey: ['staff-technicians'] });
-    void queryClient.invalidateQueries({ queryKey: ['staff-service-bays'] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-technicians', id] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-service-bays', id] });
   };
 
-  const assignTaskMutation = useMutation({
-    mutationFn: (input: { taskId: string; technicianId?: string; bayId?: number }) =>
-      assignStaffJobTask(id, input.taskId, {
-        ...(input.technicianId ? { technicianId: input.technicianId } : {}),
-        ...(input.bayId ? { bayId: input.bayId } : {}),
-      }),
-    onSuccess: (task) => {
+  const dispatchMutation = useMutation({
+    mutationFn: (payload: {
+      bayId: number;
+      leadTechnicianId: string;
+      helperTechnicianId?: string;
+    }) => dispatchStaffJobCard(id, payload),
+    onSuccess: (result) => {
+      setDispatchError('');
+      setDispatchSkipped(result.skippedTasks ?? []);
+      setDispatchForm({ bayId: '', leadTechnicianId: '', helperTechnicianId: '' });
       invalidateAssignments();
-      notify(`Đã phân công "${task.taskName}" cho ${task.technicianName ?? 'KTV'}${task.bayNumber ? ` · ${task.bayNumber}` : ''}.`);
+      const team = [result.leadTechnicianName, result.helperTechnicianName].filter(Boolean).join(' + ');
+      if (result.dispatchedTaskCount > 0 && (result.skippedTasks ?? []).length === 0) {
+        notify(
+          `Đã phân công ${result.dispatchedTaskCount} hạng mục cho ${team || 'KTV'}${result.bayNumber ? ` · Khoang ${result.bayNumber}` : ''}.`,
+        );
+      } else if (result.dispatchedTaskCount > 0) {
+        notify(
+          `Đã phân công ${result.dispatchedTaskCount} hạng mục cho ${team || 'KTV'}${result.bayNumber ? ` · Khoang ${result.bayNumber}` : ''}, nhưng còn ${result.skippedTasks.length} hạng mục bị bỏ qua — xem chi tiết bên dưới.`,
+        );
+      } else {
+        notify(`Chưa có hạng mục nào được phân công — ${result.skippedTasks.length} hạng mục bị bỏ qua.`);
+      }
     },
     onError: (error) => {
-      notify(describeWorkshopError(error, 'Không phân công được hạng mục. Kiểm tra KTV/khoang đang bận.'));
+      setDispatchSkipped([]);
+      setDispatchError(
+        describeWorkshopError(error, 'Không phân công được cả xe. Kiểm tra khoang/KTV đang bận rồi thử lại.'),
+      );
+      void queryClient.invalidateQueries({ queryKey: ['staff-technicians', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-service-bays', id] });
     },
   });
 
-  // Phân công cấp xe (1 khoang + KTV chính + KTV phụ) chờ API BE: hiện BE chỉ nhận từng hạng mục
-  // và mỗi KTV/khoang giữ đúng 1 hạng mục, nên không loop gọi per-task để tránh gán dở + 409.
+  const assignTaskMutation = useMutation({
+    mutationFn: (input: { taskId: string; technicianId: string; bayId: number }) =>
+      assignStaffJobTask(id, input.taskId, {
+        technicianId: input.technicianId,
+        bayId: input.bayId,
+      }),
+    onSuccess: (task, input) => {
+      setPendingAssignTaskId(null);
+      setTaskAssignErrors((current) => {
+        const next = { ...current };
+        delete next[input.taskId];
+        return next;
+      });
+      setTaskAssignDrafts((current) => {
+        const next = { ...current };
+        delete next[input.taskId];
+        return next;
+      });
+      invalidateAssignments();
+      notify(`Đã phân công "${task.taskName}" cho ${task.technicianName ?? 'KTV'}${task.bayNumber ? ` · ${task.bayNumber}` : ''}.`);
+    },
+    onError: (error, input) => {
+      setPendingAssignTaskId(null);
+      // Giữ form đang chọn để người dùng sửa; hiển thị lỗi nghiệp vụ và làm mới tình trạng KTV/khoang.
+      setTaskAssignErrors((current) => ({
+        ...current,
+        [input.taskId]: describeWorkshopError(
+          error,
+          'Không phân công được hạng mục. Kiểm tra KTV/khoang đang bận.',
+        ),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['staff-technicians', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-service-bays', id] });
+    },
+  });
 
   const taskMutation = useMutation({
     mutationFn: () =>
@@ -952,13 +1061,22 @@ export function JobCardDetailPage() {
     customerPayExtras,
     verifyStarted: Boolean(flowMeta.verifyBranch),
   });
-  const effectiveStage = stageView ?? Math.max(activeStep, 0);
+  const flowCompleted = activeStep >= stages.length;
+  const effectiveStage =
+    stageView ?? Math.min(Math.max(activeStep, 0), Math.max(stages.length - 1, 0));
   const stageId = stages[effectiveStage]?.id ?? 'INTAKE';
+  const currentQuotationPending = Boolean(
+    currentQuotation &&
+      ['SENT_TO_CUSTOMER', 'PARTIALLY_APPROVED'].includes(String(currentQuotation.status ?? '')),
+  );
+  const dispatchLocked =
+    !assignmentOpen || flowCompleted || currentQuotationPending || job.status === 'QUOTED';
   const showStage = (...ids: string[]) => ids.includes(stageId);
   const promisedAt = promisedAtOf(job, flowMeta);
   const inspectionFromBody = parseInspectionSelection(flow.body);
   const symptomsText = inspectionFromBody.isInspection ? inspectionFromBody.body : flow.body;
   const checks = handoffChecklist({ job, symptoms: symptomsText, meta: flowMeta, tasks, lane });
+  const passedChecks = checks.filter((check) => check.ok).length;
   const guard = quotationSendGuard(tasks);
   const verifyTasks = flowMeta.verifyBranch ? branchTasksOf(tasks, flowMeta.verifyBranch) : [];
   const normalizeTargets = tasksNeedingCatalogPrice(tasks);
@@ -996,6 +1114,19 @@ export function JobCardDetailPage() {
     (flowMeta.resolution ?? 'PENDING') === 'PENDING';
   const packageDraftPkg = inspectionPackageOf(packageDraft.packageCode);
   const packageDraftSystemsRequired = packageDraftPkg?.systemSelection === 'CHOOSE_MULTIPLE';
+  const showPrediagCard =
+    showStage('INSPECTING') &&
+    !inspectionPkg &&
+    Boolean(flowMeta.prediagSymptoms || flowMeta.prediagFindings || flowMeta.prediagChecks?.length);
+  const showFindingsCard =
+    showStage('INSPECTING') &&
+    !inspectionPkg &&
+    laneMeta.needsInspection &&
+    (job.status === 'INTAKE' || job.status === 'QUOTED');
+  // Checklist bàn giao thuộc nhóm bước QC → bàn giao, không chiếm cột phụ ở các bước trước.
+  const showHandoverChecklist = showStage('QC', 'PAYMENT_PENDING', 'HANDOVER');
+  const showBackordersCard =
+    backordersQuery.isPending || backordersQuery.isError || backorders.length > 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -1081,20 +1212,20 @@ export function JobCardDetailPage() {
           sub={laneMeta.summary}
           action={<Badge tone={laneMeta.tone}>{laneMeta.label}</Badge>}
         />
-        <div className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="flex flex-col gap-3 px-4 py-3">
           <div>
-            <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <ol className="grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:flex xl:overflow-x-auto xl:pb-1">
               {stages.map((stage, index) => {
-                const done = index < activeStep;
-                const current = index === activeStep;
+                const done = flowCompleted || index < activeStep;
+                const current = !flowCompleted && index === activeStep;
                 const viewing = index === effectiveStage;
                 return (
-                  <li key={stage.id}>
+                  <li key={stage.id} className="xl:min-w-[128px] xl:flex-1">
                     <button
                       type="button"
                       onClick={() => setStageView(index)}
                       className={cn(
-                        'flex h-full w-full flex-col gap-1 rounded-xl border p-2.5 text-left transition-colors',
+                        'flex min-h-[58px] h-full w-full flex-col gap-1 rounded-xl border p-2.5 text-left transition-colors',
                         viewing
                           ? 'border-brand-500 bg-brand-50/60'
                           : 'border-line bg-white hover:border-ink/30',
@@ -1109,7 +1240,7 @@ export function JobCardDetailPage() {
                         >
                           {done ? '✓' : index + 1}
                         </span>
-                        {stage.label}
+                        <span className="min-w-0 leading-snug">{stage.label}</span>
                       </span>
                       <span className={cn('text-[10px] font-semibold', done ? 'text-emerald-700' : current ? 'text-ink' : 'text-muted')}>
                         {current ? 'Đang ở bước này' : done ? 'Đã xong' : 'Chưa tới'}
@@ -1122,6 +1253,11 @@ export function JobCardDetailPage() {
             {cancelled ? (
               <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700">
                 Lệnh sửa chữa đã bị huỷ — chỉ xem lại hồ sơ.
+              </p>
+            ) : null}
+            {flowCompleted ? (
+              <p className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800">
+                {job.status === 'CLOSED' ? 'Hồ sơ đã đóng — toàn bộ bước đã hoàn tất.' : 'Xe đã bàn giao — toàn bộ bước đã hoàn tất.'}
               </p>
             ) : null}
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
@@ -1173,8 +1309,9 @@ export function JobCardDetailPage() {
               </p>
             ) : null}
           </div>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Thao tác</p>
+          <div className="flex flex-col gap-1.5 border-t border-line/70 pt-3 sm:flex-row sm:items-center sm:gap-3">
+            <p className="shrink-0 text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Thao tác</p>
+            <div className="flex flex-wrap items-stretch gap-1.5">
             {canUpdate && editable ? (
               <Button
                 size="sm"
@@ -1265,102 +1402,17 @@ export function JobCardDetailPage() {
                 <Ban size={13} /> Huỷ lệnh
               </Button>
             ) : null}
+            </div>
           </div>
         </div>
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        {/* Cột phụ 1: hồ sơ xe */}
-        <div className="order-2 flex flex-col gap-4 xl:order-none xl:col-start-2 xl:row-start-1">
-          <Card>
-            <CardHead title="Xe & khách hàng" sub={job.vin} />
-            <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
-              {[
-                ['Dòng xe', vehicle?.model ?? '—'],
-                ['Biển số', vehicle?.licensePlate ?? '—'],
-                ['Năm SX', vehicle?.productionYear ? String(vehicle.productionYear) : '—'],
-                ['Km hiện tại', vehicle?.currentMileage != null ? `${vehicle.currentMileage.toLocaleString('vi-VN')} km` : '—'],
-                ['Khách hàng', vehicle?.customerName ?? '—'],
-                ['Điện thoại', vehicle?.customerPhone ?? '—'],
-              ].map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3">
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="text-right font-bold text-ink">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </Card>
-
-          <Card>
-            <CardHead title="Lịch sử dịch vụ" sub={vin ? `VIN ${vin}` : ''} />
-            <div className="divide-y divide-line/70">
-              {history.length === 0 ? (
-                <p className="px-4 py-5 text-center text-[11.5px] text-muted">Chưa có lần sửa chữa nào trước đó.</p>
-              ) : (
-                history.slice(0, 5).map((item) => (
-                  <Link
-                    key={item.jobCardId}
-                    to={`/staff/service/job-cards/${item.jobCardId}`}
-                    className="block px-4 py-2.5 text-[11.5px] transition-colors hover:bg-mist"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10.5px] font-bold text-brand-600">{item.jobCardNumber}</span>
-                      <span className="text-[10.5px] text-muted">
-                        {item.completedAt ? formatDateTime(item.completedAt) : statusOf(item.status).label}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 truncate text-muted">
-                      {item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km · ` : ''}
-                      {item.services.length > 0 ? item.services.join(', ') : 'Không ghi hạng mục'}
-                    </p>
-                    {item.totalAmount != null ? (
-                      <p className="mt-0.5 font-semibold tabular-nums text-ink">{formatVND(item.totalAmount)}</p>
-                    ) : null}
-                  </Link>
-                ))
-              )}
-            </div>
-          </Card>
-
-          <Card>
-            <CardHead
-              title="Nhật ký thay đổi"
-              sub={logsQuery.isError ? 'Không tải được nhật ký' : `${changeLogs.length} mục`}
-              action={<History size={14} className="text-muted" />}
-            />
-            <div className="flex max-h-80 flex-col divide-y divide-line/70 overflow-y-auto">
-              {logsQuery.isPending ? (
-                <p className="px-4 py-4 text-center text-[11.5px] text-muted">Đang tải nhật ký…</p>
-              ) : changeLogs.length === 0 ? (
-                <p className="px-4 py-4 text-center text-[11.5px] text-muted">Chưa có thay đổi nào được ghi.</p>
-              ) : (
-                changeLogs.slice(0, 20).map((entry) => (
-                  <div key={entry.id} className="px-4 py-2.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-ink">{CHANGE_LOG_LABEL[entry.actionType] ?? entry.actionType}</span>
-                      <span className="shrink-0 text-[10px] text-muted">{formatDateTime(entry.changedAt)}</span>
-                    </div>
-                    {entry.fieldName ? (
-                      <p className="mt-0.5 text-muted">
-                        {entry.fieldName}:{' '}
-                        <span className="line-through">{entry.oldValue ?? '—'}</span> →{' '}
-                        <span className="font-semibold text-ink">{entry.newValue ?? '—'}</span>
-                      </p>
-                    ) : entry.reason ? (
-                      <p className="mt-0.5 text-muted">{entry.reason}</p>
-                    ) : null}
-                    <p className="mt-0.5 text-[10px] text-muted">bởi {entry.changedBy}</p>
-                  </div>
-                ))
-              )}
-            </div>
-          </Card>
-        </div>
-
-        {/* Cột chính: công việc theo bước đang mở */}
-        <div className="order-1 flex min-w-0 flex-col gap-4 xl:order-none xl:col-start-1 xl:row-span-2 xl:row-start-1">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        {/* Cột chính: công việc theo bước đang mở + lịch sử/nhật ký */}
+        <div className="contents xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+          <div className="order-1 grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2 xl:order-none">
           {showStage('INTAKE') ? (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:col-span-2">
               <Card>
                 <CardHead title="Tình trạng tiếp nhận" sub="Do cố vấn ghi lúc nhận xe" />
                 <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
@@ -1397,7 +1449,7 @@ export function JobCardDetailPage() {
                 {photos.length === 0 ? (
                   <p className="px-4 py-5 text-center text-[11.5px] text-muted">Chưa có ảnh hiện trạng.</p>
                 ) : (
-                  <div className="grid grid-cols-3 gap-1.5 px-4 py-3">
+                  <div className="grid max-h-80 grid-cols-3 gap-1.5 overflow-y-auto px-4 py-3">
                     {photos.map((url) => (
                       <a key={url} href={url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-lg border border-line">
                         <img src={url} alt="Ảnh hiện trạng" className="aspect-square w-full object-cover" />
@@ -1410,7 +1462,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('INTAKE') && !laneMeta.needsInspection ? (
-            <Card>
+            <Card className="min-w-0 xl:col-span-2">
               <CardHead title="Bước tiếp theo" sub="Xe không cần kiểm tra trước khi báo giá" />
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <p className="text-[11.5px] leading-relaxed text-ink-3">
@@ -1430,7 +1482,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('QUOTED') ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-2 xl:col-span-2">
               {job.status === 'QUOTED' && approvalReady ? (
                 <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
                   Báo giá đã được khách duyệt — bấm «Ghi nhận khách đã duyệt» ở góc trên để chuyển quản đốc phân công.
@@ -1465,7 +1517,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('CUSTOMER_APPROVED') ? (
-            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+            <p className="min-w-0 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800 xl:col-span-2">
               {lane === 'VERIFY_FIRST'
                 ? `Đã xác nhận ${flowMeta.verifyBranch ? VERIFY_BRANCH_LABEL[flowMeta.verifyBranch] : 'chính sách'} — ${wholeCardTeam ? 'các hạng mục đã có khoang/KTV, ' : 'phân khoang/KTV cho cả xe ở panel phía dưới, '}sau đó kéo lệnh sang Thi công ở Điều phối khoang.`
                 : packageOnlyApproved
@@ -1475,7 +1527,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {canAssign && ['INSPECTING', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS'].includes(stageId) ? (
-            <Card>
+            <Card className="min-w-0 xl:col-span-2">
               <CardHead
                 title="Phân công xe · 1 khoang · 1–2 KTV"
                 sub="Quản đốc giao khoang và KTV cho cả xe trước khi KTV kiểm tra hoặc thi công."
@@ -1489,54 +1541,150 @@ export function JobCardDetailPage() {
                 }
               />
               <div className="px-4 py-3">
-                <div className="flex flex-wrap items-end gap-2">
-                  <Field label="Khoang chính">
-                    <Select className="w-40" value="" disabled>
-                      <option value="">Chọn khoang…</option>
-                      {(baysQuery.data ?? [])
-                        .filter((bay) => bay.active)
-                        .map((bay) => (
-                          <option key={bay.id} value={bay.id}>
-                            {bay.bayNumber}
-                            {bay.status === 'BUSY' ? ' (đang bận)' : ''}
-                          </option>
-                        ))}
-                    </Select>
-                  </Field>
-                  <Field label="KTV chính">
-                    <Select className="w-52" value="" disabled>
-                      <option value="">Chọn kỹ thuật viên…</option>
-                      {(techniciansQuery.data ?? []).map((technician) => (
-                        <option key={technician.id} value={technician.id}>
-                          {technician.fullName}
-                          {technician.status === 'BUSY' ? ' (đang bận)' : ''}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field label="KTV phụ (tuỳ chọn)">
-                    <Select className="w-52" value="" disabled>
-                      <option value="">Không có thợ phụ</option>
-                      {(techniciansQuery.data ?? []).map((technician) => (
-                        <option key={technician.id} value={technician.id}>
-                          {technician.fullName}
-                          {technician.status === 'BUSY' ? ' (đang bận)' : ''}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Button disabled title="Chờ BE mở API phân công cấp xe">
-                    <Wrench size={12} /> Phân công cả xe
+                <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] 2xl:items-end">
+                  <SearchableSelect
+                    id="dispatch-bay"
+                    className="w-full"
+                    label="Khoang chính"
+                    required
+                    value={dispatchForm.bayId}
+                    disabled={dispatchLocked || dispatchMutation.isPending}
+                    placeholder="Chọn khoang…"
+                    searchPlaceholder="Tìm số khoang…"
+                    emptyText="Không có khoang phù hợp."
+                    options={(baysQuery.data ?? [])
+                      .filter((bay) => bay.active)
+                      .map((bay) => bayPickerOption(bay, dispatchForm.bayId))}
+                    onChange={(bayId) => {
+                      setDispatchError('');
+                      setDispatchForm((current) => ({ ...current, bayId }));
+                    }}
+                  />
+                  <SearchableSelect
+                    id="dispatch-lead-technician"
+                    className="w-full"
+                    label="KTV chính"
+                    required
+                    value={dispatchForm.leadTechnicianId}
+                    disabled={dispatchLocked || dispatchMutation.isPending}
+                    placeholder="Chọn kỹ thuật viên…"
+                    searchPlaceholder="Tìm kỹ thuật viên…"
+                    emptyText="Không tìm thấy kỹ thuật viên phù hợp."
+                    showStatusFilter
+                    options={(techniciansQuery.data ?? []).map((technician) =>
+                      technicianPickerOption(technician, dispatchForm.leadTechnicianId),
+                    )}
+                    onChange={(leadTechnicianId) => {
+                      setDispatchError('');
+                      setDispatchForm((current) => ({
+                        ...current,
+                        leadTechnicianId,
+                        helperTechnicianId:
+                          current.helperTechnicianId === leadTechnicianId
+                            ? ''
+                            : current.helperTechnicianId,
+                      }));
+                    }}
+                  />
+                  <SearchableSelect
+                    id="dispatch-helper-technician"
+                    className="w-full"
+                    label="KTV phụ (tuỳ chọn)"
+                    value={dispatchForm.helperTechnicianId}
+                    disabled={dispatchLocked || dispatchMutation.isPending}
+                    placeholder="Không có thợ phụ"
+                    searchPlaceholder="Tìm kỹ thuật viên…"
+                    emptyText="Không tìm thấy kỹ thuật viên phù hợp."
+                    showStatusFilter
+                    options={[
+                      {
+                        value: '',
+                        label: 'Không có thợ phụ',
+                        sublabel: 'Chỉ phân công KTV chính',
+                        status: 'neutral',
+                      },
+                      ...(techniciansQuery.data ?? [])
+                        .filter((technician) => technician.id !== dispatchForm.leadTechnicianId)
+                        .map((technician) =>
+                          technicianPickerOption(technician, dispatchForm.helperTechnicianId),
+                        ),
+                    ]}
+                    onChange={(helperTechnicianId) => {
+                      setDispatchError('');
+                      setDispatchForm((current) => ({ ...current, helperTechnicianId }));
+                    }}
+                  />
+                  <Button
+                    className="w-full 2xl:w-auto"
+                    disabled={
+                      dispatchLocked ||
+                      dispatchMutation.isPending ||
+                      !dispatchForm.bayId ||
+                      !dispatchForm.leadTechnicianId ||
+                      (Boolean(dispatchForm.helperTechnicianId) &&
+                        dispatchForm.helperTechnicianId === dispatchForm.leadTechnicianId)
+                    }
+                    onClick={() => {
+                      setDispatchError('');
+                      if (!dispatchForm.bayId) {
+                        setDispatchError('Cần chọn khoang dịch vụ trước khi phân công.');
+                        return;
+                      }
+                      if (!dispatchForm.leadTechnicianId) {
+                        setDispatchError('Cần chọn kỹ thuật viên chính.');
+                        return;
+                      }
+                      if (
+                        dispatchForm.helperTechnicianId &&
+                        dispatchForm.helperTechnicianId === dispatchForm.leadTechnicianId
+                      ) {
+                        setDispatchError('Kỹ thuật viên phụ phải khác kỹ thuật viên chính.');
+                        return;
+                      }
+                      dispatchMutation.mutate({
+                        bayId: Number(dispatchForm.bayId),
+                        leadTechnicianId: dispatchForm.leadTechnicianId,
+                        ...(dispatchForm.helperTechnicianId
+                          ? { helperTechnicianId: dispatchForm.helperTechnicianId }
+                          : {}),
+                      });
+                    }}
+                  >
+                    <Wrench size={12} /> {dispatchMutation.isPending ? 'Đang phân công…' : 'Phân công cả xe'}
                   </Button>
                 </div>
+                {dispatchError ? (
+                  <p className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[10.5px] font-semibold text-red-700">
+                    {dispatchError}
+                  </p>
+                ) : null}
+                {dispatchSkipped.length > 0 ? (
+                  <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10.5px] text-amber-900">
+                    <p className="font-bold">
+                      {dispatchSkipped.length} hạng mục bị bỏ qua (chưa được phân công):
+                    </p>
+                    <ul className="mt-1 list-disc pl-4">
+                      {dispatchSkipped.map((task) => (
+                        <li key={task.taskId}>
+                          {task.taskName} —{' '}
+                          {task.approvalStatus === 'PENDING_APPROVAL'
+                            ? 'chờ khách duyệt'
+                            : task.approvalStatus === 'REJECTED'
+                              ? 'khách đã từ chối'
+                              : task.approvalStatus === 'WARRANTY_CLAIM_NOT_APPROVED'
+                                ? 'hồ sơ bảo hành chưa được duyệt'
+                                : task.approvalStatus || 'không đủ điều kiện'}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 <p className="mt-1.5 text-[10.5px] leading-relaxed text-amber-800">
-                  {wholeCardTeam
-                    ? `Các hạng mục chờ phân đã chung tổ ${wholeCardTeam.technicianName ?? 'KTV'} · Khoang ${wholeCardTeam.bayNumber ?? wholeCardTeam.bayId} — không cần phân lại từng hạng mục.`
-                    : job.status === 'QUOTED'
-                      ? 'Báo giá đang chờ khách duyệt nên BE khoá phân công — khách duyệt xong mới giao khoang/KTV.'
-                      : stageId === 'INSPECTING'
-                        ? 'BE chưa có API phân công cấp xe và mỗi KTV/khoang chỉ giữ 1 hạng mục đang hoạt động; BE cũng mới cho cố vấn/quản đốc ghi kết quả kiểm tra. Đã ghi yêu cầu tại WORKSHOP_BE_TASKS_DISPATCH_2026-12-11.md (BE-P3-16/39/42); trước mắt quản đốc nhập kết quả ở checklist bên dưới.'
-                        : 'BE chưa có API phân công cấp xe và hiện chặn mỗi KTV/khoang giữ 1 hạng mục — đặc tả tại WORKSHOP_BE_TASKS_DISPATCH_2026-12-11.md. FE đã ẩn phân công từng hạng mục; nếu buộc phải chia việc (ngoại lệ), bấm nút bên dưới.'}
+                  {currentQuotationPending || job.status === 'QUOTED'
+                    ? 'Báo giá đang chờ khách duyệt nên BE khoá phân công — khách duyệt xong mới giao khoang/KTV.'
+                    : wholeCardTeam
+                      ? `Các hạng mục chờ phân đã chung tổ ${wholeCardTeam.technicianName ?? 'KTV'} · Khoang ${wholeCardTeam.bayNumber ?? wholeCardTeam.bayId} — không cần phân lại từng hạng mục.`
+                      : 'Phân công cả xe sẽ giao mọi hạng mục đủ điều kiện (không còn chờ khách duyệt/từ chối) cho đúng 1 khoang và 1–2 KTV; hạng mục bị bỏ qua sẽ được liệt kê rõ sau khi BE trả kết quả.'}
                 </p>
                 {assignmentOpen && !wholeCardTeam && assignableTasks.length > 0 ? (
                   <Button
@@ -1544,9 +1692,9 @@ export function JobCardDetailPage() {
                     variant="outline"
                     className="mt-2"
                     onClick={() => setPerTaskAssignOpen((open) => !open)}
-                    title="Chỉ dùng khi cần giao khác khoang/KTV cho từng hạng mục — chờ BE mở API phân công cấp xe"
+                    title="Dùng khi cần giao khác khoang/KTV cho từng hạng mục"
                   >
-                    {perTaskAssignOpen ? 'Ẩn phân công từng hạng mục' : 'Chia việc từng hạng mục (ngoại lệ)'}
+                    {perTaskAssignOpen ? 'Ẩn phân công từng hạng mục' : 'Chia việc từng hạng mục'}
                   </Button>
                 ) : null}
               </div>
@@ -1554,6 +1702,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {lane === 'VERIFY_FIRST' && showStage('INTAKE', 'VERIFY', 'QUOTED', 'CUSTOMER_APPROVED') ? (
+            <div className="min-w-0 xl:col-span-2">
             <WarrantyRecallPanel
               jobCardId={id}
               tasks={tasks}
@@ -1573,11 +1722,12 @@ export function JobCardDetailPage() {
               onNotify={notify}
               onPatchMeta={patchFlowMeta}
             />
+            </div>
           ) : null}
 
           {showStage('INSPECTING') && inspectionPkg ? (
             !canRecordInspection ? (
-              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+              <p className="min-w-0 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800 xl:col-span-2">
                 Tài khoản KTV chưa có quyền ghi kết quả kiểm tra — BE hiện chỉ mở cho cố vấn/quản đốc. KTV đọc kết quả
                 cho quản đốc nhập; quyền ghi cho KTV đã nằm trong yêu cầu BE.
               </p>
@@ -1585,6 +1735,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('INSPECTING') && inspectionPkg ? (
+            <div className="min-w-0 xl:col-span-2">
             <InspectionFlowCard
               jobCardId={id}
               status={job.status}
@@ -1602,12 +1753,13 @@ export function JobCardDetailPage() {
               onCompleteInspection={completeInspection}
               onOpenQuotation={() => setComposerOpen(true)}
             />
+            </div>
           ) : null}
 
-          {showStage('INSPECTING') &&
-          !inspectionPkg &&
-          (flowMeta.prediagSymptoms || flowMeta.prediagFindings || flowMeta.prediagChecks?.length) ? (
-            <Card>
+          {showPrediagCard || showFindingsCard ? (
+            <div className={cn('grid min-w-0 gap-4 xl:col-span-2', showPrediagCard && showFindingsCard && '2xl:grid-cols-2')}>
+          {showPrediagCard ? (
+            <Card className="min-w-0">
               <CardHead
                 title="Chẩn đoán sơ bộ từ quầy tiếp nhận"
                 sub="Cố vấn ghi trước khi bàn giao — KTV đối chiếu và ghi kết quả kiểm tra thực tế bên dưới"
@@ -1634,8 +1786,8 @@ export function JobCardDetailPage() {
             </Card>
           ) : null}
 
-          {showStage('INSPECTING') && !inspectionPkg && laneMeta.needsInspection && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
-            <Card>
+          {showFindingsCard ? (
+            <Card className="min-w-0">
               <CardHead
                 title="Kết quả kiểm tra của xưởng"
                 sub="KTV báo / quản đốc nhập — mỗi dòng một phát hiện; có thể ghi Tên | giờ công | đơn giá"
@@ -1689,8 +1841,11 @@ export function JobCardDetailPage() {
             </Card>
           ) : null}
 
+            </div>
+          ) : null}
+
           {showStage('VERIFY', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS', 'QC') ? (
-          <Card>
+          <Card className="min-w-0 xl:col-span-2">
             <CardHead
               title="Hạng mục công việc"
               sub={`${finishedCount}/${tasks.length} hoàn thành · nguồn tính tiền công`}
@@ -1704,18 +1859,21 @@ export function JobCardDetailPage() {
               <div className="divide-y divide-line/70">
                 {tasks.map((task) => (
                   <div key={task.id} className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-mist text-muted">
+                    <div className="flex items-start gap-3">
+                      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-mist text-muted">
                         <Wrench size={13} />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12.5px] font-bold text-ink">{task.taskName}</p>
-                        <p className="text-[11px] text-muted">
-                          {task.technicianName ?? 'Chưa gán KTV'}
-                          {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.standardLaborHours} h ×{' '}
-                          {formatVND(task.hourlyRate)}
-                        </p>
-                      </div>
+                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                          <div className="min-w-[180px] flex-1">
+                            <p className="truncate text-[12.5px] font-bold text-ink">{task.taskName}</p>
+                            <p className="text-[11px] text-muted">
+                              {task.technicianName ?? 'Chưa gán KTV'}
+                              {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.standardLaborHours} h ×{' '}
+                              {formatVND(task.hourlyRate)}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <span className="shrink-0 text-[11.5px] font-bold tabular-nums text-ink">
                         {formatVND(task.standardLaborHours * task.hourlyRate)}
                       </span>
@@ -1756,64 +1914,130 @@ export function JobCardDetailPage() {
                           </Button>
                         </div>
                       ) : null}
-                    </div>
+                          </div>
+                        </div>
                     {task.notes?.trim() ? (
-                      <p className="mt-1.5 whitespace-pre-line pl-10 text-[10.5px] leading-relaxed text-muted">
+                      <p className="mt-1.5 whitespace-pre-line text-[10.5px] leading-relaxed text-muted">
                         {task.notes.trim()}
                       </p>
                     ) : null}
                     {assignmentOpen && perTaskAssignOpen && !wholeCardTeam && taskIsAssignable(task) ? (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 pl-10">
-                        <Select
-                          className="w-52"
-                          value={task.technicianId ?? ''}
-                          disabled={assignTaskMutation.isPending}
-                          onChange={(event) =>
-                            event.target.value &&
-                            assignTaskMutation.mutate({
-                              taskId: task.id,
-                              technicianId: event.target.value,
-                              ...(task.bayId ? { bayId: task.bayId } : {}),
-                            })
-                          }
-                        >
-                          <option value="">Chọn kỹ thuật viên…</option>
-                          {(techniciansQuery.data ?? []).map((technician) => (
-                            <option key={technician.id} value={technician.id}>
-                              {technician.fullName}
-                              {technician.status === 'BUSY' && technician.id !== task.technicianId ? ' (đang bận)' : ''}
-                            </option>
-                          ))}
-                        </Select>
-                        <Select
-                          className="w-40"
-                          value={task.bayId != null ? String(task.bayId) : ''}
-                          disabled={assignTaskMutation.isPending || !task.technicianId}
-                          onChange={(event) =>
-                            event.target.value &&
-                            task.technicianId &&
-                            assignTaskMutation.mutate({
-                              taskId: task.id,
-                              technicianId: task.technicianId,
-                              bayId: Number(event.target.value),
-                            })
-                          }
-                        >
-                          <option value="">Chọn khoang…</option>
-                          {(baysQuery.data ?? [])
-                            .filter((bay) => bay.active)
-                            .map((bay) => (
-                              <option key={bay.id} value={bay.id}>
-                                {bay.bayNumber}
-                                {bay.status === 'BUSY' && bay.id !== task.bayId ? ' (đang bận)' : ''}
-                              </option>
-                            ))}
-                        </Select>
+                      <div className="mt-2">
+                        <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-[minmax(0,220px)_minmax(0,180px)_auto]">
+                          <SearchableSelect
+                            className="w-full"
+                            size="sm"
+                            ariaLabel={`Kỹ thuật viên — ${task.taskName}`}
+                            value={
+                              taskAssignDrafts[task.id]?.technicianId ?? task.technicianId ?? ''
+                            }
+                            disabled={pendingAssignTaskId === task.id}
+                            placeholder="Chọn kỹ thuật viên…"
+                            searchPlaceholder="Tìm kỹ thuật viên…"
+                            emptyText="Không tìm thấy kỹ thuật viên phù hợp."
+                            showStatusFilter
+                            options={(techniciansQuery.data ?? []).map((technician) =>
+                              technicianPickerOption(
+                                technician,
+                                taskAssignDrafts[task.id]?.technicianId ?? task.technicianId ?? '',
+                              ),
+                            )}
+                            onChange={(technicianId) => {
+                              setTaskAssignErrors((current) => {
+                                const next = { ...current };
+                                delete next[task.id];
+                                return next;
+                              });
+                              setTaskAssignDrafts((current) => ({
+                                ...current,
+                                [task.id]: {
+                                  technicianId,
+                                  bayId:
+                                    current[task.id]?.bayId ??
+                                    (task.bayId != null ? String(task.bayId) : ''),
+                                },
+                              }));
+                            }}
+                          />
+                          <SearchableSelect
+                            className="w-full"
+                            size="sm"
+                            ariaLabel={`Khoang — ${task.taskName}`}
+                            value={
+                              taskAssignDrafts[task.id]?.bayId ??
+                              (task.bayId != null ? String(task.bayId) : '')
+                            }
+                            disabled={pendingAssignTaskId === task.id}
+                            placeholder="Chọn khoang…"
+                            searchPlaceholder="Tìm số khoang…"
+                            emptyText="Không có khoang phù hợp."
+                            options={(baysQuery.data ?? [])
+                              .filter((bay) => bay.active)
+                              .map((bay) =>
+                                bayPickerOption(
+                                  bay,
+                                  taskAssignDrafts[task.id]?.bayId ??
+                                    (task.bayId != null ? String(task.bayId) : ''),
+                                ),
+                              )}
+                            onChange={(bayId) => {
+                              setTaskAssignErrors((current) => {
+                                const next = { ...current };
+                                delete next[task.id];
+                                return next;
+                              });
+                              setTaskAssignDrafts((current) => ({
+                                ...current,
+                                [task.id]: {
+                                  technicianId:
+                                    current[task.id]?.technicianId ?? task.technicianId ?? '',
+                                  bayId,
+                                },
+                              }));
+                            }}
+                          />
+                          <Button
+                            size="sm"
+                            className="w-full sm:w-auto"
+                            disabled={
+                              pendingAssignTaskId === task.id ||
+                              !(taskAssignDrafts[task.id]?.technicianId ?? task.technicianId) ||
+                              !(taskAssignDrafts[task.id]?.bayId ?? (task.bayId != null ? String(task.bayId) : ''))
+                            }
+                            onClick={() => {
+                              const technicianId =
+                                taskAssignDrafts[task.id]?.technicianId ?? task.technicianId ?? '';
+                              const bayIdRaw =
+                                taskAssignDrafts[task.id]?.bayId ??
+                                (task.bayId != null ? String(task.bayId) : '');
+                              const bayId = Number(bayIdRaw);
+                              if (pendingAssignTaskId === task.id) return;
+                              if (!technicianId || !bayIdRaw || !Number.isFinite(bayId)) {
+                                setTaskAssignErrors((current) => ({
+                                  ...current,
+                                  [task.id]: 'Cần chọn đủ kỹ thuật viên và khoang trước khi phân công.',
+                                }));
+                                return;
+                              }
+                              setPendingAssignTaskId(task.id);
+                              assignTaskMutation.mutate({ taskId: task.id, technicianId, bayId });
+                            }}
+                          >
+                            {pendingAssignTaskId === task.id ? 'Đang lưu…' : 'Lưu phân công'}
+                          </Button>
+                        </div>
+                        {taskAssignErrors[task.id] ? (
+                          <p className="mt-1.5 text-[10.5px] font-semibold text-red-600">
+                            {taskAssignErrors[task.id]}
+                          </p>
+                        ) : null}
                         {techniciansQuery.isError || baysQuery.isError ? (
-                          <span className="text-[10.5px] text-red-600">Không tải được KTV/khoang.</span>
+                          <p className="mt-1.5 text-[10.5px] text-red-600">Không tải được KTV/khoang.</p>
                         ) : null}
                       </div>
                     ) : null}
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1827,9 +2051,9 @@ export function JobCardDetailPage() {
 
           {showStage('QUOTED') ? (
           <Can permission="JOB_CARD_ASSIGN">
-            <Card>
+            <Card className="min-w-0 xl:col-span-2">
               <CardHead title="Ghi nhận hạng mục" sub="Chọn từ danh mục thao tác để đúng giờ công/đơn giá; hạng mục phát sinh thì tự nhập" />
-              <div className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_110px_150px_auto]">
+              <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_110px_150px_auto]">
                 <Field label="Danh mục thao tác">
                   <Select
                     value={taskForm.operationCode}
@@ -1881,8 +2105,8 @@ export function JobCardDetailPage() {
                     onChange={(event) => setTaskForm((current) => ({ ...current, hourlyRate: event.target.value }))}
                   />
                 </Field>
-                <div className="flex items-end">
-                  <Button className="w-full" onClick={submitTask} disabled={taskMutation.isPending}>
+                <div className="flex items-end sm:col-span-2 2xl:col-span-1">
+                  <Button className="w-full 2xl:w-auto" onClick={submitTask} disabled={taskMutation.isPending}>
                     {taskMutation.isPending ? 'Đang lưu…' : 'Thêm'}
                   </Button>
                 </div>
@@ -1904,7 +2128,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('QUOTED', 'CUSTOMER_APPROVED', 'PAYMENT_PENDING') ? (
-          <Card>
+          <Card className="min-w-0 xl:col-span-2">
             <CardHead
               title="Báo giá dịch vụ"
               sub={`${quotations.length} phiên bản · bản hiện hành ${currentQuotation ? `v${currentQuotation.quotationVersion}` : '—'}`}
@@ -1968,97 +2192,283 @@ export function JobCardDetailPage() {
           </Card>
           ) : null}
 
-          {showStage('HANDOVER') ? (
-            <Card>
-              <CardHead title="Bàn giao xe" sub="Xe đã hoàn tất và giao khách" />
-              <p className="px-4 py-3 text-[11.5px] leading-relaxed text-ink-3">
-                Phiếu bàn giao xưởng được in tại phiếu tiếp nhận (màn Tiếp nhận xe → bước Bàn giao xưởng).
-                Đánh giá của khách hiển thị ở cột phải sau khi khách gửi.
-              </p>
+          {showStage('PAYMENT_PENDING', 'HANDOVER') ||
+          ['QC_PASSED', 'PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(job.status) ? (
+            <Card className="min-w-0 xl:col-span-2">
+              <CardHead
+                title="Quyết toán & bàn giao xe"
+                sub={
+                  job.status === 'QC_PASSED' || job.status === 'PAYMENT_PENDING'
+                    ? 'Lập hóa đơn quyết toán và bàn giao xe tại màn Quyết toán & bàn giao'
+                    : 'Xe đã hoàn tất và giao khách'
+                }
+              />
+              <div className="flex flex-col gap-2 px-4 py-3 text-[11.5px] leading-relaxed text-ink-3">
+                {job.status === 'QC_PASSED' ? (
+                  <p>
+                    Xe đã đạt QC. Bước tiếp theo là lập hóa đơn quyết toán (BE trả hóa đơn thực tế và chuyển Job Card
+                    sang PAYMENT_PENDING), sau đó xác nhận thu tiền và bàn giao xe.
+                  </p>
+                ) : job.status === 'PAYMENT_PENDING' ? (
+                  <p>
+                    Hóa đơn quyết toán đã lập — Job Card đang chờ xác nhận thanh toán và bàn giao xe. Không dùng
+                    PATCH trạng thái thay cho luồng checkout/handover.
+                  </p>
+                ) : job.status === 'COMPLETED' ? (
+                  <p>Xe đã bàn giao (COMPLETED). Các thao tác sửa/xếp lịch đã bị khóa; chỉ còn đóng hồ sơ nếu cần.</p>
+                ) : job.status === 'CLOSED' ? (
+                  <p>Hồ sơ đã đóng (CLOSED) — chỉ xem lại lịch sử.</p>
+                ) : (
+                  <p>
+                    Phiếu bàn giao xưởng được in tại phiếu tiếp nhận (màn Tiếp nhận xe → bước Bàn giao xưởng). Đánh
+                    giá của khách hiển thị ở cột phải sau khi khách gửi.
+                  </p>
+                )}
+                {['QC_PASSED', 'PAYMENT_PENDING'].includes(job.status) ? (
+                  canHandover ? (
+                    <div>
+                      <Link
+                        to={`/staff/service/handover?jobCardId=${encodeURIComponent(job.id)}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-[11.5px] font-bold text-white hover:bg-ink/90"
+                      >
+                        <Wrench size={13} />{' '}
+                        {job.status === 'QC_PASSED' ? 'Mở quyết toán & bàn giao' : 'Mở bàn giao xe'}
+                      </Link>
+                    </div>
+                  ) : (
+                    <p className="text-amber-700">
+                      Cần quyền HANDOVER_MANAGE để mở màn Quyết toán & bàn giao cho Job Card này.
+                    </p>
+                  )
+                ) : null}
+              </div>
             </Card>
           ) : null}
         </div>
-
-        {/* Cột phụ 2: checklist & theo dõi */}
-        <div className="order-3 flex flex-col gap-4 xl:order-none xl:col-start-2 xl:row-start-2">
-          <Card>
-            <CardHead
-              title="Checklist bàn giao quản đốc"
-              sub={`${checks.filter((check) => check.ok).length}/${checks.length} mục đạt`}
-              action={<ClipboardCheck size={14} className="text-muted" />}
-            />
-            <ul className="flex flex-col divide-y divide-line/70">
-              {checks.map((check) => (
-                <li key={check.id} className="flex items-start gap-2 px-4 py-2 text-[11px]">
-                  <span
-                    className={cn(
-                      'mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-extrabold',
-                      check.ok ? 'bg-emerald-500 text-white' : 'border border-line bg-white text-muted',
-                    )}
-                  >
-                    {check.ok ? '✓' : '!'}
-                  </span>
-                  <span className="min-w-0">
-                    <span className={cn('block font-semibold', check.ok ? 'text-ink' : 'text-amber-800')}>
-                      {check.label}
-                    </span>
-                    {check.detail ? <span className="block text-[10.5px] text-muted">{check.detail}</span> : null}
-                    {!check.ok && check.hint ? (
-                      <span className="block text-[10px] text-muted">{check.hint}</span>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-
-          <Card>
-            <CardHead
-              title="Phụ tùng chờ về"
-              sub={backordersQuery.isError ? 'Không tải được backorder' : `${backorders.length} đơn backorder`}
-              action={<PackageSearch size={14} className="text-muted" />}
-            />
-            <div className="divide-y divide-line/70">
-              {backordersQuery.isPending ? (
-                <p className="px-4 py-4 text-center text-[11.5px] text-muted">Đang tải backorder…</p>
-              ) : backorders.length === 0 ? (
-                <p className="px-4 py-4 text-center text-[11.5px] text-muted">Không có phụ tùng nào đang chờ về.</p>
+      <div className="order-3 min-w-0 xl:order-none">
+        <Card className="min-w-0">
+          <CardHead
+            title={activityTab === 'logs' ? 'Nhật ký thay đổi' : 'Lịch sử dịch vụ'}
+            sub={
+              activityTab === 'logs'
+                ? logsQuery.isError
+                  ? 'Không tải được nhật ký'
+                  : `${changeLogs.length} mục`
+                : vin
+                  ? `VIN ${vin}`
+                  : ''
+            }
+            action={
+              <div className="inline-flex rounded-lg border border-line bg-mist/60 p-0.5 text-[10.5px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setActivityTab('logs')}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 transition-colors',
+                    activityTab === 'logs' ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink',
+                  )}
+                >
+                  Nhật ký ({changeLogs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivityTab('history')}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 transition-colors',
+                    activityTab === 'history' ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink',
+                  )}
+                >
+                  Lịch sử ({history.length})
+                </button>
+              </div>
+            }
+          />
+          {activityTab === 'logs' ? (
+            <div className="max-h-[260px] divide-y divide-line/70 overflow-y-auto">
+              {logsQuery.isPending ? (
+                <p className="px-4 py-8 text-center text-[11.5px] text-muted">Đang tải nhật ký…</p>
+              ) : changeLogs.length === 0 ? (
+                <p className="px-4 py-8 text-center text-[11.5px] text-muted">Chưa có thay đổi nào được ghi.</p>
               ) : (
-                backorders.map((order) => (
-                  <div key={order.poId} className="px-4 py-2.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-ink">{order.poNumber}</span>
-                      <Badge tone={order.orderStatus === 'RECEIVED' ? 'success' : 'warn'}>
-                        {BACKORDER_STATUS_LABEL[order.orderStatus] ?? order.orderStatus}
-                      </Badge>
+                changeLogs.map((entry) => {
+                  const display = describeJobCardChangeLog(entry);
+                  const taskName = entry.jobTaskId
+                    ? tasks.find((task) => task.id === entry.jobTaskId)?.taskName
+                    : undefined;
+                  return (
+                    <div key={entry.id} className="px-4 py-2.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-ink">{display.actionLabel}</span>
+                        <span className="shrink-0 text-[10px] text-muted">{formatDateTime(entry.changedAt)}</span>
+                      </div>
+                      {taskName ? <p className="mt-0.5 text-muted">Hạng mục: {taskName}</p> : null}
+                      {display.fieldLabel ? (
+                        <p className="mt-0.5 break-words text-muted">
+                          {display.fieldLabel}:{' '}
+                          <span className="line-through">{display.oldValue}</span> →{' '}
+                          <span className="font-semibold text-ink">{display.newValue}</span>
+                        </p>
+                      ) : display.detail ? (
+                        <p className="mt-0.5 break-words text-muted">{display.detail}</p>
+                      ) : null}
+                      {display.fieldLabel && display.detail ? (
+                        <p className="mt-0.5 break-words text-[10px] text-muted">{display.detail}</p>
+                      ) : null}
+                      <p className="mt-0.5 text-[10px] text-muted">bởi {display.actorLabel}</p>
                     </div>
-                    <p className="mt-0.5 text-muted">
-                      {order.totalQuantityOrdered != null
-                        ? `Còn thiếu ${Math.max(0, order.totalQuantityOrdered - (order.totalQuantityReceived ?? 0))}`
-                        : `${order.items?.length ?? 0} dòng`}
-                      {order.expectedDeliveryDate ? ` · dự kiến về ${formatDate(order.expectedDeliveryDate)}` : ''}
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            <div className="max-h-[260px] divide-y divide-line/70 overflow-y-auto">
+              {history.length === 0 ? (
+                <p className="px-4 py-8 text-center text-[11.5px] text-muted">
+                  Chưa có lần sửa chữa nào trước đó.
+                </p>
+              ) : (
+                history.map((item) => (
+                  <Link
+                    key={item.jobCardId}
+                    to={`/staff/service/job-cards/${item.jobCardId}`}
+                    className="block px-4 py-2.5 text-[11.5px] transition-colors hover:bg-mist"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10.5px] font-bold text-brand-600">{item.jobCardNumber}</span>
+                      <span className="text-[10.5px] text-muted">
+                        {item.completedAt ? formatDateTime(item.completedAt) : statusOf(item.status).label}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-muted">
+                      {item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km · ` : ''}
+                      {item.services.length > 0 ? item.services.join(', ') : 'Không ghi hạng mục'}
                     </p>
-                    {(order.items ?? []).slice(0, 3).map((item) => (
-                      <p key={item.poItemId} className="mt-0.5 truncate text-muted">
-                        · {item.partNumber} {item.partName ? `— ${item.partName}` : ''} × {item.quantityOrdered}
-                      </p>
-                    ))}
-                  </div>
+                    {item.totalAmount != null ? (
+                      <p className="mt-0.5 font-semibold tabular-nums text-ink">{formatVND(item.totalAmount)}</p>
+                    ) : null}
+                  </Link>
                 ))
               )}
             </div>
-            <div className="border-t border-line px-4 py-2.5">
-              <Link
-                to="/staff/parts/backorders"
-                className="text-[11px] font-bold text-brand-600 hover:underline"
-              >
-                Mở module Phụ tùng để tạo theo dõi backorder
-              </Link>
-            </div>
+          )}
+        </Card>
+      </div>
+        </div>
+
+        {/* Cột phụ gọn: hồ sơ xe, checklist bàn giao và cảnh báo đang có; cả cột dính theo khi cuộn ở màn rộng */}
+        <aside className="order-2 flex min-w-0 flex-col gap-4 xl:sticky xl:top-[76px] xl:order-none xl:self-start">
+          <Card>
+            <CardHead title="Xe & khách hàng" sub={job.vin} />
+            <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
+              {[
+                ['Dòng xe', vehicle?.model ?? '—'],
+                ['Biển số', vehicle?.licensePlate ?? '—'],
+                ['Năm SX', vehicle?.productionYear ? String(vehicle.productionYear) : '—'],
+                ['Km hiện tại', vehicle?.currentMileage != null ? `${vehicle.currentMileage.toLocaleString('vi-VN')} km` : '—'],
+                ['Khách hàng', vehicle?.customerName ?? '—'],
+                ['Điện thoại', vehicle?.customerPhone ?? '—'],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3">
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="truncate text-right font-bold text-ink" title={value}>
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </Card>
 
-          {job.status === 'COMPLETED' || job.status === 'CLOSED' ? (
+          {showHandoverChecklist ? (
+            <Card className="min-w-0">
+              <CardHead
+                title="Checklist bàn giao quản đốc"
+                sub={`${passedChecks}/${checks.length} mục đạt`}
+                action={<ClipboardCheck size={14} className="text-muted" />}
+              />
+              <div className="px-4 pt-3">
+                <div className="h-1.5 overflow-hidden rounded-full bg-mist">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all"
+                    style={{ width: `${checks.length > 0 ? Math.round((passedChecks / checks.length) * 100) : 0}%` }}
+                  />
+                </div>
+              </div>
+              <ul className="flex max-h-[260px] flex-col gap-2.5 overflow-y-auto px-4 py-3">
+                {checks.map((check) => (
+                  <li key={check.id} className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className={cn(
+                        'mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-extrabold',
+                        check.ok ? 'bg-emerald-500 text-white' : 'border border-amber-300 bg-amber-50 text-amber-700',
+                      )}
+                    >
+                      {check.ok ? '✓' : '!'}
+                    </span>
+                    <span className="min-w-0">
+                      <span className={cn('block break-words text-[11.5px] font-bold', check.ok ? 'text-ink' : 'text-amber-800')}>
+                        {check.label}
+                      </span>
+                      {check.detail || (!check.ok && check.hint) ? (
+                        <span className="mt-0.5 block break-words text-[10.5px] leading-snug text-muted">
+                          {[check.detail, !check.ok ? check.hint : ''].filter(Boolean).join(' · ')}
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+
+          {showBackordersCard ? (
             <Card>
+              <CardHead
+                title="Phụ tùng chờ về"
+                sub={backordersQuery.isError ? 'Không tải được backorder' : `${backorders.length} đơn backorder`}
+                action={<PackageSearch size={14} className="text-muted" />}
+              />
+              <div className="max-h-72 divide-y divide-line/70 overflow-y-auto">
+                {backordersQuery.isPending ? (
+                  <p className="px-4 py-4 text-center text-[11.5px] text-muted">Đang tải backorder…</p>
+                ) : backorders.length === 0 ? (
+                  <p className="px-4 py-4 text-center text-[11.5px] text-muted">Không có phụ tùng nào đang chờ về.</p>
+                ) : (
+                  backorders.map((order) => (
+                    <div key={order.poId} className="px-4 py-2.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-ink">{order.poNumber}</span>
+                        <Badge tone={order.orderStatus === 'RECEIVED' ? 'success' : 'warn'}>
+                          {BACKORDER_STATUS_LABEL[order.orderStatus] ?? order.orderStatus}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-muted">
+                        {order.totalQuantityOrdered != null
+                          ? `Còn thiếu ${Math.max(0, order.totalQuantityOrdered - (order.totalQuantityReceived ?? 0))}`
+                          : `${order.items?.length ?? 0} dòng`}
+                        {order.expectedDeliveryDate ? ` · dự kiến về ${formatDate(order.expectedDeliveryDate)}` : ''}
+                      </p>
+                      {(order.items ?? []).slice(0, 3).map((item) => (
+                        <p key={item.poItemId} className="mt-0.5 truncate text-muted">
+                          · {item.partNumber} {item.partName ? `— ${item.partName}` : ''} × {item.quantityOrdered}
+                        </p>
+                      ))}
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="border-t border-line px-4 py-2.5">
+                <Link
+                  to="/staff/parts/backorders"
+                  className="text-[11px] font-bold text-brand-600 hover:underline"
+                >
+                  Mở module Phụ tùng để tạo theo dõi backorder
+                </Link>
+              </div>
+            </Card>
+          ) : null}
+
+          {job.status === 'COMPLETED' || job.status === 'CLOSED' ? (
+            <Card className="min-w-0">
               <CardHead
                 title="Đánh giá của khách"
                 sub={myCsat ? `Gửi ${formatDateTime(myCsat.createdAt)}` : 'CSAT sau bàn giao'}
@@ -2086,7 +2496,7 @@ export function JobCardDetailPage() {
               )}
             </Card>
           ) : null}
-        </div>
+        </aside>
       </div>
 
       <QuotationComposer
@@ -2363,12 +2773,13 @@ export function JobCardDetailPage() {
           <Field
             label="Hẹn trả khách"
             required
-            hint="Bắt buộc để quản đốc xếp khoang/KTV. BE chưa lưu field này — FE giữ trong hồ sơ (đã ghi tài liệu BE)."
+            hint="Bắt buộc để quản đốc xếp khoang/KTV. PATCH Job Card hiện chưa nhận promisedAt — FE giữ trong marker hồ sơ."
           >
-            <Input
-              type="datetime-local"
+            <DatePicker
+              mode="datetime"
               value={handoffForm.promisedAt}
-              onChange={(event) => setHandoffForm((current) => ({ ...current, promisedAt: event.target.value }))}
+              onChange={(value) => setHandoffForm((current) => ({ ...current, promisedAt: value }))}
+              ariaLabel="Hẹn trả khách"
             />
           </Field>
           <Field label="Ghi chú bàn giao">

@@ -1,17 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, Clock3, Pause, Play, RefreshCw } from 'lucide-react';
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Pause, Play, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import {
   describeWorkshopError,
+  getStaffJobCard,
   getStaffVehicle,
   listStaffJobCards,
-  listStaffTechnicianTasks,
+  listStaffTechnicianTasksPage,
   updateStaffJobTaskStatus,
+  type StaffJobCard,
   type StaffJobTask,
+  type StaffListPage,
 } from '@mekong/api-client';
 import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, Segmented } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
@@ -25,6 +29,8 @@ const IN_FILTER: Record<Filter, string[] | null> = {
   TODO: ['PENDING', 'DISPATCHED'],
   DONE: ['FINISHED'],
 };
+
+const PAGE_SIZE = 50;
 
 function VehicleLabel({ vin }: { vin: string }) {
   const vehicleQuery = useQuery({
@@ -43,17 +49,32 @@ export function TasksPage() {
   const canExecute = user?.roles.includes('TECHNICIAN') ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [includeHistorical, setIncludeHistorical] = useState(false);
+  const [pendingTaskIds, setPendingTaskIds] = useState<Set<string>>(new Set());
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const taskParams = useMemo(
+    () => ({
+      page,
+      size: PAGE_SIZE,
+      fromDate: fromDate || undefined,
+      toDate: toDate || undefined,
+      includeHistorical,
+    }),
+    [page, fromDate, toDate, includeHistorical],
+  );
   const tasksQuery = useQuery({
-    queryKey: ['staff-technician-tasks'],
-    queryFn: () => listStaffTechnicianTasks(),
+    queryKey: ['staff-technician-tasks', taskParams],
+    queryFn: () => listStaffTechnicianTasksPage(taskParams),
     refetchInterval: 30_000,
   });
   const jobsQuery = useQuery({
-    queryKey: ['staff-job-cards'],
-    queryFn: () => listStaffJobCards(),
+    queryKey: ['staff-job-cards', 'task-reference'],
+    queryFn: () => listStaffJobCards({ page: 0, size: 200 }),
     staleTime: 30_000,
   });
 
@@ -61,7 +82,8 @@ export function TasksPage() {
     () => new Map((jobsQuery.data ?? []).map((job) => [job.id, job])),
     [jobsQuery.data],
   );
-  const tasks = tasksQuery.data ?? [];
+  const tasks = tasksQuery.data?.data ?? [];
+  const meta = tasksQuery.data?.meta;
   const rows = useMemo(
     () =>
       tasks
@@ -85,18 +107,59 @@ export function TasksPage() {
     setTimeout(() => setFlash(null), 3500);
   };
 
+  const changeFilter = (next: Filter) => {
+    setFilter(next);
+    setPage(0);
+  };
+
   const statusMutation = useMutation({
     mutationFn: (input: { task: StaffJobTask; status: 'IN_PROGRESS' | 'PAUSED' | 'FINISHED' }) =>
       updateStaffJobTaskStatus(input.task.jobCardId, input.task.id, input.status),
-    onSuccess: (task) => {
-      void queryClient.invalidateQueries({ queryKey: ['staff-technician-tasks'] });
-      void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
-      notify(`Đã cập nhật "${task.taskName}" — ${statusOf(task.status).label.toLowerCase()}.`);
+    onSuccess: async (updatedTask) => {
+      // FE-WS-03: cập nhật task trả về vào cache hiện tại thay vì gọi lại toàn bộ danh sách.
+      queryClient.setQueryData<StaffListPage<StaffJobTask>>(
+        ['staff-technician-tasks', taskParams],
+        (current) =>
+          current
+            ? {
+                ...current,
+                data: current.data.map((item) => (item.id === updatedTask.id ? updatedTask : item)),
+              }
+            : current,
+      );
+      // BE tự chuyển trạng thái Job Card khi task IN_PROGRESS/FINISHED; FE chỉ refetch đúng Job Card đó.
+      try {
+        const freshJob = await getStaffJobCard(updatedTask.jobCardId);
+        queryClient.setQueryData<StaffJobCard>(['staff-job-card', updatedTask.jobCardId], freshJob);
+        queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'task-reference'], (current) =>
+          current ? current.map((job) => (job.id === freshJob.id ? freshJob : job)) : current,
+        );
+      } catch {
+        void queryClient.invalidateQueries({ queryKey: ['staff-job-card', updatedTask.jobCardId] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', updatedTask.jobCardId] });
+      notify(`Đã cập nhật "${updatedTask.taskName}" — ${statusOf(updatedTask.status).label.toLowerCase()}.`);
     },
     onError: (mutationError) => {
       setError(describeWorkshopError(mutationError, 'Không cập nhật được hạng mục. Tải lại trang rồi thử lại.'));
     },
   });
+
+  const changeStatus = (task: StaffJobTask, status: 'IN_PROGRESS' | 'PAUSED' | 'FINISHED') => {
+    if (pendingTaskIds.has(task.id)) return;
+    setPendingTaskIds((current) => new Set(current).add(task.id));
+    statusMutation.mutate(
+      { task, status },
+      {
+        onSettled: () =>
+          setPendingTaskIds((current) => {
+            const next = new Set(current);
+            next.delete(task.id);
+            return next;
+          }),
+      },
+    );
+  };
 
   const counts = {
     ALL: tasks.length,
@@ -118,7 +181,7 @@ export function TasksPage() {
         actions={
           <>
             <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
-              {rows.length} hạng mục
+              {meta ? `${meta.total} hạng mục` : `${rows.length} hạng mục`}
             </Badge>
             <Button variant="outline" onClick={() => tasksQuery.refetch()} disabled={tasksQuery.isFetching}>
               <RefreshCw size={15} className={tasksQuery.isFetching ? 'animate-spin' : undefined} /> Làm mới
@@ -146,6 +209,41 @@ export function TasksPage() {
             placeholder="Tìm hạng mục, KTV, số lệnh, VIN…"
             className="w-full min-w-44 flex-1 sm:max-w-80"
           />
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+            Từ ngày
+            <DatePicker
+              size="sm"
+              className="w-36"
+              value={fromDate}
+              onChange={(value) => {
+                setFromDate(value);
+                setPage(0);
+              }}
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+            Đến ngày
+            <DatePicker
+              size="sm"
+              className="w-36"
+              value={toDate}
+              onChange={(value) => {
+                setToDate(value);
+                setPage(0);
+              }}
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+            <input
+              type="checkbox"
+              checked={includeHistorical}
+              onChange={(event) => {
+                setIncludeHistorical(event.target.checked);
+                setPage(0);
+              }}
+            />
+            Gồm lịch sử
+          </label>
           {search ? (
             <Button variant="ghost" size="sm" onClick={() => setSearch('')}>
               Bỏ lọc
@@ -155,7 +253,7 @@ export function TasksPage() {
         <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
           <Segmented
             value={filter}
-            onChange={setFilter}
+            onChange={changeFilter}
             items={[
               { id: 'ALL', label: 'Tất cả', count: counts.ALL },
               { id: 'WORKING', label: 'Đang làm', count: counts.WORKING },
@@ -165,6 +263,13 @@ export function TasksPage() {
           />
         </div>
       </FilterBar>
+
+      {canExecute ? (
+        <p className="text-[10.5px] text-muted">
+          Tài khoản kỹ thuật viên chỉ nhận hạng mục đang mở (DISPATCHED / IN_PROGRESS / PAUSED) — tab Hoàn thành cần
+          API lịch sử riêng từ BE, không suy diễn số 0 là đã xong hết lịch sử.
+        </p>
+      ) : null}
 
       {tasksQuery.isPending ? (
         <Card>
@@ -196,6 +301,7 @@ export function TasksPage() {
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((task) => {
             const job = jobById.get(task.jobCardId);
+            const pending = pendingTaskIds.has(task.id);
             return (
               <Card key={task.id} className="flex flex-col p-4">
                 <div className="flex items-start justify-between gap-2">
@@ -238,36 +344,28 @@ export function TasksPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={statusMutation.isPending}
-                          onClick={() => statusMutation.mutate({ task, status: 'PAUSED' })}
+                          disabled={pending}
+                          onClick={() => changeStatus(task, 'PAUSED')}
                         >
-                          <Pause size={12} /> Tạm dừng
+                          <Pause size={12} /> {pending ? 'Đang lưu…' : 'Tạm dừng'}
                         </Button>
                       ) : (
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={statusMutation.isPending}
-                          onClick={() => statusMutation.mutate({ task, status: 'IN_PROGRESS' })}
+                          disabled={pending}
+                          onClick={() => changeStatus(task, 'IN_PROGRESS')}
                         >
-                          <Play size={12} /> Tiếp tục
+                          <Play size={12} /> {pending ? 'Đang lưu…' : 'Tiếp tục'}
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        disabled={statusMutation.isPending}
-                        onClick={() => statusMutation.mutate({ task, status: 'FINISHED' })}
-                      >
+                      <Button size="sm" disabled={pending} onClick={() => changeStatus(task, 'FINISHED')}>
                         <Check size={12} /> Hoàn thành
                       </Button>
                     </>
                   ) : (
-                    <Button
-                      size="sm"
-                      disabled={statusMutation.isPending}
-                      onClick={() => statusMutation.mutate({ task, status: 'IN_PROGRESS' })}
-                    >
-                      <Play size={12} /> Bắt đầu
+                    <Button size="sm" disabled={pending} onClick={() => changeStatus(task, 'IN_PROGRESS')}>
+                      <Play size={12} /> {pending ? 'Đang lưu…' : 'Bắt đầu'}
                     </Button>
                   )}
                 </div>
@@ -276,6 +374,30 @@ export function TasksPage() {
           })}
         </div>
       )}
+
+      {meta && meta.totalPages > 1 ? (
+        <div className="flex items-center justify-center gap-3">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page <= 0 || tasksQuery.isFetching}
+            onClick={() => setPage((current) => Math.max(0, current - 1))}
+          >
+            <ChevronLeft size={14} /> Trang trước
+          </Button>
+          <span className="text-[11px] font-semibold text-muted">
+            Trang {meta.page + 1}/{meta.totalPages} · {meta.total} hạng mục
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page + 1 >= meta.totalPages || tasksQuery.isFetching}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            Trang sau <ChevronRight size={14} />
+          </Button>
+        </div>
+      ) : null}
 
       <p className="text-[10.5px] text-muted">Dữ liệu thật từ workshop-service · tự làm mới mỗi 30 giây.</p>
     </div>

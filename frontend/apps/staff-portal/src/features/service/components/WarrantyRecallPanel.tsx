@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../../shared/components/dropdown-select';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ClipboardCheck, ShieldCheck, Wrench } from 'lucide-react';
@@ -217,7 +218,7 @@ export function WarrantyRecallPanel(props: WarrantyRecallPanelProps) {
             <div className="mt-2 flex flex-col gap-2">
               {campaigns.length > 1 ? (
                 <Field label="Chiến dịch áp dụng">
-                  <select
+                  <DropdownSelect
                     className="h-8 w-full rounded-lg border border-line bg-white px-2 text-[11px] font-semibold"
                     value={selectedCampaign?.id ?? ''}
                     onChange={(event) => setCampaignId(event.target.value)}
@@ -228,7 +229,7 @@ export function WarrantyRecallPanel(props: WarrantyRecallPanelProps) {
                         {recallCampaignName(campaign)}
                       </option>
                     ))}
-                  </select>
+                  </DropdownSelect>
                 </Field>
               ) : null}
               {selectedCampaign ? (

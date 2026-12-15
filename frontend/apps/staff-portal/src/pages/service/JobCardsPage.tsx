@@ -1,13 +1,15 @@
+import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { describeWorkshopError, getStaffVehicle, listStaffJobCards, type StaffJobCard } from '@mekong/api-client';
-import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, Segmented, Select, buttonClass } from '@mekong/ui';
+import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, Segmented, buttonClass } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 
 const JOB_SERVICE_LABEL: Record<string, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
@@ -86,6 +88,9 @@ export function JobCardsPage() {
   );
 
   const working = jobCards.filter((job) => job.status === 'IN_PROGRESS').length;
+  const pagination = useClientPagination(rows, {
+    resetKey: `${filter}|${service}|${advisor}|${query}`,
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -199,7 +204,7 @@ export function JobCardsPage() {
           />
         ) : (
           <DataTable<StaffJobCard>
-            rows={rows}
+            rows={pagination.pageItems}
             rowKey={(row) => row.id}
             onRowClick={(row) => navigate(`/staff/service/job-cards/${row.id}`)}
             columns={[
@@ -249,11 +254,22 @@ export function JobCardsPage() {
             ]}
           />
         )}
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          itemLabel="lệnh"
+        />
       </Card>
 
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>
-          Hiển thị {rows.length}/{jobCards.length} lệnh
+          Hiển thị {pagination.startIndex + (pagination.total ? 1 : 0)}–{pagination.endIndex}/{pagination.total} lệnh khớp bộ lọc
+          {pagination.total !== jobCards.length ? ` · tổng ${jobCards.length} lệnh` : ''}
         </span>
         <span>Dữ liệu thật từ workshop-service</span>
       </div>

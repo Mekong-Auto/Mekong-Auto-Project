@@ -1,3 +1,4 @@
+import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,27 +10,11 @@ import {
   listStaffMaintenanceReminders,
   type StaffMaintenancePackage,
 } from '@mekong/api-client';
-import {
-  Badge,
-  Button,
-  Card,
-  CardHead,
-  DataTable,
-  Drawer,
-  EmptyState,
-  Field,
-  Input,
-  Modal,
-  PageHeader,
-  SearchInput,
-  Segmented,
-  Select,
-  Textarea,
-  buttonClass,
-} from '@mekong/ui';
+import { Badge, Button, Card, CardHead, DataTable, Drawer, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Segmented, Textarea, buttonClass } from '@mekong/ui';
 import { formatDate, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
+import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 
 type Tab = 'REMINDERS' | 'PACKAGES';
 
@@ -140,6 +125,12 @@ export function MaintenancePage() {
   const overdue = rows.filter((row) => row.status === 'OVERDUE').length;
   const dueSoon = rows.filter((row) => row.status === 'DUE_SOON').length;
   const loading = remindersQuery.isFetching || packagesQuery.isFetching;
+  const remindersPagination = useClientPagination(visibleReminders, {
+    resetKey: `reminders|${query}`,
+  });
+  const packagesPagination = useClientPagination(visiblePackages, {
+    resetKey: `packages|${query}`,
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -226,7 +217,7 @@ export function MaintenancePage() {
               <EmptyState title="Không có xe nào cần nhắc" sub="BE tính mốc từ lần bảo dưỡng gần nhất của xe." />
             ) : (
               <DataTable
-                rows={visibleReminders}
+                rows={remindersPagination.pageItems}
                 rowKey={(row) => row.vin}
                 columns={[
                   {
@@ -303,6 +294,16 @@ export function MaintenancePage() {
                 ]}
               />
             )}
+            <PaginationBar
+              page={remindersPagination.page}
+              pageSize={remindersPagination.pageSize}
+              total={remindersPagination.total}
+              startIndex={remindersPagination.startIndex}
+              endIndex={remindersPagination.endIndex}
+              onPageChange={remindersPagination.setPage}
+              onPageSizeChange={remindersPagination.setPageSize}
+              itemLabel="xe"
+            />
           </Card>
           <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
             <Gauge size={11} /> BE tính mốc kế tiếp từ lần COMPLETED/CLOSED gần nhất. Gửi nhắc khách chưa có API —
@@ -332,7 +333,7 @@ export function MaintenancePage() {
             <EmptyState title="Không tìm thấy gói phù hợp" sub="Xoá từ khoá để xem toàn bộ danh mục." />
           ) : (
             <DataTable
-              rows={visiblePackages}
+              rows={packagesPagination.pageItems}
               rowKey={(row) => row.id}
               onRowClick={(row) => setSelectedPackage(row)}
               columns={[
@@ -374,6 +375,16 @@ export function MaintenancePage() {
               ]}
             />
           )}
+          <PaginationBar
+            page={packagesPagination.page}
+            pageSize={packagesPagination.pageSize}
+            total={packagesPagination.total}
+            startIndex={packagesPagination.startIndex}
+            endIndex={packagesPagination.endIndex}
+            onPageChange={packagesPagination.setPage}
+            onPageSizeChange={packagesPagination.setPageSize}
+            itemLabel="gói"
+          />
         </Card>
       )}
 

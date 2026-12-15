@@ -1,0 +1,199 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const http = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+}));
+
+vi.mock('./http-client', () => ({ staffWorkshopHttp: http }));
+
+import {
+  assignStaffJobTask,
+  checkoutStaffJobCard,
+  createStaffJobCardFromReception,
+  dispatchStaffJobCard,
+  getStaffServiceBays,
+  handoverStaffJobCard,
+  listStaffJobCardsPage,
+  listStaffTechnicians,
+  listStaffTechnicianTasksPage,
+  setStaffServiceBayActive,
+} from './staff-workshop';
+
+beforeEach(() => {
+  http.get.mockReset();
+  http.post.mockReset();
+  http.patch.mockReset();
+});
+
+describe('staff-workshop API client — FE-WS-01/02/03', () => {
+  it('listStaffJobCardsPage gửi đủ params lọc/phân trang và đọc meta từ header', async () => {
+    http.get.mockResolvedValue({
+      data: [{ id: 'job-1' }, { id: 'job-2' }],
+      headers: {
+        'x-total-count': '120',
+        'x-page': '1',
+        'x-page-size': '50',
+        'x-total-pages': '3',
+      },
+    });
+
+    const result = await listStaffJobCardsPage({
+      page: 1,
+      size: 50,
+      status: 'IN_PROGRESS',
+      fromDate: '2026-12-01',
+      toDate: '2026-12-15',
+      includeHistorical: true,
+      vin: 'VIN123',
+    });
+
+    expect(http.get).toHaveBeenCalledWith('/job-cards', {
+      params: {
+        page: 1,
+        size: 50,
+        status: 'IN_PROGRESS',
+        fromDate: '2026-12-01',
+        toDate: '2026-12-15',
+        includeHistorical: true,
+        vin: 'VIN123',
+      },
+    });
+    expect(result.meta).toEqual({ total: 120, page: 1, pageSize: 50, totalPages: 3 });
+  });
+
+  it('listStaffJobCardsPage fallback meta theo số dòng khi BE chưa trả header', async () => {
+    http.get.mockResolvedValue({ data: [{ id: 'a' }, { id: 'b' }], headers: {} });
+    const result = await listStaffJobCardsPage({ page: 0, size: 2 });
+    expect(result.meta).toEqual({ total: 2, page: 0, pageSize: 2, totalPages: 1 });
+  });
+
+  it('availability gửi jobCardId để BE loại trừ chính Job Card đang mở', async () => {
+    http.get.mockResolvedValue({ data: [] });
+    await getStaffServiceBays('job-1');
+    await listStaffTechnicians('job-1');
+    expect(http.get).toHaveBeenNthCalledWith(1, '/service-bays', { params: { jobCardId: 'job-1' } });
+    expect(http.get).toHaveBeenNthCalledWith(2, '/technicians', { params: { jobCardId: 'job-1' } });
+
+    await getStaffServiceBays();
+    await listStaffTechnicians();
+    expect(http.get).toHaveBeenNthCalledWith(3, '/service-bays', { params: {} });
+    expect(http.get).toHaveBeenNthCalledWith(4, '/technicians', { params: {} });
+  });
+
+  it('setStaffServiceBayActive gọi PATCH admin service-bays/{id}/active với body active', async () => {
+    http.patch.mockResolvedValue({ data: { id: 2, bayNumber: 'BAY-02', active: false } });
+    const result = await setStaffServiceBayActive(2, false);
+    expect(http.patch).toHaveBeenCalledWith('/admin/service-bays/2/active', { active: false });
+    expect(result).toEqual({ id: 2, bayNumber: 'BAY-02', active: false });
+  });
+
+  it('listStaffTechnicianTasksPage gửi params phân trang/lọc và đọc meta', async () => {
+    http.get.mockResolvedValue({
+      data: [{ id: 'task-1' }],
+      headers: { 'X-Total-Count': '9', 'X-Page': '2', 'X-Page-Size': '50', 'X-Total-Pages': '1' },
+    });
+    const result = await listStaffTechnicianTasksPage({
+      technicianId: 'tech-1',
+      page: 2,
+      size: 50,
+      fromDate: '2026-12-01',
+      toDate: '2026-12-15',
+      includeHistorical: false,
+    });
+    expect(http.get).toHaveBeenCalledWith('/job-cards/technician-tasks', {
+      params: {
+        technicianId: 'tech-1',
+        page: 2,
+        size: 50,
+        fromDate: '2026-12-01',
+        toDate: '2026-12-15',
+        includeHistorical: false,
+      },
+    });
+    expect(result.meta).toEqual({ total: 9, page: 2, pageSize: 50, totalPages: 1 });
+  });
+
+  it('assignStaffJobTask chỉ gọi API khi có đủ technicianId và bayId, không gửi bayId rỗng/null', async () => {
+    await expect(
+      assignStaffJobTask('job-1', 'task-1', { technicianId: 'tech-1', bayId: Number.NaN }),
+    ).rejects.toThrow('Cần chọn đủ kỹ thuật viên và khoang');
+    await expect(
+      assignStaffJobTask('job-1', 'task-1', { technicianId: '', bayId: 6 }),
+    ).rejects.toThrow('Cần chọn đủ kỹ thuật viên và khoang');
+    expect(http.patch).not.toHaveBeenCalled();
+
+    http.patch.mockResolvedValue({ data: { id: 'task-1' } });
+    await assignStaffJobTask('job-1', 'task-1', { technicianId: 'tech-1', bayId: 6 });
+    expect(http.patch).toHaveBeenCalledWith('/job-cards/job-1/tasks/task-1/assignment', null, {
+      params: { technicianId: 'tech-1', bayId: 6 },
+    });
+  });
+
+  it('dispatchStaffJobCard kiểm tra KTV chính, khoang và trùng KTV phụ trước khi gọi API', async () => {
+    await expect(
+      dispatchStaffJobCard('job-1', { bayId: 6, leadTechnicianId: '' }),
+    ).rejects.toThrow('Cần chọn kỹ thuật viên chính');
+    await expect(
+      dispatchStaffJobCard('job-1', { bayId: 6, leadTechnicianId: 'tech-1', helperTechnicianId: 'tech-1' }),
+    ).rejects.toThrow('Kỹ thuật viên phụ phải khác kỹ thuật viên chính');
+    await expect(dispatchStaffJobCard('job-1', { leadTechnicianId: 'tech-1' })).rejects.toThrow(
+      'Cần chọn khoang dịch vụ',
+    );
+    expect(http.patch).not.toHaveBeenCalled();
+
+    http.patch.mockResolvedValue({
+      data: {
+        jobCardId: 'job-1',
+        bayId: 6,
+        bayNumber: 'BAY-6',
+        leadTechnicianId: 'tech-1',
+        helperTechnicianId: null,
+        dispatchedTaskCount: 1,
+        skippedTasks: [{ taskId: 't2', taskName: 'Phát sinh', approvalStatus: 'PENDING_APPROVAL' }],
+      },
+    });
+    const result = await dispatchStaffJobCard('job-1', { bayId: 6, leadTechnicianId: 'tech-1' });
+    expect(http.patch).toHaveBeenCalledWith('/job-cards/job-1/dispatch', {
+      bayId: 6,
+      leadTechnicianId: 'tech-1',
+    });
+    expect(result.skippedTasks[0]).toMatchObject({ taskId: 't2', approvalStatus: 'PENDING_APPROVAL' });
+  });
+
+  it('createStaffJobCardFromReception chuyển nguyên payload chính sách/ghi đè cho BE', async () => {
+    http.post.mockResolvedValue({ data: { id: 'job-2' } });
+    await createStaffJobCardFromReception('rec-1', {
+      billingMode: 'MIXED',
+      recallCampaignId: 'camp-1',
+      recallCampaignVinId: 'vin-row-1',
+      warrantyOverride: true,
+      warrantyOverrideReason: 'Quản lý duyệt',
+      reason: 'Quản lý duyệt',
+    });
+    expect(http.post).toHaveBeenCalledWith('/job-cards/from-reception/rec-1', {
+      billingMode: 'MIXED',
+      recallCampaignId: 'camp-1',
+      recallCampaignVinId: 'vin-row-1',
+      warrantyOverride: true,
+      warrantyOverrideReason: 'Quản lý duyệt',
+      reason: 'Quản lý duyệt',
+    });
+  });
+
+  it('checkout và handover dùng đúng endpoint hiện có', async () => {
+    http.post.mockResolvedValue({
+      data: { invoiceNumber: 'INV-01', totalAmount: 1080000 },
+    });
+    http.patch.mockResolvedValue({ data: { id: 'job-1', status: 'COMPLETED' } });
+
+    const invoice = await checkoutStaffJobCard('job-1');
+    expect(http.post).toHaveBeenCalledWith('/job-cards/job-1/checkout');
+    expect(invoice.invoiceNumber).toBe('INV-01');
+
+    const job = await handoverStaffJobCard('job-1');
+    expect(http.patch).toHaveBeenCalledWith('/job-cards/job-1/handover');
+    expect(job.status).toBe('COMPLETED');
+  });
+});
