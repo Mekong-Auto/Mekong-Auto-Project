@@ -8,4 +8,7 @@ import java.util.UUID;
 
 public interface ReceptionStatusHistoryRepository extends JpaRepository<ReceptionStatusHistory, UUID> {
     List<ReceptionStatusHistory> findByReceptionIdOrderByChangedAtAscIdAsc(UUID receptionId);
+
+    List<ReceptionStatusHistory> findByReceptionIdInAndEventTypeOrderByChangedAtDesc(
+            List<UUID> receptionIds, String eventType);
 }

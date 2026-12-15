@@ -20,7 +20,7 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
     items: group.items.filter(
       (item) =>
         (!item.permission || permissions.includes(item.permission)) &&
-        (!item.roles || item.roles.some((role) => user?.roles.includes(role))),
+        (!item.roles || item.roles.some((role) => user?.roles.includes(role) || user?.roles.includes(`ROLE_${role}`))),
     ),
   })).filter((group) => group.items.length > 0);
 

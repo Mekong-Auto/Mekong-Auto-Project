@@ -1,5 +1,5 @@
 import { LeadAssignmentHistory } from './LeadAssignmentHistory';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Link, useNavigate } from 'react-router-dom';
@@ -218,6 +218,10 @@ export function LeadWorkflowPanel({
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<'quotation' | null>(null);
   const [conversionDialogOpen, setConversionDialogOpen] = useState(false);
+  useEffect(() => {
+    setDialog(null);
+    setConversionDialogOpen(false);
+  }, [lead?.id]);
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
@@ -493,7 +497,7 @@ export function LeadWorkflowPanel({
       ) : null}
 
       {dialog === 'quotation' ? (
-        <QuotationDialog lead={lead} onClose={() => setDialog(null)} />
+        <QuotationDialog key={lead.id} lead={lead} onClose={() => setDialog(null)} />
       ) : null}
       <LeadCustomerConversionDialog
         key={lead.id}

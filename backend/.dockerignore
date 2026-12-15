@@ -7,14 +7,41 @@
 
 # Loại trừ tài liệu, lịch sử Git, log và cấu hình IDE
 .git/
+**/.git/
 .gitignore
 *.md
+**/*.md
 *.log
+**/*.log
 .idea/
+**/.idea/
 *.iml
 .vscode/
+**/.vscode/
 .DS_Store
+**/.DS_Store
 Thumbs.db
+**/Thumbs.db
+
+# Loại trừ tệp bí mật, chứng chỉ và artifact chẩn đoán cục bộ
+.env
+**/.env
+.env.*
+**/.env.*
+*.pem
+**/*.pem
+*.key
+**/*.key
+*.p12
+**/*.p12
+*.jks
+**/*.jks
+*.hprof
+**/*.hprof
+*.dump
+**/*.dump
+.phase-tmp/
+**/.phase-tmp/
 
 # Loại trừ file mock Node.js cục bộ (không dùng trong build Java)
 **/node_modules/

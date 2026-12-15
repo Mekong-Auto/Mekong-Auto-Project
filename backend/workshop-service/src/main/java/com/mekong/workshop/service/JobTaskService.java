@@ -2,8 +2,17 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
+import com.mekong.workshop.dto.JobTaskApprovalRequest;
+import com.mekong.workshop.dto.JobTaskCreateRequest;
+import com.mekong.workshop.dto.JobTaskUpdateRequest;
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WorkshopPersonnel;
+import com.mekong.workshop.repository.JobCardChangeLogRepository;
+import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
@@ -27,7 +36,11 @@ import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class JobTaskService {
@@ -38,6 +51,13 @@ public class JobTaskService {
             List.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC");
     private static final List<String> RESOURCE_OCCUPYING_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+    private static final Set<String> EDITABLE_JOB_CARD_STATUSES =
+            Set.of("INTAKE", "CUSTOMER_APPROVED", "IN_PROGRESS");
+    private static final Set<String> TASK_TYPES = Set.of("MAINTENANCE", "REPAIR", "DIAGNOSIS", "RECALL");
+    private static final Set<String> APPROVAL_STATUSES =
+            Set.of("NOT_REQUIRED", "PENDING_APPROVAL", "APPROVED", "REJECTED");
+    private static final Set<String> SOURCE_TYPES =
+            Set.of("RECEPTION_REQUEST", "DIAGNOSIS_FINDING", "ADVISOR_ADDED");
     private static final Map<String, List<String>> ALLOWED_TRANSITIONS = Map.of(
             "PENDING", List.of("DISPATCHED", "IN_PROGRESS"),
             "DISPATCHED", List.of("IN_PROGRESS"),
@@ -46,6 +66,8 @@ public class JobTaskService {
             "FINISHED", List.of());
 
     private final JobTaskRepository jobTaskRepository;
+    private final JobCardRepository jobCardRepository;
+    private final JobCardChangeLogRepository changeLogRepository;
     private final ServiceQuotationRepository quotationRepository;
     private final ServiceBayRepository serviceBayRepository;
     private final WorkshopPersonnelRepository personnelRepository;
@@ -53,12 +75,16 @@ public class JobTaskService {
     private final SimpMessagingTemplate messagingTemplate;
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
+                          JobCardRepository jobCardRepository,
+                          JobCardChangeLogRepository changeLogRepository,
                           ServiceQuotationRepository quotationRepository,
                           ServiceBayRepository serviceBayRepository,
                           WorkshopPersonnelRepository personnelRepository,
                           ServiceOperationRepository operationRepository,
                           SimpMessagingTemplate messagingTemplate) {
         this.jobTaskRepository = jobTaskRepository;
+        this.jobCardRepository = jobCardRepository;
+        this.changeLogRepository = changeLogRepository;
         this.quotationRepository = quotationRepository;
         this.serviceBayRepository = serviceBayRepository;
         this.personnelRepository = personnelRepository;
@@ -69,10 +95,45 @@ public class JobTaskService {
 
     @Transactional
     public JobTask create(UUID jobCardId, JobTask task) {
+        return create(jobCardId, task, "system");
+    }
+
+    @Transactional
+    public JobTask create(UUID jobCardId, JobTaskCreateRequest request, String changedBy) {
+        if (request == null) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_INVALID", "Thông tin hạng mục là bắt buộc.");
+        }
+        JobTask task = new JobTask();
+        task.setTaskName(request.taskName());
+        task.setOperationCode(request.operationCode());
+        task.setStandardLaborHours(request.standardLaborHours());
+        task.setHourlyRate(request.hourlyRate());
+        task.setTaskType(request.taskType());
+        String normalizedSourceType = normalizeSourceType(request.sourceType());
+        task.setSourceType(normalizedSourceType);
+        task.setNotes(request.notes());
+        String requestedApprovalStatus = request.approvalStatus();
+        if ((requestedApprovalStatus == null || requestedApprovalStatus.isBlank())
+                && ("DIAGNOSIS_FINDING".equals(normalizedSourceType)
+                        || "ADVISOR_ADDED".equals(normalizedSourceType))) {
+            task.setApprovalStatus("PENDING_APPROVAL");
+        } else {
+            task.setApprovalStatus(requestedApprovalStatus);
+        }
+        return create(jobCardId, task, changedBy);
+    }
+
+    @Transactional
+    public JobTask create(UUID jobCardId, JobTask task, String changedBy) {
+        JobCard card = lockJobCard(jobCardId);
+        ensureTaskMutationAllowed(card);
+        if (task == null) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_INVALID", "Thông tin hạng mục là bắt buộc.");
+        }
         if (task.getOperationCode() != null && !task.getOperationCode().isBlank()) {
             String operationCode = task.getOperationCode().trim().toUpperCase(Locale.ROOT);
             ServiceOperation operation = operationRepository.findByOperationCodeAndActiveTrue(operationCode)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_INVALID",
                             "Mã thao tác dịch vụ không hợp lệ hoặc đã ngừng hoạt động."));
             task.setOperationCode(operation.getOperationCode());
             task.setTaskName(operation.getName());
@@ -81,11 +142,29 @@ public class JobTaskService {
         } else {
             task.setOperationCode(null);
         }
+        if (task.getTaskName() == null || task.getTaskName().isBlank()) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_NAME_REQUIRED", "Tên hạng mục là bắt buộc.");
+        }
+        task.setTaskName(task.getTaskName().trim());
+        task.setStandardLaborHours(task.getStandardLaborHours() == null
+                ? BigDecimal.ZERO : task.getStandardLaborHours());
+        task.setHourlyRate(task.getHourlyRate() == null ? BigDecimal.ZERO : task.getHourlyRate());
+        if (task.getStandardLaborHours().signum() < 0 || task.getHourlyRate().signum() < 0) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_AMOUNT_INVALID",
+                    "Giờ công và đơn giá không được âm.");
+        }
+        task.setTaskType(normalizeTaskType(task.getTaskType()));
+        task.setSourceType(normalizeSourceType(task.getSourceType()));
+        task.setApprovalStatus(normalizeApprovalStatus(task.getApprovalStatus()));
         task.setJobCardId(jobCardId);
         task.setStatus("PENDING");
         task.setTechnicianId(null);
         task.setBayId(null);
-        return jobTaskRepository.save(task);
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        JobTask saved = jobTaskRepository.save(task);
+        recordChange(card, saved, "TASK_CREATED", "task_type", null, saved.getTaskType(),
+                "Thêm hạng mục phát sinh.", changedBy);
+        return saved;
     }
 
     public List<JobTask> getByJobCard(UUID jobCardId) {
@@ -126,16 +205,26 @@ public class JobTaskService {
     }
 
     private List<JobTask> enrich(List<JobTask> tasks) {
-        return tasks.stream().peek(task -> {
-            if (task.getTechnicianId() != null) {
-                personnelRepository.findById(task.getTechnicianId())
-                        .ifPresent(person -> task.setTechnicianName(person.getFullName()));
+        Set<UUID> technicianIds = tasks.stream().map(JobTask::getTechnicianId)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Short> bayIds = tasks.stream().map(JobTask::getBayId)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<UUID, WorkshopPersonnel> personnelById = personnelRepository.findAllById(technicianIds).stream()
+                .collect(Collectors.toMap(WorkshopPersonnel::getId, person -> person));
+        Map<Short, com.mekong.workshop.entity.ServiceBay> baysById =
+                serviceBayRepository.findAllById(bayIds).stream()
+                        .collect(Collectors.toMap(com.mekong.workshop.entity.ServiceBay::getId, bay -> bay));
+        for (JobTask task : tasks) {
+            WorkshopPersonnel technician = personnelById.get(task.getTechnicianId());
+            if (technician != null) {
+                task.setTechnicianName(technician.getFullName());
             }
-            if (task.getBayId() != null) {
-                serviceBayRepository.findById(task.getBayId())
-                        .ifPresent(bay -> task.setBayNumber(bay.getBayNumber()));
+            com.mekong.workshop.entity.ServiceBay bay = baysById.get(task.getBayId());
+            if (bay != null) {
+                task.setBayNumber(bay.getBayNumber());
             }
-        }).toList();
+        }
+        return tasks;
     }
 
     @Transactional
@@ -147,6 +236,7 @@ public class JobTaskService {
 
     @Transactional
     public JobTask updateStatus(UUID jobCardId, UUID taskId, String status) {
+        lockJobCard(jobCardId);
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
         if (!jobCardId.equals(task.getJobCardId())) {
@@ -158,6 +248,12 @@ public class JobTaskService {
 
     @Transactional
     public JobTask updateStatus(UUID jobCardId, UUID taskId, String status, Authentication authentication) {
+        JobCard card = lockJobCard(jobCardId);
+        if (Set.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING", "QUOTED")
+                .contains(card.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể cập nhật hạng mục trên Job Card đã đóng, đã hủy, đang thanh toán hoặc chờ duyệt báo giá.");
+        }
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
         if (!jobCardId.equals(task.getJobCardId())) {
@@ -165,7 +261,16 @@ public class JobTaskService {
                     "Job task does not belong to the specified job card");
         }
         authorizeTaskUpdate(task, authentication);
-        return updateStatus(task, status, authentication.getName());
+        String normalizedStatus = normalizeTaskStatus(status);
+        if (Set.of("DISPATCHED", "IN_PROGRESS", "FINISHED").contains(normalizedStatus)
+                && !Set.of("NOT_REQUIRED", "APPROVED").contains(task.getApprovalStatus())) {
+            String code = "REJECTED".equals(task.getApprovalStatus())
+                    ? "JOB_TASK_APPROVAL_REJECTED" : "JOB_TASK_APPROVAL_REQUIRED";
+            throw new BusinessException(HttpStatus.CONFLICT, code,
+                    "Hạng mục cần được khách hàng duyệt trước khi điều phối hoặc thực hiện.",
+                    Map.of("approvalStatus", String.valueOf(task.getApprovalStatus())));
+        }
+        return updateStatus(task, normalizedStatus, authentication.getName());
     }
 
     private JobTask updateStatus(JobTask task, String status) {
@@ -173,13 +278,7 @@ public class JobTaskService {
     }
 
     private JobTask updateStatus(JobTask task, String status, String changedBy) {
-        if (status == null || status.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status is required");
-        }
-        String normalizedStatus = "COMPLETED".equalsIgnoreCase(status) ? "FINISHED" : status.toUpperCase(Locale.ROOT);
-        if (!List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED").contains(normalizedStatus)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid job task status: " + status);
-        }
+        String normalizedStatus = normalizeTaskStatus(status);
         if (normalizedStatus.equals(task.getStatus())) {
             return task;
         }
@@ -188,6 +287,7 @@ public class JobTaskService {
                     "Không thể chuyển hạng mục từ " + task.getStatus() + " sang " + normalizedStatus + ".");
         }
         task.setStatus(normalizedStatus);
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
 
         if ("IN_PROGRESS".equals(normalizedStatus) && task.getStartedAt() == null) {
             task.setStartedAt(LocalDateTime.now(VIETNAM_ZONE));
@@ -203,6 +303,17 @@ public class JobTaskService {
         return saved;
     }
 
+    private String normalizeTaskStatus(String status) {
+        if (status == null || status.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status is required");
+        }
+        String normalizedStatus = "COMPLETED".equalsIgnoreCase(status) ? "FINISHED" : status.toUpperCase(Locale.ROOT);
+        if (!List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED").contains(normalizedStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid job task status: " + status);
+        }
+        return normalizedStatus;
+    }
+
     @Transactional
     public JobTask assign(UUID jobCardId, UUID taskId, UUID technicianId, Short bayId) {
         return assign(jobCardId, taskId, technicianId, bayId, "system");
@@ -210,6 +321,13 @@ public class JobTaskService {
 
     @Transactional
     public JobTask assign(UUID jobCardId, UUID taskId, UUID technicianId, Short bayId, String changedBy) {
+        if (technicianId == null && bayId == null) {
+            throw business(HttpStatus.BAD_REQUEST, "ASSIGNMENT_TARGET_REQUIRED",
+                    "Cần chỉ định ít nhất một kỹ thuật viên hoặc khoang sửa chữa.");
+        }
+        JobCard card = lockJobCard(jobCardId);
+        ensureTaskMutationAllowed(card);
+        requireAssignableJobCard(card);
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
         if (!jobCardId.equals(task.getJobCardId())) {
@@ -220,13 +338,20 @@ public class JobTaskService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Chỉ có thể điều phối hạng mục đang chờ hoặc đã được phân công.");
         }
+        if (!Set.of("NOT_REQUIRED", "APPROVED").contains(task.getApprovalStatus())) {
+            String code = "REJECTED".equals(task.getApprovalStatus())
+                    ? "JOB_TASK_APPROVAL_REJECTED" : "JOB_TASK_APPROVAL_REQUIRED";
+            throw new BusinessException(HttpStatus.CONFLICT, code,
+                    "Hạng mục cần được khách hàng duyệt trước khi điều phối.",
+                    Map.of("approvalStatus", String.valueOf(task.getApprovalStatus())));
+        }
         if (technicianId != null) {
             WorkshopPersonnel technician = personnelRepository.findByIdForUpdate(technicianId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                             "Kỹ thuật viên không tồn tại trong xưởng"));
-            if (!"TECHNICIAN".equalsIgnoreCase(technician.getRoleCode())) {
+            if (!technician.isActive() || !"TECHNICIAN".equalsIgnoreCase(technician.getRoleCode())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Nhân sự được chọn không có vai trò kỹ thuật viên");
+                        "Kỹ thuật viên không tồn tại, không hoạt động hoặc sai vai trò");
             }
             if (jobTaskRepository.existsByTechnicianIdAndStatusInAndIdNot(
                     technicianId, RESOURCE_OCCUPYING_STATUSES, taskId)) {
@@ -250,9 +375,261 @@ public class JobTaskService {
             task.setBayId(bayId);
         }
         task.setStatus("DISPATCHED");
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
         JobTask saved = jobTaskRepository.save(task);
         publishTaskEvent("NEW_TASK_DISPATCHED", saved, changedBy, null);
         return saved;
+    }
+
+    @Transactional
+    public JobTask update(UUID jobCardId, UUID taskId, JobTaskUpdateRequest request, String changedBy) {
+        JobCard card = lockJobCard(jobCardId);
+        ensureTaskMutationAllowed(card);
+        JobTask task = lockTaskForCard(jobCardId, taskId);
+        if (List.of("FINISHED", "CANCELLED").contains(task.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_TASK_INVALID_STATE",
+                    "Không thể sửa hạng mục đã hoàn thành hoặc đã hủy.");
+        }
+        if (request == null || (request.taskName() == null && request.operationCode() == null
+                && request.standardLaborHours() == null && request.notes() == null)) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_UPDATE_EMPTY",
+                    "Cần truyền ít nhất một trường cần cập nhật.");
+        }
+
+        boolean changed = false;
+        if (request.operationCode() != null) {
+            if (request.operationCode().isBlank()) {
+                throw business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_REQUIRED",
+                        "Mã thao tác không được để trống.");
+            }
+            String operationCode = request.operationCode().trim().toUpperCase(Locale.ROOT);
+            ServiceOperation operation = operationRepository.findByOperationCodeAndActiveTrue(operationCode)
+                    .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_INVALID",
+                            "Mã thao tác dịch vụ không hợp lệ hoặc đã ngừng hoạt động."));
+            changed |= updateField(card, task, "operation_code", task.getOperationCode(),
+                    operation.getOperationCode(), "Cập nhật thao tác.", changedBy);
+            task.setOperationCode(operation.getOperationCode());
+            changed |= updateField(card, task, "task_name", task.getTaskName(),
+                    operation.getName(), "Đồng bộ tên theo thao tác.", changedBy);
+            task.setTaskName(operation.getName());
+            changed |= updateField(card, task, "standard_labor_hours",
+                    task.getStandardLaborHours(), operation.getStandardLaborHours(),
+                    "Đồng bộ giờ công theo thao tác.", changedBy);
+            task.setStandardLaborHours(operation.getStandardLaborHours());
+            changed |= updateField(card, task, "hourly_rate", task.getHourlyRate(),
+                    operation.getDefaultHourlyRate(), "Đồng bộ đơn giá theo thao tác.", changedBy);
+            task.setHourlyRate(operation.getDefaultHourlyRate());
+        } else {
+            if (request.taskName() != null) {
+                if (request.taskName().isBlank()) {
+                    throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_NAME_REQUIRED",
+                            "Tên hạng mục không được để trống.");
+                }
+                String name = request.taskName().trim();
+                changed |= updateField(card, task, "task_name", task.getTaskName(), name,
+                        "Cập nhật tên hạng mục.", changedBy);
+                task.setTaskName(name);
+            }
+            if (request.standardLaborHours() != null) {
+                if (request.standardLaborHours().signum() < 0) {
+                    throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_AMOUNT_INVALID",
+                            "Giờ công chuẩn không được âm.");
+                }
+                changed |= updateField(card, task, "standard_labor_hours",
+                        task.getStandardLaborHours(), request.standardLaborHours(),
+                        "Cập nhật giờ công chuẩn.", changedBy);
+                task.setStandardLaborHours(request.standardLaborHours());
+            }
+        }
+        if (request.notes() != null) {
+            changed |= updateField(card, task, "notes", task.getNotes(), request.notes(),
+                    "Cập nhật ghi chú hạng mục.", changedBy);
+            task.setNotes(request.notes());
+        }
+        if (!changed) {
+            return task;
+        }
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        return jobTaskRepository.save(task);
+    }
+
+    @Transactional
+    public JobTask cancel(UUID jobCardId, UUID taskId, String reason, String changedBy) {
+        JobCard card = lockJobCard(jobCardId);
+        ensureTaskMutationAllowed(card);
+        JobTask task = lockTaskForCard(jobCardId, taskId);
+        if (List.of("FINISHED", "CANCELLED").contains(task.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_TASK_INVALID_STATE",
+                    "Không thể hủy hạng mục đã hoàn thành hoặc đã hủy.");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_CANCEL_REASON_REQUIRED",
+                    "Cần ghi lý do hủy hạng mục.");
+        }
+        String oldStatus = task.getStatus();
+        task.setStatus("CANCELLED");
+        task.setTechnicianId(null);
+        task.setBayId(null);
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        JobTask saved = jobTaskRepository.save(task);
+        recordChange(card, saved, "TASK_CANCELLED", "status", oldStatus, "CANCELLED",
+                reason.trim(), changedBy);
+        return saved;
+    }
+
+    @Transactional
+    public JobTask approve(UUID jobCardId, UUID taskId, JobTaskApprovalRequest request,
+                           Authentication authentication) {
+        JobCard card = lockJobCard(jobCardId);
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        if (customerId == null || !customerId.equals(card.getCustomerId())) {
+            throw business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND", "Không tìm thấy phiếu sửa chữa.");
+        }
+        if (Set.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(card.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể duyệt hạng mục trên Job Card đã đóng, đã hủy hoặc đang thanh toán.");
+        }
+        if (request == null || request.status() == null) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_APPROVAL_STATUS_REQUIRED",
+                    "Trạng thái duyệt là bắt buộc.");
+        }
+        String status = request.status().trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("APPROVED", "REJECTED").contains(status)) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_APPROVAL_STATUS_INVALID",
+                    "Chỉ có thể duyệt APPROVED hoặc từ chối REJECTED.");
+        }
+        if ("REJECTED".equals(status) && (request.reason() == null || request.reason().isBlank())) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_REJECTION_REASON_REQUIRED",
+                    "Cần ghi lý do từ chối hạng mục.");
+        }
+        JobTask task = lockTaskForCard(jobCardId, taskId);
+        if (Set.of("CANCELLED", "FINISHED").contains(task.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_TASK_INVALID_STATE",
+                    "Không thể duyệt hạng mục đã hủy hoặc đã hoàn thành.");
+        }
+        if (!"PENDING_APPROVAL".equals(task.getApprovalStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_TASK_ALREADY_DECIDED",
+                    "Hạng mục không còn chờ khách hàng duyệt.");
+        }
+        String oldStatus = task.getApprovalStatus();
+        task.setApprovalStatus(status);
+        task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        JobTask saved = jobTaskRepository.save(task);
+        recordChange(card, saved, "TASK_APPROVAL_UPDATED", "approval_status", oldStatus, status,
+                request.reason(), authentication.getName());
+        return saved;
+    }
+
+    private JobTask lockTaskForCard(UUID jobCardId, UUID taskId) {
+        JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
+        if (!jobCardId.equals(task.getJobCardId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Job task does not belong to the specified job card");
+        }
+        return task;
+    }
+
+    private JobCard lockJobCard(UUID jobCardId) {
+        return jobCardRepository.findByIdForUpdate(jobCardId)
+                .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+    }
+
+    private void ensureTaskMutationAllowed(JobCard card) {
+        if ("QUOTED".equals(card.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_QUOTATION_LOCKED",
+                    "Không thể thay đổi hạng mục khi báo giá đang chờ khách hàng duyệt.");
+        }
+        if (!EDITABLE_JOB_CARD_STATUSES.contains(card.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_TASKS_LOCKED",
+                    "Trạng thái Job Card hiện tại không cho phép thay đổi hoặc phân công hạng mục.");
+        }
+        boolean quoteAwaitingDecision = quotationRepository.findByJobCardId(card.getId()).stream()
+                .anyMatch(quotation -> quotation.isCurrent()
+                        && Set.of("SENT_TO_CUSTOMER", "PARTIALLY_APPROVED").contains(quotation.getStatus()));
+        if (quoteAwaitingDecision) {
+            throw business(HttpStatus.CONFLICT, "JOB_CARD_QUOTATION_LOCKED",
+                    "Không thể thay đổi hạng mục khi báo giá đã được gửi cho khách hàng.");
+        }
+    }
+
+    private void requireAssignableJobCard(JobCard card) {
+        List<String> missingFields = new java.util.ArrayList<>();
+        if (card.getVin() == null || card.getVin().isBlank()) missingFields.add("vin");
+        if (card.getIntakeOdometer() == null) missingFields.add("intakeOdometer");
+        if (card.getFuelLevel() == null || card.getFuelLevel().isBlank()) missingFields.add("fuelLevel");
+        if (card.getInitialSymptoms() == null || card.getInitialSymptoms().isBlank()) {
+            missingFields.add("initialSymptoms");
+        }
+        if (card.getServiceAdvisorId() == null) missingFields.add("serviceAdvisorId");
+        if (card.getForemanId() == null) missingFields.add("foremanId");
+        if (!missingFields.isEmpty()) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "JOB_CARD_INCOMPLETE",
+                    "Bổ sung thông tin bắt buộc của Job Card trước khi phân công.",
+                    Map.of("missingFields", missingFields));
+        }
+    }
+
+    private boolean updateField(JobCard card, JobTask task, String field,
+                                Object oldValue, Object newValue, String reason, String changedBy) {
+        if (java.util.Objects.equals(oldValue, newValue)) {
+            return false;
+        }
+        recordChange(card, task, "TASK_UPDATED", field, stringValue(oldValue), stringValue(newValue),
+                reason, changedBy);
+        return true;
+    }
+
+    private void recordChange(JobCard card, JobTask task, String action, String field,
+                              String oldValue, String newValue, String reason, String changedBy) {
+        JobCardChangeLog change = new JobCardChangeLog();
+        change.setJobCardId(card.getId());
+        change.setJobTaskId(task == null ? null : task.getId());
+        change.setActionType(action);
+        change.setFieldName(field);
+        change.setOldValue(oldValue);
+        change.setNewValue(newValue);
+        change.setReason(reason);
+        change.setChangedBy(changedBy == null || changedBy.isBlank() ? "system" : changedBy);
+        change.setChangedAt(OffsetDateTime.now(VIETNAM_ZONE));
+        changeLogRepository.save(change);
+    }
+
+    private String normalizeTaskType(String taskType) {
+        String value = taskType == null || taskType.isBlank() ? "REPAIR" : taskType.trim().toUpperCase(Locale.ROOT);
+        if (!TASK_TYPES.contains(value)) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_TYPE_INVALID", "Loại hạng mục không hợp lệ.");
+        }
+        return value;
+    }
+
+    private String normalizeApprovalStatus(String status) {
+        String value = status == null || status.isBlank()
+                ? "NOT_REQUIRED" : status.trim().toUpperCase(Locale.ROOT);
+        if (!APPROVAL_STATUSES.contains(value)) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_APPROVAL_STATUS_INVALID",
+                    "Trạng thái duyệt hạng mục không hợp lệ.");
+        }
+        return value;
+    }
+
+    private String normalizeSourceType(String sourceType) {
+        String value = sourceType == null || sourceType.isBlank()
+                ? "ADVISOR_ADDED" : sourceType.trim().toUpperCase(Locale.ROOT);
+        if (!SOURCE_TYPES.contains(value)) {
+            throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_SOURCE_TYPE_INVALID",
+                    "Nguồn tạo hạng mục không hợp lệ.");
+        }
+        return value;
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    private BusinessException business(HttpStatus status, String code, String message) {
+        return new BusinessException(status, code, message);
     }
 
     private void recalculateLaborAndQuotation(UUID jobCardId) {

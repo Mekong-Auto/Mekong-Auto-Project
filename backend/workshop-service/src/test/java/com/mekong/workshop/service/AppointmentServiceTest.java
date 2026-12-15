@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.AppointmentActionRequest;
 import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentCreateRequest;
 import com.mekong.workshop.dto.AppointmentItemRequest;
 import com.mekong.workshop.dto.AppointmentRescheduleRequest;
@@ -51,6 +52,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -180,7 +182,7 @@ class AppointmentServiceTest {
     @Test
     void rejectsVehicleModelOutsideCanonicalCatalog() {
         CustomerVehicle vehicle = vehicle();
-        vehicle.setModelCode("VIOS");
+        vehicle.setModelCode("LANDCRUISER");
         when(customerVehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -294,6 +296,22 @@ class AppointmentServiceTest {
     }
 
     @Test
+    void dayAvailabilityReturnsEveryHalfHourSlotForTheBusinessDay() {
+        LocalDate date = futureSlot().toLocalDate();
+
+        var result = appointmentService.checkDayAvailability(
+                new AppointmentDayAvailabilityRequest(VIN, CUSTOMER_ID, date, List.of()),
+                customerAuthentication());
+
+        assertEquals(date, result.date());
+        assertEquals(30, result.slotIntervalMinutes());
+        assertEquals(19, result.slots().size());
+        assertEquals(date.atTime(8, 0), result.slots().get(0).appointmentDate());
+        assertEquals(date.atTime(17, 0), result.slots().get(18).appointmentDate());
+        assertTrue(result.slots().stream().allMatch(slot -> "AVAILABLE".equals(slot.status())));
+    }
+
+    @Test
     void rescheduleKeepsStateAndAuditsOldAndNewTime() {
         UUID id = UUID.randomUUID();
         LocalDateTime oldDate = futureSlot();
@@ -366,6 +384,39 @@ class AppointmentServiceTest {
     }
 
     @Test
+    void pendingAppointmentCanBeMarkedNoShowAfterTheGracePeriod() {
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "PENDING_CONFIRMATION");
+        appointment.setAppointmentDate(LocalDateTime.now(VIETNAM_ZONE).minusMinutes(20));
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        var result = appointmentService.markNoShow(id,
+                new AppointmentActionRequest("Không đến"), advisorAuthentication());
+
+        assertEquals("NO_SHOW", result.status());
+        verify(appointmentHistoryRepository).save(org.mockito.ArgumentMatchers.argThat(history ->
+                "PENDING_CONFIRMATION".equals(history.getPreviousStatus())
+                        && "NO_SHOW".equals(history.getNewStatus())));
+    }
+
+    @Test
+    void noShowUsesConfiguredGracePeriod() {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                appointmentService, "noShowGraceMinutes", 30);
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "CONFIRMED");
+        appointment.setAppointmentDate(LocalDateTime.now(VIETNAM_ZONE).minusMinutes(20));
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> appointmentService.markNoShow(id, new AppointmentActionRequest("Không đến"),
+                        advisorAuthentication()));
+
+        assertEquals("NO_SHOW_TOO_EARLY", exception.getCode());
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
     void confirmsAndArrivesOnlyThroughValidTransitions() {
         UUID id = UUID.randomUUID();
         UUID advisorId = UUID.randomUUID();
@@ -386,6 +437,41 @@ class AppointmentServiceTest {
         BusinessException cannotConfirmTwice = assertThrows(BusinessException.class,
                 () -> appointmentService.confirm(id, advisorAuthentication()));
         assertEquals("APPOINTMENT_INVALID_STATE", cannotConfirmTwice.getCode());
+    }
+
+    @Test
+    void arrivalRecordsEarlyMinutesAndHistoryWithinTheConfiguredWindow() {
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "CONFIRMED");
+        appointment.setAppointmentDate(LocalDateTime.now(VIETNAM_ZONE).plusMinutes(40));
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        var arrived = appointmentService.markArrived(id, advisorAuthentication());
+
+        assertEquals(arrived.checkedInAt(), arrived.arrivedAt());
+        assertTrue(arrived.earlyMinutes() > 15);
+        assertEquals(0, arrived.lateMinutes());
+        assertEquals("EARLY", arrived.punctualityStatus());
+        verify(appointmentHistoryRepository).save(org.mockito.ArgumentMatchers.argThat(history ->
+                history.getEarlyMinutes() > 15
+                        && history.getLateMinutes() == 0
+                        && "EARLY".equals(history.getPunctualityStatus())));
+    }
+
+    @Test
+    void arrivalRecordsLateMinutesAndHonorsConfiguredTolerance() {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                appointmentService, "arrivalToleranceMinutes", 5);
+        UUID id = UUID.randomUUID();
+        Appointment appointment = appointment(id, "CONFIRMED");
+        appointment.setAppointmentDate(LocalDateTime.now(VIETNAM_ZONE).minusMinutes(20));
+        when(appointmentRepository.findByIdForUpdate(id)).thenReturn(Optional.of(appointment));
+
+        var arrived = appointmentService.markArrived(id, advisorAuthentication());
+
+        assertEquals(0, arrived.earlyMinutes());
+        assertTrue(arrived.lateMinutes() > 5);
+        assertEquals("LATE", arrived.punctualityStatus());
     }
 
     private AppointmentCreateRequest request(List<AppointmentItemRequest> items, LocalDateTime date) {

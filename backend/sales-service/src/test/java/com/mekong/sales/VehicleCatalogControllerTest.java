@@ -1,11 +1,13 @@
 package com.mekong.sales;
 
 import com.mekong.sales.client.VehicleClient;
+import com.mekong.sales.config.VehicleClientConfig;
 import com.mekong.sales.controller.VehicleCatalogController;
 import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
 import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -32,5 +34,15 @@ class VehicleCatalogControllerTest {
 
         assertThat(controller.listVariants(4).data()).containsExactly(variant);
         verify(vehicleClient).listVariantsByModelId(4);
+    }
+
+    @Test
+    void doesNotRegisterVehicleCatalogOutsideDevProfileEvenWhenEnabled() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(VehicleClientConfig.class, VehicleCatalogController.class)
+                .withPropertyValues(
+                        "spring.profiles.active=stage",
+                        "sales.vehicle.dev-jdbc-enabled=true")
+                .run(context -> assertThat(context).doesNotHaveBean(VehicleCatalogController.class));
     }
 }

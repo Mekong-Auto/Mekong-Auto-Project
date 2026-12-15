@@ -28,6 +28,7 @@ export function useTestDrives(enabled = true) {
     enabled: Boolean(
       enabled && session?.accessToken && !session.accessToken.startsWith('demo.'),
     ),
+    refetchInterval: enabled ? 30_000 : false,
     queryFn: () => {
       if (!session?.accessToken || session.accessToken.startsWith('demo.')) {
         throw new Error('Cần phiên đăng nhập Sales API để tải lịch lái thử.');
@@ -196,7 +197,11 @@ export function useCreateLeadQuotation(leadId: string | null) {
       return createQuotation(request, session.accessToken);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, leadId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, leadId] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
+      ]);
     },
   });
 }
@@ -213,9 +218,13 @@ export function useSubmitLeadQuotation(leadId: string | null) {
       return submitQuotation(quotationId, session.accessToken);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ['sales', 'lead-quotations', user?.id, leadId],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'lead-quotations', user?.id, leadId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
+      ]);
     },
   });
 }

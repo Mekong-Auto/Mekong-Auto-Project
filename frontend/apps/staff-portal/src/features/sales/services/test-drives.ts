@@ -27,6 +27,42 @@ export interface TestDriveListFilters {
   to?: string;
 }
 
+export type TestDriveLicenseImageSource =
+  | { kind: 'internal'; imageId: string }
+  | { kind: 'external'; url: string }
+  | { kind: 'invalid' };
+
+export function classifyTestDriveLicenseImageUrl(
+  leadId: string,
+  licenseImageUrl: string,
+): TestDriveLicenseImageSource {
+  let url: URL;
+  try {
+    url = new URL(licenseImageUrl, 'http://localhost');
+  } catch {
+    return { kind: 'invalid' };
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { kind: 'invalid' };
+  }
+
+  const segments = url.pathname.split('/').filter(Boolean);
+  const routeIndex = segments.lastIndexOf('test-drives');
+  if (routeIndex < 0 || segments[routeIndex + 1] !== 'license-images') {
+    return /^https?:\/\//i.test(licenseImageUrl.trim())
+      ? { kind: 'external', url: url.href }
+      : { kind: 'invalid' };
+  }
+
+  const route = segments.slice(routeIndex);
+  const imageLeadId = route[2];
+  const imageId = route[3];
+  if (route.length !== 4 || imageLeadId !== leadId || !imageId) {
+    return { kind: 'invalid' };
+  }
+  return { kind: 'internal', imageId };
+}
+
 async function listTestDrivePage(
   filters: TestDriveListFilters,
   page: number,
@@ -136,27 +172,13 @@ export async function getTestDriveLicenseImage(
   licenseImageUrl: string,
   accessToken: string,
 ): Promise<Blob> {
-  let url: URL;
-  try {
-    url = new URL(licenseImageUrl);
-  } catch {
-    throw new SalesApiError('Đường dẫn ảnh giấy phép lái xe không hợp lệ.');
-  }
-  const segments = url.pathname.split('/').filter(Boolean);
-  const imageId = segments.pop();
-  const imageLeadId = segments.pop();
-  const namespace = segments.slice(-2);
-  if (
-    !imageId ||
-    imageLeadId !== leadId ||
-    namespace[0] !== 'test-drives' ||
-    namespace[1] !== 'license-images'
-  ) {
+  const source = classifyTestDriveLicenseImageUrl(leadId, licenseImageUrl);
+  if (source.kind !== 'internal') {
     throw new SalesApiError('Đường dẫn ảnh giấy phép lái xe không hợp lệ.');
   }
 
   return getSalesApiBlob(
-    `test-drives/license-images/${encodeURIComponent(leadId)}/${encodeURIComponent(imageId)}`,
+    `test-drives/license-images/${encodeURIComponent(leadId)}/${encodeURIComponent(source.imageId)}`,
     accessToken,
   );
 }

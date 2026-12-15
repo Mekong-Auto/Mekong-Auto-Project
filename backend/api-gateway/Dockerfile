@@ -1,9 +1,32 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - API GATEWAY DOCKERFILE (Java 21 LTS + Spring Cloud Gateway)
 # Build context: ../../backend
 # =============================================================================
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
+
+RUN printf '%s\n' \
+      '<settings><mirrors><mirror>' \
+      '<id>central</id>' \
+      '<name>Google Maven Central Mirror</name>' \
+      '<url>https://maven-central.storage-download.googleapis.com/maven2</url>' \
+      '<mirrorOf>central</mirrorOf>' \
+      '</mirror></mirrors></settings>' > /tmp/mvn-mirror.xml \
+    && printf '%s\n' \
+      '#!/bin/sh' \
+      'set -eu' \
+      'clean_stale() { find /root/.m2/repository -name "*.lastUpdated" -delete 2>/dev/null || true; }' \
+      'OPTS="-B -ntp -Dmaven.artifact.threads=2 -Daether.connector.http.retryHandler.count=5 -Daether.transport.http.connectTimeout=30000 -Daether.transport.http.requestTimeout=120000"' \
+      'clean_stale' \
+      'if mvn $OPTS -s /tmp/mvn-mirror.xml "$@"; then exit 0; fi' \
+      'echo "WARN: Google Maven Central mirror failed; retrying against Maven Central..." >&2' \
+      'sleep 3; clean_stale' \
+      'if mvn $OPTS "$@"; then exit 0; fi' \
+      'echo "WARN: Maven Central retry failed; final retry via Google mirror..." >&2' \
+      'sleep 5; clean_stale' \
+      'mvn $OPTS -s /tmp/mvn-mirror.xml "$@"' > /usr/local/bin/mvn-ci \
+    && chmod +x /usr/local/bin/mvn-ci
 
 COPY pom.xml ./pom.xml
 COPY common-library/pom.xml ./common-library/pom.xml
@@ -16,11 +39,13 @@ COPY parts-service/pom.xml ./parts-service/pom.xml
 COPY finance-service/pom.xml ./finance-service/pom.xml
 COPY common-library/src ./common-library/src
 
-RUN mvn -B -pl common-library -am install -DskipTests \
-    && mvn -B -pl api-gateway dependency:go-offline
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn-ci -pl common-library -am install -DskipTests \
+    && mvn-ci -pl api-gateway dependency:go-offline
 
 COPY api-gateway/src ./api-gateway/src
-RUN mvn -B -pl api-gateway package -DskipTests
+RUN --mount=type=cache,id=maven-repo,target=/root/.m2,sharing=locked \
+    mvn-ci -pl api-gateway -am package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app

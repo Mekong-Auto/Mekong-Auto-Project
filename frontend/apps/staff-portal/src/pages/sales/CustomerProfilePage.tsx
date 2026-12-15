@@ -793,16 +793,18 @@ export function CustomerProfilePage({
                 <p className="p-4 text-[12px] text-muted">Chưa có lịch lái thử.</p>
               )}
               <div className="border-t border-line p-4">
-                <Link
-                  to={
-                    testDriveLead
-                      ? `/staff/sales/test-drives?leadId=${encodeURIComponent(testDriveLead.id)}&new=1`
-                      : '/staff/sales/test-drives?new=1'
-                  }
-                  className="text-[11.5px] font-bold text-brand-700 hover:underline"
-                >
-                  Đặt lịch lái thử
-                </Link>
+                {canWrite && !demoOnly ? (
+                  <Link
+                    to={
+                      testDriveLead
+                        ? `/staff/sales/test-drives?leadId=${encodeURIComponent(testDriveLead.id)}&new=1`
+                        : '/staff/sales/test-drives?new=1'
+                    }
+                    className="text-[11.5px] font-bold text-brand-700 hover:underline"
+                  >
+                    Đặt lịch lái thử
+                  </Link>
+                ) : null}
               </div>
             </Card>
           ) : null}

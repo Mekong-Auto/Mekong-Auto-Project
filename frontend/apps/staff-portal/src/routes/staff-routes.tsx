@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
-import { getDefaultRouteForRoles, useAuth } from '@mekong/auth';
+import { portalUrls } from '@mekong/api-client';
+import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
 import { StaffLayout } from '../layouts/StaffLayout';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { DashboardPage } from '../pages/DashboardPage';
@@ -22,7 +23,9 @@ function RequireStaffAuth({ children }: { children: ReactNode }) {
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace />;
   }
-  if (user.roles.includes('CUSTOMER')) {
+  const hasDedicatedAdminPortal = Boolean(portalUrls.admin);
+  const portal = getPortalForRoles(user.roles);
+  if (user.roles.includes('CUSTOMER') || (portal !== 'staff' && !(portal === 'admin' && !hasDedicatedAdminPortal))) {
     return <Navigate to="/login" replace />;
   }
   if (user.mustChangePassword) {

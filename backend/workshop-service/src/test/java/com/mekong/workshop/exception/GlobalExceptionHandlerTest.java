@@ -64,4 +64,23 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
         assertEquals("METHOD_NOT_ALLOWED", response.getBody().code());
     }
+
+    @Test
+    void unsupportedMediaTypeKeepsTheCorrectHttpStatus() {
+        var exception = new org.springframework.web.HttpMediaTypeNotSupportedException("application/xml");
+
+        var response = handler.handleUnsupportedMediaType(exception);
+
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, response.getStatusCode());
+        assertEquals("UNSUPPORTED_MEDIA_TYPE", response.getBody().code());
+    }
+
+    @Test
+    void businessConflictCanIncludeStructuredDetails() {
+        var details = java.util.Map.<String, Object>of("receptionId", "rec-id", "status", "RECEIVED");
+        var response = handler.handle(new BusinessException(
+                HttpStatus.CONFLICT, "OPEN_RECEPTION_EXISTS", "Xe đang có Reception.", details));
+
+        assertEquals(details, response.getBody().details());
+    }
 }
