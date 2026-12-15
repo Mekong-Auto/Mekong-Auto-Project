@@ -105,15 +105,48 @@ const mockHooks = vi.hoisted(() => ({
   assignees: { data: [], isError: false },
   createMutation: {
     mutate: vi.fn(),
-    isPending: false,
+    isPending: false as boolean,
     isError: false,
     error: null as Error | null,
     reset: vi.fn(),
   },
-  patchMutation: { mutate: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() },
-  uploadMutation: { mutate: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() },
-  statusMutation: { mutate: vi.fn(), isPending: false, isError: false, error: null },
-  feedbackMutation: { mutate: vi.fn(), isPending: false, isError: false, error: null },
+  patchMutation: {
+    mutate: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null as Error | null,
+    reset: vi.fn(() => {
+      mockHooks.patchMutation.isError = false;
+      mockHooks.patchMutation.error = null;
+    }),
+  },
+  uploadMutation: {
+    mutate: vi.fn(),
+    isPending: false as boolean,
+    isError: false,
+    error: null,
+    reset: vi.fn(),
+  },
+  statusMutation: {
+    mutate: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null as Error | null,
+    reset: vi.fn(() => {
+      mockHooks.statusMutation.isError = false;
+      mockHooks.statusMutation.error = null;
+    }),
+  },
+  feedbackMutation: {
+    mutate: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null as Error | null,
+    reset: vi.fn(() => {
+      mockHooks.feedbackMutation.isError = false;
+      mockHooks.feedbackMutation.error = null;
+    }),
+  },
 }));
 
 vi.mock('@mekong/auth', () => ({ useAuth: () => mockHooks.auth }));
@@ -136,6 +169,30 @@ afterEach(() => {
   mockHooks.auth.user.roles = ['CAR_SALES_STAFF'];
   mockHooks.createMutation.isError = false;
   mockHooks.createMutation.error = null;
+  mockHooks.createMutation.isPending = false;
+  mockHooks.patchMutation.isError = false;
+  mockHooks.patchMutation.error = null;
+  mockHooks.statusMutation.isError = false;
+  mockHooks.statusMutation.error = null;
+  mockHooks.feedbackMutation.isError = false;
+  mockHooks.feedbackMutation.error = null;
+  mockHooks.statusMutation.reset.mockClear();
+  mockHooks.feedbackMutation.reset.mockClear();
+  mockHooks.patchMutation.reset.mockClear();
+  mockHooks.uploadMutation.isPending = false;
+  mockHooks.uploadMutation.mutate.mockReset();
+  mockHooks.createMutation.mutate.mockReset();
+  mockHooks.appointments.data.items = mockHooks.appointments.data.items.filter(
+    (row) => row.id !== 'appointment-overlap',
+  );
+  const appointment = mockHooks.appointments.data.items.find((row) => row.id === 'appointment-1');
+  if (appointment) {
+    Object.assign(appointment, {
+      status: 'SCHEDULED',
+      salesStaffId: 'staff-1',
+      licenseImageUrl: undefined,
+    });
+  }
 });
 
 describe('TestDrivesPage booking form', () => {
@@ -253,5 +310,214 @@ describe('TestDrivesPage booking form', () => {
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('Xe hoặc nhân viên phụ trách đã có lịch');
     expect(alert.textContent).toContain('TEST_DRIVE_CONFLICT');
+  });
+
+  it('rejects manually entered appointment times outside business hours', () => {
+    render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Đăng ký lịch mới/ }));
+    fireEvent.change(screen.getByLabelText(/Lead phụ trách/), { target: { value: 'lead-1' } });
+    fireEvent.change(screen.getByLabelText(/Ngày lái thử/), { target: { value: '2099-12-01' } });
+    fireEvent.change(screen.getByLabelText(/VIN xe lái thử/), {
+      target: { value: 'MR2KUAA94N0040869' },
+    });
+    const timeInput = screen.getByLabelText(/Giờ lái thử/) as HTMLInputElement;
+    expect(timeInput.min).toBe('08:00');
+    expect(timeInput.max).toBe('17:59');
+    fireEvent.change(timeInput, { target: { value: '18:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo lịch hẹn' }));
+
+    expect(screen.getByRole('alert').textContent).toContain('08:00–17:59');
+    expect(mockHooks.createMutation.mutate).not.toHaveBeenCalled();
+  });
+
+  it('prevents cancelling or dismissing the form while the license image is uploading', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    const { rerender } = render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Đăng ký lịch mới/ }));
+    mockHooks.uploadMutation.isPending = true;
+    rerender(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    expect((screen.getByRole('button', { name: 'Huỷ' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.getByText('Đăng ký lịch lái thử')).toBeTruthy();
+    expect(mockHooks.createMutation.mutate).not.toHaveBeenCalled();
+
+    mockHooks.uploadMutation.isPending = false;
+    mockHooks.createMutation.isPending = true;
+    rerender(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText('Đăng ký lịch lái thử')).toBeTruthy();
+  });
+
+  it('shows status and feedback mutation errors in the drawer and resets them when closed', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    mockHooks.statusMutation.isError = true;
+    mockHooks.statusMutation.error = new SalesApiError('Conflict', 409, 'TEST_DRIVE_CONFLICT');
+    mockHooks.feedbackMutation.isError = true;
+    mockHooks.feedbackMutation.error = new SalesApiError('Conflict', 409, 'TEST_DRIVE_CONCURRENT_CHANGE');
+    const { rerender } = render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTitle(/08:00.*MR2KUAA94N0040869/));
+    expect(screen.queryByRole('alert')).toBeNull();
+    mockHooks.statusMutation.isError = true;
+    mockHooks.statusMutation.error = new SalesApiError('Conflict', 409, 'TEST_DRIVE_CONFLICT');
+    mockHooks.feedbackMutation.isError = true;
+    mockHooks.feedbackMutation.error = new SalesApiError('Conflict', 409, 'TEST_DRIVE_CONCURRENT_CHANGE');
+    rerender(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Không cập nhật được lịch/).textContent).toContain('Xe hoặc nhân viên phụ trách');
+    expect(screen.getByText(/Không lưu được phản hồi/).textContent).toContain('Lịch vừa thay đổi');
+    expect(mockHooks.statusMutation.reset).toHaveBeenCalledTimes(1);
+    expect(mockHooks.feedbackMutation.reset).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+
+    expect(mockHooks.statusMutation.reset).toHaveBeenCalledTimes(2);
+    expect(mockHooks.feedbackMutation.reset).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('localizes edit errors and closes editing if the selected appointment is no longer scheduled', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    mockHooks.patchMutation.isError = true;
+    mockHooks.patchMutation.error = new SalesApiError('Past date', 422, 'APPOINTMENT_IN_PAST');
+    const appointment = mockHooks.appointments.data.items.find((row) => row.id === 'appointment-1');
+    const originalStatus = appointment?.status;
+    const { rerender } = render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTitle(/08:00.*MR2KUAA94N0040869/));
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉnh lịch' }));
+
+    expect(mockHooks.patchMutation.reset).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Khung giờ đã chọn không còn ở tương lai/)).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('dd/MM/yyyy HH:mm'), {
+      target: { value: '01/12/2099 18:30' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(screen.getByText(/Giờ lái thử phải nằm trong giờ làm việc/)).toBeTruthy();
+    expect(mockHooks.patchMutation.mutate).not.toHaveBeenCalled();
+    mockHooks.patchMutation.isError = true;
+    mockHooks.patchMutation.error = new SalesApiError('Past date', 422, 'APPOINTMENT_IN_PAST');
+    rerender(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Khung giờ đã chọn không còn ở tương lai/)).toBeTruthy();
+
+    if (appointment) appointment.status = 'COMPLETED';
+    rerender(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: 'Lưu thay đổi' })).toBeNull();
+    if (appointment && originalStatus) appointment.status = originalStatus;
+  });
+
+  it('shows external license images as links to the appointment owner', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    const appointment = mockHooks.appointments.data.items.find((row) => row.id === 'appointment-1');
+    if (appointment) {
+      Object.assign(appointment, {
+        licenseImageUrl: 'https://storage.mekongauto.vn/licenses/gplx_sample.jpg',
+      });
+    }
+    render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTitle(/08:00.*MR2KUAA94N0040869/));
+
+    const imageLink = screen.getByRole('link', { name: 'Mở ảnh giấy phép lái xe' });
+    expect(imageLink.getAttribute('href')).toBe('https://storage.mekongauto.vn/licenses/gplx_sample.jpg');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not expose another sales representative’s license image', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    const appointment = mockHooks.appointments.data.items.find((row) => row.id === 'appointment-1');
+    if (appointment) {
+      Object.assign(appointment, {
+        salesStaffId: 'staff-2',
+        licenseImageUrl: 'https://storage.mekongauto.vn/licenses/gplx_sample.jpg',
+      });
+    }
+    render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTitle(/08:00.*MR2KUAA94N0040869/));
+
+    expect(screen.queryByText('ẢNH GIẤY PHÉP LÁI XE')).toBeNull();
+  });
+
+  it('splits overlapping appointments into separate calendar columns', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    mockHooks.appointments.data.items.push({
+      id: 'appointment-overlap',
+      leadId: 'lead-2',
+      salesStaffId: 'staff-2',
+      vin: 'MR2KUAA94N0040860',
+      appointmentDate: new Date(2099, 11, 1, 8, 30).toISOString(),
+      endAt: new Date(2099, 11, 1, 9, 30).toISOString(),
+      createdAt: '2098-12-01T00:00:00Z',
+      status: 'SCHEDULED',
+    });
+    render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    const first = screen.getByTitle(/08:00.*MR2KUAA94N0040869/);
+    const second = screen.getByTitle(/08:30.*MR2KUAA94N0040860/);
+    expect(first.style.width).toBe('calc(50% - 8px)');
+    expect(second.style.width).toBe('calc(50% - 8px)');
+    expect(first.style.left).not.toBe(second.style.left);
+
+    mockHooks.appointments.data.items.pop();
   });
 });
