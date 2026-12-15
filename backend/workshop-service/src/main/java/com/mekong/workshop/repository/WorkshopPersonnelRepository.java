@@ -19,6 +19,8 @@ public interface WorkshopPersonnelRepository extends JpaRepository<WorkshopPerso
 
     Optional<WorkshopPersonnel> findByIdAndRoleCodeAndActiveTrue(UUID id, String roleCode);
 
+    Optional<WorkshopPersonnel> findFirstByRoleCodeAndActiveTrueOrderByIdAsc(String roleCode);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select personnel from WorkshopPersonnel personnel where personnel.id = :personnelId")
     Optional<WorkshopPersonnel> findByIdForUpdate(@Param("personnelId") UUID personnelId);

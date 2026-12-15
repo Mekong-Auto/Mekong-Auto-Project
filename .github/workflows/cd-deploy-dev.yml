@@ -1,0 +1,240 @@
+name: CD - Build GHCR Images & Deploy to Azure Dev Server
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      skip_build:
+        description: 'Skip Docker build & redeploy existing develop tag'
+        required: false
+        default: false
+        type: boolean
+      force_build_all:
+        description: 'Force rebuild all 10 Docker images (ignores path change detection)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-deploy-dev
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_OWNER: mekong-auto
+  BASE_DOMAIN: mekongauto3s.id.vn
+
+jobs:
+  detect-changes:
+    name: Smart CD - Detect Changed Services
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_deploy: ${{ steps.detect.outputs.should_deploy }}
+      changed_matrix: ${{ steps.detect.outputs.changed_matrix }}
+      unchanged_services: ${{ steps.detect.outputs.unchanged_services }}
+      infra_changed: ${{ steps.detect.outputs.infra_changed }}
+      sql_changed: ${{ steps.detect.outputs.sql_changed }}
+      changed_services: ${{ steps.detect.outputs.changed_services }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify Changed Services & Infrastructure
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SKIP_BUILD: ${{ github.event.inputs.skip_build || 'false' }}
+          FORCE_BUILD_ALL: ${{ github.event.inputs.force_build_all || 'false' }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_REF: ${{ github.sha }}
+        run: python3 devops/scripts/detect-changed-services.py --mode cd
+
+  build-and-push:
+    name: Push GHCR (${{ matrix.service }})
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.should_deploy == 'true' && needs.detect-changes.outputs.changed_matrix != '[]' && github.event.inputs.skip_build != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJson(needs.detect-changes.outputs.changed_matrix) }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.build_args }}
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/mekong-${{ matrix.service }}:develop
+            ${{ env.REGISTRY }}/${{ env.IMAGE_OWNER }}/mekong-${{ matrix.service }}:sha-${{ github.sha }}
+          cache-from: type=gha,scope=cd-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=cd-${{ matrix.service }},ignore-error=true
+
+  retag-unchanged:
+    name: Alias Unchanged GHCR Images to sha-${{ github.sha }}
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.should_deploy == 'true' && needs.detect-changes.outputs.unchanged_services != '' && github.event.inputs.skip_build != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Re-tag Unchanged Services (Zero Rebuild, Atomic Rollback Tag)
+        env:
+          UNCHANGED_SERVICES: ${{ needs.detect-changes.outputs.unchanged_services }}
+          TARGET_TAG: sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for svc in $UNCHANGED_SERVICES; do
+            src="${REGISTRY}/${IMAGE_OWNER}/mekong-${svc}:develop"
+            dst="${REGISTRY}/${IMAGE_OWNER}/mekong-${svc}:${TARGET_TAG}"
+            echo "Aliasing ${src} -> ${dst}..."
+            retagged=0
+            for attempt in 1 2 3; do
+              if docker buildx imagetools create -t "$dst" "$src"; then
+                retagged=1
+                break
+              fi
+              echo "WARN: imagetools create failed for ${svc} (attempt ${attempt}/3); retrying in 5s..." >&2
+              sleep 5
+            done
+            if [ "$retagged" -ne 1 ]; then
+              echo "ERROR: Failed to alias ${src} -> ${dst} after 3 attempts." >&2
+              exit 1
+            fi
+          done
+
+  deploy-to-azure:
+    name: Deploy & Verify on Azure VM (with Auto-Rollback)
+    needs: [detect-changes, build-and-push, retag-unchanged]
+    if: ${{ always() && needs.detect-changes.outputs.should_deploy == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - name: Checkout Code (for Compose, SQL migrations & Caddyfile)
+        uses: actions/checkout@v4
+
+      - name: Sync deployment files & deploy via SSH
+        env:
+          SSH_HOST: ${{ secrets.AZURE_VM_HOST }}
+          SSH_USER: ${{ secrets.AZURE_VM_USER }}
+          SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          EVENT_NAME: ${{ github.event_name }}
+          NEW_TAG: ${{ github.event.inputs.skip_build == 'true' && 'develop' || format('sha-{0}', github.sha) }}
+          CHANGED_SERVICES: ${{ needs.detect-changes.outputs.changed_services }}
+          UNCHANGED_SERVICES: ${{ needs.detect-changes.outputs.unchanged_services }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "Azure SSH secrets not configured yet; skipping remote deploy."
+            exit 0
+          fi
+
+          # Check if VM SSH port 22 is reachable (handles scheduled off-hours 00:00-07:00 VN cleanly)
+          vm_reachable=0
+          for _probe in 1 2; do
+            if timeout 5 bash -c "exec 3<>/dev/tcp/${SSH_HOST}/22" 2>/dev/null; then
+              vm_reachable=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$vm_reachable" -ne 1 ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "ERROR: Azure VM (${SSH_HOST}:22) is unreachable. Start the VM first via Azure Portal or Azure VM Schedule workflow." >&2
+              exit 1
+            else
+              echo "NOTICE: Azure VM (${SSH_HOST}:22) is currently stopped (off-hours schedule). Images are pushed to GHCR; skipping live deploy."
+              exit 0
+            fi
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          host_keys=""
+          for _ks in 1 2 3; do
+            host_keys="$(ssh-keyscan -T 10 -H "$SSH_HOST" 2>/dev/null || true)"
+            if [ -n "$host_keys" ]; then
+              printf '%s\n' "$host_keys" >> ~/.ssh/known_hosts
+              break
+            fi
+            echo "WARN: ssh-keyscan returned empty (attempt ${_ks}/3); retrying in 5s..." >&2
+            sleep 5
+          done
+          if [ -z "$host_keys" ]; then
+            echo "ERROR: Failed to fetch SSH host keys for ${SSH_HOST} after 3 attempts." >&2
+            exit 1
+          fi
+
+          SSH_OPTS=(-i ~/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+          SSH_RSYNC_CMD="ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
+          STAGE_DIR="/tmp/mekong-cd-stage-${GITHUB_RUN_ID}"
+
+          # Ensure staged target directories exist (Data Mekong-Auto has a space)
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "mkdir -p '${STAGE_DIR}/devops' '${STAGE_DIR}/Data Mekong-Auto/postgresql'"
+
+          # Sync deployment descriptors & SQL migrations into staging directory first
+          # so deploy-azure-release.sh can snapshot the live config before overwriting.
+          rsync -azs --delete \
+            --exclude='.env' \
+            --exclude='backups/' \
+            -e "$SSH_RSYNC_CMD" \
+            devops/ "${SSH_USER}@${SSH_HOST}:${STAGE_DIR}/devops/"
+
+          rsync -azs --delete \
+            -e "$SSH_RSYNC_CMD" \
+            "Data Mekong-Auto/postgresql/" "${SSH_USER}@${SSH_HOST}:${STAGE_DIR}/Data Mekong-Auto/postgresql/"
+
+          REMOTE_CMD=$(printf 'sed -i '\''s/\\r$//'\'' %q/devops/scripts/deploy-azure-release.sh && chmod +x %q/devops/scripts/deploy-azure-release.sh && exec bash %q/devops/scripts/deploy-azure-release.sh --mode ghcr --stage-dir %q --new-tag %q --ghcr-user %q --ghcr-token-stdin --base-domain %q --changed-services %q --unchanged-services %q --sql-changed auto' \
+            "$STAGE_DIR" "$STAGE_DIR" "$STAGE_DIR" "$STAGE_DIR" "$NEW_TAG" "$GHCR_USER" "$BASE_DOMAIN" "$CHANGED_SERVICES" "$UNCHANGED_SERVICES")
+
+          printf '%s\n' "$GHCR_TOKEN" | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" "$REMOTE_CMD"

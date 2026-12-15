@@ -11,6 +11,7 @@ public final class RoleRouteResolver {
             Map.entry("SALES_MANAGER", "/admin/sales-manager"),
             Map.entry("CAR_SALES_STAFF", "/staff/sales/leads"),
             Map.entry("SERVICE_ADVISOR", "/staff/service/reception"),
+            Map.entry("WARRANTY_SPECIALIST", "/staff/service/warranty"),
             Map.entry("FOREMAN_QC", "/staff/service/kanban"),
             Map.entry("TECHNICIAN", "/staff/service/tasks"),
             Map.entry("WAREHOUSE_STAFF", "/staff/parts/inventory"),

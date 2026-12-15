@@ -17,12 +17,16 @@ public record AppointmentHistoryResponseDTO(
         String actorIdentifier,
         String actorRole,
         String reason,
-        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime changedAt) {
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime changedAt,
+        Integer earlyMinutes,
+        Integer lateMinutes,
+        String punctualityStatus) {
 
     public static AppointmentHistoryResponseDTO from(AppointmentHistory history) {
         return new AppointmentHistoryResponseDTO(
                 history.getId(), history.getEventType(), history.getPreviousStatus(), history.getNewStatus(),
                 history.getPreviousScheduledTime(), history.getNewScheduledTime(),
-                history.getActorIdentifier(), history.getActorRole(), history.getReason(), history.getChangedAt());
+                history.getActorIdentifier(), history.getActorRole(), history.getReason(), history.getChangedAt(),
+                history.getEarlyMinutes(), history.getLateMinutes(), history.getPunctualityStatus());
     }
 }

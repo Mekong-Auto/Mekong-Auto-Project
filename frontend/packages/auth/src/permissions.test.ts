@@ -33,7 +33,15 @@ describe('RBAC theo mô hình vận hành', () => {
   it('Cố vấn dịch vụ không có quyền truy cập chức năng báo giá kinh doanh', () => {
     const permissions = permissionsForRoles(['SERVICE_ADVISOR']);
     expect(permissions).toContain('JOB_CARD_VIEW');
+    expect(permissions).toContain('WARRANTY_CLAIM_MANAGE');
     expect(permissions).not.toContain('LEAD_VIEW');
+    expect(permissions).not.toContain('QUOTE_CREATE');
+  });
+
+  it('Chuyên viên bảo hành có quyền xử lý bảo hành và triệu hồi', () => {
+    const permissions = permissionsForRoles(['WARRANTY_SPECIALIST']);
+    expect(permissions).toContain('WARRANTY_CLAIM_MANAGE');
+    expect(permissions).toContain('RECALL_MANAGE');
     expect(permissions).not.toContain('QUOTE_CREATE');
   });
 });

@@ -1,10 +1,11 @@
 # Danh sách Tài khoản & Mật khẩu cho từng Role (Mekong Auto 3S)
 
-Tài liệu này tổng hợp toàn bộ **11 vai trò (Role)** và **13 tài khoản mẫu** có sẵn trong cơ sở dữ liệu `mekong_identity` (`Data Mekong-Auto/postgresql/01_identity.sql`).
+Tài liệu này tổng hợp toàn bộ **12 vai trò (Role)** và **14 tài khoản mẫu** có sẵn trong cơ sở dữ liệu `mekong_identity` (`Data Mekong-Auto/postgresql/01_identity.sql`).
 
 - **Mật khẩu mặc định chung cho tất cả tài khoản mẫu:** `MekongAuto@2026`
-- **Cổng đăng nhập Nội bộ (`INTERNAL`):** `http://localhost:5174/login` (`POST /api/v1/auth/internal/login`)
-- **Cổng đăng nhập Khách hàng (`CUSTOMER`):** `http://localhost:5173/login` (`POST /api/v1/auth/customer/login`)
+- **Cổng Quản trị (`ADMIN`: System Admin, GM, Sales Manager):** `http://localhost:5175/login` (`POST /api/v1/auth/internal/login`)
+- **Cổng Nhân sự vận hành (`STAFF`):** `http://localhost:5174/login` (`POST /api/v1/auth/internal/login`)
+- **Cổng Khách hàng (`CUSTOMER`):** `http://localhost:5173/login` (`POST /api/v1/auth/customer/login`)
 
 > **Lưu ý:** Khách hàng cũng có thể tự đăng ký tài khoản mới tại `http://localhost:5173/register` và xác thực OTP, hoặc dùng Email / SĐT / Username để đăng nhập.
 
@@ -25,6 +26,7 @@ Tài liệu này tổng hợp toàn bộ **11 vai trò (Role)** và **13 tài kh
 | 9 | `ROLE_WAREHOUSE_STAFF` | Thủ kho phụ tùng | `parts.wh` | `parts.wh@mekongauto.vn` | `0901000111` | `MekongAuto@2026` | `PARTS_STOCK_MANAGE`, `PARTS_ISSUE`, `PARTS_BACKORDER_CREATE` |
 | 10 | `ROLE_VEHICLE_WAREHOUSE` | Thủ kho xe (PDI) | `vehicle.wh` | `vehicle.wh@mekongauto.vn` | `0901000109` | `MekongAuto@2026` | `VEHICLE_PDI`, `VEHICLE_INVENTORY_MANAGE` |
 | 11 | `ROLE_FINANCE_CASHIER` | Kế toán / Thủ quỹ | `finance.cashier` | `cashier@mekongauto.vn` | `0901000110` | `MekongAuto@2026` | `FINANCE_RECEIVE`, `INVOICE_CLEAR` |
+| 12 | `ROLE_WARRANTY_SPECIALIST` | Chuyên viên bảo hành | `warranty` | `warranty@mekongauto.vn` | `0901000112` | `MekongAuto@2026` | `WARRANTY_CLAIM_MANAGE`, `RECALL_CAMPAIGN_MANAGE`, `SERVICE_INTAKE`, `PARTS_ISSUE` |
 
 ---
 

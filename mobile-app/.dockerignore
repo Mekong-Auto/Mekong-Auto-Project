@@ -1,0 +1,39 @@
+# Dependencies and Expo/native build artifacts
+node_modules/
+**/node_modules/
+.expo/
+dist/
+dist-apk/
+web-build/
+.kotlin/
+android/
+ios/
+*.tsbuildinfo
+
+# Version control, docs, tests and local agent metadata
+.git/
+.gitignore
+*.md
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.metro-health-check*
+tests/
+
+# Local environment files, certificates and signing keys
+.env
+.env.*
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+
+# IDE and OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
