@@ -2,9 +2,13 @@ package com.mekong.sales.client;
 
 import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.exception.QuotationException;
+import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
+import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
 
@@ -28,6 +32,21 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             WHERE v.variant_id = ?
             """;
 
+    private static final String FIND_ACTIVE_MODELS = """
+            SELECT model_id, model_code, model_name, segment, manufacturer
+            FROM public.vehicle_models
+            WHERE is_active = TRUE
+            ORDER BY model_name, model_id
+            """;
+
+    private static final String FIND_ACTIVE_VARIANTS_BY_MODEL = """
+            SELECT v.variant_id, v.model_id, v.variant_name, v.listed_price
+            FROM public.vehicle_variants v
+            JOIN public.vehicle_models m ON m.model_id = v.model_id
+            WHERE v.model_id = ? AND v.is_active = TRUE AND m.is_active = TRUE
+            ORDER BY v.variant_name, v.variant_id
+            """;
+
     private final DataSource dataSource;
 
     public DevJdbcVehicleClient(DataSource dataSource) {
@@ -43,7 +62,11 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             }
             // Verify the exact projection and catalog joins before enabling the feature.
             if (needsVin) find(connection, "");
-            if (quotationsEnabled) findVariant(connection, 0);
+            if (quotationsEnabled) {
+                findVariant(connection, 0);
+                listModels(connection);
+                listVariantsByModelId(connection, 0);
+            }
         }
     }
 
@@ -62,6 +85,53 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             return findVariant(connection, variantId);
         } catch (SQLException failure) {
             throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Override
+    public List<VehicleCatalogModelResponse> listModels() {
+        try (Connection connection = dataSource.getConnection()) {
+            return listModels(connection);
+        } catch (SQLException failure) {
+            throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Override
+    public List<VehicleCatalogVariantResponse> listVariantsByModelId(int modelId) {
+        try (Connection connection = dataSource.getConnection()) {
+            return listVariantsByModelId(connection, modelId);
+        } catch (SQLException failure) {
+            throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    private static List<VehicleCatalogModelResponse> listModels(Connection connection) throws SQLException {
+        try (PreparedStatement lookup = readQuery(connection, FIND_ACTIVE_MODELS);
+             var rows = lookup.executeQuery()) {
+            List<VehicleCatalogModelResponse> models = new ArrayList<>();
+            while (rows.next()) {
+                models.add(new VehicleCatalogModelResponse(
+                        rows.getInt(1), rows.getString(2), rows.getString(3), rows.getString(4), rows.getString(5)));
+            }
+            return List.copyOf(models);
+        }
+    }
+
+    private static List<VehicleCatalogVariantResponse> listVariantsByModelId(
+            Connection connection,
+            int modelId
+    ) throws SQLException {
+        try (PreparedStatement lookup = readQuery(connection, FIND_ACTIVE_VARIANTS_BY_MODEL)) {
+            lookup.setInt(1, modelId);
+            try (var rows = lookup.executeQuery()) {
+                List<VehicleCatalogVariantResponse> variants = new ArrayList<>();
+                while (rows.next()) {
+                    variants.add(new VehicleCatalogVariantResponse(
+                            rows.getInt(1), rows.getInt(2), rows.getString(3), rows.getBigDecimal(4)));
+                }
+                return List.copyOf(variants);
+            }
         }
     }
 

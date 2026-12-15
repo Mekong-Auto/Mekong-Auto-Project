@@ -8,6 +8,7 @@ export type SalesPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'FINANCING' | 'OTHER
 export interface CustomerSalesContract {
   id: string;
   contractNumber: string;
+  quotationId?: string | null;
   customerId: string;
   leadId: string;
   salesStaffId: string;
@@ -61,6 +62,29 @@ export async function listCustomerContracts(
       'contracts',
       new URLSearchParams({
         customerId,
+        page: String(page),
+        pageSize: '100',
+        sort: 'createdAt,desc',
+      }),
+      accessToken,
+      'hợp đồng',
+    );
+  const firstPage = await getContractPage(1);
+  if (firstPage.meta.totalPages <= 1) return firstPage;
+
+  const otherPages = await Promise.all(
+    Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) => getContractPage(index + 2)),
+  );
+  return { items: [...firstPage.items, ...otherPages.flatMap((page) => page.items)], meta: firstPage.meta };
+}
+
+export async function listAllSalesContracts(
+  accessToken: string,
+): Promise<PageResult<CustomerSalesContract>> {
+  const getContractPage = (page: number) =>
+    getPage<CustomerSalesContract>(
+      'contracts',
+      new URLSearchParams({
         page: String(page),
         pageSize: '100',
         sort: 'createdAt,desc',
