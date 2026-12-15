@@ -65,6 +65,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/services/admin/service-bays/*/active")
+                                .hasAnyRole("FOREMAN_QC", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers("/api/v1/services/admin/**")
                                 .hasAnyRole("ADMIN", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/public/recalls/check/**").permitAll()

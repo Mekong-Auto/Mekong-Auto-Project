@@ -22,7 +22,7 @@ public class ResourceAvailabilityService {
 
     private static final List<String> OCCUPYING_STATUSES = List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final List<String> OCCUPYING_JOB_CARD_STATUSES =
-            List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING");
+            List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED");
 
     private final JobCardRepository jobCardRepository;
     private final ServiceBayRepository serviceBayRepository;

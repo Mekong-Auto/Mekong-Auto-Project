@@ -42,7 +42,7 @@ public class AdminMasterDataController {
     }
 
     @PatchMapping("/service-bays/{id}/active")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('FOREMAN_QC','SERVICE_MANAGER','ADMIN','SYSTEM_ADMIN')")
     public ServiceBay setBayActive(@PathVariable(name = "id") Short id,
                                    @RequestBody AdminMasterDataRequests.ActiveRequest request) {
         return service.setBayActive(id, request.active());

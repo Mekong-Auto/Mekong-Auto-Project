@@ -402,7 +402,10 @@ class ReceptionServiceTest {
         assertEquals("HALF", result.fuelLevel());
         assertEquals(12000, result.odometerAtReception());
         assertFalse(result.exteriorChecklist().isEmpty());
-        verify(historyRepository).save(any());
+        ArgumentCaptor<ReceptionStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(ReceptionStatusHistory.class);
+        verify(historyRepository).save(historyCaptor.capture());
+        assertEquals("Khách đã ký xác nhận bàn giao", historyCaptor.getValue().getReason());
     }
 
     @Test

@@ -2,7 +2,9 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardListResponse;
+import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.entity.JobTask;
@@ -10,6 +12,7 @@ import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
@@ -35,6 +38,7 @@ class JobCardResponseMapperTest {
     private static final ZoneOffset VIETNAM_OFFSET = ZoneOffset.ofHours(7);
 
     private final JobTaskRepository taskRepository = mock(JobTaskRepository.class);
+    private final CustomerVehicleRepository customerVehicleRepository = mock(CustomerVehicleRepository.class);
     private final ServiceBayRepository bayRepository = mock(ServiceBayRepository.class);
     private final WorkshopPersonnelRepository personnelRepository = mock(WorkshopPersonnelRepository.class);
     private final JobCardStatusHistoryRepository historyRepository =
@@ -43,7 +47,7 @@ class JobCardResponseMapperTest {
     private final JobCardIntakePhotoRepository intakePhotoRepository = mock(JobCardIntakePhotoRepository.class);
     private final MinioStorageService minioStorageService = mock(MinioStorageService.class);
     private final JobCardResponseMapper mapper = new JobCardResponseMapper(
-            taskRepository, bayRepository, personnelRepository, historyRepository,
+            taskRepository, customerVehicleRepository, bayRepository, personnelRepository, historyRepository,
             quotationRepository, intakePhotoRepository, minioStorageService);
 
     @Test
@@ -195,14 +199,25 @@ class JobCardResponseMapperTest {
     @Test
     void mapsListResponsesWithBatchedSummaryDataAndWithoutDetailCollections() {
         UUID jobCardId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
         JobCard card = new JobCard();
         card.setId(jobCardId);
         card.setStatus("IN_PROGRESS");
         card.setVin("RL4BZ3CDX00000001");
+        card.setCustomerId(customerId);
         card.setJobCardNumber("JC-001");
         when(taskRepository.findByJobCardIdIn(List.of(jobCardId))).thenReturn(List.of());
         when(bayRepository.findAllById(ArgumentMatchers.<Iterable<Short>>any())).thenReturn(List.of());
         when(personnelRepository.findAllById(ArgumentMatchers.<Iterable<UUID>>any())).thenReturn(List.of());
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin(card.getVin());
+        vehicle.setCustomerId(customerId);
+        vehicle.setCustomerName("Nguyễn An");
+        vehicle.setCustomerPhone("0901234567");
+        vehicle.setBrand("Mekong");
+        vehicle.setModel("M1");
+        vehicle.setLicensePlate("51A-12345");
+        when(customerVehicleRepository.findByVinIn(List.of(card.getVin()))).thenReturn(List.of(vehicle));
 
         var responses = mapper.toListResponses(
                 new PageImpl<>(List.of(card), PageRequest.of(0, 50), 1));
@@ -211,12 +226,57 @@ class JobCardResponseMapperTest {
         assertEquals(jobCardId, response.id());
         assertEquals("JC-001", response.jobCardNumber());
         assertEquals("RL4BZ3CDX00000001", response.vin());
+        assertEquals("Nguyễn An", response.customerName());
+        assertEquals("0901234567", response.customerPhone());
+        assertEquals("Mekong M1", response.vehicleModel());
+        assertEquals("51A-12345", response.licensePlate());
         verify(taskRepository).findByJobCardIdIn(List.of(jobCardId));
+        verify(customerVehicleRepository).findByVinIn(List.of(card.getVin()));
         verify(historyRepository, org.mockito.Mockito.never())
                 .findByJobCardIdInOrderByChangedAtAscIdAsc(org.mockito.ArgumentMatchers.anyList());
         verify(quotationRepository, org.mockito.Mockito.never()).findByJobCardIdIn(
                 org.mockito.ArgumentMatchers.anyList());
         verify(intakePhotoRepository, org.mockito.Mockito.never())
                 .findByJobCardIdInOrderByCreatedAtAsc(org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void enrichesChangeLogsWithTaskAndActorDetails() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        JobTask task = new JobTask();
+        task.setId(taskId);
+        task.setTaskName("Thay má phanh");
+        when(taskRepository.findAllById(List.of(taskId))).thenReturn(List.of(task));
+
+        WorkshopPersonnel advisor = new WorkshopPersonnel(
+                UUID.randomUUID(), "Cố vấn An", "SERVICE_ADVISOR", "advisor.login");
+        when(personnelRepository.findByLoginUsernameIn(List.of("advisor.login"))).thenReturn(List.of(advisor));
+        when(personnelRepository.findAllById(List.of(customerId))).thenReturn(List.of());
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setCustomerId(customerId);
+        vehicle.setCustomerName("Khách hàng Bình");
+        when(customerVehicleRepository.findByCustomerIdIn(List.of(customerId))).thenReturn(List.of(vehicle));
+
+        JobCardChangeLog staffChange = new JobCardChangeLog();
+        staffChange.setId(UUID.randomUUID());
+        staffChange.setJobCardId(jobCardId);
+        staffChange.setJobTaskId(taskId);
+        staffChange.setChangedBy("advisor.login");
+        staffChange.setActionType("TASK_UPDATED");
+        JobCardChangeLog customerChange = new JobCardChangeLog();
+        customerChange.setId(UUID.randomUUID());
+        customerChange.setJobCardId(jobCardId);
+        customerChange.setChangedBy(customerId.toString());
+        customerChange.setActionType("TASK_APPROVAL_UPDATED");
+
+        var responses = mapper.toChangeLogResponses(List.of(staffChange, customerChange));
+
+        assertEquals("Thay má phanh", responses.get(0).taskName());
+        assertEquals("Cố vấn An", responses.get(0).changedByName());
+        assertEquals("SERVICE_ADVISOR", responses.get(0).changedByRole());
+        assertEquals("Khách hàng Bình", responses.get(1).changedByName());
+        assertEquals("CUSTOMER", responses.get(1).changedByRole());
     }
 }

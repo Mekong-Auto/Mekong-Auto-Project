@@ -23,6 +23,7 @@ import java.util.List;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -73,6 +74,30 @@ class AdminMasterDataControllerSecurityTest {
                 .andExpect(status().isForbidden());
 
         verify(service, times(1)).saveBay(eq((short) 7), any());
+    }
+
+    @Test
+    void foremanServiceManagerAdminAndSystemAdminCanToggleServiceBay() throws Exception {
+        ServiceBay bay = new ServiceBay();
+        bay.setId((short) 7);
+        bay.setBayNumber("BAY-07");
+        bay.setActive(false);
+        when(service.setBayActive((short) 7, false)).thenReturn(bay);
+
+        for (String role : List.of("FOREMAN_QC", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN")) {
+            mockMvc.perform(patch("/api/v1/services/admin/service-bays/7/active")
+                            .with(user(role.toLowerCase()).roles(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"active\":false}"))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(patch("/api/v1/services/admin/service-bays/7/active")
+                        .with(user("advisor").roles("SERVICE_ADVISOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false}"))
+                .andExpect(status().isForbidden());
+
+        verify(service, times(4)).setBayActive((short) 7, false);
     }
 
     @Test
@@ -142,6 +167,10 @@ class AdminMasterDataControllerSecurityTest {
                     User.withUsername("technician").password("{noop}password").roles("TECHNICIAN").build(),
                     User.withUsername("customer").password("{noop}password").roles("CUSTOMER").build(),
                     User.withUsername("foreman").password("{noop}password").roles("FOREMAN_QC").build(),
+                    User.withUsername("service_manager").password("{noop}password")
+                            .roles("SERVICE_MANAGER").build(),
+                    User.withUsername("system_admin").password("{noop}password")
+                            .roles("SYSTEM_ADMIN").build(),
                     User.withUsername("warranty").password("{noop}password")
                             .roles("WARRANTY_SPECIALIST").build());
         }

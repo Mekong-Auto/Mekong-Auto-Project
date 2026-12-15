@@ -1265,6 +1265,7 @@ class JobCardServiceTest {
         jobCard.setIntakeOdometer(10000);
         jobCard.setFuelLevel("QUARTER");
         jobCard.setInitialSymptoms("Engine noise");
+        LocalDateTime promisedAt = LocalDateTime.of(2026, 12, 12, 16, 30);
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
         when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC"))
                 .thenReturn(Optional.of(personnel(foremanId, "FOREMAN_QC")));
@@ -1272,15 +1273,17 @@ class JobCardServiceTest {
 
         JobCard updated = jobCardService.updateDetails(jobCardId,
                 new com.mekong.workshop.dto.JobCardUpdateRequest(
-                        foremanId, 12000, "HALF", "Brake vibration"), "advisor");
+                        foremanId, 12000, "HALF", "Brake vibration", null, promisedAt), "advisor");
 
         assertEquals(foremanId, updated.getForemanId());
         assertEquals(12000, updated.getIntakeOdometer());
         assertEquals("HALF", updated.getFuelLevel());
         assertEquals("Brake vibration", updated.getInitialSymptoms());
+        assertEquals(promisedAt, updated.getPromisedAt());
         ArgumentCaptor<JobCardChangeLog> changes = ArgumentCaptor.forClass(JobCardChangeLog.class);
-        verify(changeLogRepository, times(4)).save(changes.capture());
+        verify(changeLogRepository, times(5)).save(changes.capture());
         assertTrue(changes.getAllValues().stream().allMatch(change -> "RO_UPDATED".equals(change.getActionType())));
+        assertTrue(changes.getAllValues().stream().anyMatch(change -> "promised_at".equals(change.getFieldName())));
     }
 
     @Test
@@ -1510,6 +1513,31 @@ class JobCardServiceTest {
         assertEquals(quotation.getTotalLaborCost().add(quotation.getTotalPartsCost()), invoice.subtotal());
         assertEquals(jobCardId, invoice.jobCardId());
         verify(jobCardRepository).save(jobCard);
+    }
+
+    @Test
+    void invoiceCanBeReadAfterCheckoutAndNotBefore() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "PAYMENT_PENDING");
+        card.setJobCardNumber("JC-2026-001");
+        card.setBillingMode("WARRANTY_ONLY");
+        JobTask policyTask = new JobTask();
+        policyTask.setBillingParty("WARRANTY");
+        policyTask.setStatus("FINISHED");
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(policyTask));
+
+        InvoiceDTO invoice = jobCardService.getInvoice(jobCardId);
+
+        assertEquals("SRV-JC-2026-001", invoice.invoiceNumber());
+        assertEquals(jobCardId, invoice.jobCardId());
+        assertEquals(BigDecimal.ZERO.setScale(2), invoice.totalAmount());
+
+        card.setStatus("QC_PASSED");
+        BusinessException exception = assertThrows(
+                BusinessException.class, () -> jobCardService.getInvoice(jobCardId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        assertEquals("INVOICE_NOT_FOUND", exception.getCode());
     }
 
     @Test
