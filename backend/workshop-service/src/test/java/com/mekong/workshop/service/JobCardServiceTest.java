@@ -491,18 +491,28 @@ class JobCardServiceTest {
         var pageable = PageRequest.of(2, 25);
         var expected = new PageImpl<>(List.of(jobCard(UUID.randomUUID(), "IN_PROGRESS")), pageable, 61);
         when(jobCardRepository.findVisibleForList(
-                eq("ALL"), eq(null), eq(null), eq("RL4BZ3CDX00000001"), eq("IN_PROGRESS"),
-                eq(fromDate.atStartOfDay()), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
-                any(LocalDateTime.class), anyList(), eq(pageable))).thenReturn(expected);
+                eq("ALL"),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(true), eq("RL4BZ3CDX00000001"),
+                eq(true), eq("IN_PROGRESS"),
+                eq(true), eq(fromDate.atStartOfDay()),
+                eq(true), eq(toDate.plusDays(1).atStartOfDay()),
+                eq(true), any(LocalDateTime.class), anyList(), eq(pageable))).thenReturn(expected);
 
         assertSame(expected, jobCardService.getVisibleForList(
                 manager, "RL4BZ3CDX00000001", " in_progress ", fromDate, toDate,
                 false, pageable));
 
         verify(jobCardRepository).findVisibleForList(
-                eq("ALL"), eq(null), eq(null), eq("RL4BZ3CDX00000001"), eq("IN_PROGRESS"),
-                eq(fromDate.atStartOfDay()), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
-                any(LocalDateTime.class), anyList(), eq(pageable));
+                eq("ALL"),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(true), eq("RL4BZ3CDX00000001"),
+                eq(true), eq("IN_PROGRESS"),
+                eq(true), eq(fromDate.atStartOfDay()),
+                eq(true), eq(toDate.plusDays(1).atStartOfDay()),
+                eq(true), any(LocalDateTime.class), anyList(), eq(pageable));
     }
 
     private JobTask dispatchTask(UUID jobCardId, String status, String approvalStatus) {

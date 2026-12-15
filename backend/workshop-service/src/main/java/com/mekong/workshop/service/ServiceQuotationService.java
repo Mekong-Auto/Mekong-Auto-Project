@@ -178,7 +178,7 @@ public class ServiceQuotationService {
         String normalizedVin = vin == null || vin.isBlank()
                 ? "%" : "%" + vin.trim().toUpperCase(java.util.Locale.ROOT) + "%";
         return quotationRepository.findStaffSummaries(
-                normalizedStatus != null, normalizedStatus,
+                normalizedStatus != null, normalizedStatus == null ? "" : normalizedStatus,
                 jobCardId != null, jobCardId,
                 normalizedVin,
                 fromTime != null, fromTime,

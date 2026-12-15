@@ -1295,8 +1295,14 @@ public class JobCardService {
         boolean explicitlyFiltered = normalizedStatus != null || fromAt != null || toExclusive != null
                 || (vin != null && !vin.isBlank());
         return jobCardRepository.findVisibleForList(
-                roleScope, personnelId, customerId, vin == null || vin.isBlank() ? null : vin.trim(),
-                normalizedStatus, fromAt, toExclusive, includeHistorical || explicitlyFiltered,
+                roleScope,
+                personnelId == null ? java.util.UUID.fromString("00000000-0000-0000-0000-000000000000") : personnelId,
+                customerId == null ? java.util.UUID.fromString("00000000-0000-0000-0000-000000000000") : customerId,
+                vin != null && !vin.isBlank(), vin == null || vin.isBlank() ? "" : vin.trim().toUpperCase(java.util.Locale.ROOT),
+                normalizedStatus != null, normalizedStatus == null ? "" : normalizedStatus,
+                fromAt != null, fromAt == null ? LocalDateTime.of(1970, 1, 1, 0, 0) : fromAt,
+                toExclusive != null, toExclusive == null ? LocalDateTime.of(2100, 1, 1, 0, 0) : toExclusive,
+                includeHistorical || explicitlyFiltered,
                 LocalDateTime.now(VIETNAM_ZONE).minusDays(LIST_RECENT_DAYS),
                 LIST_ACTIVE_STATUSES, pageable);
     }

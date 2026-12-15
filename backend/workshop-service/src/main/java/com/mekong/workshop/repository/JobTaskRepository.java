@@ -28,16 +28,17 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
                           or card.leadTechnicianId = :authenticatedTechnicianId
                           or card.helperTechnicianId = :authenticatedTechnicianId))
                     or (:technicianMode = false
-                        and (:requestedTechnicianId is null
+                        and (:filterByRequestedTechnician = false
                              or task.technicianId = :requestedTechnicianId))
                   )
-              and (:status is null or upper(task.status) = upper(:status))
-              and (:fromAt is null or card.createdAt >= :fromAt)
-              and (:toExclusive is null or card.createdAt < :toExclusive)
+              and (:filterByStatus = false or task.status = :status)
+              and (:filterByFromAt = false or card.createdAt >= :fromAt)
+              and (:filterByToExclusive = false or card.createdAt < :toExclusive)
               and (:includeHistorical = true
-                   or :status is not null
-                   or :fromAt is not null
-                   or :toExclusive is not null
+                   or :filterByStatus = true
+                   or :filterByFromAt = true
+                   or :filterByToExclusive = true
+                   or :filterByRequestedTechnician = true
                    or task.status in :activeStatuses
                    or card.createdAt >= :recentCutoff)
               and (:technicianMode = false or task.status in :technicianVisibleStatuses)
@@ -47,8 +48,12 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
             @Param("requestedTechnicianId") UUID requestedTechnicianId,
             @Param("authenticatedTechnicianId") UUID authenticatedTechnicianId,
             @Param("technicianMode") boolean technicianMode,
+            @Param("filterByRequestedTechnician") boolean filterByRequestedTechnician,
+            @Param("filterByStatus") boolean filterByStatus,
             @Param("status") String status,
+            @Param("filterByFromAt") boolean filterByFromAt,
             @Param("fromAt") LocalDateTime fromAt,
+            @Param("filterByToExclusive") boolean filterByToExclusive,
             @Param("toExclusive") LocalDateTime toExclusive,
             @Param("includeHistorical") boolean includeHistorical,
             @Param("recentCutoff") LocalDateTime recentCutoff,

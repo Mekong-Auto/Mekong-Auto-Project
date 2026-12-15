@@ -439,8 +439,11 @@ class JobTaskServiceTest {
         var pageable = PageRequest.of(1, 10);
         var expected = new PageImpl<JobTask>(List.of(), pageable, 11);
         when(jobTaskRepository.findTechnicianTasksForList(
-                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), eq(false),
-                eq("FINISHED"), eq(fromDate.atStartOfDay()), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")), eq(false),
+                eq(false), eq(true), eq("FINISHED"),
+                eq(true), eq(fromDate.atStartOfDay()),
+                eq(true), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
                 any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
                 eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")), eq(pageable)))
                 .thenReturn(expected);
@@ -451,8 +454,11 @@ class JobTaskServiceTest {
         assertEquals(11, result.getTotalElements());
         assertEquals(1, result.getNumber());
         verify(jobTaskRepository).findTechnicianTasksForList(
-                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), eq(false),
-                eq("FINISHED"), eq(fromDate.atStartOfDay()), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")), eq(false),
+                eq(false), eq(true), eq("FINISHED"),
+                eq(true), eq(fromDate.atStartOfDay()),
+                eq(true), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
                 any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
                 eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")), eq(pageable));
     }

@@ -44,7 +44,7 @@ public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotati
             LEFT JOIN CustomerVehicle vehicle ON vehicle.vin = card.vin
             WHERE (:filterByStatus = false OR quotation.status = :status)
               AND (:filterByJobCard = false OR card.id = :jobCardId)
-              AND UPPER(card.vin) LIKE UPPER(:vin)
+              AND UPPER(card.vin) LIKE :vin
               AND (:filterByFromTime = false OR quotation.createdAt >= :fromTime)
               AND (:filterByToTime = false OR quotation.createdAt <= :toTime)
             ORDER BY CASE WHEN quotation.createdAt IS NULL THEN 1 ELSE 0 END,

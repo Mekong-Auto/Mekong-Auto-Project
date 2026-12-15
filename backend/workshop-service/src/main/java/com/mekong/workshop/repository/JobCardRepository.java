@@ -19,14 +19,15 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     @Query("""
             select card from JobCard card
-            where (:vin is null or card.vin = :vin)
-              and (:status is null or upper(card.status) = upper(:status))
-              and (:fromAt is null or card.createdAt >= :fromAt)
-              and (:toExclusive is null or card.createdAt < :toExclusive)
+            where (:filterByVin = false or card.vin = :vin)
+              and (:filterByStatus = false or card.status = :status)
+              and (:filterByFromAt = false or card.createdAt >= :fromAt)
+              and (:filterByToExclusive = false or card.createdAt < :toExclusive)
               and (:includeHistorical = true
-                   or :status is not null
-                   or :fromAt is not null
-                   or :toExclusive is not null
+                   or :filterByStatus = true
+                   or :filterByFromAt = true
+                   or :filterByToExclusive = true
+                   or :filterByVin = true
                    or card.status in :activeStatuses
                    or card.createdAt >= :recentCutoff)
               and (
@@ -50,9 +51,13 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
             @Param("roleScope") String roleScope,
             @Param("personnelId") UUID personnelId,
             @Param("customerId") UUID customerId,
+            @Param("filterByVin") boolean filterByVin,
             @Param("vin") String vin,
+            @Param("filterByStatus") boolean filterByStatus,
             @Param("status") String status,
+            @Param("filterByFromAt") boolean filterByFromAt,
             @Param("fromAt") LocalDateTime fromAt,
+            @Param("filterByToExclusive") boolean filterByToExclusive,
             @Param("toExclusive") LocalDateTime toExclusive,
             @Param("includeHistorical") boolean includeHistorical,
             @Param("recentCutoff") LocalDateTime recentCutoff,

@@ -403,7 +403,7 @@ class ServiceQuotationSendTest {
         service.listForStaff(null, null, null, null, null, authentication);
 
         verify(quotationRepository).findStaffSummaries(
-                false, null, false, null, "%", false, null, false, null);
+                false, "", false, null, "%", false, null, false, null);
     }
 
     @Test
