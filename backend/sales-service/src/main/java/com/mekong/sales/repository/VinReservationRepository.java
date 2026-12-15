@@ -4,6 +4,7 @@ import com.mekong.sales.entity.VinReservation;
 import com.mekong.sales.entity.VinReservationStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.*;
@@ -13,6 +14,7 @@ public interface VinReservationRepository extends JpaRepository<VinReservation, 
     Optional<VinReservation> findByIdAndSalesStaffId(UUID id, UUID staff);
     boolean existsByQuotationIdAndStatusIn(UUID quotationId, Collection<VinReservationStatus> statuses);
     boolean existsByVinAndStatusIn(String vin, Collection<VinReservationStatus> statuses);
+    List<VinReservation> findAllByVinInAndStatusIn(Collection<String> vins, Collection<VinReservationStatus> statuses);
 
     boolean existsByDepositIdAndIdNot(UUID depositId, UUID id);
 

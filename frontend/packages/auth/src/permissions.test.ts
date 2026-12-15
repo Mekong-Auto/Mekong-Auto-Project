@@ -8,9 +8,16 @@ describe('RBAC theo mô hình vận hành', () => {
     expect(permissions).toContain('LEAD_VIEW');
     expect(permissions).not.toContain('QUOTE_CREATE');
     expect(permissions).toContain('JOB_CARD_VIEW');
+    expect(permissions).toContain('VIN_HOLD');
     expect(permissions).not.toContain('JOB_CARD_UPDATE');
     expect(permissions).not.toContain('PARTS_ISSUE');
     expect(permissions).not.toContain('PAYMENT_CONFIRM');
+  });
+
+  it('thu ngân chỉ xem được danh sách giữ VIN', () => {
+    const permissions = permissionsForRoles(['FINANCE_CASHIER']);
+    expect(permissions).toContain('VIN_HOLD');
+    expect(permissions).not.toContain('LEAD_VIEW');
   });
 
   it('Quản trị hệ thống chỉ quản lý tài khoản và báo cáo', () => {
