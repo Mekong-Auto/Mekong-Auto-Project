@@ -46,7 +46,7 @@ export function TasksPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   // Cập nhật tiến độ hạng mục là việc của KTV; quản đốc/cố vấn chỉ theo dõi.
-  const canExecute = user?.roles.includes('TECHNICIAN') ?? false;
+  const canExecute = (user?.roles ?? []).some((role) => role === 'TECHNICIAN' || role === 'ROLE_TECHNICIAN');
   const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);

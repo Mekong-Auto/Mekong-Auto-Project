@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
@@ -9,12 +9,13 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock3,
-  GripVertical,
   LayoutGrid,
   Power,
   RefreshCw,
+  Timer,
   UserRound,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -32,7 +33,7 @@ import {
   type StaffJobTask,
   type StaffTechnician,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, Drawer, EmptyState, PageHeader, SearchInput, Segmented } from '@mekong/ui';
+import { Avatar, Badge, Button, Card, CardHead, Drawer, EmptyState, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { DropdownSelect } from '../../shared/components/dropdown-select';
@@ -40,14 +41,126 @@ import { FLOW_LANE_META, parseFlowMeta, REQUEST_MODE_LABEL } from '../../feature
 import { inspectionPackageOf } from '../../features/service/workflow/inspection';
 import { cn } from '@mekong/ui';
 
+const DONE_STATUSES = ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED', 'INSPECTION_COMPLETED'];
+
 const COLUMNS: Array<{ id: string; label: string; statuses: string[] }> = [
   // Cố vấn còn giữ hồ sơ tới khi khách duyệt báo giá — quản đốc không kéo các cột này.
   { id: 'advisor', label: 'Cố vấn xử lý', statuses: ['INTAKE', 'INSPECTING', 'QUOTED'] },
   { id: 'queue', label: 'Chờ phân công', statuses: ['CUSTOMER_APPROVED'] },
   { id: 'working', label: 'Đang thi công', statuses: ['IN_PROGRESS'] },
   { id: 'qc', label: 'Chờ QC', statuses: ['QC_PENDING', 'QC_PASSED'] },
-  { id: 'done', label: 'Hoàn tất', statuses: ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED', 'INSPECTION_COMPLETED'] },
+  { id: 'done', label: 'Hoàn tất', statuses: DONE_STATUSES },
 ];
+
+const COLUMN_ACCENT: Record<string, string> = {
+  advisor: 'bg-slate-400',
+  queue: 'bg-brand-500',
+  working: 'bg-amber-500',
+  qc: 'bg-emerald-500',
+};
+
+type BoardFilter = 'ALL' | 'TODAY' | 'URGENT' | 'MINE';
+
+const STATUS_ACCENT: Record<string, string> = {
+  neutral: 'bg-gray-300',
+  brand: 'bg-brand-500',
+  success: 'bg-emerald-500',
+  warn: 'bg-amber-500',
+  danger: 'bg-red-500',
+  dark: 'bg-ink',
+};
+
+const DONE_PREVIEW_COUNT = 5;
+
+function isUrgentJob(job: StaffJobCard): boolean {
+  return Boolean(job.promisedAt && new Date(job.promisedAt).getTime() - Date.now() < 2 * 60 * 60 * 1000);
+}
+
+function isTodayJob(job: StaffJobCard): boolean {
+  if (!job.promisedAt) return false;
+  const date = new Date(job.promisedAt);
+  if (Number.isNaN(date.getTime())) return false;
+  const now = new Date();
+  return (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  );
+}
+
+function isMineJob(job: StaffJobCard, fullName: string): boolean {
+  const name = fullName.trim();
+  if (!name) return false;
+  if (job.advisorName?.trim() === name) return true;
+  return (job.technicianNames ?? []).some((technician) => technician.trim() === name);
+}
+
+/** Giờ ngắn trên thẻ: hôm nay chỉ HH:mm, khác ngày thêm dd/MM. */
+function formatBoardTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const now = new Date();
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) return time;
+  return `${time} ${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function jobOwnerLabel(job: StaffJobCard): string {
+  const names = job.technicianNames ?? [];
+  if (names.length === 0) return job.advisorName ?? 'Chưa phân công';
+  if (names.length === 1) return names[0];
+  return `${names[0]} +${names.length - 1}`;
+}
+
+function formatCountdown(minutes: number): string {
+  if (minutes < 1440) return formatDurationMinutes(minutes);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  return hours > 0 ? `${days} ngày ${hours} giờ` : `${days} ngày`;
+}
+
+function promisedDeadline(job: StaffJobCard): { label: string; tone: 'danger' | 'warn' | 'neutral' } {
+  if (!job.promisedAt) return { label: 'Chưa hẹn giờ trả', tone: 'neutral' };
+  const promised = new Date(job.promisedAt);
+  if (Number.isNaN(promised.getTime())) return { label: 'Chưa hẹn giờ trả', tone: 'neutral' };
+  const minutes = Math.round((promised.getTime() - Date.now()) / 60000);
+  if (minutes < 0) return { label: `Quá hạn ${formatCountdown(-minutes)}`, tone: 'danger' };
+  if (minutes === 0) return { label: 'Đến giờ hẹn trả', tone: 'danger' };
+  return { label: `Còn ${formatCountdown(minutes)}`, tone: minutes <= 120 ? 'warn' : 'neutral' };
+}
+
+function DoneJobRow({ job, onOpen }: { job: StaffJobCard; onOpen: () => void }) {
+  const status = statusOf(job.status);
+  const lastHistory = job.statusHistory?.[job.statusHistory.length - 1]?.changedAt;
+  const finishedAt = job.endTime ?? job.handedOffAt ?? lastHistory ?? job.promisedAt ?? null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-mist/80"
+    >
+      <span className={cn('size-2 shrink-0 rounded-full', STATUS_ACCENT[status.tone] ?? 'bg-gray-300')} aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-mono text-[11px] font-bold text-ink">{job.jobCardNumber}</span>
+          <span className="min-w-0 truncate text-[11.5px]">
+            <VehicleLabel vin={job.vin} />
+          </span>
+        </span>
+        <span className="mt-0.5 block truncate text-[10.5px] text-muted">
+          {jobOwnerLabel(job)} · {status.label}
+        </span>
+      </span>
+      <span className="shrink-0 text-right text-[10.5px] whitespace-nowrap text-muted tabular-nums">
+        {finishedAt ? formatBoardTime(finishedAt) : '—'}
+      </span>
+    </button>
+  );
+}
 
 /** BE đi tuần tự từng bước một (JobCardService.validateTransition); COMPLETED phải qua handover. */
 const NEXT_STATUS: Record<string, string> = {
@@ -171,6 +284,9 @@ const TECH_BUBBLE_STORAGE_KEY = 'mekong.workshop.techBubble.v1';
 const TECH_BUBBLE_SIZE = 56;
 const TECH_BUBBLE_EDGE_MARGIN = 12;
 const TECH_BUBBLE_SNAP_MS = 300;
+const TECH_BUBBLE_IDLE_MS = 5000;
+/** Thiên vị cạnh phải để bong bóng hay bám vào mép phải thay vì trên/dưới khi kéo gần giữa. */
+const TECH_BUBBLE_RIGHT_BIAS = 0.65;
 
 function loadBubblePosition(): { x: number; y: number } | null {
   try {
@@ -200,10 +316,13 @@ function getBubbleBounds() {
   const sidebar = document.querySelector<HTMLElement>('[data-staff-sidebar]');
   const headerRect = header?.getBoundingClientRect();
   const sidebarRect = sidebar?.getBoundingClientRect();
+  const root = document.documentElement;
+  const viewportWidth = root.clientWidth || window.innerWidth;
+  const viewportHeight = root.clientHeight || window.innerHeight;
   const minX = Math.max(0, sidebarRect && sidebarRect.width > 0 ? sidebarRect.right : 0) + margin;
   const minY = Math.max(0, headerRect && headerRect.height > 0 ? headerRect.bottom : 0) + margin;
-  const maxX = Math.max(minX, window.innerWidth - TECH_BUBBLE_SIZE - margin);
-  const maxY = Math.max(minY, window.innerHeight - TECH_BUBBLE_SIZE - margin);
+  const maxX = Math.max(minX, viewportWidth - TECH_BUBBLE_SIZE - margin);
+  const maxY = Math.max(minY, viewportHeight - TECH_BUBBLE_SIZE - margin);
   return { minX, maxX, minY, maxY };
 }
 
@@ -220,7 +339,7 @@ function snapBubblePosition(x: number, y: number) {
   const clamped = clampBubblePosition(x, y);
   const candidates = [
     { x: bounds.minX, y: clamped.y, distance: clamped.x - bounds.minX },
-    { x: bounds.maxX, y: clamped.y, distance: bounds.maxX - clamped.x },
+    { x: bounds.maxX, y: clamped.y, distance: (bounds.maxX - clamped.x) * TECH_BUBBLE_RIGHT_BIAS },
     { x: clamped.x, y: bounds.minY, distance: clamped.y - bounds.minY },
     { x: clamped.x, y: bounds.maxY, distance: bounds.maxY - clamped.y },
   ];
@@ -240,10 +359,12 @@ function TechnicianBubble({
   const [position, setPosition] = useState<{ x: number; y: number } | null>(loadBubblePosition);
   const [dragging, setDragging] = useState(false);
   const [snapping, setSnapping] = useState(false);
+  const [idle, setIdle] = useState(false);
   const bubbleRef = useRef<HTMLButtonElement>(null);
   const latestPositionRef = useRef(position);
   const snapTimerRef = useRef<number | null>(null);
   const snapFrameRef = useRef<number | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
   const dragState = useRef<{
     pointerId: number;
     startX: number;
@@ -270,7 +391,24 @@ function TechnicianBubble({
     }
   };
 
+  const resetIdleTimer = useCallback(() => {
+    setIdle(false);
+    if (idleTimerRef.current != null) window.clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = window.setTimeout(() => {
+      idleTimerRef.current = null;
+      setIdle(true);
+    }, TECH_BUBBLE_IDLE_MS);
+  }, []);
+
   useEffect(() => cancelPendingSnap, []);
+
+  useEffect(() => {
+    resetIdleTimer();
+    return () => {
+      if (idleTimerRef.current != null) window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    };
+  }, [resetIdleTimer]);
 
   useLayoutEffect(() => {
     if (!hasStoredPosition) return;
@@ -290,6 +428,7 @@ function TechnicianBubble({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    resetIdleTimer();
     const rect = event.currentTarget.getBoundingClientRect();
     cancelPendingSnap();
     setSnapping(false);
@@ -314,6 +453,7 @@ function TechnicianBubble({
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    resetIdleTimer();
     const state = dragState.current;
     if (!state || state.pointerId !== event.pointerId) return;
     const deltaX = event.clientX - state.startX;
@@ -326,6 +466,7 @@ function TechnicianBubble({
   };
 
   const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    resetIdleTimer();
     const state = dragState.current;
     if (!state || state.pointerId !== event.pointerId) return;
     dragState.current = null;
@@ -357,6 +498,7 @@ function TechnicianBubble({
   };
 
   const handleClick = () => {
+    resetIdleTimer();
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
@@ -365,7 +507,9 @@ function TechnicianBubble({
   };
 
   const style = position ? { left: position.x, top: position.y } : undefined;
-  const tooltipOnRight = Boolean(position && position.x < window.innerWidth / 2);
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const tooltipOnRight = Boolean(position && position.x < viewportWidth / 2);
+  const idleDimmed = idle && !dragging && !snapping;
 
   return (
     <button
@@ -376,6 +520,8 @@ function TechnicianBubble({
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onPointerEnter={resetIdleTimer}
+      onFocus={resetIdleTimer}
       onClick={handleClick}
       aria-label={`Mở bảng kỹ thuật viên (${rows.length} KTV, ${busyCount} đang làm, ${overloadedCount} vượt 8 giờ)`}
       title="Bảng kỹ thuật viên — kéo để di chuyển (tự bám cạnh), bấm để mở"
@@ -384,8 +530,12 @@ function TechnicianBubble({
         'group fixed z-40 grid size-14 touch-none place-items-center rounded-full bg-ink text-white shadow-xl ring-4 ring-white/70 select-none',
         position ? '' : 'right-6 bottom-6',
         dragging ? 'cursor-grabbing scale-105' : 'cursor-grab',
-        snapping ? 'transition-[left,top] duration-300 ease-out' : null,
-        !dragging && !snapping ? 'transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-2xl active:scale-95' : null,
+        snapping
+          ? 'transition-[left,top,opacity] duration-300 ease-out'
+          : dragging
+            ? 'transition-transform duration-150'
+            : 'transition-[opacity,transform,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:shadow-2xl active:scale-95',
+        idleDimmed ? 'opacity-50 hover:opacity-100' : 'opacity-100',
       )}
     >
       <Users size={22} />
@@ -1289,7 +1439,10 @@ export function KanbanPage() {
   const [dragging, setDragging] = useState<string | null>(null);
   const [bayDetail, setBayDetail] = useState<string | null>(null);
   const [technicianPanelOpen, setTechnicianPanelOpen] = useState(false);
-  const [filter, setFilter] = useState<'ALL' | 'URGENT'>('ALL');
+  const [filter, setFilter] = useState<BoardFilter>('ALL');
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [doneExpanded, setDoneExpanded] = useState(false);
+  const [doneSearch, setDoneSearch] = useState('');
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1322,24 +1475,55 @@ export function KanbanPage() {
   const technicians = techniciansQuery.data ?? [];
   const bayLabel = useMemo(() => new Map(bays.map((bay) => [bay.bayNumber, bay])), [bays]);
 
-  const columns = useMemo(
-    () =>
-      COLUMNS.map((column) => ({
-        ...column,
-        jobs: jobs.filter(
-          (job) =>
-            column.statuses.includes(job.status) &&
-            (filter === 'ALL' ||
-              (job.promisedAt && new Date(job.promisedAt).getTime() - Date.now() < 2 * 60 * 60 * 1000)),
-        ),
-      })),
-    [jobs, filter],
-  );
+  const userName = user?.displayName ?? '';
+  const columns = useMemo(() => {
+    const matchFilter = (job: StaffJobCard) => {
+      if (filter === 'TODAY') return isTodayJob(job);
+      if (filter === 'URGENT') return isUrgentJob(job);
+      if (filter === 'MINE') return isMineJob(job, userName);
+      return true;
+    };
+    return COLUMNS.map((column) => ({
+      ...column,
+      jobs: jobs.filter((job) => column.statuses.includes(job.status) && matchFilter(job)),
+    }));
+  }, [jobs, filter, userName]);
 
+  const activeColumns = useMemo(() => columns.filter((column) => column.id !== 'done'), [columns]);
+  const doneJobs = useMemo(() => {
+    const done = columns.find((column) => column.id === 'done')?.jobs ?? [];
+    return [...done].sort((left, right) => {
+      const leftTime = new Date(left.endTime ?? left.handedOffAt ?? left.promisedAt ?? left.createdAt).getTime();
+      const rightTime = new Date(right.endTime ?? right.handedOffAt ?? right.promisedAt ?? right.createdAt).getTime();
+      return rightTime - leftTime;
+    });
+  }, [columns]);
+  const doneFiltered = useMemo(() => {
+    const query = doneSearch.trim().toLowerCase();
+    if (!query) return doneJobs;
+    return doneJobs.filter((job) =>
+      [job.jobCardNumber, job.vin, job.advisorName ?? '', ...(job.technicianNames ?? [])].some((value) =>
+        value.toLowerCase().includes(query),
+      ),
+    );
+  }, [doneJobs, doneSearch]);
+
+  const activeJobs = useMemo(
+    () => jobs.filter((job) => !DONE_STATUSES.includes(job.status)),
+    [jobs],
+  );
   const busyBays = bays.filter((bay) => bay.status === 'BUSY').length;
-  const urgentCount = jobs.filter(
-    (job) => job.promisedAt && new Date(job.promisedAt).getTime() - Date.now() < 7200000,
-  ).length;
+  const urgentCount = activeJobs.filter(isUrgentJob).length;
+  const todayCount = activeJobs.filter(isTodayJob).length;
+  const mineCount = activeJobs.filter((job) => isMineJob(job, userName)).length;
+  const filterItems = [
+    { id: 'ALL' as const, label: 'Tất cả' },
+    { id: 'TODAY' as const, label: 'Hôm nay', count: todayCount },
+    { id: 'URGENT' as const, label: 'Sắp trễ', count: urgentCount },
+    ...(mineCount > 0 || filter === 'MINE'
+      ? [{ id: 'MINE' as const, label: 'Của tôi', count: mineCount }]
+      : []),
+  ];
 
   const notify = (message: string) => {
     setFlash(message);
@@ -1428,40 +1612,33 @@ export function KanbanPage() {
             ? 'Kéo thẻ chỉ cho bước vận hành: đã duyệt → thi công → gửi QC. Báo giá, khách duyệt, QC đạt, thu tiền, bàn giao làm ở màn chuyên trách.'
             : 'Theo dõi tiến độ theo khoang. Việc kéo thẻ/điều phối thuộc quản đốc xưởng.'
         }
-        actions={
-          <>
-            <Segmented
-              value={filter}
-              onChange={setFilter}
-              items={[
-                { id: 'ALL', label: 'Tất cả' },
-                { id: 'URGENT', label: 'Sắp trễ', count: urgentCount },
-              ]}
-            />
-            <Button
-              variant="outline"
-              onClick={() => {
-                void jobsQuery.refetch();
-                void baysQuery.refetch();
-                void techniciansQuery.refetch();
-                void technicianTasksQuery.refetch();
-              }}
-              disabled={
-                jobsQuery.isFetching ||
-                baysQuery.isFetching ||
-                techniciansQuery.isFetching ||
-                technicianTasksQuery.isFetching
-              }
-            >
-              <RefreshCw
-                size={15}
-                className={jobsQuery.isFetching || technicianTasksQuery.isFetching ? 'animate-spin' : undefined}
-              />{' '}
-              Làm mới
-            </Button>
-          </>
-        }
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segmented value={filter} onChange={setFilter} items={filterItems} />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void jobsQuery.refetch();
+            void baysQuery.refetch();
+            void techniciansQuery.refetch();
+            void technicianTasksQuery.refetch();
+          }}
+          disabled={
+            jobsQuery.isFetching ||
+            baysQuery.isFetching ||
+            techniciansQuery.isFetching ||
+            technicianTasksQuery.isFetching
+          }
+        >
+          <RefreshCw
+            size={14}
+            className={jobsQuery.isFetching || technicianTasksQuery.isFetching ? 'animate-spin' : undefined}
+          />{' '}
+          Làm mới
+        </Button>
+      </div>
 
       {flash ? (
         <div className="fade-in flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[12px] font-semibold text-emerald-800">
@@ -1485,7 +1662,7 @@ export function KanbanPage() {
             Tài khoản hiện tại không được xem sơ đồ khoang.
           </p>
         ) : (
-          <div className="grid grid-cols-5 gap-1.5 p-4 sm:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))]">
+          <div className="grid grid-cols-5 gap-1.5 p-3 sm:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))]">
             {bays.map((bay) => {
               const job = jobs.find((item) => item.bayNumber === bay.bayNumber);
               return (
@@ -1498,7 +1675,7 @@ export function KanbanPage() {
                   }}
                   title={job ? `${job.jobCardNumber} · ${job.vin}` : `${bay.bayNumber} · trống`}
                   className={cn(
-                    'grid h-10 place-items-center rounded-lg border text-[10.5px] font-extrabold transition-transform hover:-translate-y-0.5',
+                    'grid h-10 place-items-center rounded-xl border text-[11px] font-extrabold transition-transform hover:-translate-y-0.5',
                     BAY_TONE[bay.status] ?? BAY_TONE.AVAILABLE,
                   )}
                 >
@@ -1530,105 +1707,263 @@ export function KanbanPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-3 overflow-x-auto pb-2 md:grid-cols-2 xl:grid-cols-5">
-          {columns.map((column) => (
-            <section
-              key={column.id}
-              onDragOver={(event) => {
-                if (canAssign) event.preventDefault();
-              }}
-              onDrop={(event) => onDrop(event, column)}
-              className="flex min-h-[420px] flex-col rounded-2xl border border-line bg-mist/60 p-2"
-            >
-              <header className="flex items-center justify-between px-1.5 py-1.5">
-                <p className="text-[10.5px] font-extrabold tracking-[0.12em] text-muted uppercase">{column.label}</p>
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-muted">
-                  {column.jobs.length}
-                </span>
-              </header>
+        <div className="flex flex-col gap-3">
+          <div className="grid auto-cols-[minmax(260px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
+            {activeColumns.map((column) => (
+              <section
+                key={column.id}
+                data-kanban-column={column.id}
+                onDragOver={(event) => {
+                  if (canAssign) event.preventDefault();
+                }}
+                onDrop={(event) => onDrop(event, column)}
+                style={{ maxHeight: 'max(468px, calc(100dvh - 430px))' }}
+                className="flex min-h-[468px] flex-col rounded-2xl border border-line/80 bg-mist-2/60 p-2"
+              >
+                <header className="flex shrink-0 items-center justify-between px-1.5 py-1.5">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn('size-2 rounded-full', COLUMN_ACCENT[column.id] ?? 'bg-gray-400')}
+                      aria-hidden
+                    />
+                    <p className="text-[10.5px] font-extrabold tracking-[0.08em] text-ink-3 uppercase">
+                      {column.label}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-muted tabular-nums">
+                    {column.jobs.length}
+                  </span>
+                </header>
 
-              <div className="flex flex-1 flex-col gap-2">
-                {column.jobs.map((job) => {
-                  const urgent = Boolean(
-                    job.promisedAt && new Date(job.promisedAt).getTime() - Date.now() < 2 * 60 * 60 * 1000,
-                  );
-                  const flow = parseFlowMeta(job.initialSymptoms).meta;
-                  const inspectionPkg = inspectionPackageOf(flow.inspectionPackage);
-                  const inspectionOnly = flow.resolution === 'INSPECTION_ONLY';
-                  return (
-                    <article
-                      key={job.id}
-                      draggable={canAssign}
-                      onDragStart={(event) => {
-                        if (!canAssign) return;
-                        event.dataTransfer.setData('text/plain', job.id);
-                        setDragging(job.id);
-                      }}
-                      onClick={() => navigate(`/staff/service/job-cards/${job.id}`)}
-                      className={cn(
-                        'group rounded-xl border border-line bg-white p-3 transition-shadow hover:shadow-md',
-                        canAssign && 'cursor-grab active:cursor-grabbing',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1 font-mono text-[10px] text-muted">
-                          <GripVertical size={11} className="opacity-0 transition-opacity group-hover:opacity-60" />
-                          {job.jobCardNumber}
-                        </span>
-                        {urgent ? (
-                          <Badge tone="danger">Gấp</Badge>
-                        ) : (
-                          <Badge tone={statusOf(job.status).tone}>{statusOf(job.status).label}</Badge>
+                <div
+                  data-kanban-cards={column.id}
+                  className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain pr-1"
+                >
+                  {column.jobs.map((job) => {
+                    const status = statusOf(job.status);
+                    const urgent = isUrgentJob(job);
+                    const technicianNames = job.technicianNames ?? [];
+                    const flow = parseFlowMeta(job.initialSymptoms).meta;
+                    const inspectionPkg = inspectionPackageOf(flow.inspectionPackage);
+                    const inspectionOnly = flow.resolution === 'INSPECTION_ONLY';
+                    const ownerName = technicianNames[0] ?? job.advisorName ?? 'Chưa phân công';
+                    const deadline = promisedDeadline(job);
+                    return (
+                      <article
+                        key={job.id}
+                        draggable={canAssign}
+                        onDragStart={(event) => {
+                          if (!canAssign) return;
+                          event.dataTransfer.setData('text/plain', job.id);
+                          setDragging(job.id);
+                        }}
+                        onClick={() => navigate(`/staff/service/job-cards/${job.id}`)}
+                        title={`${job.jobCardNumber} · VIN ${job.vin}`}
+                        className={cn(
+                          'group flex h-[192px] shrink-0 flex-col rounded-2xl border border-line bg-white p-3 shadow-[0_1px_2px_rgba(10,12,16,0.05)] transition-all hover:border-brand-200 hover:shadow-md',
+                          canAssign && 'cursor-grab active:cursor-grabbing',
                         )}
-                      </div>
-
-                      <p className="mt-1 truncate text-[12.5px]">
-                        <VehicleLabel vin={job.vin} />
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-muted">{job.vin}</p>
-                      {inspectionPkg || inspectionOnly ? (
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          <Badge tone="brand">Gói {inspectionPkg?.name ?? 'kiểm tra'}</Badge>
-                          {inspectionOnly ? (
-                            <Badge tone={flow.deferredRepair ? 'warn' : 'success'}>
-                              {flow.deferredRepair ? 'Hẹn sửa sau' : 'Chỉ kiểm tra'}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={status.tone} className="shrink-0 whitespace-nowrap">
+                            {status.label}
+                          </Badge>
+                          {urgent ? (
+                            <Badge tone="danger" className="shrink-0 whitespace-nowrap">
+                              Gấp
                             </Badge>
                           ) : null}
+                          <span
+                            className="min-w-0 flex-1 truncate text-right font-mono text-[10.5px] leading-4 text-muted"
+                            title={job.jobCardNumber}
+                          >
+                            {job.jobCardNumber}
+                          </span>
                         </div>
-                      ) : null}
 
-                      <div className="mt-2 flex items-center justify-between border-t border-line/70 pt-2 text-[10px] text-muted">
-                        <span className="inline-flex items-center gap-1">
-                          <UserRound size={11} />
-                          {job.technicianNames && job.technicianNames.length > 0
-                            ? job.technicianNames.join(', ')
-                            : job.advisorName ?? 'Chưa phân công'}
-                        </span>
-                        <span className={cn('inline-flex items-center gap-1 tabular-nums', urgent && 'font-bold text-red-600')}>
-                          <Clock3 size={11} />
-                          {job.promisedAt ? formatDateTime(job.promisedAt) : '—'}
-                        </span>
-                      </div>
-                      {job.bayNumber ? (
-                        <p className="mt-1 text-[10px] font-bold text-brand-600">Khoang {job.bayNumber}</p>
-                      ) : null}
-                    </article>
-                  );
-                })}
-                {column.jobs.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-line/80 px-2 py-6 text-center text-[10.5px] text-muted">
-                    {column.id === 'advisor'
-                      ? 'Cố vấn đang kiểm tra/chốt báo giá'
-                      : canAssign
-                        ? column.id === 'working' || column.id === 'qc'
-                          ? 'Kéo thẻ vào đây'
-                          : 'Không nhận kéo thả'
-                        : 'Không có xe'}
-                  </p>
-                ) : null}
+                        <p className="mt-2 truncate text-[14px] leading-5">
+                          <VehicleLabel vin={job.vin} />
+                        </p>
+
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span
+                            className="min-w-0 truncate font-mono text-[10.5px] text-muted/80"
+                            title={job.vin}
+                          >
+                            {job.vin}
+                          </span>
+                          {job.bayNumber ? (
+                            <span className="shrink-0 rounded-md bg-brand-50 px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap text-brand-700">
+                              Khoang {job.bayNumber.replace('BAY-', '')}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-3">
+                          <span className="inline-flex min-w-0 items-center gap-1.5">
+                            <Wrench size={12} className="shrink-0 text-muted" />
+                            <span className="truncate">
+                              {SERVICE_TYPE_LABEL[job.serviceType] ?? job.serviceType}
+                            </span>
+                          </span>
+                          {inspectionPkg || inspectionOnly ? (
+                            <span
+                              className={cn(
+                                'shrink-0 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold whitespace-nowrap',
+                                inspectionOnly && flow.deferredRepair
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-brand-50 text-brand-700',
+                              )}
+                              title={
+                                inspectionOnly
+                                  ? flow.deferredRepair
+                                    ? 'Chỉ kiểm tra — hẹn sửa sau'
+                                    : 'Chỉ kiểm tra'
+                                  : `Gói ${inspectionPkg?.name ?? 'kiểm tra'}`
+                              }
+                            >
+                              {inspectionOnly
+                                ? flow.deferredRepair
+                                  ? 'Hẹn sửa sau'
+                                  : 'Chỉ kiểm tra'
+                                : `Gói ${inspectionPkg?.name ?? 'KT'}`}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-1.5 flex items-center">
+                          <span
+                            className={cn(
+                              'inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] leading-4 font-bold tabular-nums',
+                              deadline.tone === 'danger'
+                                ? 'bg-red-50 text-red-700'
+                                : deadline.tone === 'warn'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-mist text-muted',
+                            )}
+                            title={
+                              job.promisedAt
+                                ? `Hứa trả khách: ${formatDateTime(job.promisedAt)}`
+                                : 'Chưa có giờ hẹn trả khách'
+                            }
+                          >
+                            <Timer size={11} className="shrink-0" />
+                            <span className="truncate">{deadline.label}</span>
+                          </span>
+                        </div>
+
+                        <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/80 pt-2 text-[11px] text-muted">
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <Avatar name={ownerName} size="md" />
+                            <span
+                              className="truncate"
+                              title={
+                                technicianNames.length > 0 ? technicianNames.join(', ') : jobOwnerLabel(job)
+                              }
+                            >
+                              {jobOwnerLabel(job)}
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              'inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums',
+                              urgent && 'font-bold text-red-600',
+                            )}
+                            title={job.promisedAt ? formatDateTime(job.promisedAt) : 'Chưa có giờ hẹn'}
+                          >
+                            <Clock3 size={11} className="shrink-0" />
+                            {job.promisedAt ? formatBoardTime(job.promisedAt) : '—'}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {column.jobs.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-line/80 px-2 py-8 text-center text-[11px] text-muted">
+                      {column.id === 'advisor'
+                        ? 'Cố vấn đang kiểm tra/chốt báo giá'
+                        : canAssign
+                          ? column.id === 'working' || column.id === 'qc'
+                            ? 'Kéo thẻ vào đây'
+                            : 'Không nhận kéo thả'
+                          : 'Không có xe'}
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <section data-kanban-done>
+            <Card>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3 pr-16 pl-4">
+                <button
+                  type="button"
+                  aria-expanded={doneExpanded}
+                  onClick={() => setDoneExpanded((value) => !value)}
+                  className="flex min-w-0 items-center gap-2.5 text-left"
+                >
+                  <ChevronDown
+                    size={16}
+                    className={cn('shrink-0 text-muted transition-transform', !doneExpanded && '-rotate-90')}
+                  />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2">
+                      <span className="text-[13.5px] font-extrabold text-ink">Hoàn tất</span>
+                      <span className="rounded-full bg-mist px-2 py-0.5 text-[10px] font-extrabold text-muted tabular-nums">
+                        {doneJobs.length}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-[11.5px] text-muted">
+                      Việc đã qua QC/bàn giao — thu gọn khỏi bảng vận hành
+                    </span>
+                  </span>
+                </button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDoneSearch('');
+                    setDoneOpen(true);
+                  }}
+                >
+                  Xem tất cả ({doneJobs.length})
+                </Button>
               </div>
-            </section>
-          ))}
+              {doneExpanded ? (
+                <div className="border-t border-line/70 p-2">
+                  {doneJobs.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-line/80 px-2 py-5 text-center text-[10.5px] text-muted">
+                      Không có Job Card hoàn tất phù hợp bộ lọc.
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-0.5">
+                      {doneJobs.slice(0, DONE_PREVIEW_COUNT).map((job) => (
+                        <li key={job.id}>
+                          <DoneJobRow
+                            job={job}
+                            onOpen={() => navigate(`/staff/service/job-cards/${job.id}`)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {doneJobs.length > DONE_PREVIEW_COUNT ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDoneSearch('');
+                        setDoneOpen(true);
+                      }}
+                      className="mt-1 w-full rounded-xl px-2.5 py-2 text-center text-[11px] font-bold text-brand-600 transition-colors hover:bg-mist/80"
+                    >
+                      Xem thêm {doneJobs.length - DONE_PREVIEW_COUNT} thẻ hoàn tất
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </Card>
+          </section>
         </div>
       )}
 
@@ -1692,6 +2027,39 @@ export function KanbanPage() {
               ? 'Khoang đang ngừng hoạt động.'
               : 'Khoang đang trống, sẵn sàng nhận xe.'}
           </p>
+        )}
+      </Drawer>
+
+      <Drawer
+        open={doneOpen}
+        onClose={() => setDoneOpen(false)}
+        title="Job Card hoàn tất"
+        sub={`${doneJobs.length} thẻ gần đây${doneSearch.trim() ? ` · ${doneFiltered.length} khớp tìm kiếm` : ''}`}
+      >
+        <SearchInput
+          value={doneSearch}
+          onChange={setDoneSearch}
+          placeholder="Tìm mã lệnh, VIN, cố vấn/KTV…"
+          className="mb-3"
+        />
+        {doneFiltered.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-line px-3 py-8 text-center text-[11.5px] text-muted">
+            {doneJobs.length === 0 ? 'Chưa có Job Card hoàn tất.' : 'Không tìm thấy Job Card phù hợp.'}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-0.5">
+            {doneFiltered.map((job) => (
+              <li key={job.id}>
+                <DoneJobRow
+                  job={job}
+                  onOpen={() => {
+                    setDoneOpen(false);
+                    navigate(`/staff/service/job-cards/${job.id}`);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
         )}
       </Drawer>
 

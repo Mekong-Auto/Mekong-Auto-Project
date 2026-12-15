@@ -15,12 +15,10 @@ import {
   Layers,
   LayoutDashboard,
   LayoutGrid,
-  Megaphone,
   Package,
   PackageCheck,
   PackageSearch,
   ScanLine,
-  ShieldAlert,
   ShieldCheck,
   ShoppingCart,
   Truck,
@@ -106,14 +104,6 @@ export const NAV: NavGroup[] = [
         icon: BadgeCheck,
         roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN'],
       },
-    ],
-  },
-  {
-    id: 'warranty-records',
-    label: 'Bảo hành & triệu hồi',
-    items: [
-      { id: 'warranty-claims', label: 'Hồ sơ bảo hành', path: '/staff/service/warranty-claims', icon: ShieldAlert, permission: 'WARRANTY_VIEW' },
-      { id: 'recalls', label: 'Chiến dịch triệu hồi', path: '/staff/service/recalls', icon: Megaphone, permission: 'RECALL_VIEW' },
     ],
   },
   {

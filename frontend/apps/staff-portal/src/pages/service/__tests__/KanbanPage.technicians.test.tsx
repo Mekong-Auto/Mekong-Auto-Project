@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StaffJobCard, StaffJobTask, StaffTechnician } from '@mekong/api-client';
@@ -203,6 +203,7 @@ describe('KanbanPage — bảng tải kỹ thuật viên', () => {
     } as DOMRect;
     sidebar.getBoundingClientRect = () => sidebarRect;
     document.body.append(header, sidebar);
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1009 });
 
     try {
       renderPage();
@@ -231,12 +232,37 @@ describe('KanbanPage — bảng tải kỹ thuật viên', () => {
 
       drag(580, 358, 12);
       expect(JSON.parse(window.localStorage.getItem('mekong.workshop.techBubble.v1') ?? '{}')).toEqual({
-        x: 580,
-        y: 72,
+        x: 941,
+        y: 358,
       });
     } finally {
+      delete (document.documentElement as unknown as { clientWidth?: number }).clientWidth;
       header.remove();
       sidebar.remove();
+    }
+  });
+
+  it('bóng mờ đi sau 5 giây không đụng và sáng lại khi tương tác', async () => {
+    renderPage();
+    const bubble = await screen.findByRole('button', { name: /Mở bảng kỹ thuật viên/ });
+    expect(bubble.className).not.toContain('opacity-50');
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerMove(bubble, { pointerId: 21, pointerType: 'mouse', clientX: 20, clientY: 20 });
+      act(() => {
+        vi.advanceTimersByTime(4999);
+      });
+      expect(bubble.className).not.toContain('opacity-50');
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(bubble.className).toContain('opacity-50');
+
+      fireEvent.pointerEnter(bubble);
+      expect(bubble.className).not.toContain('opacity-50');
+    } finally {
+      vi.useRealTimers();
     }
   });
 

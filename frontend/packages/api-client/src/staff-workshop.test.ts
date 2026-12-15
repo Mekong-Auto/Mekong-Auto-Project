@@ -19,6 +19,7 @@ import {
   listStaffTechnicians,
   listStaffTechnicianTasksPage,
   setStaffServiceBayActive,
+  updateStaffWarrantyClaimStatus,
 } from './staff-workshop';
 
 beforeEach(() => {
@@ -195,5 +196,20 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
     const job = await handoverStaffJobCard('job-1');
     expect(http.patch).toHaveBeenCalledWith('/job-cards/job-1/handover');
     expect(job.status).toBe('COMPLETED');
+  });
+
+  it('updateStaffWarrantyClaimStatus gửi status và reason (đã trim) khi từ chối', async () => {
+    http.patch.mockResolvedValue({ data: { id: 7, status: 'REJECTED' } });
+
+    await updateStaffWarrantyClaimStatus(7, 'REJECTED', '  Thiếu hồ sơ chẩn đoán  ');
+    expect(http.patch).toHaveBeenCalledWith('/warranty-claims/7/status', null, {
+      params: { status: 'REJECTED', reason: 'Thiếu hồ sơ chẩn đoán' },
+    });
+
+    http.patch.mockClear();
+    await updateStaffWarrantyClaimStatus(7, 'APPROVED');
+    expect(http.patch).toHaveBeenCalledWith('/warranty-claims/7/status', null, {
+      params: { status: 'APPROVED' },
+    });
   });
 });
