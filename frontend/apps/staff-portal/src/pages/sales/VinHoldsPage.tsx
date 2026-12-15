@@ -421,6 +421,8 @@ export function VinHoldsPage() {
   const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
   const roles = user?.roles ?? [];
   const isManager = roles.includes('SALES_MANAGER');
+  const isGeneralManager = roles.includes('GENERAL_MANAGER');
+  const canViewTeamDetails = isManager || isGeneralManager;
   const canSeeAll = isManager || roles.includes('GENERAL_MANAGER') || roles.includes('FINANCE_CASHIER');
   const canWrite = roles.includes('CAR_SALES_STAFF') || isManager;
 
@@ -444,9 +446,9 @@ export function VinHoldsPage() {
   const [note, setNote] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [createdHold, setCreatedHold] = useState<VinReservationResponse | null>(null);
-  const [selectedHold, setSelectedHold] = useState<VinReservationResponse | null>(null);
-  const [cancelingHold, setCancelingHold] = useState<VinReservationResponse | null>(null);
-  const [extendingHold, setExtendingHold] = useState<VinReservationResponse | null>(null);
+  const [selectedHoldId, setSelectedHoldId] = useState<string | null>(null);
+  const [cancelingHoldId, setCancelingHoldId] = useState<string | null>(null);
+  const [extendingHoldId, setExtendingHoldId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -467,7 +469,7 @@ export function VinHoldsPage() {
   const leadsQuery = useQuery({
     queryKey: ['sales', 'vin-hold-leads', user?.id],
     queryFn: () => listAllLeads(leadFilters, accessToken),
-    enabled: apiReady && canWrite,
+    enabled: apiReady && (canWrite || isGeneralManager),
     staleTime: 30_000,
   });
   const quotationsQuery = useQuery({
@@ -479,7 +481,7 @@ export function VinHoldsPage() {
   const staffQuery = useQuery({
     queryKey: ['sales', 'vin-hold-staff', user?.id],
     queryFn: () => listLeadAssignees(accessToken),
-    enabled: apiReady && isManager,
+    enabled: apiReady && canViewTeamDetails,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -489,6 +491,9 @@ export function VinHoldsPage() {
     [inventory],
   );
   const holds = useMemo(() => reservationsQuery.data?.items ?? [], [reservationsQuery.data]);
+  const selectedHold = holds.find((hold) => hold.id === selectedHoldId) ?? null;
+  const cancelingHold = holds.find((hold) => hold.id === cancelingHoldId) ?? null;
+  const extendingHold = holds.find((hold) => hold.id === extendingHoldId) ?? null;
   const leads = useMemo(() => leadsQuery.data?.items ?? [], [leadsQuery.data]);
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
   const leadsById = useMemo(() => new Map(leads.map((lead) => [lead.id, lead])), [leads]);
@@ -634,8 +639,8 @@ export function VinHoldsPage() {
       setActionError('');
       setActionMessage(`Đã giải phóng VIN ${hold.vin}.`);
       setCreatedHold(null);
-      setCancelingHold(null);
-      setSelectedHold(null);
+      setCancelingHoldId(null);
+      setSelectedHoldId(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-inventory', user?.id] }),
@@ -653,8 +658,8 @@ export function VinHoldsPage() {
     onSuccess: async (hold) => {
       setActionError('');
       setActionMessage(`Đã gia hạn giữ VIN ${hold.vin}.`);
-      setSelectedHold(hold);
-      setExtendingHold(null);
+      setSelectedHoldId(hold.id);
+      setExtendingHoldId(null);
       await queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] });
     },
     onError: (error) => {
@@ -669,6 +674,22 @@ export function VinHoldsPage() {
       (isManager && hold.status === 'LOCKED'));
   const canExtend = (hold: VinReservationResponse) =>
     isManager && isActive(hold) && new Date(hold.expiresAt).getTime() > Date.now();
+
+  const closeCreateDialog = () => {
+    setCreateDialogOpen(false);
+    setActionError('');
+    createMutation.reset();
+  };
+  const closeCancelDialog = () => {
+    setCancelingHoldId(null);
+    setActionError('');
+    cancelMutation.reset();
+  };
+  const closeExtendDialog = () => {
+    setExtendingHoldId(null);
+    setActionError('');
+    extendMutation.reset();
+  };
 
   const holdCount = (filter: ReservationFilter) =>
     holds.filter((hold) => {
@@ -743,6 +764,7 @@ export function VinHoldsPage() {
                   setNote('');
                   setActionError('');
                   setActionMessage('');
+                  createMutation.reset();
                   setCreateDialogOpen(true);
                 }}
               >
@@ -990,6 +1012,7 @@ export function VinHoldsPage() {
                                     setActionError('');
                                     if (canHold && canWrite) {
                                       setNote('');
+                                      createMutation.reset();
                                       setCreateDialogOpen(true);
                                     }
                                   }}
@@ -1110,6 +1133,7 @@ export function VinHoldsPage() {
                           setSelectedQuotationId('');
                           setNote('');
                           setActionError('');
+                          createMutation.reset();
                           setCreateDialogOpen(true);
                         }}
                       >
@@ -1162,7 +1186,7 @@ export function VinHoldsPage() {
               </label>
             ) : null}
           </div>
-          {isManager && staffQuery.isError ? (
+          {canViewTeamDetails && staffQuery.isError ? (
             <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
               Không tải được danh sách nhân viên để lọc lượt giữ.
             </p>
@@ -1317,7 +1341,7 @@ export function VinHoldsPage() {
                           <td className="px-4 py-3"><Badge tone={status.tone}>{status.label}</Badge></td>
                           <td className="px-4 py-3">
                             <div className="flex justify-end gap-1.5">
-                              <Button size="sm" variant="outline" onClick={() => setSelectedHold(hold)}>
+                              <Button size="sm" variant="outline" onClick={() => setSelectedHoldId(hold.id)}>
                                 <Eye size={13} /> Chi tiết
                               </Button>
                               {canCancel(hold) ? (
@@ -1327,7 +1351,8 @@ export function VinHoldsPage() {
                                   disabled={cancelMutation.isPending}
                                   onClick={() => {
                                     setActionError('');
-                                    setCancelingHold(hold);
+                                    cancelMutation.reset();
+                                    setCancelingHoldId(hold.id);
                                   }}
                                 >
                                   <Ban size={13} /> Giải phóng
@@ -1375,7 +1400,7 @@ export function VinHoldsPage() {
               <button
                 type="button"
                 aria-label="Đóng biểu mẫu giữ VIN"
-                onClick={() => setCreateDialogOpen(false)}
+                onClick={closeCreateDialog}
                 className="rounded-lg p-2 text-muted hover:bg-slate-100"
               >
                 <X size={18} />
@@ -1527,7 +1552,7 @@ export function VinHoldsPage() {
               ) : null}
 
               <footer className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-                <Button type="button" variant="outline" onClick={() => setCreateDialogOpen(false)}>
+                <Button type="button" variant="outline" onClick={closeCreateDialog}>
                   Hủy
                 </Button>
                 <Button
@@ -1552,6 +1577,7 @@ export function VinHoldsPage() {
       ) : null}
       {selectedHold ? (
         <ReservationDetails
+          key={selectedHold.id}
           hold={selectedHold}
           lead={leadsById.get(selectedHold.leadId)}
           vehicle={inventoryByVin.get(selectedHold.vin)}
@@ -1561,30 +1587,34 @@ export function VinHoldsPage() {
           canExtend={canExtend(selectedHold)}
           onCancel={() => {
             setActionError('');
-            setCancelingHold(selectedHold);
+            cancelMutation.reset();
+            setCancelingHoldId(selectedHold.id);
           }}
           onExtend={() => {
             setActionError('');
-            setExtendingHold(selectedHold);
+            extendMutation.reset();
+            setExtendingHoldId(selectedHold.id);
           }}
-          onClose={() => setSelectedHold(null)}
+          onClose={() => setSelectedHoldId(null)}
         />
       ) : null}
       {extendingHold ? (
         <ExtendReservationDialog
+          key={extendingHold.id}
           hold={extendingHold}
           isPending={extendMutation.isPending}
           error={extendMutation.isError ? actionError : ''}
-          onClose={() => setExtendingHold(null)}
+          onClose={closeExtendDialog}
           onConfirm={(minutes) => extendMutation.mutate({ id: extendingHold.id, minutes })}
         />
       ) : null}
       {cancelingHold ? (
         <CancelReservationDialog
+          key={cancelingHold.id}
           hold={cancelingHold}
           isPending={cancelMutation.isPending}
           error={cancelMutation.isError ? actionError : ''}
-          onClose={() => setCancelingHold(null)}
+          onClose={closeCancelDialog}
           onConfirm={(reason) => cancelMutation.mutate({ id: cancelingHold.id, reason })}
         />
       ) : null}
