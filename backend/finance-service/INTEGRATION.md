@@ -1,5 +1,7 @@
 # Finance Service — Tích hợp Workshop & Parts
 
+Kết nối cọc/thanh toán Finance → Sales P14 và cách bật/test nằm tại [SALES_CONNECTION.md](SALES_CONNECTION.md). Đây là luồng phiếu thu riêng, không bổ sung nguồn hóa đơn VAT bán xe.
+
 Nhánh thuế tạm thời bổ sung API mô phỏng xe/vay/phí tại [TEMPORARY_TAX_TEST.md](TEMPORARY_TAX_TEST.md), mặc định tắt. API này không thay chính sách hóa đơn nguồn dưới đây.
 
 Tài liệu mô tả contract API hiện có của `finance-service` và adapter đọc nguồn (`FinanceSourceReader`) trong `com.mekong.finance.client`.

@@ -58,6 +58,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/health").permitAll()
+                        .requestMatchers("/api/v1/finance/sales/**").hasRole("FINANCE_CASHIER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/finance/tax-preview")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "FINANCE_CASHIER", "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/finance/invoices")

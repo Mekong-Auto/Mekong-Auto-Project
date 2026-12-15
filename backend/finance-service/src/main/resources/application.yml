@@ -26,6 +26,9 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
 finance:
+  sales:
+    enabled: ${FINANCE_SALES_ENABLED:false}
+    base-url: ${SALES_SERVICE_URL:http://localhost:8082}
   temporary-tax:
     enabled: false
     policy-version: TEMP-VEHICLE-20261216

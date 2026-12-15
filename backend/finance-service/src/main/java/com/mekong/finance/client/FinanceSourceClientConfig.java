@@ -18,6 +18,14 @@ import java.time.Duration;
 public class FinanceSourceClientConfig {
 
     @Bean
+    RestClient salesFinanceRestClient(RestClient.Builder builder,
+            @Value("${finance.sales.base-url:http://localhost:8082}") String baseUrl,
+            @Value("${finance.source.connect-timeout-ms:2000}") long connectTimeoutMs,
+            @Value("${finance.source.read-timeout-ms:5000}") long readTimeoutMs) {
+        return buildClient(builder, baseUrl, connectTimeoutMs, readTimeoutMs);
+    }
+
+    @Bean
     RestClient workshopSourceRestClient(
             RestClient.Builder builder,
             @Value("${finance.workshop.base-url:http://localhost:8084}") String baseUrl,
