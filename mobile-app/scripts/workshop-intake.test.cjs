@@ -180,6 +180,8 @@ test('loads only the configured Workshop technician tasks and updates the real t
     assert.equal(config.auth.password, 'tech-test-password');
     if (config.url === '/services/job-cards/technician-tasks') {
       assert.equal(config.params.technicianId, techId);
+      assert.equal(config.params.includeFinished, true);
+      assert.equal(config.params.size, 200);
       return [task, { ...task, id: cardId, technicianId: advisorId }];
     }
     if (config.url === `/services/job-cards/${cardId}`) {
@@ -280,7 +282,7 @@ test('uses Identity ownership for Workshop tasks and gets the latest Bearer toke
     assert.equal(config.auth, undefined);
     assert.equal(config.headers.Authorization, 'Bearer jwt-one');
     assert.equal(config.url, '/services/job-cards/technician-tasks');
-    assert.equal(config.params, undefined);
+    assert.deepEqual({ ...config.params }, { includeFinished: true, size: 200 });
     return [];
   }, { dev: false, baseURL: '', technicianId: '', identity });
   assert.equal(USE_WORKSHOP_TECH_API, true);
@@ -928,4 +930,94 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
 
   assert.equal((await service.cancelReception(receptionId, 'Khách đổi lịch')).status, 'CANCELLED');
   assert.equal(calls.length, 9);
+});
+
+test('KTV updates technician notes with notes-only payload and Advisor sends DRAFT Workshop quotation with inspection fee', async () => {
+  const localTechId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const localTaskId = '88888888-8888-4888-8888-888888888888';
+  const quoteId = '99999999-9999-4999-8999-999999999999';
+  let patchedNotesPayload = null;
+  let sentQuotationUrl = null;
+
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', (config) => {
+    if (config.url === '/services/job-cards/technician-tasks') {
+      assert.equal(config.params.includeFinished, true);
+      return [{
+        id: localTaskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        taskName: 'Kiểm tra hệ thống phanh',
+        standardLaborHours: 1.5,
+        hourlyRate: 350000,
+        status: 'IN_PROGRESS',
+      }];
+    }
+    if (config.method === 'PATCH' && config.url === `/services/job-cards/${cardId}/tasks/${localTaskId}`) {
+      patchedNotesPayload = { ...config.data };
+      return {
+        id: localTaskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        taskName: 'Kiểm tra hệ thống phanh',
+        standardLaborHours: 1.5,
+        hourlyRate: 350000,
+        status: 'IN_PROGRESS',
+        notes: config.data.notes,
+      };
+    }
+    assert.fail(`Unexpected tech request ${config.method ?? 'GET'} ${config.url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [assigned] = await tech.getTechnicianTasks();
+  await assert.rejects(tech.updateTaskNotes(assigned, 'a'.repeat(4001)), /4\.000/);
+  const noted = await tech.updateTaskNotes(assigned, '  Má phanh trước mòn 70%, đề nghị thay mới  ');
+  assert.deepEqual(patchedNotesPayload, { notes: 'Má phanh trước mòn 70%, đề nghị thay mới' });
+  assert.equal(noted.notes, 'Má phanh trước mòn 70%, đề nghị thay mới');
+
+  const { workshopIntakeService: intake } = loadServiceModule('workshopIntakeService', ({ method, url }) => {
+    if (url === '/services/service-bays') return [];
+    if (url === `/services/job-cards/${cardId}/quotations`) {
+      return [{
+        id: quoteId,
+        jobCardId: cardId,
+        status: 'DRAFT',
+        quotationVersion: 1,
+        current: true,
+        totalLaborCost: 500000,
+        totalPartsCost: 1200000,
+        totalInspectionFee: 250000,
+        taxAmount: 195000,
+        grandTotal: 2145000,
+        partsItems: [{ partNumber: 'BRK-01', partName: 'Má phanh trước', quantity: 1, unitPrice: 1200000 }],
+      }];
+    }
+    if (method === 'PATCH' && url === `/services/quotations/${quoteId}/send`) {
+      sentQuotationUrl = url;
+      return {
+        id: quoteId,
+        jobCardId: cardId,
+        status: 'SENT_TO_CUSTOMER',
+        quotationVersion: 1,
+        current: true,
+        totalLaborCost: 500000,
+        totalPartsCost: 1200000,
+        totalInspectionFee: 250000,
+        taxAmount: 195000,
+        grandTotal: 2145000,
+        sentAt: '2026-12-16T10:00:00+07:00',
+        partsItems: [{ partNumber: 'BRK-01', partName: 'Má phanh trước', quantity: 1, unitPrice: 1200000 }],
+      };
+    }
+    assert.fail(`Unexpected intake request ${method ?? 'GET'} ${url}`);
+  });
+
+  await intake.signIn('advisor', 'dev-password');
+  const [draftQuote] = await intake.getJobCardQuotations(cardId);
+  assert.equal(draftQuote.totalInspectionFee, 250000);
+  const sentQuote = await intake.sendJobCardQuotation(quoteId, cardId);
+  assert.equal(sentQuotationUrl, `/services/quotations/${quoteId}/send`);
+  assert.equal(sentQuote.status, 'SENT_TO_CUSTOMER');
+  assert.equal(sentQuote.sentAt, '2026-12-16T10:00:00+07:00');
+  assert.equal(sentQuote.totalInspectionFee, 250000);
 });

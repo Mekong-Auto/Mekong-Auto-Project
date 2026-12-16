@@ -91,6 +91,10 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   VEHICLE_NOT_FOUND: 'Không tìm thấy hồ sơ xe trong Workshop.',
   SERVICE_OPERATION_INVALID: 'Mã hạng mục dịch vụ không tồn tại hoặc đã ngừng áp dụng.',
   INVALID_FUEL_LEVEL: 'Mức nhiên liệu không hợp lệ.',
+  TECHNICIAN_NOTES_ONLY: 'Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.',
+  JOB_CARD_FORBIDDEN: 'Bạn không có quyền truy cập phiếu sửa chữa này.',
+  QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp (DRAFT) mới được gửi cho khách hàng.',
+  INSPECTION_RESULTS_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
 };
 
 type RecallResponse = {
@@ -110,12 +114,20 @@ export type WorkshopJobCard = {
   jobCardNumber: string;
   vin: string;
   customerId?: string;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  vehicleModel?: string | null;
+  licensePlate?: string | null;
   intakeOdometer?: number;
   fuelLevel?: string;
   initialSymptoms?: string;
   status: string;
   createdAt?: string;
   intakePhotos?: string[];
+  bayNumber?: string | null;
+  advisorName?: string | null;
+  technicianNames?: string[];
+  billingMode?: string | null;
 };
 
 export type WorkshopJobTask = {
@@ -167,6 +179,7 @@ export type WorkshopServiceQuotation = {
   current: boolean;
   totalLaborCost: number;
   totalPartsCost: number;
+  totalInspectionFee?: number;
   taxAmount: number;
   grandTotal: number;
   createdAt?: string | null;
@@ -211,7 +224,9 @@ function mapWorkshopQuotation(row: WorkshopQuotationResponse, jobCardId: string)
   }
   return {
     id: row.id, jobCardId, status: row.status, quotationVersion: row.quotationVersion, current: row.current === true,
-    totalLaborCost: row.totalLaborCost, totalPartsCost: row.totalPartsCost, taxAmount: row.taxAmount, grandTotal: row.grandTotal,
+    totalLaborCost: row.totalLaborCost, totalPartsCost: row.totalPartsCost,
+    totalInspectionFee: validCharge(row.totalInspectionFee) ? row.totalInspectionFee : 0,
+    taxAmount: row.taxAmount, grandTotal: row.grandTotal,
     createdAt: optionalText(row.createdAt), sentAt: optionalText(row.sentAt),
     customerApprovedAt: optionalText(row.customerApprovedAt), customerRejectedAt: optionalText(row.customerRejectedAt),
     partsReservedAt: optionalText(row.partsReservedAt), rejectionReason: optionalText(row.rejectionReason),
@@ -907,6 +922,21 @@ export const workshopIntakeService = {
     return quotes.map((quote) => mapWorkshopQuotation(quote, id)).sort((first, second) =>
       Number(second.current) - Number(first.current) || second.quotationVersion - first.quotationVersion ||
       (second.createdAt ?? '').localeCompare(first.createdAt ?? ''));
+  },
+
+  async sendJobCardQuotation(quotationId: string, jobCardId: string): Promise<WorkshopServiceQuotation> {
+    if (!isWorkshopId(quotationId) || !isWorkshopId(jobCardId)) {
+      throw new Error('Mã báo giá hoặc phiếu sửa chữa Workshop không hợp lệ.');
+    }
+    const sent = await request<WorkshopQuotationResponse>({
+      method: 'PATCH',
+      url: `/services/quotations/${quotationId}/send`,
+    });
+    const mapped = mapWorkshopQuotation(sent, jobCardId);
+    if (mapped.id !== quotationId || mapped.status !== 'SENT_TO_CUSTOMER') {
+      throw new Error('Workshop chưa xác nhận trạng thái Đã gửi khách cho báo giá này.');
+    }
+    return mapped;
   },
 
   async saveReception(

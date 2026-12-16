@@ -63,9 +63,16 @@ function mapTask(task: WorkshopJobTask): TechnicianJobTask {
 }
 
 async function listAssignedTasks(access: TechnicianSession): Promise<TechnicianJobTask[]> {
+  const params: Record<string, string | number | boolean> = {
+    includeFinished: true,
+    size: 200,
+  };
+  if (!('role' in access.auth)) {
+    params.technicianId = access.technicianId;
+  }
   const records = await requestWithWorkshopAuth<WorkshopJobTask[]>({
     url: taskListPath,
-    params: 'role' in access.auth ? undefined : { technicianId: access.technicianId },
+    params,
   }, access.auth);
   if (!Array.isArray(records)) throw new Error('Workshop không trả về danh sách công việc.');
   return records.filter((task) => isAssigned(task, access.technicianId)).map(mapTask);
@@ -157,6 +164,28 @@ export const workshopTechnicianService = {
     if (status !== 'FINISHED') return updated;
     const card = await getCard(task.job_card_id, access.auth);
     return { ...updated, job_card_status: card?.status };
+  },
+
+  async updateTaskNotes(task: TechnicianJobTask, notes: string): Promise<TechnicianJobTask> {
+    const access = getSession();
+    const cleanNotes = notes.trim();
+    if (cleanNotes.length > 4000) {
+      throw new Error('Ghi chú kỹ thuật không được vượt quá 4.000 ký tự.');
+    }
+    if (task.technician_id?.toLowerCase() !== access.technicianId ||
+        !isWorkshopId(task.task_id) || !isWorkshopId(task.job_card_id)) {
+      throw new Error('Công việc chưa được phân công cho Kỹ thuật viên đang đăng nhập.');
+    }
+    const result = await requestWithWorkshopAuth<WorkshopJobTask>({
+      method: 'PATCH',
+      url: `/services/job-cards/${task.job_card_id}/tasks/${task.task_id}`,
+      data: { notes: cleanNotes },
+    }, access.auth);
+    if (result?.id !== task.task_id || result.jobCardId !== task.job_card_id ||
+        !isAssigned(result, access.technicianId)) {
+      throw new Error('Workshop chưa xác nhận cập nhật ghi chú kỹ thuật. Hãy làm mới danh sách.');
+    }
+    return { ...task, ...mapTask(result) };
   },
 
   socketConnection(): { url: string; authorization: string | (() => Promise<string>) } {

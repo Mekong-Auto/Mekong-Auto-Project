@@ -32,6 +32,8 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
   const [result, setResult] = useState<LoadResult>({ state: 'loading' });
   const [request, setRequest] = useState(0);
   const [selectedId, setSelectedId] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const selected = result.state === 'loaded' ? result.quotes.find((quote) => quote.id === selectedId) : undefined;
 
   useEffect(() => {
@@ -45,12 +47,44 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
     return () => controller.abort();
   }, [card.id, request]);
 
-  const goBack = selected ? () => setSelectedId(undefined) : onClose;
+  const goBack = selected ? () => {
+    if (sending) return;
+    setSendError(null);
+    setSelectedId(undefined);
+  } : onClose;
 
   function reload() {
+    if (sending) return;
+    setSendError(null);
     setSelectedId(undefined);
     setResult({ state: 'loading' });
     setRequest((current) => current + 1);
+  }
+
+  async function handleSendQuotation(quote: WorkshopServiceQuotation) {
+    if (sending || quote.status !== 'DRAFT') return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const updated = await workshopIntakeService.sendJobCardQuotation(quote.id, card.id);
+      setResult((current) => {
+        if (current.state !== 'loaded') return current;
+        return {
+          state: 'loaded',
+          quotes: current.quotes.map((item) =>
+            item.id === updated.id
+              ? updated
+              : updated.current
+              ? { ...item, current: false }
+              : item,
+          ),
+        };
+      });
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Không gửi được báo giá cho khách hàng.');
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -85,14 +119,31 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
               <Ionicons name="chevron-forward" size={17} color={AUTOMOTIVE.steel} />
             </Pressable>
           ))}
-          {selected && <QuotationDetail quote={selected} />}
+          {selected && (
+            <QuotationDetail
+              quote={selected}
+              sending={sending}
+              sendError={sendError}
+              onSend={selected.status === 'DRAFT' ? () => void handleSendQuotation(selected) : undefined}
+            />
+          )}
         </ScrollView>
       </SafeAreaView>
     </Modal>
   );
 }
 
-function QuotationDetail({ quote }: { quote: WorkshopServiceQuotation }) {
+function QuotationDetail({
+  quote,
+  sending,
+  sendError,
+  onSend,
+}: {
+  quote: WorkshopServiceQuotation;
+  sending: boolean;
+  sendError: string | null;
+  onSend?: () => void;
+}) {
   const dates = [
     ['Lập báo giá', formatDate(quote.createdAt)],
     ['Gửi khách', formatDate(quote.sentAt)],
@@ -106,8 +157,35 @@ function QuotationDetail({ quote }: { quote: WorkshopServiceQuotation }) {
         <Text style={styles.subtitle}>Phiên bản {quote.quotationVersion} · {labelForStatus(quote.status)}</Text>
         <DetailRow label="Tiền công" value={money.format(quote.totalLaborCost)} />
         <DetailRow label="Phụ tùng" value={money.format(quote.totalPartsCost)} />
+        {(quote.totalInspectionFee ?? 0) > 0 && (
+          <DetailRow label="Phí kiểm tra" value={money.format(quote.totalInspectionFee ?? 0)} />
+        )}
         <DetailRow label="Thuế" value={money.format(quote.taxAmount)} />
         <DetailRow label="Tổng tiền" value={money.format(quote.grandTotal)} />
+        {sendError && (
+          <Text accessibilityLiveRegion="polite" style={styles.sendErrorText}>
+            {sendError}
+          </Text>
+        )}
+        {onSend && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Gửi báo giá cho khách hàng"
+            accessibilityState={{ busy: sending, disabled: sending }}
+            disabled={sending}
+            onPress={onSend}
+            style={({ pressed }) => [styles.sendButton, (pressed || sending) && styles.sendButtonDisabled]}
+          >
+            {sending ? (
+              <ActivityIndicator size="small" color={COLORS.white} />
+            ) : (
+              <>
+                <Ionicons name="paper-plane-outline" size={16} color={COLORS.white} accessible={false} />
+                <Text style={styles.sendButtonText}>Gửi báo giá cho khách</Text>
+              </>
+            )}
+          </Pressable>
+        )}
       </View>
       {(quote.parts === null || quote.parts.length > 0) && (
         <View style={styles.panel}>
@@ -166,4 +244,18 @@ const styles = StyleSheet.create({
   detailRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACING.md },
   partRow: { borderTopWidth: 1, borderColor: AUTOMOTIVE.border, paddingTop: SPACING.sm },
   pressed: { backgroundColor: AUTOMOTIVE.active },
+  sendErrorText: { ...TYPOGRAPHY.caption, color: COLORS.error },
+  sendButton: {
+    marginTop: SPACING.xs,
+    minHeight: 46,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.peacock,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+  },
+  sendButtonDisabled: { opacity: 0.65 },
+  sendButtonText: { ...TYPOGRAPHY.bodyBold, color: COLORS.white },
 });

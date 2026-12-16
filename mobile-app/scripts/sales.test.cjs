@@ -826,3 +826,54 @@ test('creates a showroom Lead with strict payload, reads AI scoring result, and 
   await demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Rất tốt');
   assert.equal(demo.getDemoSalesHistory().testDrives.find((d) => d.appointment_id === demoDrive.appointment_id)?.feedback_notes, 'Rất tốt');
 });
+
+test('maps Sales P26 test-drive vehicle info and reads appointment license image via P26 endpoint', async () => {
+  const driveId = '77777777-7777-4777-8777-777777777777';
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer;
+  const requestedUrls = [];
+  const sales = loadSales({
+    baseUrl: 'https://sales.example.test/api/v1',
+    get: async (url) => {
+      requestedUrls.push(url);
+      if (url === 'https://sales.example.test/api/v1/sales/test-drives') {
+        return {
+          data: {
+            data: [{
+              id: driveId,
+              leadId,
+              customerId: null,
+              salesStaffId: staffId,
+              vin: 'MHFAB3GS00000112A',
+              appointmentDate: '2026-12-16T14:00:00+07:00',
+              status: 'SCHEDULED',
+              licenseImageUrl: `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`,
+              modelId: 6,
+              modelName: 'Toyota Fortuner',
+              variantId: 21,
+              variantName: '2.8L Legender 4x4 AT',
+            }],
+          },
+        };
+      }
+      if (url === `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`) {
+        return { data: pngBytes, headers: { 'content-type': 'image/png' } };
+      }
+      assert.fail(`Unexpected GET ${url}`);
+    },
+  });
+
+  const [drive] = await sales.getRecentTestDrives();
+  assert.equal(drive.model_id, 6);
+  assert.equal(drive.model_name, 'Toyota Fortuner');
+  assert.equal(drive.variant_id, 21);
+  assert.equal(drive.variant_name, '2.8L Legender 4x4 AT');
+  assert.equal(drive.has_license_image, true);
+
+  await assert.rejects(sales.getAppointmentLicenseImage('not-a-uuid'), /không hợp lệ/i);
+  const dataUrl = await sales.getAppointmentLicenseImage(driveId);
+  assert.ok(dataUrl.startsWith('data:image/png;base64,'));
+  assert.deepEqual(requestedUrls, [
+    'https://sales.example.test/api/v1/sales/test-drives',
+    `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`,
+  ]);
+});

@@ -4,7 +4,10 @@ import {
   Animated,
   FlatList,
   Image,
+  KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -67,6 +70,10 @@ const isWaiting = (status: JobTaskStatus) => status === 'DISPATCHED' || status =
 const isWorking = (status: JobTaskStatus) => status === 'IN_PROGRESS' || status === 'PAUSED';
 const isDone = (status: JobTaskStatus) => status === 'FINISHED';
 const isClosedOrCancelled = (status: JobTaskStatus) => status === 'FINISHED' || status === 'CANCELLED';
+const EDITABLE_NOTE_CARD_STATUSES = new Set(['INTAKE', 'INSPECTING', 'IN_PROGRESS']);
+const canEditTaskNotes = (task: TechnicianJobTask) =>
+  task.status !== 'CANCELLED' &&
+  (!task.job_card_status || EDITABLE_NOTE_CARD_STATUSES.has(task.job_card_status));
 
 const formatDurationClock = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -135,6 +142,9 @@ function TechnicianWorkScreen() {
   const [viewerIndex, setViewerIndex] = useState<number>(0);
   const [viewerVisible, setViewerVisible] = useState<boolean>(false);
   const [viewerTitle, setViewerTitle] = useState<string>('');
+  const [notesTask, setNotesTask] = useState<TechnicianJobTask | null>(null);
+  const [notesDraft, setNotesDraft] = useState<string>('');
+  const [savingNotes, setSavingNotes] = useState<boolean>(false);
 
   // State kết nối WebSocket & hiệu ứng Realtime
   const [socketState, setSocketState] =
@@ -152,6 +162,61 @@ function TechnicianWorkScreen() {
     }, 1000);
     return () => clearInterval(interval);
   }, []);
+
+  const openNotesModal = (task: TechnicianJobTask) => {
+    hapticSelection();
+    setNotesTask(task);
+    setNotesDraft(task.notes ?? '');
+  };
+
+  const closeNotesModal = () => {
+    if (savingNotes) return;
+    setNotesTask(null);
+    setNotesDraft('');
+  };
+
+  const handleSaveTaskNotes = async () => {
+    if (!notesTask || savingNotes) return;
+    const cleanNotes = notesDraft.trim();
+    if (cleanNotes.length > 4000) {
+      showModal({
+        type: 'error',
+        title: 'Ghi chú quá dài',
+        message: 'Ghi chú kỹ thuật tối đa 4.000 ký tự.',
+      });
+      return;
+    }
+    setSavingNotes(true);
+    try {
+      const updated = USE_WORKSHOP_TECH_API
+        ? await workshopTechnicianService.updateTaskNotes(notesTask, cleanNotes)
+        : { ...notesTask, notes: cleanNotes || null };
+      setTasks((prev) =>
+        prev.map((item) => (item.task_id === updated.task_id ? { ...item, ...updated } : item)),
+      );
+      setPageDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              details: prev.details.map((item) =>
+                item.task_id === updated.task_id ? { ...item, ...updated } : item,
+              ),
+            }
+          : prev,
+      );
+      hapticSuccess();
+      setNotesTask(null);
+      setNotesDraft('');
+    } catch (error) {
+      showModal({
+        type: 'error',
+        title: 'Không lưu được ghi chú kỹ thuật',
+        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setSavingNotes(false);
+    }
+  };
 
   const openIntakeImageViewer = (
     images: string[],
@@ -759,6 +824,37 @@ function TechnicianWorkScreen() {
           </View>
         )}
 
+        {(task.notes || canEditTaskNotes(task)) && (
+          <View style={styles.techNotesBox}>
+            <View style={styles.techNotesHeader}>
+              <View style={styles.techNotesLabelRow}>
+                <Ionicons name="document-text-outline" size={14} color={COLORS.peacockDark} accessible={false} />
+                <Text style={styles.techNotesLabel}>Ghi chú kỹ thuật</Text>
+              </View>
+              {canEditTaskNotes(task) && (
+                <TouchableOpacity
+                  style={styles.techNotesBtn}
+                  onPress={() => openNotesModal(task)}
+                  accessibilityRole="button"
+                  accessibilityLabel={task.notes ? 'Chỉnh sửa ghi chú kỹ thuật' : 'Thêm ghi chú kỹ thuật'}
+                >
+                  <Ionicons name="create-outline" size={14} color={COLORS.peacock} accessible={false} />
+                  <Text style={styles.techNotesBtnText}>
+                    {task.notes ? 'Sửa ghi chú' : 'Ghi kết quả'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {task.notes ? (
+              <Text style={styles.techNotesBody}>{task.notes}</Text>
+            ) : (
+              <Text style={styles.techNotesPlaceholder}>
+                Chưa có kết quả kiểm tra hoặc ghi chú sửa chữa.
+              </Text>
+            )}
+          </View>
+        )}
+
         <View style={styles.timeRow}>
           <Text style={styles.timeText}>
             Bắt đầu: <Text style={styles.timeBold}>{task.started_at || '--:--'}</Text>
@@ -1126,6 +1222,79 @@ function TechnicianWorkScreen() {
         title={viewerTitle}
         onClose={() => setViewerVisible(false)}
       />
+
+      <Modal
+        visible={Boolean(notesTask)}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNotesModal}
+      >
+        <KeyboardAvoidingView
+          style={styles.notesBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeNotesModal} accessibilityLabel="Đóng hộp ghi chú" />
+          <View style={styles.notesModalCard} accessibilityViewIsModal>
+            <View style={styles.notesModalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.notesModalTitle}>Ghi chú kỹ thuật</Text>
+                {!!notesTask && (
+                  <Text style={styles.notesModalSub} numberOfLines={1}>
+                    {notesTask.task_name}
+                  </Text>
+                )}
+              </View>
+              <TouchableOpacity
+                style={styles.notesCloseBtn}
+                onPress={closeNotesModal}
+                disabled={savingNotes}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
+                <Ionicons name="close" size={20} color={COLORS.ink} />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={styles.notesInput}
+              multiline
+              maxLength={4000}
+              textAlignVertical="top"
+              placeholder="Nhập kết quả kiểm tra, tình trạng linh kiện hoặc lưu ý bàn giao QC…"
+              placeholderTextColor={COLORS.placeholder}
+              value={notesDraft}
+              onChangeText={setNotesDraft}
+              editable={!savingNotes}
+              accessibilityLabel="Nội dung ghi chú kỹ thuật"
+            />
+            <Text style={styles.notesCounter}>{notesDraft.trim().length}/4.000 ký tự</Text>
+
+            <View style={styles.notesModalActions}>
+              <TouchableOpacity
+                style={styles.notesCancelBtn}
+                onPress={closeNotesModal}
+                disabled={savingNotes}
+                accessibilityRole="button"
+              >
+                <Text style={styles.notesCancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.notesSaveBtn, savingNotes && { opacity: 0.6 }]}
+                onPress={() => void handleSaveTaskNotes()}
+                disabled={savingNotes}
+                accessibilityRole="button"
+                accessibilityState={{ busy: savingNotes, disabled: savingNotes }}
+              >
+                {savingNotes ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.notesSaveText}>Lưu ghi chú</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1424,6 +1593,152 @@ const styles = StyleSheet.create({
   intakeThumb: {
     width: '100%',
     height: '100%',
+  },
+
+  techNotesBox: {
+    marginTop: SPACING.md,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+    gap: 6,
+  },
+  techNotesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  techNotesLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  techNotesLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacockDark,
+  },
+  techNotesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlass,
+  },
+  techNotesBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacock,
+  },
+  techNotesBody: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.ink,
+  },
+  techNotesPlaceholder: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.muted,
+  },
+  notesBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.backdrop,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.lg,
+  },
+  notesModalCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.modal,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    ...SHADOWS.modal,
+  },
+  notesModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  notesModalTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 18,
+    color: COLORS.ink,
+  },
+  notesModalSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: COLORS.muted,
+    marginTop: 2,
+  },
+  notesCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesInput: {
+    minHeight: 112,
+    maxHeight: 200,
+    backgroundColor: COLORS.inputBg,
+    borderWidth: 1.25,
+    borderColor: COLORS.borderInput,
+    borderRadius: RADIUS.md,
+    padding: 12,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.ink,
+  },
+  notesCounter: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: COLORS.muted,
+    textAlign: 'right',
+    marginTop: -6,
+  },
+  notesModalActions: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  notesCancelBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesCancelText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.ink3,
+  },
+  notesSaveBtn: {
+    flex: 1.4,
+    minHeight: 46,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.peacock,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesSaveText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.white,
   },
   timeRow: {
     flexDirection: 'row', flexWrap: 'wrap', gap: 6,

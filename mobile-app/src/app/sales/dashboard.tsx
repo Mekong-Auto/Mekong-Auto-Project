@@ -579,12 +579,19 @@ function SalesWorkScreen() {
   };
 
   const openStoredLicense = async (drive: SalesTestDriveRecord) => {
-    if (!drive.license_image_id || licenseRead.current) return;
+    if (!drive.has_license_image || licenseRead.current) return;
     const request = new AbortController();
     licenseRead.current = request;
     setOpeningLicense(drive.appointment_id);
     try {
-      const uri = await salesService.getTestDriveLicense(drive.lead_id, drive.license_image_id, request.signal);
+      const uri = await salesService
+        .getAppointmentLicenseImage(drive.appointment_id, request.signal)
+        .catch((err) => {
+          if (err instanceof ApiRequestError && err.status === 404 && drive.license_image_id) {
+            return salesService.getTestDriveLicense(drive.lead_id, drive.license_image_id, request.signal);
+          }
+          throw err;
+        });
       if (!request.signal.aborted) setLicenseViewer({ uri, title: 'Giấy phép lái xe' });
     } catch (error) {
       if (request.signal.aborted || (error instanceof ApiRequestError && error.status === 401)) return;
@@ -1252,7 +1259,10 @@ function SalesWorkScreen() {
                 })
                 : liveTestDrives.map((drive) => {
                   const car = inventory.find((vehicle) => vehicle.vin === drive.vehicle_inventory_id);
-                  const vehicleName = [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || '—';
+                  const vehicleName =
+                    [drive.model_name, drive.variant_name].filter(Boolean).join(' ') ||
+                    [car?.model_name, car?.variant_name].filter(Boolean).join(' ') ||
+                    '—';
                   const customerName = drive.customer_name !== 'Khách hàng'
                     ? drive.customer_name
                     : leads.find((lead) => lead.lead_id === drive.lead_id)?.customer_name ?? 'Khách hàng';
@@ -1260,10 +1270,8 @@ function SalesWorkScreen() {
                   return {
                     receipt: driveReceipt(drive, customerName, vehicleName, licenseLabel, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
-                    onOpenLicense: drive.license_image_id ? () => void openStoredLicense(drive) : undefined,
+                    onOpenLicense: drive.has_license_image ? () => void openStoredLicense(drive) : undefined,
                     openingLicense: openingLicense === drive.appointment_id,
-                    licenseNotice: drive.has_license_image && !drive.license_image_id
-                      ? 'Ảnh của lịch cũ chưa hỗ trợ mở trong app.' : undefined,
                     extraActions: (
                       <SalesTestDriveActions
                         key={`${drive.appointment_id}-${drive.status}`}

@@ -1305,8 +1305,20 @@ export default function ServiceAdvisorIntakeScreen() {
                   .map((card, rowIdx) => {
                     const badge = savedCardBadgeStyle(card.status);
                     const createdLabel = formatSavedCardTime(card.createdAt);
+                    const billingLabel =
+                      card.billingMode === 'RECALL'
+                        ? 'Triệu hồi 0đ'
+                        : card.billingMode === 'WARRANTY'
+                        ? 'Bảo hành 0đ'
+                        : null;
+                    const techSummary = card.technicianNames?.length
+                      ? `KTV ${card.technicianNames.join(', ')}`
+                      : null;
                     const metaParts = [
                       createdLabel,
+                      card.bayNumber ? `Khoang ${card.bayNumber}` : null,
+                      billingLabel,
+                      techSummary,
                       card.intakeOdometer != null ? `${card.intakeOdometer.toLocaleString('vi-VN')} km` : null,
                       card.intakePhotos?.length ? `${card.intakePhotos.length} ảnh` : null,
                     ].filter(Boolean);

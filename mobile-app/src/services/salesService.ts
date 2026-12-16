@@ -83,6 +83,10 @@ type TestDriveResponse = {
   customer?: { fullName: string | null } | null;
   status: TestDriveAppointment['status'];
   feedbackNotes?: string | null;
+  modelId?: number | null;
+  modelName?: string | null;
+  variantId?: number | null;
+  variantName?: string | null;
 };
 
 // Danh mục 8 dòng xe Toyota chuẩn theo 02_vehicle.sql (1–8).
@@ -164,6 +168,10 @@ export type SalesTestDriveRecord = Omit<TestDriveAppointment, 'license_image_url
   customer_name: string;
   has_license_image: boolean;
   license_image_id?: string;
+  model_id?: number | null;
+  model_name?: string | null;
+  variant_id?: number | null;
+  variant_name?: string | null;
 };
 
 export type SalesLicenseAttachment = {
@@ -213,6 +221,25 @@ function secureLicenseEndpoint(path = LICENSE_ROUTE): string {
     throw new Error('Cần cấu hình URL Sales HTTPS để gửi hoặc mở ảnh bằng lái.');
   }
   return url.href;
+}
+
+async function fetchManagedLicenseImage(endpoint: string, signal?: AbortSignal): Promise<string> {
+  const { data, headers } = await axiosClient.get<ArrayBuffer>(endpoint, {
+    signal, responseType: 'arraybuffer', timeout: 30000,
+    headers: { Accept: 'image/jpeg, image/png' },
+  });
+  const type = headers['content-type'];
+  if (!isLicenseType(type) || !(data instanceof ArrayBuffer) ||
+    data.byteLength === 0 || data.byteLength > LICENSE_MAX_BYTES) {
+    throw new Error('Sales trả về dữ liệu ảnh bằng lái không hợp lệ.');
+  }
+  const bytes = new Uint8Array(data);
+  const chunkSize = 8190; // Divisible by three for base64 without padding inside the image.
+  let base64 = '';
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    base64 += btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
+  }
+  return `data:${type};base64,${base64}`;
 }
 
 function licenseForm(photo: SalesLicenseAttachment): FormData {
@@ -352,6 +379,10 @@ function mapTestDriveRecord(drive: TestDriveResponse): SalesTestDriveRecord {
     feedback_notes: drive.feedbackNotes,
     has_license_image: Boolean(drive.licenseImageUrl),
     license_image_id: managedLicenseId(drive.licenseImageUrl, drive.leadId),
+    model_id: typeof drive.modelId === 'number' ? drive.modelId : null,
+    model_name: typeof drive.modelName === 'string' ? drive.modelName.trim() || null : null,
+    variant_id: typeof drive.variantId === 'number' ? drive.variantId : null,
+    variant_name: typeof drive.variantName === 'string' ? drive.variantName.trim() || null : null,
   };
 }
 
@@ -652,23 +683,17 @@ export const salesService = {
     if (!uuidPattern.test(leadId) || !uuidPattern.test(imageId)) {
       throw new Error('Mã ảnh bằng lái không hợp lệ.');
     }
-    const endpoint = secureLicenseEndpoint(`${LICENSE_ROUTE}/${leadId}/${imageId}`);
-    const { data, headers } = await axiosClient.get<ArrayBuffer>(endpoint, {
-      signal, responseType: 'arraybuffer', timeout: 30000,
-      headers: { Accept: 'image/jpeg, image/png' },
-    });
-    const type = headers['content-type'];
-    if (!isLicenseType(type) || !(data instanceof ArrayBuffer) ||
-      data.byteLength === 0 || data.byteLength > LICENSE_MAX_BYTES) {
-      throw new Error('Sales trả về dữ liệu ảnh bằng lái không hợp lệ.');
+    return fetchManagedLicenseImage(secureLicenseEndpoint(`${LICENSE_ROUTE}/${leadId}/${imageId}`), signal);
+  },
+
+  async getAppointmentLicenseImage(appointmentId: string, signal?: AbortSignal): Promise<string> {
+    if (!uuidPattern.test(appointmentId)) {
+      throw new Error('Mã lịch lái thử không hợp lệ.');
     }
-    const bytes = new Uint8Array(data);
-    const chunkSize = 8190; // Divisible by three for base64 without padding inside the image.
-    let base64 = '';
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      base64 += btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
-    }
-    return `data:${type};base64,${base64}`;
+    return fetchManagedLicenseImage(
+      secureLicenseEndpoint(`/sales/test-drives/${encodeURIComponent(appointmentId)}/license-image`),
+      signal,
+    );
   },
 
   async createTestDriveWithLicense(
