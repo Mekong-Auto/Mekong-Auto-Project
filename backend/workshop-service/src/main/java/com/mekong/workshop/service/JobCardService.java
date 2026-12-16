@@ -304,7 +304,8 @@ public class JobCardService {
             }
             boolean overrideRequested = Boolean.TRUE.equals(jobCard.getWarrantyOverride());
             boolean overrideAllowed = overrideRequested && hasAnyRole(authentication,
-                    Set.of("ROLE_MANAGER", "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER"));
+                    Set.of("ROLE_MANAGER", "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER",
+                            "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"));
             if (overrideRequested && !overrideAllowed) {
                 throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_OVERRIDE_FORBIDDEN",
                         "Chỉ quản lý mới được ghi đè điều kiện bảo hành.");
@@ -1221,7 +1222,8 @@ public class JobCardService {
     }
 
     public List<JobCard> getVisibleToStaff(Authentication authentication) {
-        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER",
+                "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))) {
             return jobCardRepository.findAll();
         }
         if (hasAnyRole(authentication, Set.of("ROLE_FOREMAN_QC", "ROLE_WARRANTY_SPECIALIST"))) {
@@ -1273,7 +1275,8 @@ public class JobCardService {
         if (customerId != null) {
             roleScope = "CUSTOMER";
         } else if (hasAnyRole(authentication,
-                Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+                Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER",
+                        "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))) {
             roleScope = "ALL";
         } else if (hasAnyRole(authentication, Set.of("ROLE_FOREMAN_QC", "ROLE_WARRANTY_SPECIALIST"))) {
             roleScope = "HANDED_OFF";
@@ -1340,7 +1343,8 @@ public class JobCardService {
 
     public JobCard getVisibleToStaff(UUID id, Authentication authentication) {
         JobCard card = get(id);
-        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER",
+                "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))) {
             return card;
         }
         boolean visible;

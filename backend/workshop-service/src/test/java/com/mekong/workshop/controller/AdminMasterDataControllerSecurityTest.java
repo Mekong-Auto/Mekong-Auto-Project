@@ -38,20 +38,22 @@ class AdminMasterDataControllerSecurityTest {
     private AdminMasterDataService service;
 
     @Test
-    void adminCanCreateServiceBay() throws Exception {
+    void identityAdminAndGeneralManagerCanCreateServiceBay() throws Exception {
         ServiceBay bay = new ServiceBay();
         bay.setId((short) 1);
         bay.setBayNumber("BAY-TEST");
         bay.setActive(true);
         when(service.saveBay(eq(null), any())).thenReturn(bay);
 
-        mockMvc.perform(post("/api/v1/services/admin/service-bays")
-                        .with(user("admin").roles("ADMIN"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bayNumber\":\"BAY-TEST\",\"active\":true}"))
-                .andExpect(status().isCreated());
+        for (String role : List.of("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            mockMvc.perform(post("/api/v1/services/admin/service-bays")
+                            .with(user(role.toLowerCase()).roles(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"bayNumber\":\"BAY-TEST\",\"active\":true}"))
+                    .andExpect(status().isCreated());
+        }
 
-        verify(service).saveBay(eq(null), any());
+        verify(service, times(3)).saveBay(eq(null), any());
     }
 
     @Test
@@ -84,7 +86,8 @@ class AdminMasterDataControllerSecurityTest {
         bay.setActive(false);
         when(service.setBayActive((short) 7, false)).thenReturn(bay);
 
-        for (String role : List.of("FOREMAN_QC", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN")) {
+        for (String role : List.of(
+                "FOREMAN_QC", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")) {
             mockMvc.perform(patch("/api/v1/services/admin/service-bays/7/active")
                             .with(user(role.toLowerCase()).roles(role))
                             .contentType(MediaType.APPLICATION_JSON)
@@ -97,7 +100,7 @@ class AdminMasterDataControllerSecurityTest {
                         .content("{\"active\":false}"))
                 .andExpect(status().isForbidden());
 
-        verify(service, times(4)).setBayActive((short) 7, false);
+        verify(service, times(5)).setBayActive((short) 7, false);
     }
 
     @Test
@@ -116,16 +119,19 @@ class AdminMasterDataControllerSecurityTest {
     }
 
     @Test
-    void adminCanReadCatalogWhileStaffCannotUseManagementReadEndpoint() throws Exception {
+    void identityAdminAndGeneralManagerCanReadCatalogWhileStaffCannotUseManagementReadEndpoint()
+            throws Exception {
         when(service.listBays()).thenReturn(List.of());
-        mockMvc.perform(get("/api/v1/services/admin/service-bays")
-                        .with(user("admin").roles("ADMIN")))
-                .andExpect(status().isOk());
+        for (String role : List.of("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            mockMvc.perform(get("/api/v1/services/admin/service-bays")
+                            .with(user(role.toLowerCase()).roles(role)))
+                    .andExpect(status().isOk());
+        }
         mockMvc.perform(get("/api/v1/services/admin/service-bays")
                         .with(user("foreman").roles("FOREMAN_QC")))
                 .andExpect(status().isForbidden());
 
-        verify(service, times(1)).listBays();
+        verify(service, times(3)).listBays();
     }
 
     @Test
