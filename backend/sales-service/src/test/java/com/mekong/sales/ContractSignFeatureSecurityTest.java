@@ -52,8 +52,12 @@ class ContractSignFeatureSecurityTest {
     @MockitoBean CustomerProgressService customerProgress;
     @MockitoBean SalesAnalyticsRepository salesAnalyticsRepository;
     @MockitoBean ContractRepository contractRepository;
+    @MockitoBean ContractItemRepository contractItems;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean VehicleHandoverRepository handovers;
+    @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
 
     @Test
     void whenContractsDisabledAuthAndRolesRunBeforeFeatureGate503() throws Exception {

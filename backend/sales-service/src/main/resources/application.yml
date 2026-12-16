@@ -84,6 +84,9 @@ sales:
   vehicle:
     dev-jdbc-enabled: false
     dev-jdbc-database: mekong_vehicle
+  workshop:
+    pre-delivery-enabled: ${SALES_WORKSHOP_PRE_DELIVERY_ENABLED:false}
+    base-url: ${WORKSHOP_SERVICE_BASE_URL:}
   lead-activity:
     max-future-skew: 5m
   quotation:
