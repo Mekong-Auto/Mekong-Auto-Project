@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -70,6 +71,24 @@ public class QcInspectionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Tất cả hạng mục công việc phải hoàn thành trước khi nghiệm thu QC.");
         }
+        String result = inspection.getResult() == null
+                ? "" : inspection.getResult().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("PASSED", "FAILED").contains(result)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Kết quả QC chỉ nhận PASSED hoặc FAILED.");
+        }
+        inspection.setResult(result);
+        String failureReason = inspection.getFailureReason() == null
+                ? null : inspection.getFailureReason().trim();
+        if ("FAILED".equals(result) && (failureReason == null || failureReason.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cần ghi rõ lý do QC không đạt để chuyển Job Card về sửa lại.");
+        }
+        if (failureReason != null && failureReason.length() > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Lý do QC không được vượt quá 1000 ký tự.");
+        }
+        inspection.setFailureReason(failureReason);
         inspection.setInspectorId(resolveInspectorId(authentication));
         if (inspection.getInspectedAt() == null) {
             inspection.setInspectedAt(LocalDateTime.now(VIETNAM_ZONE));
@@ -78,8 +97,11 @@ public class QcInspectionService {
             inspection.setTestDriveRequired(false);
         }
         String jobCardStatus = jobCard.getStatus();
-        if ("PASSED".equalsIgnoreCase(inspection.getResult())) {
+        if ("PASSED".equals(result)) {
             jobCard = jobCardService.markQcPassed(jobCard, authentication.getName());
+            jobCardStatus = jobCard.getStatus();
+        } else {
+            jobCard = jobCardService.markQcFailed(jobCard, failureReason, authentication.getName());
             jobCardStatus = jobCard.getStatus();
         }
         QcInspection saved = inspectionRepository.save(inspection);

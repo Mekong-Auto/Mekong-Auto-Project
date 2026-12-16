@@ -34,6 +34,7 @@ import java.util.Comparator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.exception.InvalidRequestException;
 
 @Service
 public class ServiceQuotationService {
@@ -79,6 +80,9 @@ public class ServiceQuotationService {
 
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
+        validateQuotationInputs(partsCost, taxRate);
+        BigDecimal safePartsCost = partsCost == null ? BigDecimal.ZERO : partsCost;
+        BigDecimal safeTaxRate = taxRate == null ? BigDecimal.ZERO : taxRate;
         com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
@@ -92,8 +96,6 @@ public class ServiceQuotationService {
         BigDecimal inspectionFee = jobCard.getInspectionFeePayable() == null
                 ? BigDecimal.ZERO : jobCard.getInspectionFeePayable().setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal safePartsCost = partsCost == null ? BigDecimal.ZERO : partsCost;
-        BigDecimal safeTaxRate = taxRate == null ? BigDecimal.ZERO : taxRate;
         BigDecimal taxableSubtotal = laborCost.add(safePartsCost).add(inspectionFee);
         BigDecimal taxAmount = taxableSubtotal.multiply(safeTaxRate)
                 .setScale(2, RoundingMode.HALF_UP);
@@ -137,6 +139,17 @@ public class ServiceQuotationService {
         quotation.setStatus("DRAFT");
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         return quotationRepository.save(quotation);
+    }
+
+    public void validateQuotationInputs(BigDecimal partsCost, BigDecimal taxRate) {
+        if (partsCost != null && partsCost.signum() < 0) {
+            throw new InvalidRequestException(
+                    "QUOTATION_PARTS_COST_INVALID", "Tổng tiền phụ tùng không được âm.");
+        }
+        if (taxRate != null && (taxRate.signum() < 0 || taxRate.compareTo(BigDecimal.ONE) > 0)) {
+            throw new InvalidRequestException(
+                    "QUOTATION_TAX_RATE_INVALID", "Thuế suất phải nằm trong khoảng từ 0 đến 1.");
+        }
     }
 
     public List<ServiceQuotation> getByJobCard(UUID jobCardId, UUID customerId) {
@@ -334,6 +347,8 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
                     "Danh sách phụ tùng là bắt buộc.");
         }
+        BigDecimal taxRate = request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate();
+        validateTaxRate(taxRate);
         List<QuotationPart> catalogPricedParts = request.getParts().stream()
                 .map(this::priceFromCatalog)
                 .toList();
@@ -341,8 +356,8 @@ public class ServiceQuotationService {
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
-        ServiceQuotation quotation = generate(jobCardId, partsCost,
-                request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
+        validatePartsCost(partsCost);
+        ServiceQuotation quotation = generate(jobCardId, partsCost, taxRate);
         try {
             quotation.setPartsItems(objectMapper.writeValueAsString(catalogPricedParts));
             return quotationRepository.save(quotation);
@@ -391,6 +406,20 @@ public class ServiceQuotationService {
                     "Số lượng phụ tùng phải lớn hơn 0 và đơn giá không được âm.");
         }
         return part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity()));
+    }
+
+    private void validatePartsCost(BigDecimal partsCost) {
+        if (partsCost.signum() < 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_COST_INVALID",
+                    "Tổng tiền phụ tùng không được âm.");
+        }
+    }
+
+    private void validateTaxRate(BigDecimal taxRate) {
+        if (taxRate.signum() < 0 || taxRate.compareTo(BigDecimal.ONE) > 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_TAX_RATE_INVALID",
+                    "Thuế suất phải nằm trong khoảng từ 0 đến 1.");
+        }
     }
 
     private ServiceQuotation latestApprovedQuotation(UUID jobCardId) {
