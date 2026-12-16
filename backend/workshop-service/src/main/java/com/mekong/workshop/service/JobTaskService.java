@@ -60,12 +60,15 @@ public class JobTaskService {
             List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final List<String> TECHNICIAN_VISIBLE_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
+    private static final List<String> TECHNICIAN_VISIBLE_STATUSES_WITH_HISTORY =
+            List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED");
     private static final int LIST_RECENT_DAYS = 30;
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String ROLE_TECHNICIAN = "ROLE_TECHNICIAN";
     private static final List<String> TASK_MANAGEMENT_ROLES =
             List.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC", "ROLE_MANAGER",
-                    "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER");
+                    "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER",
+                    "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER");
     private static final List<String> RESOURCE_OCCUPYING_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final Set<String> EDITABLE_JOB_CARD_STATUSES =
@@ -332,6 +335,7 @@ public class JobTaskService {
             LocalDate fromDate,
             LocalDate toDate,
             boolean includeHistorical,
+            boolean includeFinished,
             Pageable pageable,
             Authentication authentication) {
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
@@ -358,6 +362,7 @@ public class JobTaskService {
         LocalDateTime toExclusive = toDate == null ? null : toDate.plusDays(1).atStartOfDay();
         String normalizedStatus = status == null || status.isBlank()
                 ? null : status.trim().toUpperCase(Locale.ROOT);
+        boolean includeFinishedTasks = includeFinished || "FINISHED".equals(normalizedStatus);
         boolean explicitlyFiltered = normalizedStatus != null || fromAt != null || toExclusive != null
                 || requestedTechnicianId != null;
         Page<JobTask> tasks = jobTaskRepository.findTechnicianTasksForList(
@@ -368,9 +373,11 @@ public class JobTaskService {
                 normalizedStatus != null, normalizedStatus == null ? "" : normalizedStatus,
                 fromAt != null, fromAt == null ? LocalDateTime.of(1970, 1, 1, 0, 0) : fromAt,
                 toExclusive != null, toExclusive == null ? LocalDateTime.of(2100, 1, 1, 0, 0) : toExclusive,
-                includeHistorical || explicitlyFiltered,
+                includeHistorical || includeFinishedTasks || explicitlyFiltered,
                 LocalDateTime.now(VIETNAM_ZONE).minusDays(LIST_RECENT_DAYS),
-                LIST_ACTIVE_STATUSES, TECHNICIAN_VISIBLE_STATUSES, pageable);
+                LIST_ACTIVE_STATUSES,
+                includeFinishedTasks ? TECHNICIAN_VISIBLE_STATUSES_WITH_HISTORY : TECHNICIAN_VISIBLE_STATUSES,
+                pageable);
         List<JobTask> enrichedTasks = enrich(tasks.getContent());
         Map<UUID, JobTask> enrichedById = enrichedTasks.stream()
                 .collect(Collectors.toMap(JobTask::getId, task -> task));

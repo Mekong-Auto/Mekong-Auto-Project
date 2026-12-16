@@ -1,7 +1,9 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.dto.JobCardChangeLogDTO;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardListResponse;
@@ -53,15 +55,15 @@ class JobCardControllerTest {
         List<TechnicianTaskListResponse> expected = List.of(mock(TechnicianTaskListResponse.class));
         var technician = technicianAuthentication();
         when(jobTaskService.getTechnicianTasksForList(
-                null, null, null, null, false, PageRequest.of(0, 50), technician))
+                null, null, null, null, false, false, PageRequest.of(0, 50), technician))
                 .thenReturn(new PageImpl<>(expected, PageRequest.of(0, 50), 1));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertEquals(expected, controller.getTechnicianTasks(
-                null, null, null, null, false, 0, 50, technician, response));
+                null, null, null, null, false, false, 0, 50, technician, response));
 
         verify(jobTaskService).getTechnicianTasksForList(
-                null, null, null, null, false, PageRequest.of(0, 50), technician);
+                null, null, null, null, false, false, PageRequest.of(0, 50), technician);
         assertEquals("1", response.getHeader("X-Total-Count"));
         assertEquals("0", response.getHeader("X-Page"));
     }
@@ -159,6 +161,21 @@ class JobCardControllerTest {
     }
 
     @Test
+    void changeLogsAreMappedToEnrichedDtos() {
+        UUID jobCardId = UUID.randomUUID();
+        var authentication = advisorAuthentication();
+        List<JobCardChangeLog> logs = List.of(mock(JobCardChangeLog.class));
+        List<JobCardChangeLogDTO> expected = List.of(mock(JobCardChangeLogDTO.class));
+        when(jobCardService.getChangeLogs(jobCardId, null, authentication)).thenReturn(logs);
+        when(responseMapper.toChangeLogResponses(logs)).thenReturn(expected);
+
+        assertEquals(expected, controller.getChangeLogs(jobCardId, authentication));
+
+        verify(jobCardService).getChangeLogs(jobCardId, null, authentication);
+        verify(responseMapper).toChangeLogResponses(logs);
+    }
+
+    @Test
     void checkoutDelegatesToServiceAndReturnsInvoiceDto() {
         UUID jobCardId = UUID.randomUUID();
         InvoiceDTO expected = new InvoiceDTO(
@@ -170,6 +187,39 @@ class JobCardControllerTest {
 
         assertSame(expected, actual);
         verify(jobCardService).checkout(jobCardId, "advisor");
+    }
+
+    @Test
+    void invoiceReadEndpointReturnsCheckedOutInvoice() {
+        UUID jobCardId = UUID.randomUUID();
+        InvoiceDTO expected = new InvoiceDTO(
+                "SRV-JC-002", jobCardId, UUID.randomUUID(), UUID.randomUUID(),
+                java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(11));
+        when(jobCardService.getInvoice(jobCardId)).thenReturn(expected);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        var advisor = advisorAuthentication();
+
+        assertSame(expected, controller.getInvoice(jobCardId, advisor, response));
+        verify(jobCardService).getVisibleToStaff(jobCardId, advisor);
+        verify(jobCardService).getInvoice(jobCardId);
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+    }
+
+    @Test
+    void customerInvoiceReadChecksJobCardOwnershipBeforeReturningInvoice() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        InvoiceDTO expected = new InvoiceDTO(
+                "SRV-JC-003", jobCardId, UUID.randomUUID(), customerId,
+                java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, java.math.BigDecimal.valueOf(11));
+        var customer = customerAuthentication(customerId);
+        when(jobCardService.getInvoice(jobCardId)).thenReturn(expected);
+
+        assertSame(expected, controller.getInvoice(jobCardId, customer, new MockHttpServletResponse()));
+
+        verify(jobCardService).get(jobCardId, customerId);
+        verify(jobCardService).getInvoice(jobCardId);
+        verify(jobCardService, org.mockito.Mockito.never()).getVisibleToStaff(jobCardId, customer);
     }
 
     @Test

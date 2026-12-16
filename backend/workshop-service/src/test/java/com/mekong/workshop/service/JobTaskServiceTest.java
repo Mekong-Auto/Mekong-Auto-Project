@@ -398,6 +398,21 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void identitySystemAdminAndGeneralManagerCanReadJobCardTasks() {
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+
+        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    role.toLowerCase(), "password",
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+
+            assertEquals(List.of(), jobTaskService.getByJobCard(jobCardId, authentication));
+        }
+
+        verify(jobTaskRepository, org.mockito.Mockito.times(2)).findByJobCardId(jobCardId);
+    }
+
+    @Test
     void technicianTaskFeedIncludesTasksForVehicleWhereTheyAreHelper() {
         UUID helperId = UUID.randomUUID();
         UUID assignedTechnicianId = UUID.randomUUID();
@@ -445,11 +460,11 @@ class JobTaskServiceTest {
                 eq(true), eq(fromDate.atStartOfDay()),
                 eq(true), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
                 any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
-                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")), eq(pageable)))
+                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable)))
                 .thenReturn(expected);
 
         var result = jobTaskService.getTechnicianTasksForList(
-                null, "finished", fromDate, toDate, false, pageable, manager);
+                null, "finished", fromDate, toDate, false, false, pageable, manager);
 
         assertEquals(11, result.getTotalElements());
         assertEquals(1, result.getNumber());
@@ -460,7 +475,34 @@ class JobTaskServiceTest {
                 eq(true), eq(fromDate.atStartOfDay()),
                 eq(true), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
                 any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
-                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")), eq(pageable));
+                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable));
+    }
+
+    @Test
+    void technicianCanIncludeFinishedTasksInPaginatedHistory() {
+        UUID technicianId = UUID.randomUUID();
+        var technician = technicianAuthentication("tech.staff01");
+        var pageable = PageRequest.of(0, 25);
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(
+                new WorkshopPersonnel(technicianId, "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01")));
+        when(jobTaskRepository.findTechnicianTasksForList(
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(technicianId), eq(true), eq(false), eq(false), eq(""),
+                eq(false), any(LocalDateTime.class), eq(false), any(LocalDateTime.class), eq(true),
+                any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
+                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        var result = jobTaskService.getTechnicianTasksForList(
+                null, null, null, null, false, true, pageable, technician);
+
+        assertEquals(0, result.getTotalElements());
+        verify(jobTaskRepository).findTechnicianTasksForList(
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(technicianId), eq(true), eq(false), eq(false), eq(""),
+                eq(false), any(LocalDateTime.class), eq(false), any(LocalDateTime.class), eq(true),
+                any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
+                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable));
     }
 
     @Test

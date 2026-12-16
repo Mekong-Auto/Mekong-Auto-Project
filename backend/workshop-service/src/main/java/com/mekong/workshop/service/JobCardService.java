@@ -304,7 +304,8 @@ public class JobCardService {
             }
             boolean overrideRequested = Boolean.TRUE.equals(jobCard.getWarrantyOverride());
             boolean overrideAllowed = overrideRequested && hasAnyRole(authentication,
-                    Set.of("ROLE_MANAGER", "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER"));
+                    Set.of("ROLE_MANAGER", "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER",
+                            "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"));
             if (overrideRequested && !overrideAllowed) {
                 throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_OVERRIDE_FORBIDDEN",
                         "Chỉ quản lý mới được ghi đè điều kiện bảo hành.");
@@ -1221,7 +1222,8 @@ public class JobCardService {
     }
 
     public List<JobCard> getVisibleToStaff(Authentication authentication) {
-        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER",
+                "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))) {
             return jobCardRepository.findAll();
         }
         if (hasAnyRole(authentication, Set.of("ROLE_FOREMAN_QC", "ROLE_WARRANTY_SPECIALIST"))) {
@@ -1273,7 +1275,8 @@ public class JobCardService {
         if (customerId != null) {
             roleScope = "CUSTOMER";
         } else if (hasAnyRole(authentication,
-                Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+                Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER",
+                        "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))) {
             roleScope = "ALL";
         } else if (hasAnyRole(authentication, Set.of("ROLE_FOREMAN_QC", "ROLE_WARRANTY_SPECIALIST"))) {
             roleScope = "HANDED_OFF";
@@ -1340,7 +1343,8 @@ public class JobCardService {
 
     public JobCard getVisibleToStaff(UUID id, Authentication authentication) {
         JobCard card = get(id);
-        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER"))) {
+        if (hasAnyRole(authentication, Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_GM", "ROLE_SERVICE_MANAGER",
+                "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))) {
             return card;
         }
         boolean visible;
@@ -1392,7 +1396,7 @@ public class JobCardService {
         }
         if (request.foremanId() == null && request.intakeOdometer() == null
                 && request.fuelLevel() == null && request.initialSymptoms() == null
-                && request.resolution() == null) {
+                && request.resolution() == null && request.promisedAt() == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_UPDATE_EMPTY",
                     "Cần truyền ít nhất một trường cần bổ sung.");
         }
@@ -1453,6 +1457,10 @@ public class JobCardService {
                 jobCard.setInspectionFeeQuoted(quote.base().add(quote.extra()));
                 jobCard.setInspectionFeePayable(quote.payable());
             }
+        }
+        if (request.promisedAt() != null) {
+            updateJobCardField(jobCard, "promised_at", jobCard.getPromisedAt(), request.promisedAt(), changedBy);
+            jobCard.setPromisedAt(request.promisedAt());
         }
         return jobCardRepository.save(jobCard);
     }
@@ -1628,6 +1636,39 @@ public class JobCardService {
             publishQcStatusEvent(saved, changedBy, nextStatus);
         }
         return saved.getStatus();
+    }
+
+    @Transactional
+    public JobCard markQcPassed(JobCard card, String changedBy) {
+        if (!"QC_PENDING".equals(card.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Chỉ có thể chuyển Job Card sang QC_PASSED khi đang QC_PENDING.");
+        }
+        card.setStatus("QC_PASSED");
+        JobCard saved = jobCardRepository.save(card);
+        recordStatus(saved, "QC_PASSED", changedBy);
+        publishQcStatusEvent(saved, changedBy, "QC_PASSED");
+        return saved;
+    }
+
+    @Transactional
+    public JobCard markQcFailed(JobCard card, String failureReason, String changedBy) {
+        if (!"QC_PENDING".equals(card.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Chỉ có thể chuyển Job Card về sửa lại khi đang QC_PENDING.");
+        }
+        String normalizedReason = failureReason == null ? null : failureReason.trim();
+        if (normalizedReason == null || normalizedReason.isBlank() || normalizedReason.length() > 1000) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QC_FAILURE_REASON_REQUIRED",
+                    "Cần ghi rõ lý do QC không đạt, tối đa 1000 ký tự.");
+        }
+        card.setStatus("IN_PROGRESS");
+        JobCard saved = jobCardRepository.save(card);
+        recordStatus(saved, "IN_PROGRESS", changedBy);
+        recordChange(saved, null, "QC_FAILED_REWORK", "status",
+                "QC_PENDING", "IN_PROGRESS", normalizedReason, changedBy);
+        publishQcStatusEvent(saved, changedBy, "IN_PROGRESS");
+        return saved;
     }
 
     @Transactional
@@ -2088,6 +2129,21 @@ public class JobCardService {
         return approvedPackageWithoutQuote
                 ? packageInvoice(saved)
                 : createInvoiceDto(saved, approvedQuotation);
+    }
+
+    @Transactional(readOnly = true)
+    public InvoiceDTO getInvoice(UUID id) {
+        JobCard jobCard = jobCardRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (!Set.of("PAYMENT_PENDING", "COMPLETED", "INSPECTION_COMPLETED").contains(jobCard.getStatus())) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "INVOICE_NOT_FOUND",
+                    "Chưa có hóa đơn được checkout cho phiếu sửa chữa này.");
+        }
+        if ("INSPECTION_COMPLETED".equals(jobCard.getStatus())) {
+            return inspectionInvoice(jobCard);
+        }
+        return invoiceForHandover(jobCard);
     }
 
     private InvoiceDTO packageInvoice(JobCard jobCard) {

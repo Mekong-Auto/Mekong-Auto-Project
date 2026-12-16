@@ -15,6 +15,8 @@ public interface WorkshopPersonnelRepository extends JpaRepository<WorkshopPerso
 
     Optional<WorkshopPersonnel> findByLoginUsername(String loginUsername);
 
+    List<WorkshopPersonnel> findByLoginUsernameIn(List<String> loginUsernames);
+
     Optional<WorkshopPersonnel> findByLoginUsernameAndActiveTrue(String loginUsername);
 
     Optional<WorkshopPersonnel> findByLoginUsernameAndRoleCodeAndActiveTrue(

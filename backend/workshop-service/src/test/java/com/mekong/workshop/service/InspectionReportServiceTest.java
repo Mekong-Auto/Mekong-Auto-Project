@@ -70,6 +70,25 @@ class InspectionReportServiceTest {
     }
 
     @Test
+    void identitySystemAdminAndGeneralManagerCanAcceptInspectionReports() {
+        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            UUID jobCardId = UUID.randomUUID();
+            UUID reportId = UUID.randomUUID();
+            InspectionReport report = report(jobCardId, reportId, "SUBMITTED");
+            InspectionReportItem checked = item(reportId, "NEEDS_WORK");
+            when(reports.findByIdForUpdate(reportId)).thenReturn(Optional.of(report));
+            when(items.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(reportId))
+                    .thenReturn(List.of(checked));
+            when(reports.save(report)).thenReturn(report);
+
+            var accepted = service.foremanAccept(jobCardId, reportId, authentication(role));
+
+            assertEquals("ACCEPTED", accepted.status());
+            verify(reports).save(report);
+        }
+    }
+
+    @Test
     void repairTaskGenerationIsIdempotentAndLinksFinding() {
         UUID jobCardId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();

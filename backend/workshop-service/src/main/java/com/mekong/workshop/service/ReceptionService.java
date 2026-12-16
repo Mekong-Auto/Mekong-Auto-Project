@@ -731,7 +731,7 @@ public class ReceptionService {
         reception.setUpdatedAt(now());
         reception = receptionRepository.saveAndFlush(reception);
         recordHistory(reception, "RECEIVED", previousStatus, reception.getStatus(),
-                authentication, "Customer handover acknowledged");
+                authentication, "Khách đã ký xác nhận bàn giao");
         return toResponse(reception);
     }
 

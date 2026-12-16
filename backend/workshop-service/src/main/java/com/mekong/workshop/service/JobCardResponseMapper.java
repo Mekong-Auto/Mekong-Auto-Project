@@ -2,6 +2,9 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardListResponse;
+import com.mekong.workshop.dto.JobCardChangeLogDTO;
+import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.dto.JobCardStatusHistoryDTO;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardIntakePhoto;
@@ -10,6 +13,7 @@ import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
@@ -24,7 +28,9 @@ import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -37,6 +43,7 @@ public class JobCardResponseMapper {
     private static final ZoneOffset VIETNAM_OFFSET = ZoneOffset.ofHours(7);
 
     private final JobTaskRepository jobTaskRepository;
+    private final CustomerVehicleRepository customerVehicleRepository;
     private final ServiceBayRepository serviceBayRepository;
     private final WorkshopPersonnelRepository personnelRepository;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
@@ -46,6 +53,7 @@ public class JobCardResponseMapper {
     private WarrantyPolicySummaryService warrantyPolicySummaryService;
 
     public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
+                                 CustomerVehicleRepository customerVehicleRepository,
                                  ServiceBayRepository serviceBayRepository,
                                  WorkshopPersonnelRepository personnelRepository,
                                  JobCardStatusHistoryRepository statusHistoryRepository,
@@ -53,6 +61,7 @@ public class JobCardResponseMapper {
                                  JobCardIntakePhotoRepository intakePhotoRepository,
                                  MinioStorageService minioStorageService) {
         this.jobTaskRepository = jobTaskRepository;
+        this.customerVehicleRepository = customerVehicleRepository;
         this.serviceBayRepository = serviceBayRepository;
         this.personnelRepository = personnelRepository;
         this.statusHistoryRepository = statusHistoryRepository;
@@ -173,6 +182,11 @@ public class JobCardResponseMapper {
         Map<Short, com.mekong.workshop.entity.ServiceBay> baysById =
                 serviceBayRepository.findAllById(bayIds).stream()
                         .collect(Collectors.toMap(com.mekong.workshop.entity.ServiceBay::getId, Function.identity()));
+        List<String> vins = cards.stream().map(JobCard::getVin)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<String, CustomerVehicle> vehiclesByVin = vins.isEmpty() ? Map.of()
+                : customerVehicleRepository.findByVinIn(vins).stream()
+                        .collect(Collectors.toMap(CustomerVehicle::getVin, Function.identity()));
 
         LinkedHashSet<UUID> personnelIds = cards.stream()
                 .flatMap(card -> java.util.stream.Stream.of(
@@ -199,6 +213,7 @@ public class JobCardResponseMapper {
             String bayNumber = bayId == null || !baysById.containsKey(bayId)
                     ? null : baysById.get(bayId).getBayNumber();
             WorkshopPersonnel advisor = personnelById.get(card.getServiceAdvisorId());
+            CustomerVehicle vehicle = vehiclesByVin.get(card.getVin());
             LinkedHashSet<UUID> technicianIds = tasks.stream().map(JobTask::getTechnicianId)
                     .filter(java.util.Objects::nonNull)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -213,6 +228,10 @@ public class JobCardResponseMapper {
             return new JobCardListResponse(
                     card.getId(), card.getJobCardNumber(), card.getReceptionId(),
                     card.getVehicleVariantId(), card.getVin(), card.getCustomerId(),
+                    vehicle == null ? null : vehicle.getCustomerName(),
+                    vehicle == null ? null : vehicle.getCustomerPhone(),
+                    vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel(),
+                    vehicle == null ? null : vehicle.getLicensePlate(),
                     card.getServiceAdvisorId(), card.getForemanId(), card.getIntakeOdometer(),
                     card.getFuelLevel(), card.getInitialSymptoms(), card.getServiceType(),
                     card.getStatus(), toVietnamOffset(card.getStartTime()), toVietnamOffset(card.getEndTime()),
@@ -227,6 +246,92 @@ public class JobCardResponseMapper {
                     card.getVin() == null ? null : policiesByVin.get(card.getVin()));
         }).toList();
         return new PageImpl<>(responses, jobCards.getPageable(), jobCards.getTotalElements());
+    }
+
+    public List<JobCardChangeLogDTO> toChangeLogResponses(List<JobCardChangeLog> changeLogs) {
+        if (changeLogs == null || changeLogs.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> taskIds = changeLogs.stream().map(JobCardChangeLog::getJobTaskId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<UUID, JobTask> tasksById = taskIds.isEmpty() ? Map.of()
+                : jobTaskRepository.findAllById(taskIds).stream()
+                        .collect(Collectors.toMap(JobTask::getId, Function.identity()));
+
+        List<String> actorIdentifiers = changeLogs.stream().map(JobCardChangeLog::getChangedBy)
+                .filter(Objects::nonNull).map(String::trim).filter(value -> !value.isEmpty())
+                .distinct().toList();
+        List<UUID> actorIds = actorIdentifiers.stream().map(this::parseUuid).filter(Objects::nonNull)
+                .distinct().toList();
+        List<String> usernames = actorIdentifiers.stream()
+                .filter(value -> parseUuid(value) == null)
+                .filter(value -> !isSystemActor(value))
+                .distinct().toList();
+        List<WorkshopPersonnel> personnel = actorIds.isEmpty() ? List.of()
+                : personnelRepository.findAllById(actorIds);
+        if (!usernames.isEmpty()) {
+            personnel = new java.util.ArrayList<>(personnel);
+            personnel.addAll(personnelRepository.findByLoginUsernameIn(usernames));
+        }
+        List<WorkshopPersonnel> resolvedPersonnel = personnel;
+        Map<String, WorkshopPersonnel> personnelByIdentifier = resolvedPersonnel.stream()
+                .flatMap(person -> java.util.stream.Stream.of(
+                        Map.entry(person.getId().toString(), person),
+                        Map.entry(person.getLoginUsername() == null ? "" : person.getLoginUsername()
+                                .toLowerCase(Locale.ROOT), person)))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, ignored) -> first));
+
+        List<UUID> customerIds = actorIds.stream()
+                .filter(id -> !resolvedPersonnel.stream().anyMatch(person -> id.equals(person.getId())))
+                .toList();
+        Map<UUID, String> customerNames = customerIds.isEmpty() ? Map.of()
+                : customerVehicleRepository.findByCustomerIdIn(customerIds).stream()
+                        .filter(vehicle -> vehicle.getCustomerName() != null
+                                && !vehicle.getCustomerName().isBlank())
+                        .collect(Collectors.toMap(CustomerVehicle::getCustomerId, CustomerVehicle::getCustomerName,
+                                (first, ignored) -> first));
+
+        return changeLogs.stream().map(change -> {
+            String changedBy = change.getChangedBy();
+            UUID actorId = parseUuid(changedBy);
+            WorkshopPersonnel person = actorId == null
+                    ? personnelByIdentifier.get(changedBy == null ? "" : changedBy.trim().toLowerCase(Locale.ROOT))
+                    : personnelByIdentifier.get(actorId.toString());
+            String changedByName;
+            String changedByRole;
+            if (person != null) {
+                changedByName = person.getFullName();
+                changedByRole = person.getRoleCode();
+            } else if (actorId != null && customerNames.containsKey(actorId)) {
+                changedByName = customerNames.get(actorId);
+                changedByRole = "CUSTOMER";
+            } else if (isSystemActor(changedBy)) {
+                changedByName = "Hệ thống";
+                changedByRole = "SYSTEM";
+            } else {
+                changedByName = changedBy;
+                changedByRole = null;
+            }
+            JobTask task = change.getJobTaskId() == null ? null : tasksById.get(change.getJobTaskId());
+            return new JobCardChangeLogDTO(
+                    change.getId(), change.getJobCardId(), change.getJobTaskId(),
+                    task == null ? null : task.getTaskName(), change.getActionType(), change.getFieldName(),
+                    change.getOldValue(), change.getNewValue(), change.getReason(), changedBy,
+                    changedByName, changedByRole, change.getChangedAt());
+        }).toList();
+    }
+
+    private UUID parseUuid(String value) {
+        try {
+            return value == null ? null : UUID.fromString(value.trim());
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private boolean isSystemActor(String actor) {
+        return actor != null && Set.of("SYSTEM", "system", "POLICY_PREAPPROVED")
+                .contains(actor.trim());
     }
 
     private static OffsetDateTime toVietnamOffset(LocalDateTime dateTime) {

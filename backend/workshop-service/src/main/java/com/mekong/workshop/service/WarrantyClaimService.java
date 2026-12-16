@@ -150,13 +150,16 @@ public class WarrantyClaimService {
     public WarrantyClaim updateStatus(Long id, String requestedStatus, String reason,
                                       Authentication authentication) {
         String next = normalizeStatus(requestedStatus);
-        String role = role(authentication);
-        if (!List.of("SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN").contains(role)) {
+        if (!hasAnyRole(authentication, Set.of(
+                "SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
+                "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_STATUS_FORBIDDEN",
                     "Không có quyền cập nhật trạng thái hồ sơ bảo hành.");
         }
         if (Set.of("APPROVED", "REJECTED").contains(next)
-                && !Set.of("WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN").contains(role)) {
+                && !hasAnyRole(authentication, Set.of(
+                        "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
+                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_DECISION_FORBIDDEN",
                     "Chỉ chuyên viên bảo hành hoặc quản lý được duyệt/từ chối hồ sơ.");
         }
@@ -199,14 +202,13 @@ public class WarrantyClaimService {
         };
     }
 
-    private String role(Authentication authentication) {
+    private boolean hasAnyRole(Authentication authentication, Set<String> allowedRoles) {
         if (authentication == null) {
-            return "";
+            return false;
         }
         return authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .map(value -> value.startsWith("ROLE_") ? value.substring(5) : value)
-                .filter(Set.of("SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN")::contains)
-                .findFirst().orElse("");
+                .anyMatch(allowedRoles::contains);
     }
 }

@@ -2,6 +2,7 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.JobCardChangeLogDTO;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardListResponse;
 import com.mekong.workshop.dto.TechnicianTaskListResponse;
@@ -92,13 +93,14 @@ public class JobCardController {
             @RequestParam(name = "fromDate", required = false) LocalDate fromDate,
             @RequestParam(name = "toDate", required = false) LocalDate toDate,
             @RequestParam(name = "includeHistorical", defaultValue = "false") boolean includeHistorical,
+            @RequestParam(name = "includeFinished", defaultValue = "false") boolean includeFinished,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "50") int size,
             Authentication authentication,
             HttpServletResponse response) {
         Pageable pageable = listPage(page, size);
         Page<TechnicianTaskListResponse> result = jobTaskService.getTechnicianTasksForList(
-                technicianId, status, fromDate, toDate, includeHistorical, pageable, authentication);
+                technicianId, status, fromDate, toDate, includeHistorical, includeFinished, pageable, authentication);
         setPageHeaders(response, result);
         return result.getContent();
     }
@@ -141,10 +143,10 @@ public class JobCardController {
     }
 
     @GetMapping("/{id}/change-logs")
-    public List<com.mekong.workshop.entity.JobCardChangeLog> getChangeLogs(
+    public List<JobCardChangeLogDTO> getChangeLogs(
             @PathVariable UUID id, Authentication authentication) {
-        return jobCardService.getChangeLogs(
-                id, WorkshopCustomerIdentity.customerId(authentication), authentication);
+        return jobCardResponseMapper.toChangeLogResponses(jobCardService.getChangeLogs(
+                id, WorkshopCustomerIdentity.customerId(authentication), authentication));
     }
 
     @PatchMapping("/{id}/status")
@@ -157,6 +159,19 @@ public class JobCardController {
     @PostMapping("/{id}/checkout")
     public InvoiceDTO checkout(@PathVariable UUID id, Authentication authentication) {
         return jobCardService.checkout(id, authentication.getName());
+    }
+
+    @GetMapping("/{id}/invoice")
+    public InvoiceDTO getInvoice(@PathVariable UUID id, Authentication authentication,
+                                 HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        if (customerId == null) {
+            jobCardService.getVisibleToStaff(id, authentication);
+        } else {
+            jobCardService.get(id, customerId);
+        }
+        return jobCardService.getInvoice(id);
     }
 
     @PatchMapping("/{id}/cancel")
