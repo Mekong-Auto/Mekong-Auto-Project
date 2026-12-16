@@ -2,7 +2,7 @@
 
 Ứng dụng di động đa nền tảng (**React Native + Expo Router + TypeScript**) thuộc hệ thống quản lý đại lý ô tô chính hãng **Mekong Auto 3S (Sales – Service – Spare Parts)** tại Đồng Nai.
 
-Ứng dụng được thiết kế theo ngôn ngữ **"Luxury Minimalist"** (Trắng – Đen – Xanh dương), phục vụ trực tiếp 3 vai trò tác nghiệp hiện trường tại bãi xe, 25 khoang xưởng dịch vụ và khu vực lái thử ngoài showroom.
+Ứng dụng được thiết kế theo ngôn ngữ **"Ngọc Bích Sương Mai"** (Peacock Jade `#0F5D6B` – Nền sương mờ gắn watermark thương hiệu Mekong Auto – Thanh điều hướng Liquid Glass), phục vụ trực tiếp 3 vai trò tác nghiệp hiện trường tại bãi xe, 25 khoang xưởng dịch vụ và khu vực lái thử ngoài showroom.
 
 ---
 
@@ -13,29 +13,29 @@
 - [x] **Định danh phương tiện & Quét mã VIN:** Tích hợp `expo-camera` quét Barcode/QR số khung (VIN 17 ký tự, hỗ trợ đầu mã `MR2 / MR0 / RKL / RL4 / JTN / MHF`), tra cứu hồ sơ xe lưu hành (`customer_vehicles`) và tạo hồ sơ xe mới khi Workshop trả 404.
 - [x] **Cảnh báo Triệu hồi tự động (Recall Alert):** Tự động kiểm tra chiến dịch triệu hồi (`recall_campaigns`, `recall_vins`), hiển thị `remedyType`, `completionStatus`, `laborHours`, bật khung cảnh báo đỏ và đính kèm hạng mục triệu hồi vào phiếu tiếp nhận.
 - [x] **Lịch hẹn dịch vụ & Vòng đời Phiếu tiếp nhận (`Reception`) đầy đủ:** Hỗ trợ state machine lịch hẹn mới (`PENDING_CONFIRMATION`, `CONFIRMED`, `ARRIVED`, `CANCELLED`, `NO_SHOW` kèm đánh giá đúng giờ/sớm/trễ), tiếp nhận khách đặt lịch (`check-in`) và khách vãng lai (`walk-in`), chuyển trạng thái `WAITING` ↔ `CHECKING`, thêm hạng mục yêu cầu khách hàng, upload ảnh hiện trạng, chốt phiếu (`COMPLETED`), hủy phiếu (`CANCELLED`) và bàn giao tạo Lệnh sửa chữa (`from-reception`).
-- [x] **Checklist Tiếp nhận, Lệnh sửa chữa (`Job Card`) & Báo giá dịch vụ:** Kiểm tra ràng buộc số ODO vào xưởng (`intake_odometer >= current_mileage`), chọn mốc bảo dưỡng định kỳ (`5k / 10k / 20k / 40k km`), mức nhiên liệu (`fuel_level`), chụp/chọn nhiều ảnh vết trầy xước thân vỏ (`intake_images`), gửi lại ảnh lỗi, khởi tạo mã lệnh `JC-2026-xxxx` và xem các phiên bản báo giá dịch vụ (`quotations`).
+- [x] **Checklist Tiếp nhận, Lệnh sửa chữa (`Job Card`) & Báo giá dịch vụ:** Kiểm tra ràng buộc số ODO vào xưởng (`intake_odometer >= current_mileage`), chọn mốc bảo dưỡng định kỳ (`5k / 10k / 20k / 40k km`), mức nhiên liệu (`fuel_level`), chụp/chọn nhiều ảnh vết trầy xước thân vỏ (`intake_images`), gửi lại ảnh lỗi, khởi tạo mã lệnh `JC-2026-xxxx`, hiển thị khoang/KTV/chính sách 0đ trên phiếu đã lưu, xem các phiên bản báo giá dịch vụ (`quotations`) kèm phí kiểm tra (`totalInspectionFee`) và gửi báo giá `DRAFT` cho khách (`PATCH /services/quotations/{id}/send`).
 
 ### Phân hệ Kỹ thuật viên (`TECHNICIAN`)
 
-- [x] **Điều phối 25 Khoang xưởng (`BAY-01` → `BAY-25`):** Hiển thị danh sách hạng mục kỹ thuật (`job_tasks`) được giao kèm mã thao tác (`operationCode`), phân loại (`taskType`), giờ công định mức (`standard_labor_hours`), trạng thái duyệt báo giá (`approvalStatus`), VIN, biển số và ảnh xe.
-- [x] **Cập nhật tiến độ hạng mục & Khóa thao tác theo trạng thái duyệt:** Chuyển trạng thái *Chờ nhận việc (`PENDING`)* → *Đang thực hiện (`IN_PROGRESS`)* → *Hoàn thành (`FINISHED`)* qua Workshop REST; tự động khóa thao tác và giải thích rõ khi hạng mục đang ở `QUOTED`, `PENDING_APPROVAL`, `REJECTED` hoặc `CANCELLED`.
+- [x] **Điều phối 25 Khoang xưởng (`BAY-01` → `BAY-25`):** Hiển thị danh sách hạng mục kỹ thuật (`job_tasks`) đang mở và lịch sử **`Đã hoàn thành`** (`includeFinished=true`) kèm mã thao tác (`operationCode`), phân loại (`taskType`), giờ công định mức (`standard_labor_hours`), trạng thái duyệt báo giá (`approvalStatus`), VIN, biển số và ảnh xe.
+- [x] **Cập nhật tiến độ, Ghi chú kỹ thuật & Khóa thao tác theo trạng thái duyệt:** Chuyển trạng thái *Chờ nhận việc (`PENDING` / `DISPATCHED`)* → *Đang thực hiện (`IN_PROGRESS`)* → *Hoàn thành (`FINISHED`)* và cập nhật riêng ghi chú kết quả kỹ thuật (`PATCH /services/job-cards/{id}/tasks/{taskId}` notes-only) qua Workshop REST; tự động khóa thao tác và giải thích rõ khi hạng mục đang ở `QUOTED`, `PENDING_APPROVAL`, `REJECTED` hoặc `CANCELLED`.
 - [x] **WebSocket STOMP realtime (`/ws/service-progress`):** Đã hoàn thiện client STOMP đăng ký `/topic/service-progress` và tự động tải lại danh sách công việc khi có thay đổi từ Workshop (trình duyệt web và phiên chưa kết nối socket dùng thao tác kéo để tải lại qua REST). *Lưu ý: cần nghiệm thu runtime trên thiết bị Android thật với server live trước buổi bảo vệ.*
 
 ### Phân hệ Tư vấn Bán hàng (`CAR_SALES_STAFF`)
 
 - [x] **Quản lý & Tạo mới Lead chấm điểm AI (AI Lead Scoring):** Hiển thị và tạo mới Lead showroom (`POST /api/v1/sales/leads`, hỗ trợ 8 dòng xe Toyota ID 1–8 và khách hàng độc lập), đọc trạng thái chấm điểm AI (`aiScoringStatus`, `aiModelVersion`, `aiScoredAt`) — chỉ hiển thị điểm (`ai_score` 0–100) và nhãn `🔥 HOT`, `⚡ WARM`, `❄️ COLD` như kết quả AI khi `aiScoringStatus = SCORED`.
 - [x] **Bộ lọc Chip AI, Tra cứu Khách hàng & Tìm kiếm Kho VIN:** Lọc tức thì theo nhóm `HOT / WARM / COLD`, tra cứu danh sách & chi tiết khách hàng (`GET /api/v1/sales/customers`), tìm kiếm kho xe VIN không phân biệt hoa thường/dấu tiếng Việt có debounce `250ms`.
-- [x] **Đặt lịch, Cập nhật trạng thái & Phản hồi Lái thử:** Chụp/đính kèm ảnh Giấy phép lái xe (`license_image_url` bắt buộc) trước khi đặt lịch (`test_drive_appointments`), xem lại lịch sử lái thử, cập nhật trạng thái (`CONFIRMED`, `COMPLETED`, `NO_SHOW`, `CANCELLED`) và ghi nhận phản hồi sau lái thử (`PATCH /status`, `PATCH /feedback`).
+- [x] **Đặt lịch, Cập nhật trạng thái, Phản hồi & Thông tin xe P26:** Chụp/đính kèm ảnh Giấy phép lái xe (`license_image_url` bắt buộc) trước khi đặt lịch (`test_drive_appointments`), xem lại lịch sử lái thử kèm tên dòng/phiên bản xe P26 (`modelName`/`variantName`), mở ảnh bằng lái bảo mật qua `GET /api/v1/sales/test-drives/{id}/license-image` (fallback tương thích URL cũ), cập nhật trạng thái (`COMPLETED`, `CANCELLED`) và ghi nhận phản hồi sau lái thử (`PATCH /status`, `PATCH /feedback`).
 - [x] **Tra cứu Tồn kho VIN & Chống giữ trùng xe:** Khóa giữ số VIN (`STOCK_HOLD` / `PRE_ORDER_INCOMING`), xử lý xung đột HTTP `409` (`VIN_ALREADY_RESERVED` / `VIN_ALREADY_CONTRACTED`) và tự động gợi ý xe đang vận chuyển từ hãng (`INCOMING`).
-- [x] **Báo giá nhanh lăn bánh (`sales_quotations`):** Lưu bản nháp, chọn/đổi/gỡ khuyến mãi đang hiệu lực, tự động tính tổng lăn bánh và gắn cờ `requires_manager_approval = true` khi chiết khấu vượt hạn mức tự quyết để gửi duyệt `SALES_MANAGER`.
+- [x] **Báo giá nhanh lăn bánh (`sales_quotations`) & Danh mục 8 dòng / 32 phiên bản:** Nối trực tiếp danh mục xe từ Sales (`GET /api/v1/sales/vehicle-catalog/models` & `/models/{id}/variants`) giúp lập báo giá LIVE độc lập với kho VIN, lưu bản nháp, chọn/đổi/gỡ khuyến mãi đang hiệu lực, tự động tính tổng dự kiến và gửi duyệt `SALES_MANAGER`.
 
 ### Nâng cấp UI/UX, Hạ tầng & Kiểm thử Tự động
 
-- [x] **Hệ thống Design Tokens tập trung (`src/theme/tokens.ts`):** Đồng bộ toàn bộ bảng màu, bo góc, bóng đổ và typography trên cả 3 màn hình vai trò.
+- [x] **Hệ thống Design Tokens tập trung (`src/theme/tokens.ts`):** Đồng bộ toàn bộ bảng màu Ngọc Bích Sương Mai, bo góc, bóng đổ, thanh dock Liquid Glass và typography trên cả 3 màn hình vai trò.
 - [x] **Custom `LuxuryModal`, `ReceiptCard` & `ImageViewer`:** Thay thế `Alert.alert` mặc định bằng hộp thoại bo góc mượt, biên lai điện tử và trình xem ảnh hỗ trợ double-tap zoom `2.4x`, pinch-to-zoom, vuốt dọc để đóng.
 - [x] **Kéo xuống để làm mới (`Pull-to-Refresh`):** Tích hợp hook `useRefresh` trên cả 3 màn hình vai trò.
 - [x] **Hạ tầng `axiosClient` & Xác thực JWT live (`ENV-MOB-01`):** Tự động dùng `Authorization: Bearer <JWT>` (tự động bật JWT cho cả Sales và Workshop khi `EXPO_PUBLIC_USE_MOCK_API=false`), chuẩn hóa tiền tố `ROLE_`, tự refresh token và dịch mã lỗi `ApiError` sang tiếng Việt.
-- [x] **Kiểm thử tự động & CI:** Bộ `53` unit/contract test (`npm test`), kiểm tra TypeScript (`npx tsc --noEmit`), ESLint (`npx eslint src scripts`) và tích hợp CI tại `.github/workflows/frontend-ci.yml` cùng workflow build Android APK `.github/workflows/mobile-android-apk.yml`.
+- [x] **Kiểm thử tự động & CI:** Bộ `57` unit/contract test (`npm test`), kiểm tra TypeScript (`npx tsc --noEmit`), ESLint (`npx eslint src`) và tích hợp CI tại `.github/workflows/frontend-ci.yml` cùng workflow build Android APK `.github/workflows/mobile-android-apk.yml`.
 
 ---
 
@@ -46,9 +46,9 @@
 | Phân hệ Microservice | Database Đích | Phụ trách | Các Endpoint & Kênh kết nối từ Mobile App |
 | :--- | :--- | :--- | :--- |
 | **1. Identity Service** | `mekong_identity` | SV01 / SV10 | `POST /api/v1/auth/internal/login`, `/internal/refresh`, `/internal/logout` |
-| **2. Sales & CRM Service** | `mekong_sales` | SV02 + SV09 (AI) | `GET/POST /api/v1/sales/leads`, `GET /api/v1/sales/customers`, `GET/POST /api/v1/sales/test-drives`, `PATCH /api/v1/sales/test-drives/{id}/status`, `PATCH /api/v1/sales/test-drives/{id}/feedback`, `POST /api/v1/sales/leads/{id}/license-image`, `GET/POST /api/v1/sales/quotations`, `POST /api/v1/sales/vin-reservations` |
+| **2. Sales & CRM Service** | `mekong_sales` | SV02 + SV09 (AI) | `GET/POST /api/v1/sales/leads`, `GET /api/v1/sales/customers`, `GET /api/v1/sales/vehicle-catalog/models` & `/models/{id}/variants`, `GET/POST /api/v1/sales/test-drives`, `PATCH /api/v1/sales/test-drives/{id}/status`, `PATCH /api/v1/sales/test-drives/{id}/feedback`, `POST /api/v1/sales/test-drives/license-images`, `GET /api/v1/sales/test-drives/{id}/license-image`, `GET/POST /api/v1/sales/quotations`, `GET /api/v1/sales/promotions`, `POST /api/v1/sales/vin-reservations` |
 | **3. Vehicle Service** | `mekong_vehicle` | SV03 | `GET /api/v1/vehicles/inventory` (tra kho VIN, xe `TEST_DRIVE` và xe `INCOMING`; phiếu giữ VIN tạo qua Sales) |
-| **4. Workshop Service** | `mekong_workshop` | SV04 | `GET /api/v1/services/vehicles/{vin}`, `POST /api/v1/services/customer-vehicles`, `GET /api/v1/services/recalls/check/{vin}`, `GET /api/v1/services/appointments`, vòng đời `receptions` (`check-in`, `walk-in`, `checking`, `waiting`, `items`, `photos`, `finalize`, `cancel`), `POST /api/v1/services/job-cards` (`/from-appointment/{id}`, `/from-reception/{id}`), `POST /intake-photos`, `GET /quotations`, `GET/PATCH /job-tasks`, WebSocket STOMP `/ws/service-progress` |
+| **4. Workshop Service** | `mekong_workshop` | SV04 | `GET /api/v1/services/vehicles/{vin}`, `POST /api/v1/services/customer-vehicles`, `GET /api/v1/services/recalls/check/{vin}`, `GET /api/v1/services/appointments`, vòng đời `receptions` (`check-in`, `walk-in`, `checking`, `waiting`, `items`, `photos`, `finalize`, `cancel`), `POST /api/v1/services/job-cards` (`/from-appointment/{id}`, `/from-reception/{id}`), `POST /intake-photos`, `GET /quotations`, `PATCH /quotations/{id}/send`, `GET /job-cards/technician-tasks?includeFinished=true`, `PATCH /job-cards/{id}/tasks/{taskId}` (notes & status), WebSocket STOMP `/ws/service-progress` |
 | **5. Spare Parts Service** | `mekong_parts` | SV05 | Đồng bộ chi tiết vật tư qua báo giá & lệnh sửa chữa (`job_card_parts`) |
 | **6. Finance** | `mekong_finance` | SV04 | Dữ liệu triệu hồi và liên kết đặt cọc đi qua Workshop / Sales Service |
 
@@ -69,7 +69,7 @@ npm test
 npx expo start
 ```
 
-* `npm test` chạy đủ **53 unit/contract test** (`scripts/sales.test.cjs`, `scripts/workshop-intake.test.cjs`, `scripts/staff-ui.test.cjs`), bao gồm server HTTP giả lập trên `127.0.0.1` kiểm tra đăng nhập, tạo phiếu, upload/gửi lại ảnh multipart, vòng đời Reception và luồng Sales.
+* `npm test` chạy đủ **57 unit/contract test** (`scripts/sales.test.cjs`, `scripts/workshop-intake.test.cjs`, `scripts/staff-ui.test.cjs`), bao gồm server HTTP giả lập trên `127.0.0.1` kiểm tra đăng nhập, tạo phiếu, upload/gửi lại ảnh multipart, vòng đời Reception, danh mục xe Sales và luồng P26.
 * Build Android APK (`demo` hoặc `live`) có thể chạy qua GitHub Actions workflow `.github/workflows/mobile-android-apk.yml`.
 
 ### Kiểm thử tiếp nhận với Workshop dev
