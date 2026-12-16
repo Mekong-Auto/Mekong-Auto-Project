@@ -6,7 +6,15 @@ import {
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
-import React, { startTransition, useCallback, useEffect, useId, useMemo, useState, type PropsWithChildren } from 'react';
+import React, {
+  startTransition,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type PropsWithChildren,
+} from 'react';
 import {
   AccessibilityInfo,
   Platform,
@@ -19,22 +27,48 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSequence,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, {
+  Defs,
+  Ellipse,
+  G,
+  LinearGradient,
+  Path,
+  RadialGradient,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
 import { hapticLight, hapticSelection } from '../utils/haptics';
 
 const DOCK_BAR_PAD = 5;
 const SEGMENT_PAD = 4;
+
+// Buoyant iOS 26-inspired Liquid Glass spring dynamics (UI-thread worklet constants)
+const LIQUID_SLIDE_SPRING = { damping: 14, stiffness: 185, mass: 0.82 } as const;
+const LIQUID_LIFT_SPRING = { damping: 11.5, stiffness: 225, mass: 0.68 } as const;
+const LIQUID_SETTLE_SPRING = { damping: 12.5, stiffness: 165, mass: 0.86 } as const;
+const LIQUID_JELLY_SPRING = { damping: 9.5, stiffness: 165, mass: 0.72 } as const;
+const LIQUID_FLOAT_Y_SPRING = { damping: 11, stiffness: 180, mass: 0.75 } as const;
+
+function rubberBand(offset: number, maxStretch: number): number {
+  'worklet';
+  if (offset === 0) return 0;
+  const sign = offset < 0 ? -1 : 1;
+  return sign * maxStretch * (1 - Math.exp(-Math.abs(offset) / (maxStretch * 2.3)));
+}
 
 // Smooth vector geometry of the official Mekong Auto emblem (car roof + italic M + twin highway swooshes, 280×200)
 const MEKONG_ROOF_HOOD_PATH = 'M 7 40 C 30 22, 68 21, 131 31 C 82 30, 42 29, 7 40 Z';
@@ -243,27 +277,28 @@ function LiquidDockTabSlot({
     if (slotWidth <= 0) return { transform: [{ scale: 1 }] };
     const dist = Math.abs(indicatorX.get() - index * slotWidth);
     const proximity = interpolate(dist, [0, slotWidth * 0.62], [1, 0], Extrapolation.CLAMP);
-    const magScale = 1 + proximity * dragProgress.get() * 0.12;
+    const dp = Math.max(0, dragProgress.get());
+    const magScale = 1 + proximity * dp * 0.13;
     return {
       transform: [{ scale: magScale }],
     };
   }, [dragProgress, index, indicatorX, slotWidth]);
 
-  // Tight circular Sea-Glass bloom strictly behind THIS icon: lights up ONLY while dragging
-  // when the crystal loupe edge physically overlaps this icon (0 teal in the gap between icons!)
+  // Tight circular Aqua Crystal bloom strictly behind THIS icon: lights up ONLY while dragging/gliding
+  // when the crystal loupe physically overlaps this icon (0 cyan in the gap between icons!)
   const iconBloomStyle = useAnimatedStyle(() => {
-    if (slotWidth <= 0) return { opacity: 0, transform: [{ scale: 0.85 }] };
+    if (slotWidth <= 0) return { opacity: 0, transform: [{ scale: 0.84 }] };
     const dist = Math.abs(indicatorX.get() - index * slotWidth);
-    const dp = dragProgress.get();
+    const dp = Math.max(0, Math.min(1, dragProgress.get()));
     const overlap = interpolate(
       dist,
-      [0, slotWidth * 0.44, slotWidth * 0.60],
-      [1, 0.76, 0],
+      [0, slotWidth * 0.40, slotWidth * 0.56],
+      [1, 0.72, 0],
       Extrapolation.CLAMP,
     );
     return {
       opacity: dp * overlap,
-      transform: [{ scale: 0.86 + overlap * 0.22 }],
+      transform: [{ scale: 0.84 + overlap * 0.22 }],
     };
   }, [dragProgress, index, indicatorX, slotWidth]);
 
@@ -290,20 +325,20 @@ function LiquidDockTabSlot({
       accessibilityLabel={label}
     >
       <Animated.View style={[styles.tabSlotContent, slotScaleStyle]}>
-        {/* Icon crossfade + tight 56x56 circular Sea-Glass bloom anchored strictly to this icon */}
+        {/* Icon crossfade + tight 52x52 circular Aqua Crystal bloom anchored strictly to this icon */}
         <View style={styles.tabIconBox}>
           {!reduceTransparency && (
             <Animated.View pointerEvents="none" style={[styles.iconTouchBloom, iconBloomStyle]}>
-              <Svg width={56} height={56} viewBox="0 0 56 56">
+              <Svg width={52} height={52} viewBox="0 0 52 52">
                 <Defs>
-                  <RadialGradient id={`dockIconBloom-${slotUid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-                    <Stop offset="0%" stopColor="#5CD0DF" stopOpacity="0.82" />
-                    <Stop offset="48%" stopColor="#77B2BD" stopOpacity="0.46" />
-                    <Stop offset="82%" stopColor="#77B2BD" stopOpacity="0.12" />
+                  <RadialGradient id={`dockIconBloom-${slotUid}`} cx="50%" cy="50%" rx="48%" ry="48%">
+                    <Stop offset="0%" stopColor="#5EE3F2" stopOpacity="0.72" />
+                    <Stop offset="36%" stopColor="#6FD8E5" stopOpacity="0.38" />
+                    <Stop offset="70%" stopColor="#77B2BD" stopOpacity="0.11" />
                     <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
                   </RadialGradient>
                 </Defs>
-                <Rect x="0" y="0" width="56" height="56" fill={`url(#dockIconBloom-${slotUid})`} />
+                <Rect x="0" y="0" width="52" height="52" fill={`url(#dockIconBloom-${slotUid})`} />
               </Svg>
             </Animated.View>
           )}
@@ -374,9 +409,15 @@ export function AnimatedDockTabs<T extends string>({
 
   const indicatorX = useSharedValue(0);
   const dragOriginX = useSharedValue(0);
+  const dragOffsetY = useSharedValue(0);
   const dragProgress = useSharedValue(0);
-  const dragVelocityRatio = useSharedValue(0);
+  const jellyVelocity = useSharedValue(0);
+  const rubberStretch = useSharedValue(0);
   const lastHoveredIdx = useSharedValue(activeIndex);
+  const lastDrivenIndex = useSharedValue(-1);
+  const prevSlotWidth = useSharedValue(0);
+  const isPanActive = useSharedValue(false);
+  const touchedBubbleOnBegin = useSharedValue(false);
 
   useEffect(() => {
     let mounted = true;
@@ -394,16 +435,64 @@ export function AnimatedDockTabs<T extends string>({
     };
   }, []);
 
+  const launchBuoyantJump = useCallback(
+    (targetIndex: number) => {
+      if (slotWidth <= 0) return;
+      const targetX = targetIndex * slotWidth;
+      lastDrivenIndex.set(targetIndex);
+      lastHoveredIdx.set(targetIndex);
+
+      if (reducedMotion) {
+        indicatorX.set(targetX);
+        return;
+      }
+
+      const delta = targetX - indicatorX.get();
+      indicatorX.set(withSpring(targetX, LIQUID_SLIDE_SPRING));
+
+      if (Math.abs(delta) > 4) {
+        const dir = delta >= 0 ? 1 : -1;
+        const pulseAmp = Math.min(0.92, Math.max(0.48, Math.abs(delta) / 145));
+        dragProgress.set(
+          withSequence(
+            withTiming(0.96, { duration: 125, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_SETTLE_SPRING),
+          ),
+        );
+        jellyVelocity.set(
+          withSequence(
+            withTiming(dir * pulseAmp, { duration: 105, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_JELLY_SPRING),
+          ),
+        );
+      } else if (dragProgress.get() < 0.2) {
+        // Gentle floating cushion when re-tapping the active tab (skip if onBegin already lifted it)
+        dragProgress.set(
+          withSequence(
+            withTiming(0.46, { duration: 95, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_SETTLE_SPRING),
+          ),
+        );
+      }
+    },
+    [dragProgress, indicatorX, jellyVelocity, lastDrivenIndex, lastHoveredIdx, reducedMotion, slotWidth],
+  );
+
   useEffect(() => {
     if (slotWidth <= 0) return;
-    lastHoveredIdx.set(activeIndex);
     const target = activeIndex * slotWidth;
-    if (reducedMotion) {
+    if (prevSlotWidth.get() !== slotWidth) {
+      prevSlotWidth.set(slotWidth);
+      lastDrivenIndex.set(activeIndex);
+      lastHoveredIdx.set(activeIndex);
       indicatorX.set(target);
       return;
     }
-    indicatorX.set(withSpring(target, { damping: 18, stiffness: 260, mass: 0.78 }));
-  }, [activeIndex, indicatorX, lastHoveredIdx, reducedMotion, slotWidth]);
+    if (lastDrivenIndex.get() === activeIndex) {
+      return;
+    }
+    launchBuoyantJump(activeIndex);
+  }, [activeIndex, indicatorX, lastDrivenIndex, lastHoveredIdx, launchBuoyantJump, prevSlotWidth, slotWidth]);
 
   const commitIndex = useCallback(
     (index: number) => {
@@ -419,6 +508,19 @@ export function AnimatedDockTabs<T extends string>({
     [activeId, onSelect, tabs],
   );
 
+  const handleTabPress = useCallback(
+    (index: number, id: T, selected: boolean) => {
+      launchBuoyantJump(index);
+      hapticSelection();
+      if (!selected) {
+        startTransition(() => {
+          onSelect(id);
+        });
+      }
+    },
+    [launchBuoyantJump, onSelect],
+  );
+
   const triggerBoundaryTick = useCallback(() => {
     hapticSelection();
   }, []);
@@ -430,36 +532,35 @@ export function AnimatedDockTabs<T extends string>({
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX([-3, 3])
-        .failOffsetY([-18, 18])
+        .activeOffsetX([-2, 2])
+        .failOffsetY([-42, 42])
         .onBegin((e) => {
           'worklet';
           if (slotWidth <= 0) return;
+          isPanActive.set(false);
           const currentX = indicatorX.get();
           const touchLocalX = e.x - DOCK_BAR_PAD;
           const touchedInsideBubble =
-            touchLocalX >= currentX - 10 && touchLocalX <= currentX + slotWidth + 10;
+            touchLocalX >= currentX - 12 && touchLocalX <= currentX + slotWidth + 12;
+          touchedBubbleOnBegin.set(touchedInsideBubble);
           const origin = touchedInsideBubble
             ? currentX
             : Math.min(Math.max(touchLocalX - slotWidth / 2, 0), maxX);
           dragOriginX.set(origin);
           if (touchedInsideBubble && !reducedMotion) {
-            dragProgress.set(withSpring(1, { damping: 14, stiffness: 340, mass: 0.7 }));
+            dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
           }
         })
         .onStart(() => {
           'worklet';
           if (slotWidth <= 0) return;
+          isPanActive.set(true);
           const origin = dragOriginX.get();
           if (Math.abs(indicatorX.get() - origin) > 2) {
-            indicatorX.set(
-              reducedMotion
-                ? origin
-                : withSpring(origin, { damping: 16, stiffness: 320, mass: 0.72 }),
-            );
+            indicatorX.set(reducedMotion ? origin : withSpring(origin, LIQUID_SLIDE_SPRING));
           }
           if (!reducedMotion) {
-            dragProgress.set(withSpring(1, { damping: 14, stiffness: 340, mass: 0.7 }));
+            dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
           }
           const startIdx = Math.min(
             Math.max(Math.round(origin / slotWidth), 0),
@@ -473,16 +574,28 @@ export function AnimatedDockTabs<T extends string>({
           if (slotWidth <= 0) return;
           const rawX = dragOriginX.get() + e.translationX;
           let nextX = rawX;
+          let edgeRatio = 0;
           if (rawX < 0) {
-            nextX = reducedMotion ? 0 : rawX * 0.24;
+            nextX = reducedMotion ? 0 : rubberBand(rawX, 16);
+            edgeRatio = reducedMotion ? 0 : Math.min(Math.abs(rawX) / 68, 1);
           } else if (rawX > maxX) {
-            nextX = reducedMotion ? maxX : maxX + (rawX - maxX) * 0.24;
+            const over = rawX - maxX;
+            nextX = reducedMotion ? maxX : maxX + rubberBand(over, 16);
+            edgeRatio = reducedMotion ? 0 : Math.min(over / 68, 1);
           }
-          indicatorX.set(nextX);
+
+          const curX = indicatorX.get();
+          const followX =
+            !reducedMotion && Math.abs(nextX - curX) > 36
+              ? curX + (nextX - curX) * 0.44
+              : nextX;
+          indicatorX.set(followX);
 
           if (!reducedMotion) {
-            const vRatio = Math.min(Math.abs(e.velocityX) / 2200, 1);
-            dragVelocityRatio.set(vRatio);
+            const targetV = Math.max(-1, Math.min(1, e.velocityX / 1050));
+            jellyVelocity.set(jellyVelocity.get() * 0.58 + targetV * 0.42);
+            rubberStretch.set(edgeRatio);
+            dragOffsetY.set(rubberBand(e.translationY * 0.34, 6.5));
           }
 
           const clampedX = Math.min(Math.max(rawX, 0), maxX);
@@ -499,23 +612,32 @@ export function AnimatedDockTabs<T extends string>({
           'worklet';
           if (slotWidth <= 0) return;
           const projectedX = Math.min(
-            Math.max(indicatorX.get() + e.velocityX * 0.055, 0),
+            Math.max(indicatorX.get() + e.velocityX * 0.095, 0),
             maxX,
           );
-          const targetIdx = Math.min(
+          let targetIdx = Math.min(
             Math.max(Math.round(projectedX / slotWidth), 0),
             tabCount - 1,
           );
+          const startIdx = Math.min(
+            Math.max(Math.round(dragOriginX.get() / slotWidth), 0),
+            tabCount - 1,
+          );
+          if (targetIdx === startIdx && Math.abs(e.velocityX) > 360) {
+            targetIdx = Math.min(
+              Math.max(startIdx + (e.velocityX > 0 ? 1 : -1), 0),
+              tabCount - 1,
+            );
+          }
           const targetX = targetIdx * slotWidth;
+          lastDrivenIndex.set(targetIdx);
           lastHoveredIdx.set(targetIdx);
           if (reducedMotion) {
             indicatorX.set(targetX);
           } else {
             indicatorX.set(
               withSpring(targetX, {
-                damping: 16,
-                stiffness: 240,
-                mass: 0.78,
+                ...LIQUID_SLIDE_SPRING,
                 velocity: e.velocityX,
               }),
             );
@@ -524,20 +646,31 @@ export function AnimatedDockTabs<T extends string>({
         })
         .onFinalize(() => {
           'worklet';
-          dragVelocityRatio.set(withSpring(0, { damping: 18, stiffness: 280, mass: 0.75 }));
-          dragProgress.set(withSpring(0, { damping: 16, stiffness: 240, mass: 0.82 }));
+          const shouldSettle = isPanActive.get() || touchedBubbleOnBegin.get();
+          isPanActive.set(false);
+          touchedBubbleOnBegin.set(false);
+          if (!shouldSettle) return;
+          jellyVelocity.set(withSpring(0, LIQUID_JELLY_SPRING));
+          rubberStretch.set(withSpring(0, LIQUID_SETTLE_SPRING));
+          dragOffsetY.set(withSpring(0, LIQUID_FLOAT_Y_SPRING));
+          dragProgress.set(withSpring(0, LIQUID_SETTLE_SPRING));
         }),
     [
       commitIndex,
+      dragOffsetY,
       dragOriginX,
       dragProgress,
-      dragVelocityRatio,
       indicatorX,
+      isPanActive,
+      jellyVelocity,
+      lastDrivenIndex,
       lastHoveredIdx,
       maxX,
       reducedMotion,
+      rubberStretch,
       slotWidth,
       tabCount,
+      touchedBubbleOnBegin,
       triggerBoundaryTick,
       triggerGrabHaptic,
     ],
@@ -548,46 +681,61 @@ export function AnimatedDockTabs<T extends string>({
   const compactLabels = tabCount >= 4;
 
   // Layer 1 (BEHIND tab icons/text, zIndex 1): Resting Liquid Glass capsule with real live backdrop
-  // refraction + soft Sea-Glass jewel — keeps active label/icon 100% razor sharp! Stays at 0.04
-  // while dragging so iOS 26 UIGlassEffect stays warm for an instant zero-flicker return on release.
+  // refraction + compact centered circular aqua jewel — keeps active label/icon 100% razor sharp!
+  // Stays at 0.04 while dragging so iOS 26 UIGlassEffect stays warm for zero-flicker return.
   const restBubbleStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
+    const clampedDp = Math.max(0, dp);
+    const settleCushion = dp < 0 ? 1 + dp * 0.1 : 1;
     const opacity = reduceTransparency
       ? 1
-      : interpolate(dp, [0, 0.22], [1, 0.04], Extrapolation.CLAMP);
+      : interpolate(clampedDp, [0, 0.2], [1, 0.04], Extrapolation.CLAMP);
     return {
       opacity,
-      transform: [{ translateX: indicatorX.get() }],
+      transform: [{ translateX: indicatorX.get() }, { scale: settleCushion }],
     };
   }, [dragProgress, indicatorX, reduceTransparency]);
 
-  // Inner Sea-Glass jewel strictly visible at rest (drops to 0.0 on drag -> 0 teal in empty gaps!)
+  // Compact centered circular aqua glow strictly visible at rest (drops to 0 on drag -> 0 cyan in gaps!)
   const restGlowStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(dragProgress.get(), [0, 0.22], [1, 0], Extrapolation.CLAMP),
+    opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.2], [1, 0], Extrapolation.CLAMP),
   }), [dragProgress]);
 
-  // Layer 3 (ABOVE tab icons/text, zIndex 10): Pure 100% Clear 3D Overflowing Liquid Glass Loupe
-  // used ONLY during touch/drag (stays at 0.04 at rest so icons stay 100% sharp & glass stays warm).
+  // Layer 3 (ABOVE tab icons/text, zIndex 10): Buoyant, Crystal-Clear 3D Overflowing Liquid Glass Loupe
+  // used ONLY during touch/drag/tap-glide (stays at 0.04 at rest so icons stay razor sharp & glass stays warm).
   const dragLoupeStyle = useAnimatedStyle(() => {
-    const dp = dragProgress.get();
-    const v = dragVelocityRatio.get();
-    const scaleX = 1 + dp * 0.14 + v * 0.085;
-    const scaleY = 1 + dp * 0.42 - v * 0.06;
-    const opacity = interpolate(dp, [0, 0.22, 1], [0.04, 0.96, 1], Extrapolation.CLAMP);
+    const clampedDp = Math.max(0, dragProgress.get());
+    const absV = Math.abs(jellyVelocity.get());
+    const edge = Math.abs(rubberStretch.get());
+    const scaleX = 1 + clampedDp * 0.15 + absV * 0.15 + edge * 0.1;
+    const scaleY = Math.max(0.88, 1 + clampedDp * 0.4 - absV * 0.09 - edge * 0.06);
+    const translateY = dragOffsetY.get() - clampedDp * 1.8;
+    const opacity = interpolate(clampedDp, [0, 0.18, 1], [0.04, 0.96, 1], Extrapolation.CLAMP);
     return {
       opacity,
       transform: [
         { translateX: indicatorX.get() },
+        { translateY },
         { scaleX },
         { scaleY },
       ],
     };
-  }, [dragProgress, dragVelocityRatio, indicatorX]);
+  }, [dragOffsetY, dragProgress, indicatorX, jellyVelocity, rubberStretch]);
 
-  // Crystal meniscus rim strictly visible during drag (0 at rest so no stray ring touches text)
+  // Crystal specular meniscus + Fresnel rim strictly visible during drag/glide (0 at rest)
   const dragRimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(dragProgress.get(), [0, 0.22, 1], [0, 0.92, 1], Extrapolation.CLAMP),
+    opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.18, 1], [0, 0.94, 1], Extrapolation.CLAMP),
   }), [dragProgress]);
+
+  // Dynamic moving specular glint shifting smoothly along the curved top rim with velocity
+  const dragGlintStyle = useAnimatedStyle(() => {
+    const clampedDp = Math.max(0, dragProgress.get());
+    const shiftX = jellyVelocity.get() * 14;
+    return {
+      opacity: interpolate(clampedDp, [0, 0.25, 1], [0, 0.72, 1], Extrapolation.CLAMP),
+      transform: [{ translateX: shiftX }],
+    };
+  }, [dragProgress, jellyVelocity]);
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -610,18 +758,21 @@ export function AnimatedDockTabs<T extends string>({
                 pointerEvents="none"
                 style={[styles.slidingSlot, { width: slotWidth }, restBubbleStyle]}
               >
+                {/* Compact centered circular aqua jewel leaving crisp clear glass wings */}
                 <Animated.View pointerEvents="none" style={[styles.bubbleNativeAquaSheen, restGlowStyle]}>
-                  <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
-                    <Defs>
-                      <RadialGradient id={`dockNativeRest-${dockUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                        <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.66" />
-                        <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.40" />
-                        <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                        <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                      </RadialGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="120" height="56" fill={`url(#dockNativeRest-${dockUid})`} />
-                  </Svg>
+                  <View style={styles.restGlowCenterDock}>
+                    <Svg width={56} height={56} viewBox="0 0 56 56">
+                      <Defs>
+                        <RadialGradient id={`dockRestGlow-${dockUid}`} cx="50%" cy="46%" rx="48%" ry="48%">
+                          <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.62" />
+                          <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.34" />
+                          <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.10" />
+                          <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                        </RadialGradient>
+                      </Defs>
+                      <Rect x="0" y="0" width="56" height="56" fill={`url(#dockRestGlow-${dockUid})`} />
+                    </Svg>
+                  </View>
                 </Animated.View>
                 <GlassView
                   isInteractive
@@ -629,6 +780,7 @@ export function AnimatedDockTabs<T extends string>({
                   glassEffectStyle="clear"
                   style={styles.bubbleNativeGlass}
                 />
+                <View pointerEvents="none" style={styles.bubbleNativeRestRim} />
               </Animated.View>
             )}
           </GlassContainer>
@@ -669,19 +821,39 @@ export function AnimatedDockTabs<T extends string>({
                   ]}
                 >
                   {useOpticalGlass && (
-                    <Animated.View style={[StyleSheet.absoluteFill, restGlowStyle]} pointerEvents="none">
-                      <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
+                    <>
+                      {/* Subtle glossy top crystal reflection across clean white wings */}
+                      <Svg
+                        width="100%"
+                        height="100%"
+                        viewBox="0 0 120 56"
+                        preserveAspectRatio="none"
+                        style={StyleSheet.absoluteFill}
+                      >
                         <Defs>
-                          <RadialGradient id={`dockOptRest-${dockUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                            <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.62" />
-                            <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.38" />
-                            <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                            <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                          </RadialGradient>
+                          <LinearGradient id={`dockRestSheen-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                            <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+                            <Stop offset="34%" stopColor="#FFFFFF" stopOpacity="0.16" />
+                            <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                          </LinearGradient>
                         </Defs>
-                        <Rect x="0" y="0" width="120" height="56" fill={`url(#dockOptRest-${dockUid})`} />
+                        <Rect x="0" y="0" width="120" height="56" fill={`url(#dockRestSheen-${dockUid})`} />
                       </Svg>
-                    </Animated.View>
+                      {/* Compact centered circular aqua jewel leaving pure crystal white wings */}
+                      <Animated.View style={[styles.restGlowCenterDock, restGlowStyle]} pointerEvents="none">
+                        <Svg width={56} height={56} viewBox="0 0 56 56">
+                          <Defs>
+                            <RadialGradient id={`dockRestGlow-${dockUid}`} cx="50%" cy="46%" rx="48%" ry="48%">
+                              <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.60" />
+                              <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.32" />
+                              <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.09" />
+                              <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                            </RadialGradient>
+                          </Defs>
+                          <Rect x="0" y="0" width="56" height="56" fill={`url(#dockRestGlow-${dockUid})`} />
+                        </Svg>
+                      </Animated.View>
+                    </>
                   )}
                 </View>
               </Animated.View>
@@ -705,20 +877,13 @@ export function AnimatedDockTabs<T extends string>({
                 reduceTransparency={reduceTransparency}
                 indicatorX={indicatorX}
                 dragProgress={dragProgress}
-                onPress={() => {
-                  if (!selected) {
-                    hapticSelection();
-                    startTransition(() => {
-                      onSelect(id);
-                    });
-                  }
-                }}
+                onPress={() => handleTabPress(index, id, selected)}
               />
             );
           })}
         </View>
 
-        {/* Layer 3 (TOP, zIndex 10): Pure 100% Clear 3D Overflowing Liquid Glass Loupe on drag */}
+        {/* Layer 3 (TOP, zIndex 10): Sparkling Crystal-Clear 3D Overflowing Liquid Glass Loupe */}
         {!reduceTransparency && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
@@ -739,21 +904,49 @@ export function AnimatedDockTabs<T extends string>({
                 style={styles.bubbleNativeGlass}
               />
             )}
-            {/* Crisp 3D crystal top/bottom curved meniscus reflection (0% fill in center) */}
-            <Animated.View pointerEvents="none" style={[styles.bubbleCrystalRim, dragRimStyle]}>
+            {/* Crystal specular meniscus + left/right Fresnel wall refraction + dynamic moving glint */}
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.bubbleCrystalRim,
+                useOpticalGlass && styles.loupeOpticalVeil,
+                dragRimStyle,
+              ]}
+            >
               <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockLoupeMeniscus-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-                    <Stop offset="16%" stopColor="#FFFFFF" stopOpacity="0.18" />
-                    <Stop offset="34%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="72%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0.22" />
-                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.78" />
+                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                    <Stop offset="14%" stopColor="#FFFFFF" stopOpacity="0.32" />
+                    <Stop offset="28%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="74%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="89%" stopColor="#CBF5FB" stopOpacity="0.24" />
+                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.86" />
+                  </LinearGradient>
+                  <LinearGradient id={`dockLoupeFresnel-${dockUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.62" />
+                    <Stop offset="8%" stopColor="#D6F8FC" stopOpacity="0.20" />
+                    <Stop offset="18%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="82%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="92%" stopColor="#D6F8FC" stopOpacity="0.20" />
+                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.62" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeMeniscus-${dockUid})`} />
+                <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeFresnel-${dockUid})`} />
               </Svg>
+              <Animated.View pointerEvents="none" style={[styles.loupeSpecularGlint, dragGlintStyle]}>
+                <Svg width="100%" height="100%" viewBox="0 0 120 18" preserveAspectRatio="none">
+                  <Defs>
+                    <RadialGradient id={`dockLoupeGlint-${dockUid}`} cx="50%" cy="32%" rx="44%" ry="46%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.38" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                    </RadialGradient>
+                  </Defs>
+                  <Ellipse cx="60" cy="6" rx="46" ry="6" fill={`url(#dockLoupeGlint-${dockUid})`} />
+                </Svg>
+              </Animated.View>
             </Animated.View>
           </Animated.View>
         )}
@@ -797,26 +990,27 @@ function LiquidSegmentSlot({
     if (slotWidth <= 0) return { transform: [{ scale: 1 }] };
     const dist = Math.abs(slideX.get() - index * slotWidth);
     const proximity = interpolate(dist, [0, slotWidth * 0.62], [1, 0], Extrapolation.CLAMP);
-    const magScale = 1 + proximity * dragProgress.get() * 0.08;
+    const dp = Math.max(0, dragProgress.get());
+    const magScale = 1 + proximity * dp * 0.09;
     return {
       transform: [{ scale: magScale }],
     };
   }, [dragProgress, index, slideX, slotWidth]);
 
-  // Tight centered Sea-Glass bloom behind label ONLY when overlapped during drag (0 teal in gaps!)
+  // Tight centered Aqua Crystal bloom behind label ONLY when overlapped during drag (0 cyan in gaps!)
   const segTouchBloomStyle = useAnimatedStyle(() => {
-    if (slotWidth <= 0) return { opacity: 0, transform: [{ scale: 0.85 }] };
+    if (slotWidth <= 0) return { opacity: 0, transform: [{ scale: 0.84 }] };
     const dist = Math.abs(slideX.get() - index * slotWidth);
-    const dp = dragProgress.get();
+    const dp = Math.max(0, Math.min(1, dragProgress.get()));
     const overlap = interpolate(
       dist,
-      [0, slotWidth * 0.44, slotWidth * 0.58],
-      [1, 0.76, 0],
+      [0, slotWidth * 0.40, slotWidth * 0.56],
+      [1, 0.72, 0],
       Extrapolation.CLAMP,
     );
     return {
       opacity: dp * overlap,
-      transform: [{ scale: 0.86 + overlap * 0.2 }],
+      transform: [{ scale: 0.85 + overlap * 0.2 }],
     };
   }, [dragProgress, index, slideX, slotWidth]);
 
@@ -844,16 +1038,16 @@ function LiquidSegmentSlot({
     >
       {!reduceTransparency && (
         <Animated.View pointerEvents="none" style={[styles.segTouchBloom, segTouchBloomStyle]}>
-          <Svg width="100%" height="100%" viewBox="0 0 96 48" preserveAspectRatio="none">
+          <Svg width={76} height={46} viewBox="0 0 76 46">
             <Defs>
-              <RadialGradient id={`segSlotBloom-${segSlotUid}`} cx="50%" cy="50%" rx="48%" ry="48%">
-                <Stop offset="0%" stopColor="#5CD0DF" stopOpacity="0.78" />
-                <Stop offset="50%" stopColor="#77B2BD" stopOpacity="0.40" />
-                <Stop offset="85%" stopColor="#77B2BD" stopOpacity="0.10" />
+              <RadialGradient id={`segSlotBloom-${segSlotUid}`} cx="50%" cy="50%" rx="48%" ry="46%">
+                <Stop offset="0%" stopColor="#5EE3F2" stopOpacity="0.68" />
+                <Stop offset="36%" stopColor="#6FD8E5" stopOpacity="0.34" />
+                <Stop offset="70%" stopColor="#77B2BD" stopOpacity="0.10" />
                 <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
               </RadialGradient>
             </Defs>
-            <Rect x="0" y="0" width="96" height="48" fill={`url(#segSlotBloom-${segSlotUid})`} />
+            <Rect x="0" y="0" width="76" height="46" fill={`url(#segSlotBloom-${segSlotUid})`} />
           </Svg>
         </Animated.View>
       )}
@@ -954,9 +1148,15 @@ export function SlidingSegmentControl<T extends string>({
 
   const slideX = useSharedValue(0);
   const dragOriginX = useSharedValue(0);
+  const dragOffsetY = useSharedValue(0);
   const dragProgress = useSharedValue(0);
-  const dragVelocityRatio = useSharedValue(0);
+  const jellyVelocity = useSharedValue(0);
+  const rubberStretch = useSharedValue(0);
   const lastHoveredIdx = useSharedValue(activeIndex);
+  const lastDrivenIndex = useSharedValue(-1);
+  const prevSlotWidth = useSharedValue(0);
+  const isPanActive = useSharedValue(false);
+  const touchedBubbleOnBegin = useSharedValue(false);
 
   useEffect(() => {
     let mounted = true;
@@ -974,16 +1174,63 @@ export function SlidingSegmentControl<T extends string>({
     };
   }, []);
 
+  const launchBuoyantJump = useCallback(
+    (targetIndex: number) => {
+      if (slotWidth <= 0) return;
+      const targetX = targetIndex * slotWidth;
+      lastDrivenIndex.set(targetIndex);
+      lastHoveredIdx.set(targetIndex);
+
+      if (reducedMotion) {
+        slideX.set(targetX);
+        return;
+      }
+
+      const delta = targetX - slideX.get();
+      slideX.set(withSpring(targetX, LIQUID_SLIDE_SPRING));
+
+      if (Math.abs(delta) > 4) {
+        const dir = delta >= 0 ? 1 : -1;
+        const pulseAmp = Math.min(0.88, Math.max(0.45, Math.abs(delta) / 160));
+        dragProgress.set(
+          withSequence(
+            withTiming(0.92, { duration: 120, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_SETTLE_SPRING),
+          ),
+        );
+        jellyVelocity.set(
+          withSequence(
+            withTiming(dir * pulseAmp, { duration: 105, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_JELLY_SPRING),
+          ),
+        );
+      } else if (dragProgress.get() < 0.2) {
+        dragProgress.set(
+          withSequence(
+            withTiming(0.44, { duration: 95, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_SETTLE_SPRING),
+          ),
+        );
+      }
+    },
+    [dragProgress, jellyVelocity, lastDrivenIndex, lastHoveredIdx, reducedMotion, slideX, slotWidth],
+  );
+
   useEffect(() => {
     if (slotWidth <= 0) return;
-    lastHoveredIdx.set(activeIndex);
     const target = activeIndex * slotWidth;
-    if (reducedMotion) {
+    if (prevSlotWidth.get() !== slotWidth) {
+      prevSlotWidth.set(slotWidth);
+      lastDrivenIndex.set(activeIndex);
+      lastHoveredIdx.set(activeIndex);
       slideX.set(target);
       return;
     }
-    slideX.set(withSpring(target, { duration: 300, dampingRatio: 0.82 }));
-  }, [activeIndex, lastHoveredIdx, reducedMotion, slideX, slotWidth]);
+    if (lastDrivenIndex.get() === activeIndex) {
+      return;
+    }
+    launchBuoyantJump(activeIndex);
+  }, [activeIndex, lastDrivenIndex, lastHoveredIdx, launchBuoyantJump, prevSlotWidth, slideX, slotWidth]);
 
   const commitIndex = useCallback(
     (index: number) => {
@@ -999,6 +1246,19 @@ export function SlidingSegmentControl<T extends string>({
     [activeKey, onSelect, options],
   );
 
+  const handleSegmentPress = useCallback(
+    (index: number, key: T, selected: boolean) => {
+      launchBuoyantJump(index);
+      hapticSelection();
+      if (!selected) {
+        startTransition(() => {
+          onSelect(key);
+        });
+      }
+    },
+    [launchBuoyantJump, onSelect],
+  );
+
   const triggerBoundaryTick = useCallback(() => {
     hapticSelection();
   }, []);
@@ -1011,32 +1271,31 @@ export function SlidingSegmentControl<T extends string>({
     () =>
       Gesture.Pan()
         .activeOffsetX([-3, 3])
-        .failOffsetY([-14, 14])
+        .failOffsetY([-22, 22])
         .onBegin((e) => {
           'worklet';
           if (slotWidth <= 0) return;
+          isPanActive.set(false);
           const currentX = slideX.get();
           const touchLocalX = e.x - SEGMENT_PAD;
           const touchedInsideBubble =
-            touchLocalX >= currentX - 10 && touchLocalX <= currentX + slotWidth + 10;
+            touchLocalX >= currentX - 12 && touchLocalX <= currentX + slotWidth + 12;
+          touchedBubbleOnBegin.set(touchedInsideBubble);
           const origin = touchedInsideBubble
             ? currentX
             : Math.min(Math.max(touchLocalX - slotWidth / 2, 0), maxX);
           dragOriginX.set(origin);
           if (touchedInsideBubble && !reducedMotion) {
-            dragProgress.set(withSpring(1, { damping: 14, stiffness: 340, mass: 0.7 }));
+            dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
           }
         })
         .onStart(() => {
           'worklet';
           if (slotWidth <= 0) return;
+          isPanActive.set(true);
           const origin = dragOriginX.get();
           if (Math.abs(slideX.get() - origin) > 2) {
-            slideX.set(
-              reducedMotion
-                ? origin
-                : withSpring(origin, { damping: 16, stiffness: 320, mass: 0.72 }),
-            );
+            slideX.set(reducedMotion ? origin : withSpring(origin, LIQUID_SLIDE_SPRING));
           }
           const startIdx = Math.min(
             Math.max(Math.round(origin / slotWidth), 0),
@@ -1044,7 +1303,7 @@ export function SlidingSegmentControl<T extends string>({
           );
           lastHoveredIdx.set(startIdx);
           if (!reducedMotion) {
-            dragProgress.set(withSpring(1, { damping: 14, stiffness: 340, mass: 0.7 }));
+            dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
           }
           scheduleOnRN(triggerGrabHaptic);
         })
@@ -1053,16 +1312,28 @@ export function SlidingSegmentControl<T extends string>({
           if (slotWidth <= 0) return;
           const rawX = dragOriginX.get() + e.translationX;
           let nextX = rawX;
+          let edgeRatio = 0;
           if (rawX < 0) {
-            nextX = reducedMotion ? 0 : rawX * 0.22;
+            nextX = reducedMotion ? 0 : rubberBand(rawX, 14);
+            edgeRatio = reducedMotion ? 0 : Math.min(Math.abs(rawX) / 64, 1);
           } else if (rawX > maxX) {
-            nextX = reducedMotion ? maxX : maxX + (rawX - maxX) * 0.22;
+            const over = rawX - maxX;
+            nextX = reducedMotion ? maxX : maxX + rubberBand(over, 14);
+            edgeRatio = reducedMotion ? 0 : Math.min(over / 64, 1);
           }
-          slideX.set(nextX);
+
+          const curX = slideX.get();
+          const followX =
+            !reducedMotion && Math.abs(nextX - curX) > 36
+              ? curX + (nextX - curX) * 0.44
+              : nextX;
+          slideX.set(followX);
 
           if (!reducedMotion) {
-            const vRatio = Math.min(Math.abs(e.velocityX) / 2200, 1);
-            dragVelocityRatio.set(vRatio);
+            const targetV = Math.max(-1, Math.min(1, e.velocityX / 1050));
+            jellyVelocity.set(jellyVelocity.get() * 0.58 + targetV * 0.42);
+            rubberStretch.set(edgeRatio);
+            dragOffsetY.set(rubberBand(e.translationY * 0.24, 4.5));
           }
 
           const clampedX = Math.min(Math.max(rawX, 0), maxX);
@@ -1079,23 +1350,32 @@ export function SlidingSegmentControl<T extends string>({
           'worklet';
           if (slotWidth <= 0) return;
           const projectedX = Math.min(
-            Math.max(slideX.get() + e.velocityX * 0.055, 0),
+            Math.max(slideX.get() + e.velocityX * 0.095, 0),
             maxX,
           );
-          const targetIdx = Math.min(
+          let targetIdx = Math.min(
             Math.max(Math.round(projectedX / slotWidth), 0),
             optionCount - 1,
           );
+          const startIdx = Math.min(
+            Math.max(Math.round(dragOriginX.get() / slotWidth), 0),
+            optionCount - 1,
+          );
+          if (targetIdx === startIdx && Math.abs(e.velocityX) > 360) {
+            targetIdx = Math.min(
+              Math.max(startIdx + (e.velocityX > 0 ? 1 : -1), 0),
+              optionCount - 1,
+            );
+          }
           const targetX = targetIdx * slotWidth;
+          lastDrivenIndex.set(targetIdx);
           lastHoveredIdx.set(targetIdx);
           if (reducedMotion) {
             slideX.set(targetX);
           } else {
             slideX.set(
               withSpring(targetX, {
-                damping: 16,
-                stiffness: 240,
-                mass: 0.78,
+                ...LIQUID_SLIDE_SPRING,
                 velocity: e.velocityX,
               }),
             );
@@ -1104,20 +1384,31 @@ export function SlidingSegmentControl<T extends string>({
         })
         .onFinalize(() => {
           'worklet';
-          dragVelocityRatio.set(withSpring(0, { damping: 18, stiffness: 280, mass: 0.75 }));
-          dragProgress.set(withSpring(0, { damping: 17, stiffness: 240, mass: 0.85 }));
+          const shouldSettle = isPanActive.get() || touchedBubbleOnBegin.get();
+          isPanActive.set(false);
+          touchedBubbleOnBegin.set(false);
+          if (!shouldSettle) return;
+          jellyVelocity.set(withSpring(0, LIQUID_JELLY_SPRING));
+          rubberStretch.set(withSpring(0, LIQUID_SETTLE_SPRING));
+          dragOffsetY.set(withSpring(0, LIQUID_FLOAT_Y_SPRING));
+          dragProgress.set(withSpring(0, LIQUID_SETTLE_SPRING));
         }),
     [
       commitIndex,
+      dragOffsetY,
       dragOriginX,
       dragProgress,
-      dragVelocityRatio,
+      isPanActive,
+      jellyVelocity,
+      lastDrivenIndex,
       lastHoveredIdx,
       maxX,
       optionCount,
       reducedMotion,
+      rubberStretch,
       slideX,
       slotWidth,
+      touchedBubbleOnBegin,
       triggerBoundaryTick,
       triggerGrabHaptic,
     ],
@@ -1129,39 +1420,53 @@ export function SlidingSegmentControl<T extends string>({
   // Layer 1 (BEHIND labels, zIndex 1): Resting Liquid Glass pill keeping labels 100% razor sharp
   const restPillStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
+    const clampedDp = Math.max(0, dp);
+    const settleCushion = dp < 0 ? 1 + dp * 0.1 : 1;
     const opacity = reduceTransparency
       ? 1
-      : interpolate(dp, [0, 0.22], [1, 0.04], Extrapolation.CLAMP);
+      : interpolate(clampedDp, [0, 0.2], [1, 0.04], Extrapolation.CLAMP);
     return {
       opacity,
-      transform: [{ translateX: slideX.get() }],
+      transform: [{ translateX: slideX.get() }, { scale: settleCushion }],
     };
   }, [dragProgress, reduceTransparency, slideX]);
 
   const segRestGlowStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(dragProgress.get(), [0, 0.22], [1, 0], Extrapolation.CLAMP),
+    opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.2], [1, 0], Extrapolation.CLAMP),
   }), [dragProgress]);
 
-  // Layer 3 (ABOVE labels, zIndex 10): Pure Clear 3D Overflowing Crystal Loupe during drag only
+  // Layer 3 (ABOVE labels, zIndex 10): Buoyant Crystal-Clear 3D Overflowing Loupe on drag/tap-glide
   const dragPillStyle = useAnimatedStyle(() => {
-    const dp = dragProgress.get();
-    const v = dragVelocityRatio.get();
-    const scaleX = 1 + dp * 0.10 + v * 0.075;
-    const scaleY = 1 + dp * 0.34 - v * 0.05;
-    const opacity = interpolate(dp, [0, 0.22, 1], [0.04, 0.96, 1], Extrapolation.CLAMP);
+    const clampedDp = Math.max(0, dragProgress.get());
+    const absV = Math.abs(jellyVelocity.get());
+    const edge = Math.abs(rubberStretch.get());
+    const scaleX = 1 + clampedDp * 0.11 + absV * 0.13 + edge * 0.08;
+    const scaleY = Math.max(0.88, 1 + clampedDp * 0.34 - absV * 0.08 - edge * 0.05);
+    const translateY = dragOffsetY.get() - clampedDp * 1.4;
+    const opacity = interpolate(clampedDp, [0, 0.18, 1], [0.04, 0.96, 1], Extrapolation.CLAMP);
     return {
       opacity,
       transform: [
         { translateX: slideX.get() },
+        { translateY },
         { scaleX },
         { scaleY },
       ],
     };
-  }, [dragProgress, dragVelocityRatio, slideX]);
+  }, [dragOffsetY, dragProgress, jellyVelocity, rubberStretch, slideX]);
 
   const segDragRimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(dragProgress.get(), [0, 0.22, 1], [0, 0.92, 1], Extrapolation.CLAMP),
+    opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.18, 1], [0, 0.94, 1], Extrapolation.CLAMP),
   }), [dragProgress]);
+
+  const segDragGlintStyle = useAnimatedStyle(() => {
+    const clampedDp = Math.max(0, dragProgress.get());
+    const shiftX = jellyVelocity.get() * 14;
+    return {
+      opacity: interpolate(clampedDp, [0, 0.25, 1], [0, 0.72, 1], Extrapolation.CLAMP),
+      transform: [{ translateX: shiftX }],
+    };
+  }, [dragProgress, jellyVelocity]);
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -1187,7 +1492,7 @@ export function SlidingSegmentControl<T extends string>({
             );
           })}
 
-        {/* Layer 1 (BEHIND labels, zIndex 1): Resting Liquid Glass Capsule + Feathered Sea-Glass Jewel */}
+        {/* Layer 1 (BEHIND labels, zIndex 1): Resting Liquid Glass Capsule + Compact Centered Aqua Jewel */}
         {slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
@@ -1204,23 +1509,29 @@ export function SlidingSegmentControl<T extends string>({
                   pointerEvents="none"
                   style={[styles.segmentNativeAquaSheen, { borderRadius: bubbleRadius }, segRestGlowStyle]}
                 >
-                  <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
-                    <Defs>
-                      <RadialGradient id={`segNativeRest-${gradUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                        <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.64" />
-                        <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.38" />
-                        <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                        <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                      </RadialGradient>
-                    </Defs>
-                    <Rect x="0" y="0" width="160" height="54" fill={`url(#segNativeRest-${gradUid})`} />
-                  </Svg>
+                  <View style={styles.restGlowCenterSegment}>
+                    <Svg width={78} height={48} viewBox="0 0 78 48">
+                      <Defs>
+                        <RadialGradient id={`segRestGlow-${gradUid}`} cx="50%" cy="50%" rx="46%" ry="46%">
+                          <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.56" />
+                          <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.30" />
+                          <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.09" />
+                          <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                        </RadialGradient>
+                      </Defs>
+                      <Rect x="0" y="0" width="78" height="48" fill={`url(#segRestGlow-${gradUid})`} />
+                    </Svg>
+                  </View>
                 </Animated.View>
                 <GlassView
                   isInteractive
                   colorScheme="light"
                   glassEffectStyle="clear"
                   style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
+                />
+                <View
+                  pointerEvents="none"
+                  style={[styles.segmentNativeRestRim, { borderRadius: bubbleRadius }]}
                 />
               </>
             ) : (
@@ -1232,19 +1543,37 @@ export function SlidingSegmentControl<T extends string>({
                 ]}
               >
                 {useOpticalGlass && (
-                  <Animated.View style={[StyleSheet.absoluteFill, segRestGlowStyle]} pointerEvents="none">
-                    <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
+                  <>
+                    <Svg
+                      width="100%"
+                      height="100%"
+                      viewBox="0 0 160 54"
+                      preserveAspectRatio="none"
+                      style={StyleSheet.absoluteFill}
+                    >
                       <Defs>
-                        <RadialGradient id={`segBody-${gradUid}`} cx="50%" cy="50%" rx="54%" ry="58%">
-                          <Stop offset="0%" stopColor="#7FD5E0" stopOpacity="0.62" />
-                          <Stop offset="56%" stopColor="#77B2BD" stopOpacity="0.38" />
-                          <Stop offset="88%" stopColor="#77B2BD" stopOpacity="0.14" />
-                          <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
-                        </RadialGradient>
+                        <LinearGradient id={`segRestSheen-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+                          <Stop offset="34%" stopColor="#FFFFFF" stopOpacity="0.16" />
+                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                        </LinearGradient>
                       </Defs>
-                      <Rect x="0" y="0" width="160" height="54" fill={`url(#segBody-${gradUid})`} />
+                      <Rect x="0" y="0" width="160" height="54" fill={`url(#segRestSheen-${gradUid})`} />
                     </Svg>
-                  </Animated.View>
+                    <Animated.View style={[styles.restGlowCenterSegment, segRestGlowStyle]} pointerEvents="none">
+                      <Svg width={78} height={48} viewBox="0 0 78 48">
+                        <Defs>
+                          <RadialGradient id={`segRestGlow-${gradUid}`} cx="50%" cy="50%" rx="46%" ry="46%">
+                            <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.54" />
+                            <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.28" />
+                            <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.08" />
+                            <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                          </RadialGradient>
+                        </Defs>
+                        <Rect x="0" y="0" width="78" height="48" fill={`url(#segRestGlow-${gradUid})`} />
+                      </Svg>
+                    </Animated.View>
+                  </>
                 )}
               </View>
             )}
@@ -1252,28 +1581,26 @@ export function SlidingSegmentControl<T extends string>({
         )}
 
         {/* Layer 2 (MIDDLE, zIndex 2): Crisp segment labels & counts + tight drag touch bloom */}
-        {options.map((opt, index) => (
-          <LiquidSegmentSlot
-            key={opt.key}
-            index={index}
-            slotWidth={slotWidth}
-            label={opt.label}
-            count={opt.count}
-            selected={opt.key === activeKey}
-            hasCount={hasCount}
-            reduceTransparency={reduceTransparency}
-            slideX={slideX}
-            dragProgress={dragProgress}
-            onPress={() => {
-              hapticSelection();
-              startTransition(() => {
-                onSelect(opt.key);
-              });
-            }}
-          />
-        ))}
+        {options.map((opt, index) => {
+          const selected = opt.key === activeKey;
+          return (
+            <LiquidSegmentSlot
+              key={opt.key}
+              index={index}
+              slotWidth={slotWidth}
+              label={opt.label}
+              count={opt.count}
+              selected={selected}
+              hasCount={hasCount}
+              reduceTransparency={reduceTransparency}
+              slideX={slideX}
+              dragProgress={dragProgress}
+              onPress={() => handleSegmentPress(index, opt.key, selected)}
+            />
+          );
+        })}
 
-        {/* Layer 3 (TOP, zIndex 10): Pure 100% Clear 3D Overflowing Crystal Loupe on drag */}
+        {/* Layer 3 (TOP, zIndex 10): Sparkling Crystal-Clear 3D Overflowing Loupe on drag/tap-glide */}
         {!reduceTransparency && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
@@ -1299,22 +1626,44 @@ export function SlidingSegmentControl<T extends string>({
               style={[
                 styles.segmentCrystalRim,
                 { borderRadius: bubbleRadius },
+                useOpticalGlass && styles.loupeOpticalVeil,
                 segDragRimStyle,
               ]}
             >
               <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`segLoupeMeniscus-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-                    <Stop offset="16%" stopColor="#FFFFFF" stopOpacity="0.18" />
-                    <Stop offset="34%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="72%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0.22" />
-                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.78" />
+                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                    <Stop offset="14%" stopColor="#FFFFFF" stopOpacity="0.32" />
+                    <Stop offset="28%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="74%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="89%" stopColor="#CBF5FB" stopOpacity="0.24" />
+                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.86" />
+                  </LinearGradient>
+                  <LinearGradient id={`segLoupeFresnel-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.62" />
+                    <Stop offset="7%" stopColor="#D6F8FC" stopOpacity="0.20" />
+                    <Stop offset="16%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="84%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="93%" stopColor="#D6F8FC" stopOpacity="0.20" />
+                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.62" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="160" height="54" fill={`url(#segLoupeMeniscus-${gradUid})`} />
+                <Rect x="0" y="0" width="160" height="54" fill={`url(#segLoupeFresnel-${gradUid})`} />
               </Svg>
+              <Animated.View pointerEvents="none" style={[styles.loupeSpecularGlint, segDragGlintStyle]}>
+                <Svg width="100%" height="100%" viewBox="0 0 160 18" preserveAspectRatio="none">
+                  <Defs>
+                    <RadialGradient id={`segLoupeGlint-${gradUid}`} cx="50%" cy="32%" rx="42%" ry="46%">
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.38" />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+                    </RadialGradient>
+                  </Defs>
+                  <Ellipse cx="80" cy="6" rx="58" ry="6" fill={`url(#segLoupeGlint-${gradUid})`} />
+                </Svg>
+              </Animated.View>
             </Animated.View>
           </Animated.View>
         )}
@@ -1432,7 +1781,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   bubbleOpticalShadow: {
-    boxShadow: '0 4px 14px rgba(11, 42, 47, 0.08)',
+    boxShadow: '0 3px 12px rgba(11, 42, 47, 0.07), 0 1px 3px rgba(11, 42, 47, 0.03)',
   },
   bubbleNativeAquaSheen: {
     ...StyleSheet.absoluteFill,
@@ -1440,16 +1789,34 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
+  bubbleNativeRestRim: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 29,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(11, 42, 47, 0.08)',
+    boxShadow: 'inset 0 1px 1.5px rgba(255, 255, 255, 0.95)',
+  },
+  restGlowCenterDock: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restGlowCenterSegment: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   bubbleOpticalBody: {
     ...StyleSheet.absoluteFill,
     borderRadius: 29,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    backgroundColor: 'rgba(255, 255, 255, 0.54)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.92)',
+    borderColor: 'rgba(11, 42, 47, 0.08)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 2px rgba(255, 255, 255, 0.95), inset 0 -1px 1.5px rgba(11, 42, 47, 0.06)',
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.98), inset 0 -1px 1.5px rgba(11, 42, 47, 0.04)',
   },
   bubbleSolidFallback: {
     backgroundColor: '#D4EBF0',
@@ -1457,25 +1824,36 @@ const styles = StyleSheet.create({
   },
   iconTouchBloom: {
     position: 'absolute',
-    width: 56,
-    height: 56,
+    width: 52,
+    height: 52,
     left: '50%',
     top: '50%',
-    marginLeft: -28,
-    marginTop: -28,
+    marginLeft: -26,
+    marginTop: -26,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segTouchBloom: {
     position: 'absolute',
-    width: '56%',
-    height: '88%',
+    width: 76,
+    height: 46,
     alignSelf: 'center',
-    borderRadius: 22,
-    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   loupePopShadow: {
-    boxShadow: '0 10px 28px rgba(11, 42, 47, 0.13), 0 2px 7px rgba(11, 42, 47, 0.06)',
+    boxShadow:
+      '0 12px 30px rgba(11, 42, 47, 0.12), 0 3px 10px rgba(0, 95, 105, 0.07), 0 0 0 0.75px rgba(11, 42, 47, 0.07)',
+  },
+  loupeOpticalVeil: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  loupeSpecularGlint: {
+    position: 'absolute',
+    left: 6,
+    right: 6,
+    top: 1,
+    height: 18,
   },
   bubbleNativeGlass: {
     ...StyleSheet.absoluteFill,
@@ -1487,11 +1865,11 @@ const styles = StyleSheet.create({
     borderRadius: 29,
     borderCurve: 'continuous',
     backgroundColor: 'transparent',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(11, 42, 47, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.92)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 2px 3px rgba(255, 255, 255, 0.98), inset 0 -1.5px 2.5px rgba(11, 42, 47, 0.10)',
+      'inset 0 2px 3px rgba(255, 255, 255, 0.99), inset 0 -1.5px 2.5px rgba(145, 232, 242, 0.34)',
   },
   tabItem: {
     flex: 1,
@@ -1582,15 +1960,22 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
+  segmentNativeRestRim: {
+    ...StyleSheet.absoluteFill,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(11, 42, 47, 0.08)',
+    boxShadow: 'inset 0 1px 1.5px rgba(255, 255, 255, 0.95)',
+  },
   segmentOpticalBubble: {
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    backgroundColor: 'rgba(255, 255, 255, 0.54)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.92)',
+    borderColor: 'rgba(11, 42, 47, 0.08)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 1.5px 2px rgba(255, 255, 255, 0.95), inset 0 -1px 1.5px rgba(11, 42, 47, 0.06)',
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.98), inset 0 -1px 1.5px rgba(11, 42, 47, 0.04)',
   },
   segmentSolidFallback: {
     backgroundColor: '#D4EBF0',
@@ -1600,11 +1985,11 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderCurve: 'continuous',
     backgroundColor: 'transparent',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(11, 42, 47, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.92)',
     overflow: 'hidden',
     boxShadow:
-      'inset 0 2px 3px rgba(255, 255, 255, 0.98), inset 0 -1.5px 2.5px rgba(11, 42, 47, 0.10)',
+      'inset 0 2px 3px rgba(255, 255, 255, 0.99), inset 0 -1.5px 2.5px rgba(145, 232, 242, 0.34)',
   },
   segmentItem: {
     flex: 1,
