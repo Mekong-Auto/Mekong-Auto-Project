@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   listStaffCsat: vi.fn(),
   dispatchStaffJobCard: vi.fn(),
   assignStaffJobTask: vi.fn(),
+  listStaffInspectionPackages: vi.fn().mockResolvedValue([]),
+  listStaffInspectionGroups: vi.fn().mockResolvedValue([]),
   describeWorkshopError: vi.fn((error: unknown, fallback: string) => {
     if (error instanceof ApiError) {
       const details = error.details as { message?: unknown } | undefined;

@@ -51,6 +51,8 @@ import {
   startStaffReceptionChecking,
   updateStaffJobCard,
   updateStaffJobCardTask,
+  updateStaffReceptionInspectionSelection,
+  updateStaffReceptionPreliminaryDiagnosis,
   updateStaffReceptionItemDiagnosis,
   updateStaffReceptionVehicle,
   uploadStaffIntakeImages,
@@ -91,8 +93,7 @@ import {
   type RequestMode,
 } from '../../features/service/workflow/reception-flow';
 import {
-  ACTIVE_INSPECTION_PACKAGES,
-  INSPECTION_GROUPS,
+  activeInspectionPackages,
   buildInspectionNote,
   describeInspectionDiscount,
   inspectionFeeQuote,
@@ -103,7 +104,10 @@ import {
   inspectionSelectionLabel,
   parseInspectionGroupTag,
   parseInspectionSelection,
+  type InspectionCatalog,
+  type InspectionSelection,
 } from '../../features/service/workflow/inspection';
+import { useInspectionCatalog } from '../../features/service/workflow/useInspectionCatalog';
 import {
   receptionEventLabel,
   receptionHistoryReason,
@@ -364,8 +368,21 @@ function addonApprovalLabel(item: StaffReceptionItem, packageReception: boolean)
   return 'Đã huỷ';
 }
 
+function receptionInspectionSelection(reception: StaffReception | null | undefined): InspectionSelection {
+  const parsed = parseInspectionSelection(reception?.checkInNote);
+  if (!reception) return parsed;
+  const packageCode = reception.inspectionPackageCode?.trim().toUpperCase();
+  if (!packageCode) return parsed;
+  return {
+    ...parsed,
+    isInspection: true,
+    packageCode,
+    systems: (reception.inspectionSystemCodes ?? []).map((code) => code.trim().toUpperCase()).filter(Boolean),
+  };
+}
+
 function sheetItemsOf(reception: StaffReception): HandoverSheetItem[] {
-  const selection = parseInspectionSelection(reception.checkInNote);
+  const selection = receptionInspectionSelection(reception);
   const packageReception =
     !selection.isInspection && reception.items.some((item) => item.itemType === 'MAINTENANCE_PACKAGE');
   const items = selection.isInspection
@@ -384,8 +401,12 @@ function reconstructHandoverSheet(
   reception: StaffReception,
   card: StaffJobCard,
   meta: FlowMeta,
+  catalog: InspectionCatalog,
 ): HandoverSheetData {
-  const pkg = inspectionPackageOf(meta.inspectionPackage);
+  const pkg = inspectionPackageOf(
+    meta.inspectionPackage ?? reception.inspectionPackageCode,
+    catalog,
+  );
   const safetyNote = reception.safetyNote?.trim() || null;
   const note = meta.advisorNote?.trim() ?? '';
   const safetySuffix = safetyNote ? ` · Cảnh báo an toàn: ${safetyNote}` : '';
@@ -401,7 +422,7 @@ function reconstructHandoverSheet(
     handedOffAt,
     requestModeLabel: meta.requestMode ? REQUEST_MODE_LABEL[meta.requestMode] : '—',
     laneLabel: meta.lane ? FLOW_LANE_META[meta.lane].label : '—',
-    promisedAt: meta.promisedAt ?? card.promisedAt ?? '',
+    promisedAt: card.promisedAt ?? meta.promisedAt ?? '',
     advisorNote: safetySuffix && note.endsWith(safetySuffix) ? note.slice(0, -safetySuffix.length) : note,
     keyReceived: meta.keyReceived === true,
     safetyNote,
@@ -411,18 +432,28 @@ function reconstructHandoverSheet(
           packageName: pkg.name,
           scopeNote: inspectionScopeNote(pkg),
           discountNote: describeInspectionDiscount(pkg.repairDiscount),
-          groupNames: inspectionGroupsFor(pkg, meta.inspectionSystems).map((group) => group.name),
-          fee: meta.inspectionFee ?? pkg.price,
+          groupNames: inspectionGroupsFor(
+            pkg,
+            meta.inspectionSystems ?? reception.inspectionSystemCodes ?? [],
+            catalog,
+          ).map((group) => group.name),
+          fee: card.inspectionFeePayable ?? meta.inspectionFee ?? pkg.price,
         }
       : null,
     prediagnosis:
-      meta.prediagSymptoms || meta.prediagFindings || meta.prediagChecks?.length
+      reception.preliminarySymptoms || reception.preliminaryFindings || reception.preliminaryChecks?.length
         ? {
-            symptoms: meta.prediagSymptoms ?? '',
-            checks: meta.prediagChecks ?? [],
-            findings: meta.prediagFindings ?? '',
+            symptoms: reception.preliminarySymptoms ?? '',
+            checks: reception.preliminaryChecks ?? [],
+            findings: reception.preliminaryFindings ?? '',
           }
-        : null,
+        : meta.prediagSymptoms || meta.prediagFindings || meta.prediagChecks?.length
+          ? {
+              symptoms: meta.prediagSymptoms ?? '',
+              checks: meta.prediagChecks ?? [],
+              findings: meta.prediagFindings ?? '',
+            }
+          : null,
     verification: meta.verifyBranch
       ? {
           branchLabel: VERIFY_BRANCH_LABEL[meta.verifyBranch],
@@ -757,9 +788,9 @@ function openConflictFromError(error: unknown): OpenConflict | null {
 
 export function ReceptionPage() {
   const { user } = useAuth();
-  // BE chỉ cho ROLE_MANAGER/GM/ADMIN/SERVICE_MANAGER ghi đè điều kiện bảo hành.
+  const { catalog: inspectionCatalog } = useInspectionCatalog();
   const canOverrideWarranty = user?.roles.some((role) =>
-    ['MANAGER', 'GM', 'ADMIN', 'SERVICE_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
+    ['SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
   ) ?? false;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -910,20 +941,23 @@ export function ReceptionPage() {
       .filter((entry) => Number.isFinite(entry.at) && entry.at >= (Number.isFinite(anchor) ? anchor : 0) - 60_000)
       .sort((a, b) => b.at - a.at)[0];
     if (!match) return;
-    setHandoverSheet(reconstructHandoverSheet(reception, match.card, match.meta));
+    setHandoverSheet(reconstructHandoverSheet(reception, match.card, match.meta, inspectionCatalog));
     setReceptionStep(3);
-  }, [handoverSheet, reception, handoffLookupQuery.data]);
+  }, [handoverSheet, reception, handoffLookupQuery.data, inspectionCatalog]);
 
-  // Gói kiểm tra đọc từ ghi chú đặt lịch (token FE) và cho phép cố vấn đổi tại quầy.
+  // Gói kiểm tra đọc từ field cấu trúc của tiếp nhận, fallback token cũ trong checkInNote.
   const inspectionSelection = useMemo(
-    () => parseInspectionSelection(reception?.checkInNote),
-    [reception?.checkInNote],
+    () => receptionInspectionSelection(reception),
+    [reception],
   );
   const isInspectionReception = inspectionSelection.isInspection;
-  const inspectionPackage = inspectionPackageOf(inspectionDraft.packageCode);
+  const inspectionPackage = inspectionPackageOf(inspectionDraft.packageCode, inspectionCatalog);
   const inspectionGroups = useMemo(
-    () => (inspectionPackage ? inspectionGroupsFor(inspectionPackage, inspectionDraft.systems) : []),
-    [inspectionPackage, inspectionDraft.systems],
+    () =>
+      inspectionPackage
+        ? inspectionGroupsFor(inspectionPackage, inspectionDraft.systems, inspectionCatalog)
+        : [],
+    [inspectionPackage, inspectionDraft.systems, inspectionCatalog],
   );
   const inspectionGroupCount = inspectionGroups.length;
   const inspectionFee = inspectionPackage
@@ -964,9 +998,9 @@ export function ReceptionPage() {
 
   useEffect(() => {
     if (!reception) return;
-    const parsed = parseInspectionSelection(reception.checkInNote);
+    const parsed = receptionInspectionSelection(reception);
     setInspectionDraft({ packageCode: parsed.packageCode ?? '', systems: parsed.systems });
-  }, [reception?.id, reception?.checkInNote]);
+  }, [reception?.id, reception?.checkInNote, reception?.inspectionPackageCode, reception?.inspectionSystemCodes]);
 
   useEffect(() => {
     if (isPackageReception && itemForm.itemType === 'MAINTENANCE_PACKAGE') {
@@ -986,8 +1020,12 @@ export function ReceptionPage() {
     setHandoverSheet(null);
     setHandoverSheetOpen(false);
     setReceiveForm(EMPTY_RECEIVE);
-    const notedSymptoms = reception ? parseInspectionSelection(reception.checkInNote).body : '';
-    setPrediag({ symptoms: notedSymptoms, checks: [], findings: '' });
+    const notedSymptoms = reception ? receptionInspectionSelection(reception).body : '';
+    setPrediag({
+      symptoms: reception?.preliminarySymptoms?.trim() || notedSymptoms,
+      checks: reception?.preliminaryChecks ?? [],
+      findings: reception?.preliminaryFindings?.trim() ?? '',
+    });
   }, [reception?.id]);
 
   const listQuery = useQuery({
@@ -1157,6 +1195,48 @@ export function ReceptionPage() {
     queryClient.invalidateQueries({ queryKey: ['staff-reception-history', next.id] });
   };
 
+  // Ghi lựa chọn gói/chẩn đoán sơ bộ về Reception trước khi chốt RECEIVED — BE khóa các PATCH này sau đó.
+  const syncReceptionDraftsToBe = async () => {
+    if (!reception || !receptionId) return reception;
+    if (!['CHECKING', 'WAITING'].includes(reception.status)) return reception;
+    let next = reception;
+    const packageCode = inspectionDraft.packageCode.trim().toUpperCase();
+    const systemCodes =
+      inspectionPackage?.systemSelection === 'ALL'
+        ? inspectionGroups.map((group) => group.code)
+        : inspectionDraft.systems.map((code) => code.trim().toUpperCase()).filter(Boolean);
+    if (packageCode && systemCodes.length > 0) {
+      const normalizedNext = [...new Set(systemCodes)].sort().join(',');
+      const currentSystems = (next.inspectionSystemCodes ?? [])
+        .map((code) => code.trim().toUpperCase())
+        .sort()
+        .join(',');
+      if ((next.inspectionPackageCode ?? '').trim().toUpperCase() !== packageCode || currentSystems !== normalizedNext) {
+        next = await updateStaffReceptionInspectionSelection(receptionId, {
+          inspectionPackageCode: packageCode,
+          systemCodes: [...new Set(systemCodes)],
+        });
+        applyReception(next);
+      }
+    }
+    const symptoms = prediag.symptoms.trim();
+    const findings = prediag.findings.trim();
+    const checks = [...prediag.checks];
+    const diagnosisChanged =
+      symptoms !== (next.preliminarySymptoms ?? '').trim() ||
+      findings !== (next.preliminaryFindings ?? '').trim() ||
+      checks.join('|') !== (next.preliminaryChecks ?? []).join('|');
+    if ((symptoms || findings || checks.length > 0) && diagnosisChanged) {
+      next = await updateStaffReceptionPreliminaryDiagnosis(receptionId, {
+        ...(symptoms ? { symptoms } : {}),
+        ...(findings ? { findings } : {}),
+        checks,
+      });
+      applyReception(next);
+    }
+    return next;
+  };
+
   const onMutationError = (fallback: string) => (error: unknown) => {
     setActionError(describeWorkshopError(error, fallback));
   };
@@ -1276,7 +1356,10 @@ export function ReceptionPage() {
   });
 
   const receiveMutation = useMutation({
-    mutationFn: (payload: ReceiveStaffReceptionPayload) => receiveStaffReception(receptionId!, payload),
+    mutationFn: async (payload: ReceiveStaffReceptionPayload) => {
+      await syncReceptionDraftsToBe();
+      return receiveStaffReception(receptionId!, payload);
+    },
     onMutate: () => setActionError(''),
     onSuccess: (next) => {
       applyReception(next);
@@ -1381,33 +1464,15 @@ export function ReceptionPage() {
       const meta: FlowMeta = {
         requestMode: mode,
         lane,
-        promisedAt: handoffForm.promisedAt,
         advisorNote: handoffNote,
         keyReceived: handoffForm.keyReceived,
         handedOffAt,
-        ...(inspectionPackage
-          ? {
-              inspectionPackage: inspectionPackage.code,
-              inspectionSystems: inspectionGroups.map((group) => group.code),
-              inspectionFee: inspectionFee?.payable ?? inspectionPackage.price,
-              resolution: 'PENDING' as const,
-              foremanAccepted: false,
-            }
-          : {}),
         ...(isPackageReception
           ? {
               packagePreapproved: true,
               packageName:
                 maintenancePackageItem?.name ?? maintenancePackageItem?.itemCode ?? 'Gói bảo dưỡng',
               packageExtras: packageExtrasCount,
-            }
-          : {}),
-        ...(isGeneralRepairReception
-          ? {
-              prediagSymptoms: prediag.symptoms.trim(),
-              prediagFindings: prediag.findings.trim(),
-              prediagChecks: prediag.checks,
-              prediagAt: handedOffAt,
             }
           : {}),
         ...(verify
@@ -1434,6 +1499,9 @@ export function ReceptionPage() {
       };
       await updateStaffJobCard(card.id, {
         initialSymptoms: encodeFlowMeta(card.initialSymptoms, meta),
+        ...(handoffForm.promisedAt ? { promisedAt: handoffForm.promisedAt } : {}),
+        // BE tự chụp phí kiểm tra theo gói/hệ thống đã lưu trên Job Card khi resolution được đặt.
+        ...(inspectionPackage ? { resolution: 'PENDING' } : {}),
       });
 
       // Hạng mục bảo hành/triệu hồi do BE tự tạo (0đ, billing_party riêng) khi tạo Job Card.
@@ -1448,7 +1516,7 @@ export function ReceptionPage() {
         const symptoms = inspectionSelection.body;
         const groups = inspectionGroups.length
           ? inspectionGroups
-          : INSPECTION_GROUPS.filter((group) => group.code === 'ENGINE');
+          : inspectionCatalog.groups.filter((group) => group.code === 'ENGINE');
         let index = 0;
         for (const group of groups) {
           const notes = inspectionGroupBrief({
@@ -1709,7 +1777,7 @@ export function ReceptionPage() {
     setLookupParams(params);
   };
 
-  const walkInInspectionPackage = inspectionPackageOf(walkInInspection.packageCode);
+  const walkInInspectionPackage = inspectionPackageOf(walkInInspection.packageCode, inspectionCatalog);
   const walkInInspectionReady =
     !walkInInspection.enabled ||
     (Boolean(walkInInspectionPackage) &&
@@ -2436,7 +2504,7 @@ export function ReceptionPage() {
                           }
                         >
                           <option value="">Chọn gói…</option>
-                          {ACTIVE_INSPECTION_PACKAGES.map((item) => (
+                          {activeInspectionPackages(inspectionCatalog).map((item) => (
                             <option key={item.code} value={item.code}>
                               {item.name} · {item.price.toLocaleString('vi-VN')} đ
                             </option>
@@ -2447,7 +2515,7 @@ export function ReceptionPage() {
                         <div>
                           <p className="text-[11px] font-bold text-ink">Hệ thống cần kiểm tra</p>
                           <div className="mt-1 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-                            {INSPECTION_GROUPS.map((group) => (
+                            {inspectionCatalog.groups.map((group) => (
                               <label
                                 key={group.code}
                                 className="flex items-center gap-1.5 rounded-lg border border-line px-2 py-1 text-[10.5px] text-ink-3"
@@ -2654,7 +2722,7 @@ export function ReceptionPage() {
                           }
                         >
                           <option value="">Chọn gói kiểm tra…</option>
-                          {ACTIVE_INSPECTION_PACKAGES.map((item) => (
+                          {activeInspectionPackages(inspectionCatalog).map((item) => (
                             <option key={item.code} value={item.code}>
                               {item.name} ·{' '}
                               {item.systemSelection === 'ALL'
@@ -2691,7 +2759,7 @@ export function ReceptionPage() {
                           {inspectionPackage.includedSystems} hệ thống, hệ thống vượt mức cộng phụ phí.
                         </p>
                         <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-                          {INSPECTION_GROUPS.map((group) => {
+                          {inspectionCatalog.groups.map((group) => {
                             const checked = inspectionDraft.systems.includes(group.code);
                             return (
                               <label
@@ -2772,7 +2840,7 @@ export function ReceptionPage() {
                     <p className="mx-4 mb-4 rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">
                       {inspectionSelection.isInspection
                         ? [
-                            inspectionSelectionLabel(reception.checkInNote),
+                            inspectionSelectionLabel(reception.checkInNote, inspectionCatalog),
                             inspectionSelection.body,
                           ]
                             .filter(Boolean)

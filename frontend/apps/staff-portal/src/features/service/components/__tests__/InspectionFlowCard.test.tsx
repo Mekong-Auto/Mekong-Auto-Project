@@ -12,11 +12,66 @@ import type { FlowMeta } from '../../workflow/reception-flow';
 const api = vi.hoisted(() => ({
   createStaffJobTask: vi.fn(),
   updateStaffJobCardTask: vi.fn(),
+  getStaffInspectionReport: vi.fn(),
+  updateStaffInspectionReportItem: vi.fn(),
+  foremanAcceptStaffInspectionReport: vi.fn(),
 }));
 
 vi.mock('@mekong/api-client', () => ({
   createStaffJobTask: api.createStaffJobTask,
   updateStaffJobCardTask: api.updateStaffJobCardTask,
+  getStaffInspectionReport: api.getStaffInspectionReport,
+  updateStaffInspectionReportItem: api.updateStaffInspectionReportItem,
+  foremanAcceptStaffInspectionReport: api.foremanAcceptStaffInspectionReport,
+}));
+
+const catalog = vi.hoisted(() => {
+  const groups = [
+    {
+      code: 'BRAKE',
+      name: 'Phanh',
+      summary: 'Độ mòn, rò rỉ dầu phanh, hiệu quả phanh.',
+      items: [
+        'Độ dày má phanh, tình trạng đĩa phanh',
+        'Dầu phanh & rò rỉ',
+        'Phanh tay, trợ lực phanh',
+        'Đèn báo/cảm biến phanh',
+        'Thử phanh khi xe chạy',
+      ],
+    },
+    {
+      code: 'ENGINE',
+      name: 'Động cơ & truyền động',
+      summary: 'Tình trạng nổ máy, rò rỉ, tiếng kêu, hộp số.',
+      items: ['Mức dầu máy & hiện tượng rò rỉ'],
+    },
+  ];
+  const topic = {
+    code: 'TOPIC',
+    name: 'Chuyên đề',
+    tier: 'TOPIC',
+    price: 600_000,
+    durationMinutes: 90,
+    summary: 'Kiểm tra sâu các hệ thống khách chọn.',
+    systemSelection: 'CHOOSE_MULTIPLE',
+    includedGroups: ['ENGINE', 'BRAKE'],
+    minSystems: 1,
+    includedSystems: 2,
+    extraSystemPrice: 50_000,
+    deepScan: false,
+    repairDiscount: { type: 'PERCENT', value: 50 },
+    active: true,
+  };
+  return {
+    packages: [topic],
+    groups,
+    packageByCode: new Map([['TOPIC', topic]]),
+    groupByCode: new Map(groups.map((group) => [group.code, group])),
+  };
+});
+
+vi.mock('../../workflow/useInspectionCatalog', () => ({
+  useInspectionCatalog: () => ({ catalog, isPending: false, isError: false }),
 }));
 
 const spies = {
@@ -105,6 +160,16 @@ function markFirstBrakeRowPass() {
 beforeEach(() => {
   api.createStaffJobTask.mockReset().mockResolvedValue({});
   api.updateStaffJobCardTask.mockReset().mockResolvedValue({});
+  api.getStaffInspectionReport.mockReset().mockRejectedValue(new Error('legacy job card'));
+  api.updateStaffInspectionReportItem.mockReset().mockResolvedValue({});
+  api.foremanAcceptStaffInspectionReport.mockReset().mockResolvedValue({
+    id: 'report-1',
+    jobCardId: 'job-1',
+    inspectionPackageCode: 'TOPIC',
+    status: 'ACCEPTED',
+    foremanAcceptedAt: '2026-12-16T09:30:00+07:00',
+    items: [],
+  });
   spies.onCompleteInspection.mockReset().mockResolvedValue(undefined);
   spies.onOpenQuotation.mockReset();
   spies.onReload.mockReset();
@@ -151,6 +216,22 @@ describe('thẻ kiểm tra theo gói trên Job Card', () => {
   });
 
   it('tạo hạng mục sửa từ kết quả Cần xử lý sau nghiệm thu và không tạo trùng khi bấm lại', async () => {
+    api.getStaffInspectionReport.mockResolvedValue({
+      id: 'report-1',
+      jobCardId: 'job-1',
+      inspectionPackageCode: 'TOPIC',
+      status: 'SUBMITTED',
+      items: [
+        {
+          id: 'ri-brake-1',
+          systemGroupCode: 'BRAKE',
+          itemCode: 'BRAKE-1',
+          itemName: 'Độ dày má phanh, tình trạng đĩa phanh',
+          status: 'NEEDS_WORK',
+          findings: 'Má trước còn 2mm',
+        },
+      ],
+    });
     renderCard({
       tasks: [
         diagnosisTask(
@@ -167,7 +248,8 @@ describe('thẻ kiểm tra theo gói trên Job Card', () => {
       },
     });
 
-    const createButton = screen.getByRole('button', { name: /Tạo 1 hạng mục khách đã đồng ý/i });
+    await waitFor(() => expect(api.getStaffInspectionReport).toHaveBeenCalledTimes(1));
+    const createButton = await screen.findByRole('button', { name: /Tạo 1 hạng mục khách đã đồng ý/i });
     expect(createButton).toHaveProperty('disabled', false);
     fireEvent.click(createButton);
 
@@ -181,6 +263,8 @@ describe('thẻ kiểm tra theo gói trên Job Card', () => {
       taskType: 'REPAIR',
       approvalStatus: 'PENDING_APPROVAL',
       sourceType: 'DIAGNOSIS_FINDING',
+      reportItemId: 'ri-brake-1',
+      approvalOrigin: 'INSPECTION_FINDING',
     });
     expect(payload.notes).toContain('Khách đồng ý sửa sau khi kiểm tra');
     expect(payload.notes).toContain('Nhóm: Phanh');
@@ -323,5 +407,69 @@ describe('thẻ kiểm tra theo gói trên Job Card', () => {
     expect(screen.getByText('Khách đã chốt chỉ kiểm tra — kết quả được giữ nguyên.')).toBeTruthy();
     expect(screen.getAllByRole('combobox').every((element) => (element as HTMLButtonElement).disabled)).toBe(true);
     expect(screen.getByRole('button', { name: /Đã chốt chỉ kiểm tra/i })).toHaveProperty('disabled', true);
+  });
+
+  it('lưu kết quả đồng thời ghi vào báo cáo kiểm tra của BE', async () => {
+    api.getStaffInspectionReport.mockResolvedValue({
+      id: 'report-1',
+      jobCardId: 'job-1',
+      inspectionPackageCode: 'TOPIC',
+      status: 'SUBMITTED',
+      items: [
+        {
+          id: 'ri-brake-1',
+          systemGroupCode: 'BRAKE',
+          itemCode: 'BRAKE-1',
+          itemName: 'Độ dày má phanh, tình trạng đĩa phanh',
+          status: 'PASS',
+          findings: null,
+        },
+      ],
+    });
+    renderCard({ tasks: [diagnosisTask('t-brake', 'BRAKE')] });
+    expect(await screen.findByText('Đạt', { selector: 'span' })).toBeTruthy();
+
+    markFirstBrakeRowNeedsWork();
+    fireEvent.click(screen.getByRole('button', { name: /Lưu kết quả kiểm tra/i }));
+
+    await waitFor(() =>
+      expect(api.updateStaffInspectionReportItem).toHaveBeenCalledWith('job-1', 'report-1', 'ri-brake-1', {
+        status: 'NEEDS_WORK',
+        findings: 'Má trước còn 2mm',
+      }),
+    );
+    expect(api.updateStaffJobCardTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('nghiệm thu quản đốc gọi API báo cáo BE khi báo cáo đã sẵn sàng', async () => {
+    api.getStaffInspectionReport.mockResolvedValue({
+      id: 'report-1',
+      jobCardId: 'job-1',
+      inspectionPackageCode: 'TOPIC',
+      status: 'SUBMITTED',
+      items: [
+        {
+          id: 'ri-brake-1',
+          systemGroupCode: 'BRAKE',
+          itemCode: 'BRAKE-1',
+          itemName: 'Độ dày má phanh, tình trạng đĩa phanh',
+          status: 'PASS',
+          findings: '',
+        },
+      ],
+    });
+    renderCard({
+      tasks: [diagnosisTask('t-brake', 'BRAKE', 'BRAKE|Độ dày má phanh, tình trạng đĩa phanh|PASS||')],
+    });
+    await waitFor(() => expect(api.getStaffInspectionReport).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Nghiệm thu kết quả/i }));
+    await waitFor(() => expect(api.foremanAcceptStaffInspectionReport).toHaveBeenCalledWith('job-1', 'report-1'));
+    await waitFor(() =>
+      expect(spies.patches[0]).toMatchObject({
+        foremanAccepted: true,
+        foremanAcceptedAt: '2026-12-16T09:30:00+07:00',
+      }),
+    );
   });
 });

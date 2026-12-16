@@ -5,7 +5,16 @@ import { staffWorkshopHttp } from './http-client';
  * LocalDateTime được BE serialize kèm offset +07:00 (trừ claimDate dạng local).
  */
 
-export type StaffServiceType = 'PERIODIC_MAINTENANCE' | 'RECALL' | 'GENERAL_REPAIR';
+export type StaffServiceType =
+  | 'PERIODIC_MAINTENANCE'
+  | 'GENERAL_REPAIR'
+  | 'BODY_PAINT'
+  | 'INSPECTION_PACKAGE'
+  | 'WARRANTY_CLAIM'
+  | 'RECALL_SERVICE'
+  | 'RECALL';
+
+export type StaffAppointmentRequestMode = 'INSPECTION' | 'REPAIR_ON_REQUEST';
 
 /** Luồng migration 021: PENDING_CONFIRMATION → CONFIRMED → ARRIVED; nhánh CANCELLED/NO_SHOW. */
 export type StaffAppointmentStatus =
@@ -36,6 +45,15 @@ export interface StaffAppointment {
   licensePlate?: string | null;
   appointmentCode?: string | null;
   checkedInAt?: string | null;
+  arrivedAt?: string | null;
+  requestMode?: StaffAppointmentRequestMode | string | null;
+  inspectionPackageCode?: string | null;
+  inspectionSystemCodes?: string[];
+  /** BE trả kèm trạng thái đúng giờ; một số bản ghi cũ có thể không có. */
+  punctuality?: 'EARLY' | 'ON_TIME' | 'LATE' | 'NO_SHOW' | string | null;
+  punctualityStatus?: string | null;
+  earlyMinutes?: number | null;
+  lateMinutes?: number | null;
   customerName?: string | null;
   customerPhone?: string | null;
   vehicleModel?: string | null;
@@ -92,6 +110,10 @@ export interface StaffJobCard {
   jobCardNumber: string;
   vin: string;
   customerId: string;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  vehicleModel?: string | null;
+  licensePlate?: string | null;
   serviceAdvisorId?: string | null;
   foremanId?: string | null;
   intakeOdometer?: number | null;
@@ -311,7 +333,7 @@ export interface CreateStaffRecallCampaignPayload {
 export interface StaffInvoice {
   invoiceNumber: string;
   jobCardId: string;
-  quotationId: string;
+  quotationId: string | null;
   customerId: string;
   subtotal: number;
   taxAmount: number;
@@ -404,6 +426,11 @@ export interface CreateStaffAppointmentPayload {
   mileageMilestone?: number;
   note?: string;
   items?: { type: string; code: string }[];
+  /** Bắt buộc với GENERAL_REPAIR, cấm với các loại dịch vụ khác. */
+  requestMode?: StaffAppointmentRequestMode;
+  /** Chỉ dùng cho INSPECTION_PACKAGE; BE tự chuẩn hóa và quote. */
+  inspectionPackageCode?: string;
+  systemCodes?: string[];
 }
 
 /** Lịch hẹn của toàn xưởng (BE tự giới hạn theo customer nếu tài khoản là customer). */
@@ -595,9 +622,89 @@ export interface CreateStaffJobTaskPayload {
   operationCode?: string;
   taskType?: 'MAINTENANCE' | 'REPAIR' | 'DIAGNOSIS' | 'RECALL';
   approvalStatus?: 'NOT_REQUIRED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
-  sourceType?: 'RECEPTION_REQUEST' | 'DIAGNOSIS_FINDING' | 'ADVISOR_ADDED';
+  sourceType?: 'RECEPTION_REQUEST' | 'DIAGNOSIS_FINDING' | 'ADVISOR_ADDED' | 'INSPECTION_PACKAGE';
   /** Ghi chú/hướng dẫn cho KTV; BE lưu nguyên vào `job_tasks.notes`. */
   notes?: string;
+  /** Bắt buộc với `DIAGNOSIS_FINDING`: id dòng báo cáo kiểm tra để BE chống trùng hạng mục. */
+  reportItemId?: string;
+  approvalOrigin?: 'RECEPTION_ADDON' | 'INSPECTION_FINDING' | 'EXTRA_WORK' | 'IN_PACKAGE';
+}
+
+export type StaffInspectionReportItemStatus = 'PASS' | 'NEEDS_WORK' | 'NOT_CHECKED';
+
+export interface StaffInspectionReportItem {
+  id: string;
+  systemGroupCode: string;
+  itemCode: string;
+  itemName: string;
+  status: StaffInspectionReportItemStatus | string;
+  findings?: string | null;
+  measurements?: Record<string, unknown> | null;
+  assignedTechnicianId?: string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+}
+
+export interface StaffInspectionReport {
+  id: string;
+  jobCardId: string;
+  inspectionPackageCode?: string | null;
+  status: string;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+  foremanAcceptedBy?: string | null;
+  foremanAcceptedAt?: string | null;
+  items: StaffInspectionReportItem[];
+}
+
+/** Lấy hoặc tạo mới báo cáo kiểm tra DRAFT theo gói/hệ thống đã lưu trên Job Card. */
+export async function getStaffInspectionReport(jobCardId: string): Promise<StaffInspectionReport> {
+  const { data } = await staffWorkshopHttp.get<StaffInspectionReport>(
+    `/job-cards/${jobCardId}/inspection-reports`,
+  );
+  return data;
+}
+
+export interface UpdateStaffInspectionReportItemPayload {
+  status: StaffInspectionReportItemStatus;
+  findings?: string;
+  measurements?: Record<string, unknown>;
+  assignedTechnicianId?: string | null;
+}
+
+export async function updateStaffInspectionReportItem(
+  jobCardId: string,
+  reportId: string,
+  itemId: string,
+  payload: UpdateStaffInspectionReportItemPayload,
+): Promise<StaffInspectionReportItem> {
+  const { data } = await staffWorkshopHttp.patch<StaffInspectionReportItem>(
+    `/job-cards/${jobCardId}/inspection-reports/${reportId}/items/${itemId}`,
+    payload,
+  );
+  return data;
+}
+
+/** Quản đốc xác nhận báo cáo; BE yêu cầu mọi dòng không còn NOT_CHECKED. */
+export async function foremanAcceptStaffInspectionReport(
+  jobCardId: string,
+  reportId: string,
+): Promise<StaffInspectionReport> {
+  const { data } = await staffWorkshopHttp.patch<StaffInspectionReport>(
+    `/job-cards/${jobCardId}/inspection-reports/${reportId}/foreman-accept`,
+  );
+  return data;
+}
+
+/** BE tạo task cho toàn bộ dòng NEEDS_WORK với giờ/đơn giá 0 — không thay thế lựa chọn khách hàng ở FE. */
+export async function generateStaffInspectionRepairTasks(
+  jobCardId: string,
+  reportId: string,
+): Promise<StaffJobTask[]> {
+  const { data } = await staffWorkshopHttp.post<StaffJobTask[]>(
+    `/job-cards/${jobCardId}/inspection-reports/${reportId}/generate-repair-tasks`,
+  );
+  return data;
 }
 
 /** Hạng mục do cố vấn/quản đốc ghi nhận; BE luôn tạo ở PENDING và chưa gán kỹ thuật viên. */
@@ -665,6 +772,12 @@ export async function checkoutStaffJobCard(jobCardId: string): Promise<StaffInvo
   return data;
 }
 
+/** Đọc lại hóa đơn BE đã lập cho Job Card (không phụ thuộc state phiên). */
+export async function getStaffJobCardInvoice(jobCardId: string): Promise<StaffInvoice> {
+  const { data } = await staffWorkshopHttp.get<StaffInvoice>(`/job-cards/${jobCardId}/invoice`);
+  return data;
+}
+
 /** Bàn giao chỉ chạy từ PAYMENT_PENDING → COMPLETED (updateStatus từ chối COMPLETED). */
 export async function handoverStaffJobCard(jobCardId: string): Promise<StaffJobCard> {
   const { data } = await staffWorkshopHttp.patch<StaffJobCard>(`/job-cards/${jobCardId}/handover`);
@@ -678,7 +791,7 @@ export async function getStaffServiceBays(jobCardId?: string): Promise<StaffServ
   return data;
 }
 
-/** Bản ghi admin `PATCH /admin/service-bays/{id}/active` (BE chỉ cho ROLE_ADMIN). */
+/** Bản ghi admin `PATCH /admin/service-bays/{id}/active` (BE cho FOREMAN_QC/SERVICE_MANAGER/ADMIN/SYSTEM_ADMIN/GENERAL_MANAGER). */
 export interface StaffServiceBayRecord {
   id: number;
   bayNumber: string;
@@ -701,6 +814,8 @@ export async function listStaffTechnicians(jobCardId?: string): Promise<StaffTec
 
 export interface StaffTechnicianTaskListParams {
   technicianId?: string;
+  /** BE lọc theo trạng thái task (DISBATCHED/IN_PROGRESS/PAUSED/FINISHED…). */
+  status?: string;
   /** 0-based (BE workshop-service). */
   page?: number;
   /** Mặc định 50, tối đa 200. */
@@ -709,6 +824,7 @@ export interface StaffTechnicianTaskListParams {
   fromDate?: string;
   toDate?: string;
   includeHistorical?: boolean;
+  includeFinished?: boolean;
 }
 
 /** BE tự lọc theo KTV đang đăng nhập nếu token là TECHNICIAN. */
@@ -808,7 +924,7 @@ export async function dispatchStaffJobCard(
   return data;
 }
 
-/** BE yêu cầu Job Card QC_PENDING và mọi hạng mục FINISHED; không tự đổi trạng thái Job Card. */
+/** BE yêu cầu Job Card QC_PENDING và mọi hạng mục FINISHED; tạo phiếu PASSED tự chuyển Job Card sang QC_PASSED. */
 export async function createStaffQcInspection(
   jobCardId: string,
   payload: CreateStaffQcInspectionPayload,
@@ -1036,6 +1152,14 @@ export interface StaffReception {
   createdBy?: string | null;
   createdAt: string;
   updatedAt?: string | null;
+  preliminarySymptoms?: string | null;
+  preliminaryFindings?: string | null;
+  preliminaryChecks?: string[];
+  diagnosedBy?: string | null;
+  diagnosedAt?: string | null;
+  inspectionPackageCode?: string | null;
+  inspectionSystemCodes?: string[];
+  warrantyPolicy?: StaffWarrantyPolicy | null;
   items: StaffReceptionItem[];
   photos: StaffReceptionPhoto[];
 }
@@ -1208,6 +1332,41 @@ export async function updateStaffReceptionVehicle(
   return data;
 }
 
+export interface StaffReceptionPreliminaryDiagnosisPayload {
+  symptoms?: string;
+  findings?: string;
+  checks?: string[];
+}
+
+/** Cập nhật chẩn đoán sơ bộ (BE giới hạn 2000/4000/500 ký tự mỗi trường). */
+export async function updateStaffReceptionPreliminaryDiagnosis(
+  receptionId: string,
+  payload: StaffReceptionPreliminaryDiagnosisPayload,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.patch<StaffReception>(
+    `/receptions/${receptionId}/preliminary-diagnosis`,
+    payload,
+  );
+  return data;
+}
+
+export interface StaffReceptionInspectionSelectionPayload {
+  inspectionPackageCode: string;
+  systemCodes?: string[];
+}
+
+/** Chọn gói và hệ thống kiểm tra trên Reception; BE chuẩn hóa mã và trả lại lựa chọn. */
+export async function updateStaffReceptionInspectionSelection(
+  receptionId: string,
+  payload: StaffReceptionInspectionSelectionPayload,
+): Promise<StaffReception> {
+  const { data } = await staffWorkshopHttp.patch<StaffReception>(
+    `/receptions/${receptionId}/inspection-selection`,
+    payload,
+  );
+  return data;
+}
+
 /** WAITING → CHECKING; BE trả 409 WORKSHOP_AT_CAPACITY nếu vẫn hết khoang. */
 export async function startStaffReceptionChecking(receptionId: string): Promise<StaffReception> {
   const { data } = await staffWorkshopHttp.post<StaffReception>(
@@ -1338,12 +1497,15 @@ export async function createStaffJobCardFromReception(
   return data;
 }
 
-/** Bé chỉ cho sửa khi Job Card chưa kết thúc/PAYMENT_PENDING; cần ít nhất một trường. */
+/** BE chỉ cho sửa khi Job Card chưa kết thúc/PAYMENT_PENDING; cần ít nhất một trường. */
 export interface UpdateStaffJobCardPayload {
   foremanId?: string;
   intakeOdometer?: number;
   fuelLevel?: StaffFuelLevel;
   initialSymptoms?: string;
+  /** ISO LocalDateTime (BE tự gắn offset theo cấu hình). */
+  promisedAt?: string;
+  resolution?: string;
 }
 
 export async function updateStaffJobCard(
@@ -1366,12 +1528,15 @@ export interface StaffJobCardChangeLog {
   id: string;
   jobCardId: string;
   jobTaskId?: string | null;
+  taskName?: string | null;
   actionType: string;
   fieldName?: string | null;
   oldValue?: string | null;
   newValue?: string | null;
   reason?: string | null;
   changedBy: string;
+  changedByName?: string | null;
+  changedByRole?: string | null;
   changedAt: string;
 }
 
@@ -1634,6 +1799,77 @@ export async function createStaffCustomerVehicle(
 ): Promise<StaffVehicleProfile> {
   const { data } = await staffWorkshopHttp.post<StaffVehicleProfile>(
     '/customer-vehicles',
+    payload,
+  );
+  return data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Danh mục gói kiểm tra & báo giá kiểm tra (InspectionCatalogController) */
+/* ------------------------------------------------------------------ */
+
+export interface StaffInspectionPackage {
+  code: string;
+  name: string;
+  summary?: string | null;
+  /** ALL | CHOOSE_MULTIPLE */
+  selectionMode: string;
+  minSystems?: number | null;
+  includedSystems?: number | null;
+  basePrice: number;
+  extraSystemPrice?: number | null;
+  repairDiscountPercent?: number | null;
+  includedSystemCodes?: string[];
+  durationMinutes?: number | null;
+  active?: boolean;
+  activeFrom?: string | null;
+  activeTo?: string | null;
+}
+
+export interface StaffInspectionGroup {
+  code: string;
+  name: string;
+  summary?: string | null;
+  /** BE lưu jsonb dạng chuỗi JSON; chấp nhận cả mảng đã parse. */
+  items?: string[] | string | null;
+  sortOrder?: number | null;
+  active?: boolean;
+}
+
+export interface StaffInspectionPackageQuoteRequest {
+  systemCodes: string[];
+  resolution?: 'PENDING' | 'INSPECTION_ONLY' | 'REPAIR';
+}
+
+export interface StaffInspectionPackageQuote {
+  packageCode: string;
+  systemCount: number;
+  base: number;
+  extra: number;
+  discount: number;
+  payable: number;
+  policy?: string | null;
+}
+
+/** Danh mục gói kiểm tra đang hiệu lực (BE đã lọc active/activeFrom/activeTo). */
+export async function listStaffInspectionPackages(): Promise<StaffInspectionPackage[]> {
+  const { data } = await staffWorkshopHttp.get<StaffInspectionPackage[]>('/inspection-packages');
+  return data;
+}
+
+/** Danh mục nhóm hệ thống kiểm tra đang hoạt động. */
+export async function listStaffInspectionGroups(): Promise<StaffInspectionGroup[]> {
+  const { data } = await staffWorkshopHttp.get<StaffInspectionGroup[]>('/inspection-groups');
+  return data;
+}
+
+/** Báo giá gói theo danh sách hệ thống đã chọn; BE chuẩn hóa trùng/không hoạt động. */
+export async function quoteStaffInspectionPackage(
+  packageCode: string,
+  payload: StaffInspectionPackageQuoteRequest,
+): Promise<StaffInspectionPackageQuote> {
+  const { data } = await staffWorkshopHttp.post<StaffInspectionPackageQuote>(
+    `/inspection-packages/${encodeURIComponent(packageCode)}/quote`,
     payload,
   );
   return data;

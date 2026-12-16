@@ -1,10 +1,14 @@
 import { DropdownSelect as Select } from '../../../shared/components/dropdown-select';
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, ClipboardCheck, Plus, Send, ShieldCheck, Trash2, Wrench } from 'lucide-react';
 import {
   createStaffJobTask,
+  foremanAcceptStaffInspectionReport,
+  getStaffInspectionReport,
+  updateStaffInspectionReportItem,
   updateStaffJobCardTask,
+  type StaffInspectionReportItem,
   type StaffJobTask,
 } from '@mekong/api-client';
 import { Badge, Button, Card, CardHead, Field, Input, formatDateTime, formatVND } from '@mekong/ui';
@@ -39,6 +43,8 @@ import {
   type WorkAuthorization,
 } from '../workflow/inspection';
 import { isDiagnosisTask, type FlowMeta } from '../workflow/reception-flow';
+import { useInspectionCatalog } from '../workflow/useInspectionCatalog';
+import type { InspectionCatalog } from '../workflow/inspection';
 
 /**
  * Thẻ xử lý nhánh "Chỉ kiểm tra" trên Job Card.
@@ -49,9 +55,10 @@ import { isDiagnosisTask, type FlowMeta } from '../workflow/reception-flow';
  * - Quản đốc nghiệm thu trước khi cố vấn chốt với khách.
  * - Chốt chỉ kiểm tra, hẹn sửa sau, hoặc đồng ý sửa (mở báo giá).
  *
- * BE chưa có bảng kết quả/quyết định riêng nên dữ liệu vẫn nằm trong marker
- * [WORKSHOP-FLOW] và ghi chú hạng mục DIAGNOSIS; khi BE bổ sung cột thật chỉ
- * cần thay phần đọc/ghi, không đổi cách nhập liệu.
+ * Kết quả và nghiệm thu ghi vào báo cáo kiểm tra của BE (InspectionReport API);
+ * ghi chú hạng mục DIAGNOSIS vẫn được đồng bộ để BE đối chiếu khi quyết toán chỉ kiểm tra.
+ * Phát hiện ngoài gói, đề xuất sửa, quyết định khách và phí thu vẫn giữ trong marker [WORKSHOP-FLOW]
+ * cho đến khi BE có mô hình tương ứng.
  */
 
 export interface InspectionFlowCardProps {
@@ -96,22 +103,36 @@ function choiceTone(status: RepairChoiceStatus): 'success' | 'danger' | 'warn' |
   return 'neutral';
 }
 
+function reportStatusOf(status?: string | null): InspectionResultStatus {
+  const normalized = (status ?? '').trim().toUpperCase();
+  if (normalized === 'PASS' || normalized === 'NEEDS_WORK' || normalized === 'NOT_CHECKED') {
+    return normalized;
+  }
+  return 'NOT_CHECKED';
+}
+
+function reportItemKey(groupCode: string, item: string): string {
+  return `${groupCode}|${item}`;
+}
+
 export function InspectionFlowCard(props: InspectionFlowCardProps) {
-  const pkg = inspectionPackageOf(props.packageCode);
+  const { catalog } = useInspectionCatalog();
+  const pkg = inspectionPackageOf(props.packageCode, catalog);
   if (!pkg) return null;
-  return <InspectionFlowCardBody {...props} pkg={pkg} />;
+  return <InspectionFlowCardBody {...props} pkg={pkg} catalog={catalog} />;
 }
 
 interface InspectionFlowCardBodyProps extends InspectionFlowCardProps {
   pkg: InspectionPackage;
+  catalog: InspectionCatalog;
 }
 
 function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
-  const { jobCardId, status, systems, tasks, meta, disabled, onReload, pkg } = props;
+  const { jobCardId, status, systems, tasks, meta, disabled, onReload, pkg, catalog } = props;
   const systemKey = systems.join(',');
   const groups = useMemo(
-    () => inspectionGroupsFor(pkg, systemKey ? systemKey.split(',') : []),
-    [pkg, systemKey],
+    () => inspectionGroupsFor(pkg, systemKey ? systemKey.split(',') : [], catalog),
+    [pkg, systemKey, catalog],
   );
   const [rows, setRows] = useState<Record<string, InspectionResult>>({});
   const [extras, setExtras] = useState<InspectionResult[]>([]);
@@ -122,6 +143,25 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
   const [deferredNote, setDeferredNote] = useState('');
   const [tasksCreatedAt, setTasksCreatedAt] = useState(meta.repairTasksAt ?? '');
   const [error, setError] = useState('');
+  const queryClient = useQueryClient();
+  const reportQuery = useQuery({
+    queryKey: ['staff-inspection-report', jobCardId, pkg.code, systemKey],
+    queryFn: () => getStaffInspectionReport(jobCardId),
+    enabled: Boolean(jobCardId && pkg.code),
+    retry: false,
+    staleTime: 15_000,
+  });
+  const report = reportQuery.data;
+  const reportItemMap = useMemo(() => {
+    const map = new Map<string, StaffInspectionReportItem>();
+    for (const item of report?.items ?? []) {
+      map.set(reportItemKey(item.systemGroupCode, item.itemName), item);
+    }
+    return map;
+  }, [report]);
+  const reportSignature = `${report?.id ?? ''}|${report?.status ?? ''}|${report?.foremanAcceptedAt ?? ''}|${(report?.items ?? [])
+    .map((item) => `${item.id}:${item.systemGroupCode}:${item.itemName}:${item.status}:${item.findings ?? ''}`)
+    .join('|')}`;
 
   const diagnosisSignature = tasks
     .filter(isDiagnosisTask)
@@ -146,8 +186,15 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
     for (const group of groups) {
       const parsed = parseInspectionResults(groupTask.get(group.code)?.notes);
       for (const item of group.items) {
-        next[rowKey(group.code, item)] =
-          parsed.results.find((row) => row.item === item) ?? emptyRow(group.code, item);
+        const legacy = parsed.results.find((row) => row.item === item) ?? emptyRow(group.code, item);
+        const reportItem = reportItemMap.get(reportItemKey(group.code, item));
+        next[rowKey(group.code, item)] = reportItem
+          ? {
+              ...legacy,
+              status: reportStatusOf(reportItem.status),
+              note: reportItem.findings ?? '',
+            }
+          : legacy;
       }
     }
     setRows(next);
@@ -157,7 +204,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
     );
     setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diagnosisSignature, pkg.code, systems.join(','), groups.length]);
+  }, [diagnosisSignature, reportSignature, pkg.code, systems.join(','), groups.length]);
 
   useEffect(() => {
     const next: Record<string, RepairChoiceStatus> = {};
@@ -206,10 +253,12 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
   const whatIfRepair = inspectionFeeQuote(pkg, 'REPAIR', groups.length);
   const resolution = meta.resolution ?? 'PENDING';
   const tasksCreated = Boolean(tasksCreatedAt);
+  const reportAccepted = Boolean(report?.foremanAcceptedAt || report?.status === 'ACCEPTED');
+  const foremanAccepted = Boolean(meta.foremanAccepted || reportAccepted);
+  const foremanAcceptedAt = report?.foremanAcceptedAt ?? meta.foremanAcceptedAt;
   const flowClosed = Boolean(disabled) || status === 'INSPECTION_COMPLETED';
-  const resultsLocked = flowClosed || resolution !== 'PENDING' || Boolean(meta.foremanAccepted);
+  const resultsLocked = flowClosed || resolution !== 'PENDING' || foremanAccepted;
   const decisionsLocked = flowClosed || resolution !== 'PENDING' || tasksCreated;
-  const foremanAccepted = Boolean(meta.foremanAccepted);
   const enteredFee = Number(feeInput.replace(/[^\d]/g, ''));
   const feeOverridden =
     feeInput.trim() !== '' && Number.isFinite(enteredFee) && enteredFee !== resolvedQuote.payable;
@@ -222,9 +271,22 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
     )
     .join('||');
   const savedPackageSignature = groups
-    .map((group) =>
-      encodeInspectionResults(parseInspectionResults(groupTask.get(group.code)?.notes).results),
-    )
+    .map((group) => {
+      const legacyResults = parseInspectionResults(groupTask.get(group.code)?.notes).results;
+      return encodeInspectionResults(
+        group.items.map((item) => {
+          const legacy = legacyResults.find((row) => row.item === item) ?? emptyRow(group.code, item);
+          const reportItem = reportItemMap.get(reportItemKey(group.code, item));
+          return reportItem
+            ? {
+                ...legacy,
+                status: reportStatusOf(reportItem.status),
+                note: reportItem.findings ?? '',
+              }
+            : legacy;
+        }),
+      );
+    })
     .join('||');
   const currentExtraSignature = encodeInspectionResults(extraFindings);
   const savedExtraSignature = encodeInspectionResults(
@@ -321,6 +383,28 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
             notes,
           });
         }
+        if (report) {
+          for (const item of group.items) {
+            const row = rows[rowKey(group.code, item)] ?? emptyRow(group.code, item);
+            const reportItem = reportItemMap.get(reportItemKey(group.code, item));
+            if (!reportItem) continue;
+            const nextStatus = reportStatusOf(row.status);
+            const nextFindings = row.note.trim();
+            if (
+              reportStatusOf(reportItem.status) === nextStatus &&
+              (reportItem.findings ?? '').trim() === nextFindings
+            ) {
+              continue;
+            }
+            await updateStaffInspectionReportItem(jobCardId, report.id, reportItem.id, {
+              status: nextStatus,
+              findings: nextFindings || undefined,
+              ...(reportItem.assignedTechnicianId
+                ? { assignedTechnicianId: reportItem.assignedTechnicianId }
+                : {}),
+            });
+          }
+        }
         saved += 1;
       }
 
@@ -350,8 +434,9 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
       await props.onPatchMeta({ repairChoices: buildChoiceList() });
       return saved;
     },
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
       setError('');
+      await queryClient.invalidateQueries({ queryKey: ['staff-inspection-report', jobCardId] });
       onReload();
       props.onNotify?.(`Đã lưu kết quả kiểm tra cho ${saved} nhóm hệ thống.`);
     },
@@ -367,7 +452,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
       if (approvedFindings.length === 0) {
         throw new Error('Chọn ít nhất một hạng mục khách đồng ý sửa trước khi tạo việc.');
       }
-      const fallbackRate = tasks.find((task) => task.hourlyRate > 0)?.hourlyRate ?? 200000;
+      const fallbackRate = tasks.find((task) => task.hourlyRate > 0)?.hourlyRate ?? 0;
       let created = 0;
       for (const row of approvedFindings) {
         const group = groups.find((item) => item.code === row.groupCode);
@@ -375,13 +460,27 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
         const name = proposal?.name ?? `${row.item} (${group?.name ?? OUT_OF_SCOPE_GROUP_NAME})`;
         const hours = proposal?.hours ?? 1;
         const rate = proposal?.rate ?? fallbackRate;
+        if (!rate) {
+          throw new Error(`Chưa có đơn giá cho "${name}" — nhập đơn giá trong đề xuất sửa.`);
+        }
+        const reportItem = reportItemMap.get(reportItemKey(row.groupCode, row.item));
         await createStaffJobTask(jobCardId, {
           taskName: name.slice(0, 128),
           standardLaborHours: hours,
           hourlyRate: rate,
           taskType: 'REPAIR',
           approvalStatus: 'PENDING_APPROVAL',
-          sourceType: 'DIAGNOSIS_FINDING',
+          ...(reportItem
+            ? {
+                sourceType: 'DIAGNOSIS_FINDING' as const,
+                reportItemId: reportItem.id,
+                approvalOrigin: 'INSPECTION_FINDING' as const,
+              }
+            : {
+                // Phát hiện ngoài gói chưa có dòng báo cáo BE tương ứng nên dùng nguồn cố vấn thêm.
+                sourceType: 'ADVISOR_ADDED' as const,
+                approvalOrigin: 'EXTRA_WORK' as const,
+              }),
           notes: [
             'Khách đồng ý sửa sau khi kiểm tra',
             row.groupCode === OUT_OF_SCOPE_GROUP_CODE
@@ -456,13 +555,23 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
   });
 
   const acceptMutation = useMutation({
-    mutationFn: () =>
-      props.onPatchMeta({
+    mutationFn: async () => {
+      if (report) {
+        const accepted = await foremanAcceptStaffInspectionReport(jobCardId, report.id);
+        await props.onPatchMeta({
+          foremanAccepted: true,
+          foremanAcceptedAt: accepted.foremanAcceptedAt ?? new Date().toISOString(),
+        });
+        return;
+      }
+      await props.onPatchMeta({
         foremanAccepted: true,
         foremanAcceptedAt: new Date().toISOString(),
-      }),
-    onSuccess: () => {
+      });
+    },
+    onSuccess: async () => {
       setError('');
+      await queryClient.invalidateQueries({ queryKey: ['staff-inspection-report', jobCardId] });
       onReload();
     },
     onError: (err) => {
@@ -817,10 +926,10 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                 Xác nhận đã kiểm tra đủ nhóm/hạng mục và số liệu đúng trước khi chốt với khách.
               </p>
             </div>
-            {meta.foremanAccepted ? (
+            {foremanAccepted ? (
               <Badge tone="success">
                 Đã nghiệm thu
-                {meta.foremanAcceptedAt ? ` · ${formatDateTime(meta.foremanAcceptedAt)}` : ''}
+                {foremanAcceptedAt ? ` · ${formatDateTime(foremanAcceptedAt)}` : ''}
               </Badge>
             ) : (
               <Button

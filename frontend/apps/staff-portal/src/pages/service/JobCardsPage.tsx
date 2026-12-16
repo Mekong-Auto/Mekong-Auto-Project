@@ -1,45 +1,36 @@
 import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Plus, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
-import { describeWorkshopError, getStaffVehicle, listStaffJobCards, type StaffJobCard } from '@mekong/api-client';
-import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, Segmented, buttonClass } from '@mekong/ui';
+import { describeWorkshopError, listStaffJobCardsPage, type StaffJobCard } from '@mekong/api-client';
+import { Badge, Button, Card, DataTable, EmptyState, PageHeader, SearchInput, buttonClass } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
-import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
+import { PaginationBar, type PageSize } from '../../shared/components/pagination';
 
-const JOB_SERVICE_LABEL: Record<string, string> = {
-  PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
-  GENERAL_REPAIR: 'Sửa chữa chung',
-  RECALL_SERVICE: 'Triệu hồi / bảo hành',
-  RECALL: 'Triệu hồi / bảo hành',
-};
+const STATUS_OPTIONS = [
+  'INTAKE',
+  'QUOTED',
+  'CUSTOMER_APPROVED',
+  'IN_PROGRESS',
+  'QC_PENDING',
+  'QC_PASSED',
+  'PAYMENT_PENDING',
+  'COMPLETED',
+  'CLOSED',
+];
 
-type Filter = 'ALL' | 'INTAKE' | 'WORKING' | 'QC' | 'PAYMENT' | 'DONE';
-
-const IN_FILTER: Record<Exclude<Filter, 'ALL'>, string[]> = {
-  INTAKE: ['INTAKE', 'QUOTED', 'CUSTOMER_APPROVED'],
-  WORKING: ['IN_PROGRESS'],
-  QC: ['QC_PENDING', 'QC_PASSED'],
-  PAYMENT: ['PAYMENT_PENDING'],
-  DONE: ['COMPLETED', 'CLOSED'],
-};
-
-function VehicleCell({ vin }: { vin: string }) {
-  const vehicleQuery = useQuery({
-    queryKey: ['staff-vehicle', vin],
-    queryFn: () => getStaffVehicle(vin),
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
-  const vehicle = vehicleQuery.data;
+function VehicleCell({ job }: { job: StaffJobCard }) {
   return (
     <div>
-      <p className="font-bold text-ink">{vehicle?.model ?? 'Xe'}</p>
-      <p className="text-[11px] text-muted">{vehicle?.licensePlate ? `${vehicle.licensePlate} · ` : ''}{vin}</p>
+      <p className="font-bold text-ink">{job.vehicleModel ?? 'Xe'}</p>
+      <p className="text-[11px] text-muted">
+        {job.licensePlate ? `${job.licensePlate} · ` : ''}
+        {job.vin}
+      </p>
     </div>
   );
 }
@@ -49,55 +40,37 @@ export function JobCardsPage() {
   const { user } = useAuth();
   // Tiếp nhận xe là việc của cố vấn dịch vụ — không phải quyền xem Job Card.
   const canIntake = user?.permissions.includes('APPOINTMENT_MANAGE') ?? false;
-  const [filter, setFilter] = useState<Filter>('ALL');
-  const [query, setQuery] = useState('');
-  const [service, setService] = useState('ALL');
-  const [advisor, setAdvisor] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [vinQuery, setVinQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(20);
+  const normalizedVin = vinQuery.trim().toUpperCase();
 
   const jobCardsQuery = useQuery({
-    queryKey: ['staff-job-cards'],
-    queryFn: () => listStaffJobCards(),
+    queryKey: ['staff-job-cards', page, pageSize, statusFilter, normalizedVin],
+    queryFn: () =>
+      listStaffJobCardsPage({
+        page: page - 1,
+        size: pageSize,
+        ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+        ...(normalizedVin ? { vin: normalizedVin } : {}),
+      }),
     staleTime: 15_000,
   });
-  const jobCards = useMemo(
-    () => [...(jobCardsQuery.data ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-    [jobCardsQuery.data],
-  );
+  const rows = jobCardsQuery.data?.data ?? [];
+  const meta = jobCardsQuery.data?.meta;
+  const total = meta?.total ?? rows.length;
+  const startIndex = total === 0 ? 0 : (page - 1) * pageSize;
+  const endIndex = Math.min(startIndex + rows.length, total);
 
-  const serviceOptions = useMemo(
-    () => [...new Set(jobCards.map((job) => job.serviceType))].sort((a, b) => a.localeCompare(b)),
-    [jobCards],
-  );
-  const advisorOptions = useMemo(
-    () =>
-      [...new Set(jobCards.flatMap((job) => (job.advisorName ? [job.advisorName] : [])))]
-        .sort((a, b) => a.localeCompare(b, 'vi')),
-    [jobCards],
-  );
-
-  const rows = useMemo(
-    () =>
-      jobCards.filter((job) => {
-        const matchFilter = filter === 'ALL' || IN_FILTER[filter].includes(job.status);
-        const matchService = service === 'ALL' || job.serviceType === service;
-        const matchAdvisor = advisor === 'ALL' || (job.advisorName ?? '') === advisor;
-        const text = `${job.jobCardNumber} ${job.vin} ${job.advisorName ?? ''}`.toLowerCase();
-        return matchFilter && matchService && matchAdvisor && text.includes(query.toLowerCase());
-      }),
-    [jobCards, filter, service, advisor, query],
-  );
-
-  const working = jobCards.filter((job) => job.status === 'IN_PROGRESS').length;
-  const pagination = useClientPagination(rows, {
-    resetKey: `${filter}|${service}|${advisor}|${query}`,
-  });
+  const resetToFirstPage = () => setPage(1);
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Xưởng dịch vụ"
         title="Lệnh sửa chữa"
-        sub={`${jobCards.length} lệnh trong hệ thống · ${working} đang thi công`}
+        sub={`${total} lệnh${statusFilter !== 'ALL' ? ` · ${statusOf(statusFilter).label}` : ''} theo bộ lọc`}
         actions={
           <>
             <Button variant="outline" onClick={() => jobCardsQuery.refetch()} disabled={jobCardsQuery.isFetching}>
@@ -118,59 +91,44 @@ export function JobCardsPage() {
       <FilterBar className="gap-2.5">
         <div className="flex w-full flex-wrap items-center gap-2">
           <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder="Tìm số lệnh, VIN, cố vấn…"
+            value={vinQuery}
+            onChange={(value) => {
+              setVinQuery(value);
+              resetToFirstPage();
+            }}
+            placeholder="Lọc theo VIN…"
             className="w-full min-w-44 flex-1 sm:max-w-80"
           />
-          <div className="w-44">
-            <Select value={service} onChange={(event) => setService(event.target.value)} aria-label="Lọc theo dịch vụ">
-              <option value="ALL">Tất cả dịch vụ</option>
-              {serviceOptions.map((value) => (
+          <div className="w-56">
+            <Select
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                resetToFirstPage();
+              }}
+              aria-label="Lọc theo trạng thái"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              {STATUS_OPTIONS.map((value) => (
                 <option key={value} value={value}>
-                  {JOB_SERVICE_LABEL[value] ?? value}
+                  {statusOf(value).label}
                 </option>
               ))}
             </Select>
           </div>
-          <div className="w-48">
-            <Select value={advisor} onChange={(event) => setAdvisor(event.target.value)} aria-label="Lọc theo cố vấn">
-              <option value="ALL">Tất cả cố vấn</option>
-              {advisorOptions.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </Select>
-          </div>
-          {service !== 'ALL' || advisor !== 'ALL' || filter !== 'ALL' || query ? (
+          {statusFilter !== 'ALL' || vinQuery ? (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
-                setService('ALL');
-                setAdvisor('ALL');
-                setFilter('ALL');
-                setQuery('');
+                setStatusFilter('ALL');
+                setVinQuery('');
+                resetToFirstPage();
               }}
             >
               Bỏ lọc
             </Button>
           ) : null}
-        </div>
-        <div className="flex w-full items-center gap-2 border-t border-line/70 pt-2">
-          <Segmented
-            value={filter}
-            onChange={setFilter}
-            items={[
-              { id: 'ALL', label: 'Tất cả', count: jobCards.length },
-              { id: 'INTAKE', label: 'Tiếp nhận' },
-              { id: 'WORKING', label: 'Đang làm' },
-              { id: 'QC', label: 'QC' },
-              { id: 'PAYMENT', label: 'Chờ thu' },
-              { id: 'DONE', label: 'Hoàn tất' },
-            ]}
-          />
         </div>
       </FilterBar>
 
@@ -193,7 +151,11 @@ export function JobCardsPage() {
         ) : rows.length === 0 ? (
           <EmptyState
             title="Chưa có lệnh sửa chữa"
-            sub={canIntake ? 'Chốt tiếp nhận xe (RECEIVED) rồi bấm "Mở lệnh sửa chữa" trong phiếu để tạo Job Card.' : 'Chưa có lệnh sửa chữa nào trong hệ thống.'}
+            sub={
+              canIntake
+                ? 'Chốt tiếp nhận xe (RECEIVED) rồi bấm "Mở lệnh sửa chữa" trong phiếu để tạo Job Card.'
+                : 'Không có lệnh sửa chữa phù hợp bộ lọc.'
+            }
             action={
               canIntake ? (
                 <Link to="/staff/service/reception">
@@ -204,7 +166,7 @@ export function JobCardsPage() {
           />
         ) : (
           <DataTable<StaffJobCard>
-            rows={pagination.pageItems}
+            rows={rows}
             rowKey={(row) => row.id}
             onRowClick={(row) => navigate(`/staff/service/job-cards/${row.id}`)}
             columns={[
@@ -218,7 +180,7 @@ export function JobCardsPage() {
                   </div>
                 ),
               },
-              { key: 'car', header: 'Xe', render: (row) => <VehicleCell vin={row.vin} /> },
+              { key: 'car', header: 'Xe', render: (row) => <VehicleCell job={row} /> },
               {
                 key: 'advisor',
                 header: 'Cố vấn · KTV',
@@ -255,21 +217,24 @@ export function JobCardsPage() {
           />
         )}
         <PaginationBar
-          page={pagination.page}
-          pageSize={pagination.pageSize}
-          total={pagination.total}
-          startIndex={pagination.startIndex}
-          endIndex={pagination.endIndex}
-          onPageChange={pagination.setPage}
-          onPageSizeChange={pagination.setPageSize}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          startIndex={startIndex}
+          endIndex={endIndex}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            resetToFirstPage();
+          }}
           itemLabel="lệnh"
         />
       </Card>
 
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>
-          Hiển thị {pagination.startIndex + (pagination.total ? 1 : 0)}–{pagination.endIndex}/{pagination.total} lệnh khớp bộ lọc
-          {pagination.total !== jobCards.length ? ` · tổng ${jobCards.length} lệnh` : ''}
+          Hiển thị {total === 0 ? 0 : startIndex + 1}–{endIndex}/{total} lệnh
+          {meta ? ` · trang ${meta.page + 1}/${Math.max(1, meta.totalPages)}` : ''}
         </span>
         <span>Dữ liệu thật từ workshop-service</span>
       </div>

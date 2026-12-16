@@ -23,6 +23,7 @@ import {
   Textarea,
 } from '@mekong/ui';
 import { formatDate, formatDateTime } from '@mekong/ui';
+import { useAuth } from '@mekong/auth';
 import { warrantyStatusOf } from '../../shared/lib/warranty-status';
 import { FilterBar } from '../../shared/components/filter-bar';
 import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
@@ -37,6 +38,11 @@ const EMPTY_FORM = { vin: '', customerName: '', issue: '' };
 
 export function WarrantyClaimsPage() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canApproveClaim =
+    user?.roles.some((role) =>
+      ['WARRANTY_SPECIALIST', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
+    ) ?? false;
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
   const [fromDay, setFromDay] = useState('');
@@ -317,7 +323,8 @@ export function WarrantyClaimsPage() {
                   <Send size={14} /> Gửi duyệt
                 </Button>
               ) : null}
-              {selected.status === 'SUBMITTED' || selected.status === 'OPEN' || selected.status === 'PENDING_APPROVAL' ? (
+              {canApproveClaim &&
+              (selected.status === 'SUBMITTED' || selected.status === 'OPEN' || selected.status === 'PENDING_APPROVAL') ? (
                 <>
                   <Button
                     variant="outline"

@@ -15,6 +15,7 @@ import {
 import { Badge, Button, Card, PageHeader, SearchInput, buttonClass } from '@mekong/ui';
 import { AlertTriangle, CheckCircle2, Search, Send, ShieldCheck } from 'lucide-react';
 import { Can } from '../../app/guards';
+import { useAuth } from '@mekong/auth';
 import { warrantyStatusOf } from '../../shared/lib/warranty-status';
 
 type VehicleProfilePayload = Pick<
@@ -60,6 +61,11 @@ function buildWarrantySummary(vehicle: VehicleProfilePayload): VinPolicyResult {
 }
 
 export function WarrantyPage() {
+  const { user } = useAuth();
+  const canApproveClaim =
+    user?.roles.some((role) =>
+      ['WARRANTY_SPECIALIST', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
+    ) ?? false;
   const [claims, setClaims] = useState<StaffWarrantyClaim[]>([]);
   const [campaigns, setCampaigns] = useState<StaffRecallCampaign[]>([]);
   const [vinQuery, setVinQuery] = useState('');
@@ -270,7 +276,7 @@ export function WarrantyPage() {
                     {claim.statusReason && (
                       <p className="mt-1 text-xs text-muted">Lý do: {claim.statusReason}</p>
                     )}
-                    {ACTIONABLE_STATUSES.has(claim.status) && (
+                    {canApproveClaim && ACTIONABLE_STATUSES.has(claim.status) && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
                           size="sm"

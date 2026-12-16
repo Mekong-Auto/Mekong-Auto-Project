@@ -6,7 +6,6 @@ import { useAuth } from '@mekong/auth';
 import {
   describeWorkshopError,
   getStaffJobCard,
-  getStaffVehicle,
   listStaffJobCards,
   listStaffTechnicianTasksPage,
   updateStaffJobTaskStatus,
@@ -32,16 +31,6 @@ const IN_FILTER: Record<Filter, string[] | null> = {
 
 const PAGE_SIZE = 50;
 
-function VehicleLabel({ vin }: { vin: string }) {
-  const vehicleQuery = useQuery({
-    queryKey: ['staff-vehicle', vin],
-    queryFn: () => getStaffVehicle(vin),
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
-  return <>{vehicleQuery.data?.model ?? 'Xe'}</>;
-}
-
 export function TasksPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -64,8 +53,11 @@ export function TasksPage() {
       fromDate: fromDate || undefined,
       toDate: toDate || undefined,
       includeHistorical,
+      // BE mặc định chỉ trả task đang mở; tab Hoàn thành/Tất cả phải xin thêm nhóm FINISHED từ server.
+      ...(filter === 'DONE' ? { status: 'FINISHED' as const } : {}),
+      includeFinished: filter === 'ALL' || filter === 'DONE' || includeHistorical,
     }),
-    [page, fromDate, toDate, includeHistorical],
+    [page, fromDate, toDate, includeHistorical, filter],
   );
   const tasksQuery = useQuery({
     queryKey: ['staff-technician-tasks', taskParams],
@@ -266,8 +258,8 @@ export function TasksPage() {
 
       {canExecute ? (
         <p className="text-[10.5px] text-muted">
-          Tài khoản kỹ thuật viên chỉ nhận hạng mục đang mở (DISPATCHED / IN_PROGRESS / PAUSED) — tab Hoàn thành cần
-          API lịch sử riêng từ BE, không suy diễn số 0 là đã xong hết lịch sử.
+          Tab Hoàn thành lấy dữ liệu FINISHED từ API lịch sử của workshop-service; «Gồm lịch sử» mở rộng thêm các
+          trạng thái cũ theo bộ lọc ngày.
         </p>
       ) : null}
 
@@ -318,7 +310,7 @@ export function TasksPage() {
                 </div>
 
                 <p className="mt-1 text-[11px] text-muted">
-                  {job ? <VehicleLabel vin={job.vin} /> : 'Xe'}
+                  {job?.vehicleModel ?? 'Xe'}
                   {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.technicianName ?? 'Chưa gán KTV'} ·{' '}
                   {task.standardLaborHours} giờ
                 </p>

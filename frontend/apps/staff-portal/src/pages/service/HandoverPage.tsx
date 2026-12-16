@@ -6,9 +6,9 @@ import {
   checkoutStaffJobCard,
   describeWorkshopError,
   getStaffJobCard,
-  getStaffVehicle,
+  getStaffJobCardInvoice,
   handoverStaffJobCard,
-  listStaffJobCards,
+  listStaffJobCardsPage,
   listStaffJobTasks,
   listStaffQuotations,
   updateStaffJobCardStatus,
@@ -16,11 +16,12 @@ import {
   type StaffJobCard,
   type StaffJobTask,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, PageHeader, Segmented } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
 import { parseFlowMeta } from '../../features/service/workflow/reception-flow';
+import { PaginationBar, type PageSize } from '../../shared/components/pagination';
 import { cn } from '@mekong/ui';
 
 type PaymentState = 'PENDING' | 'CONFIRMED';
@@ -64,14 +65,8 @@ export function isPolicyOnlyJob(job: StaffJobCard, tasks: StaffJobTask[]): boole
   return Boolean(meta.verifyBranch) && meta.customerPayExtras !== true;
 }
 
-function VehicleLabel({ vin }: { vin: string }) {
-  const vehicleQuery = useQuery({
-    queryKey: ['staff-vehicle', vin],
-    queryFn: () => getStaffVehicle(vin),
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
-  return <>{vehicleQuery.data?.model ?? 'Xe'}</>;
+function VehicleLabel({ job }: { job: StaffJobCard }) {
+  return <>{job.vehicleModel ?? 'Xe'}</>;
 }
 
 export function HandoverPage() {
@@ -85,14 +80,23 @@ export function HandoverPage() {
   const [checks, setChecks] = useState<Record<string, string[]>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState('QC_PASSED');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(20);
 
   useEffect(() => {
     if (queryJobId) setSelectedId(queryJobId);
   }, [queryJobId]);
 
   const jobsQuery = useQuery({
-    queryKey: ['staff-job-cards', 'handover-list'],
-    queryFn: () => listStaffJobCards({ page: 0, size: 200, includeHistorical: true }),
+    queryKey: ['staff-job-cards', 'handover-list', page, pageSize, statusFilter],
+    queryFn: () =>
+      listStaffJobCardsPage({
+        status: statusFilter,
+        page: page - 1,
+        size: pageSize,
+        includeHistorical: true,
+      }),
     staleTime: 15_000,
   });
   const deepLinkedQuery = useQuery({
@@ -102,7 +106,7 @@ export function HandoverPage() {
     retry: false,
   });
   const jobs = useMemo(() => {
-    const base = (jobsQuery.data ?? []).filter((job) => VISIBLE_STATUSES.includes(job.status));
+    const base = [...(jobsQuery.data?.data ?? [])];
     const deepLinked = deepLinkedQuery.data;
     if (deepLinked && !base.some((job) => job.id === deepLinked.id)) {
       base.unshift(deepLinked);
@@ -112,6 +116,9 @@ export function HandoverPage() {
   const selected = jobs.find((job) => job.id === selectedId) ?? jobs[0] ?? null;
   const effectiveId = selected?.id ?? '';
   const selectedMeta = selected ? parseFlowMeta(selected.initialSymptoms).meta : {};
+  const listTotal = jobsQuery.data?.meta.total ?? jobs.length;
+  const listStart = listTotal === 0 ? 0 : (page - 1) * pageSize;
+  const listEnd = Math.min(listStart + (jobsQuery.data?.data.length ?? 0), listTotal);
 
   const tasksQuery = useQuery({
     queryKey: ['staff-job-tasks', effectiveId],
@@ -130,7 +137,17 @@ export function HandoverPage() {
   }, [quotationsQuery.data]);
 
   const policyBilling = selected ? isPolicyOnlyJob(selected, tasksQuery.data ?? []) : false;
-  const invoice = selected ? invoices[selected.id] : undefined;
+  const storedInvoice = selected ? invoices[selected.id] : undefined;
+  const invoiceQuery = useQuery({
+    queryKey: ['staff-job-card-invoice', effectiveId],
+    queryFn: () => getStaffJobCardInvoice(effectiveId),
+    enabled:
+      Boolean(effectiveId) &&
+      !storedInvoice &&
+      Boolean(selected && ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(selected.status)),
+    retry: false,
+  });
+  const invoice = storedInvoice ?? invoiceQuery.data;
   const zeroInvoice = policyBilling || invoice?.totalAmount === 0;
   const checked = selected ? (checks[selected.id] ?? []) : [];
   const payment = selected ? (payments[selected.id] ?? (zeroInvoice ? 'CONFIRMED' : 'PENDING')) : 'PENDING';
@@ -152,6 +169,7 @@ export function HandoverPage() {
     void queryClient.invalidateQueries({ queryKey: ['staff-job-card', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-quotations', jobCardId] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-card-invoice', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-service-bays', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-technicians', jobCardId] });
     if (vin) {
@@ -167,11 +185,10 @@ export function HandoverPage() {
       queryClient.setQueryData<StaffJobCard>(['staff-job-card', jobCardId], (current) =>
         current ? { ...current, status: 'PAYMENT_PENDING' } : current,
       );
-      queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'handover-list'], (current) =>
-        current
-          ? current.map((job) => (job.id === jobCardId ? { ...job, status: 'PAYMENT_PENDING' } : job))
-          : current,
-      );
+      if (statusFilter === 'QC_PASSED') {
+        setStatusFilter('PAYMENT_PENDING');
+        setPage(1);
+      }
       invalidateJob(jobCardId, selected?.vin);
       notify(
         `Đã lập hóa đơn ${result.invoiceNumber} · ${formatVND(result.totalAmount)} — Job Card sang PAYMENT_PENDING.`,
@@ -192,9 +209,10 @@ export function HandoverPage() {
     mutationFn: (jobCardId: string) => handoverStaffJobCard(jobCardId),
     onSuccess: (job) => {
       queryClient.setQueryData<StaffJobCard>(['staff-job-card', job.id], job);
-      queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'handover-list'], (current) =>
-        current ? current.map((item) => (item.id === job.id ? job : item)) : current,
-      );
+      if (statusFilter === 'PAYMENT_PENDING') {
+        setStatusFilter('COMPLETED');
+        setPage(1);
+      }
       invalidateJob(job.id, job.vin);
       notify(`${job.jobCardNumber} đã bàn giao — trạng thái ${job.status}.`);
     },
@@ -213,6 +231,10 @@ export function HandoverPage() {
     mutationFn: (jobCardId: string) => updateStaffJobCardStatus(jobCardId, 'CLOSED'),
     onSuccess: (job) => {
       queryClient.setQueryData<StaffJobCard>(['staff-job-card', job.id], job);
+      if (statusFilter === 'COMPLETED') {
+        setStatusFilter('CLOSED');
+        setPage(1);
+      }
       invalidateJob(job.id, job.vin);
       notify(`${job.jobCardNumber} đã đóng hồ sơ.`);
     },
@@ -240,14 +262,6 @@ export function HandoverPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const waitingPayment = jobs.filter(
-    (job) => job.status === 'PAYMENT_PENDING' && !policyBillingByMode(job) && payments[job.id] !== 'CONFIRMED',
-  ).length;
-  const readyToHandover = jobs.filter(
-    (job) =>
-      job.status === 'PAYMENT_PENDING' && (policyBillingByMode(job) || payments[job.id] === 'CONFIRMED'),
-  ).length;
-
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -257,10 +271,7 @@ export function HandoverPage() {
         actions={
           <>
             <Badge tone="danger" className="px-3 py-1.5 text-[11px]">
-              {waitingPayment} chờ thu tiền
-            </Badge>
-            <Badge tone="success" className="px-3 py-1.5 text-[11px]">
-              {readyToHandover} sẵn sàng giao
+              {listTotal} {statusOf(statusFilter).label.toLowerCase()}
             </Badge>
           </>
         }
@@ -281,9 +292,22 @@ export function HandoverPage() {
         <Card className="self-start">
           <CardHead
             title="Xe chờ quyết toán"
-            sub={`${jobs.length} lệnh · trạng thái thật từ workshop-service`}
+            sub={`${listTotal} lệnh · trạng thái thật từ workshop-service`}
           />
-          <div className="flex max-h-[640px] flex-col gap-1.5 overflow-y-auto p-2">
+          <div className="border-b border-line px-3 py-2.5">
+            <Segmented
+              value={statusFilter}
+              onChange={(value) => {
+                setStatusFilter(value);
+                setPage(1);
+              }}
+              items={VISIBLE_STATUSES.map((status) => ({
+                id: status,
+                label: statusOf(status).label,
+              }))}
+            />
+          </div>
+          <div className="flex max-h-[560px] flex-col gap-1.5 overflow-y-auto p-2">
             {jobsQuery.isPending && !selected ? (
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">Đang tải…</p>
             ) : jobs.length === 0 ? (
@@ -309,7 +333,7 @@ export function HandoverPage() {
                       <Badge tone={statusOf(job.status).tone}>{statusOf(job.status).label}</Badge>
                     </div>
                     <p className="mt-1 text-[12.5px] font-extrabold text-ink">
-                      <VehicleLabel vin={job.vin} />
+                      <VehicleLabel job={job} />
                     </p>
                     <p className="text-[11px] text-muted">{job.vin}</p>
                     {job.status === 'PAYMENT_PENDING' ? (
@@ -331,6 +355,19 @@ export function HandoverPage() {
               })
             )}
           </div>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={listTotal}
+            startIndex={listStart}
+            endIndex={listEnd}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            itemLabel="lệnh"
+          />
         </Card>
 
         <div className="flex flex-col gap-4">
@@ -363,6 +400,10 @@ export function HandoverPage() {
                         </span>
                       </div>
                     </>
+                  ) : invoiceQuery.isPending &&
+                    selected &&
+                    ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(selected.status) ? (
+                    <p className="text-[11.5px] text-muted">Đang tải hóa đơn đã lập…</p>
                   ) : currentQuotation ? (
                     <>
                       <div className="flex justify-between">
@@ -386,7 +427,7 @@ export function HandoverPage() {
                       <p className="text-[10.5px] text-muted">
                         Báo giá v{currentQuotation.quotationVersion} · {currentQuotation.status}
                         {selected.status === 'PAYMENT_PENDING'
-                          ? ' · Hóa đơn đã lập ở phiên trước (BE chưa có API đọc lại hóa đơn sau reload).'
+                          ? ' · Chưa đọc được hóa đơn đã lập từ BE.'
                           : ''}
                       </p>
                     </>

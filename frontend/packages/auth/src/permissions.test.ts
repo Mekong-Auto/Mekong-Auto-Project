@@ -8,6 +8,7 @@ describe('RBAC theo mô hình vận hành', () => {
     expect(permissions).toContain('LEAD_VIEW');
     expect(permissions).not.toContain('QUOTE_CREATE');
     expect(permissions).toContain('JOB_CARD_VIEW');
+    expect(permissions).toContain('WARRANTY_VIEW');
     expect(permissions).toContain('VIN_HOLD');
     expect(permissions).not.toContain('JOB_CARD_UPDATE');
     expect(permissions).not.toContain('PARTS_ISSUE');
@@ -20,8 +21,8 @@ describe('RBAC theo mô hình vận hành', () => {
     expect(permissions).not.toContain('LEAD_VIEW');
   });
 
-  it('Quản trị hệ thống chỉ quản lý tài khoản và báo cáo', () => {
-    expect(permissionsForRoles(['SYSTEM_ADMIN'])).toEqual(['USER_MANAGE', 'REPORT_VIEW']);
+  it('Quản trị hệ thống chỉ quản lý tài khoản, báo cáo và xem bảo hành', () => {
+    expect(permissionsForRoles(['SYSTEM_ADMIN'])).toEqual(['USER_MANAGE', 'REPORT_VIEW', 'WARRANTY_VIEW']);
   });
 
   it('Kỹ thuật viên không có quyền duyệt QC', () => {

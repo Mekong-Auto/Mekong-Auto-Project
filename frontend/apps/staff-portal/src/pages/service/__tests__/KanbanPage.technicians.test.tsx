@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   getStaffVehicle: vi.fn(),
   listStaffTechnicians: vi.fn(),
   listStaffTechnicianTasks: vi.fn(),
+  listStaffInspectionPackages: vi.fn().mockResolvedValue([]),
+  listStaffInspectionGroups: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('@mekong/auth', () => ({

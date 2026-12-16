@@ -102,7 +102,7 @@ export const NAV: NavGroup[] = [
         label: 'Bảo hành & Triệu hồi',
         path: '/staff/service/warranty',
         icon: BadgeCheck,
-        roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN'],
+        roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'],
       },
     ],
   },
