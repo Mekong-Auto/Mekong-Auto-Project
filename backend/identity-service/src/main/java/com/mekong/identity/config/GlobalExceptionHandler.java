@@ -1,6 +1,7 @@
 package com.mekong.identity.config;
 
 import jakarta.servlet.http.HttpServletRequest;
+import com.mekong.identity.exception.IdentityBusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -20,9 +21,11 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        String code = ex instanceof IdentityBusinessException businessException
+                ? businessException.getCode() : status.name();
         return ResponseEntity.status(status).body(Map.of(
                 "status", status.value(),
-                "code", status.name(),
+                "code", code,
                 "message", ex.getReason() != null ? ex.getReason() : status.getReasonPhrase(),
                 "timestamp", Instant.now().toString(),
                 "path", request.getRequestURI()

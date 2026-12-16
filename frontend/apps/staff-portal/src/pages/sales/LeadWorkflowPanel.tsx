@@ -1,22 +1,21 @@
 import { LeadAssignmentHistory } from './LeadAssignmentHistory';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Badge, Button, Card } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import {
   AI_SCORING_SNAPSHOT_NOTE,
   resolveLeadAiDisplay,
 } from '../../features/sales/lib/ai-scoring';
 import {
   useCreateLeadQuotation,
-  useCreateLeadTestDrive,
   useLeadQuotations,
   useLeadTestDrives,
 } from '../../features/sales/hooks/use-lead-workflows';
 import type {
   CreateQuotationRequest,
-  CreateTestDriveRequest,
   LeadActivityType,
   LeadResponse,
 } from '../../features/sales/types';
@@ -82,82 +81,6 @@ function ModalFrame({
         </div>
       </section>
     </div>
-  );
-}
-
-function TestDriveDialog({ lead, onClose }: { lead: LeadResponse; onClose: () => void }) {
-  const mutation = useCreateLeadTestDrive(lead.id);
-  const [vin, setVin] = useState('');
-  const [appointmentDate, setAppointmentDate] = useState('');
-  const [licenseImageUrl, setLicenseImageUrl] = useState('');
-  const minDateTime = toLocalDateTimeInput(new Date(Date.now() + 60_000));
-  const fieldClass =
-    'mt-1.5 h-10 w-full rounded-xl border border-line bg-white px-3 text-[13px] text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const appointment = new Date(appointmentDate);
-    if (Number.isNaN(appointment.getTime()) || appointment <= new Date()) return;
-    const request: CreateTestDriveRequest = {
-      leadId: lead.id,
-      vin: vin.trim().toUpperCase(),
-      appointmentDate: appointment.toISOString(),
-      licenseImageUrl: licenseImageUrl.trim(),
-    };
-    mutation.mutate(request, { onSuccess: onClose });
-  };
-
-  return (
-    <ModalFrame title="Đặt lịch lái thử" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4 p-5">
-        <label className="block text-[11px] font-bold text-ink">
-          VIN xe lái thử
-          <input
-            required
-            minLength={17}
-            maxLength={17}
-            value={vin}
-            onChange={(event) => setVin(event.target.value.toUpperCase())}
-            className={fieldClass}
-            placeholder="Nhập VIN 17 ký tự"
-            autoComplete="off"
-          />
-        </label>
-        <label className="block text-[11px] font-bold text-ink">
-          Ngày và giờ
-          <input
-            required
-            type="datetime-local"
-            min={minDateTime}
-            value={appointmentDate}
-            onChange={(event) => setAppointmentDate(event.target.value)}
-            className={fieldClass}
-          />
-        </label>
-        <label className="block text-[11px] font-bold text-ink">
-          URL giấy phép lái xe
-          <input
-            required
-            type="url"
-            maxLength={1000}
-            value={licenseImageUrl}
-            onChange={(event) => setLicenseImageUrl(event.target.value)}
-            className={fieldClass}
-            placeholder="https://..."
-          />
-        </label>
-        {mutation.isError ? (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[11.5px] text-red-800">
-            {errorMessage(mutation.error, 'Không thể đặt lịch lái thử.')}
-          </p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Đang đặt lịch…' : 'Xác nhận lịch'}
-          </Button>
-        </div>
-      </form>
-    </ModalFrame>
   );
 }
 
@@ -254,12 +177,13 @@ function QuotationDialog({ lead, onClose }: { lead: LeadResponse; onClose: () =>
         </div>
         <label className="block text-[11px] font-bold text-ink">
           Báo giá có hiệu lực đến <span className="font-normal text-muted">(không bắt buộc)</span>
-          <input
-            type="datetime-local"
+          <DatePicker
+            mode="datetime"
             min={toLocalDateTimeInput(new Date(Date.now() + 60_000))}
             value={validUntil}
-            onChange={(event) => setValidUntil(event.target.value)}
-            className={fieldClass}
+            onChange={setValidUntil}
+            ariaLabel="Báo giá có hiệu lực đến"
+            className="mt-1.5"
           />
         </label>
         {mutation.isError ? (
@@ -293,8 +217,13 @@ export function LeadWorkflowPanel({
   onEdit: () => void;
 }) {
   const { session, user } = useAuth();
-  const [dialog, setDialog] = useState<'test-drive' | 'quotation' | null>(null);
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<'quotation' | null>(null);
   const [conversionDialogOpen, setConversionDialogOpen] = useState(false);
+  useEffect(() => {
+    setDialog(null);
+    setConversionDialogOpen(false);
+  }, [lead?.id]);
   const apiReady = Boolean(
     !demoMode && session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
@@ -401,9 +330,11 @@ export function LeadWorkflowPanel({
             variant="outline"
             className="h-12"
             disabled={!canUseActiveLeadActions}
-            onClick={() => setDialog('test-drive')}
+            onClick={() =>
+              navigate(`/staff/sales/test-drives?leadId=${encodeURIComponent(lead.id)}&new=1`)
+            }
           >
-            <Car size={14} /> Lái thử
+            <Car size={14} /> Đặt lịch lái thử
           </Button>
           <Button
             size="sm"
@@ -567,11 +498,8 @@ export function LeadWorkflowPanel({
         </section>
       ) : null}
 
-      {dialog === 'test-drive' ? (
-        <TestDriveDialog lead={lead} onClose={() => setDialog(null)} />
-      ) : null}
       {dialog === 'quotation' ? (
-        <QuotationDialog lead={lead} onClose={() => setDialog(null)} />
+        <QuotationDialog key={lead.id} lead={lead} onClose={() => setDialog(null)} />
       ) : null}
       <LeadCustomerConversionDialog
         key={lead.id}

@@ -2,10 +2,13 @@ name: Azure VM Schedule - Auto Stop 00:00 & Start 07:00 VN
 
 on:
   schedule:
-    # 17:00 UTC = 00:00 Asia/Ho_Chi_Minh (Deallocate VM to stop compute billing)
-    - cron: '0 17 * * *'
-    # 00:00 UTC = 07:00 Asia/Ho_Chi_Minh (Start VM for team dev/test)
-    - cron: '0 0 * * *'
+    # Off-peak minutes + redundant backup slot (GitHub Actions drops/delays exact :00 top-of-hour crons)
+    # 17:07 & 17:37 UTC = 00:07 & 00:37 Asia/Ho_Chi_Minh (Deallocate VM to stop compute billing)
+    - cron: '7 17 * * *'
+    - cron: '37 17 * * *'
+    # 23:53 & 00:13 UTC = 06:53 & 07:13 Asia/Ho_Chi_Minh (Start VM for team dev/test)
+    - cron: '53 23 * * *'
+    - cron: '13 0 * * *'
   workflow_dispatch:
     inputs:
       action:
@@ -29,6 +32,7 @@ jobs:
   manage-vm:
     name: Manage Azure VM (${{ github.event.inputs.action || github.event.schedule }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       RESOURCE_GROUP: rg-mekong-auto-dev
       VM_NAME: vm-mekong-auto-dev
@@ -39,28 +43,65 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             ACTION="${{ github.event.inputs.action }}"
-          elif [ "${{ github.event.schedule }}" = "0 17 * * *" ]; then
-            ACTION="stop"
           else
-            ACTION="start"
+            VN_HOUR="$(TZ=Asia/Ho_Chi_Minh date +%H)"
+            case "${{ github.event.schedule }}" in
+              "7 17 * * *"|"37 17 * * *")
+                if [ "$VN_HOUR" != "00" ] && [ "$VN_HOUR" != "01" ]; then
+                  echo "WARNING: Delayed GitHub stop cron fired at VN hour ${VN_HOUR}:xx (outside 00:00-01:59). Skipping to protect active VM!"
+                  ACTION="skip"
+                else
+                  ACTION="stop"
+                fi
+                ;;
+              "53 23 * * *"|"13 0 * * *")
+                if [ "$VN_HOUR" != "06" ] && [ "$VN_HOUR" != "07" ] && [ "$VN_HOUR" != "08" ]; then
+                  echo "WARNING: Delayed GitHub start cron fired at VN hour ${VN_HOUR}:xx (outside 06:00-08:59). Skipping."
+                  ACTION="skip"
+                else
+                  ACTION="start"
+                fi
+                ;;
+              *)
+                echo "ERROR: Unrecognized cron schedule '${{ github.event.schedule }}'" >&2
+                exit 1
+                ;;
+            esac
           fi
           echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
-          echo "Resolved action: ${ACTION}"
+          echo "Resolved action: ${ACTION} (trigger=${{ github.event_name }}, schedule=${{ github.event.schedule }})"
 
       - name: Login to Azure (Service Principal)
+        if: steps.resolve.outputs.action != 'skip'
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       - name: Execute VM action
+        if: steps.resolve.outputs.action != 'skip'
         run: |
           ACTION="${{ steps.resolve.outputs.action }}"
+          CURRENT_STATE="$(az vm get-instance-view \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$VM_NAME" \
+            --query "instanceView.statuses[?starts_with(code,'PowerState/')].displayStatus | [0]" \
+            -o tsv)"
+          echo "Current powerState: ${CURRENT_STATE:-unknown}"
+
           if [ "$ACTION" = "start" ]; then
-            echo "Starting VM ${VM_NAME} in ${RESOURCE_GROUP}..."
-            az vm start --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+            if [ "$CURRENT_STATE" = "VM running" ]; then
+              echo "VM ${VM_NAME} is already running; skipping duplicate start."
+            else
+              echo "Starting VM ${VM_NAME} in ${RESOURCE_GROUP}..."
+              az vm start --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+            fi
           elif [ "$ACTION" = "stop" ]; then
-            echo "Deallocating VM ${VM_NAME} in ${RESOURCE_GROUP} (stops compute billing)..."
-            az vm deallocate --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+            if [ "$CURRENT_STATE" = "VM deallocated" ]; then
+              echo "VM ${VM_NAME} is already deallocated; skipping duplicate stop."
+            else
+              echo "Deallocating VM ${VM_NAME} in ${RESOURCE_GROUP} (stops compute billing)..."
+              az vm deallocate --resource-group "$RESOURCE_GROUP" --name "$VM_NAME"
+            fi
           fi
           az vm get-instance-view \
             --resource-group "$RESOURCE_GROUP" \

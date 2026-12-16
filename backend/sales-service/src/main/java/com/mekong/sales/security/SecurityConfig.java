@@ -106,6 +106,10 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,
                                 "/api/v1/sales/promotions/**")
                         .hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/vehicle-catalog",
+                                "/api/v1/sales/vehicle-catalog/**")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/quotations/*/approve", "/api/v1/sales/quotations/*/reject")
                         .hasRole("SALES_MANAGER")
@@ -138,6 +142,9 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH,
+                                "/api/v1/sales/test-drives/*/assignment")
+                        .hasRole("SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")

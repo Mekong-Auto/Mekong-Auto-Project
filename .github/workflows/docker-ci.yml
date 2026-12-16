@@ -1,7 +1,8 @@
-name: Docker & DevOps CI - Compose Validate & Image Build
+name: Docker & DevOps CI - Compose, Caddy & Smart Image Build
 
 on:
   push:
+    branches: [develop, main]
     paths:
       - 'devops/**'
       - 'ai-service/Dockerfile'
@@ -22,6 +23,11 @@ on:
       - 'frontend/package-lock.json'
       - 'frontend/apps/customer-portal/nginx.conf'
       - 'frontend/apps/staff-portal/nginx.conf'
+      - 'frontend/apps/admin-portal/nginx.conf'
+      - 'mobile-app/package.json'
+      - 'mobile-app/package-lock.json'
+      - 'mobile-app/.dockerignore'
+      - 'devops/scripts/detect-changed-services.py'
       - '.github/workflows/docker-ci.yml'
   pull_request:
     paths:
@@ -44,8 +50,16 @@ on:
       - 'frontend/package-lock.json'
       - 'frontend/apps/customer-portal/nginx.conf'
       - 'frontend/apps/staff-portal/nginx.conf'
+      - 'frontend/apps/admin-portal/nginx.conf'
+      - 'mobile-app/package.json'
+      - 'mobile-app/package-lock.json'
+      - 'mobile-app/.dockerignore'
+      - 'devops/scripts/detect-changed-services.py'
       - '.github/workflows/docker-ci.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -53,23 +67,135 @@ concurrency:
 
 jobs:
   validate-config:
-    name: Validate Docker Compose & Mockoon OEM
+    name: Validate Compose, Caddyfile, Scripts & Mockoon OEM
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      services_matrix: ${{ steps.detect.outputs.services_matrix }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Validate docker-compose.yml (Default, Frontend & Pending Profiles)
+      - name: Validate docker-compose.yml (All Profiles & Server Override)
         run: |
           docker compose -f devops/docker/docker-compose.yml config -q
           docker compose -f devops/docker/docker-compose.yml --profile frontend config -q
           docker compose -f devops/docker/docker-compose.yml -f devops/docker/docker-compose.server.yml --profile frontend config -q
+          docker compose -f devops/docker/docker-compose.yml -f devops/docker/docker-compose.server.yml -f devops/docker/docker-compose.monitoring.yml --profile frontend --profile monitoring config -q
+          docker compose -f devops/docker/docker-compose.yml -f devops/docker/docker-compose.server.yml -f devops/docker/docker-compose.server-build.yml --profile frontend config -q
           docker compose -f devops/docker/docker-compose.yml --profile pending config -q
+
+      - name: Validate Caddyfile Syntax
+        run: |
+          set -euo pipefail
+          pulled=0
+          for attempt in 1 2 3; do
+            if docker pull caddy:2.9-alpine; then
+              pulled=1
+              break
+            fi
+            echo "WARN: docker pull caddy:2.9-alpine failed (attempt ${attempt}/3); retrying in 5s..." >&2
+            sleep 5
+          done
+          [ "$pulled" -eq 1 ]
+          docker run --rm \
+            -v "$PWD/devops/caddy:/etc/caddy:ro" \
+            caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate Prometheus, Blackbox Config & Grafana Dashboard JSON
+        run: |
+          set -euo pipefail
+          for img in prom/prometheus:v2.55.1 prom/blackbox-exporter:v0.27.0; do
+            pulled=0
+            for attempt in 1 2 3; do
+              if docker pull "$img"; then
+                pulled=1
+                break
+              fi
+              echo "WARN: docker pull ${img} failed (attempt ${attempt}/3); retrying in 5s..." >&2
+              sleep 5
+            done
+            [ "$pulled" -eq 1 ]
+          done
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/devops/monitoring/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm \
+            -v "$PWD/devops/monitoring/blackbox:/etc/blackbox_exporter:ro" \
+            prom/blackbox-exporter:v0.27.0 --config.file=/etc/blackbox_exporter/blackbox.yml --config.check
+          python3 - <<'PY'
+          import json, pathlib
+          dashboards = sorted(pathlib.Path("devops/monitoring/grafana/dashboards").glob("*.json"))
+          assert len(dashboards) >= 3, "Expected at least 3 Grafana dashboards"
+          for p in dashboards:
+              data = json.load(p.open(encoding="utf-8"))
+              assert data.get("uid") and data.get("panels"), f"Invalid dashboard: {p}"
+          print(f"Grafana dashboards JSON check PASSED ({len(dashboards)} files)")
+          PY
+
+      - name: Validate Linux Shell Scripts, Python, YAML & LF Line Endings
+        run: |
+          set -euo pipefail
+          sh -n devops/docker/database-init.sh
+          for script in devops/scripts/*.sh; do
+            [ -f "$script" ] || continue
+            bash -n "$script"
+          done
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 shellcheck
+          fi
+          shellcheck -S warning devops/docker/database-init.sh devops/scripts/*.sh
+          python3 -m py_compile devops/scripts/*.py
+          python3 devops/scripts/detect-changed-services.py --self-test
+          if ! python3 -c "import yaml" >/dev/null 2>&1; then
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y -qq -o Acquire::Retries=3 python3-yaml
+          fi
+          python3 - <<'PY'
+          import pathlib, sys, yaml
+
+          lf_targets = [
+              pathlib.Path("devops/caddy/Caddyfile"),
+              pathlib.Path("devops/docker/database-init.sh"),
+              pathlib.Path("devops/templates/java-service.Dockerfile.template"),
+              pathlib.Path("devops/.gitattributes"),
+              pathlib.Path("devops/docker/.gitattributes"),
+              pathlib.Path("ai-service/Dockerfile"),
+              pathlib.Path("backend/api-gateway/Dockerfile"),
+              pathlib.Path("backend/identity-service/Dockerfile"),
+              pathlib.Path("backend/parts-service/Dockerfile"),
+              pathlib.Path("backend/sales-service/Dockerfile"),
+              pathlib.Path("backend/workshop-service/Dockerfile"),
+              pathlib.Path("frontend/Dockerfile"),
+              pathlib.Path("devops/docker/frontend.server.Dockerfile"),
+              pathlib.Path("devops/docker/mobile-web.server.Dockerfile"),
+              *sorted(pathlib.Path("devops/scripts").glob("*.sh")),
+              *sorted(pathlib.Path("devops/scripts").glob("*.py")),
+              *sorted(pathlib.Path("devops/monitoring").rglob("*.yml")),
+          ]
+          bad = [str(p) for p in lf_targets if p.exists() and b"\r\n" in p.read_bytes()]
+          if bad:
+              print("ERROR: CRLF line endings found in Linux files:", bad, file=sys.stderr)
+              sys.exit(1)
+          print(f"LF line endings check PASSED ({len(lf_targets)} files)")
+
+          yaml_targets = [
+              *sorted(pathlib.Path(".github/workflows").glob("*.yml")),
+              *sorted(pathlib.Path("devops/monitoring").rglob("*.yml")),
+          ]
+          for yml_path in yaml_targets:
+              with yml_path.open(encoding="utf-8") as fh:
+                  list(yaml.safe_load_all(fh))
+          print(f"YAML syntax check PASSED ({len(yaml_targets)} files)")
+          PY
 
       - name: Validate Mockoon OEM JSON & 17-char VIN Standard
         run: |
-          python3 -c "
+          python3 - <<'PY'
           import json
           data = json.load(open('devops/mockoon/oem-factory-mock.json', encoding='utf-8'))
           routes = {r['endpoint']: r for r in data['routes']}
@@ -80,48 +206,28 @@ jobs:
           incoming = json.loads(routes['incoming-vehicles']['responses'][0]['body'])
           assert all(len(v['vin']) == 17 for v in incoming), 'Invalid incoming VIN length'
           print('Mockoon OEM validation PASSED (50 recall VINs + incoming VINs all 17 chars)')
-          "
+          PY
+
+      - name: Detect Dockerfiles Requiring Build Verification
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 devops/scripts/detect-changed-services.py --mode docker-ci
 
   build-images:
-    name: Build Docker Images (${{ matrix.service }})
+    name: Build Docker Image (${{ matrix.service }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: validate-config
+    if: ${{ github.event_name != 'push' && needs.validate-config.outputs.services_matrix != '[]' }}
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        include:
-          - service: ai-service
-            context: ./ai-service
-            dockerfile: ./ai-service/Dockerfile
-            build_args: ""
-          - service: api-gateway
-            context: ./backend
-            dockerfile: ./backend/api-gateway/Dockerfile
-            build_args: ""
-          - service: identity-service
-            context: ./backend
-            dockerfile: ./backend/identity-service/Dockerfile
-            build_args: ""
-          - service: parts-service
-            context: ./backend
-            dockerfile: ./backend/parts-service/Dockerfile
-            build_args: ""
-          - service: sales-service
-            context: ./backend
-            dockerfile: ./backend/sales-service/Dockerfile
-            build_args: ""
-          - service: workshop-service
-            context: ./backend
-            dockerfile: ./backend/workshop-service/Dockerfile
-            build_args: ""
-          - service: customer-portal
-            context: ./frontend
-            dockerfile: ./frontend/Dockerfile
-            build_args: "PORTAL_APP=customer-portal"
-          - service: staff-portal
-            context: ./frontend
-            dockerfile: ./frontend/Dockerfile
-            build_args: "PORTAL_APP=staff-portal"
+        include: ${{ fromJson(needs.validate-config.outputs.services_matrix) }}
 
     steps:
       - name: Checkout Code

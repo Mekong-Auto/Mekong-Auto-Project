@@ -15,6 +15,7 @@ import com.mekong.workshop.dto.ReceptionItemDTO;
 import com.mekong.workshop.dto.ReceptionListItemDTO;
 import com.mekong.workshop.dto.ReceptionListResponseDTO;
 import com.mekong.workshop.dto.ReceptionPhotoDTO;
+import com.mekong.workshop.dto.ReceptionPreliminaryDiagnosisRequest;
 import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionResponseDTO;
 import com.mekong.workshop.dto.ReceptionVehicleUpdateRequest;
@@ -43,6 +44,7 @@ import com.mekong.workshop.repository.ReceptionStatusHistoryRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.util.VehicleModelCodes;
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -99,6 +101,8 @@ public class ReceptionService {
     private final ResourceAvailabilityService resourceAvailabilityService;
     private final ObjectMapper objectMapper;
     private JobCardRepository jobCardRepository;
+    private InspectionCatalogService inspectionCatalogService;
+    private WarrantyPolicySummaryService warrantyPolicySummaryService;
 
     public ReceptionService(AppointmentRepository appointmentRepository,
                             AppointmentHistoryRepository appointmentHistoryRepository,
@@ -129,6 +133,16 @@ public class ReceptionService {
     @Autowired
     public void setJobCardRepository(JobCardRepository repository) {
         this.jobCardRepository = repository;
+    }
+
+    @Autowired
+    public void setInspectionCatalogService(InspectionCatalogService service) {
+        this.inspectionCatalogService = service;
+    }
+
+    @Autowired
+    public void setWarrantyPolicySummaryService(WarrantyPolicySummaryService service) {
+        this.warrantyPolicySummaryService = service;
     }
 
     @Transactional(readOnly = true)
@@ -313,6 +327,11 @@ public class ReceptionService {
 
         Reception reception = newReception("APPOINTMENT", appointment.getId(), vehicle.getVin(),
                 appointment.getCustomerId(), receptionNote, authentication);
+        String inspectionCode = request.inspectionPackageCode() == null
+                ? appointment.getInspectionPackageCode() : request.inspectionPackageCode();
+        List<String> inspectionSystems = request.systemCodes() == null
+                ? readJsonList(appointment.getInspectionSystemCodes()) : request.systemCodes();
+        applyInspectionSelection(reception, inspectionCode, inspectionSystems);
         reception = receptionRepository.saveAndFlush(reception);
         String creationReason = cancelledReception == null
                 ? checkInNote
@@ -328,8 +347,16 @@ public class ReceptionService {
             item.setItemType(appointmentItem.getItemType());
             item.setItemCode(appointmentItem.getItemCode());
             item.setNameSnapshot(appointmentItem.getNameSnapshot());
-            item.setApprovalStatus("PENDING_APPROVAL");
+            boolean preapprovedPackageItem = "MAINTENANCE_PACKAGE".equals(appointmentItem.getItemType())
+                    || "INSPECTION_FEE".equalsIgnoreCase(appointmentItem.getItemCode());
+            item.setApprovalOrigin(preapprovedPackageItem ? "IN_PACKAGE" : "RECEPTION_ADDON");
+            item.setApprovalStatus(preapprovedPackageItem ? "NOT_REQUIRED" : "PENDING_APPROVAL");
             item.setRepairAuthorized(false);
+            if (preapprovedPackageItem) {
+                item.setApprovedBy(appointment.getCustomerId().toString());
+                item.setApprovedAt(now());
+                item.setApprovalReason("Khách đã xác nhận phạm vi khi đặt lịch.");
+            }
             itemRepository.save(item);
         }
         if (appointmentItems.isEmpty() && isInspectionRequest(appointment.getNote())) {
@@ -387,6 +414,7 @@ public class ReceptionService {
 
         Reception reception = newReception(
                 "WALK_IN", null, vin, request.customerId(), request.note(), authentication);
+        applyInspectionSelection(reception, request.inspectionPackageCode(), request.systemCodes());
         if (vehicleProfileUpdated) {
             reception.setVehicleUpdatedAt(now());
             reception.setVehicleUpdatedBy(authentication.getName());
@@ -463,6 +491,49 @@ public class ReceptionService {
         item.setDiagnosisNote(trimToNull(request.note()));
         item.setUpdatedAt(now());
         itemRepository.save(item);
+        return toResponse(reception);
+    }
+
+    @Transactional
+    public ReceptionResponseDTO updatePreliminaryDiagnosis(
+            UUID receptionId, ReceptionPreliminaryDiagnosisRequest request, Authentication authentication) {
+        requireStaff(authentication);
+        Reception reception = findReceptionForUpdate(receptionId);
+        require(OPEN_STATUSES.contains(reception.getStatus()), HttpStatus.CONFLICT,
+                "RECEPTION_DIAGNOSIS_NOT_ALLOWED",
+                "Chỉ có thể cập nhật chẩn đoán sơ bộ khi Reception đang CHECKING hoặc WAITING.");
+        require(request != null, HttpStatus.BAD_REQUEST, "PRELIMINARY_DIAGNOSIS_REQUIRED",
+                "Thông tin chẩn đoán sơ bộ là bắt buộc.");
+        List<String> checks = request.checks() == null ? List.of() : request.checks().stream()
+                .map(this::trimToNull)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        require(checks.size() <= 20, HttpStatus.BAD_REQUEST, "PRELIMINARY_CHECKS_INVALID",
+                "Không được ghi quá 20 hướng kiểm tra sơ bộ.");
+        reception.setPreliminarySymptoms(trimToNull(request.symptoms()));
+        reception.setPreliminaryFindings(trimToNull(request.findings()));
+        reception.setPreliminaryChecks(checks.toArray(String[]::new));
+        reception.setDiagnosedBy(authentication.getName());
+        reception.setDiagnosedAt(now());
+        reception.setUpdatedAt(now());
+        receptionRepository.save(reception);
+        return toResponse(reception);
+    }
+
+    @Transactional
+    public ReceptionResponseDTO updateInspectionSelection(
+            UUID receptionId, com.mekong.workshop.dto.InspectionSelectionRequest request,
+            Authentication authentication) {
+        requireStaff(authentication);
+        Reception reception = findReceptionForUpdate(receptionId);
+        require(OPEN_STATUSES.contains(reception.getStatus()), HttpStatus.CONFLICT,
+                "RECEPTION_INSPECTION_SELECTION_LOCKED",
+                "Chỉ có thể cập nhật lựa chọn kiểm tra khi Reception đang CHECKING hoặc WAITING.");
+        require(request != null, HttpStatus.BAD_REQUEST, "INSPECTION_SELECTION_REQUIRED",
+                "Lựa chọn gói kiểm tra là bắt buộc.");
+        applyInspectionSelection(reception, request.inspectionPackageCode(), request.systemCodes());
+        reception.setUpdatedAt(now());
+        receptionRepository.save(reception);
         return toResponse(reception);
     }
 
@@ -660,7 +731,7 @@ public class ReceptionService {
         reception.setUpdatedAt(now());
         reception = receptionRepository.saveAndFlush(reception);
         recordHistory(reception, "RECEIVED", previousStatus, reception.getStatus(),
-                authentication, "Customer handover acknowledged");
+                authentication, "Khách đã ký xác nhận bàn giao");
         return toResponse(reception);
     }
 
@@ -718,7 +789,13 @@ public class ReceptionService {
                 reception.getCustomerAcknowledgedBy(), reception.getCustomerAcknowledgedAt(),
                 reception.getReceivedAt(), reception.getReceivedBy(), reception.getCancelledAt(),
                 reception.getCancelledBy(), reception.getCancellationReason(), reception.getCreatedBy(),
-                reception.getCreatedAt(), reception.getUpdatedAt(), items, photos);
+                reception.getCreatedAt(), reception.getUpdatedAt(), items, photos,
+                reception.getPreliminarySymptoms(), reception.getPreliminaryFindings(),
+                reception.getPreliminaryChecks() == null ? List.of() : List.of(reception.getPreliminaryChecks()),
+                reception.getDiagnosedBy(), reception.getDiagnosedAt(),
+                reception.getInspectionPackageCode(), readJsonList(reception.getInspectionSystemCodes()),
+                warrantyPolicySummaryService == null ? null
+                        : warrantyPolicySummaryService.forVin(reception.getVin()));
     }
 
     private CustomerVehicle createVehicle(
@@ -765,7 +842,7 @@ public class ReceptionService {
         reception.setCustomerId(customerId);
         reception.setStatus(hasAvailableBay() ? "CHECKING" : "WAITING");
         reception.setCheckInNote(trimToNull(note));
-        reception.setCreatedBy(authentication.getName());
+        reception.setCreatedBy(WorkshopPersonnelIdentity.loginIdentity(authentication));
         reception.setCreatedAt(now());
         reception.setUpdatedAt(now());
         return reception;
@@ -786,6 +863,15 @@ public class ReceptionService {
         item.setItemType(type);
         item.setDiagnosisStatus("NOT_STARTED");
         item.setRepairAuthorized(false);
+        boolean preapprovedPackageItem = "MAINTENANCE_PACKAGE".equals(type)
+                || "INSPECTION_FEE".equalsIgnoreCase(request.itemCode());
+        item.setApprovalOrigin(preapprovedPackageItem ? "IN_PACKAGE" : "RECEPTION_ADDON");
+        if (preapprovedPackageItem) {
+            item.setApprovalStatus("NOT_REQUIRED");
+            item.setApprovedBy(authentication.getName());
+            item.setApprovedAt(now());
+            item.setApprovalReason("Phạm vi đã được khách xác nhận.");
+        }
 
         if ("MAINTENANCE_PACKAGE".equals(type)) {
             String code = requiredText(request.itemCode(), "PACKAGE_CODE_REQUIRED",
@@ -945,7 +1031,8 @@ public class ReceptionService {
         return new ReceptionItemDTO(item.getId(), item.getItemType(), item.getItemCode(),
                 item.getNameSnapshot(), item.getDescription(), item.getDiagnosisStatus(),
                 item.getDiagnosisNote(), item.getApprovalStatus(), item.isRepairAuthorized(),
-                item.getApprovalReason(), item.getApprovedBy(), item.getApprovedAt());
+                item.getApprovalReason(), item.getApprovedBy(), item.getApprovedAt(),
+                item.getApprovalOrigin());
     }
 
     private ReceptionPhotoDTO toPhotoDTO(ReceptionIntakePhoto photo) {
@@ -967,6 +1054,34 @@ public class ReceptionService {
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not serialize Reception checklist", exception);
         }
+    }
+
+    private List<String> readJsonList(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Stored Reception inspection selection is invalid JSON", exception);
+        }
+    }
+
+    private void applyInspectionSelection(Reception reception, String packageCode, List<String> systemCodes) {
+        boolean hasPackage = packageCode != null && !packageCode.isBlank();
+        boolean hasSystems = systemCodes != null && !systemCodes.isEmpty();
+        require(hasPackage == hasSystems, HttpStatus.BAD_REQUEST, "INSPECTION_SELECTION_REQUIRED",
+                "Cần chọn đồng thời gói kiểm tra và ít nhất một hệ thống.");
+        if (!hasPackage) {
+            reception.setInspectionPackageCode(null);
+            reception.setInspectionSystemCodes("[]");
+            return;
+        }
+        List<String> normalizedSystems = systemCodes.stream()
+                .map(code -> code == null ? "" : code.trim().toUpperCase(Locale.ROOT))
+                .toList();
+        var quote = inspectionCatalogService.quote(packageCode,
+                new com.mekong.workshop.dto.InspectionPackageQuoteRequest(normalizedSystems, "PENDING"));
+        reception.setInspectionPackageCode(quote.packageCode());
+        reception.setInspectionSystemCodes(writeJson(normalizedSystems));
     }
 
     private String normalizeVin(String value) {

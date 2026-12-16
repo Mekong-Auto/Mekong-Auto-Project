@@ -80,6 +80,12 @@ export interface JobCardStage {
 
 export type JobTaskStatus = 'PENDING' | 'DISPATCHED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED';
 
+export type JobTaskApprovalStatus =
+  | 'NOT_REQUIRED'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED';
+
 export interface JobTask {
   id: string;
   name: string;
@@ -87,9 +93,14 @@ export interface JobTask {
   bay?: string;
   technician?: string;
   hours: number;
+  /** Hạng mục cần khách duyệt/từ chối trước khi xưởng thực hiện. */
+  approvalStatus?: JobTaskApprovalStatus | string | null;
+  notes?: string | null;
 }
 
 export interface JobCard {
+  /** ID phiếu sửa chữa trên workshop-service (dùng cho thao tác duyệt hạng mục). */
+  id: string;
   number: string;
   vin: string;
   plate: string;
@@ -119,6 +130,16 @@ export interface JobCard {
   /** Có báo giá từ workshop-service hay chưa. */
   hasQuote?: boolean;
   quoteStatus?: string;
+  /** Lịch sử các vòng báo giá (bản gốc + phát sinh/điều chỉnh), sắp theo phiên bản. */
+  quoteHistory?: Array<{
+    version: number;
+    status: string;
+    labor: number;
+    parts: number;
+    tax: number;
+    total: number;
+    approvedAt?: string;
+  }>;
   cancelledReason?: string;
   /** Nguồn dữ liệu: API thật hay dữ liệu demo. */
   source?: 'api' | 'demo';
@@ -133,6 +154,7 @@ export interface VehicleLookupResult {
 }
 
 export const demoJobCard: JobCard = {
+  id: 'demo-job-card',
   number: 'JC-2026-0842',
   vin: 'MK2026VN0001234',
   plate: '60A-123.45',

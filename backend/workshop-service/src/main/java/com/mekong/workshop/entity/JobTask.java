@@ -62,11 +62,32 @@ public class JobTask {
     @Column(name = "approval_status", nullable = false, length = 30)
     private String approvalStatus = "NOT_REQUIRED";
 
+    @Column(name = "approval_origin", nullable = false, length = 24)
+    private String approvalOrigin = "RECEPTION_ADDON";
+
     @Column(name = "source_type", nullable = false, length = 30)
     private String sourceType = "RECEPTION_REQUEST";
 
+    @Column(name = "billing_party", nullable = false, length = 16)
+    private String billingParty = "CUSTOMER";
+
     @Column(name = "source_request_item_id")
     private UUID sourceRequestItemId;
+
+    @Column(name = "source_report_item_id")
+    private UUID sourceReportItemId;
+
+    @Column(name = "approval_reason", length = 1000)
+    private String approvalReason;
+
+    @Column(name = "decided_by", length = 128)
+    private String decidedBy;
+
+    @Column(name = "decided_at")
+    private LocalDateTime decidedAt;
+
+    @Column(name = "decision_source", length = 32)
+    private String decisionSource;
 
     @Column(name = "notes")
     private String notes;

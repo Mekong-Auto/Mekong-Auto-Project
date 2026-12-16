@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public interface ServiceOperationRepository extends JpaRepository<ServiceOperation, UUID> {
     Optional<ServiceOperation> findByOperationCodeAndActiveTrue(String operationCode);
+    Optional<ServiceOperation> findByOperationCodeIgnoreCase(String operationCode);
 
     @Query("""
             SELECT operation
@@ -26,7 +27,7 @@ public interface ServiceOperationRepository extends JpaRepository<ServiceOperati
             FROM ServiceOperation operation
             WHERE operation.active = true
               AND operation.model IS NULL
-              AND UPPER(operation.category) = UPPER(:category)
+              AND operation.category = :category
             ORDER BY operation.category ASC, operation.operationCode ASC
             """)
     List<ServiceOperation> findActiveGenericOperationsByCategory(@Param("category") String category);
@@ -35,7 +36,7 @@ public interface ServiceOperationRepository extends JpaRepository<ServiceOperati
             SELECT operation
             FROM ServiceOperation operation
             WHERE operation.active = true
-              AND (operation.model IS NULL OR UPPER(operation.model) = UPPER(:model))
+              AND (operation.model IS NULL OR operation.model = :model)
             ORDER BY operation.category ASC, operation.operationCode ASC
             """)
     List<ServiceOperation> findActiveOperationsForModel(@Param("model") String model);
@@ -44,8 +45,8 @@ public interface ServiceOperationRepository extends JpaRepository<ServiceOperati
             SELECT operation
             FROM ServiceOperation operation
             WHERE operation.active = true
-              AND (operation.model IS NULL OR UPPER(operation.model) = UPPER(:model))
-              AND UPPER(operation.category) = UPPER(:category)
+              AND (operation.model IS NULL OR operation.model = :model)
+              AND operation.category = :category
             ORDER BY operation.category ASC, operation.operationCode ASC
             """)
     List<ServiceOperation> findActiveOperationsForModelAndCategory(

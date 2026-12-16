@@ -23,6 +23,8 @@ public interface ServiceBayRepository extends JpaRepository<ServiceBay, Short> {
 
     long countByActiveFalse();
 
+    List<ServiceBay> findAllByOrderByIdAsc();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select bay from ServiceBay bay where bay.active = true order by bay.id")
     List<ServiceBay> lockActiveBays();

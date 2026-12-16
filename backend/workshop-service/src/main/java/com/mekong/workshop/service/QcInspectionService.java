@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.entity.QcInspection;
@@ -29,17 +30,20 @@ public class QcInspectionService {
     private final QcInspectionRepository inspectionRepository;
     private final JobCardRepository jobCardRepository;
     private final JobTaskRepository jobTaskRepository;
+    private final JobCardService jobCardService;
     private final WorkshopPersonnelRepository personnelRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
     public QcInspectionService(QcInspectionRepository inspectionRepository,
                                JobCardRepository jobCardRepository,
                                JobTaskRepository jobTaskRepository,
+                               JobCardService jobCardService,
                                WorkshopPersonnelRepository personnelRepository,
                                SimpMessagingTemplate messagingTemplate) {
         this.inspectionRepository = inspectionRepository;
         this.jobCardRepository = jobCardRepository;
         this.jobTaskRepository = jobTaskRepository;
+        this.jobCardService = jobCardService;
         this.personnelRepository = personnelRepository;
         this.messagingTemplate = messagingTemplate;
     }
@@ -47,7 +51,7 @@ public class QcInspectionService {
     @Transactional
     public QcInspection create(QcInspection inspection, Authentication authentication) {
         var jobCard = inspection.getJobCardId() == null ? null
-                : jobCardRepository.findById(inspection.getJobCardId()).orElse(null);
+                : jobCardRepository.findByIdForUpdate(inspection.getJobCardId()).orElse(null);
         if (jobCard == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
         }
@@ -55,8 +59,14 @@ public class QcInspectionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Chỉ có thể kiểm tra chất lượng khi Job Card đang ở trạng thái QC_PENDING.");
         }
-        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId());
-        if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .toList();
+        if (tasks.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Không còn hạng mục công việc đang hoạt động để nghiệm thu QC.");
+        }
+        if (tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Tất cả hạng mục công việc phải hoàn thành trước khi nghiệm thu QC.");
         }
@@ -67,8 +77,14 @@ public class QcInspectionService {
         if (inspection.getTestDriveRequired() == null) {
             inspection.setTestDriveRequired(false);
         }
+        String jobCardStatus = jobCard.getStatus();
+        if ("PASSED".equalsIgnoreCase(inspection.getResult())) {
+            jobCard = jobCardService.markQcPassed(jobCard, authentication.getName());
+            jobCardStatus = jobCard.getStatus();
+        }
         QcInspection saved = inspectionRepository.save(inspection);
-        jobTaskRepository.findByJobCardId(saved.getJobCardId()).stream().findFirst().ifPresent(task -> {
+        saved.setJobCardStatus(jobCardStatus);
+        tasks.stream().findFirst().ifPresent(task -> {
             ServiceProgressEvent event = new ServiceProgressEvent("TASK_STATUS_UPDATED",
                     TaskProgressPayload.from(task), "QC",
                     OffsetDateTime.now(VIETNAM_ZONE).toString(), null);
@@ -89,22 +105,13 @@ public class QcInspectionService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Tài khoản không có quyền nghiệm thu QC.");
         }
-        String principal = authentication.getName();
-        WorkshopPersonnel personnel = null;
-        try {
-            personnel = personnelRepository.findById(UUID.fromString(principal)).orElse(null);
-        } catch (IllegalArgumentException ignored) {
-            // Local Basic-auth principals are resolved by their configured login name.
-        }
-        if (personnel == null) {
-            personnel = personnelRepository.findByLoginUsername(principal).orElse(null);
-        }
-        if (personnel == null || !List.of("FOREMAN_QC", "SERVICE_ADVISOR")
-                .contains(personnel.getRoleCode().toUpperCase(java.util.Locale.ROOT))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Tài khoản chưa được liên kết với nhân sự có quyền nghiệm thu QC.");
-        }
-        return personnel.getId();
+        return java.util.stream.Stream.of("FOREMAN_QC", "SERVICE_ADVISOR")
+                .map(role -> WorkshopPersonnelIdentity.findActive(authentication, role, personnelRepository))
+                .flatMap(java.util.Optional::stream)
+                .map(WorkshopPersonnel::getId)
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "Tài khoản chưa được liên kết với nhân sự có quyền nghiệm thu QC."));
     }
 
     public List<QcInspection> getByJobCard(UUID jobCardId) {

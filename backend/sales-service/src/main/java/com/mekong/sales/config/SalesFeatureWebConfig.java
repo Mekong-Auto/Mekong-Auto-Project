@@ -2,6 +2,7 @@ package com.mekong.sales.config;
 
 import com.mekong.sales.controller.ContractController;
 import com.mekong.sales.controller.QuotationController;
+import com.mekong.sales.controller.VehicleCatalogController;
 import com.mekong.sales.controller.TestDriveController;
 import com.mekong.sales.controller.RegistrationExpenseController;
 import com.mekong.sales.controller.VinReservationController;
@@ -12,6 +13,7 @@ import com.mekong.sales.controller.SalesAnalyticsController;
 import com.mekong.sales.controller.CustomerProgressController;
 import com.mekong.sales.controller.PromotionController;
 import com.mekong.sales.controller.QuotationPromotionController;
+import com.mekong.sales.controller.TestDriveAppointmentLicenseImageController;
 import com.mekong.sales.controller.TestDriveLicenseImageController;
 import com.mekong.sales.exception.FeatureRealigningException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +32,7 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
     private static final Map<Class<?>, String> REALIGNING = Map.ofEntries(
             Map.entry(TestDriveController.class, "8.5b"),
             Map.entry(QuotationController.class, "8.5c"),
+            Map.entry(VehicleCatalogController.class, "8.5c"),
             Map.entry(VinReservationController.class, "P9a"),
             Map.entry(RegistrationExpenseController.class, "P11"),
             Map.entry(BankLoanDossierController.class, "P12"),
@@ -38,6 +41,7 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
             Map.entry(SalesAnalyticsController.class, "P15"),
             Map.entry(CustomerProgressController.class, "P15"),
             Map.entry(TestDriveLicenseImageController.class, "P21"),
+            Map.entry(TestDriveAppointmentLicenseImageController.class, "P21"),
             Map.entry(PromotionController.class, "P24"),
             Map.entry(QuotationPromotionController.class, "P24"),
             Map.entry(ContractController.class, "P8\u2032"));
@@ -57,6 +61,7 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
                     String phase = REALIGNING.get(method.getBeanType());
                     boolean available = (method.getBeanType() == TestDriveController.class && properties.testDrivesEnabled())
                             || (method.getBeanType() == QuotationController.class && properties.quotationsEnabled())
+                            || (method.getBeanType() == VehicleCatalogController.class && properties.quotationsEnabled())
                             || (method.getBeanType() == VinReservationController.class && properties.vinReservationsEnabled())
                             || (method.getBeanType() == ContractController.class && properties.contractsEnabled())
                             || (method.getBeanType() == RegistrationExpenseController.class && properties.registrationExpensesEnabled())
@@ -66,6 +71,8 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
                             || (method.getBeanType() == SalesAnalyticsController.class && properties.analyticsEnabled())
                             || (method.getBeanType() == CustomerProgressController.class && properties.customerProgressEnabled())
                             || (method.getBeanType() == TestDriveLicenseImageController.class
+                                    && properties.testDrivesEnabled() && properties.licenseImageStorageEnabled())
+                            || (method.getBeanType() == TestDriveAppointmentLicenseImageController.class
                                     && properties.testDrivesEnabled() && properties.licenseImageStorageEnabled())
                             || (method.getBeanType() == PromotionController.class && properties.promotionsEnabled())
                             || (method.getBeanType() == QuotationPromotionController.class

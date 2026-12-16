@@ -1,7 +1,9 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, X } from 'lucide-react';
 import { Button } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import type { LeadPriority, LeadResponse, LeadSource } from '../../features/sales/types';
 import { getVehicleModels } from '../../features/sales/services/vehicle-models';
 
@@ -299,7 +301,7 @@ export function LeadCreateDialog({
             {!initialLead && assigneeOptions ? (
               <label className="mt-3 block text-[11px] font-bold text-ink">
                 Nhân viên phụ trách (có thể để trống)
-                <select
+                <DropdownSelect
                   value={values.assignedSalesStaffId ?? ''}
                   onChange={(event) => update('assignedSalesStaffId', event.target.value)}
                   className={FIELD_CLASS}
@@ -310,7 +312,7 @@ export function LeadCreateDialog({
                       {assignee.name}
                     </option>
                   ))}
-                </select>
+                </DropdownSelect>
                 {!assigneeOptions.length ? (
                   <span
                     className="mt-1 block font-normal text-amber-700"
@@ -328,16 +330,17 @@ export function LeadCreateDialog({
               <h3 className="text-[12px] font-extrabold text-ink">Thông tin chăm sóc</h3>
               <label className="mt-3 block text-[11px] font-bold text-ink">
                 Lịch chăm sóc tiếp theo
-                <input
-                  type="datetime-local"
+                <DatePicker
+                  mode="datetime"
                   value={dateTimeLocal(values.nextFollowUpDate)}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     update(
                       'nextFollowUpDate',
-                      event.target.value ? new Date(event.target.value).toISOString() : null,
+                      value ? new Date(value).toISOString() : null,
                     )
                   }
-                  className={FIELD_CLASS}
+                  ariaLabel="Lịch chăm sóc tiếp theo"
+                  className="mt-1.5"
                 />
               </label>
             </section>
@@ -373,7 +376,7 @@ export function LeadCreateDialog({
                     className={FIELD_CLASS}
                   />
                 ) : (
-                  <select
+                  <DropdownSelect
                     required={!initialLead}
                     value={values.interestedModelId || ''}
                     onChange={(event) =>
@@ -396,7 +399,7 @@ export function LeadCreateDialog({
                         {model.modelCode} — {model.modelName}
                       </option>
                     ))}
-                  </select>
+                  </DropdownSelect>
                 )}
                 {!demoMode && vehicleModelsQuery.isPending ? (
                   <span className="mt-1 block font-normal text-muted">
@@ -426,7 +429,7 @@ export function LeadCreateDialog({
               </label>
               <label className="text-[11px] font-bold text-ink">
                 Nguồn Lead <span className="text-red-600">*</span>
-                <select
+                <DropdownSelect
                   required
                   value={values.source}
                   onChange={(event) => update('source', event.target.value as LeadSource)}
@@ -437,7 +440,7 @@ export function LeadCreateDialog({
                       {source.label}
                     </option>
                   ))}
-                </select>
+                </DropdownSelect>
               </label>
               <label className="text-[11px] font-bold text-ink">
                 Ngân sách tối thiểu (VNĐ)
@@ -467,7 +470,7 @@ export function LeadCreateDialog({
               </label>
               <label className="text-[11px] font-bold text-ink sm:col-span-2">
                 Mức ưu tiên
-                <select
+                <DropdownSelect
                   value={values.priority}
                   onChange={(event) => update('priority', event.target.value as LeadPriority)}
                   className={FIELD_CLASS}
@@ -476,7 +479,7 @@ export function LeadCreateDialog({
                   <option value="NORMAL">Bình thường</option>
                   <option value="HIGH">Cao</option>
                   <option value="URGENT">Khẩn</option>
-                </select>
+                </DropdownSelect>
               </label>
             </div>
           </section>

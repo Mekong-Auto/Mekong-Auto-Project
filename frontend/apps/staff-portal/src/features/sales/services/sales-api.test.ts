@@ -12,7 +12,7 @@ vi.mock('@mekong/api-client', () => ({
   },
 }));
 
-import { getSalesApi, SalesApiError } from './sales-api';
+import { getSalesApi, getSalesApiBlob, SalesApiError } from './sales-api';
 import {
   convertLeadToCustomer,
   createLead,
@@ -20,6 +20,7 @@ import {
   listLeadAssignments,
   getLeadCustomerMatches,
 } from './leads';
+import { getVehicleModels, getVehicleVariants, VehicleCatalogError } from './vehicle-models';
 import { leadCreateRequest } from '../lead-create-request';
 
 function makeResponse(status: number, payload: unknown) {
@@ -70,6 +71,94 @@ describe('Sales API client', () => {
       message: null,
       meta: null,
     });
+  });
+
+  it('loads active vehicle models and their variants from the Sales catalog API', async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          makeResponse(200, {
+            data: [
+              {
+                id: 2,
+                modelCode: 'COROLLA-ALTIS',
+                modelName: 'Toyota Corolla Altis',
+                segment: 'SEDAN',
+                manufacturer: 'Toyota',
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeResponse(200, {
+            data: [
+              {
+                id: 7,
+                modelId: 2,
+                name: 'Corolla Altis 1.8G CVT',
+                price: 725_000_000,
+              },
+            ],
+          }),
+        ),
+    );
+
+    await expect(getVehicleModels('token', controller.signal)).resolves.toMatchObject([
+      { id: 2, modelCode: 'COROLLA-ALTIS', modelName: 'Toyota Corolla Altis' },
+    ]);
+    await expect(getVehicleVariants('token', 2, controller.signal)).resolves.toEqual([
+      { id: 7, modelId: 2, name: 'Corolla Altis 1.8G CVT', price: 725_000_000 },
+    ]);
+
+    expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(
+      'http://localhost:8082/api/v1/sales/vehicle-catalog/models',
+    );
+    expect(String(vi.mocked(fetch).mock.calls[1][0])).toBe(
+      'http://localhost:8082/api/v1/sales/vehicle-catalog/models/2/variants',
+    );
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token');
+      expect(init?.signal).toBe(controller.signal);
+    }
+  });
+
+  it('rejects variant catalog data that does not belong to the requested model', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        makeResponse(200, {
+          data: [{ id: 7, modelId: 4, name: 'Different model', price: 725_000_000 }],
+        }),
+      ),
+    );
+
+    await expect(getVehicleVariants('token', 2)).rejects.toBeInstanceOf(VehicleCatalogError);
+  });
+
+  it('fetches protected image content with the Sales bearer token', async () => {
+    const image = new Blob(['image bytes'], { type: 'image/jpeg' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Content-Type': 'image/jpeg' }),
+        blob: async () => image,
+      }),
+    );
+
+    await expect(getSalesApiBlob('test-drives/license-images/lead-1/image-1', 'token')).resolves.toBe(
+      image,
+    );
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toBe(
+      'http://localhost:8082/api/v1/sales/test-drives/license-images/lead-1/image-1',
+    );
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token');
+    expect(new Headers(init?.headers).get('Accept')).toBe('image/jpeg,image/png');
   });
 
   it('uses the conversion endpoint and returns the existing linked Customer result', async () => {

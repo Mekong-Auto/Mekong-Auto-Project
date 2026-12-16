@@ -3,12 +3,15 @@ package com.mekong.sales;
 import com.mekong.sales.client.LicenseImageStorage;
 import com.mekong.sales.client.LicenseImageStorage.StorageNotFoundException;
 import com.mekong.sales.client.LicenseImageStorage.StorageUnavailableException;
+import com.mekong.sales.client.LicenseImageStorage.StoredImageContent;
 import com.mekong.sales.client.LicenseImageStorage.StoredImageMetadata;
 import com.mekong.sales.entity.Lead;
 import com.mekong.sales.entity.LeadStatus;
+import com.mekong.sales.entity.TestDriveAppointment;
 import com.mekong.sales.exception.LeadNotFoundException;
 import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.repository.LeadRepository;
+import com.mekong.sales.repository.TestDriveRepository;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import com.mekong.sales.service.LicenseImageValidationPolicy;
@@ -39,6 +42,7 @@ class TestDriveLicenseImageServiceTest {
     private static final UUID OTHER_LEAD_ID = UUID.randomUUID();
 
     private LeadRepository leads;
+    private TestDriveRepository appointments;
     private CurrentActorProvider actors;
     private LicenseImageStorage storage;
     private ObjectProvider<LicenseImageStorage> storageProvider;
@@ -50,6 +54,7 @@ class TestDriveLicenseImageServiceTest {
     @BeforeEach
     void setup() throws Exception {
         leads = mock(LeadRepository.class);
+        appointments = mock(TestDriveRepository.class);
         actors = mock(CurrentActorProvider.class);
         storage = mock(LicenseImageStorage.class);
         storageProvider = mock(ObjectProvider.class);
@@ -57,6 +62,7 @@ class TestDriveLicenseImageServiceTest {
 
         service = new TestDriveLicenseImageService(
                 leads,
+                appointments,
                 actors,
                 storageProvider,
                 new LicenseImageValidationPolicy(5 * 1024 * 1024, 8000, 8000, 25_000_000),
@@ -196,5 +202,95 @@ class TestDriveLicenseImageServiceTest {
             assertEquals("TEST_DRIVE_LICENSE_IMAGE_INVALID", ex.getCode(), () -> "Expected code for " + url);
         }
         verifyNoInteractions(storage);
+    }
+
+    @Test
+    void appointmentImageAllowsNewAppointmentOwnerEvenWhenNotLeadOwnerAndBlocksOthers() {
+        UUID appointmentId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        TestDriveAppointment appt = new TestDriveAppointment();
+        ReflectionTestUtils.setField(appt, "id", appointmentId);
+        appt.setLeadId(LEAD_ID);
+        appt.setSalesStaffId(STAFF_2); // Lead is owned by STAFF_1, appointment reassigned to STAFF_2
+        appt.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + LEAD_ID + "/" + imageId);
+
+        StoredImageContent content = mock(StoredImageContent.class);
+        when(storage.openRead(LEAD_ID, imageId)).thenReturn(content);
+
+        // STAFF_2 (new appointment owner) can read even without Lead ownership
+        when(actors.current()).thenReturn(new CurrentActor(STAFF_2, Set.of("CAR_SALES_STAFF")));
+        when(appointments.findByIdAndSalesStaffId(appointmentId, STAFF_2)).thenReturn(Optional.of(appt));
+        assertSame(content, service.openAppointmentImage(appointmentId));
+
+        // STAFF_1 (old appointment owner / Lead owner) is blocked with 404 TEST_DRIVE_NOT_FOUND
+        when(actors.current()).thenReturn(new CurrentActor(STAFF_1, Set.of("CAR_SALES_STAFF")));
+        when(appointments.findByIdAndSalesStaffId(appointmentId, STAFF_1)).thenReturn(Optional.empty());
+        TestDriveException oldOwnerEx = assertThrows(TestDriveException.class,
+                () -> service.openAppointmentImage(appointmentId));
+        assertEquals(404, oldOwnerEx.getStatus());
+        assertEquals("TEST_DRIVE_NOT_FOUND", oldOwnerEx.getCode());
+
+        // Manager and GM can read
+        when(appointments.findById(appointmentId)).thenReturn(Optional.of(appt));
+        when(actors.current()).thenReturn(new CurrentActor(MANAGER, Set.of("SALES_MANAGER")));
+        assertSame(content, service.openAppointmentImage(appointmentId));
+        when(actors.current()).thenReturn(new CurrentActor(GM, Set.of("GENERAL_MANAGER")));
+        assertSame(content, service.openAppointmentImage(appointmentId));
+
+        // Non-sales roles are denied
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("FINANCE_CASHIER")));
+        assertThrows(AccessDeniedException.class, () -> service.openAppointmentImage(appointmentId));
+    }
+
+    @Test
+    void appointmentImageRejectsLegacyExternalUrlCrossLeadFakeUrlAndStorageErrors() {
+        UUID appointmentId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        TestDriveAppointment appt = new TestDriveAppointment();
+        ReflectionTestUtils.setField(appt, "id", appointmentId);
+        appt.setLeadId(LEAD_ID);
+        appt.setSalesStaffId(STAFF_1);
+        when(actors.current()).thenReturn(new CurrentActor(STAFF_1, Set.of("CAR_SALES_STAFF")));
+        when(appointments.findByIdAndSalesStaffId(appointmentId, STAFF_1)).thenReturn(Optional.of(appt));
+
+        // Legacy external URL -> 422 TEST_DRIVE_LICENSE_IMAGE_EXTERNAL_URL_UNSUPPORTED, no storage/HTTP fetch
+        appt.setLicenseImageUrl("https://cdn.example.com/legacy-dl.jpg");
+        TestDriveException extEx = assertThrows(TestDriveException.class,
+                () -> service.openAppointmentImage(appointmentId));
+        assertEquals(422, extEx.getStatus());
+        assertEquals("TEST_DRIVE_LICENSE_IMAGE_EXTERNAL_URL_UNSUPPORTED", extEx.getCode());
+
+        // Cross-lead managed URL -> 422 TEST_DRIVE_LICENSE_IMAGE_LEAD_MISMATCH
+        appt.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + OTHER_LEAD_ID + "/" + imageId);
+        TestDriveException mismatchEx = assertThrows(TestDriveException.class,
+                () -> service.openAppointmentImage(appointmentId));
+        assertEquals(422, mismatchEx.getStatus());
+        assertEquals("TEST_DRIVE_LICENSE_IMAGE_LEAD_MISMATCH", mismatchEx.getCode());
+
+        // Fake / wrong-origin managed URL -> 422 TEST_DRIVE_LICENSE_IMAGE_INVALID
+        appt.setLicenseImageUrl("http://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + LEAD_ID + "/" + imageId);
+        TestDriveException invalidEx = assertThrows(TestDriveException.class,
+                () -> service.openAppointmentImage(appointmentId));
+        assertEquals(422, invalidEx.getStatus());
+        assertEquals("TEST_DRIVE_LICENSE_IMAGE_INVALID", invalidEx.getCode());
+        verifyNoInteractions(storage);
+
+        // Storage missing / unavailable
+        appt.setLicenseImageUrl("https://api.mekongauto.example/api/v1/sales/test-drives/license-images/"
+                + LEAD_ID + "/" + imageId);
+        when(storage.openRead(LEAD_ID, imageId)).thenThrow(new StorageNotFoundException("missing"));
+        TestDriveException notFoundEx = assertThrows(TestDriveException.class,
+                () -> service.openAppointmentImage(appointmentId));
+        assertEquals(404, notFoundEx.getStatus());
+        assertEquals("TEST_DRIVE_LICENSE_IMAGE_NOT_FOUND", notFoundEx.getCode());
+
+        org.mockito.Mockito.doThrow(new StorageUnavailableException("down")).when(storage).openRead(LEAD_ID, imageId);
+        TestDriveException unavailEx = assertThrows(TestDriveException.class,
+                () -> service.openAppointmentImage(appointmentId));
+        assertEquals(503, unavailEx.getStatus());
+        assertEquals("STORAGE_SERVICE_UNAVAILABLE", unavailEx.getCode());
     }
 }

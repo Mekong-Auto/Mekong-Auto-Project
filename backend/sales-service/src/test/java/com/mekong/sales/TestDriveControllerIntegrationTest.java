@@ -58,10 +58,12 @@ class TestDriveControllerIntegrationTest {
     @BeforeEach void setup() {
         var response = new TestDriveResponse(ID, ID, ID, null, UUID.fromString(USER), "MR2KUAAG4N0040869",
                 OffsetDateTime.parse("2030-01-01T02:00:00Z"), "https://example.com/test-p5.jpg", TestDriveStatus.SCHEDULED, null,
-                OffsetDateTime.parse("2030-01-01T03:00:00Z"), OffsetDateTime.parse("2026-11-22T01:00:00Z"));
+                OffsetDateTime.parse("2030-01-01T03:00:00Z"), OffsetDateTime.parse("2026-11-22T01:00:00Z"),
+                null, null, null, null);
         when(service.create(any())).thenReturn(response); when(service.get(any())).thenReturn(response);
         when(service.patch(any(), any())).thenReturn(response); when(service.status(any(), any())).thenReturn(response);
         when(service.feedback(any(), any())).thenReturn(response);
+        when(service.assignment(any(), any())).thenReturn(response);
         when(service.list(any())).thenReturn(new com.mekong.sales.dto.response.ApiResponse<>(List.of(response), null,
                 new com.mekong.sales.dto.response.PaginationMeta(1,20,1,1)));
     }
@@ -82,11 +84,15 @@ class TestDriveControllerIntegrationTest {
                     .andExpect(status().is(write?200:403));
             mvc.perform(auth(patch(BASE+"/"+ID+"/feedback"), role).contentType("application/json").content("{\"feedbackNotes\":\"TEST-P5\"}"))
                     .andExpect(status().is(write?200:403));
+            mvc.perform(auth(patch(BASE+"/"+ID+"/assignment"), role).contentType("application/json")
+                    .content("{\"salesStaffId\":\""+USER+"\"}"))
+                    .andExpect(status().is("SALES_MANAGER".equals(role) ? 200 : 403));
         }
         for (var request : List.of(post(BASE).contentType("application/json").content(create),get(BASE),get(BASE+"/"+ID),
                 patch(BASE+"/"+ID).contentType("application/json").content("{}"),
                 patch(BASE+"/"+ID+"/status").contentType("application/json").content("{\"status\":\"COMPLETED\"}"),
-                patch(BASE+"/"+ID+"/feedback").contentType("application/json").content("{\"feedbackNotes\":null}"))) {
+                patch(BASE+"/"+ID+"/feedback").contentType("application/json").content("{\"feedbackNotes\":null}"),
+                patch(BASE+"/"+ID+"/assignment").contentType("application/json").content("{\"salesStaffId\":\""+USER+"\"}"))) {
             mvc.perform(request).andExpect(status().isUnauthorized());
         }
     }
@@ -111,6 +117,11 @@ class TestDriveControllerIntegrationTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(auth(patch(BASE+"/"+ID+"/feedback"),"CAR_SALES_STAFF").contentType("application/json")
                 .content("{\"feedbackNotes\":\""+"x".repeat(1001)+"\"}")).andExpect(status().isBadRequest());
+        for (String badAssign : List.of("{}", "{\"salesStaffId\":null}", "{\"salesStaffId\":\"bad\"}",
+                "{\"salesStaffId\":\""+USER+"\",\"reason\":\"x\"}")) {
+            mvc.perform(auth(patch(BASE+"/"+ID+"/assignment"), "SALES_MANAGER").contentType("application/json").content(badAssign))
+                    .andExpect(status().isBadRequest());
+        }
     }
     @Test void vehicleUnavailableDuringRequestNeverWritesOrLeaksInternals() throws Exception {
         var actor = mock(com.mekong.sales.security.CurrentActorProvider.class);

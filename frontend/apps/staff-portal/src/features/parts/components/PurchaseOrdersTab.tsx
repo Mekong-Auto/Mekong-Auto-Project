@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../../shared/components/dropdown-select';
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -27,6 +28,7 @@ import {
   receivePurchaseOrder,
 } from '../services/parts-api';
 import { isValidUUID, sanitizeOptionalUUID } from '../utils/uuid';
+import { DatePicker } from '../../../shared/components/date-picker';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -341,7 +343,7 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Lọc theo trạng thái */}
-            <select
+            <DropdownSelect
               value={selectedStatus}
               onChange={(e) => {
                 setSelectedStatus(e.target.value as PartPurchaseOrderStatus | '');
@@ -354,7 +356,7 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
               <option value="ORDERED_FACTORY">Đã gửi nhà máy</option>
               <option value="IN_TRANSIT">Đang vận chuyển</option>
               <option value="RECEIVED">Đã nhận hoàn tất</option>
-            </select>
+            </DropdownSelect>
 
             <button
               type="button"
@@ -614,11 +616,11 @@ export function PurchaseOrdersTab({ initialPreFill, onClearPreFill }: PurchaseOr
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700">Ngày dự kiến nhận</label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={createExpectedDate}
-                    onChange={(e) => setCreateExpectedDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-red-500 focus:outline-hidden"
+                    onChange={setCreateExpectedDate}
+                    ariaLabel="Ngày dự kiến nhận"
+                    className="mt-1"
                   />
                 </div>
               </div>

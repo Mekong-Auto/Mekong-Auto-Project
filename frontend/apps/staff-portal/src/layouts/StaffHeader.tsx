@@ -62,6 +62,7 @@ export function StaffHeader({
 
   return (
     <header
+      data-staff-header="true"
       className={cn(
         'sticky top-0 z-20 flex h-[60px] items-center gap-3 border-b border-[var(--header-border)] bg-white px-4 transition-shadow md:px-6',
         scrolled && 'shadow-[0_12px_28px_-16px_rgba(8,16,30,0.35)]',

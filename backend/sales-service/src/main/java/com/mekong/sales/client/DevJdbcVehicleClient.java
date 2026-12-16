@@ -2,9 +2,19 @@ package com.mekong.sales.client;
 
 import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.exception.QuotationException;
+import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
+import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
+import java.sql.Array;
+import com.mekong.sales.exception.VinReservationException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
 
@@ -21,11 +31,43 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             WHERE i.vin = ?
             """;
 
+    private static final String LIST_INVENTORY = """
+            SELECT i.vin, v.model_id, m.model_name, i.variant_id, v.variant_name,
+                   i.color, i.status, i.pdi_status, i.location
+            FROM public.vehicle_inventory i
+            JOIN public.vehicle_variants v ON v.variant_id = i.variant_id
+            JOIN public.vehicle_models m ON m.model_id = v.model_id
+            ORDER BY m.model_name, v.variant_name, i.vin
+            """;
+
     private static final String FIND_BY_VARIANT = """
             SELECT v.variant_id, v.model_id, v.variant_name, m.model_name, m.model_code, v.listed_price
             FROM public.vehicle_variants v
             JOIN public.vehicle_models m ON m.model_id = v.model_id
             WHERE v.variant_id = ?
+            """;
+
+    private static final String FIND_ACTIVE_MODELS = """
+            SELECT model_id, model_code, model_name, segment, manufacturer
+            FROM public.vehicle_models
+            WHERE is_active = TRUE
+            ORDER BY model_name, model_id
+            """;
+
+    private static final String FIND_ACTIVE_VARIANTS_BY_MODEL = """
+            SELECT v.variant_id, v.model_id, v.variant_name, v.listed_price
+            FROM public.vehicle_variants v
+            JOIN public.vehicle_models m ON m.model_id = v.model_id
+            WHERE v.model_id = ? AND v.is_active = TRUE AND m.is_active = TRUE
+            ORDER BY v.variant_name, v.variant_id
+            """;
+
+    private static final String FIND_DISPLAY_BY_VINS = """
+            SELECT i.vin, v.model_id, m.model_name, i.variant_id, v.variant_name
+            FROM public.vehicle_inventory i
+            JOIN public.vehicle_variants v ON v.variant_id = i.variant_id
+            JOIN public.vehicle_models m ON m.model_id = v.model_id
+            WHERE i.vin = ANY (?)
             """;
 
     private final DataSource dataSource;
@@ -43,7 +85,11 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             }
             // Verify the exact projection and catalog joins before enabling the feature.
             if (needsVin) find(connection, "");
-            if (quotationsEnabled) findVariant(connection, 0);
+            if (quotationsEnabled) {
+                findVariant(connection, 0);
+                listModels(connection);
+                listVariantsByModelId(connection, 0);
+            }
         }
     }
 
@@ -57,11 +103,102 @@ public final class DevJdbcVehicleClient implements VehicleClient {
     }
 
     @Override
+    public List<VehicleInventoryInfo> listInventory() {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement lookup = readQuery(connection, LIST_INVENTORY);
+             var rows = lookup.executeQuery()) {
+            List<VehicleInventoryInfo> inventory = new ArrayList<>();
+            while (rows.next()) {
+                inventory.add(new VehicleInventoryInfo(
+                        rows.getString(1), rows.getInt(2), rows.getString(3), rows.getInt(4),
+                        rows.getString(5), rows.getString(6), rows.getString(7), rows.getString(8),
+                        rows.getString(9)));
+            }
+            return List.copyOf(inventory);
+        } catch (SQLException failure) {
+            throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Override
     public Optional<VehicleVariantInfo> findVariantById(int variantId) {
         try (Connection connection = dataSource.getConnection()) {
             return findVariant(connection, variantId);
         } catch (SQLException failure) {
             throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Override
+    public List<VehicleCatalogModelResponse> listModels() {
+        try (Connection connection = dataSource.getConnection()) {
+            return listModels(connection);
+        } catch (SQLException failure) {
+            throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    @Override
+    public List<VehicleCatalogVariantResponse> listVariantsByModelId(int modelId) {
+        try (Connection connection = dataSource.getConnection()) {
+            return listVariantsByModelId(connection, modelId);
+        } catch (SQLException failure) {
+            throw new QuotationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        }
+    }
+
+    private static List<VehicleCatalogModelResponse> listModels(Connection connection) throws SQLException {
+        try (PreparedStatement lookup = readQuery(connection, FIND_ACTIVE_MODELS);
+             var rows = lookup.executeQuery()) {
+            List<VehicleCatalogModelResponse> models = new ArrayList<>();
+            while (rows.next()) {
+                models.add(new VehicleCatalogModelResponse(
+                        rows.getInt(1), rows.getString(2), rows.getString(3), rows.getString(4), rows.getString(5)));
+            }
+            return List.copyOf(models);
+        }
+    }
+
+    private static List<VehicleCatalogVariantResponse> listVariantsByModelId(
+            Connection connection,
+            int modelId
+    ) throws SQLException {
+        try (PreparedStatement lookup = readQuery(connection, FIND_ACTIVE_VARIANTS_BY_MODEL)) {
+            lookup.setInt(1, modelId);
+            try (var rows = lookup.executeQuery()) {
+                List<VehicleCatalogVariantResponse> variants = new ArrayList<>();
+                while (rows.next()) {
+                    variants.add(new VehicleCatalogVariantResponse(
+                            rows.getInt(1), rows.getInt(2), rows.getString(3), rows.getBigDecimal(4)));
+                }
+                return List.copyOf(variants);
+            }
+        }
+    }
+
+    @Override
+    public Map<String, VehicleDisplayInfo> findVehicleDisplayByVins(Collection<String> vins) {
+        if (vins == null || vins.isEmpty()) return Map.of();
+        List<String> distinct = vins.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) return Map.of();
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement lookup = readQuery(connection, FIND_DISPLAY_BY_VINS)) {
+            Array vinArray = connection.createArrayOf("text", distinct.toArray(String[]::new));
+            try {
+                lookup.setArray(1, vinArray);
+                try (var rows = lookup.executeQuery()) {
+                    Map<String, VehicleDisplayInfo> result = new LinkedHashMap<>();
+                    while (rows.next()) {
+                        result.put(rows.getString(1), new VehicleDisplayInfo(
+                                rows.getInt(2), rows.getString(3), rows.getInt(4), rows.getString(5)));
+                    }
+                    return result;
+                }
+            } finally {
+                vinArray.free();
+            }
+        } catch (SQLException failure) {
+            throw TestDriveException.vehicleUnavailable();
         }
     }
 

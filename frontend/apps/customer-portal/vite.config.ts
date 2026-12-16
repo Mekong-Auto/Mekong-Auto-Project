@@ -5,12 +5,18 @@ import tailwindcss from '@tailwindcss/vite';
 const nodeEnv =
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 
-type ProxyRequest = { setHeader: (name: string, value: string) => void };
+type ProxyRequest = {
+  setHeader: (name: string, value: string) => void;
+  removeHeader: (name: string) => void;
+};
 type ProxyLike = { on: (event: string, handler: (req: ProxyRequest) => void) => void };
 
 function attachBasicAuth(proxyServer: ProxyLike, credentials: string) {
   proxyServer.on('proxyReq', (request) => {
     request.setHeader('Authorization', `Basic ${btoa(credentials)}`);
+    // Proxy gọi service thay trình duyệt; bỏ Origin để CORS của service không chặn
+    // dev server chạy ở cổng ngoài danh sách allowed-origins.
+    request.removeHeader('origin');
   });
 }
 

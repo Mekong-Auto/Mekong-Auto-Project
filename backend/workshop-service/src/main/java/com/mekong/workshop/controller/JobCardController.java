@@ -2,9 +2,14 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.JobCardChangeLogDTO;
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardListResponse;
+import com.mekong.workshop.dto.TechnicianTaskListResponse;
 import com.mekong.workshop.dto.JobCardIntakeResult;
 import com.mekong.workshop.dto.JobCardFromReceptionRequest;
+import com.mekong.workshop.dto.JobCardDispatchRequest;
+import com.mekong.workshop.dto.JobCardDispatchResponse;
 import com.mekong.workshop.dto.JobCardUpdateRequest;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
@@ -12,6 +17,9 @@ import com.mekong.workshop.service.JobTaskService;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -25,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 import jakarta.validation.Valid;
 
 import java.util.List;
+import java.time.LocalDate;
 import java.util.UUID;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -46,14 +55,14 @@ public class JobCardController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public JobCardResponse create(@RequestBody JobCard jobCard, Authentication authentication) {
-        return jobCardResponseMapper.toResponse(jobCardService.create(jobCard, authentication.getName()));
+        return jobCardResponseMapper.toResponse(jobCardService.createDraft(jobCard, authentication.getName()));
     }
 
     @PostMapping("/from-appointment/{appointmentId}")
     public ResponseEntity<JobCardResponse> createFromAppointment(
             @PathVariable UUID appointmentId, @RequestBody JobCard jobCard, Authentication authentication) {
         JobCardIntakeResult result = jobCardService.createFromAppointmentResult(
-                appointmentId, jobCard, authentication.getName());
+                appointmentId, jobCard, authentication);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
     }
@@ -64,49 +73,55 @@ public class JobCardController {
             @Valid @RequestBody(required = false) JobCardFromReceptionRequest request,
             Authentication authentication) {
         JobCardIntakeResult result = jobCardService.createFromReception(
-                receptionId, request == null ? null : request.foremanId(), authentication.getName());
+                receptionId, request, authentication);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(jobCardResponseMapper.toResponse(result.jobCard()));
     }
 
-    @GetMapping("/technician-tasks")
-    public List<com.mekong.workshop.entity.JobTask> getTechnicianTasks(
-            @RequestParam(required = false) UUID technicianId,
+    @PatchMapping("/{id}/dispatch")
+    public JobCardDispatchResponse dispatch(
+            @PathVariable(name = "id") UUID id,
+            @Valid @RequestBody JobCardDispatchRequest request,
             Authentication authentication) {
-        return jobTaskService.getByTechnician(technicianId, authentication);
+        return jobCardService.dispatch(id, request, authentication.getName());
+    }
+
+    @GetMapping("/technician-tasks")
+    public List<TechnicianTaskListResponse> getTechnicianTasks(
+            @RequestParam(name = "technicianId", required = false) UUID technicianId,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "fromDate", required = false) LocalDate fromDate,
+            @RequestParam(name = "toDate", required = false) LocalDate toDate,
+            @RequestParam(name = "includeHistorical", defaultValue = "false") boolean includeHistorical,
+            @RequestParam(name = "includeFinished", defaultValue = "false") boolean includeFinished,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "50") int size,
+            Authentication authentication,
+            HttpServletResponse response) {
+        Pageable pageable = listPage(page, size);
+        Page<TechnicianTaskListResponse> result = jobTaskService.getTechnicianTasksForList(
+                technicianId, status, fromDate, toDate, includeHistorical, includeFinished, pageable, authentication);
+        setPageHeaders(response, result);
+        return result.getContent();
     }
 
     @GetMapping
-    public List<JobCardResponse> getAll(
-            @RequestParam(required = false) String vin,
-            @RequestParam(required = false) String status,
-            Authentication authentication) {
-        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
-        if (customerId != null) {
-            List<JobCard> jobCards = vin == null || vin.isBlank()
-                    ? jobCardService.getByCustomerId(customerId)
-                    : jobCardService.getByCustomerIdAndVin(customerId, vin);
-            if (status != null && !status.isBlank()) {
-                jobCards = jobCards.stream()
-                        .filter(jobCard -> status.equalsIgnoreCase(jobCard.getStatus()))
-                        .toList();
-            }
-            return jobCardResponseMapper.toResponses(jobCards);
-        }
-        List<JobCard> jobCards;
-        if (status != null && !status.isBlank()) {
-            jobCards = jobCardService.getByStatus(status.toUpperCase(java.util.Locale.ROOT));
-            if (vin != null && !vin.isBlank()) {
-                jobCards = jobCards.stream().filter(jobCard -> vin.equals(jobCard.getVin())).toList();
-            }
-        } else {
-            jobCards = vin == null || vin.isBlank() ? jobCardService.getAll() : jobCardService.getByVin(vin);
-        }
-        return jobCardResponseMapper.toResponses(jobCards);
-    }
-
-    public List<JobCardResponse> getAll(String vin, Authentication authentication) {
-        return getAll(vin, null, authentication);
+    public List<JobCardListResponse> getAll(
+            @RequestParam(name = "vin", required = false) String vin,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "fromDate", required = false) LocalDate fromDate,
+            @RequestParam(name = "toDate", required = false) LocalDate toDate,
+            @RequestParam(name = "includeHistorical", defaultValue = "false") boolean includeHistorical,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "50") int size,
+            Authentication authentication,
+            HttpServletResponse response) {
+        Pageable pageable = listPage(page, size);
+        Page<JobCard> jobCards = jobCardService.getVisibleForList(
+                authentication, vin, status, fromDate, toDate, includeHistorical, pageable);
+        Page<JobCardListResponse> result = jobCardResponseMapper.toListResponses(jobCards);
+        setPageHeaders(response, result);
+        return result.getContent();
     }
 
     @GetMapping("/{id}")
@@ -114,7 +129,8 @@ public class JobCardController {
                                HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
-        JobCard jobCard = customerId == null ? jobCardService.get(id) : jobCardService.get(id, customerId);
+        JobCard jobCard = customerId == null
+                ? jobCardService.getVisibleToStaff(id, authentication) : jobCardService.get(id, customerId);
         return jobCardResponseMapper.toResponse(jobCard);
     }
 
@@ -127,9 +143,10 @@ public class JobCardController {
     }
 
     @GetMapping("/{id}/change-logs")
-    public List<com.mekong.workshop.entity.JobCardChangeLog> getChangeLogs(
+    public List<JobCardChangeLogDTO> getChangeLogs(
             @PathVariable UUID id, Authentication authentication) {
-        return jobCardService.getChangeLogs(id, WorkshopCustomerIdentity.customerId(authentication));
+        return jobCardResponseMapper.toChangeLogResponses(jobCardService.getChangeLogs(
+                id, WorkshopCustomerIdentity.customerId(authentication), authentication));
     }
 
     @PatchMapping("/{id}/status")
@@ -142,6 +159,19 @@ public class JobCardController {
     @PostMapping("/{id}/checkout")
     public InvoiceDTO checkout(@PathVariable UUID id, Authentication authentication) {
         return jobCardService.checkout(id, authentication.getName());
+    }
+
+    @GetMapping("/{id}/invoice")
+    public InvoiceDTO getInvoice(@PathVariable UUID id, Authentication authentication,
+                                 HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        if (customerId == null) {
+            jobCardService.getVisibleToStaff(id, authentication);
+        } else {
+            jobCardService.get(id, customerId);
+        }
+        return jobCardService.getInvoice(id);
     }
 
     @PatchMapping("/{id}/cancel")
@@ -164,6 +194,24 @@ public class JobCardController {
                                    @RequestParam(required = false) UUID foremanId) {
         return jobCardResponseMapper.toResponse(
                 jobCardService.assignPersonnel(id, serviceAdvisorId, foremanId));
+    }
+
+    private Pageable listPage(int page, int size) {
+        if (page < 0 || size < 1 || size > 200) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "page must be >= 0 and size must be between 1 and 200");
+        }
+        return PageRequest.of(page, size);
+    }
+
+    private void setPageHeaders(HttpServletResponse response, Page<?> page) {
+        if (response == null) {
+            return;
+        }
+        response.setHeader("X-Total-Count", Long.toString(page.getTotalElements()));
+        response.setHeader("X-Page", Integer.toString(page.getNumber()));
+        response.setHeader("X-Page-Size", Integer.toString(page.getSize()));
+        response.setHeader("X-Total-Pages", Integer.toString(page.getTotalPages()));
     }
 
 }

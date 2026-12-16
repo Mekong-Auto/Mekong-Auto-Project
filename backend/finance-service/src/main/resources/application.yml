@@ -1,0 +1,40 @@
+server:
+  port: ${SERVER_PORT:8086}
+
+spring:
+  application:
+    name: finance-service
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+    serialization:
+      write-dates-as-timestamps: false
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/mekong_finance}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+finance:
+  sales:
+    enabled: ${FINANCE_SALES_ENABLED:false}
+    base-url: ${SALES_SERVICE_URL:http://localhost:8082}
+  temporary-tax:
+    enabled: false
+    policy-version: TEMP-VEHICLE-20261216
+    vehicle-vat-rate: 0.10
+  security:
+    issuer: ${FINANCE_JWT_ISSUER:http://identity-service:8081}
+    jwk-set-uri: ${FINANCE_JWT_JWK_SET_URI:http://localhost:8081/.well-known/jwks.json}
+    audience: ${FINANCE_JWT_AUDIENCE:mekong-3s}
+    roles-claim: ${FINANCE_JWT_ROLES_CLAIM:roles}

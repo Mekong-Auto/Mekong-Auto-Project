@@ -85,7 +85,9 @@ public class RecallCampaignService {
                     vehicle == null ? null : vehicle.getCustomerPhone(),
                     vehicle == null ? null : vehicle.getLicensePlate(),
                     vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel(),
-                    vehicle == null ? null : vehicle.getDeliveredAt());
+                    vehicle == null ? null : vehicle.getDeliveredAt(),
+                    row.getCompletedAt(),
+                    row.getJobCardNumber());
         }).toList();
     }
     private void saveVins(RecallCampaignEntity campaign, List<String> values) {

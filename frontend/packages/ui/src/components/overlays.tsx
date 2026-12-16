@@ -25,6 +25,7 @@ export function Drawer({
   children,
   footer,
   width = 'md',
+  fitViewport = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -33,6 +34,7 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
   width?: 'md' | 'lg';
+  fitViewport?: boolean;
 }) {
   useEscape(open, onClose);
   if (!open) return null;
@@ -75,12 +77,16 @@ export function Modal({
   title,
   children,
   footer,
+  width = 'md',
+  fitViewport = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  width?: 'md' | 'lg';
+  fitViewport?: boolean;
 }) {
   useEscape(open, onClose);
   if (!open) return null;
@@ -91,9 +97,13 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        className="fade-in relative w-full max-w-md rounded-2xl border border-line bg-white shadow-2xl"
+        className={cn(
+          'fade-in relative flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl',
+          width === 'lg' ? 'max-w-2xl' : 'max-w-md',
+          fitViewport ? 'h-[calc(100dvh-2rem)]' : 'max-h-[calc(100dvh-2rem)]',
+        )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <p className="text-[15px] font-extrabold text-ink">{title}</p>
           <button
             type="button"
@@ -104,8 +114,12 @@ export function Modal({
             <X size={16} />
           </button>
         </div>
-        <div className="px-5 py-4 text-[12.5px] text-muted">{children}</div>
-        {footer ? <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
+        <div className="thin-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 text-[12.5px] text-muted">
+          {children}
+        </div>
+        {footer ? (
+          <div className="flex shrink-0 justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>
+        ) : null}
       </div>
     </div>
   );

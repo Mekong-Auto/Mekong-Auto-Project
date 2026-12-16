@@ -272,7 +272,7 @@ export function Segmented<T extends string>({
   onChange,
   className,
 }: {
-  items: Array<{ id: T; label: string; count?: number }>;
+  items: Array<{ id: T; label: string; count?: number; tone?: 'default' | 'danger' }>;
   value: T;
   onChange: (id: T) => void;
   className?: string;
@@ -291,7 +291,12 @@ export function Segmented<T extends string>({
         >
           {item.label}
           {typeof item.count === 'number' ? (
-            <span className="rounded-full bg-mist-2 px-1.5 text-[10px] font-extrabold text-muted">
+            <span
+              className={cn(
+                'min-w-[16px] rounded-full px-1.5 text-center text-[10px] font-extrabold tabular-nums',
+                item.tone === 'danger' ? 'bg-red-500 text-white' : 'bg-mist-2 text-muted',
+              )}
+            >
               {item.count}
             </span>
           ) : null}

@@ -187,6 +187,11 @@ export interface TestDriveResponse {
   id: string;
   leadId: string;
   customerId: string;
+  customer?: {
+    id: string;
+    fullName: string;
+    phone: string;
+  } | null;
   salesStaffId: string;
   vin: string;
   appointmentDate: string;
@@ -202,6 +207,19 @@ export interface CreateTestDriveRequest {
   vin: string;
   appointmentDate: string;
   licenseImageUrl: string;
+}
+
+export interface PatchTestDriveRequest {
+  vin?: string;
+  appointmentDate?: string;
+  licenseImageUrl?: string;
+}
+
+export interface LicenseImageUploadResponse {
+  imageId: string;
+  licenseImageUrl: string;
+  contentType: 'image/jpeg' | 'image/png';
+  sizeBytes: number;
 }
 
 export interface QuotationResponse {

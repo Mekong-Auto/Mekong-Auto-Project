@@ -1,9 +1,11 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useState, type FormEvent } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Database, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import { demoCustomers } from '../../features/sales/data/demo-customers';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
@@ -258,7 +260,7 @@ function CustomerActivityDialog({ lead, onClose }: { lead: LeadResponse; onClose
           </h2>
           <label className="block text-[11px] font-bold text-ink">
             Loại tương tác
-            <select
+            <DropdownSelect
               value={activityType}
               onChange={(event) => {
                 const value = event.target.value;
@@ -271,7 +273,7 @@ function CustomerActivityDialog({ lead, onClose }: { lead: LeadResponse; onClose
               <option value="NOTE">Ghi chú</option>
               <option value="CALL">Gọi điện</option>
               <option value="FOLLOW_UP">Nhắc chăm sóc</option>
-            </select>
+            </DropdownSelect>
           </label>
           <label className="block text-[11px] font-bold text-ink">
             Nội dung
@@ -294,12 +296,13 @@ function CustomerActivityDialog({ lead, onClose }: { lead: LeadResponse; onClose
           </label>
           <label className="block text-[11px] font-bold text-ink">
             Lịch nhắc tiếp theo <span className="font-normal text-muted">(không bắt buộc)</span>
-            <input
-              required={activityType === 'FOLLOW_UP'}
-              type="datetime-local"
+            <DatePicker
+              mode="datetime"
               value={nextActionAt}
-              onChange={(e) => setNextActionAt(e.target.value)}
-              className={fieldClass}
+              onChange={setNextActionAt}
+              required={activityType === 'FOLLOW_UP'}
+              ariaLabel="Lịch nhắc tiếp theo"
+              className="mt-1.5"
             />
           </label>
           {validationError ? (
@@ -370,6 +373,13 @@ export function CustomerProfilePage({
     : (customerLeadsQuery.data?.items ?? []);
   const latestLead =
     [...customerLeads].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null;
+  const testDriveLead =
+    [...customerLeads]
+      .filter(
+        (lead) =>
+          lead.assignedSalesStaffId && lead.status !== 'WON' && lead.status !== 'LOST',
+      )
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null;
   const activityQueries = useQueries({
     queries: customerLeads.map((lead) => ({
       queryKey: ['sales', 'lead-activities', user?.id, lead.id],
@@ -786,12 +796,18 @@ export function CustomerProfilePage({
                 <p className="p-4 text-[12px] text-muted">Chưa có lịch lái thử.</p>
               )}
               <div className="border-t border-line p-4">
-                <Link
-                  to={`/staff/sales/leads?customerId=${encodeURIComponent(customerId)}`}
-                  className="text-[11.5px] font-bold text-brand-700 hover:underline"
-                >
-                  Mở Lead để đặt lịch lái thử
-                </Link>
+                {canWrite && !demoOnly ? (
+                  <Link
+                    to={
+                      testDriveLead
+                        ? `/staff/sales/test-drives?leadId=${encodeURIComponent(testDriveLead.id)}&new=1`
+                        : '/staff/sales/test-drives?new=1'
+                    }
+                    className="text-[11.5px] font-bold text-brand-700 hover:underline"
+                  >
+                    Đặt lịch lái thử
+                  </Link>
+                ) : null}
               </div>
             </Card>
           ) : null}
