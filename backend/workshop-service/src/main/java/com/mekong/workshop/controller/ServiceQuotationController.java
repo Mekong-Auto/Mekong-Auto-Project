@@ -55,6 +55,7 @@ public class ServiceQuotationController {
             @PathVariable(name = "jobCardId") UUID jobCardId,
             @RequestParam(name = "partsCost", defaultValue = "0") BigDecimal partsCost,
             @RequestParam(name = "taxRate", defaultValue = "0.10") BigDecimal taxRate) {
+        quotationService.validateQuotationInputs(partsCost, taxRate);
         return quotationService.generate(jobCardId, partsCost, taxRate);
     }
 

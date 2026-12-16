@@ -34,6 +34,7 @@ import java.util.Comparator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.exception.InvalidRequestException;
 
 @Service
 public class ServiceQuotationService {
@@ -79,11 +80,9 @@ public class ServiceQuotationService {
 
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
+        validateQuotationInputs(partsCost, taxRate);
         BigDecimal safePartsCost = partsCost == null ? BigDecimal.ZERO : partsCost;
         BigDecimal safeTaxRate = taxRate == null ? BigDecimal.ZERO : taxRate;
-        validatePartsCost(safePartsCost);
-        validateTaxRate(safeTaxRate);
-
         com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
@@ -140,6 +139,17 @@ public class ServiceQuotationService {
         quotation.setStatus("DRAFT");
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         return quotationRepository.save(quotation);
+    }
+
+    public void validateQuotationInputs(BigDecimal partsCost, BigDecimal taxRate) {
+        if (partsCost != null && partsCost.signum() < 0) {
+            throw new InvalidRequestException(
+                    "QUOTATION_PARTS_COST_INVALID", "Tổng tiền phụ tùng không được âm.");
+        }
+        if (taxRate != null && (taxRate.signum() < 0 || taxRate.compareTo(BigDecimal.ONE) > 0)) {
+            throw new InvalidRequestException(
+                    "QUOTATION_TAX_RATE_INVALID", "Thuế suất phải nằm trong khoảng từ 0 đến 1.");
+        }
     }
 
     public List<ServiceQuotation> getByJobCard(UUID jobCardId, UUID customerId) {

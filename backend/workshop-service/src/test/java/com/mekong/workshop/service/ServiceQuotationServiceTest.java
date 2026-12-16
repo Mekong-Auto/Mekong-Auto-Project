@@ -7,6 +7,7 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.exception.InvalidRequestException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -98,17 +99,17 @@ class ServiceQuotationServiceTest {
     }
 
     @Test
-    void rejectsNegativePartsCostAndTaxRatesOutsideZeroToOne() {
+    void rejectsNegativePartsCostAndTaxRatesOutsideZeroToOneBeforeDatabaseAccess() {
         UUID jobCardId = UUID.randomUUID();
 
-        BusinessException negativeParts = assertThrows(BusinessException.class,
+        InvalidRequestException negativeParts = assertThrows(InvalidRequestException.class,
                 () -> service.generate(jobCardId, new BigDecimal("-0.01"), new BigDecimal("0.10")));
         assertEquals("QUOTATION_PARTS_COST_INVALID", negativeParts.getCode());
 
         for (BigDecimal invalidTax : List.of(new BigDecimal("-0.01"), new BigDecimal("1.01"))) {
-            BusinessException invalidRate = assertThrows(BusinessException.class,
+            InvalidRequestException exception = assertThrows(InvalidRequestException.class,
                     () -> service.generate(jobCardId, BigDecimal.ZERO, invalidTax));
-            assertEquals("QUOTATION_TAX_RATE_INVALID", invalidRate.getCode());
+            assertEquals("QUOTATION_TAX_RATE_INVALID", exception.getCode());
         }
 
         verifyNoInteractions(jobCardRepository, jobTaskRepository, quotationRepository);
