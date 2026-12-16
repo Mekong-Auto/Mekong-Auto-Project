@@ -56,12 +56,15 @@ import { hapticLight, hapticSelection } from '../utils/haptics';
 const DOCK_BAR_PAD = 5;
 const SEGMENT_PAD = 4;
 
-// Buoyant iOS 26-inspired Liquid Glass spring dynamics (UI-thread worklet constants)
-const LIQUID_SLIDE_SPRING = { damping: 14, stiffness: 185, mass: 0.82 } as const;
-const LIQUID_LIFT_SPRING = { damping: 11.5, stiffness: 225, mass: 0.68 } as const;
-const LIQUID_SETTLE_SPRING = { damping: 12.5, stiffness: 165, mass: 0.86 } as const;
-const LIQUID_JELLY_SPRING = { damping: 9.5, stiffness: 165, mass: 0.72 } as const;
-const LIQUID_FLOAT_Y_SPRING = { damping: 11, stiffness: 180, mass: 0.75 } as const;
+// Buoyant water-droplet Liquid Glass spring dynamics (UI-thread worklet constants)
+// Coupled spring-mass tracking + underdamped volume-preserving squash & stretch
+const LIQUID_DRAG_FOLLOW_SPRING = { damping: 12.5, stiffness: 265, mass: 0.72 } as const;
+const LIQUID_RELEASE_SPRING = { damping: 11, stiffness: 170, mass: 0.86 } as const;
+const LIQUID_LIFT_SPRING = { damping: 9, stiffness: 215, mass: 0.68 } as const;
+const LIQUID_SETTLE_SPRING = { damping: 10.5, stiffness: 155, mass: 0.88 } as const;
+const LIQUID_JELLY_SPRING = { damping: 7, stiffness: 215, mass: 0.65 } as const;
+const LIQUID_TILT_SPRING = { damping: 8.5, stiffness: 190, mass: 0.7 } as const;
+const LIQUID_FLOAT_Y_SPRING = { damping: 9, stiffness: 180, mass: 0.72 } as const;
 
 function rubberBand(offset: number, maxStretch: number): number {
   'worklet';
@@ -408,11 +411,13 @@ export function AnimatedDockTabs<T extends string>({
   const maxX = Math.max(0, (tabCount - 1) * slotWidth);
 
   const indicatorX = useSharedValue(0);
+  const fingerTargetX = useSharedValue(0);
   const dragOriginX = useSharedValue(0);
   const dragOffsetY = useSharedValue(0);
   const dragProgress = useSharedValue(0);
-  const jellyVelocity = useSharedValue(0);
-  const rubberStretch = useSharedValue(0);
+  const jellyStretch = useSharedValue(0);
+  const plumpRipple = useSharedValue(0);
+  const dragTilt = useSharedValue(0);
   const lastHoveredIdx = useSharedValue(activeIndex);
   const lastDrivenIndex = useSharedValue(-1);
   const prevSlotWidth = useSharedValue(0);
@@ -441,6 +446,7 @@ export function AnimatedDockTabs<T extends string>({
       const targetX = targetIndex * slotWidth;
       lastDrivenIndex.set(targetIndex);
       lastHoveredIdx.set(targetIndex);
+      fingerTargetX.set(targetX);
 
       if (reducedMotion) {
         indicatorX.set(targetX);
@@ -448,34 +454,57 @@ export function AnimatedDockTabs<T extends string>({
       }
 
       const delta = targetX - indicatorX.get();
-      indicatorX.set(withSpring(targetX, LIQUID_SLIDE_SPRING));
+      indicatorX.set(withSpring(targetX, LIQUID_RELEASE_SPRING));
 
       if (Math.abs(delta) > 4) {
         const dir = delta >= 0 ? 1 : -1;
-        const pulseAmp = Math.min(0.92, Math.max(0.48, Math.abs(delta) / 145));
+        const pulseAmp = Math.min(0.95, Math.max(0.55, Math.abs(delta) / 135));
         dragProgress.set(
           withSequence(
-            withTiming(0.96, { duration: 125, easing: Easing.out(Easing.cubic) }),
+            withTiming(1.04, { duration: 120, easing: Easing.out(Easing.cubic) }),
             withSpring(0, LIQUID_SETTLE_SPRING),
           ),
         );
-        jellyVelocity.set(
+        jellyStretch.set(
           withSequence(
-            withTiming(dir * pulseAmp, { duration: 105, easing: Easing.out(Easing.cubic) }),
+            withTiming(pulseAmp, { duration: 100, easing: Easing.out(Easing.cubic) }),
             withSpring(0, LIQUID_JELLY_SPRING),
           ),
         );
+        dragTilt.set(
+          withSequence(
+            withTiming(dir * pulseAmp, { duration: 100, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_TILT_SPRING),
+          ),
+        );
       } else if (dragProgress.get() < 0.2) {
-        // Gentle floating cushion when re-tapping the active tab (skip if onBegin already lifted it)
+        // Gentle plump water-droplet cushion when re-tapping the active tab
         dragProgress.set(
           withSequence(
-            withTiming(0.46, { duration: 95, easing: Easing.out(Easing.cubic) }),
+            withTiming(0.52, { duration: 95, easing: Easing.out(Easing.cubic) }),
             withSpring(0, LIQUID_SETTLE_SPRING),
+          ),
+        );
+        plumpRipple.set(
+          withSequence(
+            withTiming(-0.36, { duration: 85, easing: Easing.out(Easing.quad) }),
+            withSpring(0, LIQUID_JELLY_SPRING),
           ),
         );
       }
     },
-    [dragProgress, indicatorX, jellyVelocity, lastDrivenIndex, lastHoveredIdx, reducedMotion, slotWidth],
+    [
+      dragProgress,
+      dragTilt,
+      fingerTargetX,
+      indicatorX,
+      jellyStretch,
+      lastDrivenIndex,
+      lastHoveredIdx,
+      plumpRipple,
+      reducedMotion,
+      slotWidth,
+    ],
   );
 
   useEffect(() => {
@@ -485,6 +514,7 @@ export function AnimatedDockTabs<T extends string>({
       prevSlotWidth.set(slotWidth);
       lastDrivenIndex.set(activeIndex);
       lastHoveredIdx.set(activeIndex);
+      fingerTargetX.set(target);
       indicatorX.set(target);
       return;
     }
@@ -492,7 +522,16 @@ export function AnimatedDockTabs<T extends string>({
       return;
     }
     launchBuoyantJump(activeIndex);
-  }, [activeIndex, indicatorX, lastDrivenIndex, lastHoveredIdx, launchBuoyantJump, prevSlotWidth, slotWidth]);
+  }, [
+    activeIndex,
+    fingerTargetX,
+    indicatorX,
+    lastDrivenIndex,
+    lastHoveredIdx,
+    launchBuoyantJump,
+    prevSlotWidth,
+    slotWidth,
+  ]);
 
   const commitIndex = useCallback(
     (index: number) => {
@@ -547,8 +586,15 @@ export function AnimatedDockTabs<T extends string>({
             ? currentX
             : Math.min(Math.max(touchLocalX - slotWidth / 2, 0), maxX);
           dragOriginX.set(origin);
+          fingerTargetX.set(origin);
           if (touchedInsideBubble && !reducedMotion) {
             dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
+            plumpRipple.set(
+              withSequence(
+                withTiming(-0.34, { duration: 75, easing: Easing.out(Easing.quad) }),
+                withSpring(0, LIQUID_JELLY_SPRING),
+              ),
+            );
           }
         })
         .onStart(() => {
@@ -556,8 +602,9 @@ export function AnimatedDockTabs<T extends string>({
           if (slotWidth <= 0) return;
           isPanActive.set(true);
           const origin = dragOriginX.get();
+          fingerTargetX.set(origin);
           if (Math.abs(indicatorX.get() - origin) > 2) {
-            indicatorX.set(reducedMotion ? origin : withSpring(origin, LIQUID_SLIDE_SPRING));
+            indicatorX.set(reducedMotion ? origin : withSpring(origin, LIQUID_DRAG_FOLLOW_SPRING));
           }
           if (!reducedMotion) {
             dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
@@ -576,26 +623,49 @@ export function AnimatedDockTabs<T extends string>({
           let nextX = rawX;
           let edgeRatio = 0;
           if (rawX < 0) {
-            nextX = reducedMotion ? 0 : rubberBand(rawX, 16);
-            edgeRatio = reducedMotion ? 0 : Math.min(Math.abs(rawX) / 68, 1);
+            nextX = reducedMotion ? 0 : rubberBand(rawX, 18);
+            edgeRatio = reducedMotion ? 0 : Math.min(Math.abs(rawX) / 62, 1);
           } else if (rawX > maxX) {
             const over = rawX - maxX;
-            nextX = reducedMotion ? maxX : maxX + rubberBand(over, 16);
-            edgeRatio = reducedMotion ? 0 : Math.min(over / 68, 1);
+            nextX = reducedMotion ? maxX : maxX + rubberBand(over, 18);
+            edgeRatio = reducedMotion ? 0 : Math.min(over / 62, 1);
           }
 
-          const curX = indicatorX.get();
-          const followX =
-            !reducedMotion && Math.abs(nextX - curX) > 36
-              ? curX + (nextX - curX) * 0.44
-              : nextX;
-          indicatorX.set(followX);
+          fingerTargetX.set(nextX);
 
-          if (!reducedMotion) {
-            const targetV = Math.max(-1, Math.min(1, e.velocityX / 1050));
-            jellyVelocity.set(jellyVelocity.get() * 0.58 + targetV * 0.42);
-            rubberStretch.set(edgeRatio);
-            dragOffsetY.set(rubberBand(e.translationY * 0.34, 6.5));
+          if (reducedMotion) {
+            indicatorX.set(nextX);
+          } else {
+            // Spring-mass droplet follows thumb with buoyant liquid inertia
+            indicatorX.set(withSpring(nextX, LIQUID_DRAG_FOLLOW_SPRING));
+
+            // Coupled elastic tension + velocity drives underdamped water-drop stretch/squash;
+            // auto-rebounds into a plump jiggle the instant the thumb brakes or pauses mid-bar
+            const lagDist = Math.abs(nextX - indicatorX.get());
+            const pullTension = Math.min(lagDist / 24, 1);
+            const speedTension = Math.min(Math.abs(e.velocityX) / 760, 1);
+            const targetStretch = Math.min(1.1, Math.max(pullTension, speedTension) + edgeRatio * 0.55);
+            if (targetStretch < jellyStretch.get() - 0.1) {
+              jellyStretch.set(withSpring(targetStretch, LIQUID_JELLY_SPRING));
+            } else {
+              jellyStretch.set(
+                withSequence(
+                  withTiming(targetStretch, { duration: 50 }),
+                  withSpring(0, LIQUID_JELLY_SPRING),
+                ),
+              );
+            }
+
+            const targetTilt = Math.max(-1, Math.min(1, e.velocityX / 700));
+            dragTilt.set(
+              withSequence(
+                withTiming(targetTilt, { duration: 55 }),
+                withSpring(0, LIQUID_TILT_SPRING),
+              ),
+            );
+
+            const targetFloatY = rubberBand(e.translationY * 0.52, 10.5);
+            dragOffsetY.set(withSpring(targetFloatY, LIQUID_FLOAT_Y_SPRING));
           }
 
           const clampedX = Math.min(Math.max(rawX, 0), maxX);
@@ -605,6 +675,15 @@ export function AnimatedDockTabs<T extends string>({
           );
           if (hovered !== lastHoveredIdx.get()) {
             lastHoveredIdx.set(hovered);
+            if (!reducedMotion) {
+              // Soft dewdrop plump-ripple each time the glass glides over an icon
+              plumpRipple.set(
+                withSequence(
+                  withTiming(-0.34, { duration: 70, easing: Easing.out(Easing.quad) }),
+                  withSpring(0, LIQUID_JELLY_SPRING),
+                ),
+              );
+            }
             scheduleOnRN(triggerBoundaryTick);
           }
         })
@@ -612,7 +691,7 @@ export function AnimatedDockTabs<T extends string>({
           'worklet';
           if (slotWidth <= 0) return;
           const projectedX = Math.min(
-            Math.max(indicatorX.get() + e.velocityX * 0.095, 0),
+            Math.max(fingerTargetX.get() + e.velocityX * 0.105, 0),
             maxX,
           );
           let targetIdx = Math.min(
@@ -623,13 +702,14 @@ export function AnimatedDockTabs<T extends string>({
             Math.max(Math.round(dragOriginX.get() / slotWidth), 0),
             tabCount - 1,
           );
-          if (targetIdx === startIdx && Math.abs(e.velocityX) > 360) {
+          if (targetIdx === startIdx && Math.abs(e.velocityX) > 340) {
             targetIdx = Math.min(
               Math.max(startIdx + (e.velocityX > 0 ? 1 : -1), 0),
               tabCount - 1,
             );
           }
           const targetX = targetIdx * slotWidth;
+          fingerTargetX.set(targetX);
           lastDrivenIndex.set(targetIdx);
           lastHoveredIdx.set(targetIdx);
           if (reducedMotion) {
@@ -637,9 +717,16 @@ export function AnimatedDockTabs<T extends string>({
           } else {
             indicatorX.set(
               withSpring(targetX, {
-                ...LIQUID_SLIDE_SPRING,
+                ...LIQUID_RELEASE_SPRING,
                 velocity: e.velocityX,
               }),
+            );
+            // Juicy landing plump-rebound as the water droplet settles into the tab
+            plumpRipple.set(
+              withSequence(
+                withTiming(-0.32, { duration: 85, easing: Easing.out(Easing.quad) }),
+                withSpring(0, LIQUID_JELLY_SPRING),
+              ),
             );
           }
           scheduleOnRN(commitIndex, targetIdx);
@@ -650,8 +737,8 @@ export function AnimatedDockTabs<T extends string>({
           isPanActive.set(false);
           touchedBubbleOnBegin.set(false);
           if (!shouldSettle) return;
-          jellyVelocity.set(withSpring(0, LIQUID_JELLY_SPRING));
-          rubberStretch.set(withSpring(0, LIQUID_SETTLE_SPRING));
+          jellyStretch.set(withSpring(0, LIQUID_JELLY_SPRING));
+          dragTilt.set(withSpring(0, LIQUID_TILT_SPRING));
           dragOffsetY.set(withSpring(0, LIQUID_FLOAT_Y_SPRING));
           dragProgress.set(withSpring(0, LIQUID_SETTLE_SPRING));
         }),
@@ -660,14 +747,16 @@ export function AnimatedDockTabs<T extends string>({
       dragOffsetY,
       dragOriginX,
       dragProgress,
+      dragTilt,
+      fingerTargetX,
       indicatorX,
       isPanActive,
-      jellyVelocity,
+      jellyStretch,
       lastDrivenIndex,
       lastHoveredIdx,
       maxX,
+      plumpRipple,
       reducedMotion,
-      rubberStretch,
       slotWidth,
       tabCount,
       touchedBubbleOnBegin,
@@ -686,7 +775,7 @@ export function AnimatedDockTabs<T extends string>({
   const restBubbleStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     const clampedDp = Math.max(0, dp);
-    const settleCushion = dp < 0 ? 1 + dp * 0.1 : 1;
+    const settleCushion = dp < 0 ? 1 + dp * 0.14 : 1;
     const opacity = reduceTransparency
       ? 1
       : interpolate(clampedDp, [0, 0.2], [1, 0.04], Extrapolation.CLAMP);
@@ -701,41 +790,44 @@ export function AnimatedDockTabs<T extends string>({
     opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.2], [1, 0], Extrapolation.CLAMP),
   }), [dragProgress]);
 
-  // Layer 3 (ABOVE tab icons/text, zIndex 10): Buoyant, Crystal-Clear 3D Overflowing Liquid Glass Loupe
+  // Layer 3 (ABOVE tab icons/text, zIndex 10): Plump, Buoyant, Crystal-Clear 3D Water-Droplet Loupe
   // used ONLY during touch/drag/tap-glide (stays at 0.04 at rest so icons stay razor sharp & glass stays warm).
   const dragLoupeStyle = useAnimatedStyle(() => {
     const clampedDp = Math.max(0, dragProgress.get());
-    const absV = Math.abs(jellyVelocity.get());
-    const edge = Math.abs(rubberStretch.get());
-    const scaleX = 1 + clampedDp * 0.15 + absV * 0.15 + edge * 0.1;
-    const scaleY = Math.max(0.88, 1 + clampedDp * 0.4 - absV * 0.09 - edge * 0.06);
-    const translateY = dragOffsetY.get() - clampedDp * 1.8;
+    const deform = jellyStretch.get() + plumpRipple.get();
+    const tilt = dragTilt.get();
+    // Volume-preserving liquid squash & stretch: plump base + elastic stretch/squash + fluid tilt
+    const scaleX = Math.max(0.88, 1 + clampedDp * 0.1 + deform * 0.26);
+    const scaleY = Math.max(0.88, 1 + clampedDp * 0.48 - deform * 0.18);
+    const translateY = dragOffsetY.get() - clampedDp * 2.8;
+    const rotateDeg = tilt * 2.3 * Math.min(1, clampedDp);
     const opacity = interpolate(clampedDp, [0, 0.18, 1], [0.04, 0.96, 1], Extrapolation.CLAMP);
     return {
       opacity,
       transform: [
         { translateX: indicatorX.get() },
         { translateY },
+        { rotate: `${rotateDeg}deg` },
         { scaleX },
         { scaleY },
       ],
     };
-  }, [dragOffsetY, dragProgress, indicatorX, jellyVelocity, rubberStretch]);
+  }, [dragOffsetY, dragProgress, dragTilt, indicatorX, jellyStretch, plumpRipple]);
 
   // Crystal specular meniscus + Fresnel rim strictly visible during drag/glide (0 at rest)
   const dragRimStyle = useAnimatedStyle(() => ({
     opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.18, 1], [0, 0.94, 1], Extrapolation.CLAMP),
   }), [dragProgress]);
 
-  // Dynamic moving specular glint shifting smoothly along the curved top rim with velocity
+  // Dynamic moving specular glint shifting smoothly along the curved water dome with tilt/velocity
   const dragGlintStyle = useAnimatedStyle(() => {
     const clampedDp = Math.max(0, dragProgress.get());
-    const shiftX = jellyVelocity.get() * 14;
+    const shiftX = dragTilt.get() * 17;
     return {
-      opacity: interpolate(clampedDp, [0, 0.25, 1], [0, 0.72, 1], Extrapolation.CLAMP),
+      opacity: interpolate(clampedDp, [0, 0.25, 1], [0, 0.76, 1], Extrapolation.CLAMP),
       transform: [{ translateX: shiftX }],
     };
-  }, [dragProgress, jellyVelocity]);
+  }, [dragProgress, dragTilt]);
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -883,12 +975,13 @@ export function AnimatedDockTabs<T extends string>({
           })}
         </View>
 
-        {/* Layer 3 (TOP, zIndex 10): Sparkling Crystal-Clear 3D Overflowing Liquid Glass Loupe */}
+        {/* Layer 3 (TOP, zIndex 10): Plump Crystal-Clear 3D Water-Droplet Liquid Glass Loupe */}
         {!reduceTransparency && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[
               styles.slidingSlot,
+              styles.loupePillRadius,
               styles.lensTopLayer,
               styles.loupePopShadow,
               { width: slotWidth },
@@ -901,14 +994,15 @@ export function AnimatedDockTabs<T extends string>({
                 isInteractive
                 colorScheme="light"
                 glassEffectStyle="clear"
-                style={styles.bubbleNativeGlass}
+                style={[styles.bubbleNativeGlass, styles.loupePillRadius]}
               />
             )}
-            {/* Crystal specular meniscus + left/right Fresnel wall refraction + dynamic moving glint */}
+            {/* Crystal specular meniscus + left/right Fresnel wall refraction + convex dome glints */}
             <Animated.View
               pointerEvents="none"
               style={[
                 styles.bubbleCrystalRim,
+                styles.loupePillRadius,
                 useOpticalGlass && styles.loupeOpticalVeil,
                 dragRimStyle,
               ]}
@@ -940,11 +1034,12 @@ export function AnimatedDockTabs<T extends string>({
                   <Defs>
                     <RadialGradient id={`dockLoupeGlint-${dockUid}`} cx="50%" cy="32%" rx="44%" ry="46%">
                       <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.38" />
+                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.40" />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                   </Defs>
-                  <Ellipse cx="60" cy="6" rx="46" ry="6" fill={`url(#dockLoupeGlint-${dockUid})`} />
+                  <Ellipse cx="60" cy="6" rx="44" ry="6.2" fill={`url(#dockLoupeGlint-${dockUid})`} />
+                  <Ellipse cx="32" cy="10.5" rx="7.5" ry="2.1" fill="#FFFFFF" fillOpacity="0.62" />
                 </Svg>
               </Animated.View>
             </Animated.View>
@@ -1147,11 +1242,13 @@ export function SlidingSegmentControl<T extends string>({
   const maxX = Math.max(0, (optionCount - 1) * slotWidth);
 
   const slideX = useSharedValue(0);
+  const fingerTargetX = useSharedValue(0);
   const dragOriginX = useSharedValue(0);
   const dragOffsetY = useSharedValue(0);
   const dragProgress = useSharedValue(0);
-  const jellyVelocity = useSharedValue(0);
-  const rubberStretch = useSharedValue(0);
+  const jellyStretch = useSharedValue(0);
+  const plumpRipple = useSharedValue(0);
+  const dragTilt = useSharedValue(0);
   const lastHoveredIdx = useSharedValue(activeIndex);
   const lastDrivenIndex = useSharedValue(-1);
   const prevSlotWidth = useSharedValue(0);
@@ -1180,6 +1277,7 @@ export function SlidingSegmentControl<T extends string>({
       const targetX = targetIndex * slotWidth;
       lastDrivenIndex.set(targetIndex);
       lastHoveredIdx.set(targetIndex);
+      fingerTargetX.set(targetX);
 
       if (reducedMotion) {
         slideX.set(targetX);
@@ -1187,33 +1285,56 @@ export function SlidingSegmentControl<T extends string>({
       }
 
       const delta = targetX - slideX.get();
-      slideX.set(withSpring(targetX, LIQUID_SLIDE_SPRING));
+      slideX.set(withSpring(targetX, LIQUID_RELEASE_SPRING));
 
       if (Math.abs(delta) > 4) {
         const dir = delta >= 0 ? 1 : -1;
-        const pulseAmp = Math.min(0.88, Math.max(0.45, Math.abs(delta) / 160));
+        const pulseAmp = Math.min(0.92, Math.max(0.5, Math.abs(delta) / 150));
         dragProgress.set(
           withSequence(
-            withTiming(0.92, { duration: 120, easing: Easing.out(Easing.cubic) }),
+            withTiming(1.02, { duration: 120, easing: Easing.out(Easing.cubic) }),
             withSpring(0, LIQUID_SETTLE_SPRING),
           ),
         );
-        jellyVelocity.set(
+        jellyStretch.set(
           withSequence(
-            withTiming(dir * pulseAmp, { duration: 105, easing: Easing.out(Easing.cubic) }),
+            withTiming(pulseAmp, { duration: 100, easing: Easing.out(Easing.cubic) }),
             withSpring(0, LIQUID_JELLY_SPRING),
+          ),
+        );
+        dragTilt.set(
+          withSequence(
+            withTiming(dir * pulseAmp, { duration: 100, easing: Easing.out(Easing.cubic) }),
+            withSpring(0, LIQUID_TILT_SPRING),
           ),
         );
       } else if (dragProgress.get() < 0.2) {
         dragProgress.set(
           withSequence(
-            withTiming(0.44, { duration: 95, easing: Easing.out(Easing.cubic) }),
+            withTiming(0.48, { duration: 95, easing: Easing.out(Easing.cubic) }),
             withSpring(0, LIQUID_SETTLE_SPRING),
+          ),
+        );
+        plumpRipple.set(
+          withSequence(
+            withTiming(-0.34, { duration: 85, easing: Easing.out(Easing.quad) }),
+            withSpring(0, LIQUID_JELLY_SPRING),
           ),
         );
       }
     },
-    [dragProgress, jellyVelocity, lastDrivenIndex, lastHoveredIdx, reducedMotion, slideX, slotWidth],
+    [
+      dragProgress,
+      dragTilt,
+      fingerTargetX,
+      jellyStretch,
+      lastDrivenIndex,
+      lastHoveredIdx,
+      plumpRipple,
+      reducedMotion,
+      slideX,
+      slotWidth,
+    ],
   );
 
   useEffect(() => {
@@ -1223,6 +1344,7 @@ export function SlidingSegmentControl<T extends string>({
       prevSlotWidth.set(slotWidth);
       lastDrivenIndex.set(activeIndex);
       lastHoveredIdx.set(activeIndex);
+      fingerTargetX.set(target);
       slideX.set(target);
       return;
     }
@@ -1230,7 +1352,16 @@ export function SlidingSegmentControl<T extends string>({
       return;
     }
     launchBuoyantJump(activeIndex);
-  }, [activeIndex, lastDrivenIndex, lastHoveredIdx, launchBuoyantJump, prevSlotWidth, slideX, slotWidth]);
+  }, [
+    activeIndex,
+    fingerTargetX,
+    lastDrivenIndex,
+    lastHoveredIdx,
+    launchBuoyantJump,
+    prevSlotWidth,
+    slideX,
+    slotWidth,
+  ]);
 
   const commitIndex = useCallback(
     (index: number) => {
@@ -1285,8 +1416,15 @@ export function SlidingSegmentControl<T extends string>({
             ? currentX
             : Math.min(Math.max(touchLocalX - slotWidth / 2, 0), maxX);
           dragOriginX.set(origin);
+          fingerTargetX.set(origin);
           if (touchedInsideBubble && !reducedMotion) {
             dragProgress.set(withSpring(1, LIQUID_LIFT_SPRING));
+            plumpRipple.set(
+              withSequence(
+                withTiming(-0.32, { duration: 75, easing: Easing.out(Easing.quad) }),
+                withSpring(0, LIQUID_JELLY_SPRING),
+              ),
+            );
           }
         })
         .onStart(() => {
@@ -1294,8 +1432,9 @@ export function SlidingSegmentControl<T extends string>({
           if (slotWidth <= 0) return;
           isPanActive.set(true);
           const origin = dragOriginX.get();
+          fingerTargetX.set(origin);
           if (Math.abs(slideX.get() - origin) > 2) {
-            slideX.set(reducedMotion ? origin : withSpring(origin, LIQUID_SLIDE_SPRING));
+            slideX.set(reducedMotion ? origin : withSpring(origin, LIQUID_DRAG_FOLLOW_SPRING));
           }
           const startIdx = Math.min(
             Math.max(Math.round(origin / slotWidth), 0),
@@ -1314,26 +1453,46 @@ export function SlidingSegmentControl<T extends string>({
           let nextX = rawX;
           let edgeRatio = 0;
           if (rawX < 0) {
-            nextX = reducedMotion ? 0 : rubberBand(rawX, 14);
-            edgeRatio = reducedMotion ? 0 : Math.min(Math.abs(rawX) / 64, 1);
+            nextX = reducedMotion ? 0 : rubberBand(rawX, 16);
+            edgeRatio = reducedMotion ? 0 : Math.min(Math.abs(rawX) / 60, 1);
           } else if (rawX > maxX) {
             const over = rawX - maxX;
-            nextX = reducedMotion ? maxX : maxX + rubberBand(over, 14);
-            edgeRatio = reducedMotion ? 0 : Math.min(over / 64, 1);
+            nextX = reducedMotion ? maxX : maxX + rubberBand(over, 16);
+            edgeRatio = reducedMotion ? 0 : Math.min(over / 60, 1);
           }
 
-          const curX = slideX.get();
-          const followX =
-            !reducedMotion && Math.abs(nextX - curX) > 36
-              ? curX + (nextX - curX) * 0.44
-              : nextX;
-          slideX.set(followX);
+          fingerTargetX.set(nextX);
 
-          if (!reducedMotion) {
-            const targetV = Math.max(-1, Math.min(1, e.velocityX / 1050));
-            jellyVelocity.set(jellyVelocity.get() * 0.58 + targetV * 0.42);
-            rubberStretch.set(edgeRatio);
-            dragOffsetY.set(rubberBand(e.translationY * 0.24, 4.5));
+          if (reducedMotion) {
+            slideX.set(nextX);
+          } else {
+            slideX.set(withSpring(nextX, LIQUID_DRAG_FOLLOW_SPRING));
+
+            const lagDist = Math.abs(nextX - slideX.get());
+            const pullTension = Math.min(lagDist / 24, 1);
+            const speedTension = Math.min(Math.abs(e.velocityX) / 760, 1);
+            const targetStretch = Math.min(1.06, Math.max(pullTension, speedTension) + edgeRatio * 0.5);
+            if (targetStretch < jellyStretch.get() - 0.1) {
+              jellyStretch.set(withSpring(targetStretch, LIQUID_JELLY_SPRING));
+            } else {
+              jellyStretch.set(
+                withSequence(
+                  withTiming(targetStretch, { duration: 50 }),
+                  withSpring(0, LIQUID_JELLY_SPRING),
+                ),
+              );
+            }
+
+            const targetTilt = Math.max(-1, Math.min(1, e.velocityX / 700));
+            dragTilt.set(
+              withSequence(
+                withTiming(targetTilt, { duration: 55 }),
+                withSpring(0, LIQUID_TILT_SPRING),
+              ),
+            );
+
+            const targetFloatY = rubberBand(e.translationY * 0.38, 7.5);
+            dragOffsetY.set(withSpring(targetFloatY, LIQUID_FLOAT_Y_SPRING));
           }
 
           const clampedX = Math.min(Math.max(rawX, 0), maxX);
@@ -1343,6 +1502,14 @@ export function SlidingSegmentControl<T extends string>({
           );
           if (hovered !== lastHoveredIdx.get()) {
             lastHoveredIdx.set(hovered);
+            if (!reducedMotion) {
+              plumpRipple.set(
+                withSequence(
+                  withTiming(-0.32, { duration: 70, easing: Easing.out(Easing.quad) }),
+                  withSpring(0, LIQUID_JELLY_SPRING),
+                ),
+              );
+            }
             scheduleOnRN(triggerBoundaryTick);
           }
         })
@@ -1350,7 +1517,7 @@ export function SlidingSegmentControl<T extends string>({
           'worklet';
           if (slotWidth <= 0) return;
           const projectedX = Math.min(
-            Math.max(slideX.get() + e.velocityX * 0.095, 0),
+            Math.max(fingerTargetX.get() + e.velocityX * 0.105, 0),
             maxX,
           );
           let targetIdx = Math.min(
@@ -1361,13 +1528,14 @@ export function SlidingSegmentControl<T extends string>({
             Math.max(Math.round(dragOriginX.get() / slotWidth), 0),
             optionCount - 1,
           );
-          if (targetIdx === startIdx && Math.abs(e.velocityX) > 360) {
+          if (targetIdx === startIdx && Math.abs(e.velocityX) > 340) {
             targetIdx = Math.min(
               Math.max(startIdx + (e.velocityX > 0 ? 1 : -1), 0),
               optionCount - 1,
             );
           }
           const targetX = targetIdx * slotWidth;
+          fingerTargetX.set(targetX);
           lastDrivenIndex.set(targetIdx);
           lastHoveredIdx.set(targetIdx);
           if (reducedMotion) {
@@ -1375,9 +1543,15 @@ export function SlidingSegmentControl<T extends string>({
           } else {
             slideX.set(
               withSpring(targetX, {
-                ...LIQUID_SLIDE_SPRING,
+                ...LIQUID_RELEASE_SPRING,
                 velocity: e.velocityX,
               }),
+            );
+            plumpRipple.set(
+              withSequence(
+                withTiming(-0.3, { duration: 85, easing: Easing.out(Easing.quad) }),
+                withSpring(0, LIQUID_JELLY_SPRING),
+              ),
             );
           }
           scheduleOnRN(commitIndex, targetIdx);
@@ -1388,8 +1562,8 @@ export function SlidingSegmentControl<T extends string>({
           isPanActive.set(false);
           touchedBubbleOnBegin.set(false);
           if (!shouldSettle) return;
-          jellyVelocity.set(withSpring(0, LIQUID_JELLY_SPRING));
-          rubberStretch.set(withSpring(0, LIQUID_SETTLE_SPRING));
+          jellyStretch.set(withSpring(0, LIQUID_JELLY_SPRING));
+          dragTilt.set(withSpring(0, LIQUID_TILT_SPRING));
           dragOffsetY.set(withSpring(0, LIQUID_FLOAT_Y_SPRING));
           dragProgress.set(withSpring(0, LIQUID_SETTLE_SPRING));
         }),
@@ -1398,14 +1572,16 @@ export function SlidingSegmentControl<T extends string>({
       dragOffsetY,
       dragOriginX,
       dragProgress,
+      dragTilt,
+      fingerTargetX,
       isPanActive,
-      jellyVelocity,
+      jellyStretch,
       lastDrivenIndex,
       lastHoveredIdx,
       maxX,
       optionCount,
+      plumpRipple,
       reducedMotion,
-      rubberStretch,
       slideX,
       slotWidth,
       touchedBubbleOnBegin,
@@ -1421,7 +1597,7 @@ export function SlidingSegmentControl<T extends string>({
   const restPillStyle = useAnimatedStyle(() => {
     const dp = dragProgress.get();
     const clampedDp = Math.max(0, dp);
-    const settleCushion = dp < 0 ? 1 + dp * 0.1 : 1;
+    const settleCushion = dp < 0 ? 1 + dp * 0.14 : 1;
     const opacity = reduceTransparency
       ? 1
       : interpolate(clampedDp, [0, 0.2], [1, 0.04], Extrapolation.CLAMP);
@@ -1435,25 +1611,27 @@ export function SlidingSegmentControl<T extends string>({
     opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.2], [1, 0], Extrapolation.CLAMP),
   }), [dragProgress]);
 
-  // Layer 3 (ABOVE labels, zIndex 10): Buoyant Crystal-Clear 3D Overflowing Loupe on drag/tap-glide
+  // Layer 3 (ABOVE labels, zIndex 10): Plump Crystal-Clear 3D Water-Droplet Loupe on drag/tap-glide
   const dragPillStyle = useAnimatedStyle(() => {
     const clampedDp = Math.max(0, dragProgress.get());
-    const absV = Math.abs(jellyVelocity.get());
-    const edge = Math.abs(rubberStretch.get());
-    const scaleX = 1 + clampedDp * 0.11 + absV * 0.13 + edge * 0.08;
-    const scaleY = Math.max(0.88, 1 + clampedDp * 0.34 - absV * 0.08 - edge * 0.05);
-    const translateY = dragOffsetY.get() - clampedDp * 1.4;
+    const deform = jellyStretch.get() + plumpRipple.get();
+    const tilt = dragTilt.get();
+    const scaleX = Math.max(0.88, 1 + clampedDp * 0.08 + deform * 0.22);
+    const scaleY = Math.max(0.88, 1 + clampedDp * 0.42 - deform * 0.16);
+    const translateY = dragOffsetY.get() - clampedDp * 2.4;
+    const rotateDeg = tilt * 1.6 * Math.min(1, clampedDp);
     const opacity = interpolate(clampedDp, [0, 0.18, 1], [0.04, 0.96, 1], Extrapolation.CLAMP);
     return {
       opacity,
       transform: [
         { translateX: slideX.get() },
         { translateY },
+        { rotate: `${rotateDeg}deg` },
         { scaleX },
         { scaleY },
       ],
     };
-  }, [dragOffsetY, dragProgress, jellyVelocity, rubberStretch, slideX]);
+  }, [dragOffsetY, dragProgress, dragTilt, jellyStretch, plumpRipple, slideX]);
 
   const segDragRimStyle = useAnimatedStyle(() => ({
     opacity: interpolate(Math.max(0, dragProgress.get()), [0, 0.18, 1], [0, 0.94, 1], Extrapolation.CLAMP),
@@ -1461,12 +1639,12 @@ export function SlidingSegmentControl<T extends string>({
 
   const segDragGlintStyle = useAnimatedStyle(() => {
     const clampedDp = Math.max(0, dragProgress.get());
-    const shiftX = jellyVelocity.get() * 14;
+    const shiftX = dragTilt.get() * 17;
     return {
-      opacity: interpolate(clampedDp, [0, 0.25, 1], [0, 0.72, 1], Extrapolation.CLAMP),
+      opacity: interpolate(clampedDp, [0, 0.25, 1], [0, 0.76, 1], Extrapolation.CLAMP),
       transform: [{ translateX: shiftX }],
     };
-  }, [dragProgress, jellyVelocity]);
+  }, [dragProgress, dragTilt]);
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -1657,11 +1835,12 @@ export function SlidingSegmentControl<T extends string>({
                   <Defs>
                     <RadialGradient id={`segLoupeGlint-${gradUid}`} cx="50%" cy="32%" rx="42%" ry="46%">
                       <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.38" />
+                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.40" />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                   </Defs>
-                  <Ellipse cx="80" cy="6" rx="58" ry="6" fill={`url(#segLoupeGlint-${gradUid})`} />
+                  <Ellipse cx="80" cy="6" rx="56" ry="6.2" fill={`url(#segLoupeGlint-${gradUid})`} />
+                  <Ellipse cx="44" cy="10.5" rx="9" ry="2.1" fill="#FFFFFF" fillOpacity="0.62" />
                 </Svg>
               </Animated.View>
             </Animated.View>
@@ -1779,6 +1958,9 @@ const styles = StyleSheet.create({
   },
   lensTopLayer: {
     zIndex: 10,
+  },
+  loupePillRadius: {
+    borderRadius: 34,
   },
   bubbleOpticalShadow: {
     boxShadow: '0 3px 12px rgba(11, 42, 47, 0.07), 0 1px 3px rgba(11, 42, 47, 0.03)',
