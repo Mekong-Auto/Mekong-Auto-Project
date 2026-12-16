@@ -100,3 +100,24 @@ Ngày 16/12/2026, JDK 21.0.10 và PostgreSQL 17 fixture riêng: `mvn -B -o -pl f
 Migration 029 chạy lần đầu/replay trên DB fixture trước suite và replay sau suite đều thành công. HTTP Sales được kiểm qua MockRestServiceServer/mock gateway đúng contract P14; chưa nghiệm thu live với JAR Sales/JWT Identity thật. Không áp schema/ghi tiền lên DB/volume demo/gốc; fixture đã được dọn theo ID/label.
 
 JAR local SHA-256 `5DB7008D63973BC752CD131D891A4CF2819E6D520A7AD31F5E1FBB085DF98EF2`. Log ngoài repo: `%TEMP%/mekong-finance-sales-20261216/mvn-full-pg17.log`. JAR, log, credential và token không nằm trong commit.
+
+## Kiểm CI bootstrap đầy đủ sau khi nhập develop
+
+Bootstrap chạy lại **toàn bộ** migration Finance theo thứ tự `006 → 028 → 029`. Migration 006 được bổ sung guard replay để giữ CHECK mở rộng do 029 cài đặt, thay vì hạ về ba reference type cũ. Trạng thái schema/CHECK không đúng vẫn dừng; không bỏ guard 029, không đổi hoặc dựng giao dịch tiền.
+
+Test tái lập: [test_finance_bootstrap_replay.py](../../Data%20Mekong-Auto/postgresql/upgrades/test_finance_bootstrap_replay.py). Từ root repo, có Docker Linux và Python 3.12 trở lên:
+
+```powershell
+python 'Data Mekong-Auto/postgresql/upgrades/test_finance_bootstrap_replay.py' --base-ref origin/develop
+```
+
+Ngày 16/12/2026 đã kiểm PASS trên PostgreSQL 17 fixture riêng, `--network none`, không publish port hoặc mount volume hiện có:
+
+- Fresh cả 6 DB rồi chạy lại bootstrap, tất cả DB được nhận diện EXISTING.
+- Khởi tạo bằng develop `4e83ddb`, nâng cấp với source Finance rồi replay toàn bộ bootstrap.
+- Replay toàn bộ bootstrap khi đã có transaction CAR_DEPOSIT/SALES_RESERVATION và CONTRACT_INSTALLMENT/SALES_CONTRACT cùng liên kết receipt.
+- So sánh toàn dòng và xmin của mọi bảng public Finance cùng các định nghĩa cột/constraint/index/trigger trước/sau replay: bất biến.
+- CHECK reference_type lạ có `OR TRUE` bị từ chối, không sửa schema hoặc dữ liệu để ép qua.
+- Bộ test migration 028 hiện có vẫn PASS 7/7. Không sửa Java nên không chạy lại Maven chỉ cho bản sửa SQL này; kết quả Java trước đó vẫn là bằng chứng của lượt được ghi riêng.
+
+Evidence ngoài repo: `%TEMP%/mekong-finance-ci-fix-20261216/`. Kết quả local không thay kết quả job GitHub Actions sau push.
