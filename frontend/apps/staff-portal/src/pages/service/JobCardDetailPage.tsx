@@ -26,6 +26,7 @@ import {
   cancelStaffJobCard,
   cancelStaffJobCardTask,
   checkStaffRecallByVin,
+  checkoutStaffJobCard,
   createStaffJobTask,
   describeWorkshopError,
   dispatchStaffJobCard,
@@ -47,6 +48,7 @@ import {
   updateStaffJobCard,
   updateStaffJobCardStatus,
   updateStaffJobCardTask,
+  updateStaffJobTaskStatus,
   type StaffFuelLevel,
   type StaffJobTask,
   type StaffQuotation,
@@ -73,8 +75,7 @@ import { WarrantyRecallPanel } from '../../features/service/components/WarrantyR
 import { SearchableSelect, type PickerOption } from '../../features/service/components/SearchableSelect';
 import { DatePicker } from '../../shared/components/date-picker';
 import {
-  ACTIVE_INSPECTION_PACKAGES,
-  INSPECTION_GROUPS,
+  activeInspectionPackages,
   inspectionFeeQuote,
   inspectionGroupBrief,
   inspectionGroupsFor,
@@ -83,6 +84,7 @@ import {
   parseInspectionResults,
   parseInspectionSelection,
 } from '../../features/service/workflow/inspection';
+import { useInspectionCatalog } from '../../features/service/workflow/useInspectionCatalog';
 import {
   FLOW_LANE_META,
   REQUEST_MODE_LABEL,
@@ -186,6 +188,7 @@ export function JobCardDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { catalog: inspectionCatalog } = useInspectionCatalog();
   const { user } = useAuth();
   const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
   const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
@@ -270,6 +273,13 @@ export function JobCardDetailPage() {
       return [];
     },
     enabled: Boolean(jobQuery.data?.vin) && (jobQuery.data?.intakePhotos ?? []).length === 0,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const receptionDetailQuery = useQuery({
+    queryKey: ['staff-reception-detail-for-job', jobQuery.data?.receptionId],
+    queryFn: () => getStaffReception(jobQuery.data!.receptionId as string),
+    enabled: Boolean(jobQuery.data?.receptionId),
     retry: false,
     staleTime: 60_000,
   });
@@ -363,7 +373,7 @@ export function JobCardDetailPage() {
   const selectedQuotation = quotations.find((item) => item.id === selectedQuotationId) ?? null;
   const labor = laborOfTasks(tasks);
   const finishedCount = tasks.filter((task) => task.status === 'FINISHED').length;
-  const defaultRate = tasks[0]?.hourlyRate ?? 200000;
+  const defaultRate = tasks[0]?.hourlyRate && tasks[0].hourlyRate > 0 ? tasks[0].hourlyRate : null;
   // BE chặn phân công hạng mục đang chờ khách duyệt (JOB_TASK_APPROVAL_REQUIRED) — loại từ đầu
   // để không gán dở dang rồi mới gặp 409 giữa danh sách.
   const taskIsAssignable = (task: StaffJobTask) =>
@@ -677,12 +687,14 @@ export function JobCardDetailPage() {
         ...parseFlowMeta(current.initialSymptoms).meta,
         requestMode: mode,
         lane: deriveLane(current.serviceType, mode),
-        promisedAt: handoffForm.promisedAt,
         advisorNote: handoffForm.advisorNote.trim(),
         keyReceived: handoffForm.keyReceived,
         handedOffAt: new Date().toISOString(),
       };
-      return updateStaffJobCard(id, { initialSymptoms: encodeFlowMeta(current.initialSymptoms, meta) });
+      return updateStaffJobCard(id, {
+        initialSymptoms: encodeFlowMeta(current.initialSymptoms, meta),
+        promisedAt: handoffForm.promisedAt,
+      });
     },
     onSuccess: (updated) => {
       queryClient.setQueryData(['staff-job-card', id], updated);
@@ -784,16 +796,23 @@ export function JobCardDetailPage() {
     mutationFn: async () => {
       const findings = parseFindingLines(findingsDraft);
       if (findings.length === 0) throw new Error('Mỗi dòng cần tên hạng mục (ít nhất 2 ký tự).');
-      const fallbackRate = (tasksQuery.data ?? []).find((task) => task.hourlyRate > 0)?.hourlyRate ?? 200000;
+      const fallbackRate =
+        (tasksQuery.data ?? []).find((task) => task.hourlyRate > 0)?.hourlyRate ?? 0;
       let created = 0;
       for (const finding of findings) {
+        const rate = finding.rate ?? fallbackRate;
+        if (!rate) {
+          throw new Error(`Chưa có đơn giá cho "${finding.name}" — nhập đơn giá trong dòng phát hiện.`);
+        }
         await createStaffJobTask(id, {
           taskName: finding.name.slice(0, 128),
           standardLaborHours: finding.hours ?? 1,
-          hourlyRate: finding.rate ?? fallbackRate,
+          hourlyRate: rate,
           taskType: 'REPAIR',
           approvalStatus: 'NOT_REQUIRED',
-          sourceType: 'DIAGNOSIS_FINDING',
+          // Dòng nhập tự do chưa gắn dòng báo cáo BE nên dùng nguồn cố vấn thêm.
+          sourceType: 'ADVISOR_ADDED',
+          approvalOrigin: 'EXTRA_WORK',
           notes: `Từ kết quả kiểm tra: ${finding.raw}`,
         });
         created += 1;
@@ -862,28 +881,48 @@ export function JobCardDetailPage() {
     onError: (error) => notify(jobCardErrorMessage(error, 'Không chuyển được sang bước phân công.')),
   });
 
-  // Ghi quyết định/kết quả kiểm tra vào marker [WORKSHOP-FLOW] (BE chưa có cột riêng).
+  // resolution ghi thẳng vào Job Card BE; các quyết định khách/phí override chưa có cột vẫn ở marker.
   const patchFlowMeta = async (patch: Partial<FlowMeta>) => {
     const current = jobQuery.data;
     if (!current) throw new Error('Job Card chưa tải xong.');
     const parsed = parseFlowMeta(current.initialSymptoms);
     const updated = await updateStaffJobCard(id, {
       initialSymptoms: encodeFlowMeta(current.initialSymptoms, { ...parsed.meta, ...patch }),
+      ...(patch.resolution && current.inspectionPackageCode
+        ? { resolution: patch.resolution }
+        : {}),
     });
     queryClient.setQueryData(['staff-job-card', id], updated);
     void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
   };
 
-  // BE chưa có trạng thái INSPECTION_COMPLETED: thử chuyển, nếu bị chặn thì giữ quyết định trong marker.
   const completeInspection = async () => {
     try {
-      const updated = await updateStaffJobCardStatus(id, 'INSPECTION_COMPLETED');
-      queryClient.setQueryData(['staff-job-card', id], updated);
+      const diagnosisTasks = (tasksQuery.data ?? []).filter(
+        (task) => isDiagnosisTask(task) && task.status !== 'CANCELLED',
+      );
+      if (diagnosisTasks.length === 0) {
+        throw new Error('Chưa có hạng mục kiểm tra để hoàn tất.');
+      }
+      const missingNotes = diagnosisTasks.find((task) => !(task.notes ?? '').trim());
+      if (missingNotes) {
+        throw new Error('Cần lưu kết quả kiểm tra cho tất cả hạng mục chẩn đoán trước khi hoàn tất.');
+      }
+      for (const task of diagnosisTasks) {
+        if (task.status === 'FINISHED') continue;
+        if (task.status === 'PENDING' || task.status === 'DISPATCHED' || task.status === 'PAUSED') {
+          await updateStaffJobTaskStatus(id, task.id, 'IN_PROGRESS');
+        }
+        await updateStaffJobTaskStatus(id, task.id, 'FINISHED');
+      }
+      await checkoutStaffJobCard(id);
+      await queryClient.invalidateQueries({ queryKey: ['staff-job-card', id] });
+      await queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
       void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
       notify('Đã hoàn tất kiểm tra — phiếu chuyển sang Hoàn tất kiểm tra.');
-    } catch {
-      notify(
-        'Đã lưu quyết định chỉ kiểm tra và phí thu. Hệ thống chưa hỗ trợ trạng thái Hoàn tất kiểm tra — phiếu tạm giữ ở Tiếp nhận.',
+    } catch (error) {
+      throw new Error(
+        jobCardErrorMessage(error, 'Không chuyển được Job Card sang Hoàn tất kiểm tra.'),
       );
     }
   };
@@ -894,9 +933,9 @@ export function JobCardDetailPage() {
     mutationFn: async () => {
       const current = jobQuery.data;
       if (!current) throw new Error('Job Card chưa tải xong.');
-      const nextPkg = inspectionPackageOf(packageDraft.packageCode);
+      const nextPkg = inspectionPackageOf(packageDraft.packageCode, inspectionCatalog);
       if (!nextPkg) throw new Error('Chọn gói kiểm tra mới.');
-      const nextGroups = inspectionGroupsFor(nextPkg, packageDraft.systems);
+      const nextGroups = inspectionGroupsFor(nextPkg, packageDraft.systems, inspectionCatalog);
       if (nextGroups.length === 0) throw new Error('Chọn ít nhất một hệ thống cần kiểm tra.');
 
       const tagged = (tasksQuery.data ?? []).filter(
@@ -1095,12 +1134,34 @@ export function JobCardDetailPage() {
     Boolean(flowMeta.verifyBranch) &&
     verifyTasks.length > 0;
 
-  // Nhánh "chỉ kiểm tra": gói đọc từ marker bàn giao, fallback từ note tiếp nhận (token FE).
+  // Gói/hệ thống ưu tiên dữ liệu BE (Job Card + Reception), chỉ fallback marker/token của hồ sơ cũ.
   const inspectionFromNote = parseInspectionSelection(job.initialSymptoms);
-  const inspectionPackageCode = flowMeta.inspectionPackage ?? inspectionFromNote.packageCode ?? '';
-  const inspectionSystems = flowMeta.inspectionSystems ?? inspectionFromNote.systems;
-  const inspectionPkg = inspectionPackageOf(inspectionPackageCode);
-  const inspectionOnly = flowMeta.resolution === 'INSPECTION_ONLY';
+  const receptionDetail = receptionDetailQuery.data;
+  const inspectionPackageCode =
+    job.inspectionPackageCode ||
+    receptionDetail?.inspectionPackageCode ||
+    flowMeta.inspectionPackage ||
+    inspectionFromNote.packageCode ||
+    '';
+  const inspectionSystems =
+    flowMeta.inspectionSystems ??
+    receptionDetail?.inspectionSystemCodes ??
+    inspectionFromNote.systems;
+  const inspectionPkg = inspectionPackageOf(inspectionPackageCode, inspectionCatalog);
+  const effectiveResolution = (job.resolution as FlowMeta['resolution']) ?? flowMeta.resolution;
+  const inspectionOnly = effectiveResolution === 'INSPECTION_ONLY';
+  const prediagSymptoms = receptionDetail?.preliminarySymptoms || flowMeta.prediagSymptoms || '';
+  const prediagFindings = receptionDetail?.preliminaryFindings || flowMeta.prediagFindings || '';
+  const prediagChecks =
+    receptionDetail?.preliminaryChecks?.length
+      ? receptionDetail.preliminaryChecks
+      : (flowMeta.prediagChecks ?? []);
+  const effectiveFlowMeta: FlowMeta = {
+    ...flowMeta,
+    ...(effectiveResolution ? { resolution: effectiveResolution } : {}),
+    ...(job.inspectionPackageCode ? { inspectionPackage: job.inspectionPackageCode } : {}),
+    ...(job.inspectionFeePayable != null ? { inspectionFee: job.inspectionFeePayable } : {}),
+  };
   const inspectionTasks = tasks.filter((task) => isDiagnosisTask(task) && parseInspectionGroupTag(task.notes));
   const hasInspectionResults = inspectionTasks.some(
     (task) => parseInspectionResults(task.notes).results.length > 0,
@@ -1111,13 +1172,13 @@ export function JobCardDetailPage() {
     job.status === 'INTAKE' &&
     !hasInspectionResults &&
     !flowMeta.foremanAccepted &&
-    (flowMeta.resolution ?? 'PENDING') === 'PENDING';
-  const packageDraftPkg = inspectionPackageOf(packageDraft.packageCode);
+    (effectiveResolution ?? 'PENDING') === 'PENDING';
+  const packageDraftPkg = inspectionPackageOf(packageDraft.packageCode, inspectionCatalog);
   const packageDraftSystemsRequired = packageDraftPkg?.systemSelection === 'CHOOSE_MULTIPLE';
   const showPrediagCard =
     showStage('INSPECTING') &&
     !inspectionPkg &&
-    Boolean(flowMeta.prediagSymptoms || flowMeta.prediagFindings || flowMeta.prediagChecks?.length);
+    Boolean(prediagSymptoms || prediagFindings || prediagChecks.length);
   const showFindingsCard =
     showStage('INSPECTING') &&
     !inspectionPkg &&
@@ -1338,7 +1399,7 @@ export function JobCardDetailPage() {
                 onClick={() => {
                   setHandoffForm({
                     requestMode,
-                    promisedAt: flowMeta.promisedAt ?? '',
+                    promisedAt: job.promisedAt ?? flowMeta.promisedAt ?? '',
                     advisorNote: flowMeta.advisorNote ?? '',
                     keyReceived: flowMeta.keyReceived ?? true,
                   });
@@ -1742,7 +1803,7 @@ export function JobCardDetailPage() {
               packageCode={inspectionPkg.code}
               systems={inspectionSystems}
               tasks={tasks}
-              meta={flowMeta}
+              meta={effectiveFlowMeta}
               disabled={!editable || !canRecordInspection}
               onReload={() => {
                 void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
@@ -1766,20 +1827,20 @@ export function JobCardDetailPage() {
                 action={<Badge tone="neutral">Ghi tại tiếp nhận</Badge>}
               />
               <div className="grid gap-1.5 px-4 py-3 text-[11.5px] leading-relaxed text-ink-3">
-                {flowMeta.prediagSymptoms ? (
+                {prediagSymptoms ? (
                   <p>
-                    <span className="font-bold text-ink">Triệu chứng khách khai:</span> {flowMeta.prediagSymptoms}
+                    <span className="font-bold text-ink">Triệu chứng khách khai:</span> {prediagSymptoms}
                   </p>
                 ) : null}
-                {flowMeta.prediagChecks?.length ? (
+                {prediagChecks.length ? (
                   <p>
                     <span className="font-bold text-ink">Hạng mục cần kiểm tra:</span>{' '}
-                    {flowMeta.prediagChecks.join(', ')}
+                    {prediagChecks.join(', ')}
                   </p>
                 ) : null}
-                {flowMeta.prediagFindings ? (
+                {prediagFindings ? (
                   <p>
-                    <span className="font-bold text-ink">Đánh giá sơ bộ:</span> {flowMeta.prediagFindings}
+                    <span className="font-bold text-ink">Đánh giá sơ bộ:</span> {prediagFindings}
                   </p>
                 ) : null}
               </div>
@@ -2101,7 +2162,7 @@ export function JobCardDetailPage() {
                   <Input
                     inputMode="numeric"
                     value={taskForm.hourlyRate}
-                    placeholder={String(defaultRate)}
+                    placeholder={defaultRate ? String(defaultRate) : 'Nhập đơn giá/giờ'}
                     onChange={(event) => setTaskForm((current) => ({ ...current, hourlyRate: event.target.value }))}
                   />
                 </Field>
@@ -2773,7 +2834,7 @@ export function JobCardDetailPage() {
           <Field
             label="Hẹn trả khách"
             required
-            hint="Bắt buộc để quản đốc xếp khoang/KTV. PATCH Job Card hiện chưa nhận promisedAt — FE giữ trong marker hồ sơ."
+            hint="Bắt buộc để quản đốc xếp khoang/KTV. Hẹn trả được lưu thẳng vào Job Card qua PATCH promisedAt."
           >
             <DatePicker
               mode="datetime"
@@ -2840,7 +2901,7 @@ export function JobCardDetailPage() {
               }
             >
               <option value="">Chọn gói…</option>
-              {ACTIVE_INSPECTION_PACKAGES.map((item) => (
+              {activeInspectionPackages(inspectionCatalog).map((item) => (
                 <option key={item.code} value={item.code}>
                   {item.name} · {item.price.toLocaleString('vi-VN')} đ · {item.durationMinutes} phút
                 </option>
@@ -2861,7 +2922,7 @@ export function JobCardDetailPage() {
                 Hệ thống cần kiểm tra (chọn ít nhất một)
               </p>
               <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-                {INSPECTION_GROUPS.map((group) => {
+                {inspectionCatalog.groups.map((group) => {
                   const checked = packageDraft.systems.includes(group.code);
                   return (
                     <label key={group.code} className="flex items-center gap-2 text-[11.5px] font-semibold text-ink">

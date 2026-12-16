@@ -8,7 +8,6 @@ import {
   listStaffJobCards,
   listStaffJobTasks,
   listStaffQcInspections,
-  updateStaffJobCardStatus,
 } from '@mekong/api-client';
 import { Badge, Button, Card, CardHead, EmptyState, PageHeader, Textarea } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
@@ -94,15 +93,11 @@ export function QcPage() {
   };
 
   const passMutation = useMutation({
-    mutationFn: async (jobCardId: string) => {
-      const inspection = await createStaffQcInspection(jobCardId, {
+    mutationFn: (jobCardId: string) =>
+      createStaffQcInspection(jobCardId, {
         result: 'PASSED',
         checklistItems: JSON.stringify(CHECKLIST.map((item) => ({ item, passed: true }))),
-      });
-      // BE không tự đổi trạng thái Job Card khi tạo phiếu QC — FE chuyển QC_PASSED.
-      await updateStaffJobCardStatus(jobCardId, 'QC_PASSED');
-      return inspection;
-    },
+      }),
     onSuccess: (inspection, jobCardId) => {
       void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-job-cards', 'QC_PENDING'] });
@@ -128,11 +123,13 @@ export function QcPage() {
         failureReason: note.trim(),
       }),
     onSuccess: (_inspection, jobCardId) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-cards', 'QC_PENDING'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-card', jobCardId] });
       void queryClient.invalidateQueries({ queryKey: ['staff-qc-inspections', jobCardId] });
       resetForm();
-      notify(
-        'Đã ghi nhận QC không đạt. Lưu ý: BE chưa có luồng trả Job Card về IN_PROGRESS — phiếu vẫn ở QC_PENDING (xem BE-P3-13).',
-      );
+      setSelectedId(null);
+      notify('Đã ghi nhận QC không đạt — Job Card được BE chuyển về sửa lại.');
     },
     onError: (mutationError) => {
       setError(describeWorkshopError(mutationError, 'Không ghi nhận được phiếu QC. Tải lại rồi thử lại.'));

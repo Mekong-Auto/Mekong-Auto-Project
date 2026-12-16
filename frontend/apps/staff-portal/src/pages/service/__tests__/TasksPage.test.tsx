@@ -39,6 +39,7 @@ function job(id: string, jobCardNumber: string, status = 'IN_PROGRESS'): StaffJo
     customerId: 'cust-1',
     serviceType: 'PERIODIC_MAINTENANCE',
     status,
+    vehicleModel: 'CX-5',
     createdAt: '2026-12-15T08:00:00+07:00',
   };
 }
@@ -107,7 +108,9 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
       fromDate: undefined,
       toDate: undefined,
       includeHistorical: false,
+      includeFinished: true,
     });
+    expect((await screen.findAllByText(/CX-5/)).length).toBe(2);
 
     fireEvent.click(screen.getByRole('button', { name: /Trang sau/i }));
     expect(await screen.findByText('Trang 2/3 · 120 hạng mục')).toBeTruthy();
@@ -165,6 +168,18 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
     expect((await screen.findAllByRole('button', { name: 'Tạm dừng' })).length).toBe(2);
     // Không invalidate/refetch lại danh sách task toàn cục sau khi đã cập nhật cache.
     expect(api.listStaffTechnicianTasksPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('tab Hoàn thành gọi API lịch sử với status FINISHED thay vì lọc rỗng ở client', async () => {
+    renderPage();
+    expect(await screen.findByText('Thay dầu')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: /Hoàn thành/ })[0]);
+    await waitFor(() =>
+      expect(api.listStaffTechnicianTasksPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 0, status: 'FINISHED', includeFinished: true }),
+      ),
+    );
+    expect(api.getStaffVehicle).not.toHaveBeenCalled();
   });
 
   it('lỗi cập nhật task hiển thị thông báo nghiệp vụ và mở khóa nút sau khi kết thúc', async () => {

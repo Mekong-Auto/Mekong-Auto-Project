@@ -131,7 +131,7 @@ const META_BLOCK_GLOBAL_RE = /\[WORKSHOP-FLOW\][\s\S]*?\[\/WORKSHOP-FLOW\]\s*/g;
 export interface FlowMeta {
   requestMode?: RequestMode;
   lane?: FlowLane;
-  /** Giờ hẹn trả khách, dạng `YYYY-MM-DDTHH:mm` (datetime-local) — tạm lưu trong marker. */
+  /** Giờ hẹn trả khách dạng `YYYY-MM-DDTHH:mm` — chỉ fallback cho hồ sơ cũ; ưu tiên JobCard.promisedAt. */
   promisedAt?: string;
   advisorNote?: string;
   keyReceived?: boolean;
@@ -402,7 +402,7 @@ export function parseFlowMeta(text?: string | null): { meta: FlowMeta; body: str
 }
 
 export function promisedAtOf(job: Pick<StaffJobCard, 'promisedAt'>, meta: FlowMeta): string | null {
-  return meta.promisedAt ?? job.promisedAt ?? null;
+  return job.promisedAt ?? meta.promisedAt ?? null;
 }
 
 /* ------------------------------------------------------------------ */

@@ -115,7 +115,7 @@ export const serviceRoutes: RouteObject[] = [
   {
     path: 'service/warranty',
     element: (
-      <RequireRole roles={['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN']}>
+      <RequireRole roles={['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']}>
         <WarrantyPage />
       </RequireRole>
     ),

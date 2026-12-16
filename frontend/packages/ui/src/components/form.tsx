@@ -104,22 +104,24 @@ export function TimeSlotPicker({
   value,
   onChange,
   className,
+  slots = TIME_SLOTS,
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  slots?: string[];
 }) {
   const [page, setPage] = useState(0);
-  const pageCount = Math.ceil(TIME_SLOTS.length / SLOT_PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(slots.length / SLOT_PAGE_SIZE));
 
   useEffect(() => {
-    const index = TIME_SLOTS.indexOf(value);
-    if (index >= 0) setPage(Math.floor(index / SLOT_PAGE_SIZE));
-  }, [value]);
+    const index = slots.indexOf(value);
+    setPage(index >= 0 ? Math.floor(index / SLOT_PAGE_SIZE) : 0);
+  }, [value, slots]);
 
   const visible = useMemo(
-    () => TIME_SLOTS.slice(page * SLOT_PAGE_SIZE, page * SLOT_PAGE_SIZE + SLOT_PAGE_SIZE),
-    [page],
+    () => slots.slice(page * SLOT_PAGE_SIZE, page * SLOT_PAGE_SIZE + SLOT_PAGE_SIZE),
+    [page, slots],
   );
 
   return (

@@ -38,6 +38,7 @@ import {
   rescheduleStaffAppointment,
   type CreateStaffAppointmentPayload,
   type StaffAppointment,
+  type StaffAppointmentRequestMode,
   type StaffAppointmentStatus,
   type StaffReminderChannel,
   type StaffReminderResult,
@@ -51,78 +52,118 @@ import { DatePicker } from '../../shared/components/date-picker';
 import { CustomerPicker } from '../../shared/components/customer-picker';
 import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 import {
-  ACTIVE_INSPECTION_PACKAGES,
-  INSPECTION_GROUPS,
-  buildInspectionNote,
+  activeInspectionPackages,
   describeInspectionDiscount,
+  inspectionGroupsFor,
   inspectionPackageOf,
+  inspectionPriceFor,
+  inspectionScopeValid,
   inspectionSelectionLabel,
+  inspectionSystemCount,
   parseInspectionSelection,
 } from '../../features/service/workflow/inspection';
+import { useInspectionCatalog } from '../../features/service/workflow/useInspectionCatalog';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'NEEDS_REMINDER' | StaffAppointmentStatus;
 
-// "Sửa chữa chung" và "Kiểm tra – sửa chữa theo yêu cầu" cùng serviceType GENERAL_REPAIR,
-// khác nhau ở tiền tố note (BE-P3-39) — giữ 4 lựa chọn như cổng khách.
-type ServiceChoice = 'PERIODIC_MAINTENANCE' | 'GENERAL_REPAIR' | 'CHECK_REQUEST' | 'RECALL';
+type ServiceChoice =
+  | 'PERIODIC_MAINTENANCE'
+  | 'GENERAL_REPAIR'
+  | 'INSPECTION_PACKAGE'
+  | 'WARRANTY_CLAIM'
+  | 'RECALL_SERVICE';
 
 const SERVICE_TYPES: { value: ServiceChoice; label: string }[] = [
   { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
-  { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung' },
-  { value: 'CHECK_REQUEST', label: 'Kiểm tra theo gói' },
-  { value: 'RECALL', label: 'Triệu hồi / Bảo hành' },
+  { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung / theo yêu cầu' },
+  { value: 'INSPECTION_PACKAGE', label: 'Kiểm tra theo gói' },
+  { value: 'WARRANTY_CLAIM', label: 'Yêu cầu bảo hành' },
+  { value: 'RECALL_SERVICE', label: 'Xử lý triệu hồi' },
 ];
 
 const SERVICE_TYPE_LABEL: Record<StaffServiceType, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
   GENERAL_REPAIR: 'Sửa chữa chung',
+  BODY_PAINT: 'Đồng sơn',
+  INSPECTION_PACKAGE: 'Kiểm tra theo gói',
+  WARRANTY_CLAIM: 'Yêu cầu bảo hành',
+  RECALL_SERVICE: 'Xử lý triệu hồi',
   RECALL: 'Xử lý triệu hồi',
 };
 
-// BE chưa có trường hình thức (BE-P3-39); form khách ghi tiền tố vào note nên staff đọc từ đó.
-type BookingMode = 'INSPECTION' | 'REPAIR_REQUEST';
-
-const BOOKING_MODE_LABEL: Record<BookingMode, string> = {
-  INSPECTION: 'Chỉ kiểm tra',
-  REPAIR_REQUEST: 'Sửa chữa theo yêu cầu',
+const REQUEST_MODE_LABEL: Record<StaffAppointmentRequestMode, string> = {
+  INSPECTION: 'Kiểm tra – chẩn đoán',
+  REPAIR_ON_REQUEST: 'Sửa chữa theo yêu cầu',
 };
 
-function bookingModeOf(row: StaffAppointment): BookingMode | null {
-  // Lịch cũ có thể còn tiền tố hình thức; FE đọc để lọc/lịch sử.
+function requestModeOf(row: StaffAppointment): StaffAppointmentRequestMode | null {
+  if (row.requestMode === 'INSPECTION' || row.requestMode === 'REPAIR_ON_REQUEST') return row.requestMode;
   const note = row.note?.toUpperCase() ?? '';
   if (note.includes('[CHỈ KIỂM TRA]')) return 'INSPECTION';
-  if (note.includes('[SỬA CHỮA THEO YÊU CẦU]')) return 'REPAIR_REQUEST';
+  if (note.includes('[SỬA CHỮA THEO YÊU CẦU]')) return 'REPAIR_ON_REQUEST';
   return null;
 }
 
-function serviceLabelOf(row: StaffAppointment): string {
-  const inspection = inspectionSelectionLabel(row.note);
-  if (inspection) return inspection;
-  const mode = bookingModeOf(row);
-  return mode ? BOOKING_MODE_LABEL[mode] : SERVICE_TYPE_LABEL[row.serviceType as StaffServiceType] ?? row.serviceType;
+function serviceLabelOf(
+  row: StaffAppointment,
+  catalog: ReturnType<typeof useInspectionCatalog>['catalog'],
+): string {
+  if (row.inspectionPackageCode) {
+    const pkg = inspectionPackageOf(row.inspectionPackageCode, catalog);
+    if (!pkg) return `Kiểm tra theo gói ${row.inspectionPackageCode}`;
+    const groups = inspectionGroupsFor(pkg, row.inspectionSystemCodes, catalog);
+    return groups.length
+      ? `${pkg.name} · ${groups.map((group) => group.name).join(', ')}`
+      : pkg.name;
+  }
+  const legacyInspection = inspectionSelectionLabel(row.note, catalog);
+  if (legacyInspection) return legacyInspection;
+  if (row.serviceType === 'GENERAL_REPAIR') {
+    const mode = requestModeOf(row);
+    if (mode === 'REPAIR_ON_REQUEST') return REQUEST_MODE_LABEL.REPAIR_ON_REQUEST;
+    if (mode === 'INSPECTION') return `Sửa chữa chung · ${REQUEST_MODE_LABEL.INSPECTION}`;
+  }
+  if (row.serviceType === 'INSPECTION_PACKAGE') return SERVICE_TYPE_LABEL.INSPECTION_PACKAGE;
+  return SERVICE_TYPE_LABEL[row.serviceType as StaffServiceType] ?? row.serviceType;
 }
 
 function noteBodyOf(note: string | null | undefined): string {
   return parseInspectionSelection(note).body;
 }
 
-type ServiceFilter = 'ALL' | 'PERIODIC_MAINTENANCE' | 'GENERAL_REPAIR' | BookingMode | 'RECALL';
+type ServiceFilter =
+  | 'ALL'
+  | 'PERIODIC_MAINTENANCE'
+  | 'GENERAL_REPAIR'
+  | 'INSPECTION'
+  | 'REPAIR_ON_REQUEST'
+  | 'INSPECTION_PACKAGE'
+  | 'WARRANTY_CLAIM'
+  | 'RECALL';
 
 const SERVICE_FILTERS: { value: ServiceFilter; label: string }[] = [
   { value: 'ALL', label: 'Tất cả dịch vụ' },
   { value: 'PERIODIC_MAINTENANCE', label: 'Bảo dưỡng định kỳ' },
   { value: 'GENERAL_REPAIR', label: 'Sửa chữa chung' },
-  { value: 'INSPECTION', label: BOOKING_MODE_LABEL.INSPECTION },
-  { value: 'REPAIR_REQUEST', label: BOOKING_MODE_LABEL.REPAIR_REQUEST },
+  { value: 'INSPECTION_PACKAGE', label: 'Kiểm tra theo gói' },
+  { value: 'INSPECTION', label: REQUEST_MODE_LABEL.INSPECTION },
+  { value: 'REPAIR_ON_REQUEST', label: REQUEST_MODE_LABEL.REPAIR_ON_REQUEST },
+  { value: 'WARRANTY_CLAIM', label: 'Yêu cầu bảo hành' },
   { value: 'RECALL', label: 'Xử lý triệu hồi' },
 ];
 
 function matchesServiceFilter(row: StaffAppointment, serviceFilter: ServiceFilter): boolean {
   if (serviceFilter === 'ALL') return true;
-  const mode = bookingModeOf(row);
-  if (serviceFilter === 'INSPECTION' || serviceFilter === 'REPAIR_REQUEST') return mode === serviceFilter;
-  if (serviceFilter === 'GENERAL_REPAIR') return row.serviceType === 'GENERAL_REPAIR' && !mode;
+  const mode = requestModeOf(row);
+  if (serviceFilter === 'INSPECTION') {
+    return mode === 'INSPECTION' || row.serviceType === 'INSPECTION_PACKAGE';
+  }
+  if (serviceFilter === 'REPAIR_ON_REQUEST') return mode === 'REPAIR_ON_REQUEST';
+  if (serviceFilter === 'RECALL') {
+    return row.serviceType === 'RECALL' || row.serviceType === 'RECALL_SERVICE';
+  }
+  if (serviceFilter === 'GENERAL_REPAIR') return row.serviceType === 'GENERAL_REPAIR';
   return row.serviceType === serviceFilter;
 }
 
@@ -207,6 +248,40 @@ function durationLabel(minutes?: number | null): string {
 
 const DEFAULT_SLOT = '09:00 – 09:30';
 
+function addMinutesToTime(time: string, minutes: number): string {
+  const [hour, minute] = time.split(':').map(Number);
+  const total = hour * 60 + minute + minutes;
+  const normalized = ((total % 1440) + 1440) % 1440;
+  return `${String(Math.floor(normalized / 60)).padStart(2, '0')}:${String(normalized % 60).padStart(2, '0')}`;
+}
+
+function slotLabelFromStart(start: string, intervalMinutes = 30): string {
+  return `${start} – ${addMinutesToTime(start, intervalMinutes)}`;
+}
+
+function daySlotLabels(data: { slotIntervalMinutes: number | null; slots: { appointmentDate: string; status?: string }[] } | undefined): string[] {
+  if (!data) return [];
+  const interval = data.slotIntervalMinutes && data.slotIntervalMinutes > 0 ? data.slotIntervalMinutes : 30;
+  const starts = Array.from(
+    new Set(
+      data.slots
+        .filter((slot) => !slot.status || slot.status === 'AVAILABLE')
+        .map((slot) => slot.appointmentDate.slice(11, 16)),
+    ),
+  );
+  return starts.map((start, index) => {
+    const next = starts[index + 1];
+    return next
+      ? `${start} – ${next}`
+      : slotLabelFromStart(start, interval);
+  });
+}
+
+function withSelectedSlot(slots: string[], selected: string): string[] {
+  if (!selected || slots.includes(selected)) return slots;
+  return [selected, ...slots];
+}
+
 const EMPTY_FORM = {
   customerId: '',
   customerName: '',
@@ -214,6 +289,7 @@ const EMPTY_FORM = {
   vin: '',
   plate: '',
   serviceChoice: 'PERIODIC_MAINTENANCE' as ServiceChoice,
+  requestMode: 'REPAIR_ON_REQUEST' as StaffAppointmentRequestMode,
   inspectionPackageCode: '',
   inspectionSystems: [] as string[],
   packageCode: '',
@@ -315,6 +391,12 @@ export function AppointmentsPage() {
     enabled: createOpen,
     retry: false,
   });
+  const { catalog: inspectionCatalog, isPending: catalogPending, isError: catalogError } =
+    useInspectionCatalog();
+  const availableInspectionPackages = useMemo(
+    () => activeInspectionPackages(inspectionCatalog),
+    [inspectionCatalog],
+  );
 
   const autoCustomerRef = useRef<string | null>(null);
 
@@ -356,7 +438,7 @@ export function AppointmentsPage() {
         const matchDay = !day || row.appointmentDate.slice(0, 10) === day;
         const matchService = matchesServiceFilter(row, serviceFilter);
         const text =
-          `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.customerName ?? ''} ${row.customerPhone ?? ''} ${row.vehicleModel ?? ''} ${row.note ?? ''}`.toLowerCase();
+          `${row.appointmentCode ?? ''} ${row.id} ${row.vin} ${row.licensePlate ?? ''} ${row.customerId} ${row.customerName ?? ''} ${row.customerPhone ?? ''} ${row.vehicleModel ?? ''} ${row.note ?? ''} ${row.requestMode ?? ''} ${row.inspectionPackageCode ?? ''} ${(row.inspectionSystemCodes ?? []).join(' ')}`.toLowerCase();
         return matchStatus && matchService && matchDay && text.includes(search.toLowerCase());
       }),
     [sorted, filter, serviceFilter, day, search, now],
@@ -539,13 +621,45 @@ export function AppointmentsPage() {
     retry: false,
   });
 
+  const rescheduleDayAvailability = useQuery({
+    queryKey: [
+      'staff-appointment-day-availability',
+      'reschedule',
+      rescheduleTarget?.vin ?? '',
+      rescheduleTarget?.customerId ?? '',
+      rescheduleDate,
+    ],
+    queryFn: () =>
+      checkStaffAppointmentDayAvailability({
+        vin: rescheduleTarget!.vin,
+        customerId: rescheduleTarget!.customerId,
+        date: rescheduleDate,
+      }),
+    enabled: Boolean(rescheduleTarget) && Boolean(rescheduleDate),
+    retry: false,
+  });
+
+  const rescheduleDaySlots = useMemo(
+    () => withSelectedSlot(daySlotLabels(rescheduleDayAvailability.data), rescheduleSlot),
+    [rescheduleDayAvailability.data, rescheduleSlot],
+  );
+  const rescheduleSlotOptions = rescheduleDayAvailability.data
+    ? rescheduleDaySlots
+    : withSelectedSlot(TIME_SLOTS, rescheduleSlot);
+
+  useEffect(() => {
+    if (!rescheduleTarget || !rescheduleDayAvailability.data) return;
+    const open = daySlotLabels(rescheduleDayAvailability.data);
+    const match = open.find((slot) => slotStartTime(slot) === slotStartTime(rescheduleSlot));
+    if (match && match !== rescheduleSlot) setRescheduleSlot(match);
+  }, [rescheduleDayAvailability.data, rescheduleTarget, rescheduleSlot]);
+
   const openReschedule = (appointment: StaffAppointment) => {
     rescheduleMutation.reset();
     const isFuture = new Date(appointment.appointmentDate).getTime() > Date.now();
     const start = appointment.appointmentDate.slice(11, 16);
-    const slot = TIME_SLOTS.find((item) => item.startsWith(start)) ?? DEFAULT_SLOT;
     setRescheduleDate(isFuture ? appointment.appointmentDate.slice(0, 10) : defaultDate());
-    setRescheduleSlot(slot);
+    setRescheduleSlot(isFuture ? slotLabelFromStart(start) : DEFAULT_SLOT);
     setRescheduleReason('');
     setRescheduleTarget(appointment);
   };
@@ -613,28 +727,62 @@ export function AppointmentsPage() {
     retry: false,
   });
 
-  const dayOpenSlots = Array.from(
-    new Set(
-      (createDayAvailability.data?.slots ?? [])
-        .filter((slot) => slot.status === 'AVAILABLE')
-        .map((slot) => TIME_SLOTS.find((label) => label.startsWith(slot.appointmentDate.slice(11, 16))))
-        .filter((label): label is string => Boolean(label)),
-    ),
+  const dayOpenSlots = useMemo(
+    () => daySlotLabels(createDayAvailability.data),
+    [createDayAvailability.data],
   );
+  const createSlotOptions = createDayAvailability.data
+    ? withSelectedSlot(dayOpenSlots, form.timeSlot)
+    : withSelectedSlot(TIME_SLOTS, form.timeSlot);
+
+  useEffect(() => {
+    if (!createOpen || !createDayAvailability.data || dayOpenSlots.length === 0) return;
+    setForm((current) => {
+      if (dayOpenSlots.includes(current.timeSlot)) return current;
+      const sameStart = dayOpenSlots.find(
+        (slot) => slotStartTime(slot) === slotStartTime(current.timeSlot),
+      );
+      if (sameStart) return { ...current, timeSlot: sameStart };
+      if (!current.timeSlot || current.timeSlot === DEFAULT_SLOT) {
+        return { ...current, timeSlot: dayOpenSlots[0] };
+      }
+      return current;
+    });
+  }, [createOpen, createDayAvailability.data, dayOpenSlots]);
 
   const createSlotBlocked =
     createAvailability.data?.status === 'FULL' || createAvailability.data?.status === 'UNAVAILABLE';
 
   // "Kiểm tra theo gói": khách chọn gói + hệ thống cần kiểm tra; có sửa chữa hay
   // không chỉ quyết định sau khi có kết quả kiểm tra (không hỏi lúc đặt lịch).
-  const isCheckRequest = form.serviceChoice === 'CHECK_REQUEST';
-  const selectedInspectionPackage = inspectionPackageOf(form.inspectionPackageCode);
+  const isInspectionPackage = form.serviceChoice === 'INSPECTION_PACKAGE';
+  const selectedInspectionPackage = inspectionPackageOf(form.inspectionPackageCode, inspectionCatalog);
   const inspectionSystemsRequired =
-    isCheckRequest && selectedInspectionPackage?.systemSelection === 'CHOOSE_MULTIPLE';
+    isInspectionPackage && selectedInspectionPackage?.systemSelection === 'CHOOSE_MULTIPLE';
+  const inspectionSelectedCodes = useMemo(
+    () =>
+      selectedInspectionPackage && form.inspectionSystems.length > 0
+        ? form.inspectionSystems.filter((code) => inspectionCatalog.groupByCode.has(code))
+        : [],
+    [form.inspectionSystems, inspectionCatalog, selectedInspectionPackage],
+  );
+  const inspectionSystemCountValue = selectedInspectionPackage
+    ? inspectionSystemCount(selectedInspectionPackage, form.inspectionSystems, inspectionCatalog)
+    : 0;
+  const inspectionSystemsPayload = useMemo(() => {
+    if (!selectedInspectionPackage) return [];
+    if (selectedInspectionPackage.systemSelection === 'ALL') {
+      return inspectionCatalog.groups.map((group) => group.code);
+    }
+    return inspectionSelectedCodes;
+  }, [inspectionCatalog.groups, inspectionSelectedCodes, selectedInspectionPackage]);
   const inspectionReady =
-    !isCheckRequest ||
-    (Boolean(selectedInspectionPackage) &&
-      (!inspectionSystemsRequired || form.inspectionSystems.length > 0));
+    !isInspectionPackage ||
+    Boolean(
+      selectedInspectionPackage &&
+        inspectionScopeValid(selectedInspectionPackage, inspectionSystemCountValue) &&
+        inspectionSystemsPayload.length > 0,
+    );
 
   const canCreate =
     customerIdValid &&
@@ -646,27 +794,26 @@ export function AppointmentsPage() {
 
   const submitCreate = () => {
     if (!canCreate) return;
-    const noteText =
-      isCheckRequest && form.inspectionPackageCode
-        ? buildInspectionNote({
-            packageCode: form.inspectionPackageCode,
-            systems: form.inspectionSystems,
-            note: form.note,
-          })
-        : form.note.trim();
-    const apiServiceType: StaffServiceType =
-      form.serviceChoice === 'CHECK_REQUEST' ? 'GENERAL_REPAIR' : form.serviceChoice;
+    const noteText = form.note.trim();
+    const serviceType: StaffServiceType = form.serviceChoice;
     createMutation.mutate({
       vin: normalizedVin,
       customerId: form.customerId.trim(),
       appointmentDate: scheduledAt,
-      serviceType: apiServiceType,
+      serviceType,
       ...(form.plate.trim() || vehicleQuery.data?.licensePlate
         ? { licensePlate: form.plate.trim() || vehicleQuery.data?.licensePlate || undefined }
         : {}),
       ...(form.mileageMilestone ? { mileageMilestone: Number(form.mileageMilestone) } : {}),
       ...(noteText ? { note: noteText } : {}),
       ...(createItems ? { items: createItems } : {}),
+      ...(serviceType === 'GENERAL_REPAIR' ? { requestMode: form.requestMode } : {}),
+      ...(isInspectionPackage && selectedInspectionPackage
+        ? {
+            inspectionPackageCode: selectedInspectionPackage.code,
+            systemCodes: inspectionSystemsPayload,
+          }
+        : {}),
     });
   };
 
@@ -1031,7 +1178,7 @@ export function AppointmentsPage() {
                 header: 'Dịch vụ · Yêu cầu khách',
                 render: (row) => (
                   <div className="max-w-[240px]">
-                    <p className="text-[11.5px]">{serviceLabelOf(row)}</p>
+                    <p className="text-[11.5px]">{serviceLabelOf(row, inspectionCatalog)}</p>
                     {noteBodyOf(row.note) ? (
                       <p
                         className="mt-0.5 line-clamp-2 text-[10.5px] text-muted"
@@ -1180,7 +1327,7 @@ export function AppointmentsPage() {
                 ['VIN', selected.vin],
                 ['Dòng xe', selected.vehicleModel ?? '—'],
                 ['Biển số', selected.licensePlate ?? '—'],
-                ['Dịch vụ', serviceLabelOf(selected)],
+                ['Dịch vụ', serviceLabelOf(selected, inspectionCatalog)],
                 ['Mốc km', selected.mileageMilestone ? `${selected.mileageMilestone} km` : '—'],
                 ['Giờ vào xưởng', selected.checkedInAt ? formatDateTime(selected.checkedInAt) : '—'],
                 ['Nhắc khách', lastReminderText ?? 'Chưa nhắc'],
@@ -1391,8 +1538,20 @@ export function AppointmentsPage() {
               ariaLabel="Ngày mới"
             />
           </Field>
-          <Field label="Khung giờ" required hint="T2–T7, 08:00–17:30, mỗi khung 30 phút.">
-            <TimeSlotPicker value={rescheduleSlot} onChange={setRescheduleSlot} />
+          <Field
+            label="Khung giờ"
+            required
+            hint={
+              rescheduleDayAvailability.isPending
+                ? 'Đang tải khung giờ còn trống…'
+                : 'Khung giờ lấy trực tiếp từ lịch trống của BE.'
+            }
+          >
+            <TimeSlotPicker
+              value={rescheduleSlot}
+              onChange={setRescheduleSlot}
+              slots={rescheduleSlotOptions}
+            />
           </Field>
           <Field label="Lý do (tuỳ chọn)">
             <Input
@@ -1642,7 +1801,7 @@ export function AppointmentsPage() {
                   ...form,
                   serviceChoice: nextChoice,
                   packageCode: nextChoice === 'PERIODIC_MAINTENANCE' ? form.packageCode : '',
-                  ...(nextChoice === 'CHECK_REQUEST'
+                  ...(nextChoice === 'INSPECTION_PACKAGE'
                     ? {}
                     : { inspectionPackageCode: '', inspectionSystems: [] }),
                 });
@@ -1655,7 +1814,27 @@ export function AppointmentsPage() {
               ))}
             </Select>
           </Field>
-          {form.serviceChoice === 'CHECK_REQUEST' ? (
+          {form.serviceChoice === 'GENERAL_REPAIR' ? (
+            <Field
+              label="Hình thức xử lý"
+              required
+              hint="BE bắt buộc requestMode cho dịch vụ sửa chữa chung."
+            >
+              <Select
+                value={form.requestMode}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    requestMode: event.target.value as StaffAppointmentRequestMode,
+                  })
+                }
+              >
+                <option value="INSPECTION">{REQUEST_MODE_LABEL.INSPECTION}</option>
+                <option value="REPAIR_ON_REQUEST">{REQUEST_MODE_LABEL.REPAIR_ON_REQUEST}</option>
+              </Select>
+            </Field>
+          ) : null}
+          {isInspectionPackage ? (
             <>
               <Field
                 label="Gói kiểm tra"
@@ -1672,24 +1851,36 @@ export function AppointmentsPage() {
                     })
                   }
                 >
-                  <option value="">Chọn gói kiểm tra…</option>
-                  {ACTIVE_INSPECTION_PACKAGES.map((item) => (
+                  <option value="">
+                    {catalogPending ? 'Đang tải gói kiểm tra…' : 'Chọn gói kiểm tra…'}
+                  </option>
+                  {availableInspectionPackages.map((item) => (
                     <option key={item.code} value={item.code}>
                       {item.name} · {item.price.toLocaleString('vi-VN')} đ · {durationLabel(item.durationMinutes)}
                     </option>
                   ))}
                 </Select>
               </Field>
+              {catalogError ? (
+                <p className="text-[10.5px] font-semibold text-amber-700 sm:col-span-2">
+                  Không tải được danh mục gói kiểm tra từ BE.
+                </p>
+              ) : null}
               {selectedInspectionPackage ? (
                 <div className="rounded-xl border border-line bg-mist/50 p-3 text-[11px] leading-relaxed text-ink-3 sm:col-span-2">
                   <p className="font-bold text-ink">
-                    {selectedInspectionPackage.name} · {selectedInspectionPackage.price.toLocaleString('vi-VN')} đ ·{' '}
-                    {durationLabel(selectedInspectionPackage.durationMinutes)}
+                    {selectedInspectionPackage.name} ·{' '}
+                    {inspectionPriceFor(
+                      selectedInspectionPackage,
+                      Math.max(1, inspectionSystemCountValue),
+                    ).toLocaleString('vi-VN')}{' '}
+                    đ · {durationLabel(selectedInspectionPackage.durationMinutes)}
                     {selectedInspectionPackage.deepScan ? ' · có đọc lỗi/đo dữ liệu' : ''}
                   </p>
                   <p className="mt-0.5">{selectedInspectionPackage.summary}</p>
                   <p className="mt-1 text-[10.5px] font-semibold text-emerald-700">
-                    Nếu khách đồng ý sửa sau khi kiểm tra: {describeInspectionDiscount(selectedInspectionPackage.repairDiscount)}.
+                    Nếu khách đồng ý sửa sau khi kiểm tra:{' '}
+                    {describeInspectionDiscount(selectedInspectionPackage.repairDiscount)}.
                   </p>
                 </div>
               ) : null}
@@ -1698,9 +1889,11 @@ export function AppointmentsPage() {
                   <p className="text-[11px] font-bold text-ink">
                     Hệ thống cần kiểm tra <span className="text-red-600">*</span>
                   </p>
-                  <p className="mt-0.5 text-[10.5px] text-muted">Chọn ít nhất một hệ thống khách quan tâm.</p>
+                  <p className="mt-0.5 text-[10.5px] text-muted">
+                    Chọn tối thiểu {selectedInspectionPackage?.minSystems ?? 1} hệ thống khách quan tâm.
+                  </p>
                   <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-                    {INSPECTION_GROUPS.map((group) => {
+                    {inspectionCatalog.groups.map((group) => {
                       const checked = form.inspectionSystems.includes(group.code);
                       return (
                         <label
@@ -1731,7 +1924,18 @@ export function AppointmentsPage() {
                       );
                     })}
                   </div>
+                  {form.inspectionSystems.length > 0 &&
+                  form.inspectionSystems.length < (selectedInspectionPackage?.minSystems ?? 1) ? (
+                    <p className="mt-2 text-[10.5px] font-semibold text-amber-700">
+                      Cần chọn thêm{' '}
+                      {(selectedInspectionPackage?.minSystems ?? 1) - form.inspectionSystems.length} hệ thống.
+                    </p>
+                  ) : null}
                 </div>
+              ) : selectedInspectionPackage?.systemSelection === 'ALL' ? (
+                <p className="text-[10.5px] text-muted sm:col-span-2">
+                  Gói kiểm tra toàn bộ {inspectionCatalog.groups.length} hệ thống đang hoạt động.
+                </p>
               ) : null}
             </>
           ) : null}
@@ -1805,11 +2009,16 @@ export function AppointmentsPage() {
             label="Khung giờ"
             required
             className="sm:col-span-2"
-            hint="T2–T7, 08:00–17:30, mỗi khung 30 phút; Chủ nhật và ngày lễ nghỉ."
+            hint={
+              createDayAvailability.data
+                ? 'Khung giờ lấy trực tiếp từ lịch trống của BE.'
+                : 'T2–T7, 08:00–17:30, mỗi khung 30 phút; Chủ nhật và ngày lễ nghỉ.'
+            }
           >
             <TimeSlotPicker
               value={form.timeSlot}
               onChange={(slot) => setForm({ ...form, timeSlot: slot })}
+              slots={createSlotOptions}
             />
           </Field>
           <div className="sm:col-span-2">{availabilityBanner(createAvailability, 'Khung giờ đã chọn')}</div>

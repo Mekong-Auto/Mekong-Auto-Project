@@ -131,6 +131,9 @@ describe('marker [WORKSHOP-FLOW]', () => {
 
   it('ưu tiên giờ hẹn trả trong marker rồi mới tới dữ liệu Job Card', () => {
     expect(promisedAtOf({ promisedAt: '2026-12-12T10:00' }, {})).toBe('2026-12-12T10:00');
+    expect(
+      promisedAtOf({ promisedAt: '2026-12-12T10:00' }, { promisedAt: '2026-12-12T08:00' }),
+    ).toBe('2026-12-12T10:00');
     expect(promisedAtOf({ promisedAt: null }, { promisedAt: '2026-12-12T09:00' })).toBe('2026-12-12T09:00');
     expect(promisedAtOf({ promisedAt: null }, {})).toBeNull();
   });

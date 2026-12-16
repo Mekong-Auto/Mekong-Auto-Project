@@ -130,7 +130,8 @@ describe('QC không tính hạng mục đã hủy — FE-WS-04', () => {
       result: 'PASSED',
       checklistItems: JSON.stringify(CHECKLIST.map((item) => ({ item, passed: true }))),
     });
-    await waitFor(() => expect(api.updateStaffJobCardStatus).toHaveBeenCalledWith('job-1', 'QC_PASSED'));
+    await waitFor(() => expect(api.createStaffQcInspection).toHaveBeenCalledTimes(1));
+    expect(api.updateStaffJobCardStatus).not.toHaveBeenCalled();
   });
 
   it('1 FINISHED + 1 chưa xong + 1 CANCELLED hiển thị 1/2 và vẫn khóa QC dù checklist đủ', async () => {
