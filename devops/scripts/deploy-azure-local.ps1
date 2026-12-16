@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [string]$Ref = "origin/develop",
-    [string]$VmHost = "85.211.181.252",
+    [string]$VmHost = "mekongauto3s.id.vn",
     [string]$VmUser = "azureuser",
     [string]$SshKey = "$env:USERPROFILE\.ssh\mekong-dev-key.pem",
     [string]$BaseDomain = "mekongauto3s.id.vn",
@@ -39,6 +39,7 @@ $AllServices = @(
     "workshop-service",
     "customer-portal",
     "staff-portal",
+    "admin-portal",
     "mobile-web"
 )
 
@@ -82,12 +83,10 @@ try {
     $infraChanged = $false
     $sqlChanged = $false
     $changedFiles = @()
+    $changedFilesCount = 0
+    $usedPythonDetector = $false
 
-    if ($ForceRebuildAll) {
-        foreach ($s in $AllServices) { [void]$changedServices.Add($s) }
-        $infraChanged = $true
-        $sqlChanged = $true
-    } elseif ($Services.Trim()) {
+    if ($Services.Trim()) {
         foreach ($raw in $Services.Split(",")) {
             $svc = $raw.Trim()
             if (-not $svc) { continue }
@@ -98,51 +97,106 @@ try {
         }
         $infraChanged = $true
     } else {
-        $canDiff = $false
-        if ($prevSha) {
-            git cat-file -e "$prevSha^{commit}" 2>$null
-            if ($LASTEXITCODE -eq 0) { $canDiff = $true }
+        $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+        if ($pythonCmd -and (Test-Path -LiteralPath "devops/scripts/detect-changed-services.py")) {
+            $pyArgs = @(
+                "-X", "utf8",
+                "devops/scripts/detect-changed-services.py",
+                "--mode", "local-deploy",
+                "--head-ref", $targetSha,
+                "--format", "json"
+            )
+            if (-not [string]::IsNullOrWhiteSpace($prevSha)) {
+                $pyArgs += @("--prev-sha", $prevSha)
+            }
+            if ($ForceRebuildAll) {
+                $pyArgs += @("--force-build-all", "true")
+            }
+            $pyJson = $null
+            $prevEap = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = "Continue"
+                $pyJson = & $pythonCmd.Source @pyArgs 2>$null
+            } finally {
+                $ErrorActionPreference = $prevEap
+            }
+            if ($LASTEXITCODE -eq 0 -and $pyJson) {
+                try {
+                    $pyPlan = ($pyJson | Out-String) | ConvertFrom-Json
+                    foreach ($s in @($pyPlan.changed_services)) {
+                        if ($s) { [void]$changedServices.Add([string]$s) }
+                    }
+                    $infraChanged = [bool]$pyPlan.infra_changed
+                    $sqlChanged = [bool]$pyPlan.sql_changed
+                    $changedFilesCount = [int]$pyPlan.changed_files_count
+                    $usedPythonDetector = $true
+                } catch {
+                    Write-Warning "Failed to parse JSON from detect-changed-services.py; falling back to PowerShell classifier."
+                }
+            }
         }
 
-        if (-not $canDiff) {
-            Write-Warning "Previous VM commit '$prevTag' not found in local Git history; selecting all services."
-            foreach ($s in $AllServices) { [void]$changedServices.Add($s) }
-            $infraChanged = $true
-            $sqlChanged = $true
-        } elseif ($prevSha -eq $targetSha) {
-            $changedFiles = @()
-        } else {
-            $changedFiles = @(git diff --name-only $prevSha $targetSha | Where-Object { $_.Trim() -ne "" })
-            foreach ($f in $changedFiles) {
-                if ($f -like "ai-service/*") {
-                    [void]$changedServices.Add("ai-service")
-                } elseif ($f -eq "backend/pom.xml" -or $f -eq "backend/.dockerignore" -or $f -like "backend/common-library/*") {
-                    foreach ($b in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service")) {
-                        [void]$changedServices.Add($b)
+        if (-not $usedPythonDetector) {
+            if ($ForceRebuildAll) {
+                foreach ($s in $AllServices) { [void]$changedServices.Add($s) }
+                $infraChanged = $true
+                $sqlChanged = $true
+            } else {
+                $canDiff = $false
+                if ($prevSha) {
+                    $prevEap = $ErrorActionPreference
+                    try {
+                        $ErrorActionPreference = "Continue"
+                        git cat-file -e "$prevSha^{commit}" 2>$null
+                    } finally {
+                        $ErrorActionPreference = $prevEap
                     }
-                } elseif ($f -like "backend/api-gateway/*") {
-                    [void]$changedServices.Add("api-gateway")
-                } elseif ($f -like "backend/identity-service/*") {
-                    [void]$changedServices.Add("identity-service")
-                } elseif ($f -like "backend/parts-service/*") {
-                    [void]$changedServices.Add("parts-service")
-                } elseif ($f -like "backend/sales-service/*") {
-                    [void]$changedServices.Add("sales-service")
-                } elseif ($f -like "backend/workshop-service/*") {
-                    [void]$changedServices.Add("workshop-service")
-                } elseif ($f -like "frontend/*" -or $f -eq "devops/docker/frontend.server.Dockerfile") {
-                    [void]$changedServices.Add("customer-portal")
-                    [void]$changedServices.Add("staff-portal")
-                } elseif ($f -like "mobile-app/*" -or $f -eq "devops/docker/mobile-web.server.Dockerfile") {
-                    [void]$changedServices.Add("mobile-web")
+                    if ($LASTEXITCODE -eq 0) { $canDiff = $true }
                 }
 
-                if ($f -like "Data Mekong-Auto/postgresql/*" -or $f -eq "devops/docker/database-init.sh") {
+                if (-not $canDiff) {
+                    Write-Warning "Previous VM commit '$prevTag' not found in local Git history; selecting all services."
+                    foreach ($s in $AllServices) { [void]$changedServices.Add($s) }
+                    $infraChanged = $true
                     $sqlChanged = $true
-                    $infraChanged = $true
-                }
-                if ($f -like "devops/docker/*" -or $f -like "devops/caddy/*" -or $f -like "devops/mockoon/*" -or $f -like "devops/monitoring/*" -or $f -like "devops/scripts/*.sh" -or $f -like "devops/scripts/*.py") {
-                    $infraChanged = $true
+                } elseif ($prevSha -eq $targetSha) {
+                    $changedFiles = @()
+                } else {
+                    $changedFiles = @(git diff --name-only $prevSha $targetSha | Where-Object { $_.Trim() -ne "" })
+                    $changedFilesCount = @($changedFiles).Count
+                    foreach ($f in $changedFiles) {
+                        if ($f -like "ai-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("ai-service")
+                        } elseif ($f -eq "backend/pom.xml" -or $f -eq "backend/.dockerignore" -or ($f -like "backend/common-library/*" -and -not ($f -like "*.md"))) {
+                            foreach ($b in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service")) {
+                                [void]$changedServices.Add($b)
+                            }
+                        } elseif ($f -like "backend/api-gateway/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("api-gateway")
+                        } elseif ($f -like "backend/identity-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("identity-service")
+                        } elseif ($f -like "backend/parts-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("parts-service")
+                        } elseif ($f -like "backend/sales-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("sales-service")
+                        } elseif ($f -like "backend/workshop-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("workshop-service")
+                        } elseif (($f -like "frontend/*" -and -not ($f -like "*.md")) -or $f -eq "devops/docker/frontend.server.Dockerfile") {
+                            [void]$changedServices.Add("customer-portal")
+                            [void]$changedServices.Add("staff-portal")
+                            [void]$changedServices.Add("admin-portal")
+                        } elseif (($f -like "mobile-app/*" -and -not ($f -like "*.md")) -or $f -eq "devops/docker/mobile-web.server.Dockerfile") {
+                            [void]$changedServices.Add("mobile-web")
+                        }
+
+                        if (($f -like "Data Mekong-Auto/postgresql/*" -and -not ($f -like "Data Mekong-Auto/postgresql/upgrades/*")) -or $f -eq "devops/docker/database-init.sh") {
+                            $sqlChanged = $true
+                            $infraChanged = $true
+                        }
+                        if ($f -like "devops/docker/*" -or $f -like "devops/caddy/*" -or $f -like "devops/mockoon/*" -or $f -like "devops/monitoring/*" -or $f -like "devops/scripts/*.sh" -or $f -like "devops/scripts/*.py") {
+                            $infraChanged = $true
+                        }
+                    }
                 }
             }
         }
@@ -153,7 +207,7 @@ try {
 
     Write-Host ""
     Write-Host "=== [3/5] Smart Deploy Plan ($shortSha) ===" -ForegroundColor Cyan
-    Write-Host "  Changed files count : $(@($changedFiles).Count)"
+    Write-Host "  Changed files count : $changedFilesCount"
     Write-Host "  Rebuild on VM ($(@($changedList).Count))   : $(if (@($changedList).Count -gt 0) { $changedList -join ', ' } else { 'none' })"
     Write-Host "  Reuse local ($(@($unchangedList).Count))     : $(if (@($unchangedList).Count -gt 0) { $unchangedList -join ', ' } else { 'none' })"
     Write-Host "  Infra/Config sync   : $infraChanged"
@@ -178,10 +232,10 @@ try {
     $archivePaths.Add("Data Mekong-Auto/postgresql")
 
     if ($changedServices.Contains("ai-service")) { $archivePaths.Add("ai-service") }
-    if ($changedList | Where-Object { $_ -in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service") }) {
+    if (@($changedList | Where-Object { $_ -in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service") }).Count -gt 0) {
         $archivePaths.Add("backend")
     }
-    if ($changedServices.Contains("customer-portal") -or $changedServices.Contains("staff-portal")) {
+    if ($changedServices.Contains("customer-portal") -or $changedServices.Contains("staff-portal") -or $changedServices.Contains("admin-portal")) {
         $archivePaths.Add("frontend")
     }
     if ($changedServices.Contains("mobile-web")) {

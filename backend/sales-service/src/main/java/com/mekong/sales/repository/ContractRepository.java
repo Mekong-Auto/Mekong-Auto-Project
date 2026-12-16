@@ -3,6 +3,8 @@ package com.mekong.sales.repository;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.entity.SalesContract;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -15,6 +17,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface ContractRepository extends JpaRepository<SalesContract, UUID>, JpaSpecificationExecutor<SalesContract> {
     boolean existsByVinAndContractStatusNot(String vin, ContractStatus status);
+    List<SalesContract> findAllByVinInAndContractStatusNot(Collection<String> vins, ContractStatus status);
 
     Optional<SalesContract> findByIdAndSalesStaffId(UUID id, UUID staff);
     Optional<SalesContract> findByIdAndCustomerId(UUID id, UUID customerId);

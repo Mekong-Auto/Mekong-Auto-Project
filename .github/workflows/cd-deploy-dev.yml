@@ -11,14 +11,13 @@ on:
         default: false
         type: boolean
       force_build_all:
-        description: 'Force rebuild all 9 Docker images (ignores path change detection)'
+        description: 'Force rebuild all 10 Docker images (ignores path change detection)'
         required: false
         default: false
         type: boolean
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: cd-deploy-dev
@@ -33,10 +32,14 @@ jobs:
   detect-changes:
     name: Smart CD - Detect Changed Services
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       should_deploy: ${{ steps.detect.outputs.should_deploy }}
       changed_matrix: ${{ steps.detect.outputs.changed_matrix }}
       unchanged_services: ${{ steps.detect.outputs.unchanged_services }}
+      infra_changed: ${{ steps.detect.outputs.infra_changed }}
+      sql_changed: ${{ steps.detect.outputs.sql_changed }}
+      changed_services: ${{ steps.detect.outputs.changed_services }}
 
     steps:
       - name: Checkout Code
@@ -49,152 +52,23 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           SKIP_BUILD: ${{ github.event.inputs.skip_build || 'false' }}
-          FORCE_ALL: ${{ github.event.inputs.force_build_all || 'false' }}
+          FORCE_BUILD_ALL: ${{ github.event.inputs.force_build_all || 'false' }}
           BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          python3 - <<'PY'
-          import json, os, subprocess
-
-          ALL_SERVICES = [
-              {"service": "ai-service", "context": "./ai-service", "dockerfile": "./ai-service/Dockerfile", "build_args": ""},
-              {"service": "api-gateway", "context": "./backend", "dockerfile": "./backend/api-gateway/Dockerfile", "build_args": ""},
-              {"service": "identity-service", "context": "./backend", "dockerfile": "./backend/identity-service/Dockerfile", "build_args": ""},
-              {"service": "parts-service", "context": "./backend", "dockerfile": "./backend/parts-service/Dockerfile", "build_args": ""},
-              {"service": "sales-service", "context": "./backend", "dockerfile": "./backend/sales-service/Dockerfile", "build_args": ""},
-              {"service": "workshop-service", "context": "./backend", "dockerfile": "./backend/workshop-service/Dockerfile", "build_args": ""},
-              {
-                  "service": "customer-portal",
-                  "context": "./frontend",
-                  "dockerfile": "./devops/docker/frontend.server.Dockerfile",
-                  "build_args": "\n".join([
-                      "PORTAL_APP=customer-portal",
-                      "VITE_AUTH_API_URL=https://mekongauto3s.id.vn",
-                      "VITE_SALES_API_URL=https://mekongauto3s.id.vn",
-                      "VITE_VEHICLE_API_URL=https://mekongauto3s.id.vn",
-                      "VITE_WORKSHOP_API_URL=https://mekongauto3s.id.vn",
-                      "VITE_PARTS_API_URL=https://mekongauto3s.id.vn",
-                      "VITE_FINANCE_API_URL=https://mekongauto3s.id.vn",
-                      "VITE_WS_URL=wss://mekongauto3s.id.vn",
-                  ]),
-              },
-              {
-                  "service": "staff-portal",
-                  "context": "./frontend",
-                  "dockerfile": "./devops/docker/frontend.server.Dockerfile",
-                  "build_args": "\n".join([
-                      "PORTAL_APP=staff-portal",
-                      "VITE_AUTH_API_URL=https://staff.mekongauto3s.id.vn",
-                      "VITE_SALES_API_URL=https://staff.mekongauto3s.id.vn",
-                      "VITE_VEHICLE_API_URL=https://staff.mekongauto3s.id.vn",
-                      "VITE_WORKSHOP_API_URL=https://staff.mekongauto3s.id.vn",
-                      "VITE_PARTS_API_URL=https://staff.mekongauto3s.id.vn",
-                      "VITE_FINANCE_API_URL=https://staff.mekongauto3s.id.vn",
-                      "VITE_WS_URL=wss://staff.mekongauto3s.id.vn",
-                  ]),
-              },
-              {
-                  "service": "mobile-web",
-                  "context": "./mobile-app",
-                  "dockerfile": "./devops/docker/mobile-web.server.Dockerfile",
-                  "build_args": "\n".join([
-                      "EXPO_PUBLIC_USE_MOCK_API=true",
-                      "EXPO_PUBLIC_USE_MOCK_SOCKET=true",
-                      "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",
-                      "EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress",
-                  ]),
-              },
-          ]
-
-          event = os.environ["EVENT_NAME"]
-          skip_build = os.environ.get("SKIP_BUILD", "false").lower() == "true"
-          force_all = os.environ.get("FORCE_ALL", "false").lower() == "true"
-
-          if event == "workflow_dispatch":
-              should_deploy = True
-              if skip_build:
-                  changed_names = set()
-              else:
-                  changed_names = {s["service"] for s in ALL_SERVICES} if force_all else {s["service"] for s in ALL_SERVICES}
-              infra_changed = True
-          else:
-              before = os.environ.get("BEFORE_SHA", "")
-              head = os.environ["HEAD_SHA"]
-              changed_files = None
-              if before and before != "0" * 40:
-                  check = subprocess.run(["git", "cat-file", "-e", f"{before}^{{commit}}"], capture_output=True)
-                  if check.returncode == 0:
-                      diff = subprocess.run(["git", "diff", "--name-only", before, head], capture_output=True, text=True)
-                      if diff.returncode == 0:
-                          changed_files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
-
-              if changed_files is None:
-                  changed_names = {s["service"] for s in ALL_SERVICES}
-                  infra_changed = True
-              else:
-                  changed_names = set()
-                  infra_changed = False
-                  for f in changed_files:
-                      if f.startswith("ai-service/"):
-                          changed_names.add("ai-service")
-                      elif f in ("backend/pom.xml", "backend/.dockerignore") or f.startswith("backend/common-library/"):
-                          changed_names.update(["api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service"])
-                      elif f.startswith("backend/api-gateway/"):
-                          changed_names.add("api-gateway")
-                      elif f.startswith("backend/identity-service/"):
-                          changed_names.add("identity-service")
-                      elif f.startswith("backend/parts-service/"):
-                          changed_names.add("parts-service")
-                      elif f.startswith("backend/sales-service/"):
-                          changed_names.add("sales-service")
-                      elif f.startswith("backend/workshop-service/"):
-                          changed_names.add("workshop-service")
-                      elif f.startswith("frontend/") or f == "devops/docker/frontend.server.Dockerfile":
-                          changed_names.update(["customer-portal", "staff-portal"])
-                      elif f.startswith("mobile-app/") or f == "devops/docker/mobile-web.server.Dockerfile":
-                          changed_names.add("mobile-web")
-
-                      if (
-                          f.startswith("devops/docker/")
-                          or f.startswith("devops/caddy/")
-                          or f.startswith("devops/mockoon/")
-                          or f.startswith("devops/monitoring/")
-                          or f == "devops/scripts/smoke-test-linux.sh"
-                          or f.startswith("Data Mekong-Auto/postgresql/")
-                          or f == ".github/workflows/cd-deploy-dev.yml"
-                      ):
-                          infra_changed = True
-
-              should_deploy = bool(changed_names) or infra_changed
-
-          changed_matrix = [s for s in ALL_SERVICES if s["service"] in changed_names]
-          unchanged_services = [s["service"] for s in ALL_SERVICES if s["service"] not in changed_names]
-
-          print("should_deploy:", should_deploy)
-          print("changed_services:", [s["service"] for s in changed_matrix])
-          print("unchanged_services:", unchanged_services)
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"should_deploy={'true' if should_deploy else 'false'}\n")
-              fh.write(f"changed_matrix={json.dumps(changed_matrix, separators=(',', ':'))}\n")
-              fh.write(f"unchanged_services={' '.join(unchanged_services)}\n")
-
-          summary = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary:
-              with open(summary, "a", encoding="utf-8") as sf:
-                  sf.write("### Smart CD Change Detection\n")
-                  sf.write(f"- Deploy required: **`{should_deploy}`**\n")
-                  sf.write(f"- Rebuild images ({len(changed_matrix)}): `{', '.join(s['service'] for s in changed_matrix) or 'none'}`\n")
-                  sf.write(f"- Reuse `:develop` via manifest re-tag ({len(unchanged_services)}): `{', '.join(unchanged_services) or 'none'}`\n")
-          PY
+          HEAD_REF: ${{ github.sha }}
+        run: python3 devops/scripts/detect-changed-services.py --mode cd
 
   build-and-push:
     name: Push GHCR (${{ matrix.service }})
     needs: detect-changes
     if: ${{ needs.detect-changes.outputs.should_deploy == 'true' && needs.detect-changes.outputs.changed_matrix != '[]' && github.event.inputs.skip_build != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include: ${{ fromJson(needs.detect-changes.outputs.changed_matrix) }}
 
@@ -230,6 +104,10 @@ jobs:
     needs: detect-changes
     if: ${{ needs.detect-changes.outputs.should_deploy == 'true' && needs.detect-changes.outputs.unchanged_services != '' && github.event.inputs.skip_build != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Set up Docker Buildx
@@ -252,7 +130,19 @@ jobs:
             src="${REGISTRY}/${IMAGE_OWNER}/mekong-${svc}:develop"
             dst="${REGISTRY}/${IMAGE_OWNER}/mekong-${svc}:${TARGET_TAG}"
             echo "Aliasing ${src} -> ${dst}..."
-            docker buildx imagetools create -t "$dst" "$src"
+            retagged=0
+            for attempt in 1 2 3; do
+              if docker buildx imagetools create -t "$dst" "$src"; then
+                retagged=1
+                break
+              fi
+              echo "WARN: imagetools create failed for ${svc} (attempt ${attempt}/3); retrying in 5s..." >&2
+              sleep 5
+            done
+            if [ "$retagged" -ne 1 ]; then
+              echo "ERROR: Failed to alias ${src} -> ${dst} after 3 attempts." >&2
+              exit 1
+            fi
           done
 
   deploy-to-azure:
@@ -260,6 +150,10 @@ jobs:
     needs: [detect-changes, build-and-push, retag-unchanged]
     if: ${{ always() && needs.detect-changes.outputs.should_deploy == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
 
     steps:
       - name: Checkout Code (for Compose, SQL migrations & Caddyfile)
@@ -274,14 +168,25 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           EVENT_NAME: ${{ github.event_name }}
           NEW_TAG: ${{ github.event.inputs.skip_build == 'true' && 'develop' || format('sha-{0}', github.sha) }}
+          CHANGED_SERVICES: ${{ needs.detect-changes.outputs.changed_services }}
+          UNCHANGED_SERVICES: ${{ needs.detect-changes.outputs.unchanged_services }}
         run: |
+          set -euo pipefail
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
             echo "Azure SSH secrets not configured yet; skipping remote deploy."
             exit 0
           fi
 
           # Check if VM SSH port 22 is reachable (handles scheduled off-hours 00:00-07:00 VN cleanly)
-          if ! timeout 5 bash -c "exec 3<>/dev/tcp/${SSH_HOST}/22" 2>/dev/null; then
+          vm_reachable=0
+          for _probe in 1 2; do
+            if timeout 5 bash -c "exec 3<>/dev/tcp/${SSH_HOST}/22" 2>/dev/null; then
+              vm_reachable=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$vm_reachable" -ne 1 ]; then
             if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
               echo "ERROR: Azure VM (${SSH_HOST}:22) is unreachable. Start the VM first via Azure Portal or Azure VM Schedule workflow." >&2
               exit 1
@@ -294,124 +199,42 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          host_keys=""
+          for _ks in 1 2 3; do
+            host_keys="$(ssh-keyscan -T 10 -H "$SSH_HOST" 2>/dev/null || true)"
+            if [ -n "$host_keys" ]; then
+              printf '%s\n' "$host_keys" >> ~/.ssh/known_hosts
+              break
+            fi
+            echo "WARN: ssh-keyscan returned empty (attempt ${_ks}/3); retrying in 5s..." >&2
+            sleep 5
+          done
+          if [ -z "$host_keys" ]; then
+            echo "ERROR: Failed to fetch SSH host keys for ${SSH_HOST} after 3 attempts." >&2
+            exit 1
+          fi
 
-          # Ensure remote target directories exist (Data Mekong-Auto has a space)
-          ssh -i ~/.ssh/id_deploy "${SSH_USER}@${SSH_HOST}" \
-            "mkdir -p '/opt/mekong-auto/devops' '/opt/mekong-auto/Data Mekong-Auto/postgresql'"
+          SSH_OPTS=(-i ~/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+          SSH_RSYNC_CMD="ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6"
+          STAGE_DIR="/tmp/mekong-cd-stage-${GITHUB_RUN_ID}"
 
-          # Sync only deployment descriptors & SQL migrations (never touches server .env or backups)
+          # Ensure staged target directories exist (Data Mekong-Auto has a space)
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "mkdir -p '${STAGE_DIR}/devops' '${STAGE_DIR}/Data Mekong-Auto/postgresql'"
+
+          # Sync deployment descriptors & SQL migrations into staging directory first
+          # so deploy-azure-release.sh can snapshot the live config before overwriting.
           rsync -azs --delete \
             --exclude='.env' \
             --exclude='backups/' \
-            -e "ssh -i ~/.ssh/id_deploy" \
-            devops/ "${SSH_USER}@${SSH_HOST}:/opt/mekong-auto/devops/"
+            -e "$SSH_RSYNC_CMD" \
+            devops/ "${SSH_USER}@${SSH_HOST}:${STAGE_DIR}/devops/"
 
           rsync -azs --delete \
-            -e "ssh -i ~/.ssh/id_deploy" \
-            "Data Mekong-Auto/postgresql/" "${SSH_USER}@${SSH_HOST}:/opt/mekong-auto/Data Mekong-Auto/postgresql/"
+            -e "$SSH_RSYNC_CMD" \
+            "Data Mekong-Auto/postgresql/" "${SSH_USER}@${SSH_HOST}:${STAGE_DIR}/Data Mekong-Auto/postgresql/"
 
-          ssh -i ~/.ssh/id_deploy "${SSH_USER}@${SSH_HOST}" bash -s -- \
-            "$GHCR_USER" "$GHCR_TOKEN" "$NEW_TAG" "$BASE_DOMAIN" <<'REMOTE'
-          set -euo pipefail
-          GHCR_USER="$1"
-          GHCR_TOKEN="$2"
-          NEW_TAG="$3"
-          BASE_DOMAIN="$4"
-          cd /opt/mekong-auto
+          REMOTE_CMD=$(printf 'sed -i '\''s/\\r$//'\'' %q/devops/scripts/deploy-azure-release.sh && chmod +x %q/devops/scripts/deploy-azure-release.sh && exec bash %q/devops/scripts/deploy-azure-release.sh --mode ghcr --stage-dir %q --new-tag %q --ghcr-user %q --ghcr-token-stdin --base-domain %q --changed-services %q --unchanged-services %q --sql-changed auto' \
+            "$STAGE_DIR" "$STAGE_DIR" "$STAGE_DIR" "$STAGE_DIR" "$NEW_TAG" "$GHCR_USER" "$BASE_DOMAIN" "$CHANGED_SERVICES" "$UNCHANGED_SERVICES")
 
-          if [ ! -f devops/docker/.env ]; then
-            echo "ERROR: /opt/mekong-auto/devops/docker/.env is missing on server." >&2
-            exit 1
-          fi
-
-          # Normalize LF & executable permissions on synced shell scripts & Caddyfile
-          sed -i 's/\r$//' devops/caddy/Caddyfile devops/docker/database-init.sh devops/scripts/*.sh 2>/dev/null || true
-          chmod +x devops/docker/database-init.sh devops/scripts/smoke-test-linux.sh devops/scripts/bootstrap-ubuntu.sh 2>/dev/null || true
-
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-
-          PREV_TAG=""
-          if [ -f .current_image_tag ]; then
-            PREV_TAG="$(tr -d '\r\n' < .current_image_tag)"
-          fi
-
-          COMPOSE_CMD=(docker compose
-            -f devops/docker/docker-compose.yml
-            -f devops/docker/docker-compose.server.yml
-            -f devops/docker/docker-compose.monitoring.yml
-            --profile frontend
-            --profile monitoring
-            --env-file devops/docker/.env)
-
-          echo "Deploying IMAGE_TAG=${NEW_TAG} (previous_verified=${PREV_TAG:-none})..."
-          export IMAGE_TAG="$NEW_TAG"
-          # Retry docker compose pull up to 3 times to absorb transient GHCR CDN timeouts
-          PULLED=0
-          for attempt in 1 2 3; do
-            if "${COMPOSE_CMD[@]}" pull; then
-              PULLED=1
-              break
-            fi
-            echo "Pull attempt ${attempt}/3 failed; retrying in 5s..."
-            sleep 5
-          done
-          if [ "$PULLED" != "1" ]; then
-            echo "ERROR: docker compose pull failed after 3 attempts." >&2
-            exit 1
-          fi
-          "${COMPOSE_CMD[@]}" up -d --no-build --remove-orphans
-
-          # Always reload Caddy so synced Caddyfile updates take effect immediately without recreating container
-          if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then
-            docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
-          fi
-
-          # Smart readiness poll (up to 180s) via Docker health status + live Caddy HTTPS
-          echo "Waiting for services & HTTPS (${BASE_DOMAIN}) to become ready (max 180s)..."
-          READY=0
-          for i in $(seq 1 36); do
-            c_gw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/health" || echo 000)
-            c_id=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/auth/health" || echo 000)
-            c_pt=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/parts/health" || echo 000)
-            c_ws=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://api.${BASE_DOMAIN}/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" || echo 000)
-            c_fe=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://${BASE_DOMAIN}/" || echo 000)
-            c_mw=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://app.${BASE_DOMAIN}/" || echo 000)
-            h_sl=$(docker inspect --format '{{.State.Health.Status}}' mekong-sales-service 2>/dev/null || echo missing)
-            h_ai=$(docker inspect --format '{{.State.Health.Status}}' mekong-ai-service 2>/dev/null || echo missing)
-            if [ "$c_gw" = "200" ] && [ "$c_id" = "200" ] && [ "$c_pt" = "200" ] && [ "$c_ws" = "200" ] && [ "$c_fe" = "200" ] && [ "$c_mw" = "200" ] && [ "$h_sl" = "healthy" ] && [ "$h_ai" = "healthy" ]; then
-              echo "All services & HTTPS ready after $((i * 5))s."
-              READY=1
-              break
-            fi
-            echo "  [wait ${i}/36] gw=${c_gw} id=${c_id} parts=${c_pt} ws=${c_ws} fe=${c_fe} app=${c_mw} sales=${h_sl} ai=${h_ai}"
-            sleep 5
-          done
-
-          if [ "$READY" = "1" ] && ./devops/scripts/smoke-test-linux.sh --domain "$BASE_DOMAIN"; then
-            echo "$NEW_TAG" > .current_image_tag
-            if grep -q '^IMAGE_TAG=' devops/docker/.env; then
-              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${NEW_TAG}/" devops/docker/.env
-            else
-              echo "IMAGE_TAG=${NEW_TAG}" >> devops/docker/.env
-            fi
-            echo "DEPLOY VERIFIED: ${NEW_TAG}"
-            docker image prune -f --filter "until=48h" >/dev/null 2>&1 || true
-          else
-            echo "SMOKE TEST FAILED for ${NEW_TAG}!"
-            "${COMPOSE_CMD[@]}" ps || true
-            if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$NEW_TAG" ]; then
-              echo "Rolling back to last verified tag: ${PREV_TAG}..."
-              export IMAGE_TAG="$PREV_TAG"
-              "${COMPOSE_CMD[@]}" pull || true
-              "${COMPOSE_CMD[@]}" up -d --no-build --remove-orphans
-              if docker ps --format '{{.Names}}' | grep -qx 'mekong-caddy'; then
-                docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
-              fi
-              sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${PREV_TAG}/" devops/docker/.env || true
-            else
-              echo "No previous verified tag available for rollback (initial deploy)."
-            fi
-            exit 1
-          fi
-          REMOTE
+          printf '%s\n' "$GHCR_TOKEN" | ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" "$REMOTE_CMD"

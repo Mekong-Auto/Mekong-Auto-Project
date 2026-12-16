@@ -52,6 +52,39 @@ class DevJdbcVehicleClientTest {
         verify(connection, never()).createStatement();
     }
 
+    @Test void inventoryProjectionMapsAllVehicleFieldsUsingReadOnlySelect() throws Exception {
+        when(pool.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(startsWith("SELECT i.vin, v.model_id, m.model_name")))
+                .thenReturn(lookup);
+        when(lookup.executeQuery()).thenReturn(inventory);
+        when(inventory.next()).thenReturn(true, false);
+        when(inventory.getString(1)).thenReturn("MR0BA8CD4N0024201");
+        when(inventory.getInt(2)).thenReturn(4);
+        when(inventory.getString(3)).thenReturn("Toyota Camry");
+        when(inventory.getInt(4)).thenReturn(13);
+        when(inventory.getString(5)).thenReturn("Camry HEV Luxury");
+        when(inventory.getString(6)).thenReturn("Trắng Ngọc Trai");
+        when(inventory.getString(7)).thenReturn("IN_WAREHOUSE");
+        when(inventory.getString(8)).thenReturn("PASSED");
+        when(inventory.getString(9)).thenReturn("Kho A");
+
+        assertThat(adapter.listInventory()).containsExactly(new VehicleInventoryInfo(
+                "MR0BA8CD4N0024201", 4, "Toyota Camry", 13, "Camry HEV Luxury",
+                "Trắng Ngọc Trai", "IN_WAREHOUSE", "PASSED", "Kho A"));
+
+        var query = ArgumentCaptor.forClass(String.class);
+        verify(connection).prepareStatement(query.capture());
+        assertThat(query.getValue()).contains("FROM public.vehicle_inventory i",
+                "JOIN public.vehicle_variants v ON v.variant_id = i.variant_id",
+                "JOIN public.vehicle_models m ON m.model_id = v.model_id")
+                .doesNotContain(";")
+                .doesNotMatch("(?is).*\\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\\b.*");
+        verify(lookup).setQueryTimeout(2);
+        verify(inventory).close();
+        verify(lookup).close();
+        verify(connection).close();
+    }
+
     @Test void startupProbeRejectsWritableOrWrongDatabase() throws Exception {
         when(pool.getConnection()).thenReturn(connection);
         when(connection.prepareStatement(anyString())).thenReturn(session);

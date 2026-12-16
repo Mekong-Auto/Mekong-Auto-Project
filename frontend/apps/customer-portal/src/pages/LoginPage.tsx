@@ -1,4 +1,4 @@
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
 import { loginWithIdentity, useAuth } from '@mekong/auth';
 import { ArrowRight, Check, Eye, EyeOff, Lock, Mail } from 'lucide-react';
@@ -9,6 +9,8 @@ import { Logo } from '../components/site/Logo';
 export function LoginPage() {
   const { signIn, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from ?? '/customer/repair-tracking';
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -17,7 +19,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
 
   if (isAuthenticated) {
-    return <Navigate to="/customer/garage" replace />;
+    return <Navigate to={from} replace />;
   }
 
   const handleLogin = async (event: FormEvent) => {
@@ -27,7 +29,7 @@ export function LoginPage() {
     try {
       const session = await loginWithIdentity(identifier.trim(), password, 'customer', rememberMe);
       signIn(session);
-      navigate('/customer/garage', { replace: true });
+      navigate(from, { replace: true });
     } catch (err) {
       setError(
         err instanceof Error

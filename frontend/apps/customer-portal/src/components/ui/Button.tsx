@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '../../lib/cn';
 
-export type ButtonVariant = 'primary' | 'brand' | 'outline' | 'ghost' | 'light' | 'outlineLight';
+export type ButtonVariant = 'primary' | 'brand' | 'danger' | 'outline' | 'ghost' | 'light' | 'outlineLight';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const base =
@@ -10,6 +10,7 @@ const base =
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-ink text-white hover:bg-ink-3 active:scale-[0.98]',
   brand: 'bg-brand-600 text-white hover:bg-brand-700 active:scale-[0.98]',
+  danger: 'bg-red-600 text-white hover:bg-red-700 active:scale-[0.98]',
   outline: 'border border-ink/15 bg-transparent text-ink hover:border-ink hover:bg-ink hover:text-white',
   ghost: 'text-ink hover:bg-ink/5',
   light: 'bg-white text-ink hover:bg-brand-50 active:scale-[0.98]',

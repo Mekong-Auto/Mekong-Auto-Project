@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../../shared/components/dropdown-select';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -38,6 +39,8 @@ import {
   releaseBackorderHold,
 } from '../services/parts-api';
 import { isValidUUID, sanitizeOptionalUUID } from '../utils/uuid';
+import { DatePicker } from '../../../shared/components/date-picker';
+import { PaginationBar, useClientPagination } from '../../../shared/components/pagination';
 
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -418,6 +421,9 @@ export function BackordersTab() {
     const pendingInOrder = b.items?.reduce((s, it) => s + (it.quantityPending || 0), 0) || 0;
     return acc + pendingInOrder;
   }, 0);
+  const pagination = useClientPagination(backordersList, {
+    resetKey: `${selectedStatus}|${filterJobCardId ?? ''}`,
+  });
 
   return (
     <div className="space-y-6">
@@ -513,7 +519,7 @@ export function BackordersTab() {
             </div>
 
             {/* Lọc theo trạng thái */}
-            <select
+            <DropdownSelect
               value={selectedStatus}
               disabled={Boolean(filterJobCardId)}
               onChange={(e) => setSelectedStatus(e.target.value as PartPurchaseOrderStatus | '')}
@@ -524,7 +530,7 @@ export function BackordersTab() {
               <option value="ORDERED_FACTORY">Đã gửi nhà máy</option>
               <option value="IN_TRANSIT">Đang vận chuyển</option>
               <option value="RECEIVED">Đã nhận hoàn tất</option>
-            </select>
+            </DropdownSelect>
 
             <button
               type="button"
@@ -675,7 +681,7 @@ export function BackordersTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {backordersList.map((bo) => {
+                {pagination.pageItems.map((bo) => {
                   const pendingTotal = bo.items?.reduce((s, it) => s + (it.quantityPending || 0), 0) || 0;
                   const isReceived = bo.orderStatus === 'RECEIVED';
 
@@ -773,6 +779,16 @@ export function BackordersTab() {
             </table>
           </div>
         )}
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          itemLabel="đơn"
+        />
       </div>
 
       {/* ==================================================================== */}
@@ -822,11 +838,11 @@ export function BackordersTab() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700">Ngày dự kiến nhận hàng</label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={createExpectedDate}
-                    onChange={(e) => setCreateExpectedDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:border-red-500 focus:outline-hidden"
+                    onChange={setCreateExpectedDate}
+                    ariaLabel="Ngày dự kiến nhận hàng"
+                    className="mt-1"
                   />
                 </div>
                 <div>

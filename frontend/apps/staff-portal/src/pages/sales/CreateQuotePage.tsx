@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, PageHeader, formatVND } from '@mekong/ui';
@@ -11,7 +11,7 @@ import {
   CircleAlert,
   FileCheck2,
   FilePlus2,
-  Info,
+
   Search,
   ShieldCheck,
   Trash2,
@@ -60,6 +60,10 @@ function leadName(lead: LeadResponse): string {
 
 function leadPhone(lead: LeadResponse): string {
   return lead.customer?.phone ?? lead.contactPhone ?? 'Chưa có số điện thoại';
+}
+
+function isSelectableLead(lead: LeadResponse): boolean {
+  return Boolean(lead.assignedSalesStaffId) && lead.status !== 'WON' && lead.status !== 'LOST';
 }
 
 function apiError(error: unknown): string {
@@ -144,7 +148,6 @@ function QuotePreview({
   insuranceEstimated,
   registrationFeeEstimated,
   total,
-  validUntil,
   onClose,
 }: {
   lead: LeadResponse | null;
@@ -157,7 +160,6 @@ function QuotePreview({
   insuranceEstimated: number;
   registrationFeeEstimated: number;
   total: number;
-  validUntil: string;
   onClose: () => void;
 }) {
   return (
@@ -226,14 +228,6 @@ function QuotePreview({
               <span className="text-xl font-black tabular-nums text-brand-700">{formatVND(total)}</span>
             </div>
           </div>
-          <div className="rounded-xl border border-brand-100 bg-brand-50/70 p-3 text-[11px] leading-5 text-brand-900">
-            Báo giá có hiệu lực đến {validUntil || 'ngày được xác nhận khi tạo'}. Các khoản đăng ký là ước tính;
-            tình trạng xe và VIN cần được xác nhận riêng.
-          </div>
-          <p className="text-[10.5px] leading-5 text-muted">
-            Đây là bản xem trước trên màn hình. API hiện tại chưa lưu ghi chú/điều khoản tùy chỉnh và chưa gửi báo giá
-            trực tiếp cho khách hàng.
-          </p>
         </div>
       </section>
     </div>
@@ -260,6 +254,7 @@ export function CreateQuotePage() {
   );
   const leadsQuery = useLeads(filters, apiReady);
   const [selectedLead, setSelectedLead] = useState<LeadResponse | null>(null);
+  const hydratedLeadIdRef = useRef<string | null>(null);
   const leadIdFromUrl = searchParams.get('leadId');
   const linkedLeadQuery = useLead(leadIdFromUrl, apiReady);
   const vehicleModelsQuery = useQuery({
@@ -311,42 +306,61 @@ export function CreateQuotePage() {
   const parts = partsQuery.data?.content ?? [];
   const selectedVariant = vehicleVariants.find((variant) => String(variant.id) === variantId);
   const selectableLeads = useMemo(
-    () =>
-      leads.filter(
-        (lead) =>
-          lead.assignedSalesStaffId &&
-          lead.status !== 'WON' &&
-          lead.status !== 'LOST',
-      ),
+    () => leads.filter(isSelectableLead),
     [leads],
   );
   useEffect(() => {
-    if (!leadIdFromUrl || selectedLead) return;
-    const linkedLead = leads.find((lead) => lead.id === leadIdFromUrl);
-    if (linkedLead) setSelectedLead(linkedLead);
-  }, [leadIdFromUrl, leads, selectedLead]);
-  useEffect(() => {
-    if (!selectedLead && linkedLeadQuery.data) setSelectedLead(linkedLeadQuery.data);
-  }, [linkedLeadQuery.data, selectedLead]);
+    if (!leadIdFromUrl) {
+      hydratedLeadIdRef.current = null;
+      return;
+    }
+    if (hydratedLeadIdRef.current === leadIdFromUrl) return;
+
+    const linkedLead =
+      selectableLeads.find((lead) => lead.id === leadIdFromUrl) ??
+      (linkedLeadQuery.data?.id === leadIdFromUrl && isSelectableLead(linkedLeadQuery.data)
+        ? linkedLeadQuery.data
+        : null);
+    if (linkedLead) {
+      hydratedLeadIdRef.current = leadIdFromUrl;
+      setSelectedLead(linkedLead);
+    } else if (leadsQuery.isFetched && linkedLeadQuery.isFetched) {
+      hydratedLeadIdRef.current = leadIdFromUrl;
+    }
+  }, [
+    leadIdFromUrl,
+    leadsQuery.isFetched,
+    linkedLeadQuery.data,
+    linkedLeadQuery.isFetched,
+    selectableLeads,
+  ]);
 
   const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
   const submitMutation = useSubmitLeadQuotation(selectedLead?.id ?? null);
-  const accessoriesAmount = accessories.reduce(
-    (sum, line) => sum + currency(line.quantity) * line.part.retailPrice,
-    0,
+  const accessoriesAmount = Number(
+    accessories
+      .reduce((sum, line) => sum + currency(line.quantity) * line.part.retailPrice, 0)
+      .toFixed(2),
   );
   const price = currency(basePrice);
   const discount = currency(discountAmount);
   const registration = currency(registrationFeeEstimated);
   const insurance = currency(insuranceEstimated);
-  const amountInputsValid = [
+  const amountValues = [
     basePrice,
     discountAmount,
     registrationFeeEstimated,
     insuranceEstimated,
-  ]
-    .map(Number)
-    .every((amount) => Number.isFinite(amount) && amount >= 0 && amount <= MAX_AMOUNT);
+  ];
+  const amountInputsValid = amountValues.every((value) => {
+    const amount = Number(value);
+    return (
+      (value.trim() === '' || /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value)) &&
+      Number.isFinite(amount) &&
+      amount >= 0 &&
+      amount <= MAX_AMOUNT
+    );
+  });
   const vehicleAfterDiscount = Math.max(0, price - discount);
   const total = vehicleAfterDiscount + accessoriesAmount + registration + insurance;
   const accessoryLinesValid = accessories.every(
@@ -448,9 +462,12 @@ export function CreateQuotePage() {
     setAccessories((current) => {
       const selected = current.find((line) => line.part.partId === part.partId);
       if (selected) {
+        const quantity = Number(selected.quantity);
+        const nextQuantity =
+          Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) + 1 : 1;
         return current.map((line) =>
           line.part.partId === part.partId
-            ? { ...line, quantity: String(Number(line.quantity) + 1) }
+            ? { ...line, quantity: String(nextQuantity) }
             : line,
         );
       }
@@ -479,6 +496,8 @@ export function CreateQuotePage() {
     setInsuranceEstimated('0');
     setPartSearch('');
     setAccessories([]);
+    setValidUntil(localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)));
+    setPreviewOpen(false);
   };
 
   return (
@@ -637,9 +656,6 @@ export function CreateQuotePage() {
                       : 'Không có Lead đang hoạt động được giao cho bạn.'}
                   </p>
                 ) : null}
-                <p className="mt-2 text-[10.5px] text-muted">
-                  Chỉ hiển thị Lead đang hoạt động và đã được phân công; backend sẽ kiểm tra lại quyền sở hữu khi lưu.
-                </p>
               </>
             )}
           </Section>
@@ -721,10 +737,6 @@ export function CreateQuotePage() {
                   />
                 </span>
               </label>
-            </div>
-            <div className="mt-3 flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-[10.5px] leading-5 text-blue-900">
-              <Info size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              Giá niêm yết và mã phiên bản sẽ tự động lấy từ CSDL khi chọn mẫu xe.
             </div>
             {!apiReady ? (
               <p role="alert" className="mt-2 text-[11px] text-red-700">
@@ -914,9 +926,6 @@ export function CreateQuotePage() {
                   {formatVND(accessoriesAmount)}
                 </span>
               </div>
-              <p className="text-[10px] leading-4 text-muted">
-                Báo giá lưu tổng phụ kiện; các mặt hàng được chọn dùng để tính thành tiền.
-              </p>
             </div>
             <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
               <MoneyField
@@ -930,18 +939,14 @@ export function CreateQuotePage() {
                 onChange={setRegistrationFeeEstimated}
               />
             </div>
-            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3 text-[10.5px] leading-5 text-amber-900">
-              <Info size={15} className="mt-0.5 shrink-0" />
-              Phí đăng ký và bảo hiểm là ước tính do nhân viên nhập; xác nhận số tiền thực tế theo địa phương và lựa chọn của khách.
-            </div>
           </Section>
 
           <Section
             title="Hiệu lực và xác nhận"
             icon={<FileCheck2 size={17} />}
           >
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,240px)_1fr]">
-              <label className="block text-[11.5px] font-bold text-ink">
+            <div className="grid gap-4">
+              <label className="block max-w-[240px] text-[11.5px] font-bold text-ink">
                 Ngày hết hiệu lực
                 <input
                   type="date"
@@ -952,20 +957,7 @@ export function CreateQuotePage() {
                   }
                   className={fieldClass}
                 />
-                <span className="mt-1 block text-[10px] font-normal text-muted">
-                  Báo giá hết hiệu lực sau ngày đã chọn.
-                </span>
               </label>
-              <div className="rounded-xl border border-line bg-slate-50/80 p-3.5">
-                <p className="flex items-center gap-2 text-[11px] font-extrabold text-ink">
-                  <ShieldCheck size={15} className="text-brand-700" /> Lưu ý trước khi gửi
-                </p>
-                <ul className="mt-2 space-y-1.5 text-[10.5px] leading-5 text-muted">
-                  <li>• Giá và chương trình có thể thay đổi theo chính sách.</li>
-                  <li>• Lệ phí đăng ký là tạm tính.</li>
-                  <li>• Chính sách chiết khấu sẽ được kiểm tra khi trình duyệt.</li>
-                </ul>
-              </div>
             </div>
           </Section>
         </div>
@@ -975,7 +967,6 @@ export function CreateQuotePage() {
             <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-brand-900 px-5 py-5 text-white">
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-blue-200">Mekong Auto</p>
               <h2 className="mt-1 text-lg font-extrabold">Tổng kết báo giá</h2>
-              <p className="mt-1 text-[11px] text-slate-300">Dự toán cập nhật theo thông tin bên trái</p>
             </div>
             <div className="space-y-3 p-4">
               <div className="flex justify-between gap-3 text-[11px]">
@@ -1014,10 +1005,6 @@ export function CreateQuotePage() {
                   {formatVND(total)}
                 </p>
               </div>
-              <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-[10px] leading-5 text-muted">
-                <Info size={14} className="mt-0.5 shrink-0 text-brand-700" />
-                Tổng trên là dự kiến. Backend tính và lưu giá xe, chiết khấu, phụ kiện, bảo hiểm và lệ phí.
-              </div>
             </div>
           </Card>
           <Card className="p-4">
@@ -1051,9 +1038,6 @@ export function CreateQuotePage() {
                 {submitMutation.isPending ? 'Đang trình duyệt…' : 'Trình duyệt báo giá'}
               </Button>
             </div>
-            <p className="mt-3 text-center text-[10px] leading-4 text-muted">
-              Yêu cầu phê duyệt được xác định theo chính sách chiết khấu của hệ thống.
-            </p>
           </Card>
         </aside>
       </form>
@@ -1070,7 +1054,6 @@ export function CreateQuotePage() {
           insuranceEstimated={insurance}
           registrationFeeEstimated={registration}
           total={total}
-          validUntil={validUntil ? new Date(validUntil).toLocaleDateString('vi-VN') : ''}
           onClose={() => setPreviewOpen(false)}
         />
       ) : null}

@@ -1,3 +1,10 @@
+import { AuthProvider } from '@mekong/auth';
+import { AdminRoutes } from './routes/admin-routes';
+
 export function App() {
-  return <main>Admin Portal — scaffold</main>;
+  return (
+    <AuthProvider>
+      <AdminRoutes />
+    </AuthProvider>
+  );
 }

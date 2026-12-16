@@ -4,18 +4,27 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.dto.JobCardListResponse;
+import com.mekong.workshop.dto.TechnicianTaskListResponse;
 import com.mekong.workshop.dto.JobCardIntakeResult;
+import com.mekong.workshop.dto.JobCardDispatchRequest;
+import com.mekong.workshop.dto.JobCardDispatchResponse;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,14 +38,47 @@ class JobCardControllerTest {
             new JobCardController(jobCardService, responseMapper, jobTaskService);
 
     @Test
+    void manualCreateUsesDraftServiceFlow() {
+        JobCard card = new JobCard();
+        JobCardResponse response = mock(JobCardResponse.class);
+        when(jobCardService.createDraft(card, "advisor")).thenReturn(card);
+        when(responseMapper.toResponse(card)).thenReturn(response);
+
+        assertSame(response, controller.create(card, advisorAuthentication()));
+        verify(jobCardService).createDraft(card, "advisor");
+    }
+
+    @Test
     void technicianTasksEndpointDoesNotTreatLiteralPathAsJobCardId() {
-        List<JobTask> expected = List.of(new JobTask());
+        List<TechnicianTaskListResponse> expected = List.of(mock(TechnicianTaskListResponse.class));
         var technician = technicianAuthentication();
-        when(jobTaskService.getByTechnician(null, technician)).thenReturn(expected);
+        when(jobTaskService.getTechnicianTasksForList(
+                null, null, null, null, false, PageRequest.of(0, 50), technician))
+                .thenReturn(new PageImpl<>(expected, PageRequest.of(0, 50), 1));
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        assertSame(expected, controller.getTechnicianTasks(null, technician));
+        assertEquals(expected, controller.getTechnicianTasks(
+                null, null, null, null, false, 0, 50, technician, response));
 
-        verify(jobTaskService).getByTechnician(null, technician);
+        verify(jobTaskService).getTechnicianTasksForList(
+                null, null, null, null, false, PageRequest.of(0, 50), technician);
+        assertEquals("1", response.getHeader("X-Total-Count"));
+        assertEquals("0", response.getHeader("X-Page"));
+    }
+
+    @Test
+    void dispatchEndpointPassesTheRequestContractAndAuthenticatedActor() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCardDispatchRequest request = new JobCardDispatchRequest(
+                (short) 6, UUID.randomUUID(), UUID.randomUUID());
+        JobCardDispatchResponse expected = new JobCardDispatchResponse(
+                jobCardId, (short) 6, "BAY-06", request.leadTechnicianId(), "KTV chính",
+                request.helperTechnicianId(), "KTV phụ", 2, List.of());
+        var authentication = foremanAuthentication();
+        when(jobCardService.dispatch(jobCardId, request, "foreman")).thenReturn(expected);
+
+        assertSame(expected, controller.dispatch(jobCardId, request, authentication));
+        verify(jobCardService).dispatch(jobCardId, request, "foreman");
     }
 
     @Test
@@ -44,13 +86,14 @@ class JobCardControllerTest {
         UUID appointmentId = UUID.randomUUID();
         JobCard card = new JobCard();
         JobCardResponse expected = mock(JobCardResponse.class);
-        when(jobCardService.createFromAppointmentResult(appointmentId, card, "advisor"))
+        var authentication = advisorAuthentication();
+        when(jobCardService.createFromAppointmentResult(appointmentId, card, authentication))
                 .thenReturn(new JobCardIntakeResult(card, true))
                 .thenReturn(new JobCardIntakeResult(card, false));
         when(responseMapper.toResponse(card)).thenReturn(expected);
 
-        var first = controller.createFromAppointment(appointmentId, card, advisorAuthentication());
-        var replay = controller.createFromAppointment(appointmentId, card, advisorAuthentication());
+        var first = controller.createFromAppointment(appointmentId, card, authentication);
+        var replay = controller.createFromAppointment(appointmentId, card, authentication);
 
         org.junit.jupiter.api.Assertions.assertEquals(201, first.getStatusCode().value());
         org.junit.jupiter.api.Assertions.assertEquals(200, replay.getStatusCode().value());
@@ -60,42 +103,59 @@ class JobCardControllerTest {
 
     @Test
     void staffCanFilterJobCardsByStatusForForemanQueue() {
-        List<JobCard> newCards = List.of(new JobCard());
-        when(jobCardService.getByStatus("INTAKE")).thenReturn(newCards);
-        when(responseMapper.toResponses(newCards)).thenReturn(List.of());
+        JobCard card = new JobCard();
+        card.setStatus("INTAKE");
+        PageImpl<JobCard> newCards = new PageImpl<>(List.of(card), PageRequest.of(0, 50), 1);
+        PageImpl<JobCardListResponse> responsePage =
+                new PageImpl<>(List.of(mock(JobCardListResponse.class)), PageRequest.of(0, 50), 1);
+        var authentication = foremanAuthentication();
+        when(jobCardService.getVisibleForList(authentication, null, "INTAKE",
+                null, null, false, PageRequest.of(0, 50))).thenReturn(newCards);
+        when(responseMapper.toListResponses(newCards)).thenReturn(responsePage);
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        controller.getAll(null, "INTAKE", foremanAuthentication());
+        assertEquals(responsePage.getContent(), controller.getAll(
+                null, "INTAKE", null, null, false, 0, 50, authentication, response));
 
-        verify(jobCardService).getByStatus("INTAKE");
+        verify(jobCardService).getVisibleForList(authentication, null, "INTAKE",
+                null, null, false, PageRequest.of(0, 50));
+        verify(responseMapper).toListResponses(newCards);
+        assertEquals("1", response.getHeader("X-Total-Count"));
     }
 
     @Test
     void customerListIsScopedToTheAuthenticatedCustomer() {
         UUID customerId = UUID.randomUUID();
-        List<JobCard> jobCards = List.of(new JobCard());
-        List<JobCardResponse> expected = List.of();
-        when(jobCardService.getByCustomerId(customerId)).thenReturn(jobCards);
-        when(responseMapper.toResponses(jobCards)).thenReturn(expected);
+        var authentication = customerAuthentication(customerId);
+        PageImpl<JobCard> jobCards = new PageImpl<>(List.of(new JobCard()), PageRequest.of(0, 50), 1);
+        PageImpl<JobCardListResponse> expected =
+                new PageImpl<>(List.of(mock(JobCardListResponse.class)), PageRequest.of(0, 50), 1);
+        when(jobCardService.getVisibleForList(authentication, null, null,
+                null, null, false, PageRequest.of(0, 50))).thenReturn(jobCards);
+        when(responseMapper.toListResponses(jobCards)).thenReturn(expected);
 
-        List<JobCardResponse> actual = controller.getAll(null, customerAuthentication(customerId));
-
-        assertSame(expected, actual);
-        verify(jobCardService).getByCustomerId(customerId);
+        assertEquals(expected.getContent(), controller.getAll(
+                null, null, null, null, false, 0, 50, authentication, new MockHttpServletResponse()));
+        verify(jobCardService).getVisibleForList(authentication, null, null,
+                null, null, false, PageRequest.of(0, 50));
     }
 
     @Test
     void customerVinSearchIsScopedToTheAuthenticatedCustomer() {
         UUID customerId = UUID.randomUUID();
-        List<JobCard> jobCards = List.of(new JobCard());
-        List<JobCardResponse> expected = List.of();
-        when(jobCardService.getByCustomerIdAndVin(customerId, "RL4BZ3CDX00000001")).thenReturn(jobCards);
-        when(responseMapper.toResponses(jobCards)).thenReturn(expected);
+        var authentication = customerAuthentication(customerId);
+        PageImpl<JobCard> jobCards = new PageImpl<>(List.of(new JobCard()), PageRequest.of(0, 50), 1);
+        PageImpl<JobCardListResponse> expected =
+                new PageImpl<>(List.of(mock(JobCardListResponse.class)), PageRequest.of(0, 50), 1);
+        when(jobCardService.getVisibleForList(authentication, "RL4BZ3CDX00000001", null,
+                null, null, false, PageRequest.of(0, 50))).thenReturn(jobCards);
+        when(responseMapper.toListResponses(jobCards)).thenReturn(expected);
 
-        List<JobCardResponse> actual = controller.getAll(
-                "RL4BZ3CDX00000001", customerAuthentication(customerId));
-
-        assertSame(expected, actual);
-        verify(jobCardService).getByCustomerIdAndVin(customerId, "RL4BZ3CDX00000001");
+        assertEquals(expected.getContent(), controller.getAll(
+                "RL4BZ3CDX00000001", null, null, null, false, 0, 50,
+                authentication, new MockHttpServletResponse()));
+        verify(jobCardService).getVisibleForList(authentication, "RL4BZ3CDX00000001", null,
+                null, null, false, PageRequest.of(0, 50));
     }
 
     @Test

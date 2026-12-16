@@ -1,0 +1,6 @@
+# Verified non-sensitive historical test fixtures (exact Gitleaks fingerprints only).
+# 1) Deliberately forged JWT ("chu_ky_gia_mao") used in BUG-AUTH-04 negative regression test:
+d7a1fdfcb4c578053f15bc2d060d5b01308dfe96:postman/collections/MekongAuto_Auth_Gateway_Security/14_Regression_BUG_AUTH_04_Forged_Logout.request.yaml:jwt:9
+
+# 2) Removed Nov-28 local staging mock JWT (kid=mekong-staging-rs256-2026), already replaced by runtime login:
+1992094f96d369c8e69bd7921938628468b55aca:devops/k6/tc_conc_01_hold_vin.js:generic-api-key:41

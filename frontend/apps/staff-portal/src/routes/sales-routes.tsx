@@ -1,5 +1,5 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
-import { RequirePermission } from '../app/guards';
+import { RequirePermission, RequireRole } from '../app/guards';
 import { ApprovalsPage } from '../pages/management/ApprovalsPage';
 import { SalesCustomersRoute } from '../pages/sales/SalesCustomersRoute';
 import { SalesLeadsRoute } from '../pages/sales/SalesLeadsRoute';
@@ -42,17 +42,17 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/quotes/new',
     element: (
-      <RequirePermission permission="QUOTE_CREATE">
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
         <CreateQuotePage />
-      </RequirePermission>
+      </RequireRole>
     ),
   },
   {
     path: 'sales/quotes',
     element: (
-      <RequirePermission permission="QUOTE_CREATE">
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER']}>
         <QuotesPage />
-      </RequirePermission>
+      </RequireRole>
     ),
   },
   {

@@ -120,3 +120,34 @@ export async function submitQuotation(
   }
   return payload.data;
 }
+
+export async function approveQuotation(
+  id: string,
+  accessToken: string,
+): Promise<QuotationResponse> {
+  const payload = await postSalesApi<QuotationResponse>(
+    `quotations/${encodeURIComponent(id)}/approve`,
+    accessToken,
+    {},
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về báo giá đã duyệt không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function rejectQuotation(
+  id: string,
+  reason: string,
+  accessToken: string,
+): Promise<QuotationResponse> {
+  const payload = await postSalesApi<QuotationResponse>(
+    `quotations/${encodeURIComponent(id)}/reject`,
+    accessToken,
+    { reason },
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về báo giá đã từ chối không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}

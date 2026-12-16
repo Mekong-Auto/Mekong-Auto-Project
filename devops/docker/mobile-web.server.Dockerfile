@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # =============================================================================
 # MEKONG AUTO 3S - MOBILE WEB (iOS SAFARI / PWA) SERVER DOCKERFILE (SV10 DEVOPS)
 # Builds Expo Web static SPA from mobile-app/ with iOS Add-to-Home-Screen
@@ -7,15 +8,16 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
+    npm ci --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000
+
+COPY . .
+
 ARG EXPO_PUBLIC_USE_MOCK_API=true
 ARG EXPO_PUBLIC_USE_MOCK_SOCKET=true
 ARG EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1
 ARG EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress
-
-COPY package.json package-lock.json ./
-RUN npm ci
-
-COPY . .
 
 ENV EXPO_PUBLIC_USE_MOCK_API=${EXPO_PUBLIC_USE_MOCK_API} \
     EXPO_PUBLIC_USE_MOCK_SOCKET=${EXPO_PUBLIC_USE_MOCK_SOCKET} \
@@ -67,11 +69,11 @@ if (!html.includes("apple-mobile-web-app-capable")) { \
 fs.writeFileSync("dist/index.html", html, "utf8"); \
 '
 
-FROM nginx:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 RUN printf '%s\n' \
   'server {' \
-  '    listen 80;' \
+  '    listen 8080;' \
   '    server_name _;' \
   '    root /usr/share/nginx/html;' \
   '    index index.html;' \
@@ -95,7 +97,8 @@ RUN printf '%s\n' \
   '    }' \
   '}' > /etc/nginx/conf.d/default.conf
 
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build --chown=101:101 /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+USER 101
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

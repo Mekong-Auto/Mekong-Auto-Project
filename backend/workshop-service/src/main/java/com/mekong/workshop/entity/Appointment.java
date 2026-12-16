@@ -11,6 +11,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.mekong.workshop.util.VietnamLocalDateTimeSerializer;
@@ -46,6 +47,9 @@ public class Appointment {
     @Column(name = "appointment_type", nullable = false, length = 24)
     private String serviceType;
 
+    @Column(name = "request_mode", length = 24)
+    private String requestMode;
+
     @Column(nullable = false, length = 24)
     private String status;
 
@@ -73,4 +77,11 @@ public class Appointment {
 
     @Column(name = "estimated_duration_minutes", nullable = false)
     private Integer estimatedDurationMinutes = 30;
+
+    @Column(name = "inspection_package_code", length = 32)
+    private String inspectionPackageCode;
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "inspection_system_codes", nullable = false, columnDefinition = "jsonb")
+    private String inspectionSystemCodes = "[]";
 }

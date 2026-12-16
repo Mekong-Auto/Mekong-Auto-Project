@@ -565,7 +565,7 @@ function VehiclePartsRecommendation({ carName }: { carName: string }) {
         ) : isError ? (
           <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50/50 p-6 text-center">
             <p className="text-[13px] font-semibold text-rose-700">
-              Không thể tải gợi ý phụ tùng từ máy chủ (cổng 8085).
+              Không thể tải gợi ý phụ tùng từ máy chủ. Vui lòng thử lại sau ít phút.
             </p>
             <button
               type="button"

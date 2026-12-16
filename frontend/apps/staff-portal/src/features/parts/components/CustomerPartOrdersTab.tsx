@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../../shared/components/dropdown-select';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -25,6 +26,7 @@ import {
   type StaffCustomerPartOrderType,
 } from '../services/parts-api';
 import { usePartsPermissions } from '../utils/parts-permissions';
+import { PaginationBar, useClientPagination } from '../../../shared/components/pagination';
 
 const STATUS_META: Record<
   StaffCustomerPartOrderStatus,
@@ -173,6 +175,9 @@ export function CustomerPartOrdersTab() {
 
   const isMutating =
     confirmMutation.isPending || completeMutation.isPending || cancelMutation.isPending;
+  const pagination = useClientPagination(filteredOrders, {
+    resetKey: `${keyword}|${statusFilter}|${typeFilter}`,
+  });
 
   return (
     <div className="space-y-5">
@@ -246,7 +251,7 @@ export function CustomerPartOrdersTab() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <DropdownSelect
               aria-label="Lọc theo trạng thái lịch hẹn"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as StaffCustomerPartOrderStatus | '')}
@@ -257,9 +262,9 @@ export function CustomerPartOrdersTab() {
               <option value="CONFIRMED">Đã xác nhận</option>
               <option value="COMPLETED">Đã hoàn tất</option>
               <option value="CANCELLED">Đã huỷ</option>
-            </select>
+            </DropdownSelect>
 
-            <select
+            <DropdownSelect
               aria-label="Lọc theo hình thức"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as StaffCustomerPartOrderType | '')}
@@ -268,7 +273,7 @@ export function CustomerPartOrdersTab() {
               <option value="">Tất cả hình thức</option>
               <option value="SERVICE">Mang xe đến xưởng thay</option>
               <option value="PICKUP">Nhận tại quầy phụ tùng</option>
-            </select>
+            </DropdownSelect>
 
             <button
               type="button"
@@ -347,7 +352,7 @@ export function CustomerPartOrdersTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredOrders.map((order) => {
+                {pagination.pageItems.map((order) => {
                   const meta = STATUS_META[order.status] ?? {
                     label: order.status,
                     className: 'bg-slate-100 text-slate-700',
@@ -482,6 +487,16 @@ export function CustomerPartOrdersTab() {
             </table>
           </div>
         )}
+        <PaginationBar
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          startIndex={pagination.startIndex}
+          endIndex={pagination.endIndex}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          itemLabel="lịch hẹn"
+        />
       </div>
 
       {/* Modal xác nhận huỷ từ phía nhân viên */}

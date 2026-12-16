@@ -5,12 +5,19 @@ on:
     branches: [develop, main]
     paths:
       - 'backend/**'
+      - 'devops/scripts/detect-changed-services.py'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
+      - 'devops/scripts/detect-changed-services.py'
+      - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/backend-ci.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,12 +26,25 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Changed Backend Modules
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 devops/scripts/detect-changed-services.py --mode backend-ci
 
       - name: Set up JDK 21
+        if: ${{ steps.scope.outputs.should_run == 'true' }}
         uses: actions/setup-java@v4
         with:
           java-version: '21'
@@ -32,6 +52,20 @@ jobs:
           cache: 'maven'
 
       - name: Build & Run Unit Tests with Maven
+        env:
+          SHOULD_RUN: ${{ steps.scope.outputs.should_run }}
+          RUN_ALL: ${{ steps.scope.outputs.run_all }}
+          MAVEN_ARGS: ${{ steps.scope.outputs.maven_args }}
         run: |
+          set -euo pipefail
+          if [ "$SHOULD_RUN" != "true" ]; then
+            echo "No Java/Maven source changes detected; skipping Maven build and tests."
+            exit 0
+          fi
           cd backend
-          mvn -B clean compile test -DskipTests=false
+          if [ "$RUN_ALL" = "true" ] || [ -z "$MAVEN_ARGS" ]; then
+            bash ../devops/scripts/mvn-ci.sh clean compile test -DskipTests=false
+          else
+            read -r -a maven_flags <<< "$MAVEN_ARGS"
+            bash ../devops/scripts/mvn-ci.sh clean compile test "${maven_flags[@]}" -DskipTests=false
+          fi
