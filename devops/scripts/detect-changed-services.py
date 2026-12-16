@@ -235,10 +235,16 @@ CD_DEFINITIONS: dict[str, dict[str, str]] = {
         "dockerfile": "./devops/docker/mobile-web.server.Dockerfile",
         "build_args": "\n".join(
             [
-                "EXPO_PUBLIC_USE_MOCK_API=true",
-                "EXPO_PUBLIC_USE_MOCK_SOCKET=true",
-                "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",
-                "EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress",
+                "EXPO_PUBLIC_USE_MOCK_API=false",
+                "EXPO_PUBLIC_USE_MOCK_SOCKET=false",
+                "EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API=true",
+                "EXPO_PUBLIC_USE_WORKSHOP_TECH_API=true",
+                "EXPO_PUBLIC_API_BASE_URL=https://app.mekongauto3s.id.vn/api/v1",
+                "EXPO_PUBLIC_WORKSHOP_SERVICE_URL=https://app.mekongauto3s.id.vn/api/v1",
+                "EXPO_PUBLIC_WS_URL=wss://app.mekongauto3s.id.vn/ws/service-progress",
+                "EXPO_PUBLIC_WORKSHOP_ADVISOR_ID=11111111-1111-4111-8111-111111111106",
+                "EXPO_PUBLIC_WORKSHOP_FOREMAN_ID=11111111-1111-4111-8111-111111111107",
+                "EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID=11111111-1111-4111-8111-111111111108",
             ]
         ),
     },
@@ -1145,7 +1151,11 @@ class DetectChangedServicesSelfTest(unittest.TestCase):
             by_name["admin-portal"]["build_args"],
         )
         self.assertIn(
-            "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",
+            "EXPO_PUBLIC_USE_MOCK_API=false",
+            by_name["mobile-web"]["build_args"],
+        )
+        self.assertIn(
+            "EXPO_PUBLIC_API_BASE_URL=https://app.mekongauto3s.id.vn/api/v1",
             by_name["mobile-web"]["build_args"],
         )
 
