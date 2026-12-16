@@ -4,7 +4,7 @@ const CROSS_BLACK = require('../../assets/images/catalog/cutout-cross2026-218.we
 const HILUX_WHITE = require('../../assets/images/catalog/cutout-hilux2026-089.webp');
 const HILUX_RED = require('../../assets/images/catalog/cutout-hiluxadv-3u5.webp');
 
-type VehicleBodyType = 'PICKUP' | 'SUV' | 'SEDAN' | 'UNKNOWN';
+type VehicleBodyType = 'PICKUP' | 'SUV' | 'MPV' | 'SEDAN' | 'UNKNOWN';
 
 function normalizeText(value?: string): string {
   return (value ?? '')
@@ -17,8 +17,9 @@ function normalizeText(value?: string): string {
 export function detectVehicleBodyType(modelName?: string): VehicleBodyType {
   const model = normalizeText(modelName);
   if (/pickup|hilux|raptor|ban tai/.test(model)) return 'PICKUP';
+  if (/innova|veloz|mpv/.test(model)) return 'MPV';
   if (/cross|fortuner|suv/.test(model)) return 'SUV';
-  if (/sedan|camry|vios/.test(model)) return 'SEDAN';
+  if (/sedan|camry|vios|altis/.test(model)) return 'SEDAN';
   return 'UNKNOWN';
 }
 
@@ -26,6 +27,7 @@ export function getBodyTypeLabelVi(bodyType: VehicleBodyType): string {
   const labels = {
     PICKUP: 'Bán tải',
     SUV: 'SUV / Crossover',
+    MPV: 'MPV đa dụng',
     SEDAN: 'Sedan',
     UNKNOWN: 'Phương tiện',
   };

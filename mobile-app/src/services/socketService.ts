@@ -70,7 +70,7 @@ type ProgressListener = (event: ServiceProgressEvent) => void;
 type ConnectionListener = (state: SocketConnectionState) => void;
 type WorkshopConnection = {
   url: string;
-  authorization: string;
+  authorization: string | (() => Promise<string>);
   onTaskChange: () => void;
 };
 type NativeWebSocketConstructor = new (
@@ -167,8 +167,7 @@ class WorkshopSocketService {
    */
   public async connect(workshop?: WorkshopConnection): Promise<void> {
     if (USE_MOCK_SOCKET) {
-      this.shouldReconnect = false;
-      this.setConnectionState('MOCK_READY');
+      this.connectDemo();
       return;
     }
 
@@ -180,17 +179,20 @@ class WorkshopSocketService {
       return;
     }
 
+    const reconnecting = this.connectionState === 'RECONNECTING';
     this.shouldReconnect = true;
     this.setConnectionState('CONNECTING');
     const attempt = ++this.connectionAttempt;
 
     try {
       const token = workshop ? null : await tokenStorage.getToken();
+      const authorization = typeof workshop?.authorization === 'function'
+        ? await workshop.authorization() : workshop?.authorization;
       if (!this.shouldReconnect || this.connectionAttempt !== attempt) return;
       // React Native accepts handshake headers; the DOM WebSocket type omits that argument.
       const NativeWebSocket = WebSocket as unknown as NativeWebSocketConstructor;
-      const wsInstance = workshop
-        ? new NativeWebSocket(workshop.url, ['v12.stomp'], { headers: { Authorization: workshop.authorization } })
+      const wsInstance = workshop && authorization
+        ? new NativeWebSocket(workshop.url, ['v12.stomp'], { headers: { Authorization: authorization } })
         : new WebSocket(WS_SERVICE_PROGRESS_URL);
       this.ws = wsInstance;
 
@@ -214,6 +216,7 @@ class WorkshopSocketService {
           const subFrame = `SUBSCRIBE\nid:sub-workshop-01\ndestination:${STOMP_TOPIC_SERVICE_PROGRESS}\n\n\0`;
           wsInstance.send(subFrame);
           this.startHeartbeat();
+          if (reconnecting) workshop?.onTaskChange();
           return;
         }
 
@@ -290,6 +293,11 @@ class WorkshopSocketService {
     } catch {
       if (this.connectionAttempt === attempt) this.scheduleReconnect(workshop);
     }
+  }
+
+  public connectDemo(): void {
+    this.disconnect();
+    this.setConnectionState('MOCK_READY');
   }
 
   private startHeartbeat(): void {

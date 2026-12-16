@@ -1,6 +1,7 @@
 // src/services/axiosClient.ts
 import {
   create,
+  isAxiosError,
   type AxiosError,
   type AxiosInstance,
   type InternalAxiosRequestConfig,
@@ -14,6 +15,21 @@ import { Platform } from 'react-native';
  */
 export const USE_MOCK_API: boolean =
   (process.env.EXPO_PUBLIC_USE_MOCK_API ?? 'true').toLowerCase() !== 'false';
+
+const explicitIdentityWorkshop =
+  process.env.EXPO_PUBLIC_USE_IDENTITY_WORKSHOP?.trim().toLowerCase();
+
+/**
+ * Tự động bật xác thực Bearer JWT cho Workshop khi app chạy chế độ live (EXPO_PUBLIC_USE_MOCK_API=false),
+ * tránh gửi Basic Auth lên API Gateway (ENV-MOB-01) hoặc rơi về Demo ở bản build release.
+ * Vẫn cho phép ghi đè tường minh bằng EXPO_PUBLIC_USE_IDENTITY_WORKSHOP=true|false.
+ */
+export const USE_IDENTITY_WORKSHOP: boolean =
+  explicitIdentityWorkshop === 'true'
+    ? true
+    : explicitIdentityWorkshop === 'false'
+      ? false
+      : !USE_MOCK_API;
 
 export const API_BASE_URL: string =
   process.env.EXPO_PUBLIC_API_BASE_URL?.trim() || 'http://10.0.2.2:8080/api/v1';
@@ -155,10 +171,147 @@ export class ApiRequestError extends Error {
   }
 }
 
+export type MobileStaffRole = 'SERVICE_ADVISOR' | 'TECHNICIAN' | 'CAR_SALES_STAFF';
+
+type IdentityTokens = {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  expiresIn: number;
+  user: { id: string; roles: string[]; mustChangePassword?: boolean };
+};
+
+type StaffSession = {
+  role: MobileStaffRole;
+  tokens: IdentityTokens;
+  expiresAt: number;
+  refresh?: Promise<string>;
+};
+
+// A mobile staff session lasts until the app process exits or the user signs out.
+const identityClient = create({ timeout: 12000 });
+let staffSession: StaffSession | undefined;
+
+export function requireSecureStaffUrl(value: string): string {
+  const url = new URL(value);
+  const local = typeof __DEV__ !== 'undefined' && __DEV__ &&
+    ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname);
+  if (url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
+    throw new Error('Kết nối tài khoản nhân viên yêu cầu HTTPS. HTTP chỉ dùng với máy chủ local trong bản dev.');
+  }
+  return value;
+}
+
+async function identityRequest<T>(action: 'login' | 'refresh' | 'logout', body: object, accessToken?: string) {
+  const url = requireSecureStaffUrl(resolveServiceUrl('identity', `/auth/internal/${action}`));
+  try {
+    const response = await identityClient.post<{ data?: T }>(url, body, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+    });
+    return response.data?.data;
+  } catch (error) {
+    const status = isAxiosError(error) ? error.response?.status ?? 0 : 0;
+    const message = status === 429 ? 'Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.'
+      : status === 401 || status === 403 ? 'Identity từ chối thông tin xác thực. Vui lòng kiểm tra tài khoản.'
+      : status ? `Identity chưa xử lý được yêu cầu (HTTP ${status}).`
+      : 'Không kết nối được Identity. Kiểm tra mạng và địa chỉ Gateway rồi thử lại.';
+    throw new ApiRequestError(message, status);
+  }
+}
+
+function requireIdentityTokens(tokens?: IdentityTokens): IdentityTokens {
+  if (!tokens || typeof tokens.accessToken !== 'string' || !tokens.accessToken ||
+      typeof tokens.refreshToken !== 'string' || !tokens.refreshToken || tokens.tokenType !== 'Bearer' ||
+      !Number.isFinite(tokens.expiresIn) || tokens.expiresIn <= 0 ||
+      typeof tokens.user?.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(tokens.user.id) ||
+      !Array.isArray(tokens.user.roles)) {
+    throw new Error('Identity trả về phiên đăng nhập không hợp lệ.');
+  }
+  return tokens;
+}
+
+async function revokeIdentityTokens(tokens: IdentityTokens) {
+  await identityRequest('logout', { refreshToken: tokens.refreshToken }, tokens.accessToken).catch(() => undefined);
+}
+
+function expireStaffSession(session: StaffSession) {
+  if (staffSession !== session) return;
+  staffSession = undefined;
+  sessionCallbacks?.onUnauthorized('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+}
+
+function hasStaffRole(roles: readonly string[], target: MobileStaffRole): boolean {
+  return roles.some((role) => typeof role === 'string' &&
+    role.trim().toUpperCase().replace(/^ROLE_/, '') === target);
+}
+
+export const identitySession = {
+  async signIn(identifier: string, password: string, allowedRoles: readonly MobileStaffRole[]) {
+    const tokens = requireIdentityTokens(await identityRequest<IdentityTokens>('login', {
+      identifier: identifier.trim(), password, rememberMe: false,
+    }));
+    const role = allowedRoles.find((candidate) => hasStaffRole(tokens.user.roles, candidate));
+    if (!role || tokens.user.mustChangePassword) {
+      await revokeIdentityTokens(tokens);
+      throw new Error(role
+        ? 'Tài khoản cần đổi mật khẩu trên cổng nhân viên trước khi đăng nhập mobile.'
+        : 'Tài khoản không có quyền vào vai trò đã chọn trên mobile.');
+    }
+    staffSession = { role, tokens, expiresAt: Date.now() + tokens.expiresIn * 1000 };
+    return role;
+  },
+
+  userId(role: MobileStaffRole): string | undefined {
+    return staffSession?.role === role ? staffSession.tokens.user.id.toLowerCase() : undefined;
+  },
+
+  async accessToken(role?: MobileStaffRole): Promise<string> {
+    const session = staffSession;
+    if (!session || (role && session.role !== role)) throw new ApiRequestError('Vui lòng đăng nhập lại.', 401);
+    if (session.expiresAt - Date.now() > 30_000) return session.tokens.accessToken;
+    session.refresh ??= (async () => {
+      try {
+        const tokens = requireIdentityTokens(await identityRequest<IdentityTokens>('refresh', {
+          refreshToken: session.tokens.refreshToken,
+        }));
+        const sameUser = tokens.user.id.toLowerCase() === session.tokens.user.id.toLowerCase();
+        session.tokens = tokens;
+        session.expiresAt = Date.now() + tokens.expiresIn * 1000;
+        if (staffSession !== session) throw new ApiRequestError('Phiên đăng nhập đã kết thúc.', 401);
+        if (!sameUser || !hasStaffRole(tokens.user.roles, session.role) || tokens.user.mustChangePassword) {
+          expireStaffSession(session);
+          await revokeIdentityTokens(tokens);
+          throw new ApiRequestError('Quyền truy cập đã thay đổi. Vui lòng đăng nhập lại.', 403);
+        }
+        return tokens.accessToken;
+      } catch (error) {
+        if (error instanceof ApiRequestError && [401, 403].includes(error.status)) expireStaffSession(session);
+        throw error;
+      } finally {
+        session.refresh = undefined;
+      }
+    })();
+    return session.refresh;
+  },
+
+  rejectAccessToken(authorization: unknown) {
+    if (staffSession && authorization === `Bearer ${staffSession.tokens.accessToken}`) expireStaffSession(staffSession);
+  },
+
+  async signOut(): Promise<void> {
+    const session = staffSession;
+    staffSession = undefined;
+    if (!session) return;
+    await session.refresh?.catch(() => undefined);
+    await revokeIdentityTokens(session.tokens);
+  },
+};
+
 // 1. Request Interceptor: Tự động gắn Authorization: Bearer <JWT>
 axiosClient.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
-    const token = await tokenStorage.getToken();
+    if (staffSession) requireSecureStaffUrl(axiosClient.getUri(config));
+    const token = staffSession ? await identitySession.accessToken() : await tokenStorage.getToken();
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -171,6 +324,7 @@ axiosClient.interceptors.request.use(
 axiosClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<{ message?: string; error?: string; code?: string }>) => {
+    if (error instanceof Error && !isAxiosError(error)) return Promise.reject(error);
     if (error.code === 'ERR_CANCELED') return Promise.reject(error);
     // Trường hợp 1: Không nhận được phản hồi từ Server (Mất mạng, sai IP LAN, hoặc Timeout)
     if (!error.response) {
@@ -187,6 +341,11 @@ axiosClient.interceptors.response.use(
 
     // Trường hợp 2: Lỗi 401 Unauthorized (Token hết hạn hoặc không hợp lệ)
     if (status === 401) {
+      if (typeof error.config?.headers.Authorization === 'string' &&
+          error.config.headers.Authorization.startsWith('Bearer ') && staffSession) {
+        identitySession.rejectAccessToken(error.config.headers.Authorization);
+        return Promise.reject(new ApiRequestError('Identity từ chối phiên đăng nhập (401).', status));
+      }
       await tokenStorage.clearAuth();
       if (!isHandling401) {
         isHandling401 = true;
