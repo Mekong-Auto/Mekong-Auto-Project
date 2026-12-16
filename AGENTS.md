@@ -1,5 +1,29 @@
 # Mekong Auto 3S
 
+## Bàn giao nhánh phụ kiện — 17/12/2026
+
+- Theo lệnh mới của người dùng, Leader đã commit/push code B1 lên `origin/feature/sales-pre-delivery-accessory-installation`: `acf37ad` (`feat(sales): add pre-delivery accessory requests and handover gate`), nền develop `03bdb1c`. Phạm vi code 53 file BE Sales/test/migration đề xuất; không sửa service khác.
+- B1 PASS 598/598 unit/mock/security; adapter Workshop vẫn unavailable, migration/DB concurrency và Workshop thật chưa nghiệm thu. Chưa merge develop hoặc xác minh CI/deployment mới.
+- Người dùng giao cập nhật và đóng gói tài liệu kế hoạch sau khi push code. Xem [kế hoạch hiện hành](KE_HOACH_LAP_PHU_KIEN_TRUOC_BAN_GIAO_CHO_WORKSHOP.md). Không có quyền tự mở DB/runtime hoặc phase mới từ việc commit/push này.
+- Các ghi chú source chưa commit/chưa được giao commit và lỗi kiểm thử ở phần phía dưới là lịch sử trước mốc bàn giao này. Các tài liệu ngữ cảnh được đóng gói riêng sau commit code; không đưa log/dump/credential vào Git.
+
+## Chốt phạm vi Sales phụ kiện trước bàn giao — 17/12/2026
+
+**B1 Sales độc lập — PASS unit/mock/security:** Maven JDK21.0.10 `mvn -B -pl sales-service -am test` kết thúc 2026-12-17T02:28:26+07:00, task-204: 598/598, 0 failures/errors/skipped, BUILD SUCCESS. Leader đã đọc log và tổng Surefire XML, đối chiếu hash production chính, review 13 diff test chỉ thêm mock giữ assertions. Log SHA-256 `58AC04FAE86A0511C5D748BE49A02FC7AFC0CF7AC16D59C667AB984D142F04C8`. Không chạy lại chỉ vì cập nhật tài liệu. Source vẫn uncommitted trên HEAD nền; migration 037/PostgreSQL concurrency và Workshop/JWT liên service/Docker runtime chưa nghiệm thu; adapter vẫn unavailable. Chưa mở phase tiếp theo hoặc commit/push.
+
+**Trạng thái review B1 mới nhất:** Agent 2 đã làm DTO/port/hash Đợt 1; Agent 1 đã thêm nghiệp vụ/persistence/gate và migration đề xuất. Agent 2 Đợt 2 controller/security/config chưa thực hiện. Agent 3 chạy Maven JDK21 dừng testCompile tại PreDeliveryAccessoryServiceTest:367, chưa chạy test Sales. Leader đã đối chiếu log và hash service/test/gate đúng báo cáo; B1 NOT READY. Chỉ giao sửa qua người dùng; chưa mở DB/runtime hoặc adapter Workshop thật.
+
+- Workspace hiện tại `D:\HKDN\17.12.2026`, nhánh `feature/sales-pre-delivery-accessory-installation`, HEAD nền `03bdb1cee80baa0971ce90faefe4bb66fa15f96e` từ develop. Các nhánh/HEAD ở mục 12/12 bên dưới là lịch sử. Quyền mới nhất: người dùng yêu cầu Leader soạn đoạn gửi Workshop và prompt làm phần Sales độc lập trước, Workshop bổ sung sau; Leader vẫn điều phối qua người dùng, không tự triển khai source.
+- Quyết định trực tiếp mới nhất của người dùng thay thế phạm vi rộng trong kế hoạch và prompt phụ kiện trước đó: Sales ghi danh sách phụ kiện theo hợp đồng, nhận thông tin/giá/khả năng thực hiện từ Workshop để báo khách và giữ gate bàn giao.
+- Sales không tính giá, không tự sửa tổng hợp đồng/thuế/tiền đã thu từ giá Workshop trả về; giá chỉ là thông tin có nguồn từ Workshop để trao đổi và tham chiếu thỏa thuận khách hàng.
+- Giữ hàng, xuất/nhập kho, xuất từng phần, nguồn ETA, fitment và điều phối thuộc Workshop làm việc với Parts. Không xây client Parts hoặc sổ/trạng thái kho riêng trong Sales; không yêu cầu Sales tái hiện thuật toán kho/điều phối của Workshop.
+- Sales chỉ cần kết quả tổng hợp Workshop cho đúng request/phiên bản/phạm vi đã gửi: đã xác nhận, đã lắp đủ phụ kiện bắt buộc và QC đạt, cùng định danh/bằng chứng cần đối chiếu. DTO tổng hợp và cách chống kết quả cũ phải được thống nhất ở Bước A; chưa coi là API đã triển khai.
+- Người dùng chọn phương án 1 cho gate: nghĩa vụ phụ kiện bắt buộc chưa hoàn tất hoặc chưa đủ chi tiết vẫn chặn bàn giao, đến khi hoàn tất hoặc có điều chỉnh thỏa thuận được duyệt. Hủy request hoặc Workshop từ chối không tự xóa nghĩa vụ hợp đồng. Giữ gate đủ tiền/PDI hiện có; không suy chi tiết hoặc tính bắt buộc chỉ từ tổng tiền phụ kiện.
+- Người dùng chọn phương án 1 cho bằng chứng: dùng reference và metadata tài liệu đã có; không bổ sung upload/private storage trong bản đầu.
+- Phương án A/B hủy sau xuất kho chưa được người dùng chọn; hai lựa chọn phương án 1 ở trên không phải phê duyệt phương án A. Sales chỉ thiết kế yêu cầu/kết quả hủy tổng hợp và giữ nghĩa vụ bàn giao; chính sách kho để Workshop–Parts thống nhất, không chặn khảo sát Sales độc lập vì chi tiết nội bộ đó.
+- Leader tiếp tục soạn prompt qua người dùng cho Agent 1–2 thiết kế Sales và Agent 3 review độc lập. Không tự khởi chạy agent. Chỉ cập nhật ba tài liệu ngữ cảnh được phép; file kế hoạch hiện untracked được giữ nguyên, nội dung rộng cũ cần đọc cùng quyết định này.
+- Lượt làm trước là Bước B1 Sales độc lập theo prompt Leader: Agent 2 chốt DTO/port/hash nội bộ trước, Agent 1 nghiệp vụ/persistence/gate, Agent 2 hoàn thiện controller/security; Agent 3 review và là đầu mối Maven JDK21 sau khi hai agent dừng sửa. Workshop adapter thật chưa mở khi contract chưa xác nhận; cấu hình chưa có phải báo unavailable, không giả kết quả thành công. SQL migration chỉ là đề xuất trong source, không áp DB/bootstrap; chưa cho runtime/Docker/commit/push/merge. Không tự thêm endpoint miễn trừ chỉ từ quyền Manager hiện có. Kết quả mock không phải tích hợp Workshop thật.
+
 ## Gói bàn giao hiện tại — 12/12/2026
 
 - Nhánh hiện tại **`feature/sales-lead-contact-delivery`**, HEAD **`09c4ebc6a4cce22a12ac594b1c6978d6aefb465e`**. Hai commit đã push theo lệnh người dùng: `d2bf361` (P26/contact/seed/migration/test) và `09c4ebc` (đường nâng cấp Docker). Không coi là đã merge develop, deploy hoặc CI mới đã xanh; các trạng thái này chưa xác minh. Cập nhật ba tài liệu lần này chưa commit/push và không chạy lại test/runtime.

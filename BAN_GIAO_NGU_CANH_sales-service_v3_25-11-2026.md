@@ -1,5 +1,40 @@
 # BÀN GIAO NGỮ CẢNH – sales-service (Mekong Auto 3S)
 
+## Mốc code đã push — 17/12/2026
+
+Nhánh `feature/sales-pre-delivery-accessory-installation`, commit code `acf37ad` đã push lên origin theo lệnh người dùng, nền develop `03bdb1c`. B1 độc lập gồm request/version/operation, API/security và gate; 598/598 unit/mock/security PASS theo task-204. Không đổi source sau lần kiểm này. Tài liệu kế hoạch và ba tài liệu ngữ cảnh được cập nhật/đóng gói riêng sau code.
+
+Đọc [kế hoạch hiện hành](KE_HOACH_LAP_PHU_KIEN_TRUOC_BAN_GIAO_CHO_WORKSHOP.md) để tiếp tục: chờ contract/BE Workshop, adapter thật; migration 037/PostgreSQL concurrency và runtime liên service chưa nghiệm thu. Chưa merge develop hoặc xác minh CI/deployment. Các mô tả chưa commit/chưa có quyền commit và test lỗi bên dưới là lịch sử trước mốc push này, không phải trạng thái bàn giao mới nhất.
+
+## Quyết định phạm vi phụ kiện trước bàn giao — 17/12/2026
+
+**B1 đã được Leader chốt PASS ở phạm vi unit/mock/security:** task-204 trên JDK21.0.10, `mvn -B -pl sales-service -am test`, kết thúc 2026-12-17T02:28:26+07:00: 598/598 PASS, 0 failure/error/skipped, BUILD SUCCESS. Leader kiểm log/Surefire XML/hash production chính và diff 13 test context chỉ thêm mock, giữ assertion. Log ngoài repo tại thư mục tasks của Agent 3, SHA-256 `58AC04FAE86A0511C5D748BE49A02FC7AFC0CF7AC16D59C667AB984D142F04C8`; xem PROGRESS.md để lấy đường dẫn đầy đủ. Các trạng thái NOT READY/test lỗi bên dưới là lịch sử đã xử lý. Chưa commit/push; migration/PostgreSQL concurrency và Workshop/JWT liên service/Docker thật vẫn chưa nghiệm thu, adapter mặc định unavailable. Chưa tự mở phase tiếp theo.
+
+**Kết quả mới nhất task-181:** JDK21 đã compile/testCompile và chạy 598 test Sales: 0 failure, 60 error, 0 skipped; 51 test B1/liên quan PASS. Lỗi hiện tại là test context cũ thiếu mock repository phụ kiện sau khi thêm bean mới. Leader đã đối chiếu log/XML/hash và giao Agent 1 bổ sung ba mock repo trong 13 test context, thêm ContractItemRepository cho ContractSignFeatureSecurityTest và SalesFeatureGateIntegrationTest; không sửa production/skip assertion. Agent 3 chạy lại suite theo quyền đã giao. B1 vẫn NOT READY, chưa DB hoặc Workshop thật. Các ghi chú test chưa compile phía dưới là lịch sử trước lượt này.
+
+**Review mới nhất task-162:** Main compile 292 file PASS trên JDK21.0.10; testCompile FAIL vì ba test và một helper trùng trong VehicleHandoverServiceTest, chưa chạy test Sales. Leader đã đối chiếu log kết thúc 2026-12-17T01:59:52+07:00 và hash bốn file service/gate/test/security. Revision mapping, replacement gate và prior-version cancellation đã sửa trong source. Agent 1 dọn khai báo test trùng giữ assertions; Agent 2 dọn bốn cụm matcher phụ kiện về một cụm đúng vị trí; Agent 3 chạy Maven lại sau báo cáo sửa cuối, không xin lại quyền. B1 NOT READY, adapter vẫn unavailable, chưa DB/runtime/Workshop thật. Những dòng lỗi revision hoặc Đợt 2 chưa có phía dưới là lịch sử.
+
+**Review source B1 mới nhất:** Agent 1 đã làm nghiệp vụ/entity/repository/gate và migration 037 đề xuất; Agent 2 đã làm DTO/port/hash Đợt 1, chưa làm controller/security Đợt 2. Maven JDK21 của Agent 3 thất bại testCompile tại PreDeliveryAccessoryServiceTest:367, chưa chạy test Sales; Leader đã xác minh log và hash ba file service/test/gate khớp báo cáo. B1 chưa đạt. Cần sửa cancellation pending/unknown outcome, cancel đúng remote version khi đang soạn v2, gate giữ cả nghĩa vụ miễn phí đã hủy, reset thông tin phiên bản cũ và PATCH revision, rồi hoàn thiện Đợt 2 trước khi Agent 3 chạy lại. Không tự mở source cho Admin/GM hoặc thêm endpoint miễn trừ. Các mô tả chưa có code B1 phía dưới là lịch sử trước báo cáo này; chưa áp DB/khởi động runtime/commit/push hoặc nghiệm thu Workshop thật.
+
+**Lệnh tiếp theo của người dùng:** soạn đoạn gửi Workshop và prompt làm Sales độc lập trước để Workshop bổ sung sau. Leader đã chuyển kế hoạch sang B1 theo prompt qua người dùng: Agent 2 DTO/port/hash rồi controller/security, Agent 1 nghiệp vụ/persistence/gate, Agent 3 review/Maven JDK21 sau khi hai agent dừng sửa. Chưa có code B1 tại thời điểm ghi; adapter Workshop thật và nghiệm thu tích hợp còn chờ contract. Không giả kết quả thành công, không chạy DB/runtime/Docker/commit/push; migration chỉ là đề xuất trong source. Những dòng “đang Bước A/chưa triển khai” dưới đây mô tả mốc trước lệnh này.
+
+**Mốc hiện tại:** workspace `D:\HKDN\17.12.2026`, nhánh `feature/sales-pre-delivery-accessory-installation`, HEAD `03bdb1cee80baa0971ce90faefe4bb66fa15f96e` từ develop. Các mốc nhánh bên dưới là lịch sử. Đang hoàn thiện Bước A, chưa triển khai code/SQL hoặc chạy test/runtime cho tính năng này.
+
+Người dùng đã thu gọn trách nhiệm Sales: ghi danh sách phụ kiện khách muốn lắp theo hợp đồng, nhận thông tin/giá/khả năng thực hiện Workshop để báo khách, và chặn bàn giao khi nghĩa vụ phụ kiện bắt buộc chưa hoàn tất. Sales không tự tính giá hoặc cập nhật tiền hợp đồng từ phản hồi Workshop.
+
+Workshop làm việc với Parts về fitment, giữ/xuất/nhập hàng, xuất từng phần, ETA và điều phối. Sales nhận kết quả tổng hợp đã xác nhận, đã lắp đủ và QC đạt cho đúng request/phiên bản/phạm vi đã gửi. Không đưa trạng thái/quantity kho, Parts client hoặc thuật toán điều phối vào Sales. Bằng chứng thực thi chi tiết nằm ở Workshop; Sales chỉ cần tham chiếu và dữ liệu đủ kiểm kết quả tổng hợp.
+
+**Hai lựa chọn đã được người dùng chốt:**
+
+- Giữ gate khi nghĩa vụ phụ kiện bắt buộc chưa hoàn tất hoặc thiếu chi tiết; chỉ mở sau hoàn tất hoặc điều chỉnh thỏa thuận được duyệt. CANCELLED/REJECTED của request không tự xóa nghĩa vụ hợp đồng. Giữ kiểm đủ tiền và PDI. Tổng ACCESSORY không đủ suy mã/số lượng hoặc tự kết luận mọi phụ kiện đều bắt buộc trước bàn giao; trường hợp thiếu chi tiết phải đối chiếu thỏa thuận.
+- Bằng chứng khách hàng dùng reference và metadata tài liệu đã có. Bản đầu không thêm upload hoặc private storage.
+
+Hai lựa chọn này không phải chốt phương án A/B hủy sau xuất kho. Sales thiết kế lệnh/kết quả hủy tổng hợp, không quyết định quy trình nhập trả của Workshop–Parts. Không dùng chi tiết kho chưa chốt làm lý do dừng phần khảo sát Sales độc lập.
+
+Leader đã review ba báo cáo Bước A và yêu cầu thu gọn: Agent 1 nghiệp vụ/schema/gate; Agent 2 contract tổng hợp/client/security và version/hash nếu cần; Agent 3 review độc lập. Vẫn giữ ownership/JWT, nguồn dữ liệu server, phiên bản/phạm vi đã gửi, idempotency, HTTP ngoài transaction và chống kết quả cũ/race bàn giao. Số bảng, chi tiết DTO, source-snapshot và bằng chứng điều chỉnh thỏa thuận còn là thiết kế cần hợp nhất, chưa được coi là API/schema đã có.
+
+Chỉ cập nhật ba tài liệu ngữ cảnh theo quyền Leader, chưa commit/push; không sửa file kế hoạch untracked hoặc source. Quyết định mới của người dùng ưu tiên hơn các đề xuất rộng trong kế hoạch, báo cáo và prompt cũ.
+
 ## Gói chia sẻ source — 12/12/2026
 
 **Mốc Git:** nhánh `feature/sales-lead-contact-delivery`, HEAD `09c4ebc6a4cce22a12ac594b1c6978d6aefb465e`. Đã push hai commit: `d2bf361` (P26, contact, seed, migration và regression) → `09c4ebc` (helper/hướng dẫn Docker và kiểm chứng mở rộng). File prompt không nằm trong Git; dump/manifest dữ liệu thật, credential và log local không nằm trong gói. Chưa xác minh CI mới hoặc PR/merge develop/deployment. Cập nhật ba tài liệu lần này chỉ ở working tree, không chạy lại test/runtime.
