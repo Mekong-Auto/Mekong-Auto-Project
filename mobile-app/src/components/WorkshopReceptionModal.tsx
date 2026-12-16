@@ -354,10 +354,10 @@ export function WorkshopReceptionModal({
                       style={styles.input}
                       accessibilityLabel="Số ODO tiếp nhận"
                       keyboardType="numeric"
-                      placeholder="VD: 15000"
+                      placeholder={defaultOdometer != null ? `VD: ${defaultOdometer}` : 'VD: 15000'}
                       placeholderTextColor={COLORS.placeholder}
                       value={odometerInput}
-                      onChangeText={setOdometerInput}
+                      onChangeText={(text) => setOdometerInput(text.replace(/[^\d]/g, ''))}
                       editable={busyAction === null}
                     />
 

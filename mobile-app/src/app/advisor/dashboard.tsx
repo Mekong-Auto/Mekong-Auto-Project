@@ -268,13 +268,15 @@ export default function ServiceAdvisorIntakeScreen() {
           draftCardNumber.current = null;
           setRecallAlerts([]);
           const initialOdometer = USE_WORKSHOP_INTAKE_API
-            ? createdVehicle ? String(createdVehicle.current_mileage) : ''
+            ? String(vehicleData.current_mileage)
             : String(vehicleData.current_mileage + 150);
           setIntakeOdometer(initialOdometer);
           setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
           setPhotos([]);
           setFuelLevel('1/2');
-          setSelectedMilestone(10000);
+          const suggestedMilestone =
+            MILESTONES.find((km) => km >= vehicleData.current_mileage) ?? MILESTONES[MILESTONES.length - 1];
+          setSelectedMilestone(suggestedMilestone);
           setSelectedZones(['Cản trước']);
           setCustomerId(vehicleData.customer_id ?? '');
           setAppointmentId(undefined);
@@ -659,7 +661,7 @@ export default function ServiceAdvisorIntakeScreen() {
       showModal({
         type: 'error',
         title: 'Số ODO không hợp lệ',
-        message: `Nhập số km nguyên, từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
+        message: `Số km vào xưởng không thể nhỏ hơn ODO lịch sử của xe (${vehicle.current_mileage.toLocaleString('vi-VN')} km). Nhập số km nguyên từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
       });
       return;
     }
@@ -842,6 +844,15 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const hasProfile = !!vehicle && vehicle.vin === vinInput.trim().toUpperCase();
   const activeStep = !hasProfile ? 1 : intakeComplete || intakeOdometer.trim() ? 3 : 2;
+  const trimmedOdo = intakeOdometer.trim();
+  const parsedOdo = Number(trimmedOdo);
+  const odoTooLow =
+    !!vehicle &&
+    trimmedOdo.length > 0 &&
+    /^\d+$/.test(trimmedOdo) &&
+    parsedOdo < vehicle.current_mileage;
+  const odoInvalidFormat =
+    trimmedOdo.length > 0 && (!/^\d+$/.test(trimmedOdo) || parsedOdo > 2147483647);
 
   const advisorTitle =
     advisorTab === 'LOOKUP'
@@ -1476,23 +1487,54 @@ export default function ServiceAdvisorIntakeScreen() {
                   ? 'Mã khách lấy từ lịch hẹn đã chọn.' : 'Đối chiếu UUID với hồ sơ khách trước khi lập phiếu.'}</Text>
               </>
             )}
-            <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
-            <View style={styles.odoInputWrap}>
-              <Ionicons name="speedometer-outline" size={18} color={COLORS.ink} />
+            <View style={styles.odoLabelRow}>
+              <Text style={[styles.fieldLabel, styles.odoFieldLabel]}>
+                Số ODO thực tế lúc vào xưởng (km) *
+              </Text>
+              {vehicle && (
+                <Text style={styles.odoHistoryBadge}>
+                  Lịch sử: {vehicle.current_mileage.toLocaleString('vi-VN')} km
+                </Text>
+              )}
+            </View>
+            <View
+              style={[
+                styles.odoInputWrap,
+                (odoTooLow || odoInvalidFormat) && styles.odoInputWrapError,
+              ]}
+            >
+              <Ionicons
+                name="speedometer-outline"
+                size={18}
+                color={odoTooLow || odoInvalidFormat ? COLORS.error : COLORS.ink}
+              />
               <TextInput
                 style={styles.odoInput}
                 accessibilityLabel="Số ODO lúc tiếp nhận, kilômét"
                 keyboardType="numeric"
                 value={intakeOdometer}
-                onChangeText={setIntakeOdometer}
+                onChangeText={(text) => setIntakeOdometer(text.replace(/[^\d]/g, ''))}
                 editable={!formLocked}
-                placeholder="VD: 10000"
+                placeholder={
+                  vehicle ? `Từ ${vehicle.current_mileage.toLocaleString('vi-VN')} trở lên` : 'VD: 15000'
+                }
                 placeholderTextColor={COLORS.placeholder}
               />
               <Text style={styles.odoUnit}>km</Text>
             </View>
+            {odoTooLow && vehicle ? (
+              <Text style={styles.odoErrorText}>
+                Không thể nhỏ hơn ODO lịch sử ({vehicle.current_mileage.toLocaleString('vi-VN')} km).
+              </Text>
+            ) : odoInvalidFormat ? (
+              <Text style={styles.odoErrorText}>Vui lòng nhập số km nguyên hợp lệ.</Text>
+            ) : vehicle ? (
+              <Text style={styles.odoHelperText}>
+                Đã điền sẵn ODO lịch sử — cập nhật theo đồng hồ xe (≥ {vehicle.current_mileage.toLocaleString('vi-VN')} km).
+              </Text>
+            ) : null}
 
-            <Text style={styles.fieldLabel}>Mốc bảo dưỡng định kỳ</Text>
+            <Text style={styles.fieldLabel}>Gói mốc bảo dưỡng định kỳ</Text>
             <View style={styles.optionRow}>
               {MILESTONES.map((km) => (
                 <TouchableOpacity
@@ -2200,6 +2242,26 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 8,
   },
+  odoLabelRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  odoFieldLabel: {
+    marginTop: 0,
+    marginBottom: 0,
+    flexShrink: 1,
+  },
+  odoHistoryBadge: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.peacock,
+  },
   odoInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2210,6 +2272,24 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     paddingHorizontal: 14,
     height: 50,
+  },
+  odoInputWrapError: {
+    borderColor: COLORS.error,
+    backgroundColor: COLORS.errorSoft,
+  },
+  odoHelperText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.muted,
+    marginTop: 6,
+  },
+  odoErrorText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.error,
+    marginTop: 6,
   },
   odoInput: {
     flex: 1,
