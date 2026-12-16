@@ -106,19 +106,22 @@ class SecurityConfigTest {
     }
 
     @Test
-    void jwtMapsManagerRolesUsedByDispatchAndJobCardVisibility() {
+    void jwtMapsIdentityAndLegacyManagerRolesUsedByWorkshop() {
         JwtAuthenticationConverter converter = new SecurityConfig()
                 .workshopJwtAuthenticationConverter("roles");
         Jwt jwt = Jwt.withTokenValue("token")
                 .header("alg", "none")
                 .subject("manager-user")
-                .claim("roles", java.util.List.of("MANAGER", "ROLE_GM"))
+                .claim("roles", java.util.List.of(
+                        "MANAGER", "ROLE_GM", "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER"))
                 .build();
 
         var authorities = converter.convert(jwt).getAuthorities();
 
         assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_MANAGER")));
         assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_GM")));
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_SYSTEM_ADMIN")));
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_GENERAL_MANAGER")));
     }
 
     @Test

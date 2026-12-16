@@ -473,13 +473,76 @@ class JobCardServiceTest {
         when(jobCardRepository.findAll()).thenReturn(expected);
         var foreman = new UsernamePasswordAuthenticationToken("foreman", "token",
                 List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));
-        var manager = new UsernamePasswordAuthenticationToken("manager", "token",
-                List.of(new SimpleGrantedAuthority("ROLE_MANAGER")));
-
         assertSame(expected, jobCardService.getVisibleToStaff(foreman));
-        assertSame(expected, jobCardService.getVisibleToStaff(manager));
+        for (String role : List.of("MANAGER", "SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            var manager = new UsernamePasswordAuthenticationToken(role.toLowerCase(), "token",
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+            assertSame(expected, jobCardService.getVisibleToStaff(manager));
+        }
         verify(jobCardRepository).findByHandedOffAtIsNotNull();
-        verify(jobCardRepository).findAll();
+        verify(jobCardRepository, times(3)).findAll();
+    }
+
+    @Test
+    void identitySystemAdminAndGeneralManagerCanOverrideWarrantyEligibility() {
+        long claimId = 501L;
+        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            UUID receptionId = UUID.randomUUID();
+            UUID foremanId = UUID.randomUUID();
+            String vin = "RL4BZ3CDX00000001";
+
+            Reception reception = new Reception();
+            reception.setId(receptionId);
+            reception.setStatus("RECEIVED");
+            reception.setVin(vin);
+            reception.setCustomerId(UUID.randomUUID());
+            reception.setCreatedBy("service.advisor");
+
+            com.mekong.workshop.entity.CustomerVehicle vehicle =
+                    new com.mekong.workshop.entity.CustomerVehicle();
+            vehicle.setVin(vin);
+            vehicle.setWarrantyEndDate(LocalDate.now().minusDays(1));
+
+            WarrantyClaim claim = new WarrantyClaim();
+            claim.setId(claimId);
+            claim.setVin(vin);
+            claim.setStatus("APPROVED");
+            claim.setIssueDescription("Warranty repair");
+
+            when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+            when(jobCardRepository.findFirstByReceptionIdAndStatusNotInOrderByCreatedAtDesc(
+                    receptionId, List.of("COMPLETED", "CLOSED", "CANCELLED")))
+                    .thenReturn(Optional.empty());
+            when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                    .thenReturn(List.of());
+            when(customerVehicleRepository.existsById(vin)).thenReturn(true);
+            when(customerVehicleRepository.findByVinForUpdate(vin)).thenReturn(Optional.of(vehicle));
+            lenient().when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                    anyString(), eq("SERVICE_ADVISOR"))).thenReturn(Optional.empty());
+            when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                    "service.advisor", "SERVICE_ADVISOR"))
+                    .thenReturn(Optional.of(personnel(UUID.randomUUID(), "SERVICE_ADVISOR")));
+            when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC"))
+                    .thenReturn(Optional.of(personnel(foremanId, "FOREMAN_QC")));
+            when(warrantyClaimRepository.findByIdForUpdate(claimId)).thenReturn(Optional.of(claim));
+            when(warrantyClaimRepository.save(claim)).thenReturn(claim);
+            when(jobTaskRepository.save(any(JobTask.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    role.toLowerCase(), "token",
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+            var request = new com.mekong.workshop.dto.JobCardFromReceptionRequest(
+                    foremanId, null, null, null, claimId, "WARRANTY_ONLY",
+                    true, "WARRANTY_CLAIM", "Approved warranty override");
+
+            var result = jobCardService.createFromReception(receptionId, request, authentication);
+
+            assertTrue(result.jobCard().getWarrantyOverride());
+            assertEquals("WARRANTY_ONLY", result.jobCard().getBillingMode());
+            verify(warrantyClaimRepository).save(claim);
+            claimId++;
+        }
     }
 
     @Test

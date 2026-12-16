@@ -49,7 +49,8 @@ public class WarrantyClaimController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','WARRANTY_SPECIALIST','SERVICE_MANAGER','ADMIN')")
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','WARRANTY_SPECIALIST','SERVICE_MANAGER','ADMIN',"
+            + "'SYSTEM_ADMIN','GENERAL_MANAGER')")
     public WarrantyClaim updateStatus(@PathVariable Long id,
                                       @RequestParam String status,
                                       @RequestParam(required = false) String reason,

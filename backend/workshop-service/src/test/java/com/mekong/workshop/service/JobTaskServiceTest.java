@@ -398,6 +398,21 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void identitySystemAdminAndGeneralManagerCanReadJobCardTasks() {
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+
+        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    role.toLowerCase(), "password",
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+
+            assertEquals(List.of(), jobTaskService.getByJobCard(jobCardId, authentication));
+        }
+
+        verify(jobTaskRepository, org.mockito.Mockito.times(2)).findByJobCardId(jobCardId);
+    }
+
+    @Test
     void technicianTaskFeedIncludesTasksForVehicleWhereTheyAreHelper() {
         UUID helperId = UUID.randomUUID();
         UUID assignedTechnicianId = UUID.randomUUID();

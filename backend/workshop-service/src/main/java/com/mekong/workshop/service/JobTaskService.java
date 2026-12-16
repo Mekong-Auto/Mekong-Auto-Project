@@ -67,7 +67,8 @@ public class JobTaskService {
     private static final String ROLE_TECHNICIAN = "ROLE_TECHNICIAN";
     private static final List<String> TASK_MANAGEMENT_ROLES =
             List.of("ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC", "ROLE_MANAGER",
-                    "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER");
+                    "ROLE_GM", "ROLE_ADMIN", "ROLE_SERVICE_MANAGER",
+                    "ROLE_SYSTEM_ADMIN", "ROLE_GENERAL_MANAGER");
     private static final List<String> RESOURCE_OCCUPYING_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final Set<String> EDITABLE_JOB_CARD_STATUSES =

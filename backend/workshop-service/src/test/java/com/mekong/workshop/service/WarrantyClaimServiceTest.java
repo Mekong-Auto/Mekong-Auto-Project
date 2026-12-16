@@ -154,6 +154,40 @@ class WarrantyClaimServiceTest {
     }
 
     @Test
+    void identitySystemAdminAndGeneralManagerCanApprovePendingClaims() {
+        long claimId = 200L;
+        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            WarrantyClaim pending = claim();
+            pending.setId(claimId);
+            pending.setStatus("PENDING_APPROVAL");
+            when(claimRepository.findByIdForUpdate(claimId)).thenReturn(Optional.of(pending));
+            when(claimRepository.save(pending)).thenReturn(pending);
+
+            WarrantyClaim approved = service.updateStatus(
+                    claimId, "APPROVED", null, authentication(role));
+
+            assertEquals("APPROVED", approved.getStatus());
+            verify(claimRepository).save(pending);
+            claimId++;
+        }
+    }
+
+    @Test
+    void decisionRoleIsHonoredWhenAuthenticationHasMultipleRoles() {
+        WarrantyClaim pending = claim();
+        pending.setId(300L);
+        pending.setStatus("PENDING_APPROVAL");
+        when(claimRepository.findByIdForUpdate(300L)).thenReturn(Optional.of(pending));
+        when(claimRepository.save(pending)).thenReturn(pending);
+
+        WarrantyClaim approved = service.updateStatus(
+                300L, "APPROVED", null, authentication("SERVICE_ADVISOR", "GENERAL_MANAGER"));
+
+        assertEquals("APPROVED", approved.getStatus());
+        verify(claimRepository).save(pending);
+    }
+
+    @Test
     void rejectionRequiresReasonAndInvalidTransitionsAreRejected() {
         WarrantyClaim pending = claim();
         pending.setId(123L);
@@ -186,8 +220,10 @@ class WarrantyClaimServiceTest {
         return vehicle;
     }
 
-    private UsernamePasswordAuthenticationToken authentication(String role) {
+    private UsernamePasswordAuthenticationToken authentication(String... roles) {
         return new UsernamePasswordAuthenticationToken("warranty.user", "password",
-                List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+                java.util.Arrays.stream(roles)
+                        .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                        .toList());
     }
 }

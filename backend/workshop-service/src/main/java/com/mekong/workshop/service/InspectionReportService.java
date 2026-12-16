@@ -55,7 +55,8 @@ public class InspectionReportService {
 
     @Transactional
     public InspectionReportDTO getOrCreate(UUID jobCardId, Authentication authentication) {
-        requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "MANAGER", "GM");
+        requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
+                "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM");
         JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
@@ -214,7 +215,8 @@ public class InspectionReportService {
     @Transactional
     public InspectionReportDTO foremanAccept(UUID jobCardId, UUID reportId,
                                               Authentication authentication) {
-        requireRole(authentication, "FOREMAN_QC", "ADMIN", "MANAGER", "GM");
+        requireRole(authentication, "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
+                "GENERAL_MANAGER", "MANAGER", "GM");
         InspectionReport report = reportRepository.findByIdForUpdate(reportId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "INSPECTION_REPORT_NOT_FOUND",
                         "Không tìm thấy báo cáo kiểm tra."));
@@ -245,7 +247,8 @@ public class InspectionReportService {
     @Transactional
     public List<JobTask> generateRepairTasks(UUID jobCardId, UUID reportId,
                                              Authentication authentication) {
-        requireRole(authentication, "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "MANAGER", "GM");
+        requireRole(authentication, "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "SYSTEM_ADMIN",
+                "GENERAL_MANAGER", "MANAGER", "GM");
         JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
