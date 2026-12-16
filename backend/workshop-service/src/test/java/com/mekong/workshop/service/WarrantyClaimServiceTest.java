@@ -154,9 +154,10 @@ class WarrantyClaimServiceTest {
     }
 
     @Test
-    void identitySystemAdminAndGeneralManagerCanApprovePendingClaims() {
+    void managementRolesCanApprovePendingClaims() {
         long claimId = 200L;
-        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+        for (String role : List.of(
+                "WARRANTY_SPECIALIST", "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")) {
             WarrantyClaim pending = claim();
             pending.setId(claimId);
             pending.setStatus("PENDING_APPROVAL");

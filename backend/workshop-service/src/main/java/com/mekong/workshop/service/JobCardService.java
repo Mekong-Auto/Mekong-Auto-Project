@@ -1652,6 +1652,26 @@ public class JobCardService {
     }
 
     @Transactional
+    public JobCard markQcFailed(JobCard card, String failureReason, String changedBy) {
+        if (!"QC_PENDING".equals(card.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Chỉ có thể chuyển Job Card về sửa lại khi đang QC_PENDING.");
+        }
+        String normalizedReason = failureReason == null ? null : failureReason.trim();
+        if (normalizedReason == null || normalizedReason.isBlank() || normalizedReason.length() > 1000) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QC_FAILURE_REASON_REQUIRED",
+                    "Cần ghi rõ lý do QC không đạt, tối đa 1000 ký tự.");
+        }
+        card.setStatus("IN_PROGRESS");
+        JobCard saved = jobCardRepository.save(card);
+        recordStatus(saved, "IN_PROGRESS", changedBy);
+        recordChange(saved, null, "QC_FAILED_REWORK", "status",
+                "QC_PENDING", "IN_PROGRESS", normalizedReason, changedBy);
+        publishQcStatusEvent(saved, changedBy, "IN_PROGRESS");
+        return saved;
+    }
+
+    @Transactional
     public JobCardDispatchResponse dispatch(UUID id, JobCardDispatchRequest request, String changedBy) {
         JobCard card = jobCardRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",

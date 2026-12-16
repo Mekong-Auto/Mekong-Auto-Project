@@ -1285,6 +1285,36 @@ class JobCardServiceTest {
     }
 
     @Test
+    void failedQcReturnsJobCardToReworkAndAuditsTheFailureReason() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "QC_PENDING");
+        JobTask activeTask = new JobTask();
+        activeTask.setId(UUID.randomUUID());
+        activeTask.setJobCardId(jobCardId);
+        activeTask.setStatus("FINISHED");
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(activeTask));
+
+        JobCard updated = jobCardService.markQcFailed(jobCard, "  Má phanh chưa đạt  ", "foreman");
+
+        assertEquals("IN_PROGRESS", updated.getStatus());
+        ArgumentCaptor<JobCardStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(JobCardStatusHistory.class);
+        verify(statusHistoryRepository).save(historyCaptor.capture());
+        assertEquals("IN_PROGRESS", historyCaptor.getValue().getStatus());
+
+        ArgumentCaptor<JobCardChangeLog> changeCaptor =
+                ArgumentCaptor.forClass(JobCardChangeLog.class);
+        verify(changeLogRepository).save(changeCaptor.capture());
+        assertEquals("QC_FAILED_REWORK", changeCaptor.getValue().getActionType());
+        assertEquals("QC_PENDING", changeCaptor.getValue().getOldValue());
+        assertEquals("IN_PROGRESS", changeCaptor.getValue().getNewValue());
+        assertEquals("Má phanh chưa đạt", changeCaptor.getValue().getReason());
+        verify(messagingTemplate).convertAndSend(
+                eq("/topic/service-progress"), any(com.mekong.workshop.dto.ServiceProgressEvent.class));
+    }
+
+    @Test
     void refusesQcPassedWhenTheLatestInspectionFailedEvenIfAnEarlierOnePassed() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = jobCard(jobCardId, "QC_PENDING");

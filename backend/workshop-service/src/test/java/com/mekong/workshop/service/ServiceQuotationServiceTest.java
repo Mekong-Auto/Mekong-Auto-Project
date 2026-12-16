@@ -1,9 +1,12 @@
 package com.mekong.workshop.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.dto.GenerateQuotationRequest;
+import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -18,9 +21,13 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ServiceQuotationServiceTest {
@@ -28,9 +35,10 @@ class ServiceQuotationServiceTest {
     private final ServiceQuotationRepository quotationRepository = mock(ServiceQuotationRepository.class);
     private final JobTaskRepository jobTaskRepository = mock(JobTaskRepository.class);
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
+    private final PartsClient partsClient = mock(PartsClient.class);
     private final ServiceQuotationService service = new ServiceQuotationService(
             quotationRepository, jobTaskRepository, jobCardRepository, new ObjectMapper(),
-            mock(PartsClient.class), mock(JobCardStatusHistoryRepository.class),
+            partsClient, mock(JobCardStatusHistoryRepository.class),
             mock(WorkshopPersonnelRepository.class), mock(IdentityCustomerClient.class));
 
     @Test
@@ -87,6 +95,58 @@ class ServiceQuotationServiceTest {
         org.mockito.InOrder order = inOrder(quotationRepository);
         order.verify(quotationRepository).saveAllAndFlush(List.of(current));
         order.verify(quotationRepository).save(quotation);
+    }
+
+    @Test
+    void rejectsNegativePartsCostAndTaxRatesOutsideZeroToOne() {
+        UUID jobCardId = UUID.randomUUID();
+
+        BusinessException negativeParts = assertThrows(BusinessException.class,
+                () -> service.generate(jobCardId, new BigDecimal("-0.01"), new BigDecimal("0.10")));
+        assertEquals("QUOTATION_PARTS_COST_INVALID", negativeParts.getCode());
+
+        for (BigDecimal invalidTax : List.of(new BigDecimal("-0.01"), new BigDecimal("1.01"))) {
+            BusinessException invalidRate = assertThrows(BusinessException.class,
+                    () -> service.generate(jobCardId, BigDecimal.ZERO, invalidTax));
+            assertEquals("QUOTATION_TAX_RATE_INVALID", invalidRate.getCode());
+        }
+
+        verifyNoInteractions(jobCardRepository, jobTaskRepository, quotationRepository);
+    }
+
+    @Test
+    void rejectsInvalidDetailsTaxBeforeLookingUpPartCatalog() {
+        UUID jobCardId = UUID.randomUUID();
+        when(jobCardRepository.existsById(jobCardId)).thenReturn(true);
+        GenerateQuotationRequest request = new GenerateQuotationRequest();
+        request.setParts(List.of(new QuotationPart()));
+        request.setTaxRate(new BigDecimal("1.01"));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.generate(jobCardId, request));
+
+        assertEquals("QUOTATION_TAX_RATE_INVALID", exception.getCode());
+        verify(partsClient, never()).getPartCatalogItem(any());
+        verify(quotationRepository, never()).save(any());
+    }
+
+    @Test
+    void acceptsTaxRateBoundsIncludingOne() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        jobCard.setStatus("INTAKE");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
+        when(quotationRepository.save(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ServiceQuotation quotation = service.generate(
+                jobCardId, BigDecimal.ONE, BigDecimal.ONE);
+
+        assertEquals(new BigDecimal("2.00"), quotation.getGrandTotal());
     }
 
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {

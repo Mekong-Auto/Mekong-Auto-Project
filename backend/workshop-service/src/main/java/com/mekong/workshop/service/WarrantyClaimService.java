@@ -152,14 +152,14 @@ public class WarrantyClaimService {
         String next = normalizeStatus(requestedStatus);
         if (!hasAnyRole(authentication, Set.of(
                 "SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
-                "SYSTEM_ADMIN", "GENERAL_MANAGER"))) {
+                "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_STATUS_FORBIDDEN",
                     "Không có quyền cập nhật trạng thái hồ sơ bảo hành.");
         }
         if (Set.of("APPROVED", "REJECTED").contains(next)
                 && !hasAnyRole(authentication, Set.of(
                         "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
-                        "SYSTEM_ADMIN", "GENERAL_MANAGER"))) {
+                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_DECISION_FORBIDDEN",
                     "Chỉ chuyên viên bảo hành hoặc quản lý được duyệt/từ chối hồ sơ.");
         }

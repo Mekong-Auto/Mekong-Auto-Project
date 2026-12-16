@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 
@@ -59,7 +60,7 @@ public class ServiceQuotationController {
 
     @PostMapping("/job-cards/{jobCardId}/quotations/details")
     public ServiceQuotation generateWithParts(@PathVariable(name = "jobCardId") UUID jobCardId,
-                                              @RequestBody GenerateQuotationRequest request) {
+                                              @Valid @RequestBody GenerateQuotationRequest request) {
         return quotationService.generate(jobCardId, request);
     }
 
