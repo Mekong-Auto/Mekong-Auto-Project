@@ -712,11 +712,11 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   useEffect(() => {
     hasVisitedAuth = true;
     let active = true;
-    AccessibilityInfo.isReduceTransparencyEnabled()
-      .then((enabled) => {
+    AccessibilityInfo.isReduceTransparencyEnabled?.()
+      ?.then((enabled) => {
         if (active) setReduceTransparency(Boolean(enabled));
       })
-      .catch(() => {});
+      ?.catch(() => {});
     const sub = AccessibilityInfo.addEventListener?.('reduceTransparencyChanged', (enabled) => {
       setReduceTransparency(Boolean(enabled));
     });
