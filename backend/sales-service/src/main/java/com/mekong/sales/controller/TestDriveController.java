@@ -37,6 +37,10 @@ public class TestDriveController {
     public ApiResponse<TestDriveResponse> feedback(@PathVariable("id") String id, @Valid @RequestBody TestDriveFeedbackRequest request) {
         return ApiResponse.of(service.feedback(id(id), request));
     }
+    @PatchMapping("/{id}/assignment") @PreAuthorize("hasRole('SALES_MANAGER')")
+    public ApiResponse<TestDriveResponse> assignment(@PathVariable("id") String id, @Valid @RequestBody TestDriveAssignmentRequest request) {
+        return ApiResponse.of(service.assignment(id(id), request));
+    }
     private static UUID id(String value) {
         try { return CurrentActor.parseUserId(value); }
         catch (IllegalArgumentException exception) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }

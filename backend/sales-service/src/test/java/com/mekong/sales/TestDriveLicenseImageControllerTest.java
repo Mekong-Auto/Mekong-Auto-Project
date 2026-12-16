@@ -119,6 +119,18 @@ class TestDriveLicenseImageControllerTest {
                     .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
             verifyNoInteractions(service);
         }
+
+        @Test
+        void rejectsInvalidUuidWith400WhenGateEnabled() throws Exception {
+            var file = new MockMultipartFile("file", "dl.png", "image/png", new byte[] {1, 2, 3, 4});
+            mvc.perform(withDevAuth(multipart(UPLOAD_PATH).file(file).param("leadId", "not-a-uuid"), "CAR_SALES_STAFF"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+            mvc.perform(withDevAuth(get(UPLOAD_PATH + "/not-a-uuid/" + IMAGE_ID), "CAR_SALES_STAFF"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+            verifyNoInteractions(service);
+        }
     }
 
     @Nested
@@ -150,6 +162,35 @@ class TestDriveLicenseImageControllerTest {
                     .andExpect(jsonPath("$.code").value(code))
                     .andExpect(jsonPath("$.timestamp").isNotEmpty())
                     .andExpect(jsonPath("$.path").value(UPLOAD_PATH));
+            verifyNoInteractions(service);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+            "CAR_SALES_STAFF,503,FEATURE_REALIGNING_IN_PROGRESS",
+            "SALES_MANAGER,503,FEATURE_REALIGNING_IN_PROGRESS",
+            "GENERAL_MANAGER,503,FEATURE_REALIGNING_IN_PROGRESS",
+            "CUSTOMER,403,FORBIDDEN",
+            "SYSTEM_ADMIN,403,FORBIDDEN"
+        })
+        void enforcesAuthBeforeFeatureGate503OnRead(String role, int expected, String code) throws Exception {
+            mvc.perform(withDevAuth(get(READ_PATH), role))
+                    .andExpect(status().is(expected))
+                    .andExpect(jsonPath("$.status").value(expected))
+                    .andExpect(jsonPath("$.code").value(code))
+                    .andExpect(jsonPath("$.path").value(READ_PATH));
+            verifyNoInteractions(service);
+        }
+
+        @Test
+        void rejectsAnonymousBeforeFeatureGate503() throws Exception {
+            var file = new MockMultipartFile("file", "dl.png", "image/png", new byte[] {1, 2, 3, 4});
+            mvc.perform(multipart(UPLOAD_PATH).file(file).param("leadId", LEAD_ID.toString()))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+            mvc.perform(get(READ_PATH))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
             verifyNoInteractions(service);
         }
     }
