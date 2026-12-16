@@ -117,7 +117,7 @@ export const STAFF_CONTENT: ViewStyle = {
 
 export const AUTOMOTIVE = {
   midnight: '#0B2A2F',
-  authBackground: '#06181D',
+  authBackground: '#007B77',
   steel: '#526C70',
   canvas: '#EDF8F7',
   border: '#DDE9EC',
