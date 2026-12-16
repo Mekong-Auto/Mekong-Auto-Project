@@ -30,17 +30,20 @@ public class QcInspectionService {
     private final QcInspectionRepository inspectionRepository;
     private final JobCardRepository jobCardRepository;
     private final JobTaskRepository jobTaskRepository;
+    private final JobCardService jobCardService;
     private final WorkshopPersonnelRepository personnelRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
     public QcInspectionService(QcInspectionRepository inspectionRepository,
                                JobCardRepository jobCardRepository,
                                JobTaskRepository jobTaskRepository,
+                               JobCardService jobCardService,
                                WorkshopPersonnelRepository personnelRepository,
                                SimpMessagingTemplate messagingTemplate) {
         this.inspectionRepository = inspectionRepository;
         this.jobCardRepository = jobCardRepository;
         this.jobTaskRepository = jobTaskRepository;
+        this.jobCardService = jobCardService;
         this.personnelRepository = personnelRepository;
         this.messagingTemplate = messagingTemplate;
     }
@@ -48,7 +51,7 @@ public class QcInspectionService {
     @Transactional
     public QcInspection create(QcInspection inspection, Authentication authentication) {
         var jobCard = inspection.getJobCardId() == null ? null
-                : jobCardRepository.findById(inspection.getJobCardId()).orElse(null);
+                : jobCardRepository.findByIdForUpdate(inspection.getJobCardId()).orElse(null);
         if (jobCard == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Job card not found");
         }
@@ -56,8 +59,14 @@ public class QcInspectionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Chỉ có thể kiểm tra chất lượng khi Job Card đang ở trạng thái QC_PENDING.");
         }
-        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId());
-        if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .toList();
+        if (tasks.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Không còn hạng mục công việc đang hoạt động để nghiệm thu QC.");
+        }
+        if (tasks.stream().anyMatch(task -> !"FINISHED".equals(task.getStatus()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Tất cả hạng mục công việc phải hoàn thành trước khi nghiệm thu QC.");
         }
@@ -68,8 +77,14 @@ public class QcInspectionService {
         if (inspection.getTestDriveRequired() == null) {
             inspection.setTestDriveRequired(false);
         }
+        String jobCardStatus = jobCard.getStatus();
+        if ("PASSED".equalsIgnoreCase(inspection.getResult())) {
+            jobCard = jobCardService.markQcPassed(jobCard, authentication.getName());
+            jobCardStatus = jobCard.getStatus();
+        }
         QcInspection saved = inspectionRepository.save(inspection);
-        jobTaskRepository.findByJobCardId(saved.getJobCardId()).stream().findFirst().ifPresent(task -> {
+        saved.setJobCardStatus(jobCardStatus);
+        tasks.stream().findFirst().ifPresent(task -> {
             ServiceProgressEvent event = new ServiceProgressEvent("TASK_STATUS_UPDATED",
                     TaskProgressPayload.from(task), "QC",
                     OffsetDateTime.now(VIETNAM_ZONE).toString(), null);

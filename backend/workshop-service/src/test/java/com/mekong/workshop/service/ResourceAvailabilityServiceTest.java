@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ResourceAvailabilityServiceTest {
@@ -100,7 +101,7 @@ class ResourceAvailabilityServiceTest {
         finishedTask.setBayId((short) 6);
         finishedTask.setTechnicianId(technicianId);
         finishedTask.setStatus("FINISHED");
-        when(jobCardRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+        when(jobCardRepository.findByStatusIn(List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
                 .thenReturn(List.of(qcPendingCard));
         when(jobTaskRepository.findByJobCardIdIn(List.of(qcPendingCard.getId())))
                 .thenReturn(List.of(finishedTask));
@@ -111,6 +112,25 @@ class ResourceAvailabilityServiceTest {
 
         assertEquals("BUSY", service.getServiceBays(jobCardId).get(0).status());
         assertEquals("BUSY", service.getTechnicians(jobCardId).get(0).status());
+    }
+
+    @Test
+    void dispatchedJobCardsDoNotOccupyResourcesByTheirCardStatus() {
+        UUID dispatchedId = UUID.randomUUID();
+        JobCard dispatched = new JobCard();
+        dispatched.setId(dispatchedId);
+        dispatched.setStatus("DISPATCHED");
+        dispatched.setPrimaryBayId((short) 6);
+        dispatched.setLeadTechnicianId(UUID.randomUUID());
+        when(jobCardRepository.findByStatusIn(List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
+                .thenReturn(List.of());
+        when(jobTaskRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
+                .thenReturn(List.of());
+        when(serviceBayRepository.findAll()).thenReturn(List.of(bay((short) 6, "BAY-06", true)));
+        when(personnelRepository.findAll()).thenReturn(List.of());
+
+        assertEquals("AVAILABLE", service.getServiceBays().get(0).status());
+        verify(jobCardRepository).findByStatusIn(List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED"));
     }
 
     private ServiceBay bay(short id, String number, boolean active) {

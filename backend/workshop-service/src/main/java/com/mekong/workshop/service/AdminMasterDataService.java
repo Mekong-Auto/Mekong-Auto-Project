@@ -17,6 +17,9 @@ import java.util.*;
 @Service
 public class AdminMasterDataService {
     private static final Set<String> RECALL_STATUSES = Set.of("ACTIVE", "INACTIVE", "CLOSED", "COMPLETED");
+    private static final List<String> ACTIVE_JOB_CARD_STATUSES =
+            List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED");
+    private static final UUID NO_EXCLUDED_JOB_CARD = new UUID(0L, 0L);
     private static final Set<String> REMEDY_TYPES = Set.of(
             "REPLACE_ALL", "INSPECT_AND_REPLACE", "SOFTWARE_UPDATE", "INSPECT_ONLY");
 
@@ -32,6 +35,7 @@ public class AdminMasterDataService {
     private final RecallCampaignRepository recallCampaigns;
     private final RecallCampaignVinRepository recallVins;
     private final JobCardRepository jobCards;
+    private final JobTaskRepository jobTasks;
     private final ObjectMapper objectMapper;
 
     public AdminMasterDataService(
@@ -47,6 +51,7 @@ public class AdminMasterDataService {
             RecallCampaignRepository recallCampaigns,
             RecallCampaignVinRepository recallVins,
             JobCardRepository jobCards,
+            JobTaskRepository jobTasks,
             ObjectMapper objectMapper) {
         this.bays = bays;
         this.personnel = personnel;
@@ -60,6 +65,7 @@ public class AdminMasterDataService {
         this.recallCampaigns = recallCampaigns;
         this.recallVins = recallVins;
         this.jobCards = jobCards;
+        this.jobTasks = jobTasks;
         this.objectMapper = objectMapper;
     }
 
@@ -79,6 +85,9 @@ public class AdminMasterDataService {
                 .filter(item -> item.getBayNumber().equalsIgnoreCase(number))
                 .findAny()
                 .ifPresent(item -> fail(HttpStatus.CONFLICT, "BAY_NUMBER_EXISTS", "Mã khoang đã tồn tại."));
+        if (id != null && Boolean.FALSE.equals(request.active())) {
+            ensureBayCanBeDeactivated(id);
+        }
         bay.setBayNumber(number);
         bay.setActive(request.active() == null || request.active());
         return bays.save(bay);
@@ -88,8 +97,22 @@ public class AdminMasterDataService {
     public ServiceBay setBayActive(Short id, boolean active) {
         ServiceBay bay = bays.findById(id)
                 .orElseThrow(() -> missing("SERVICE_BAY_NOT_FOUND", "Không tìm thấy khoang dịch vụ."));
+        if (!active) {
+            ensureBayCanBeDeactivated(id);
+        }
         bay.setActive(active);
         return bays.save(bay);
+    }
+
+    private void ensureBayCanBeDeactivated(Short id) {
+        boolean assignedToActiveJobCard =
+                jobCards.countActiveJobCardsUsingBay(id, NO_EXCLUDED_JOB_CARD, ACTIVE_JOB_CARD_STATUSES) > 0;
+        boolean assignedToActiveTask =
+                jobTasks.existsByBayIdAndStatusIn(id, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"));
+        if (assignedToActiveJobCard || assignedToActiveTask) {
+            throw new BusinessException(HttpStatus.CONFLICT, "SERVICE_BAY_IN_USE",
+                    "Không thể ngừng hoạt động khoang đang được Job Card hoặc công việc đang hoạt động sử dụng.");
+        }
     }
 
     @Transactional(readOnly = true)
