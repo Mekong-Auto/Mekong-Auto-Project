@@ -203,11 +203,12 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs + 2,
   },
   telemetryCard: {
-    backgroundColor: COLORS.seaGlassSoft,
+    backgroundColor: COLORS.surfaceGlassSoft,
     borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
+    borderColor: COLORS.surfaceGlassBorder,
     borderRadius: RADIUS.lg,
     padding: SPACING.sm,
+    boxShadow: '0 4px 16px rgba(11, 42, 47, 0.05)',
   },
   splitRow: {
     flexDirection: 'row',

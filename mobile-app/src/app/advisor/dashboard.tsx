@@ -1850,20 +1850,20 @@ const styles = StyleSheet.create({
   },
 
   heroCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceGlass,
     borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
   },
   card: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceGlass,
     borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -2020,12 +2020,12 @@ const styles = StyleSheet.create({
   },
 
   dossierCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceGlass,
     borderRadius: AUTOMOTIVE.panelRadius,
     overflow: 'hidden',
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
   },
   dossierStage: {
     backgroundColor: AUTOMOTIVE.stage,

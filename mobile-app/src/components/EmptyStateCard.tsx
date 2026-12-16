@@ -180,9 +180,9 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xxl,
     paddingHorizontal: SPACING.xl,
     borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceGlass,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
   },
   boxCompact: {
     paddingVertical: SPACING.lg,

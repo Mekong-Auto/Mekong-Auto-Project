@@ -12,7 +12,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
 import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 import { hapticLight } from '../utils/haptics';
 
@@ -105,16 +104,22 @@ export function StaffHeader({
     };
   });
 
+  const headerFrostedStyle = useAnimatedStyle(() => {
+    if (!scrollY) return { opacity: 0 };
+    const opacity = interpolate(scrollY.get(), [10, 48], [0, 1], Extrapolation.CLAMP);
+    return { opacity };
+  });
+
   const collapsedRimStyle = useAnimatedStyle(() => {
-    if (!scrollY || !hasCollapsible) return { opacity: 0 };
-    const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
-    const opacity = interpolate(scrollY.get(), [threshold - 4, threshold + 16], [0, 1], Extrapolation.CLAMP);
+    if (!scrollY) return { opacity: 0 };
+    const opacity = interpolate(scrollY.get(), [18, 56], [0, 1], Extrapolation.CLAMP);
     return { opacity };
   });
 
   return (
     <Animated.View style={[styles.header, { paddingTop: insets.top }, collapsedShellStyle]}>
       <StatusBar style="dark" />
+      <Animated.View pointerEvents="none" style={[styles.headerFrostedBg, headerFrostedStyle]} />
       <View style={styles.headerInner}>
         {/* Left slot: Full on-light logo crossfades into compact Mekong Emblem when collapsed */}
         <View style={styles.leftSlot}>
@@ -244,9 +249,9 @@ export function useCanopyScrollSlack(canopyHeight?: SharedValue<number>) {
 }
 
 /**
- * Bright Porcelain Telemetry Canopy (Bản A — Trắng Sứ Tinh Khiết).
- * Pure white top fading subtly into sea-glass mist (#FFFFFF → #F4FAFB) with an
- * architectural diagonal sheen and crisp #D4E6EA bottom rim.
+ * Transparent Top Telemetry Canopy over the fixed Mẫu 1 Tiffany Jade logo backdrop.
+ * Lets the jade emblem breathe seamlessly behind role title & TodaySummaryBar while preserving
+ * smooth scroll-collapse choreography and height measurement for StaffHeader.
  */
 export function StaffOverview({
   title,
@@ -296,25 +301,6 @@ export function StaffOverview({
         }
       }}
     >
-      {/* Porcelain white-to-mist plane with an architectural subtle sea-glass facet */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width="100%" height="100%" viewBox="0 0 400 240" preserveAspectRatio="none">
-          <Defs>
-            <LinearGradient id="canopyPorcelainBase" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor={AUTOMOTIVE.canopyTop} />
-              <Stop offset="100%" stopColor={AUTOMOTIVE.canopyBottom} />
-            </LinearGradient>
-            <LinearGradient id="canopyPorcelainFacet" x1="0%" y1="0%" x2="100%" y2="100%">
-              <Stop offset="0%" stopColor={COLORS.seaGlass} stopOpacity="0" />
-              <Stop offset="34%" stopColor={COLORS.seaGlass} stopOpacity="0.065" />
-              <Stop offset="100%" stopColor={COLORS.seaGlass} stopOpacity="0" />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="400" height="240" fill="url(#canopyPorcelainBase)" />
-          <Polygon points="210,0 400,0 400,240 135,240" fill="url(#canopyPorcelainFacet)" />
-        </Svg>
-      </View>
-
       <Animated.View style={[styles.canopyInner, heroInnerStyle]}>
         <View style={styles.contextRow}>
           <Text style={styles.context} maxFontSizeMultiplier={MOTION.maxFontScale}>
@@ -357,16 +343,19 @@ export function StaffOverview({
         </View>
         {children && <View style={styles.canopyChildren}>{children}</View>}
       </Animated.View>
-      <View pointerEvents="none" style={styles.canopyBottomLine} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: AUTOMOTIVE.canopyTop,
+    backgroundColor: 'transparent',
     zIndex: 20,
     overflow: 'hidden',
+  },
+  headerFrostedBg: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: AUTOMOTIVE.headerFrosted,
   },
   headerInner: {
     ...STAFF_CONTENT,
@@ -439,9 +428,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
-    backgroundColor: '#F1F7F8',
+    backgroundColor: COLORS.surfaceGlassSoft,
     borderWidth: 1,
-    borderColor: '#D2E5E9',
+    borderColor: COLORS.surfaceGlassBorder,
   },
   dimmed: { opacity: 0.58 },
   logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.peacockDark },
@@ -456,22 +445,11 @@ const styles = StyleSheet.create({
   canopy: {
     marginHorizontal: -SPACING.lg,
     marginTop: -SPACING.lg,
-    marginBottom: SPACING.lg,
+    marginBottom: SPACING.sm,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.xs,
-    paddingBottom: SPACING.xl,
-    backgroundColor: AUTOMOTIVE.canopyTop,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    overflow: 'hidden',
-  },
-  canopyBottomLine: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 1,
-    backgroundColor: AUTOMOTIVE.canopyBorder,
+    paddingBottom: SPACING.md,
+    backgroundColor: 'transparent',
   },
   canopyInner: {
     gap: 4,

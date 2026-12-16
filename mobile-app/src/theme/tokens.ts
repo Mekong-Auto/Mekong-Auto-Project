@@ -62,6 +62,9 @@ export const COLORS = {
   pillSurface: '#E6F0F2',
 
   surface: '#FFFFFF',
+  surfaceGlass: 'rgba(255, 255, 255, 0.89)',       // ~90% crisp porcelain glass over fixed jade emblem
+  surfaceGlassSoft: 'rgba(255, 255, 255, 0.80)',   // Translucent KPI strip & top pill controls
+  surfaceGlassBorder: 'rgba(205, 229, 232, 0.92)', // Subtle jade-porcelain hairline rim
   surfaceSubtle: '#F7FAFB',
   inputBg: '#F7FAFB',
   border: '#DDE9EC',
@@ -69,6 +72,17 @@ export const COLORS = {
   brandBlue: '#005F69',
   brandBlueSoft: '#EDF6F8',
   brandBlueBorder: '#77B2BD',
+
+  // --- Mẫu 1 Ngọc Bích Sương Mai (verified csstools.io jade / turquoise harmonies) ---
+  jadeBgTop: '#E4F7F4',
+  jadeBgMid: '#F2FAF9',
+  jadeBgBottom: '#E8F6F5',
+  jadeTiffany: '#81D8D0',  // csstools.io Tiffany Blue
+  jadePersian: '#00A693',  // csstools.io Persian Green
+  jadeLightSea: '#20B2AA', // csstools.io Light Sea Green
+  jadePine: '#01796F',     // csstools.io Pine Green
+  jadePaleTurq: '#AFEEEE', // csstools.io Pale Turquoise
+  jadeAquaMist: '#80D0C7', // csstools.io Aqua Splash mist
 
   // --- Functional Semantic Status (Pine Emerald / Warm Brass / Terracotta) ---
   success: '#157A5E',
@@ -105,9 +119,11 @@ export const AUTOMOTIVE = {
   midnight: '#0B2A2F',
   authBackground: '#06181D',
   steel: '#526C70',
-  canvas: '#F4F8F9',
+  canvas: '#EDF8F7',
   border: '#DDE9EC',
-  glass: 'rgba(255, 255, 255, 0.94)',
+  glass: 'rgba(255, 255, 255, 0.88)',
+  cardGlass: 'rgba(255, 255, 255, 0.89)',
+  headerFrosted: 'rgba(244, 251, 250, 0.90)',
   glassHighlight: '#FFFFFF',
   active: '#E6F0F2',
   blue: '#005F69',

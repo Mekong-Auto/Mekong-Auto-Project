@@ -275,8 +275,8 @@ const styles = StyleSheet.create({
   sort: { borderColor: AUTOMOTIVE.border, borderWidth: 1, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md },
   selected: { borderColor: COLORS.seaGlass, borderWidth: 1.5, backgroundColor: COLORS.seaGlassSoft },
   panel: {
-    padding: SPACING.lg, backgroundColor: COLORS.white, borderWidth: 1,
-    borderColor: AUTOMOTIVE.border, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
+    padding: SPACING.lg, backgroundColor: COLORS.surfaceGlass, borderWidth: 1,
+    borderColor: COLORS.surfaceGlassBorder, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
   },
   sectionTitle: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight, marginBottom: SPACING.sm },
   support: { ...TYPOGRAPHY.body, color: COLORS.muted },

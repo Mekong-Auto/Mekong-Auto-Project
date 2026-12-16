@@ -1166,12 +1166,12 @@ const styles = StyleSheet.create({
   },
 
   taskCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceGlass,
     borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
   },
   taskCardActive: {
     borderColor: COLORS.seaGlass,
@@ -1481,8 +1481,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  emptyBox: { padding: SPACING.xxl, alignItems: 'center', gap: 10, backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card, borderColor: COLORS.line, borderWidth: 1 },
+  emptyBox: { padding: SPACING.xxl, alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceGlass,
+    borderRadius: RADIUS.card, borderColor: COLORS.surfaceGlassBorder, borderWidth: 1 },
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 17, lineHeight: 24, color: COLORS.navy },
   loadNotice: {
     padding: SPACING.lg,
@@ -1497,10 +1497,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceGlass,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
     paddingLeft: SPACING.md,
     paddingRight: SPACING.xs,
     minHeight: 48,

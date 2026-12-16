@@ -169,8 +169,8 @@ export function SalesHistoryPanel({
 
 const styles = StyleSheet.create({
   panel: {
-    backgroundColor: COLORS.white,
-    borderColor: AUTOMOTIVE.border,
+    backgroundColor: COLORS.surfaceGlass,
+    borderColor: COLORS.surfaceGlassBorder,
     borderWidth: 1,
     borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,

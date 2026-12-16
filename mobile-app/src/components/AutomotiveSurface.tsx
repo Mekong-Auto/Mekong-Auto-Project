@@ -28,14 +28,23 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
 import { hapticLight, hapticSelection } from '../utils/haptics';
 
-const OVERSCROLL_CURTAIN_HEIGHT = 760;
 const DOCK_BAR_PAD = 5;
 const SEGMENT_PAD = 4;
+
+// Smooth vector geometry of the official Mekong Auto emblem (car roof + italic M + twin highway swooshes, 280×200)
+const MEKONG_ROOF_HOOD_PATH = 'M 7 40 C 30 22, 68 21, 131 31 C 82 30, 42 29, 7 40 Z';
+const MEKONG_ROOF_ARCH_PATH =
+  'M 66 22 C 102 3, 152 2, 198 20 C 210 24, 218 26, 232 27 C 248 28, 264 30, 274 33 L 270 40 C 248 31, 205 30, 154 31 C 172 26, 184 24, 194 24 C 158 10, 108 10, 74 22 Z';
+const MEKONG_M_UPPER_PATH =
+  'M 78 54 L 114 54 C 118 54, 120 57, 122 61 L 140 104 L 191 57 C 194 54, 198 54, 203 54 L 260 54 L 249 85 C 192 93, 134 114, 101 130 L 87 98 L 76 144 C 50 160, 26 177, 4 196 L 68 62 C 71 56, 74 54, 78 54 Z';
+const MEKONG_M_RIGHT_LEG_PATH = 'M 183 128 C 204 115, 224 106, 243 100 L 211 198 L 160 198 Z';
+const MEKONG_ROAD_UPPER_PATH = 'M 18 198 C 82 146, 166 102, 274 87 C 186 108, 116 146, 65 198 Z';
+const MEKONG_ROAD_LOWER_PATH = 'M 77 198 C 118 156, 168 124, 228 103 C 178 130, 140 162, 119 198 Z';
 const CAN_USE_NATIVE_LIQUID_GLASS =
   Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
@@ -56,39 +65,96 @@ export function useDockBottomInset() {
   return Math.max(insets.bottom, 12) + 92;
 }
 
-export function AutomotiveBackdrop({
-  scrollY,
-  refreshing = false,
+function MekongJadeEmblemPaths({
+  roofFill,
+  bodyFill,
+  roadFill,
 }: {
+  roofFill: string;
+  bodyFill: string;
+  roadFill: string;
+}) {
+  return (
+    <>
+      <Path d={MEKONG_ROOF_HOOD_PATH} fill={roofFill} />
+      <Path d={MEKONG_ROOF_ARCH_PATH} fill={roofFill} />
+      <Path d={MEKONG_M_UPPER_PATH} fill={bodyFill} />
+      <Path d={MEKONG_M_RIGHT_LEG_PATH} fill={bodyFill} />
+      <Path d={MEKONG_ROAD_UPPER_PATH} fill={roadFill} />
+      <Path d={MEKONG_ROAD_LOWER_PATH} fill={roadFill} />
+    </>
+  );
+}
+
+/**
+ * Full-screen fixed Mẫu 1 "Ngọc Bích Sương Mai" Jade Logo Watermark backdrop:
+ * - Uses verified csstools.io jade/turquoise harmonies (Tiffany #81D8D0, Persian #00A693,
+ *   Light Sea #20B2AA, Pine #01796F, Pale Turquoise #AFEEEE, Aqua Mist #80D0C7).
+ * - Stays fixed behind the scroll plane so the brand emblem remains subtly visible while scrolling
+ *   without ever competing with typography, KPIs, or #005F69 primary actions.
+ */
+export function AutomotiveBackdrop(_props: {
   scrollY?: SharedValue<number>;
   refreshing?: boolean;
 }) {
-  const insets = useSafeAreaInsets();
-  const restBottom = insets.top + 84;
-  const minRetractedBottom = insets.top + 16;
-
-  const curtainStyle = useAnimatedStyle(() => {
-    const y = scrollY ? scrollY.get() : 0;
-    const rawBottom = restBottom - y;
-    const refreshFloor = refreshing && y <= 4 ? 96 : 0;
-    const bottomEdge =
-      y > 4
-        ? Math.max(minRetractedBottom, rawBottom)
-        : Math.max(rawBottom, restBottom + refreshFloor);
-    const translateY = Math.min(0, bottomEdge - OVERSCROLL_CURTAIN_HEIGHT);
-    return {
-      transform: [{ translateY }],
-    };
-  }, [minRetractedBottom, refreshing, restBottom, scrollY]);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const bgId = `jadeBg-${uid}`;
+  const topGlowId = `jadeTopGlow-${uid}`;
+  const botGlowId = `jadeBotGlow-${uid}`;
+  const logoGradId = `jadeLogoGrad-${uid}`;
+  const roadGradId = `jadeRoadGrad-${uid}`;
 
   return (
     <View pointerEvents="none" style={styles.backdrop}>
-      {scrollY && (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.canopyOverscrollCurtain, curtainStyle]}
-        />
-      )}
+      <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+        <Defs>
+          <LinearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <Stop offset="0%" stopColor={COLORS.jadeBgTop} />
+            <Stop offset="36%" stopColor={COLORS.jadeBgMid} />
+            <Stop offset="100%" stopColor={COLORS.jadeBgBottom} />
+          </LinearGradient>
+          <RadialGradient id={topGlowId} cx="78%" cy="10%" rx="68%" ry="46%">
+            <Stop offset="0%" stopColor={COLORS.jadeTiffany} stopOpacity="0.34" />
+            <Stop offset="55%" stopColor={COLORS.jadePaleTurq} stopOpacity="0.14" />
+            <Stop offset="100%" stopColor="#EDF9F7" stopOpacity="0" />
+          </RadialGradient>
+          <RadialGradient id={botGlowId} cx="15%" cy="88%" rx="60%" ry="40%">
+            <Stop offset="0%" stopColor={COLORS.jadeAquaMist} stopOpacity="0.22" />
+            <Stop offset="100%" stopColor="#EDF9F7" stopOpacity="0" />
+          </RadialGradient>
+          <LinearGradient id={logoGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <Stop offset="0%" stopColor={COLORS.jadePersian} />
+            <Stop offset="52%" stopColor={COLORS.jadeLightSea} />
+            <Stop offset="100%" stopColor={COLORS.jadeTiffany} />
+          </LinearGradient>
+          <LinearGradient id={roadGradId} x1="0%" y1="100%" x2="100%" y2="0%">
+            <Stop offset="0%" stopColor={COLORS.jadePine} />
+            <Stop offset="100%" stopColor={COLORS.jadeTiffany} />
+          </LinearGradient>
+        </Defs>
+
+        <Rect x="0" y="0" width="390" height="844" fill={`url(#${bgId})`} />
+        <Rect x="0" y="0" width="390" height="844" fill={`url(#${topGlowId})`} />
+        <Rect x="0" y="0" width="390" height="844" fill={`url(#${botGlowId})`} />
+
+        {/* Top-right floating emblem behind Header & StaffOverview canopy */}
+        <G translateX={174} translateY={64} rotation={-6} scale={0.92} opacity={0.14}>
+          <MekongJadeEmblemPaths
+            roofFill={COLORS.jadePine}
+            bodyFill={`url(#${logoGradId})`}
+            roadFill={`url(#${roadGradId})`}
+          />
+        </G>
+
+        {/* Lower-center monumental fixed emblem subtly visible behind frosted cards while scrolling */}
+        <G translateX={-48} translateY={436} rotation={-8} scale={1.66} opacity={0.095}>
+          <MekongJadeEmblemPaths
+            roofFill={COLORS.jadePine}
+            bodyFill={`url(#${logoGradId})`}
+            roadFill={`url(#${roadGradId})`}
+          />
+        </G>
+      </Svg>
     </View>
   );
 }
@@ -1261,14 +1327,7 @@ const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFill,
     backgroundColor: AUTOMOTIVE.canvas,
-  },
-  canopyOverscrollCurtain: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: OVERSCROLL_CURTAIN_HEIGHT,
-    backgroundColor: AUTOMOTIVE.canopyTop,
+    overflow: 'hidden',
   },
   vehicleStage: {
     backgroundColor: AUTOMOTIVE.stage,
@@ -1488,7 +1547,7 @@ const styles = StyleSheet.create({
   segmentTrack: {
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
     borderCurve: 'continuous',
     padding: SEGMENT_PAD,
     borderWidth: StyleSheet.hairlineWidth,
