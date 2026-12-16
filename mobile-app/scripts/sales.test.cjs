@@ -28,7 +28,7 @@ function loadAxiosModule(adapter, env = {}) {
   return exports;
 }
 
-function loadSales({
+function loadSalesModule({
   mock = false,
   get = () => assert.fail('Unexpected GET'),
   post = () => assert.fail('Unexpected POST'),
@@ -73,7 +73,11 @@ function loadSales({
     }, { filename });
     return exports;
   }
-  return load('services/salesService.ts').salesService;
+  return load('services/salesService.ts');
+}
+
+function loadSales(options = {}) {
+  return loadSalesModule(options).salesService;
 }
 
 const leadId = '11111111-1111-1111-1111-111111111111';
@@ -876,4 +880,65 @@ test('maps Sales P26 test-drive vehicle info and reads appointment license image
     'https://sales.example.test/api/v1/sales/test-drives',
     `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`,
   ]);
+});
+
+test('loads Sales vehicle catalog models and variants and deduplicates repeated model prefixes', async () => {
+  const { salesService: sales, formatVehicleDisplayName } = loadSalesModule({
+    baseUrl: 'https://sales.example.test/api/v1',
+    get: async (url) => {
+      if (url === 'https://sales.example.test/api/v1/sales/vehicle-catalog/models') {
+        return {
+          data: {
+            data: [
+              { id: 3, modelCode: 'HILUX', modelName: 'Toyota Hilux', segment: 'PICKUP', manufacturer: 'TMT' },
+              { id: 1, modelCode: 'COROLLA-CROSS', modelName: 'Toyota Corolla Cross', segment: 'SUV', manufacturer: 'TMT' },
+            ],
+          },
+        };
+      }
+      if (url === 'https://sales.example.test/api/v1/sales/vehicle-catalog/models/1/variants') {
+        return {
+          data: {
+            data: [
+              { id: 4, modelId: 1, name: 'Corolla Cross 1.8G (2023) - Bạc', price: 755000000 },
+              { id: 1, modelId: 1, name: 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai', price: 873000000 },
+            ],
+          },
+        };
+      }
+      if (url === 'https://sales.example.test/api/v1/sales/vehicle-catalog/models/3/variants') {
+        return {
+          data: {
+            data: [
+              { id: 9, modelId: 3, name: 'Hilux 2.8G 4x4 AT Adventure - Đỏ', price: 999000000 },
+            ],
+          },
+        };
+      }
+      assert.fail(`Unexpected GET ${url}`);
+    },
+  });
+
+  const catalog = await sales.getVehicleCatalog();
+  assert.deepEqual(Array.from(catalog.models, (m) => m.id), [1, 3]);
+  assert.deepEqual(Array.from(catalog.variants, (v) => v.variant_id), [1, 4, 9]);
+  assert.equal(catalog.variants[0].model_name, 'Toyota Corolla Cross');
+  assert.equal(catalog.variants[0].listed_price, 873000000);
+  assert.equal(catalog.variants[0].color, 'Trắng Ngọc Trai');
+  assert.equal(catalog.variants[2].color, 'Đỏ');
+
+  assert.equal(
+    formatVehicleDisplayName('Toyota Corolla Cross', 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai'),
+    'Toyota Corolla Cross · 1.8HEV Hybrid (2026) - Trắng Ngọc Trai',
+  );
+  assert.equal(
+    formatVehicleDisplayName('Toyota Fortuner', '2.8L Legender 4x4 AT'),
+    'Toyota Fortuner · 2.8L Legender 4x4 AT',
+  );
+  assert.equal(
+    formatVehicleDisplayName('Toyota Camry', 'Toyota Camry 2.5Q'),
+    'Toyota Camry · 2.5Q',
+  );
+  assert.equal(formatVehicleDisplayName(null, 'Chỉ phiên bản'), 'Chỉ phiên bản');
+  assert.equal(formatVehicleDisplayName('', ''), '');
 });

@@ -28,7 +28,14 @@ import {
   SalesQuotation,
   TestDriveAppointment,
 } from '../../types/database';
-import { salesService, type SalesQuotationRecord, type SalesTestDriveRecord } from '../../services/salesService';
+import {
+  formatVehicleDisplayName,
+  salesService,
+  type SalesCatalogModel,
+  type SalesCatalogVariant,
+  type SalesQuotationRecord,
+  type SalesTestDriveRecord,
+} from '../../services/salesService';
 import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
 import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
@@ -94,6 +101,16 @@ const formatLeadStatusVi = (status: LeadStatus): string => {
 type SalesTab = (typeof SALES_TABS)[number]['id'];
 type SalesHistoryTab = 'LEADS' | 'QUOTE';
 type LeadFilterType = 'ALL' | AIClassification;
+type QuoteVariantOption = {
+  key: string;
+  variant_id: number;
+  model_id?: number;
+  model_name: string;
+  variant_name: string;
+  listed_price: number;
+  color?: string;
+  image_url?: string | null;
+};
 
 const MAX_STAFF_DISCOUNT = 20000000;
 const PLATE_FEE = 20000000;
@@ -194,6 +211,10 @@ function SalesWorkScreen() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [inventory, setInventory] = useState<VehicleInventoryItem[]>([]);
   const [inventoryError, setInventoryError] = useState(false);
+  const [catalogModels, setCatalogModels] = useState<SalesCatalogModel[]>([]);
+  const [catalogVariants, setCatalogVariants] = useState<SalesCatalogVariant[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [selectedQuoteModelId, setSelectedQuoteModelId] = useState<number | null>(null);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
 
   const [leadFilter, setLeadFilter] = useState<LeadFilterType>('ALL');
@@ -225,8 +246,7 @@ function SalesWorkScreen() {
     licenseRead.current = null;
   }, []);
 
-  const [selectedVariantCar, setSelectedVariantCar] =
-    useState<VehicleInventoryItem | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [discountInput, setDiscountInput] = useState(USE_MOCK_API ? '15000000' : '');
   const [insuranceInput, setInsuranceInput] = useState(USE_MOCK_API ? '12000000' : '');
   const [registrationInput, setRegistrationInput] = useState('');
@@ -334,7 +354,10 @@ function SalesWorkScreen() {
       return Promise.allSettled([
         salesService.getAssignedLeads(),
         salesService.getVehicleInventory(),
-      ]).then(([leadsData, invData]) => {
+        USE_MOCK_API
+          ? Promise.resolve<{ models: SalesCatalogModel[]; variants: SalesCatalogVariant[] }>({ models: [], variants: [] })
+          : salesService.getVehicleCatalog(signal),
+      ]).then(([leadsData, invData, catalogData]) => {
         if (signal?.aborted) return;
         const availableCars = invData.status === 'fulfilled' ? invData.value : [];
         const now = Date.now();
@@ -346,7 +369,26 @@ function SalesWorkScreen() {
         setHeldUntil((current) => Object.fromEntries(
           Object.entries(current).filter(([, expiry]) => Date.parse(expiry) > now)
         ));
-        setSelectedVariantCar((prev) => availableCars.find((car) => car.vin === prev?.vin) ?? availableCars[0] ?? null);
+        if (catalogData.status === 'fulfilled') {
+          setCatalogModels(catalogData.value.models);
+          setCatalogVariants(catalogData.value.variants);
+          setCatalogError(false);
+          if (catalogData.value.models.length > 0) {
+            const preferredLeadModel =
+              leadsData.status === 'fulfilled' ? leadsData.value[0]?.interested_model_id : undefined;
+            setSelectedQuoteModelId((current) => {
+              if (current && catalogData.value.models.some((m) => m.id === current)) return current;
+              if (preferredLeadModel && catalogData.value.models.some((m) => m.id === preferredLeadModel)) {
+                return preferredLeadModel;
+              }
+              return catalogData.value.models[0].id;
+            });
+          }
+        } else {
+          setCatalogModels([]);
+          setCatalogVariants([]);
+          setCatalogError(true);
+        }
         if (leadsData.status === 'fulfilled') {
           setLeads(leadsData.value);
           setSelectedLead((prev) => leadsData.value.find((lead) => lead.lead_id === prev?.lead_id) ?? leadsData.value[0] ?? null);
@@ -409,16 +451,57 @@ function SalesWorkScreen() {
     });
   }, [inventory, debouncedVinQuery]);
 
-  const uniqueQuoteVariants = useMemo(() => {
+  const allQuoteVariants = useMemo<QuoteVariantOption[]>(() => {
+    if (!USE_MOCK_API && catalogVariants.length > 0) {
+      return catalogVariants.map((variant) => {
+        const invMatch = inventory.find((car) => car.variant_id === variant.variant_id);
+        return {
+          key: `catalog-${variant.variant_id}`,
+          variant_id: variant.variant_id,
+          model_id: variant.model_id,
+          model_name: variant.model_name,
+          variant_name: variant.variant_name,
+          listed_price: variant.listed_price,
+          color: variant.color ?? invMatch?.color,
+          image_url: invMatch?.image_url ?? invMatch?.imageUrl,
+        };
+      });
+    }
     const seen = new Set<string>();
-    return inventory.filter((car) => {
-      if (car.status === 'TEST_DRIVE') return false;
-      const key = `${car.variant_id}-${car.model_name}-${car.variant_name}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [inventory]);
+    return inventory
+      .filter((car) => {
+        if (car.status === 'TEST_DRIVE') return false;
+        const key = `${car.variant_id}-${car.model_name}-${car.variant_name}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((car) => ({
+        key: car.vin,
+        variant_id: car.variant_id,
+        model_name: car.model_name ?? 'Mekong Motors',
+        variant_name: car.variant_name ?? `Phiên bản #${car.variant_id}`,
+        listed_price: car.listed_price ?? 0,
+        color: car.color,
+        image_url: car.image_url ?? car.imageUrl,
+      }));
+  }, [catalogVariants, inventory]);
+
+  const uniqueQuoteVariants = useMemo<QuoteVariantOption[]>(() => {
+    if (!USE_MOCK_API && catalogModels.length > 0 && selectedQuoteModelId != null) {
+      const byModel = allQuoteVariants.filter((item) => item.model_id === selectedQuoteModelId);
+      if (byModel.length > 0) return byModel;
+    }
+    return allQuoteVariants;
+  }, [allQuoteVariants, catalogModels.length, selectedQuoteModelId]);
+
+  const selectedVariantCar = useMemo<QuoteVariantOption | null>(
+    () =>
+      uniqueQuoteVariants.find((item) => item.variant_id === selectedVariantId) ??
+      uniqueQuoteVariants[0] ??
+      null,
+    [selectedVariantId, uniqueQuoteVariants],
+  );
 
   const handleToggleLeadChip = (target: LeadFilterType) => {
     setLeadFilter((prev) => (prev === target ? 'ALL' : target));
@@ -558,7 +641,7 @@ function SalesWorkScreen() {
         type: 'success',
         title: USE_MOCK_API ? 'Đã đặt lịch lái thử demo' : 'Đã đặt lịch lái thử',
         receipt: driveReceipt(created, selectedLead.customer_name,
-          [testDriveCar.model_name, testDriveCar.variant_name].filter(Boolean).join(' '),
+          formatVehicleDisplayName(testDriveCar.model_name, testDriveCar.variant_name),
           USE_MOCK_API ? undefined : 'Đã đính kèm trên Sales'),
         actions: [
           { label: 'Đóng', variant: 'secondary' },
@@ -912,7 +995,7 @@ function SalesWorkScreen() {
       });
 
       const customerName = selectedLead.customer_name;
-      const vehicleName = [selectedVariantCar.model_name, selectedVariantCar.variant_name].filter(Boolean).join(' ');
+      const vehicleName = formatVehicleDisplayName(selectedVariantCar.model_name, selectedVariantCar.variant_name);
       const quoteId = created.quotation_id;
       showModal({
         type: 'success',
@@ -1260,8 +1343,8 @@ function SalesWorkScreen() {
                 : liveTestDrives.map((drive) => {
                   const car = inventory.find((vehicle) => vehicle.vin === drive.vehicle_inventory_id);
                   const vehicleName =
-                    [drive.model_name, drive.variant_name].filter(Boolean).join(' ') ||
-                    [car?.model_name, car?.variant_name].filter(Boolean).join(' ') ||
+                    formatVehicleDisplayName(drive.model_name, drive.variant_name) ||
+                    formatVehicleDisplayName(car?.model_name, car?.variant_name) ||
                     '—';
                   const customerName = drive.customer_name !== 'Khách hàng'
                     ? drive.customer_name
@@ -1305,8 +1388,12 @@ function SalesWorkScreen() {
                 }))
                 : liveQuotations.map((quote) => {
                   const customerName = leads.find((lead) => lead.lead_id === quote.lead_id)?.customer_name ?? 'Khách hàng';
+                  const catalogVar = catalogVariants.find((variant) => variant.variant_id === quote.variant_id);
                   const car = inventory.find((vehicle) => vehicle.variant_id === quote.variant_id);
-                  const vehicleName = [car?.model_name, car?.variant_name].filter(Boolean).join(' ') || `Phiên bản #${quote.variant_id}`;
+                  const vehicleName =
+                    (catalogVar ? formatVehicleDisplayName(catalogVar.model_name, catalogVar.variant_name) : '') ||
+                    formatVehicleDisplayName(car?.model_name, car?.variant_name) ||
+                    `Phiên bản #${quote.variant_id}`;
                   return {
                     receipt: {
                       ...quoteReceipt(quote, customerName, vehicleName),
@@ -1419,6 +1506,9 @@ function SalesWorkScreen() {
                               setLicensePhoto(null);
                             }
                             setSelectedLead(lead);
+                            if (lead.interested_model_id && catalogModels.some((m) => m.id === lead.interested_model_id)) {
+                              setSelectedQuoteModelId(lead.interested_model_id);
+                            }
                           }}
                         >
                           <View style={styles.leadTopRow}>
@@ -1592,29 +1682,67 @@ function SalesWorkScreen() {
                 {selectedLead?.ai_classification ? `• Nhóm ${selectedLead.ai_classification}` : ''}
               </Text>
 
+              {!USE_MOCK_API && catalogModels.length > 0 && (
+                <>
+                  <Text style={styles.fieldLabel}>Chọn dòng xe</Text>
+                  <View style={styles.quoteModelChipWrap}>
+                    {catalogModels.map((model) => {
+                      const isActive = selectedQuoteModelId === model.id;
+                      const shortLabel = model.modelName.replace(/^Toyota\s+/i, '');
+                      return (
+                        <TouchableOpacity
+                          key={model.id}
+                          style={[styles.quoteModelChip, isActive && styles.quoteModelChipActive]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isActive }}
+                          onPress={() => {
+                            hapticSelection();
+                            setSelectedQuoteModelId(model.id);
+                          }}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={MOTION.maxFontScale}
+                            style={[styles.quoteModelChipText, isActive && styles.quoteModelChipTextActive]}
+                          >
+                            {shortLabel}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+
               <Text style={styles.fieldLabel}>Chọn phiên bản xe báo giá</Text>
               {uniqueQuoteVariants.length === 0 && (
                 <Text style={styles.subHint}>
-                  {inventoryError ? 'Không tải được phiên bản từ kho xe. Kéo xuống để thử lại.' : 'Chưa có phiên bản xe để lập báo giá.'}
+                  {(USE_MOCK_API ? inventoryError : catalogError && inventoryError)
+                    ? 'Không tải được danh mục phiên bản xe. Kéo xuống để thử lại.'
+                    : 'Chưa có phiên bản xe để lập báo giá.'}
                 </Text>
               )}
               {uniqueQuoteVariants.map((car) => {
                 const isSelected =
                   selectedVariantCar?.variant_id === car.variant_id;
+                const displayName = formatVehicleDisplayName(car.model_name, car.variant_name);
 
                 return (
                   <TouchableOpacity
-                    key={car.vin}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected }}
+                    key={car.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     style={[
                       styles.variantSelectBtn,
                       isSelected && styles.variantSelectBtnActive,
                     ]}
-                    onPress={() => setSelectedVariantCar(car)}
+                    onPress={() => {
+                      hapticSelection();
+                      setSelectedVariantId(car.variant_id);
+                    }}
                   >
                     <VehicleThumbnail
-                      imageUrl={car.image_url ?? car.imageUrl}
+                      imageUrl={car.image_url}
                       modelName={`${car.model_name} ${car.variant_name}`}
                       color={car.color}
                       style={styles.quoteCarThumb}
@@ -1626,7 +1754,7 @@ function SalesWorkScreen() {
                           isSelected && { color: AUTOMOTIVE.midnight },
                         ]}
                       >
-                        {car.model_name} • {car.variant_name}
+                        {displayName}
                       </Text>
                       <Text
                         style={[
@@ -1692,7 +1820,7 @@ function SalesWorkScreen() {
                 accessibilityLabel="Bảo hiểm vật chất dự tính"
               />
 
-              {USE_MOCK_API && validQuote && <View style={styles.quoteSummary}>
+              {validQuote && <View style={styles.quoteSummary}>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Giá niêm yết:</Text>
                   <Text style={styles.summaryVal}>
@@ -1706,21 +1834,25 @@ function SalesWorkScreen() {
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Thuế trước bạ tạm tính (10%):</Text>
+                  <Text style={styles.summaryLabel}>
+                    {USE_MOCK_API ? 'Thuế trước bạ tạm tính (10%):' : 'Phí đăng ký dự tính:'}
+                  </Text>
                   <Text style={styles.summaryVal}>
                     {registrationFee.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>
-                    Bảo hiểm + Phí đăng ký biển số:
+                    {USE_MOCK_API ? 'Bảo hiểm + Phí đăng ký biển số:' : 'Bảo hiểm vật chất dự tính:'}
                   </Text>
                   <Text style={styles.summaryVal}>
-                    {(insuranceFee + PLATE_FEE).toLocaleString('vi-VN')} đ
+                    {(insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0)).toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={[styles.summaryRow, styles.summaryTotalRow]}>
-                  <Text style={styles.totalLabel}>Tổng lăn bánh ước tính:</Text>
+                  <Text style={styles.totalLabel}>
+                    {USE_MOCK_API ? 'Tổng lăn bánh ước tính:' : 'Tổng tiền báo giá dự kiến:'}
+                  </Text>
                   <Text style={styles.totalVal}>
                     {totalRollingPrice.toLocaleString('vi-VN')} đ
                   </Text>
@@ -2320,6 +2452,38 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     color: COLORS.error,
     fontSize: 12,
+  },
+
+  quoteModelChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  quoteModelChip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: AUTOMOTIVE.border,
+    backgroundColor: AUTOMOTIVE.canvas,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  quoteModelChipActive: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+    borderWidth: 1.5,
+  },
+  quoteModelChipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+  quoteModelChipTextActive: {
+    fontFamily: FONTS.bold,
+    color: COLORS.peacockDark,
   },
 
   variantSelectBtn: {

@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import type { Lead } from '../types/database';
@@ -53,6 +53,7 @@ export function SalesLeadCreateModal({
   onClose: () => void;
   onCreated: (lead: Lead) => void;
 }) {
+  const insets = useSafeAreaInsets();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -119,9 +120,15 @@ export function SalesLeadCreateModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
-      <SafeAreaView style={styles.screen} accessibilityViewIsModal>
-        <View style={styles.header}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={handleClose}
+    >
+      <View style={styles.screen} accessibilityViewIsModal>
+        <View style={[styles.header, { paddingTop: insets.top + SPACING.md }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Đóng biểu mẫu tạo Lead"
@@ -142,7 +149,7 @@ export function SalesLeadCreateModal({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -311,7 +318,7 @@ export function SalesLeadCreateModal({
             </TouchableOpacity>
           </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

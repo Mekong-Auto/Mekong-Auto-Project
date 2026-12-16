@@ -108,6 +108,83 @@ export function resolveInterestedModelName(modelId?: number | null): string | un
     : `Mẫu xe #${modelId}`;
 }
 
+export function formatVehicleDisplayName(
+  modelName?: string | null,
+  variantName?: string | null,
+): string {
+  const model = modelName?.trim() ?? '';
+  const variant = variantName?.trim() ?? '';
+  if (!model) return variant;
+  if (!variant) return model;
+
+  const lowerModel = model.toLowerCase();
+  const lowerVariant = variant.toLowerCase();
+  if (lowerVariant === lowerModel) return model;
+  if (
+    lowerVariant.startsWith(`${lowerModel} `) ||
+    lowerVariant.startsWith(`${lowerModel}-`) ||
+    lowerVariant.startsWith(`${lowerModel}·`)
+  ) {
+    const rest = variant.slice(model.length).replace(/^[\s\-·•]+/, '').trim();
+    return rest ? `${model} · ${rest}` : model;
+  }
+
+  const shortModel = model.replace(/^Toyota\s+/i, '').trim();
+  const lowerShort = shortModel.toLowerCase();
+  if (
+    shortModel &&
+    lowerShort !== lowerModel &&
+    (lowerVariant === lowerShort ||
+      lowerVariant.startsWith(`${lowerShort} `) ||
+      lowerVariant.startsWith(`${lowerShort}-`) ||
+      lowerVariant.startsWith(`${lowerShort}·`))
+  ) {
+    const rest = variant.slice(shortModel.length).replace(/^[\s\-·•]+/, '').trim();
+    return rest ? `${model} · ${rest}` : model;
+  }
+
+  return `${model} · ${variant}`;
+}
+
+export type SalesCatalogModel = {
+  id: number;
+  modelCode: string;
+  modelName: string;
+  segment: string;
+  manufacturer: string;
+};
+
+export type SalesCatalogVariant = {
+  variant_id: number;
+  model_id: number;
+  model_name: string;
+  variant_name: string;
+  listed_price: number;
+  color?: string;
+};
+
+type CatalogModelResponse = {
+  id?: unknown;
+  modelCode?: unknown;
+  modelName?: unknown;
+  segment?: unknown;
+  manufacturer?: unknown;
+};
+
+type CatalogVariantResponse = {
+  id?: unknown;
+  modelId?: unknown;
+  name?: unknown;
+  price?: unknown;
+};
+
+function extractColorFromVariantName(name: string): string | undefined {
+  const parts = name.split(/\s+-\s+/);
+  if (parts.length < 2) return undefined;
+  const candidate = parts[parts.length - 1].trim();
+  return candidate || undefined;
+}
+
 type QuotationResponse = {
   id: string;
   quotationCode: string;
@@ -839,6 +916,128 @@ export const salesService = {
       throw new Error('Sales chưa xác nhận được phản hồi sau lái thử.');
     }
     return record;
+  },
+
+  // Lấy danh mục 8 dòng xe & 32 phiên bản trực tiếp từ Sales (/sales/vehicle-catalog)
+  async getVehicleCatalogModels(signal?: AbortSignal): Promise<SalesCatalogModel[]> {
+    if (USE_MOCK_API) {
+      const seen = new Map<string, SalesCatalogModel>();
+      MOCK_INVENTORY.forEach((car) => {
+        const modelName = car.model_name?.trim() || 'Mekong Motors';
+        if (!seen.has(modelName)) {
+          seen.set(modelName, {
+            id: seen.size + 1,
+            modelCode: modelName.toUpperCase().replace(/[^A-Z0-9]+/g, '-'),
+            modelName,
+            segment: 'AUTOMOTIVE',
+            manufacturer: 'Mekong Auto',
+          });
+        }
+      });
+      return [...seen.values()];
+    }
+
+    const url = resolveServiceUrl('sales', '/sales/vehicle-catalog/models');
+    const { data } = await axiosClient.get<SalesResponse<CatalogModelResponse[]>>(url, { signal });
+    if (!Array.isArray(data?.data)) {
+      throw new Error('Sales trả về danh mục dòng xe không hợp lệ.');
+    }
+    return data.data
+      .map((item) => {
+        if (
+          typeof item?.id !== 'number' || !Number.isInteger(item.id) || item.id < 1 ||
+          typeof item.modelCode !== 'string' || !item.modelCode.trim() ||
+          typeof item.modelName !== 'string' || !item.modelName.trim() ||
+          typeof item.segment !== 'string' ||
+          typeof item.manufacturer !== 'string'
+        ) {
+          throw new Error('Sales trả về thông tin dòng xe không hợp lệ.');
+        }
+        return {
+          id: item.id,
+          modelCode: item.modelCode.trim(),
+          modelName: item.modelName.trim(),
+          segment: item.segment.trim(),
+          manufacturer: item.manufacturer.trim(),
+        };
+      })
+      .sort((a, b) => a.id - b.id);
+  },
+
+  async getVehicleCatalogVariants(
+    modelId: number,
+    modelName?: string,
+    signal?: AbortSignal,
+  ): Promise<SalesCatalogVariant[]> {
+    if (!Number.isInteger(modelId) || modelId < 1) {
+      throw new Error('Dòng xe được chọn không hợp lệ.');
+    }
+    if (USE_MOCK_API) {
+      const seen = new Set<number>();
+      return MOCK_INVENTORY.filter((car) => {
+        if (car.status === 'TEST_DRIVE' || seen.has(car.variant_id)) return false;
+        seen.add(car.variant_id);
+        return true;
+      }).map((car) => ({
+        variant_id: car.variant_id,
+        model_id: modelId,
+        model_name: car.model_name?.trim() || modelName?.trim() || 'Mekong Motors',
+        variant_name: car.variant_name?.trim() || `Phiên bản #${car.variant_id}`,
+        listed_price: car.listed_price ?? 0,
+        color: car.color,
+      }));
+    }
+
+    const url = resolveServiceUrl('sales', `/sales/vehicle-catalog/models/${modelId}/variants`);
+    const { data } = await axiosClient.get<SalesResponse<CatalogVariantResponse[]>>(url, { signal });
+    if (!Array.isArray(data?.data)) {
+      throw new Error('Sales trả về danh mục phiên bản xe không hợp lệ.');
+    }
+    const resolvedModelName = modelName?.trim() || resolveInterestedModelName(modelId) || `Mẫu xe #${modelId}`;
+    return data.data
+      .map((item) => {
+        if (
+          typeof item?.id !== 'number' || !Number.isInteger(item.id) || item.id < 1 ||
+          typeof item.modelId !== 'number' || item.modelId !== modelId ||
+          typeof item.name !== 'string' || !item.name.trim() ||
+          typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price <= 0
+        ) {
+          throw new Error('Sales trả về thông tin phiên bản xe không hợp lệ.');
+        }
+        const trimmedName = item.name.trim();
+        return {
+          variant_id: item.id,
+          model_id: item.modelId,
+          model_name: resolvedModelName,
+          variant_name: trimmedName,
+          listed_price: Math.round(item.price),
+          color: extractColorFromVariantName(trimmedName),
+        };
+      })
+      .sort((a, b) => a.variant_id - b.variant_id);
+  },
+
+  async getVehicleCatalog(
+    signal?: AbortSignal,
+  ): Promise<{ models: SalesCatalogModel[]; variants: SalesCatalogVariant[] }> {
+    const models = await salesService.getVehicleCatalogModels(signal);
+    if (models.length === 0) return { models: [], variants: [] };
+    const settled = await Promise.allSettled(
+      models.map((model) => salesService.getVehicleCatalogVariants(model.id, model.modelName, signal)),
+    );
+    const variants: SalesCatalogVariant[] = [];
+    let fulfilledCount = 0;
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') {
+        fulfilledCount++;
+        variants.push(...entry.value);
+      }
+    }
+    if (fulfilledCount === 0) {
+      throw new Error('Không tải được danh mục phiên bản xe từ Sales.');
+    }
+    variants.sort((a, b) => a.model_id - b.model_id || a.variant_id - b.variant_id);
+    return { models, variants };
   },
 
   // Lấy danh sách kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
