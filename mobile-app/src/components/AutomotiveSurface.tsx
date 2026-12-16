@@ -1039,7 +1039,6 @@ export function AnimatedDockTabs<T extends string>({
                     </RadialGradient>
                   </Defs>
                   <Ellipse cx="60" cy="6" rx="44" ry="6.2" fill={`url(#dockLoupeGlint-${dockUid})`} />
-                  <Ellipse cx="32" cy="10.5" rx="7.5" ry="2.1" fill="#FFFFFF" fillOpacity="0.62" />
                 </Svg>
               </Animated.View>
             </Animated.View>
@@ -1840,7 +1839,6 @@ export function SlidingSegmentControl<T extends string>({
                     </RadialGradient>
                   </Defs>
                   <Ellipse cx="80" cy="6" rx="56" ry="6.2" fill={`url(#segLoupeGlint-${gradUid})`} />
-                  <Ellipse cx="44" cy="10.5" rx="9" ry="2.1" fill="#FFFFFF" fillOpacity="0.62" />
                 </Svg>
               </Animated.View>
             </Animated.View>
