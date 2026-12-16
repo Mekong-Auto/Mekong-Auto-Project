@@ -1189,7 +1189,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>hoặc chọn nhanh vai trò</Text>
+              <Text style={styles.dividerText}>Chọn vai trò đăng nhập</Text>
               <View style={styles.dividerLine} />
             </View>
 
