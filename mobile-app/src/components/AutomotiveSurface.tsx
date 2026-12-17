@@ -768,9 +768,9 @@ export function AnimatedDockTabs<T extends string>({
     const settleCushion = !reduceTransparency && dp < 0 ? 1 + dp * 0.04 : 1;
     const deform = reduceTransparency ? 0 : jellyStretch.get() + plumpRipple.get();
     const tilt = reduceTransparency ? 0 : dragTilt.get();
-    const scaleX = Math.max(0.94, (1 + clampedDp * 0.10 + deform * 0.13) * settleCushion);
-    const scaleY = Math.max(0.94, (1 + clampedDp * 0.34 - deform * 0.07) * settleCushion);
-    const translateY = reduceTransparency ? 0 : dragOffsetY.get() - clampedDp * 1.6;
+    const scaleX = Math.max(0.94, (1 + clampedDp * 0.14 + deform * 0.13) * settleCushion);
+    const scaleY = Math.max(0.94, (1 + clampedDp * 0.40 - deform * 0.07) * settleCushion);
+    const translateY = reduceTransparency ? 0 : dragOffsetY.get() - clampedDp * 2.0;
     const rotateDeg = tilt * 0.7 * Math.min(1, clampedDp);
     return {
       transform: [
@@ -827,13 +827,13 @@ export function AnimatedDockTabs<T extends string>({
         accessibilityRole="tablist"
         onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
       >
-        {/* Layer 0 (zIndex 0, BEHIND everything): Frosted White Glass Dock Shell */}
+        {/* Layer 0 (zIndex 0, BEHIND everything): Translucent Crystal Glass Dock Shell */}
         {useNativeGlass ? (
           <GlassView
             pointerEvents="none"
             colorScheme="light"
-            glassEffectStyle="regular"
-            tintColor="rgba(255, 255, 255, 0.46)"
+            glassEffectStyle="clear"
+            tintColor="rgba(235, 249, 250, 0.14)"
             style={styles.dockNativeShell}
           />
         ) : (
@@ -848,8 +848,8 @@ export function AnimatedDockTabs<T extends string>({
               <Svg width="100%" height="100%" viewBox="0 0 360 66" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockShellGrad-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                    <Stop offset="100%" stopColor="#F7FBFC" stopOpacity="0.90" />
+                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.60" />
+                    <Stop offset="100%" stopColor="#ECFAF9" stopOpacity="0.38" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="360" height="66" fill={`url(#dockShellGrad-${dockUid})`} />
@@ -995,48 +995,52 @@ export function AnimatedDockTabs<T extends string>({
                 dragOverlayStyle,
               ]}
             >
-              {/* Ultra-thin outer curved meniscus & side Fresnel sheen (100% clear 0% across interior) */}
+              {/* Single-rim grazing optical refraction + liquid bottom caustic (100% clear 0% across interior) */}
               <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockLoupeMeniscus-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.86" />
-                    <Stop offset="7%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.15" />
+                    <Stop offset="3.5%" stopColor="#FFFFFF" stopOpacity="0.86" />
+                    <Stop offset="8%" stopColor="#FFFFFF" stopOpacity="0.16" />
                     <Stop offset="12%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="88%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="94%" stopColor="#CBF5FB" stopOpacity="0.18" />
-                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.76" />
+                    <Stop offset="87%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="93%" stopColor="#7CEEF8" stopOpacity="0.26" />
+                    <Stop offset="97.5%" stopColor="#FFFFFF" stopOpacity="0.64" />
+                    <Stop offset="100%" stopColor="#073A44" stopOpacity="0.22" />
                   </LinearGradient>
                   <LinearGradient id={`dockLoupeFresnel-${dockUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.46" />
-                    <Stop offset="5%" stopColor="#D6F8FC" stopOpacity="0.14" />
-                    <Stop offset="9%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="91%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="95%" stopColor="#D6F8FC" stopOpacity="0.14" />
-                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.46" />
+                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.16" />
+                    <Stop offset="3%" stopColor="#FFFFFF" stopOpacity="0.58" />
+                    <Stop offset="7%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="10%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="93%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="97%" stopColor="#FFFFFF" stopOpacity="0.58" />
+                    <Stop offset="100%" stopColor="#08404A" stopOpacity="0.16" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeMeniscus-${dockUid})`} />
                 <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeFresnel-${dockUid})`} />
               </Svg>
-              {/* Delicate optical chromatic dispersion hugging strictly the outer 0-7.5% curved rim */}
+              {/* Crisp optical chromatic dispersion hugging strictly the outer 0-8% curved rim */}
               <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dragChromaticStyle]}>
                 <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
                   <Defs>
                     <LinearGradient id={`dockLoupeChromaticX-${dockUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                      <Stop offset="0%" stopColor="#FF845C" stopOpacity="0.26" />
-                      <Stop offset="3.5%" stopColor="#FFB870" stopOpacity="0.11" />
-                      <Stop offset="7.5%" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="92.5%" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="96.5%" stopColor="#35D4FF" stopOpacity="0.15" />
-                      <Stop offset="100%" stopColor="#5489FF" stopOpacity="0.26" />
+                      <Stop offset="0%" stopColor="#FF7E52" stopOpacity="0.36" />
+                      <Stop offset="4%" stopColor="#FFB86C" stopOpacity="0.15" />
+                      <Stop offset="8%" stopColor="#FFFFFF" stopOpacity="0" />
+                      <Stop offset="92%" stopColor="#FFFFFF" stopOpacity="0" />
+                      <Stop offset="96%" stopColor="#2CD6FF" stopOpacity="0.20" />
+                      <Stop offset="100%" stopColor="#4A80FF" stopOpacity="0.36" />
                     </LinearGradient>
                     <LinearGradient id={`dockLoupeChromaticY-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#45DCFF" stopOpacity="0.20" />
-                      <Stop offset="5%" stopColor="#7C9BFF" stopOpacity="0.08" />
+                      <Stop offset="0%" stopColor="#38DCFF" stopOpacity="0.28" />
+                      <Stop offset="5%" stopColor="#7296FF" stopOpacity="0.11" />
                       <Stop offset="9.5%" stopColor="#FFFFFF" stopOpacity="0" />
                       <Stop offset="90.5%" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="95%" stopColor="#FF9666" stopOpacity="0.10" />
-                      <Stop offset="100%" stopColor="#FF7A8A" stopOpacity="0.20" />
+                      <Stop offset="95%" stopColor="#FF9462" stopOpacity="0.14" />
+                      <Stop offset="100%" stopColor="#FF7484" stopOpacity="0.28" />
                     </LinearGradient>
                   </Defs>
                   <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeChromaticX-${dockUid})`} />
@@ -1047,8 +1051,8 @@ export function AnimatedDockTabs<T extends string>({
                 <Svg width="100%" height="100%" viewBox="0 0 120 12" preserveAspectRatio="none">
                   <Defs>
                     <RadialGradient id={`dockLoupeGlint-${dockUid}`} cx="50%" cy="28%" rx="42%" ry="46%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.34" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.38" />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                   </Defs>
@@ -1606,9 +1610,9 @@ export function SlidingSegmentControl<T extends string>({
     const settleCushion = !reduceTransparency && dp < 0 ? 1 + dp * 0.04 : 1;
     const deform = reduceTransparency ? 0 : jellyStretch.get() + plumpRipple.get();
     const tilt = reduceTransparency ? 0 : dragTilt.get();
-    const scaleX = Math.max(0.94, (1 + clampedDp * 0.08 + deform * 0.11) * settleCushion);
-    const scaleY = Math.max(0.94, (1 + clampedDp * 0.30 - deform * 0.06) * settleCushion);
-    const translateY = reduceTransparency ? 0 : dragOffsetY.get() - clampedDp * 1.4;
+    const scaleX = Math.max(0.94, (1 + clampedDp * 0.11 + deform * 0.11) * settleCushion);
+    const scaleY = Math.max(0.94, (1 + clampedDp * 0.34 - deform * 0.06) * settleCushion);
+    const translateY = reduceTransparency ? 0 : dragOffsetY.get() - clampedDp * 1.6;
     const rotateDeg = tilt * 0.5 * Math.min(1, clampedDp);
     return {
       transform: [
@@ -1816,20 +1820,24 @@ export function SlidingSegmentControl<T extends string>({
               <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`segLoupeMeniscus-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.86" />
-                    <Stop offset="7%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.15" />
+                    <Stop offset="3.5%" stopColor="#FFFFFF" stopOpacity="0.86" />
+                    <Stop offset="8%" stopColor="#FFFFFF" stopOpacity="0.16" />
                     <Stop offset="12%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="88%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="94%" stopColor="#CBF5FB" stopOpacity="0.18" />
-                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.76" />
+                    <Stop offset="87%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="93%" stopColor="#7CEEF8" stopOpacity="0.26" />
+                    <Stop offset="97.5%" stopColor="#FFFFFF" stopOpacity="0.64" />
+                    <Stop offset="100%" stopColor="#073A44" stopOpacity="0.22" />
                   </LinearGradient>
                   <LinearGradient id={`segLoupeFresnel-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.46" />
-                    <Stop offset="5%" stopColor="#D6F8FC" stopOpacity="0.14" />
-                    <Stop offset="9%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="91%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="95%" stopColor="#D6F8FC" stopOpacity="0.14" />
-                    <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.46" />
+                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.16" />
+                    <Stop offset="3%" stopColor="#FFFFFF" stopOpacity="0.58" />
+                    <Stop offset="7%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="10%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0" />
+                    <Stop offset="93%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="97%" stopColor="#FFFFFF" stopOpacity="0.58" />
+                    <Stop offset="100%" stopColor="#08404A" stopOpacity="0.16" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="160" height="54" fill={`url(#segLoupeMeniscus-${gradUid})`} />
@@ -1839,20 +1847,20 @@ export function SlidingSegmentControl<T extends string>({
                 <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                   <Defs>
                     <LinearGradient id={`segLoupeChromaticX-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                      <Stop offset="0%" stopColor="#FF845C" stopOpacity="0.26" />
-                      <Stop offset="3.5%" stopColor="#FFB870" stopOpacity="0.11" />
-                      <Stop offset="7.5%" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="92.5%" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="96.5%" stopColor="#35D4FF" stopOpacity="0.15" />
-                      <Stop offset="100%" stopColor="#5489FF" stopOpacity="0.26" />
+                      <Stop offset="0%" stopColor="#FF7E52" stopOpacity="0.36" />
+                      <Stop offset="4%" stopColor="#FFB86C" stopOpacity="0.15" />
+                      <Stop offset="8%" stopColor="#FFFFFF" stopOpacity="0" />
+                      <Stop offset="92%" stopColor="#FFFFFF" stopOpacity="0" />
+                      <Stop offset="96%" stopColor="#2CD6FF" stopOpacity="0.20" />
+                      <Stop offset="100%" stopColor="#4A80FF" stopOpacity="0.36" />
                     </LinearGradient>
                     <LinearGradient id={`segLoupeChromaticY-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#45DCFF" stopOpacity="0.20" />
-                      <Stop offset="5%" stopColor="#7C9BFF" stopOpacity="0.08" />
+                      <Stop offset="0%" stopColor="#38DCFF" stopOpacity="0.28" />
+                      <Stop offset="5%" stopColor="#7296FF" stopOpacity="0.11" />
                       <Stop offset="9.5%" stopColor="#FFFFFF" stopOpacity="0" />
                       <Stop offset="90.5%" stopColor="#FFFFFF" stopOpacity="0" />
-                      <Stop offset="95%" stopColor="#FF9666" stopOpacity="0.10" />
-                      <Stop offset="100%" stopColor="#FF7A8A" stopOpacity="0.20" />
+                      <Stop offset="95%" stopColor="#FF9462" stopOpacity="0.14" />
+                      <Stop offset="100%" stopColor="#FF7484" stopOpacity="0.28" />
                     </LinearGradient>
                   </Defs>
                   <Rect x="0" y="0" width="160" height="54" fill={`url(#segLoupeChromaticX-${gradUid})`} />
@@ -1863,8 +1871,8 @@ export function SlidingSegmentControl<T extends string>({
                 <Svg width="100%" height="100%" viewBox="0 0 160 12" preserveAspectRatio="none">
                   <Defs>
                     <RadialGradient id={`segLoupeGlint-${gradUid}`} cx="50%" cy="28%" rx="40%" ry="46%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.34" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+                      <Stop offset="52%" stopColor="#E6FBFE" stopOpacity="0.38" />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                   </Defs>
@@ -1959,13 +1967,13 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderRadius: 34,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    backgroundColor: 'rgba(244, 252, 252, 0.66)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(11, 42, 47, 0.10)',
+    borderColor: 'rgba(11, 42, 47, 0.12)',
     overflow: 'hidden',
     zIndex: 0,
     boxShadow:
-      'inset 0 1px 1px rgba(255, 255, 255, 0.98), inset 0 -1px 1px rgba(11, 42, 47, 0.03)',
+      'inset 0 1px 1px rgba(255, 255, 255, 0.96), inset 0 -1px 1px rgba(11, 42, 47, 0.04)',
   },
   dockSolidFallback: {
     backgroundColor: COLORS.white,
@@ -2058,7 +2066,7 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     backgroundColor: 'transparent',
     boxShadow:
-      '0 10px 26px rgba(11, 42, 47, 0.11), 0 2px 8px rgba(0, 95, 105, 0.06)',
+      '0 14px 32px rgba(6, 48, 56, 0.18), 0 4px 12px rgba(0, 102, 112, 0.11)',
   },
   loupeSpecularGlint: {
     position: 'absolute',
@@ -2138,13 +2146,13 @@ const styles = StyleSheet.create({
   segmentTrack: {
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: 'rgba(255, 255, 255, 0.82)',
+    backgroundColor: 'rgba(228, 244, 246, 0.58)',
     borderCurve: 'continuous',
     padding: SEGMENT_PAD,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(11, 42, 47, 0.10)',
     boxShadow:
-      '0 4px 14px rgba(11, 42, 47, 0.05), inset 0 1px 1px rgba(255, 255, 255, 0.98)',
+      '0 4px 14px rgba(11, 42, 47, 0.05), inset 0 1px 1px rgba(255, 255, 255, 0.92)',
   },
   segmentDivider: {
     position: 'absolute',
