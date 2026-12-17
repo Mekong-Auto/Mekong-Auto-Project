@@ -865,8 +865,8 @@ function WelcomeShowroomBackdrop({ reducedMotion }: { reducedMotion: boolean }) 
           <Defs>
             <LinearGradient id="welcomeShowroomVeil" x1="0%" y1="0%" x2="0%" y2="100%">
               <Stop offset="0%" stopColor="#E8F8F6" stopOpacity="0.97" />
-              <Stop offset="25%" stopColor="#F1FBFA" stopOpacity="0.89" />
-              <Stop offset="43%" stopColor="#F1FBFA" stopOpacity="0.18" />
+              <Stop offset="20%" stopColor="#F1FBFA" stopOpacity="0.88" />
+              <Stop offset="37%" stopColor="#F1FBFA" stopOpacity="0.16" />
               <Stop offset="62%" stopColor="#053A41" stopOpacity="0.03" />
               <Stop offset="83%" stopColor="#053A41" stopOpacity="0.72" />
               <Stop offset="100%" stopColor="#05343C" stopOpacity="0.92" />
@@ -1208,9 +1208,6 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                   >
                     Vận hành chuẩn{'\n'}
                     <Text style={styles.welcomeHeadlineAccent}>Showroom 3S</Text>
-                  </Text>
-                  <Text style={styles.welcomeSubtitle} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    Kết nối bán hàng, cố vấn dịch vụ và xưởng chỉ với một chạm.
                   </Text>
                 </View>
               </View>
@@ -1567,14 +1564,6 @@ const styles = StyleSheet.create({
   },
   welcomeHeadlineAccent: {
     color: '#006B70',
-  },
-  welcomeSubtitle: {
-    marginTop: 10,
-    maxWidth: 320,
-    fontFamily: FONTS.medium,
-    fontSize: 14,
-    lineHeight: 20.5,
-    color: '#3D5B61',
   },
   scenicBackdropWrap: {
     ...StyleSheet.absoluteFill,
