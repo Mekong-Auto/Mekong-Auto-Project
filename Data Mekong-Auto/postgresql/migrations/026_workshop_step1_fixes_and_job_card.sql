@@ -157,10 +157,10 @@ DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1
-        FROM pg_constraint
-        WHERE conrelid = 'public.job_tasks'::regclass
-          AND conname = 'ck_job_tasks_source_type'
-          AND pg_get_constraintdef(oid) LIKE '%INSPECTION_PACKAGE%'
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'job_tasks'
+          AND column_name = 'approval_origin'
     ) THEN
         ALTER TABLE public.job_tasks
             DROP CONSTRAINT IF EXISTS ck_job_tasks_source_type;
