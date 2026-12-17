@@ -22,5 +22,10 @@ public record TechnicianTaskListResponse(
         LocalDateTime startedAt,
         LocalDateTime finishedAt,
         String technicianName,
-        String bayNumber) {
+        String bayNumber,
+        String vehicleModel,
+        String licensePlate,
+        String vin,
+        String jobCardNumber,
+        String customerName) {
 }

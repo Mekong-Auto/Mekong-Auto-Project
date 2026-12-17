@@ -233,6 +233,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/dispatch")
                                 .hasAnyRole("FOREMAN_QC", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/api/v1/services/job-cards/*/inspection-selection")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/checkout").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/handover", "/api/v1/services/job-cards/*/complete")
                                 .hasRole("SERVICE_ADVISOR")
@@ -260,10 +263,13 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.PATCH,
-                                "/api/v1/services/job-cards/*/inspection-reports/*/items/*",
-                                "/api/v1/services/job-cards/*/inspection-reports/*/foreman-accept")
+                                "/api/v1/services/job-cards/*/inspection-reports/*/items/*")
                                 .hasAnyRole("TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
                                         "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/api/v1/services/job-cards/*/inspection-reports/*/foreman-accept")
+                                .hasAnyRole("FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",
+                                        "MANAGER", "GM")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-photos")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-images")

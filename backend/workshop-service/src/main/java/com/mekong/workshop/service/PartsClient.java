@@ -5,6 +5,10 @@ import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsBackorderRequest;
 import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsBackorderCancelRequest;
+import com.mekong.workshop.dto.PartsBackorderCancelResponse;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseRequest;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseResponse;
 import com.mekong.workshop.dto.PartsCatalogItemDTO;
 
 import java.util.List;
@@ -23,6 +27,11 @@ public interface PartsClient {
     List<PartsBackorderResponse> getBackorders(UUID jobCardId);
 
     PartsBackorderResponse getBackorder(UUID poId);
+
+    PartsBackorderCancelResponse cancelBackorder(UUID poId, PartsBackorderCancelRequest request);
+
+    PartsBackorderHoldReleaseResponse releaseBackorderHolds(
+            UUID jobCardId, PartsBackorderHoldReleaseRequest request);
 
     PartsCatalogItemDTO getPartCatalogItem(String partNumber);
 }
