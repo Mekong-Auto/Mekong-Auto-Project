@@ -1475,8 +1475,8 @@ export function KanbanPage() {
   const [doneOpen, setDoneOpen] = useState(false);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [doneSearch, setDoneSearch] = useState('');
-  const [columnQueries, setColumnQueries] = useState<Record<string, string>>({});
-  const [columnUrgentOnly, setColumnUrgentOnly] = useState<Record<string, boolean>>({});
+  const [boardSearch, setBoardSearch] = useState('');
+  const [boardUrgentOnly, setBoardUrgentOnly] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1650,28 +1650,69 @@ export function KanbanPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented value={filter} onChange={setFilter} items={filterItems} />
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void jobsQuery.refetch();
-            void baysQuery.refetch();
-            void techniciansQuery.refetch();
-            void technicianTasksQuery.refetch();
-          }}
-          disabled={
-            jobsQuery.isFetching ||
-            baysQuery.isFetching ||
-            techniciansQuery.isFetching ||
-            technicianTasksQuery.isFetching
-          }
-        >
-          <RefreshCw
-            size={14}
-            className={jobsQuery.isFetching || technicianTasksQuery.isFetching ? 'animate-spin' : undefined}
-          />{' '}
-          Làm mới
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-[240px] max-w-full">
+            <Search
+              size={13}
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"
+            />
+            <input
+              type="text"
+              value={boardSearch}
+              onChange={(event) => setBoardSearch(event.target.value)}
+              placeholder="Tìm VIN, mã lệnh, khách…"
+              aria-label="Tìm kiếm trên bảng điều phối"
+              className="h-8 w-full rounded-lg border border-line bg-white pr-7 pl-7.5 text-[11.5px] text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none"
+            />
+            {boardSearch ? (
+              <button
+                type="button"
+                aria-label="Xóa tìm kiếm trên bảng"
+                onClick={() => setBoardSearch('')}
+                className="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-mist hover:text-ink"
+              >
+                <X size={12} />
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            aria-pressed={boardUrgentOnly}
+            aria-label="Chỉ thẻ Gấp trên bảng"
+            title="Chỉ thẻ Gấp"
+            onClick={() => setBoardUrgentOnly((value) => !value)}
+            className={cn(
+              'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
+              boardUrgentOnly
+                ? 'border-red-200 bg-red-50 text-red-600'
+                : 'border-line bg-white text-muted hover:border-ink/25 hover:text-ink',
+            )}
+          >
+            <Flame size={13} />
+          </button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void jobsQuery.refetch();
+              void baysQuery.refetch();
+              void techniciansQuery.refetch();
+              void technicianTasksQuery.refetch();
+            }}
+            disabled={
+              jobsQuery.isFetching ||
+              baysQuery.isFetching ||
+              techniciansQuery.isFetching ||
+              technicianTasksQuery.isFetching
+            }
+          >
+            <RefreshCw
+              size={14}
+              className={jobsQuery.isFetching || technicianTasksQuery.isFetching ? 'animate-spin' : undefined}
+            />{' '}
+            Làm mới
+          </Button>
+        </div>
       </div>
 
       {flash ? (
@@ -1744,10 +1785,9 @@ export function KanbanPage() {
         <div className="flex flex-col gap-3">
           <div className="grid auto-cols-[minmax(260px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
             {activeColumns.map((column) => {
-              const query = (columnQueries[column.id] ?? '').trim().toLowerCase();
-              const urgentOnly = Boolean(columnUrgentOnly[column.id]);
+              const query = boardSearch.trim().toLowerCase();
               const visibleJobs = column.jobs.filter((job) => {
-                if (urgentOnly && !isUrgentJob(job)) return false;
+                if (boardUrgentOnly && !isUrgentJob(job)) return false;
                 if (!query) return true;
                 const haystack = [
                   job.jobCardNumber,
@@ -1765,7 +1805,7 @@ export function KanbanPage() {
                   .toLowerCase();
                 return haystack.includes(query);
               });
-              const filtering = Boolean(query) || urgentOnly;
+              const filtering = Boolean(query) || boardUrgentOnly;
               return (
               <section
                 key={column.id}
@@ -1774,8 +1814,8 @@ export function KanbanPage() {
                   if (canAssign) event.preventDefault();
                 }}
                 onDrop={(event) => onDrop(event, column)}
-                style={{ maxHeight: 'max(484px, calc(100dvh - 416px))' }}
-                className="flex min-h-[484px] flex-col rounded-2xl border border-line/80 bg-mist-2/60 p-2"
+                style={{ maxHeight: 'max(468px, calc(100dvh - 430px))' }}
+                className="flex min-h-[468px] flex-col rounded-2xl border border-line/80 bg-mist-2/60 p-2"
               >
                 <header className="flex shrink-0 items-center justify-between px-1.5 py-1.5">
                   <div className="flex items-center gap-2">
@@ -1795,64 +1835,12 @@ export function KanbanPage() {
                   </span>
                 </header>
 
-                <div className="mb-2 flex shrink-0 items-center gap-1.5 px-0.5">
-                  <div className="relative min-w-0 flex-1">
-                    <Search
-                      size={12}
-                      className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted"
-                    />
-                    <input
-                      type="text"
-                      value={columnQueries[column.id] ?? ''}
-                      onChange={(event) =>
-                        setColumnQueries((current) => ({ ...current, [column.id]: event.target.value }))
-                      }
-                      placeholder="Tìm VIN, mã lệnh…"
-                      aria-label={`Tìm trong cột ${column.label}`}
-                      className="h-8 w-full rounded-lg border border-line bg-white pr-7 pl-6 text-[11px] text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none"
-                    />
-                    {query ? (
-                      <button
-                        type="button"
-                        aria-label={`Xóa tìm kiếm cột ${column.label}`}
-                        onClick={() =>
-                          setColumnQueries((current) => ({ ...current, [column.id]: '' }))
-                        }
-                        className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-mist hover:text-ink"
-                      >
-                        <X size={12} />
-                      </button>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    aria-pressed={urgentOnly}
-                    aria-label={`Chỉ thẻ Gấp trong cột ${column.label}`}
-                    title="Chỉ thẻ Gấp"
-                    onClick={() =>
-                      setColumnUrgentOnly((current) => ({
-                        ...current,
-                        [column.id]: !current[column.id],
-                      }))
-                    }
-                    className={cn(
-                      'flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
-                      urgentOnly
-                        ? 'border-red-200 bg-red-50 text-red-600'
-                        : 'border-line bg-white text-muted hover:border-ink/25 hover:text-ink',
-                    )}
-                  >
-                    <Flame size={13} />
-                  </button>
-                </div>
-
                 <div
                   data-kanban-cards={column.id}
                   className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain pr-1"
                 >
                   {visibleJobs.map((job) => {
                     const status = statusOf(job.status);
-                    const urgent = isUrgentJob(job);
                     const technicianNames = job.technicianNames ?? [];
                     const flow = parseFlowMeta(job.initialSymptoms).meta;
                     const inspectionPkg = inspectionPackageOf(
@@ -1882,11 +1870,6 @@ export function KanbanPage() {
                           <Badge tone={status.tone} className="shrink-0 whitespace-nowrap">
                             {status.label}
                           </Badge>
-                          {urgent ? (
-                            <Badge tone="danger" className="shrink-0 whitespace-nowrap">
-                              Gấp
-                            </Badge>
-                          ) : null}
                           <span
                             className="min-w-0 flex-1 truncate text-right font-mono text-[10.5px] leading-4 text-muted"
                             title={job.jobCardNumber}
@@ -1979,10 +1962,7 @@ export function KanbanPage() {
                             </span>
                           </span>
                           <span
-                            className={cn(
-                              'inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums',
-                              urgent && 'font-bold text-red-600',
-                            )}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums"
                             title={job.promisedAt ? formatDateTime(job.promisedAt) : 'Chưa có giờ hẹn'}
                           >
                             <Clock3 size={11} className="shrink-0" />
@@ -1994,19 +1974,9 @@ export function KanbanPage() {
                   })}
                   {visibleJobs.length === 0 ? (
                     filtering && column.jobs.length > 0 ? (
-                      <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line/80 px-2 py-6 text-center text-[11px] text-muted">
-                        <span>Không có thẻ khớp trong cột này.</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setColumnQueries((current) => ({ ...current, [column.id]: '' }));
-                            setColumnUrgentOnly((current) => ({ ...current, [column.id]: false }));
-                          }}
-                          className="rounded-full border border-line bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink transition-colors hover:border-ink/25"
-                        >
-                          Xóa lọc
-                        </button>
-                      </div>
+                      <p className="rounded-xl border border-dashed border-line/80 px-2 py-6 text-center text-[11px] text-muted">
+                        Không có thẻ khớp tìm kiếm.
+                      </p>
                     ) : (
                       <p className="rounded-xl border border-dashed border-line/80 px-2 py-8 text-center text-[11px] text-muted">
                         {column.id === 'advisor'

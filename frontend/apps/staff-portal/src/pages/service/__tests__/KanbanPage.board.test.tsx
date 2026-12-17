@@ -156,13 +156,13 @@ describe('KanbanPage — bảng vận hành thu gọn Hoàn tất', () => {
     await waitFor(() => expect(screen.getByText('JC-LATER')).toBeTruthy());
   });
 
-  it('tìm kiếm và lọc Gấp riêng trong từng cột', async () => {
+  it('một ô tìm kiếm và lọc Gấp dùng chung lọc mọi cột, hiển thị số khớp từng cột', async () => {
     api.listStaffJobCards.mockResolvedValue([
       job({
         id: 'col-a',
         jobCardNumber: 'JC-COL-A',
         vin: 'RL4BZ3CDX00000001',
-        status: 'INTAKE',
+        status: 'IN_PROGRESS',
         promisedAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       }),
       job({
@@ -178,24 +178,36 @@ describe('KanbanPage — bảng vận hành thu gọn Hoàn tất', () => {
     expect(await screen.findByText('JC-COL-A')).toBeTruthy();
     expect(screen.getByText('JC-COL-B')).toBeTruthy();
 
-    const searchInput = screen.getByLabelText('Tìm trong cột Cố vấn xử lý');
-    fireEvent.change(searchInput, { target: { value: '00000002' } });
-    expect(screen.queryByText('JC-COL-A')).toBeNull();
-    expect(screen.getByText('JC-COL-B')).toBeTruthy();
+    const searchInput = screen.getByLabelText('Tìm kiếm trên bảng điều phối');
+    expect(screen.getAllByLabelText('Tìm kiếm trên bảng điều phối')).toHaveLength(1);
+
+    fireEvent.change(searchInput, { target: { value: '00000001' } });
+    expect(screen.getByText('JC-COL-A')).toBeTruthy();
+    expect(screen.queryByText('JC-COL-B')).toBeNull();
+    expect(screen.getByText('1/1')).toBeTruthy();
+    expect(screen.getByText('0/1')).toBeTruthy();
 
     fireEvent.change(searchInput, { target: { value: 'khong-ton-tai' } });
     expect(screen.queryByText('JC-COL-A')).toBeNull();
     expect(screen.queryByText('JC-COL-B')).toBeNull();
-    expect(screen.getByText('Không có thẻ khớp trong cột này.')).toBeTruthy();
+    expect(screen.getAllByText('Không có thẻ khớp tìm kiếm.')).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tìm kiếm trên bảng' }));
     expect(screen.getByText('JC-COL-A')).toBeTruthy();
     expect(screen.getByText('JC-COL-B')).toBeTruthy();
 
-    const urgentButton = screen.getByRole('button', { name: 'Chỉ thẻ Gấp trong cột Cố vấn xử lý' });
-    fireEvent.click(urgentButton);
-    expect(urgentButton.getAttribute('aria-pressed')).toBe('true');
+    const urgentButtons = screen.getAllByRole('button', { name: 'Chỉ thẻ Gấp trên bảng' });
+    expect(urgentButtons).toHaveLength(1);
+    fireEvent.click(urgentButtons[0]);
+    expect(urgentButtons[0].getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('JC-COL-A')).toBeTruthy();
     expect(screen.queryByText('JC-COL-B')).toBeNull();
+    expect(screen.getByText('1/1')).toBeTruthy();
+    expect(screen.getByText('0/1')).toBeTruthy();
+
+    fireEvent.click(urgentButtons[0]);
+    expect(urgentButtons[0].getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('JC-COL-A')).toBeTruthy();
+    expect(screen.getByText('JC-COL-B')).toBeTruthy();
   });
 });
