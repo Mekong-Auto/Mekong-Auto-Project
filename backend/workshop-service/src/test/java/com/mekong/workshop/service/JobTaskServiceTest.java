@@ -2,6 +2,8 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
@@ -23,6 +25,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -44,8 +47,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 
 class JobTaskServiceTest {
 
@@ -54,6 +61,7 @@ class JobTaskServiceTest {
 
     private final JobTaskRepository jobTaskRepository = mock(JobTaskRepository.class);
     private final JobCardRepository jobCardRepository = mock(JobCardRepository.class);
+    private final CustomerVehicleRepository customerVehicleRepository = mock(CustomerVehicleRepository.class);
     private final JobCardChangeLogRepository changeLogRepository = mock(JobCardChangeLogRepository.class);
     private final JobCardStatusHistoryRepository statusHistoryRepository =
             mock(JobCardStatusHistoryRepository.class);
@@ -65,8 +73,9 @@ class JobTaskServiceTest {
     private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
     private final JobCardService jobCardService = mock(JobCardService.class);
     private final JobTaskService jobTaskService =
-            new JobTaskService(jobTaskRepository, jobCardRepository, changeLogRepository, quotationRepository,
-                    serviceBayRepository, personnelRepository, operationRepository, messagingTemplate);
+            new JobTaskService(jobTaskRepository, jobCardRepository, customerVehicleRepository,
+                    changeLogRepository, quotationRepository, serviceBayRepository, personnelRepository,
+                    operationRepository, messagingTemplate);
 
     private UUID taskId;
     private UUID jobCardId;
@@ -398,6 +407,21 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void identitySystemAdminAndGeneralManagerCanReadJobCardTasks() {
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+
+        for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    role.toLowerCase(), "password",
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+
+            assertEquals(List.of(), jobTaskService.getByJobCard(jobCardId, authentication));
+        }
+
+        verify(jobTaskRepository, org.mockito.Mockito.times(2)).findByJobCardId(jobCardId);
+    }
+
+    @Test
     void technicianTaskFeedIncludesTasksForVehicleWhereTheyAreHelper() {
         UUID helperId = UUID.randomUUID();
         UUID assignedTechnicianId = UUID.randomUUID();
@@ -461,6 +485,75 @@ class JobTaskServiceTest {
                 eq(true), eq(toDate.plusDays(1).atStartOfDay()), eq(true),
                 any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
                 eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable));
+    }
+
+    @Test
+    void technicianTaskListBatchEnrichesJobCardAndVehicleFields() {
+        UUID firstCardId = UUID.randomUUID();
+        UUID secondCardId = UUID.randomUUID();
+        String firstVin = "RL4BZ3CDX00000001";
+        String secondVin = "RL4BZ3CDX00000002";
+        JobCard firstCard = new JobCard();
+        firstCard.setId(firstCardId);
+        firstCard.setVin(firstVin);
+        firstCard.setJobCardNumber("JC-001");
+        JobCard secondCard = new JobCard();
+        secondCard.setId(secondCardId);
+        secondCard.setVin(secondVin);
+        secondCard.setJobCardNumber("JC-002");
+        JobTask firstTask = new JobTask();
+        firstTask.setId(UUID.randomUUID());
+        firstTask.setJobCardId(firstCardId);
+        firstTask.setTaskName("Replace filter");
+        JobTask secondTask = new JobTask();
+        secondTask.setId(UUID.randomUUID());
+        secondTask.setJobCardId(secondCardId);
+        secondTask.setTaskName("Inspect brakes");
+        var pageable = PageRequest.of(0, 10);
+        when(jobTaskRepository.findTechnicianTasksForList(
+                any(UUID.class), any(UUID.class), anyBoolean(), anyBoolean(), anyBoolean(), anyString(),
+                anyBoolean(), any(LocalDateTime.class), anyBoolean(), any(LocalDateTime.class),
+                anyBoolean(), any(LocalDateTime.class), anyList(), anyList(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(firstTask, secondTask), pageable, 2));
+        when(jobCardRepository.findAllById(any()))
+                .thenReturn(List.of(firstCard, secondCard));
+        CustomerVehicle firstVehicle = new CustomerVehicle();
+        firstVehicle.setVin(firstVin);
+        firstVehicle.setBrand("Toyota");
+        firstVehicle.setModel("Corolla");
+        firstVehicle.setLicensePlate("51A00001");
+        firstVehicle.setCustomerName("Customer One");
+        CustomerVehicle secondVehicle = new CustomerVehicle();
+        secondVehicle.setVin(secondVin);
+        secondVehicle.setBrand("Honda");
+        secondVehicle.setModel("Civic");
+        secondVehicle.setLicensePlate("51A00002");
+        secondVehicle.setCustomerName("Customer Two");
+        when(customerVehicleRepository.findByVinIn(anyList()))
+                .thenReturn(List.of(firstVehicle, secondVehicle));
+        var manager = new UsernamePasswordAuthenticationToken("manager", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_MANAGER")));
+
+        var result = jobTaskService.getTechnicianTasksForList(
+                null, null, null, null, true, false, pageable, manager);
+
+        assertEquals(2, result.getContent().size());
+        var firstResponse = result.getContent().get(0);
+        assertEquals("Toyota Corolla", firstResponse.vehicleModel());
+        assertEquals("51A00001", firstResponse.licensePlate());
+        assertEquals(firstVin, firstResponse.vin());
+        assertEquals("JC-001", firstResponse.jobCardNumber());
+        assertEquals("Customer One", firstResponse.customerName());
+        var secondResponse = result.getContent().get(1);
+        assertEquals("Honda Civic", secondResponse.vehicleModel());
+        assertEquals("51A00002", secondResponse.licensePlate());
+        assertEquals(secondVin, secondResponse.vin());
+        assertEquals("JC-002", secondResponse.jobCardNumber());
+        assertEquals("Customer Two", secondResponse.customerName());
+        assertEquals(2, result.getTotalElements());
+        assertEquals(0, result.getNumber());
+        verify(jobCardRepository, times(1)).findAllById(any());
+        verify(customerVehicleRepository, times(1)).findByVinIn(anyList());
     }
 
     @Test
@@ -952,13 +1045,13 @@ class JobTaskServiceTest {
 
         assertEquals("IN_PROGRESS",
                 jobTaskService.updateStatus(jobCardId, taskId, "IN_PROGRESS", foreman).getStatus());
-        verify(jobCardService).advanceStatusFromTaskProgress(jobCardId, foreman.getName());
+        verify(jobCardService).advanceStatusFromTaskProgress(jobCardId, foreman.getName(), "REPAIR");
 
         task.setStatus("IN_PROGRESS");
         assertEquals("FINISHED",
                 jobTaskService.updateStatus(jobCardId, taskId, "FINISHED", foreman).getStatus());
         verify(jobCardService, org.mockito.Mockito.times(2))
-                .advanceStatusFromTaskProgress(jobCardId, foreman.getName());
+                .advanceStatusFromTaskProgress(jobCardId, foreman.getName(), "REPAIR");
     }
 
     @Test

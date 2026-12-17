@@ -6,13 +6,24 @@ ALTER TABLE public.job_cards
     ADD COLUMN IF NOT EXISTS handed_off_at TIMESTAMP(3) WITHOUT TIME ZONE NULL,
     ADD COLUMN IF NOT EXISTS handed_off_by UUID NULL;
 
-ALTER TABLE public.job_cards
-    DROP CONSTRAINT IF EXISTS job_cards_status_check;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'job_cards'
+          AND column_name = 'resolution'
+    ) THEN
+        ALTER TABLE public.job_cards
+            DROP CONSTRAINT IF EXISTS job_cards_status_check;
 
-ALTER TABLE public.job_cards
-    ADD CONSTRAINT job_cards_status_check
-    CHECK (status IN ('DRAFT','INTAKE','QUOTED','CUSTOMER_APPROVED','IN_PROGRESS','QC_PENDING',
-                      'QC_PASSED','PAYMENT_PENDING','COMPLETED','CLOSED','CANCELLED'));
+        ALTER TABLE public.job_cards
+            ADD CONSTRAINT job_cards_status_check
+            CHECK (status IN ('DRAFT','INTAKE','QUOTED','CUSTOMER_APPROVED','IN_PROGRESS','QC_PENDING',
+                              'QC_PASSED','PAYMENT_PENDING','COMPLETED','CLOSED','CANCELLED'));
+    END IF;
+END $$;
 
 DO $$
 BEGIN

@@ -5,6 +5,7 @@ import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.service.InspectionReportService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -32,6 +33,8 @@ public class InspectionReportController {
     }
 
     @PatchMapping("/{reportId}/items/{itemId}")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','FOREMAN_QC','SERVICE_ADVISOR','ADMIN',"
+            + "'SYSTEM_ADMIN','GENERAL_MANAGER','MANAGER','GM')")
     public InspectionReportItemDTO updateItem(
             @PathVariable UUID jobCardId, @PathVariable UUID reportId,
             @PathVariable UUID itemId,
@@ -41,6 +44,7 @@ public class InspectionReportController {
     }
 
     @PatchMapping("/{reportId}/foreman-accept")
+    @PreAuthorize("hasAnyRole('FOREMAN_QC','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER','MANAGER','GM')")
     public InspectionReportDTO foremanAccept(
             @PathVariable UUID jobCardId, @PathVariable UUID reportId,
             Authentication authentication) {
@@ -48,6 +52,7 @@ public class InspectionReportController {
     }
 
     @PostMapping("/{reportId}/generate-repair-tasks")
+    @PreAuthorize("hasAnyRole('FOREMAN_QC','SERVICE_ADVISOR','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER','MANAGER','GM')")
     public List<JobTask> generateRepairTasks(
             @PathVariable UUID jobCardId, @PathVariable UUID reportId,
             Authentication authentication) {

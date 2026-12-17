@@ -5,6 +5,7 @@ import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.dto.WarrantyClaimResponseDTO;
+import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import org.springframework.security.core.Authentication;
@@ -25,11 +26,14 @@ public class WarrantyClaimService {
 
     private final WarrantyClaimRepository warrantyClaimRepository;
     private final CustomerVehicleRepository customerVehicleRepository;
+    private final WarrantyPolicySummaryService warrantyPolicySummaryService;
 
     public WarrantyClaimService(WarrantyClaimRepository warrantyClaimRepository,
-                                CustomerVehicleRepository customerVehicleRepository) {
+                                CustomerVehicleRepository customerVehicleRepository,
+                                WarrantyPolicySummaryService warrantyPolicySummaryService) {
         this.warrantyClaimRepository = warrantyClaimRepository;
         this.customerVehicleRepository = customerVehicleRepository;
+        this.warrantyPolicySummaryService = warrantyPolicySummaryService;
     }
 
     public WarrantyClaim create(WarrantyClaim claim) {
@@ -67,19 +71,19 @@ public class WarrantyClaimService {
     }
 
     private void validateWarranty(CustomerVehicle vehicle, WarrantyClaim claim) {
-        if (vehicle.getWarrantyEndDate() == null
-                || vehicle.getWarrantyEndDate().isBefore(java.time.LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")))) {
-            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_EXPIRED",
-                    "Thời hạn bảo hành của xe đã hết.");
-        }
-        if (vehicle.getWarrantyKmLimit() != null && vehicle.getCurrentMileage() == null) {
-            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "CURRENT_MILEAGE_REQUIRED",
-                    "Cần có số km hiện tại để xác nhận điều kiện bảo hành.");
-        }
-        if (vehicle.getWarrantyKmLimit() != null
-                && vehicle.getCurrentMileage() > vehicle.getWarrantyKmLimit()) {
-            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_KM_EXCEEDED",
-                    "Số km hiện tại đã vượt quá giới hạn bảo hành.");
+        WarrantyPolicyResponseDTO evaluation = warrantyPolicySummaryService.forVehicle(vehicle);
+        if (evaluation == null || !evaluation.eligible()) {
+            String reason = evaluation == null ? "WARRANTY_NOT_CONFIGURED" : evaluation.reason();
+            switch (reason) {
+                case "CURRENT_MILEAGE_UNAVAILABLE" -> throw new BusinessException(
+                        HttpStatus.UNPROCESSABLE_ENTITY, "CURRENT_MILEAGE_REQUIRED",
+                        "Cần có số km hiện tại để xác nhận điều kiện bảo hành.");
+                case "WARRANTY_KM_EXCEEDED" -> throw new BusinessException(
+                        HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_KM_EXCEEDED",
+                        "Số km hiện tại đã vượt quá giới hạn bảo hành.");
+                default -> throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_EXPIRED",
+                        "Thời hạn bảo hành của xe đã hết.");
+            }
         }
         if (claim.getEvidenceImages() == null || claim.getEvidenceImages().isBlank()) {
             claim.setEvidenceImages("[]");
@@ -150,13 +154,16 @@ public class WarrantyClaimService {
     public WarrantyClaim updateStatus(Long id, String requestedStatus, String reason,
                                       Authentication authentication) {
         String next = normalizeStatus(requestedStatus);
-        String role = role(authentication);
-        if (!List.of("SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN").contains(role)) {
+        if (!hasAnyRole(authentication, Set.of(
+                "SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
+                "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_STATUS_FORBIDDEN",
                     "Không có quyền cập nhật trạng thái hồ sơ bảo hành.");
         }
         if (Set.of("APPROVED", "REJECTED").contains(next)
-                && !Set.of("WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN").contains(role)) {
+                && !hasAnyRole(authentication, Set.of(
+                        "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
+                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_DECISION_FORBIDDEN",
                     "Chỉ chuyên viên bảo hành hoặc quản lý được duyệt/từ chối hồ sơ.");
         }
@@ -173,6 +180,13 @@ public class WarrantyClaimService {
             throw new BusinessException(HttpStatus.CONFLICT, "WARRANTY_CLAIM_INVALID_TRANSITION",
                     "Không thể chuyển hồ sơ bảo hành từ " + current + " sang " + next + ".");
         }
+        if (("PAID".equals(next) || ("PAID".equals(current) && "CLOSED".equals(next)))
+                && !hasAnyRole(authentication, Set.of(
+                        "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
+                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"))) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "WARRANTY_CLAIM_DECISION_FORBIDDEN",
+                    "Chỉ chuyên viên bảo hành hoặc quản lý được cập nhật quyết toán hồ sơ.");
+        }
         claim.setStatus(next);
         claim.setStatusUpdatedBy(WorkshopPersonnelIdentity.loginIdentity(authentication));
         claim.setStatusUpdatedAt(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")));
@@ -182,8 +196,8 @@ public class WarrantyClaimService {
 
     private String normalizeStatus(String status) {
         String normalized = status == null ? "" : status.trim().toUpperCase(java.util.Locale.ROOT);
-        if (!Set.of("SUBMITTED", "OPEN", "PENDING_APPROVAL", "APPROVED", "REJECTED",
-                "COMPLETED", "CLOSED", "CANCELLED").contains(normalized)) {
+        if (!Set.of("SUBMITTED", "OPEN", "PENDING_APPROVAL", "APPROVED", "PAID",
+                "REJECTED", "COMPLETED", "CLOSED", "CANCELLED").contains(normalized)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "WARRANTY_CLAIM_STATUS_INVALID",
                     "Trạng thái hồ sơ bảo hành không hợp lệ.");
         }
@@ -195,18 +209,19 @@ public class WarrantyClaimService {
             case "SUBMITTED" -> Set.of("OPEN", "PENDING_APPROVAL", "APPROVED", "REJECTED").contains(next);
             case "OPEN" -> Set.of("PENDING_APPROVAL", "APPROVED", "REJECTED").contains(next);
             case "PENDING_APPROVAL" -> Set.of("APPROVED", "REJECTED").contains(next);
+            case "APPROVED" -> "PAID".equals(next);
+            case "PAID" -> "CLOSED".equals(next);
             default -> false;
         };
     }
 
-    private String role(Authentication authentication) {
+    private boolean hasAnyRole(Authentication authentication, Set<String> allowedRoles) {
         if (authentication == null) {
-            return "";
+            return false;
         }
         return authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .map(value -> value.startsWith("ROLE_") ? value.substring(5) : value)
-                .filter(Set.of("SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN")::contains)
-                .findFirst().orElse("");
+                .anyMatch(allowedRoles::contains);
     }
 }

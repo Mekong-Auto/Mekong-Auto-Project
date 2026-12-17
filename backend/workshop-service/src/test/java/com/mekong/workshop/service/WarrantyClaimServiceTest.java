@@ -2,9 +2,11 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.WarrantyClaimRepository;
+import com.mekong.workshop.repository.WarrantyPolicyRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -26,7 +28,11 @@ class WarrantyClaimServiceTest {
 
     private final WarrantyClaimRepository claimRepository = mock(WarrantyClaimRepository.class);
     private final CustomerVehicleRepository vehicleRepository = mock(CustomerVehicleRepository.class);
-    private final WarrantyClaimService service = new WarrantyClaimService(claimRepository, vehicleRepository);
+    private final WarrantyPolicyRepository policyRepository = mock(WarrantyPolicyRepository.class);
+    private final WarrantyPolicySummaryService policySummary =
+            new WarrantyPolicySummaryService(vehicleRepository, policyRepository);
+    private final WarrantyClaimService service =
+            new WarrantyClaimService(claimRepository, vehicleRepository, policySummary);
 
     @Test
     void customerCanCreateClaimForTheirVehicle() {
@@ -109,6 +115,28 @@ class WarrantyClaimServiceTest {
     }
 
     @Test
+    void activeModelPolicyOverridesVehicleWarrantyFallbackForClaimEligibility() {
+        UUID customerId = UUID.randomUUID();
+        WarrantyClaim claim = claim();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setModelCode("MODEL-X");
+        vehicle.setDeliveredAt(LocalDate.now().minusMonths(6));
+        vehicle.setWarrantyEndDate(LocalDate.now().minusDays(1));
+        vehicle.setCurrentMileage(12000);
+        WarrantyPolicy policy = new WarrantyPolicy();
+        policy.setModelCode("MODEL-X");
+        policy.setWarrantyMonths(24);
+        policy.setWarrantyKmLimit(50000);
+        when(vehicleRepository.findById(claim.getVin())).thenReturn(Optional.of(vehicle));
+        when(policyRepository.findByModelCodeIgnoreCaseAndActiveTrue("MODEL-X"))
+                .thenReturn(Optional.of(policy));
+        when(claimRepository.save(claim)).thenReturn(claim);
+
+        assertEquals("SUBMITTED", service.create(claim, customerId).getStatus());
+        verify(claimRepository).save(claim);
+    }
+
+    @Test
     void invalidClaimVinReturnsCodedBadRequest() {
         WarrantyClaim claim = claim();
         claim.setVin("I2345678901234567");
@@ -154,6 +182,41 @@ class WarrantyClaimServiceTest {
     }
 
     @Test
+    void managementRolesCanApprovePendingClaims() {
+        long claimId = 200L;
+        for (String role : List.of(
+                "WARRANTY_SPECIALIST", "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")) {
+            WarrantyClaim pending = claim();
+            pending.setId(claimId);
+            pending.setStatus("PENDING_APPROVAL");
+            when(claimRepository.findByIdForUpdate(claimId)).thenReturn(Optional.of(pending));
+            when(claimRepository.save(pending)).thenReturn(pending);
+
+            WarrantyClaim approved = service.updateStatus(
+                    claimId, "APPROVED", null, authentication(role));
+
+            assertEquals("APPROVED", approved.getStatus());
+            verify(claimRepository).save(pending);
+            claimId++;
+        }
+    }
+
+    @Test
+    void decisionRoleIsHonoredWhenAuthenticationHasMultipleRoles() {
+        WarrantyClaim pending = claim();
+        pending.setId(300L);
+        pending.setStatus("PENDING_APPROVAL");
+        when(claimRepository.findByIdForUpdate(300L)).thenReturn(Optional.of(pending));
+        when(claimRepository.save(pending)).thenReturn(pending);
+
+        WarrantyClaim approved = service.updateStatus(
+                300L, "APPROVED", null, authentication("SERVICE_ADVISOR", "GENERAL_MANAGER"));
+
+        assertEquals("APPROVED", approved.getStatus());
+        verify(claimRepository).save(pending);
+    }
+
+    @Test
     void rejectionRequiresReasonAndInvalidTransitionsAreRejected() {
         WarrantyClaim pending = claim();
         pending.setId(123L);
@@ -168,6 +231,42 @@ class WarrantyClaimServiceTest {
         BusinessException invalidTransition = assertThrows(BusinessException.class,
                 () -> service.updateStatus(123L, "OPEN", null, specialist));
         assertEquals("WARRANTY_CLAIM_INVALID_TRANSITION", invalidTransition.getCode());
+        verify(claimRepository, never()).save(any());
+    }
+
+    @Test
+    void legacyPaidClaimCanCloseAndApprovedClaimCanEnterPaid() {
+        WarrantyClaim approved = claim();
+        approved.setId(401L);
+        approved.setStatus("APPROVED");
+        when(claimRepository.findByIdForUpdate(401L)).thenReturn(Optional.of(approved));
+        when(claimRepository.save(approved)).thenReturn(approved);
+
+        assertEquals("PAID", service.updateStatus(
+                401L, "PAID", null, authentication("WARRANTY_SPECIALIST")).getStatus());
+
+        WarrantyClaim paid = claim();
+        paid.setId(402L);
+        paid.setStatus("PAID");
+        when(claimRepository.findByIdForUpdate(402L)).thenReturn(Optional.of(paid));
+        when(claimRepository.save(paid)).thenReturn(paid);
+
+        assertEquals("CLOSED", service.updateStatus(
+                402L, "CLOSED", null, authentication("WARRANTY_SPECIALIST")).getStatus());
+    }
+
+    @Test
+    void serviceAdvisorCannotMarkWarrantyClaimPaid() {
+        WarrantyClaim approved = claim();
+        approved.setId(403L);
+        approved.setStatus("APPROVED");
+        when(claimRepository.findByIdForUpdate(403L)).thenReturn(Optional.of(approved));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.updateStatus(403L, "PAID", null, authentication("SERVICE_ADVISOR")));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatus());
+        assertEquals("WARRANTY_CLAIM_DECISION_FORBIDDEN", exception.getCode());
         verify(claimRepository, never()).save(any());
     }
 
@@ -186,8 +285,10 @@ class WarrantyClaimServiceTest {
         return vehicle;
     }
 
-    private UsernamePasswordAuthenticationToken authentication(String role) {
+    private UsernamePasswordAuthenticationToken authentication(String... roles) {
         return new UsernamePasswordAuthenticationToken("warranty.user", "password",
-                List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+                java.util.Arrays.stream(roles)
+                        .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                        .toList());
     }
 }

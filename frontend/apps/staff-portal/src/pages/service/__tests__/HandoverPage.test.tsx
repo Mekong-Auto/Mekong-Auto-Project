@@ -12,9 +12,11 @@ import { HandoverPage, isPolicyOnlyJob } from '../HandoverPage';
 const api = vi.hoisted(() => ({
   checkoutStaffJobCard: vi.fn(),
   getStaffJobCard: vi.fn(),
+  getStaffJobCardInvoice: vi.fn(),
   getStaffVehicle: vi.fn(),
   handoverStaffJobCard: vi.fn(),
   listStaffJobCards: vi.fn(),
+  listStaffJobCardsPage: vi.fn(),
   listStaffJobTasks: vi.fn(),
   listStaffQuotations: vi.fn(),
   updateStaffJobCardStatus: vi.fn(),
@@ -117,12 +119,17 @@ beforeEach(() => {
     return invoice();
   });
   api.getStaffJobCard.mockReset().mockImplementation(async (id: string) => jobs.find((item) => item.id === id));
+  api.getStaffJobCardInvoice.mockReset().mockImplementation(async (id: string) => invoice({ jobCardId: id }));
   api.getStaffVehicle.mockReset().mockResolvedValue({ model: 'CX-5' });
   api.handoverStaffJobCard.mockReset().mockImplementation(async (id: string) => {
     jobs = jobs.map((item) => (item.id === id ? { ...item, status: 'COMPLETED' } : item));
     return jobs.find((item) => item.id === id);
   });
   api.listStaffJobCards.mockReset().mockImplementation(async () => jobs);
+  api.listStaffJobCardsPage.mockReset().mockImplementation(async (params: { page?: number; size?: number }) => ({
+    data: jobs,
+    meta: { total: jobs.length, page: params.page ?? 0, pageSize: params.size ?? 20, totalPages: 1 },
+  }));
   api.listStaffJobTasks.mockReset().mockResolvedValue([task()]);
   api.listStaffQuotations.mockReset().mockResolvedValue([quotation()]);
   api.updateStaffJobCardStatus.mockReset().mockResolvedValue({ ...job(), status: 'CLOSED' });
@@ -212,14 +219,13 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
     expect(handoverButton).toHaveProperty('disabled', false);
   });
 
-  it('sau reload/deep-link ở PAYMENT_PENDING ghi rõ chưa có API đọc lại hóa đơn và nhãn thu tiền là mô phỏng', async () => {
+  it('sau reload/deep-link ở PAYMENT_PENDING đọc lại hóa đơn từ BE và nhãn thu tiền là mô phỏng', async () => {
     jobs = [job({ status: 'PAYMENT_PENDING' })];
     renderPage('/staff/service/handover?jobCardId=job-1');
 
     await screen.findByText(/JC-HO-01 · VIN12345678901234/);
-    expect(
-      await screen.findByText(/Hóa đơn đã lập ở phiên trước \(BE chưa có API đọc lại hóa đơn sau reload\)/),
-    ).toBeTruthy();
+    expect(await screen.findByText('Hóa đơn INV-001 (BE trả về)')).toBeTruthy();
+    expect(api.getStaffJobCardInvoice).toHaveBeenCalledWith('job-1');
     expect(screen.getByText(/Mô phỏng ghi nhận đủ tiền trong phiên/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Ghi nhận đã thu tiền \(mô phỏng\)/i })).toBeTruthy();
   });

@@ -20,7 +20,7 @@ public class JwtAuthoritiesConverter implements Converter<Jwt, Collection<Grante
         if (!(claim instanceof Collection<?> roles)) return List.of();
         return roles.stream().filter(String.class::isInstance).map(String.class::cast)
                 .map(role -> role.startsWith("ROLE_") ? role.substring(5) : role)
-                .filter(CurrentActor.ALLOWED_ROLES::contains).distinct()
+                .filter(CurrentActor.ALL_RECOGNIZED_ROLES::contains).distinct()
                 .<GrantedAuthority>map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
     }
 }

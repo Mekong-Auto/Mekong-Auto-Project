@@ -33,8 +33,11 @@ public class WarrantyPolicySummaryService {
         if (vehicle == null) {
             return null;
         }
-        WarrantyPolicy policy = findPolicy(vehicle.getModelCode());
-        return summarize(vehicle, policy);
+        return forVehicle(vehicle);
+    }
+
+    public WarrantyPolicyResponseDTO forVehicle(CustomerVehicle vehicle) {
+        return vehicle == null ? null : summarize(vehicle, findPolicy(vehicle.getModelCode()));
     }
 
     public Map<String, WarrantyPolicyResponseDTO> forVins(Collection<String> vins) {

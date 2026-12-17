@@ -2,7 +2,7 @@
 
 - Phạm vi: chỉ FE `frontend/` (staff-portal + api-client); **không sửa backend/DB/migration**. Các việc BE phải làm hoặc xác nhận nằm trong `WORKSHOP_BE_NOTES_FE_SYNC_2026-12-15.md` (§2–§7, checklist tổng hợp ở §7).
 - Nguyên tắc: BE đã có API/field thì FE ưu tiên nối vào và bỏ phần tự xử lý ở client (marker, dữ liệu tĩnh, client-side pagination); khi BE còn thiếu mới giữ workaround tạm và chờ BE.
-- Trạng thái hiện tại: **chưa sửa code cho các mục dưới**, chỉ ghi nợ kỹ thuật để làm ở đợt FE sau.
+- Trạng thái hiện tại: đã hoàn tất một phần trong đợt đồng bộ FE–BE ngày 16/12 (xem mục 5); các mục chưa xong vẫn giữ làm nợ kỹ thuật chờ BE.
 
 ## 1. Ưu tiên cao — FE đang dùng sai/thiếu API BE đã có
 
@@ -16,18 +16,17 @@
 - **BE đã có:** `GET /api/v1/services/inspection-packages`, `GET /api/v1/services/inspection-groups`, `POST /api/v1/services/inspection-packages/{code}/quote` (`InspectionCatalogController`).
 - **Hiện trạng FE:** `frontend/apps/staff-portal/src/features/service/workflow/inspection.ts` hard-code `INSPECTION_PACKAGES` (gói, hệ thống, phí, giảm giá) và parse/ghi token `[KIỂM TRA:...]`, `[HỆ THỐNG:...]` trong note.
 - **Cần làm:** đọc danh mục gói/hệ thống từ BE, gọi quote API khi chọn gói/số hệ thống; bỏ bảng giá tĩnh; gửi mã gói/hệ thống qua field/param BE (chờ BE xác nhận route công khai/quyền — BE-P3-01 — và field structured theo BE-WS-36/37).
-- **Kiểm thử:** đổi gói/số hệ thống → phí khớp BE quote; catalog BE đổi giá FE cập nhật theo, không cần sửa code.
+- **Trạng thái 16/12:** phần lớn đã làm — catalog gói/nhóm lấy từ API (`useInspectionCatalog`), tiền tố `[KIỂM TRA:...]`/`[HỆ THỐNG:...]` đã bỏ khỏi ghi mới, reception lưu `inspectionPackageCode`/`inspectionSystemCodes` qua PATCH; chọn gói ở tiếp nhận ghi BE. Còn tồn: preview phí cục bộ trong `InspectionFlowCard`/form vì catalog chưa trả tier/deepScan/discount amount và endpoint quote còn cứng (FE→BE-46); đổi gói giữa luồng vẫn là workaround marker (xem MY-FE-15).
 
 ### MY-FE-03 — Nối Inspection Report API thay marker/ghi chú task (BE đã có một phần)
 - **BE đã có:** `GET/POST /api/v1/services/job-cards/{id}/inspection-reports`, `PATCH .../{reportId}/items/{itemId}`, `PATCH .../{reportId}/foreman-accept`, `POST .../{reportId}/generate-repair-tasks` (`InspectionReportController`).
 - **Hiện trạng FE:** `InspectionFlowCard.tsx`, `reception-flow.ts` vẫn lưu kết quả kiểm tra, nghiệm thu quản đốc, quyết định khách trong marker `[WORKSHOP-FLOW]` và ghi chú task `DIAGNOSIS`; tự tạo task sửa bằng `createStaffJobTask`.
-- **Cần làm:** khi BE bổ sung đủ các phần còn thiếu (PDF, `inspection-resolution`, cập nhật bulk, `inspection_authorizations` — BE-WS-18/19/20), chuyển sang đọc/ghi report API, dùng `generate-repair-tasks` idempotent thay vì tự tạo task; xóa marker sau khi có migration/backfill (BE-WS-39).
-- **Phụ thuộc:** BE chốt xong BE-WS-18/19/20 và BE-WS-39; hiện mới nối một phần sẽ lệch dữ liệu report.
+- **Trạng thái 16/12 (một phần):** `InspectionFlowCard` đã đọc báo cáo BE (`GET /job-cards/{id}/inspection-reports`), ghi kết quả từng mục bằng PATCH report item, nghiệm thu quản đốc bằng PATCH `foreman-accept` (dữ liệu cũ fallback marker); tạo hạng mục sửa gửi `reportItemId` + `approvalOrigin=INSPECTION_FINDING`, phát sinh ngoài báo cáo dùng `ADVISOR_ADDED`/`EXTRA_WORK`. Vẫn còn: marker giữ lựa chọn khách, đề xuất giờ/đơn giá, phí thu thực tế/lý do override, xin ý khách; không dùng `generate-repair-tasks` vì BE tạo mọi việc `NEEDS_WORK` với giờ/đơn giá 0 và bỏ qua lựa chọn khách; task `DIAGNOSIS` vẫn được ghi chú kết quả trùng vì checkout BE yêu cầu task `FINISHED` có ghi chú (xem note §16 FE→BE-49..53). Chờ BE thống nhất report/task rồi mới bỏ hẳn marker.
 
 ### MY-FE-04 — Dùng field/API preliminary diagnosis & inspection selection của Reception (BE đã có)
 - **BE đã có:** `ReceptionResponseDTO` trả `preliminarySymptoms`, `preliminaryFindings`, `preliminaryChecks`, `diagnosedBy`, `diagnosedAt`, `inspectionPackageCode`, `inspectionSystemCodes`; các endpoint `PATCH /api/v1/services/receptions/{id}/preliminary-diagnosis`, `PATCH .../{id}/inspection-selection`, `PATCH .../{id}/items/{itemId}/approval`, `PATCH .../{id}/items/{itemId}/diagnosis`.
 - **Hiện trạng FE:** type `StaffReception` (`frontend/packages/api-client/src/staff-workshop.ts`) chưa khai báo các field trên; `ReceptionPage.tsx` vẫn ghi chẩn đoán sơ bộ/gói vào marker `[WORKSHOP-FLOW]` và đọc lại từ note.
-- **Cần làm:** khai báo field trong `StaffReception`, gọi 2 API PATCH khi lưu chẩn đoán/chọn gói, đọc từ DTO thay marker; giữ fallback marker chỉ cho dữ liệu cũ tới khi BE backfill xong. Việc duyệt hạng mục tại quầy (`.../items/{itemId}/approval`) hiện customer-portal đang dùng; staff UI chỉ hiển thị — làm khi BE chốt quy tắc duyệt hộ tại quầy (BE-WS-11).
+- **Trạng thái 16/12:** đã làm — `ReceptionPage` gọi `PATCH /receptions/{id}/preliminary-diagnosis` và `PATCH /receptions/{id}/inspection-selection` trước khi nhận xe (chỉ khi phiếu `CHECKING/WAITING`), đọc ưu tiên field cấu trúc của reception; marker chỉ còn fallback dữ liệu cũ. `JobCardDetailPage`/`KanbanPage` đọc `inspectionPackageCode` từ Job Card/reception trước marker. Lưu ý BE: PATCH selection xóa trắng danh sách hệ thống có thể bị từ chối nếu FE không gửi khi rỗng (cần rà thêm khi có UI bỏ chọn hết). Việc duyệt hạng mục tại quầy (`.../items/{itemId}/approval`) vẫn là của customer-portal (BE-WS-11).
 
 ## 2. Ưu tiên trung bình — dùng tiếp API BE đã có khi bổ sung contract
 
@@ -46,7 +45,7 @@
 
 ### MY-FE-08 — Lịch sử hạng mục KTV
 - **Hiện trạng FE:** `TasksPage.tsx` tab “Hoàn thành” để trống có chủ đích vì `GET /job-cards/technician-tasks` chỉ trả task đang mở (`DISPATCHED/IN_PROGRESS/PAUSED`).
-- **Cần làm:** khi BE bổ sung query lịch sử (`status=FINISHED`/`includeFinished` hoặc endpoint riêng), nối tab này và bỏ ghi chú “BE chưa có API lịch sử”.
+- **Trạng thái 16/12:** đã làm — `TasksPage` gửi `status=FINISHED` cho tab “Hoàn thành” và `includeFinished`/`includeHistorical` theo nhu cầu, dùng `job.vehicleModel` BE trả thay vì gọi `GET /vehicles/{vin}` từng dòng (bỏ N+1).
 
 ### MY-FE-09 — QC: bỏ PATCH status kép nếu BE tự chuyển trạng thái
 - **Hiện trạng FE:** `QcPage.tsx` gọi tạo QC rồi `PATCH /job-cards/{id}/status?status=QC_PASSED` (2 request).
@@ -58,7 +57,7 @@
 
 ### MY-FE-11 — Bỏ dựng phiếu bàn giao từ snapshot/marker
 - **Hiện trạng FE:** `ReceptionPage.tsx` dựng `HandoverSheetData` từ reception + form + marker `[WORKSHOP-FLOW]` sau reload.
-- **Cần làm:** khi BE có `GET /job-cards/{id}/handover-sheet` và field thật (BE-WS-21), đọc phiếu từ BE để in/PDF; bỏ parser marker và snapshot tạm.
+- **Trạng thái 16/12 (một phần):** `promisedAt` đã ghi/đọc qua field Job Card; `resolution` ghi qua PATCH Job Card khi đổi; phiếu bàn giao đọc `promisedAt`, `inspectionFeePayable` từ Job Card và chẩn đoán/gói từ reception trước marker. Vẫn dựng các phần còn lại (phí override/lý do, lựa chọn sửa, xin ý khách, ghi chú) từ marker vì BE chưa có `GET /job-cards/{id}/handover-sheet` và field tương ứng (BE-WS-21).
 
 ### MY-FE-12 — Dùng `billingMode`/chính sách BE làm nguồn chính
 - **Hiện trạng FE:** `HandoverPage.tsx`, `JobCardDetailPage.tsx` dùng helper `warranty-recall.ts` tự suy nguồn trả/nhánh bảo hành-triệu hồi từ task và marker.
@@ -74,11 +73,11 @@
 
 ### MY-FE-15 — Bỏ trạng thái `INSPECTION_COMPLETED` giả và đổi gói kiểm tra thủ công
 - **Hiện trạng FE:** `JobCardDetailPage.tsx` thử `PATCH status=INSPECTION_COMPLETED` rồi fallback giữ quyết định trong marker; đổi gói tại quầy FE tự kiểm tra và hủy/tạo lại task `DIAGNOSIS`.
-- **Cần làm:** khi BE bổ sung trạng thái `INSPECTION_COMPLETED` và endpoint đổi gói atomic (FE→BE-10, BE-WS-20), gọi API BE và bỏ fallback/cancel-recreate thủ công.
+- **Trạng thái 16/12 (một phần):** `completeInspection` bỏ việc PATCH `INSPECTION_COMPLETED` trực tiếp; FE chuyển các task `DIAGNOSIS` về `IN_PROGRESS` → `FINISHED` rồi gọi `POST /job-cards/{id}/checkout`, để BE đặt trạng thái/fee collected. Đổi gói giữa luồng vẫn là workaround marker + hủy/tạo task `DIAGNOSIS` vì BE chưa có endpoint đổi gói atomic (FE→BE-10, BE-WS-20) và Job Card/report/fee snapshot vẫn theo gói cũ.
 
 ### MY-FE-16 — Bỏ tiền tố/tag chuỗi trong note task
 - **Hiện trạng FE:** parse/ghi `[BẢO HÀNH]`, `[TRIỆU HỒI]`, `[KIỂM TRA:<group>]`, kết quả kiểm tra dạng chuỗi trong note task (`warranty-recall.ts`, `inspection.ts`, `InspectionFlowCard.tsx`).
-- **Cần làm:** khi BE có field structured cho task/report (FE→BE-06/07, BE-WS-18/19/20/31..35), đọc/ghi theo field và giữ parser cũ chỉ để đọc dữ liệu legacy tới khi backfill xong.
+- **Trạng thái 16/12 (một phần):** kết quả kiểm tra/nghiệm thu quản đốc đã đọc/ghi qua báo cáo BE thay vì chỉ marker; tiền tố `[NHÓM:...]`, `[KẾT QUẢ KIỂM TRA]` vẫn được giữ song song trong ghi chú task `DIAGNOSIS` vì checkout BE yêu cầu task `FINISHED` có ghi chú (FE→BE-51) và để tương thích dữ liệu cũ. Các marker khác (`[BẢO HÀNH]`, `[TRIỆU HỒI]`, `[KIỂM TRA:...]`) chờ field structured BE (FE→BE-06/07, BE-WS-18/19/20/31..35).
 
 ### MY-FE-17 — Bỏ tính summary/count và filter client khi BE có server filter/summary
 - **Hiện trạng FE:** các màn danh sách (service + parts) tự đếm trạng thái, tổng pending, lọc keyword/ngày/trạng thái trên list tải sẵn.
@@ -100,3 +99,9 @@
 
 - Test hiện tại là Vitest mock API; khi nối BE thật cần smoke với runtime workshop-service/parts-service (hoặc ít nhất cập nhật mock contract + type-check + `npm test` từ `frontend`).
 - Không đụng backend/DB/migration trong các đợt FE; nếu phát sinh thiếu field/API mới, ghi tiếp vào `WORKSHOP_BE_NOTES_FE_SYNC_2026-12-15.md` (mục 5/7) thay vì sửa backend.
+
+## 5. Đợt đồng bộ FE–BE 16/12/2026 — trạng thái cập nhật
+
+- **Đã xong (FE):** MY-FE-01 (server page Job Card/Handover), MY-FE-04 (reception prediag/inspection-selection PATCH), MY-FE-08 (lịch sử task KTV + `vehicleModel`), MY-FE-09 (bỏ PATCH QC_PASSED), MY-FE-14 (slot BE). MY-FE-02 gần xong (catalog API; còn preview phí cục bộ), MY-FE-03/11/15/16 đã nối BE một phần, giữ fallback cho dữ liệu cũ và phần BE chưa có (chi tiết ở từng mục).
+- **Chưa làm / còn phụ thuộc BE:** MY-FE-05 (BE chưa phân trang quotations), MY-FE-06 (chưa có API xác nhận thanh toán Finance thật; màn bàn giao vẫn mô phỏng thu tiền), MY-FE-07 (BE chưa gửi thật invite/reminder), MY-FE-10/17 (chờ BE phân trang/filter/summary nhiều API), MY-FE-12/13/18 (chờ field DTO/workload/change-log chuẩn hóa).
+- **Bằng chứng kiểm thử đợt này:** xem `WORKSHOP_BE_NOTES_FE_SYNC_2026-12-15.md` §16; không sửa `workshop-service`, DB/migration hay cấu hình backend; không commit/push.

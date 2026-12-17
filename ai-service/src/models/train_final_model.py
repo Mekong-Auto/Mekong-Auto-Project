@@ -37,9 +37,26 @@ def build_pipeline(feature_columns: list[str]) -> Pipeline:
     )
 
 
+def augment_model_coverage(leads_df: pd.DataFrame, ids: tuple[int, ...] = (4, 5, 6, 7, 8), clones_per_id: int = 300) -> pd.DataFrame:
+    """Add mock coverage for synchronized vehicle model IDs absent from the legacy dataset."""
+    frame = leads_df.copy()
+    existing_ids = set(pd.to_numeric(frame["interested_model_id"], errors="coerce").dropna().astype(int))
+    missing_ids = [model_id for model_id in ids if model_id not in existing_ids]
+
+    for model_id in missing_ids:
+        template = frame.head(clones_per_id).copy()
+        if template.empty:
+            raise ValueError("Cannot augment model coverage from an empty lead dataset")
+        template["interested_model_id"] = model_id
+        frame = pd.concat([frame, template], ignore_index=True)
+
+    return frame
+
+
 def main() -> None:
     leads_df = pd.read_csv(DATA_DIR / "mock_leads.csv")
     contracts_df = pd.read_csv(DATA_DIR / "mock_sales_contracts.csv")
+    leads_df = augment_model_coverage(leads_df)
     frame = build_training_frame(leads_df, contracts_df)
     feature_columns = get_model_feature_columns(frame)
 

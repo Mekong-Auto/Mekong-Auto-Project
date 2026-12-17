@@ -1,18 +1,28 @@
 DO $$
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = 'service_appointments'
-          AND column_name = 'estimated_duration_minutes'
-    ) THEN
-        ALTER TABLE public.service_appointments
-            DROP CONSTRAINT IF EXISTS service_appointments_status_check;
-
-        ALTER TABLE public.service_appointments
-            ADD CONSTRAINT service_appointments_status_check
-            CHECK (status IN ('BOOKED','ARRIVED','CANCELLED','RESCHEDULED'));
+    IF to_regclass('public.service_appointments') IS NOT NULL
+       AND NOT EXISTS (
+            SELECT 1
+            FROM pg_constraint
+            WHERE conrelid = to_regclass('public.service_appointments')
+              AND conname = 'service_appointments_status_check'
+              AND contype = 'c'
+       ) THEN
+        IF EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'service_appointments'
+              AND column_name = 'estimated_duration_minutes'
+        ) THEN
+            ALTER TABLE public.service_appointments
+                ADD CONSTRAINT service_appointments_status_check
+                CHECK (status IN ('PENDING_CONFIRMATION','CONFIRMED','ARRIVED','CANCELLED','NO_SHOW'));
+        ELSE
+            ALTER TABLE public.service_appointments
+                ADD CONSTRAINT service_appointments_status_check
+                CHECK (status IN ('BOOKED','ARRIVED','CANCELLED','RESCHEDULED'));
+        END IF;
     END IF;
 END $$;
 

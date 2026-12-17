@@ -1,17 +1,11 @@
 /**
  * Danh mục gói kiểm tra + quy tắc phí cho luồng "Chỉ kiểm tra".
  *
- * Toàn bộ gói, hạng mục, giá và chính sách giảm phí nằm trong dữ liệu (hằng số)
- * chứ không rải trong JSX. Khi workshop-service có bảng `inspection_packages`,
- * `inspection_package_items`, `inspection_fee_rules` (xem tài liệu BE) thì chỉ
- * cần thay nguồn dữ liệu ở đây bằng API, phần giao diện giữ nguyên.
- *
- * Quy ước nghiệp vụ:
- *  - Gói chỉ quyết định phạm vi kiểm tra + phí kiểm tra.
- *  - Có sửa chữa hay không chỉ chốt SAU khi kiểm tra (không hỏi lúc đặt lịch).
- *  - Hạng mục lẻ thêm tại quầy phải khách duyệt riêng từng mục.
- *  - Phí kiểm tra được miễn/giảm theo gói khi khách đồng ý sửa.
+ * Nguồn dữ liệu là API `InspectionCatalogController` (gói + nhóm hệ thống).
+ * File này chỉ ánh xạ DTO BE sang kiểu giao diện và giữ các helper thuần.
  */
+
+import type { StaffInspectionGroup, StaffInspectionPackage } from '@mekong/api-client';
 
 export type InspectionTier = 'GENERAL' | 'TOPIC' | 'ADVANCED';
 
@@ -57,205 +51,153 @@ export interface InspectionPackage {
 }
 
 /* ------------------------------------------------------------------ */
-/* Danh mục nhóm hệ thống & hạng mục kiểm tra                          */
+/* Danh mục từ API InspectionCatalogController                          */
 /* ------------------------------------------------------------------ */
 
-export const INSPECTION_GROUPS: InspectionGroup[] = [
-  {
-    code: 'ENGINE',
-    name: 'Động cơ & truyền động',
-    summary: 'Tình trạng nổ máy, rò rỉ, tiếng kêu, hộp số.',
-    items: [
-      'Mức dầu máy & hiện tượng rò rỉ',
-      'Tiếng kêu/rung bất thường khi nổ máy',
-      'Màu khói, khí thải',
-      'Hộp số, côn, cầu',
-      'Đai dẫn động, bơm nước',
-      'Hệ thống nhiên liệu/cao áp',
-    ],
-  },
-  {
-    code: 'BRAKE',
-    name: 'Phanh',
-    summary: 'Độ mòn, rò rỉ dầu phanh, hiệu quả phanh.',
-    items: [
-      'Độ dày má phanh, tình trạng đĩa phanh',
-      'Dầu phanh & rò rỉ',
-      'Phanh tay, trợ lực phanh',
-      'Đèn báo/cảm biến phanh',
-      'Thử phanh khi xe chạy',
-    ],
-  },
-  {
-    code: 'STEERING',
-    name: 'Lái & gầm',
-    summary: 'Thước lái, giảm xóc, rotuyn, cao su gầm.',
-    items: [
-      'Vô lăng, thước lái, độ rơ',
-      'Giảm xóc, lò xo, rotuyn',
-      'Càng A, cao su gầm',
-      'Tiếng kêu khi vào số/qua đường xấu',
-    ],
-  },
-  {
-    code: 'ELECTRICAL',
-    name: 'Điện & điện tử',
-    summary: 'Ắc quy, sạc, đèn, cảm biến, lỗi OBD.',
-    items: [
-      'Ắc quy, máy phát, đề',
-      'Đèn, còi, xi nhan',
-      'Hệ thống sạc & đèn cảnh báo taplo',
-      'Điều khiển trung tâm, cảm biến',
-      'Đọc lỗi OBD (theo gói)',
-    ],
-  },
-  {
-    code: 'AC',
-    name: 'Điều hoà & làm mát',
-    summary: 'Độ lạnh, áp suất ga, dàn nóng/lạnh.',
-    items: [
-      'Độ lạnh & áp suất ga',
-      'Dàn nóng/dàn lạnh, rò rỉ',
-      'Quạt gió, lọc gió điều hoà',
-      'Tiếng kêu, mùi trong khoang',
-    ],
-  },
-  {
-    code: 'TIRES',
-    name: 'Lốp & bánh',
-    summary: 'Độ mòn, áp suất, cân bằng, bánh dự phòng.',
-    items: [
-      'Độ mòn, vết nứt, tuổi lốp',
-      'Áp suất lốp',
-      'Cân bằng, đảo lốp',
-      'Bánh dự phòng & dụng cụ',
-    ],
-  },
-  {
-    code: 'BODY',
-    name: 'Thân vỏ & nội thất',
-    summary: 'Trầy xước, kính, cửa, nội thất, dây an toàn.',
-    items: [
-      'Trầy xước, móp, tình trạng sơn',
-      'Kính, gương, cửa, khoá',
-      'Dây an toàn, ghế, nội thất',
-      'Cần gạt mưa, rửa kính',
-    ],
-  },
-  {
-    code: 'FLUIDS',
-    name: 'Dầu & dung dịch',
-    summary: 'Mức dầu, nước làm mát, dung dịch rửa kính.',
-    items: [
-      'Dầu máy, dầu hộp số',
-      'Nước làm mát, nước rửa kính',
-      'Dầu phanh, dầu trợ lực',
-      'Mức & hiện tượng rò rỉ',
-    ],
-  },
-  {
-    code: 'OPERATION',
-    name: 'Vận hành & chạy thử',
-    summary: 'Tiếng động, rung lắc và biểu hiện bất thường khi xe chạy.',
-    items: [
-      'Chạy thử ở tốc độ thấp/trung bình',
-      'Tiếng động, rung khi tăng tốc, phanh, đánh lái',
-      'Cảm giác lái, độ ổn định thân xe',
-      'Đối chiếu với triệu chứng khách khai',
-    ],
-  },
-];
+export interface InspectionCatalog {
+  packages: InspectionPackage[];
+  groups: InspectionGroup[];
+  packageByCode: Map<string, InspectionPackage>;
+  groupByCode: Map<string, InspectionGroup>;
+}
 
-export const INSPECTION_GROUP_BY_CODE = new Map(INSPECTION_GROUPS.map((group) => [group.code, group]));
+function parseGroupItems(items: StaffInspectionGroup['items']): string[] {
+  if (Array.isArray(items)) {
+    return items.map((item) => item.trim()).filter(Boolean);
+  }
+  if (typeof items !== 'string' || !items.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(items);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
-/* ------------------------------------------------------------------ */
-/* Gói kiểm tra (dữ liệu mẫu — thay bằng API khi BE có bảng)           */
-/* ------------------------------------------------------------------ */
+export function mapInspectionGroup(raw: StaffInspectionGroup): InspectionGroup {
+  return {
+    code: raw.code.trim().toUpperCase(),
+    name: raw.name,
+    summary: raw.summary ?? '',
+    items: parseGroupItems(raw.items),
+  };
+}
 
-export const INSPECTION_PACKAGES: InspectionPackage[] = [
-  {
-    code: 'GENERAL',
-    name: 'Tổng quát',
-    tier: 'GENERAL',
-    price: 300_000,
-    durationMinutes: 60,
-    summary: 'Kiểm tra toàn xe bằng quan sát và đo cơ bản, không đọc lỗi sâu.',
-    systemSelection: 'ALL',
-    includedGroups: INSPECTION_GROUPS.map((group) => group.code),
-    minSystems: INSPECTION_GROUPS.length,
-    includedSystems: INSPECTION_GROUPS.length,
-    extraSystemPrice: 0,
-    deepScan: false,
-    repairDiscount: { type: 'FREE', value: 0 },
-    active: true,
-  },
-  {
-    code: 'TOPIC',
-    name: 'Chuyên đề',
-    tier: 'TOPIC',
-    price: 600_000,
-    durationMinutes: 90,
-    summary:
-      'Kiểm tra sâu các hệ thống khách chọn. 2 hệ thống đầu đã gồm trong giá, từ hệ thống thứ 3 phụ phí 50.000đ.',
-    systemSelection: 'CHOOSE_MULTIPLE',
-    includedGroups: [],
-    minSystems: 1,
-    includedSystems: 2,
-    extraSystemPrice: 50_000,
-    deepScan: false,
-    repairDiscount: { type: 'PERCENT', value: 50 },
-    active: true,
-  },
-  {
-    code: 'ADVANCED',
-    name: 'Chuyên sâu',
-    tier: 'ADVANCED',
-    price: 1_000_000,
-    durationMinutes: 120,
-    summary:
-      'Đọc lỗi OBD, đo dữ liệu cảm biến cho các hệ thống khách chọn. 3 hệ thống đầu đã gồm trong giá, từ hệ thống thứ 4 phụ phí 100.000đ.',
-    systemSelection: 'CHOOSE_MULTIPLE',
-    includedGroups: [],
-    minSystems: 1,
-    includedSystems: 3,
-    extraSystemPrice: 100_000,
-    deepScan: true,
-    repairDiscount: { type: 'PERCENT', value: 30 },
-    active: true,
-  },
-];
+function tierOf(code: string): InspectionTier {
+  const upper = code.toUpperCase();
+  if (upper.includes('ADVANCED')) return 'ADVANCED';
+  if (upper.includes('TOPIC')) return 'TOPIC';
+  return 'GENERAL';
+}
 
-export const INSPECTION_PACKAGE_BY_CODE = new Map(
-  INSPECTION_PACKAGES.map((item) => [item.code, item]),
-);
+function repairDiscountOf(percent?: number | null): InspectionFeeDiscount {
+  const value = Number(percent ?? 0);
+  if (value >= 100) return { type: 'FREE', value: 0 };
+  return { type: 'PERCENT', value: Math.max(0, value) };
+}
 
-export const ACTIVE_INSPECTION_PACKAGES = INSPECTION_PACKAGES.filter((item) => item.active);
+export function mapInspectionPackage(
+  raw: StaffInspectionPackage,
+  allGroups: InspectionGroup[] = [],
+): InspectionPackage {
+  const code = raw.code.trim().toUpperCase();
+  const selection: InspectionSystemSelection =
+    (raw.selectionMode ?? '').trim().toUpperCase() === 'ALL' ? 'ALL' : 'CHOOSE_MULTIPLE';
+  const includedFromApi = (raw.includedSystemCodes ?? [])
+    .map((item) => item.trim().toUpperCase())
+    .filter(Boolean);
+  const includedGroups =
+    selection === 'ALL' && includedFromApi.length === 0
+      ? allGroups.map((group) => group.code)
+      : includedFromApi;
+  const includedSystems =
+    raw.includedSystems ?? (selection === 'ALL' ? includedGroups.length : 0);
+  return {
+    code,
+    name: raw.name,
+    tier: tierOf(code),
+    price: Number(raw.basePrice ?? 0),
+    durationMinutes: Number(raw.durationMinutes ?? 0),
+    summary: raw.summary ?? '',
+    systemSelection: selection,
+    includedGroups,
+    minSystems: raw.minSystems ?? 1,
+    includedSystems,
+    extraSystemPrice: Number(raw.extraSystemPrice ?? 0),
+    deepScan: tierOf(code) === 'ADVANCED',
+    repairDiscount: repairDiscountOf(raw.repairDiscountPercent),
+    active: raw.active !== false,
+  };
+}
 
-export function inspectionPackageOf(code?: string | null): InspectionPackage | null {
+export function createInspectionCatalog(
+  rawPackages: StaffInspectionPackage[],
+  rawGroups: StaffInspectionGroup[],
+): InspectionCatalog {
+  const groups = rawGroups.map(mapInspectionGroup);
+  const packages = rawPackages.map((item) => mapInspectionPackage(item, groups));
+  return {
+    packages,
+    groups,
+    packageByCode: new Map(packages.map((item) => [item.code, item])),
+    groupByCode: new Map(groups.map((group) => [group.code, group])),
+  };
+}
+
+export const EMPTY_INSPECTION_CATALOG: InspectionCatalog = {
+  packages: [],
+  groups: [],
+  packageByCode: new Map(),
+  groupByCode: new Map(),
+};
+
+export function activeInspectionPackages(catalog: InspectionCatalog): InspectionPackage[] {
+  return catalog.packages.filter((item) => item.active);
+}
+
+export function inspectionPackageOf(
+  code?: string | null,
+  catalog: InspectionCatalog = EMPTY_INSPECTION_CATALOG,
+): InspectionPackage | null {
   if (!code) return null;
-  return INSPECTION_PACKAGE_BY_CODE.get(code.toUpperCase()) ?? null;
+  return catalog.packageByCode.get(code.toUpperCase()) ?? null;
 }
 
 /** Nhóm hệ thống thực tế sẽ kiểm tra theo gói + lựa chọn của khách. */
 export function inspectionGroupsFor(
   pkg: InspectionPackage,
   systems?: string[] | null,
+  catalog: InspectionCatalog = EMPTY_INSPECTION_CATALOG,
 ): InspectionGroup[] {
   const codes =
     pkg.systemSelection === 'ALL'
-      ? pkg.includedGroups
-      : (systems ?? []).map((code) => code.toUpperCase()).filter((code) => INSPECTION_GROUP_BY_CODE.has(code));
+      ? pkg.includedGroups.length > 0
+        ? pkg.includedGroups
+        : catalog.groups.map((group) => group.code)
+      : (systems ?? [])
+          .map((code) => code.toUpperCase())
+          .filter((code) => catalog.groupByCode.has(code));
   return codes
-    .map((code) => INSPECTION_GROUP_BY_CODE.get(code))
+    .map((code) => catalog.groupByCode.get(code))
     .filter((group): group is InspectionGroup => Boolean(group));
 }
 
 /** Số hệ thống hợp lệ trong lựa chọn khách (dùng để tính phí, bỏ mã lạ). */
-export function inspectionSystemCount(pkg: InspectionPackage, systems?: string[] | null): number {
-  if (pkg.systemSelection === 'ALL') return pkg.includedGroups.length;
+export function inspectionSystemCount(
+  pkg: InspectionPackage,
+  systems?: string[] | null,
+  catalog: InspectionCatalog = EMPTY_INSPECTION_CATALOG,
+): number {
+  if (pkg.systemSelection === 'ALL') {
+    return pkg.includedGroups.length > 0 ? pkg.includedGroups.length : catalog.groups.length;
+  }
   return (systems ?? [])
     .map((code) => code.toUpperCase())
-    .filter((code) => INSPECTION_GROUP_BY_CODE.has(code)).length;
+    .filter((code) => catalog.groupByCode.has(code)).length;
 }
 
 /**
@@ -400,12 +342,15 @@ export function parseInspectionSelection(note?: string | null): InspectionSelect
 }
 
 /** Nhãn ngắn cho danh sách lịch hẹn/Job Card. */
-export function inspectionSelectionLabel(note?: string | null): string | null {
+export function inspectionSelectionLabel(
+  note?: string | null,
+  catalog: InspectionCatalog = EMPTY_INSPECTION_CATALOG,
+): string | null {
   const selection = parseInspectionSelection(note);
-  const pkg = inspectionPackageOf(selection.packageCode);
+  const pkg = inspectionPackageOf(selection.packageCode, catalog);
   if (!pkg) return selection.isInspection ? 'Kiểm tra' : null;
   const systems = selection.systems
-    .map((code) => INSPECTION_GROUP_BY_CODE.get(code)?.name ?? code)
+    .map((code) => catalog.groupByCode.get(code)?.name ?? code)
     .join(', ');
   return systems ? `Kiểm tra ${pkg.name} · ${systems}` : `Kiểm tra ${pkg.name}`;
 }

@@ -426,11 +426,11 @@ export function AnimatedDockTabs<T extends string>({
 
   useEffect(() => {
     let mounted = true;
-    AccessibilityInfo.isReduceTransparencyEnabled()
-      .then((enabled) => {
+    AccessibilityInfo.isReduceTransparencyEnabled?.()
+      ?.then((enabled) => {
         if (mounted) setReduceTransparency(Boolean(enabled));
       })
-      .catch(() => {});
+      ?.catch(() => {});
     const sub = AccessibilityInfo.addEventListener?.('reduceTransparencyChanged', (enabled) => {
       setReduceTransparency(Boolean(enabled));
     });
@@ -1256,11 +1256,11 @@ export function SlidingSegmentControl<T extends string>({
 
   useEffect(() => {
     let mounted = true;
-    AccessibilityInfo.isReduceTransparencyEnabled()
-      .then((enabled) => {
+    AccessibilityInfo.isReduceTransparencyEnabled?.()
+      ?.then((enabled) => {
         if (mounted) setReduceTransparency(Boolean(enabled));
       })
-      .catch(() => {});
+      ?.catch(() => {});
     const sub = AccessibilityInfo.addEventListener?.('reduceTransparencyChanged', (enabled) => {
       setReduceTransparency(Boolean(enabled));
     });

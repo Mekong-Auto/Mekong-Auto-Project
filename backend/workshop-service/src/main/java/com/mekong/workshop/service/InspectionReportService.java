@@ -55,7 +55,8 @@ public class InspectionReportService {
 
     @Transactional
     public InspectionReportDTO getOrCreate(UUID jobCardId, Authentication authentication) {
-        requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "MANAGER", "GM");
+        requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
+                "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM");
         JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
@@ -66,7 +67,7 @@ public class InspectionReportService {
         }
         InspectionReport report = reportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
                 .orElseGet(() -> createReport(card));
-        return toDTO(report);
+        return toDTO(report, authentication);
     }
 
     private InspectionReport createReport(JobCard card) {
@@ -84,6 +85,38 @@ public class InspectionReportService {
             systemCodes = groupRepository.findByActiveTrueOrderBySortOrderAscCodeAsc().stream()
                     .map(InspectionGroup::getCode).toList();
         }
+        createItems(report, systemCodes);
+        return report;
+    }
+
+    @Transactional
+    public void resetForPackageSelection(JobCard card, String packageCode, List<String> systemCodes) {
+        InspectionReport report = reportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(card.getId())
+                .flatMap(existing -> reportRepository.findByIdForUpdate(existing.getId()))
+                .orElse(null);
+        if (report == null) {
+            return;
+        }
+        if ("ACCEPTED".equals(report.getStatus())) {
+            throw business(HttpStatus.CONFLICT, "INSPECTION_PACKAGE_LOCKED",
+                    "Không thể đổi gói sau khi báo cáo kiểm tra đã được nghiệm thu.");
+        }
+        report.setInspectionPackageCode(packageCode);
+        report.setStatus("DRAFT");
+        report.setSubmittedBy(null);
+        report.setSubmittedAt(null);
+        report.setForemanAcceptedBy(null);
+        report.setForemanAcceptedAt(null);
+        report.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
+        report = reportRepository.save(report);
+        List<InspectionReportItem> existingItems =
+                itemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(report.getId());
+        itemRepository.deleteAll(existingItems);
+        itemRepository.flush();
+        createItems(report, systemCodes);
+    }
+
+    private void createItems(InspectionReport report, List<String> systemCodes) {
         for (String systemCode : systemCodes) {
             InspectionGroup group = groupRepository.findById(systemCode)
                     .orElseThrow(() -> business(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -98,7 +131,6 @@ public class InspectionReportService {
                 }
             }
         }
-        return report;
     }
 
     private void createItem(InspectionReport report, String systemCode, String itemCode,
@@ -126,7 +158,8 @@ public class InspectionReportService {
     public InspectionReportItemDTO updateItem(
             UUID jobCardId, UUID reportId, UUID itemId,
             InspectionReportItemUpdateRequest request, Authentication authentication) {
-        requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR");
+        requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
+                "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM");
         InspectionReport report = reportRepository.findByIdForUpdate(reportId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "INSPECTION_REPORT_NOT_FOUND",
                         "Không tìm thấy báo cáo kiểm tra."));
@@ -214,7 +247,11 @@ public class InspectionReportService {
     @Transactional
     public InspectionReportDTO foremanAccept(UUID jobCardId, UUID reportId,
                                               Authentication authentication) {
-        requireRole(authentication, "FOREMAN_QC", "ADMIN", "MANAGER", "GM");
+        requireRole(authentication, "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
+                "GENERAL_MANAGER", "MANAGER", "GM");
+        JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
+                .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy Job Card."));
         InspectionReport report = reportRepository.findByIdForUpdate(reportId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "INSPECTION_REPORT_NOT_FOUND",
                         "Không tìm thấy báo cáo kiểm tra."));
@@ -223,7 +260,7 @@ public class InspectionReportService {
                     "Báo cáo không thuộc Job Card này.");
         }
         if ("ACCEPTED".equals(report.getStatus())) {
-            return toDTO(report);
+            return toDTO(report, authentication);
         }
         List<InspectionReportItem> items = itemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(reportId);
         if (items.isEmpty()) {
@@ -239,13 +276,21 @@ public class InspectionReportService {
         report.setForemanAcceptedBy(foremanId);
         report.setForemanAcceptedAt(LocalDateTime.now(VIETNAM_ZONE));
         report.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
-        return toDTO(reportRepository.save(report));
+        List<JobTask> diagnosisTasks = jobTaskRepository.findByJobCardIdForUpdate(jobCardId).stream()
+                .filter(task -> "DIAGNOSIS".equals(task.getTaskType()))
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .filter(task -> !"FINISHED".equals(task.getStatus()))
+                .toList();
+        diagnosisTasks.forEach(task -> task.setStatus("FINISHED"));
+        jobTaskRepository.saveAll(diagnosisTasks);
+        return toDTO(reportRepository.save(report), authentication);
     }
 
     @Transactional
     public List<JobTask> generateRepairTasks(UUID jobCardId, UUID reportId,
                                              Authentication authentication) {
-        requireRole(authentication, "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "MANAGER", "GM");
+        requireRole(authentication, "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "SYSTEM_ADMIN",
+                "GENERAL_MANAGER", "MANAGER", "GM");
         JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
@@ -290,14 +335,34 @@ public class InspectionReportService {
         return created;
     }
 
-    private InspectionReportDTO toDTO(InspectionReport report) {
+    private InspectionReportDTO toDTO(InspectionReport report, Authentication authentication) {
         List<InspectionReportItemDTO> items = itemRepository
                 .findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(report.getId())
                 .stream().map(this::toItemDTO).toList();
+        JobCard card = jobCardRepository.findById(report.getJobCardId()).orElse(null);
+        boolean editable = card != null
+                && Set.of("INTAKE", "INSPECTING").contains(card.getStatus())
+                && !"ACCEPTED".equals(report.getStatus());
+        boolean technicianAssigned = !hasRole(authentication, "TECHNICIAN") || card != null
+                && WorkshopPersonnelIdentity.findActive(authentication, "TECHNICIAN", personnelRepository)
+                        .map(personnel -> Objects.equals(card.getLeadTechnicianId(), personnel.getId())
+                                || Objects.equals(card.getHelperTechnicianId(), personnel.getId())
+                                || items.stream().anyMatch(item -> Objects.equals(
+                                        item.assignedTechnicianId(), personnel.getId())))
+                        .orElse(false);
         return new InspectionReportDTO(
                 report.getId(), report.getJobCardId(), report.getInspectionPackageCode(),
                 report.getStatus(), report.getSubmittedBy(), report.getSubmittedAt(),
-                report.getForemanAcceptedBy(), report.getForemanAcceptedAt(), items);
+                report.getForemanAcceptedBy(), report.getForemanAcceptedAt(), items,
+                editable && technicianAssigned && hasAnyRole(authentication,
+                        "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
+                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"),
+                !"ACCEPTED".equals(report.getStatus()) && hasAnyRole(authentication,
+                        "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM"),
+                "ACCEPTED".equals(report.getStatus()) && hasAnyRole(authentication,
+                        "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "SYSTEM_ADMIN",
+                        "GENERAL_MANAGER", "MANAGER", "GM"),
+                hasAnyRole(authentication, "SERVICE_ADVISOR", "FOREMAN_QC"));
     }
 
     private void enforceReadScope(JobCard card, Authentication authentication) {
@@ -368,6 +433,15 @@ public class InspectionReportService {
             if (allowed.contains(role)) return;
         }
         throw forbidden();
+    }
+
+    private boolean hasAnyRole(Authentication authentication, String... roles) {
+        if (authentication == null) return false;
+        Set<String> allowed = new HashSet<>(Arrays.asList(roles));
+        return authentication.getAuthorities().stream()
+                .map(authority -> authority.getAuthority().startsWith("ROLE_")
+                        ? authority.getAuthority().substring(5) : authority.getAuthority())
+                .anyMatch(allowed::contains);
     }
 
     private boolean hasRole(Authentication authentication, String role) {

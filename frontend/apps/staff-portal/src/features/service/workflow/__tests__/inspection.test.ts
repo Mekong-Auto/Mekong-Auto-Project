@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { StaffInspectionGroup, StaffInspectionPackage } from '@mekong/api-client';
 import {
-  ACTIVE_INSPECTION_PACKAGES,
-  INSPECTION_GROUPS,
   buildInspectionNote,
+  createInspectionCatalog,
   describeInspectionDiscount,
   encodeInspectionResults,
   inspectionFeeQuote,
@@ -18,37 +18,141 @@ import {
   parseInspectionSelection,
 } from '../inspection';
 
-describe('danh mục gói kiểm tra', () => {
-  it('có 3 gói đang bán với mã ổn định', () => {
-    expect(ACTIVE_INSPECTION_PACKAGES.map((item) => item.code)).toEqual(['GENERAL', 'TOPIC', 'ADVANCED']);
-    expect(inspectionPackageOf('general')?.name).toBe('Tổng quát');
-    expect(inspectionPackageOf('khong-co')).toBeNull();
-    expect(inspectionPackageOf(null)).toBeNull();
+const GROUP_ITEMS: Record<string, string[]> = {
+  ENGINE: [
+    'Mức dầu máy & hiện tượng rò rỉ',
+    'Tiếng kêu/rung bất thường khi nổ máy',
+    'Màu khói, khí thải',
+    'Hộp số, côn, cầu',
+    'Đai dẫn động, bơm nước',
+    'Hệ thống nhiên liệu/cao áp',
+  ],
+  BRAKE: [
+    'Độ dày má phanh, tình trạng đĩa phanh',
+    'Dầu phanh & rò rỉ',
+    'Phanh tay, trợ lực phanh',
+    'Đèn báo/cảm biến phanh',
+    'Thử phanh khi xe chạy',
+  ],
+  STEERING: ['Vô lăng, thước lái, độ rơ', 'Giảm xóc, lò xo, rotuyn'],
+  ELECTRICAL: ['Ắc quy, máy phát, đề', 'Đọc lỗi OBD (theo gói)'],
+  AC: ['Độ lạnh & áp suất ga', 'Dàn nóng/dàn lạnh, rò rỉ'],
+  TIRES: ['Độ mòn, vết nứt, tuổi lốp', 'Áp suất lốp'],
+  BODY: ['Trầy xước, móp, tình trạng sơn', 'Kính, gương, cửa, khoá'],
+  FLUIDS: ['Dầu máy, dầu hộp số', 'Nước làm mát, nước rửa kính'],
+  OPERATION: ['Chạy thử ở tốc độ thấp/trung bình', 'Tiếng động, rung khi tăng tốc, phanh, đánh lái'],
+};
+
+const GROUP_NAMES: Record<string, string> = {
+  ENGINE: 'Động cơ & truyền động',
+  BRAKE: 'Phanh',
+  STEERING: 'Lái & gầm',
+  ELECTRICAL: 'Điện & điện tử',
+  AC: 'Điều hoà & làm mát',
+  TIRES: 'Lốp & bánh',
+  BODY: 'Thân vỏ & nội thất',
+  FLUIDS: 'Dầu & dung dịch',
+  OPERATION: 'Vận hành & chạy thử',
+};
+
+const rawGroups: StaffInspectionGroup[] = Object.keys(GROUP_ITEMS).map((code) => ({
+  code,
+  name: GROUP_NAMES[code],
+  summary: `Tóm tắt ${code}`,
+  items: JSON.stringify(GROUP_ITEMS[code]),
+}));
+
+const allCodes = Object.keys(GROUP_ITEMS);
+
+const rawPackages: StaffInspectionPackage[] = [
+  {
+    code: 'GENERAL',
+    name: 'Tổng quát',
+    summary: 'Kiểm tra toàn xe bằng quan sát và đo cơ bản, không đọc lỗi sâu.',
+    selectionMode: 'ALL',
+    minSystems: 9,
+    includedSystems: 9,
+    includedSystemCodes: allCodes,
+    basePrice: 300000,
+    extraSystemPrice: 0,
+    repairDiscountPercent: 100,
+    durationMinutes: 60,
+    active: true,
+  },
+  {
+    code: 'TOPIC',
+    name: 'Chuyên đề',
+    summary: 'Kiểm tra sâu các hệ thống khách chọn; từ hệ thống thứ ba tính phụ phí.',
+    selectionMode: 'SELECT',
+    minSystems: 1,
+    includedSystems: 2,
+    includedSystemCodes: ['ENGINE', 'BRAKE'],
+    basePrice: 600000,
+    extraSystemPrice: 50000,
+    repairDiscountPercent: 50,
+    durationMinutes: 90,
+    active: true,
+  },
+  {
+    code: 'ADVANCED',
+    name: 'Chuyên sâu',
+    summary: 'Kiểm tra chuyên sâu các hệ thống khách chọn; từ hệ thống thứ tư tính phụ phí.',
+    selectionMode: 'SELECT',
+    minSystems: 1,
+    includedSystems: 3,
+    includedSystemCodes: ['ENGINE', 'BRAKE', 'STEERING'],
+    basePrice: 1000000,
+    extraSystemPrice: 100000,
+    repairDiscountPercent: 30,
+    durationMinutes: 120,
+    active: true,
+  },
+];
+
+const catalog = createInspectionCatalog(rawPackages, rawGroups);
+
+describe('danh mục gói kiểm tra từ API catalog', () => {
+  it('ánh xạ đúng gói đang bán với mã ổn định và bỏ qua mã lạ', () => {
+    expect(catalog.packages.map((item) => item.code)).toEqual(['GENERAL', 'TOPIC', 'ADVANCED']);
+    expect(inspectionPackageOf('general', catalog)?.name).toBe('Tổng quát');
+    expect(inspectionPackageOf('khong-co', catalog)).toBeNull();
+    expect(inspectionPackageOf(null, catalog)).toBeNull();
+  });
+
+  it('đọc items dạng chuỗi JSON hoặc mảng và chuẩn hoá selectionMode SELECT', () => {
+    expect(catalog.groupByCode.get('BRAKE')?.items).toHaveLength(5);
+    const withArray = createInspectionCatalog(
+      rawPackages,
+      [{ code: 'AC', name: 'Điều hoà', summary: 'x', items: ['Mục A', 'Mục B'] }],
+    );
+    expect(withArray.groupByCode.get('AC')?.items).toEqual(['Mục A', 'Mục B']);
+    expect(inspectionPackageOf('TOPIC', catalog)?.systemSelection).toBe('CHOOSE_MULTIPLE');
+    expect(inspectionPackageOf('GENERAL', catalog)?.systemSelection).toBe('ALL');
   });
 
   it('gói Tổng quát phủ toàn bộ nhóm, gồm cả vận hành/chạy thử', () => {
-    const pkg = inspectionPackageOf('GENERAL')!;
-    const groups = inspectionGroupsFor(pkg);
-    expect(groups).toHaveLength(INSPECTION_GROUPS.length);
+    const pkg = inspectionPackageOf('GENERAL', catalog)!;
+    const groups = inspectionGroupsFor(pkg, undefined, catalog);
+    expect(groups).toHaveLength(rawGroups.length);
     expect(groups.map((group) => group.code)).toContain('OPERATION');
     expect(pkg.systemSelection).toBe('ALL');
     expect(pkg.deepScan).toBe(false);
   });
 
   it('gói Chuyên đề/Chuyên sâu chỉ lấy đúng hệ thống khách chọn', () => {
-    const topic = inspectionPackageOf('TOPIC')!;
-    const picked = inspectionGroupsFor(topic, ['engine', 'BRAKE', 'khong-co']);
+    const topic = inspectionPackageOf('TOPIC', catalog)!;
+    const picked = inspectionGroupsFor(topic, ['engine', 'BRAKE', 'khong-co'], catalog);
     expect(picked.map((group) => group.code)).toEqual(['ENGINE', 'BRAKE']);
-    expect(inspectionGroupsFor(topic, [])).toEqual([]);
-    expect(inspectionGroupsFor(topic, null)).toEqual([]);
-    expect(inspectionPackageOf('ADVANCED')!.deepScan).toBe(true);
+    expect(inspectionGroupsFor(topic, [], catalog)).toEqual([]);
+    expect(inspectionGroupsFor(topic, null, catalog)).toEqual([]);
+    expect(inspectionPackageOf('ADVANCED', catalog)!.deepScan).toBe(true);
   });
 });
 
 describe('quy tắc phí kiểm tra', () => {
-  const general = inspectionPackageOf('GENERAL')!;
-  const topic = inspectionPackageOf('TOPIC')!;
-  const advanced = inspectionPackageOf('ADVANCED')!;
+  const general = inspectionPackageOf('GENERAL', catalog)!;
+  const topic = inspectionPackageOf('TOPIC', catalog)!;
+  const advanced = inspectionPackageOf('ADVANCED', catalog)!;
 
   it('chỉ kiểm tra hoặc chưa quyết định thì thu đủ giá gói', () => {
     for (const resolution of ['PENDING', 'INSPECTION_ONLY'] as const) {
@@ -96,7 +200,7 @@ describe('token gói trong ghi chú đặt lịch/tiếp nhận', () => {
     expect(parsed.packageCode).toBeUndefined();
     expect(parsed.systems).toEqual([]);
     expect(parsed.body).toBe('Xe bị rung khi phanh');
-    expect(inspectionSelectionLabel('[CHỈ KIỂM TRA]')).toBe('Kiểm tra');
+    expect(inspectionSelectionLabel('[CHỈ KIỂM TRA]', catalog)).toBe('Kiểm tra');
   });
 
   it('bỏ tiền tố sửa chữa theo yêu cầu và đọc token không phân biệt hoa thường', () => {
@@ -110,19 +214,20 @@ describe('token gói trong ghi chú đặt lịch/tiếp nhận', () => {
   });
 
   it('nhãn danh sách hiển thị gói và tên hệ thống', () => {
-    expect(inspectionSelectionLabel('[CHỈ KIỂM TRA] [KIỂM TRA:TOPIC] [HỆ THỐNG:AC,ENGINE]')).toBe(
+    expect(inspectionSelectionLabel('[CHỈ KIỂM TRA] [KIỂM TRA:TOPIC] [HỆ THỐNG:AC,ENGINE]', catalog)).toBe(
       'Kiểm tra Chuyên đề · Điều hoà & làm mát, Động cơ & truyền động',
     );
-    expect(inspectionSelectionLabel('Khách thay dầu')).toBeNull();
+    expect(inspectionSelectionLabel('Khách thay dầu', catalog)).toBeNull();
   });
 });
 
 describe('kết quả kiểm tra có cấu trúc trong notes hạng mục', () => {
   it('ghi/đọc lại kết quả và giữ nguyên phần hướng dẫn phía trên', () => {
+    const brake = catalog.groupByCode.get('BRAKE')!;
     const notes = [
       inspectionGroupBrief({
         packageName: 'Chuyên đề',
-        group: INSPECTION_GROUPS[1],
+        group: brake,
         deepScan: false,
         symptoms: 'Rung khi phanh',
         note: 'Khách chờ lấy buổi sáng',
@@ -186,7 +291,7 @@ describe('kết quả kiểm tra có cấu trúc trong notes hạng mục', () =
   });
 
   it('đếm đúng tiến độ Đạt / Cần xử lý trên phạm vi gói', () => {
-    const brake = INSPECTION_GROUPS.find((group) => group.code === 'BRAKE')!;
+    const brake = catalog.groupByCode.get('BRAKE')!;
     const results = brake.items.map((item, index) => ({
       groupCode: 'BRAKE',
       item,
@@ -205,7 +310,7 @@ describe('kết quả kiểm tra có cấu trúc trong notes hạng mục', () =
 
 describe('thẻ nhóm giao xưởng', () => {
   it('ghi/đọc thẻ nhóm và giữ hướng dẫn cho KTV', () => {
-    const group = INSPECTION_GROUPS.find((item) => item.code === 'ENGINE')!;
+    const group = catalog.groupByCode.get('ENGINE')!;
     const brief = inspectionGroupBrief({
       packageName: 'Chuyên sâu',
       group,

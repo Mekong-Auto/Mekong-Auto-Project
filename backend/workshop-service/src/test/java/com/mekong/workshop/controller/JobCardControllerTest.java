@@ -11,6 +11,7 @@ import com.mekong.workshop.dto.TechnicianTaskListResponse;
 import com.mekong.workshop.dto.JobCardIntakeResult;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
 import com.mekong.workshop.dto.JobCardDispatchResponse;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
@@ -81,6 +82,22 @@ class JobCardControllerTest {
 
         assertSame(expected, controller.dispatch(jobCardId, request, authentication));
         verify(jobCardService).dispatch(jobCardId, request, "foreman");
+    }
+
+    @Test
+    void inspectionSelectionPatchMapsTheUpdatedJobCardResponse() {
+        UUID jobCardId = UUID.randomUUID();
+        InspectionSelectionRequest request =
+                new InspectionSelectionRequest("GENERAL", List.of("ENGINE"));
+        JobCard card = new JobCard();
+        JobCardResponse expected = mock(JobCardResponse.class);
+        when(jobCardService.updateInspectionSelection(jobCardId, request, "advisor")).thenReturn(card);
+        when(responseMapper.toResponse(card)).thenReturn(expected);
+
+        assertSame(expected, controller.updateInspectionSelection(
+                jobCardId, request, advisorAuthentication()));
+        verify(jobCardService).updateInspectionSelection(jobCardId, request, "advisor");
+        verify(responseMapper).toResponse(card);
     }
 
     @Test

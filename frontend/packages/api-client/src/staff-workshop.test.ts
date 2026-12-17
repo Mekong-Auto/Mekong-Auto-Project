@@ -11,14 +11,21 @@ vi.mock('./http-client', () => ({ staffWorkshopHttp: http }));
 import {
   assignStaffJobTask,
   checkoutStaffJobCard,
+  createStaffAppointment,
   createStaffJobCardFromReception,
   dispatchStaffJobCard,
+  getStaffJobCardInvoice,
   getStaffServiceBays,
   handoverStaffJobCard,
+  listStaffInspectionGroups,
+  listStaffInspectionPackages,
   listStaffJobCardsPage,
   listStaffTechnicians,
   listStaffTechnicianTasksPage,
+  quoteStaffInspectionPackage,
   setStaffServiceBayActive,
+  updateStaffReceptionInspectionSelection,
+  updateStaffReceptionPreliminaryDiagnosis,
   updateStaffWarrantyClaimStatus,
 } from './staff-workshop';
 
@@ -196,6 +203,67 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
     const job = await handoverStaffJobCard('job-1');
     expect(http.patch).toHaveBeenCalledWith('/job-cards/job-1/handover');
     expect(job.status).toBe('COMPLETED');
+  });
+
+  it('gọi đúng endpoint hóa đơn, chẩn đoán sơ bộ, lựa chọn kiểm tra và danh mục gói', async () => {
+    http.get.mockResolvedValue({ data: {} });
+    http.post.mockResolvedValue({ data: {} });
+    http.patch.mockResolvedValue({ data: {} });
+
+    await getStaffJobCardInvoice('job-1');
+    expect(http.get).toHaveBeenLastCalledWith('/job-cards/job-1/invoice');
+
+    await updateStaffReceptionPreliminaryDiagnosis('rec-1', {
+      symptoms: 'Tiếng kêu gầm',
+      findings: 'Cao su thanh giằng nứt',
+      checks: ['Chạy thử'],
+    });
+    expect(http.patch).toHaveBeenLastCalledWith('/receptions/rec-1/preliminary-diagnosis', {
+      symptoms: 'Tiếng kêu gầm',
+      findings: 'Cao su thanh giằng nứt',
+      checks: ['Chạy thử'],
+    });
+
+    await updateStaffReceptionInspectionSelection('rec-1', {
+      inspectionPackageCode: 'TOPIC',
+      systemCodes: ['BRAKE', 'STEERING'],
+    });
+    expect(http.patch).toHaveBeenLastCalledWith('/receptions/rec-1/inspection-selection', {
+      inspectionPackageCode: 'TOPIC',
+      systemCodes: ['BRAKE', 'STEERING'],
+    });
+
+    await listStaffInspectionPackages();
+    expect(http.get).toHaveBeenLastCalledWith('/inspection-packages');
+    await listStaffInspectionGroups();
+    expect(http.get).toHaveBeenLastCalledWith('/inspection-groups');
+    await quoteStaffInspectionPackage('TOPIC', { systemCodes: ['BRAKE', 'STEERING'], resolution: 'PENDING' });
+    expect(http.post).toHaveBeenLastCalledWith('/inspection-packages/TOPIC/quote', {
+      systemCodes: ['BRAKE', 'STEERING'],
+      resolution: 'PENDING',
+    });
+  });
+
+  it('createStaffAppointment gửi nguyên payload cấu trúc requestMode/gói kiểm tra', async () => {
+    http.post.mockResolvedValue({ data: { id: 'apt-1' } });
+    await createStaffAppointment({
+      vin: 'VIN12345678901234',
+      customerId: 'cust-1',
+      appointmentDate: '2026-12-17T09:00:00',
+      serviceType: 'INSPECTION_PACKAGE',
+      inspectionPackageCode: 'TOPIC',
+      systemCodes: ['BRAKE'],
+      note: 'Khách chờ tại quầy',
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/appointments', {
+      vin: 'VIN12345678901234',
+      customerId: 'cust-1',
+      appointmentDate: '2026-12-17T09:00:00',
+      serviceType: 'INSPECTION_PACKAGE',
+      inspectionPackageCode: 'TOPIC',
+      systemCodes: ['BRAKE'],
+      note: 'Khách chờ tại quầy',
+    });
   });
 
   it('updateStaffWarrantyClaimStatus gửi status và reason (đã trim) khi từ chối', async () => {

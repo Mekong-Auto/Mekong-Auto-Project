@@ -38,6 +38,9 @@ class TestDriveControllerIntegrationTest {
     @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
     @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
+    @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
     @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;

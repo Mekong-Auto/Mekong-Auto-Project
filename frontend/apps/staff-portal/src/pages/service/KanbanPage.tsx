@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   describeWorkshopError,
+  getStaffReception,
   getStaffServiceBays,
   getStaffVehicle,
   listStaffJobCards,
@@ -39,6 +40,7 @@ import { statusOf } from '../../shared/lib/status';
 import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { FLOW_LANE_META, parseFlowMeta, REQUEST_MODE_LABEL } from '../../features/service/workflow/reception-flow';
 import { inspectionPackageOf } from '../../features/service/workflow/inspection';
+import { useInspectionCatalog } from '../../features/service/workflow/useInspectionCatalog';
 import { cn } from '@mekong/ui';
 
 const DONE_STATUSES = ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED', 'INSPECTION_COMPLETED'];
@@ -1150,11 +1152,19 @@ function TechnicianLoadPanel({
 }
 
 function BayDetailPanel({ job, canQuote }: { job: StaffJobCard; canQuote: boolean }) {
+  const { catalog } = useInspectionCatalog();
   const vehicleQuery = useQuery({
     queryKey: ['staff-vehicle', job.vin],
     queryFn: () => getStaffVehicle(job.vin),
     retry: false,
     staleTime: 5 * 60 * 1000,
+  });
+  const receptionQuery = useQuery({
+    queryKey: ['staff-reception-detail-for-job', job.receptionId],
+    queryFn: () => getStaffReception(job.receptionId as string),
+    enabled: Boolean(job.receptionId),
+    retry: false,
+    staleTime: 60_000,
   });
   const tasksQuery = useQuery({
     queryKey: ['staff-job-tasks', job.id],
@@ -1170,10 +1180,14 @@ function BayDetailPanel({ job, canQuote }: { job: StaffJobCard; canQuote: boolea
   });
 
   const vehicle = vehicleQuery.data;
+  const reception = receptionQuery.data;
   const parsedFlow = parseFlowMeta(job.initialSymptoms);
   const flow = parsedFlow.meta;
   const symptoms = parsedFlow.body;
-  const inspectionPackage = inspectionPackageOf(job.inspectionPackageCode ?? flow.inspectionPackage);
+  const inspectionPackage = inspectionPackageOf(
+    job.inspectionPackageCode ?? reception?.inspectionPackageCode ?? flow.inspectionPackage,
+    catalog,
+  );
   const laneMeta = flow.lane ? FLOW_LANE_META[flow.lane] : undefined;
 
   const tasks = tasksQuery.data ?? [];
@@ -1214,7 +1228,19 @@ function BayDetailPanel({ job, canQuote }: { job: StaffJobCard; canQuote: boolea
   const notes = [
     { label: 'Yêu cầu / triệu chứng khách khai', value: symptoms },
     { label: 'Ghi chú cố vấn', value: flow.advisorNote?.trim() ?? '' },
-    { label: 'Chẩn đoán sơ bộ', value: flow.prediagFindings?.trim() || flow.prediagSymptoms?.trim() || '' },
+    {
+      label: 'Chẩn đoán sơ bộ',
+      value:
+        [reception?.preliminaryFindings, reception?.preliminarySymptoms]
+          .map((part) => part?.trim())
+          .filter(Boolean)
+          .join(' · ') ||
+        [flow.prediagFindings, flow.prediagSymptoms]
+          .map((part) => part?.trim())
+          .filter(Boolean)
+          .join(' · ') ||
+        '',
+    },
   ].filter((item) => item.value.length > 0);
 
   const facts: Array<{ label: string; value: ReactNode }> = [
@@ -1427,15 +1453,19 @@ function BayDetailPanel({ job, canQuote }: { job: StaffJobCard; canQuote: boolea
 }
 
 export function KanbanPage() {
+  const { catalog: inspectionCatalog } = useInspectionCatalog();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   // Điều phối khoang (kéo thẻ đổi trạng thái) thuộc quản đốc — vai trò khác chỉ xem.
   const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
   const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
-  // BE hiện chỉ cho ROLE_ADMIN gọi PATCH /admin/service-bays/{id}/active.
   const canManageBays =
-    user?.roles.some((role) => ['ADMIN', 'SYSTEM_ADMIN'].includes(role.replace(/^ROLE_/, '').toUpperCase())) ?? false;
+    user?.roles.some((role) =>
+      ['FOREMAN_QC', 'SERVICE_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(
+        role.replace(/^ROLE_/i, '').toUpperCase(),
+      ),
+    ) ?? false;
   const [dragging, setDragging] = useState<string | null>(null);
   const [bayDetail, setBayDetail] = useState<string | null>(null);
   const [technicianPanelOpen, setTechnicianPanelOpen] = useState(false);
@@ -1744,8 +1774,11 @@ export function KanbanPage() {
                     const urgent = isUrgentJob(job);
                     const technicianNames = job.technicianNames ?? [];
                     const flow = parseFlowMeta(job.initialSymptoms).meta;
-                    const inspectionPkg = inspectionPackageOf(flow.inspectionPackage);
-                    const inspectionOnly = flow.resolution === 'INSPECTION_ONLY';
+                    const inspectionPkg = inspectionPackageOf(
+                      job.inspectionPackageCode ?? flow.inspectionPackage,
+                      inspectionCatalog,
+                    );
+                    const inspectionOnly = (job.resolution ?? flow.resolution) === 'INSPECTION_ONLY';
                     const ownerName = technicianNames[0] ?? job.advisorName ?? 'Chưa phân công';
                     const deadline = promisedDeadline(job);
                     return (
