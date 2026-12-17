@@ -5,6 +5,7 @@ import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.client.VehicleInfo;
 import com.mekong.sales.client.WorkshopPreDeliveryClient;
 import com.mekong.sales.client.WorkshopPutAccessoryPayload;
+import com.mekong.sales.client.WorkshopSubmitAck;
 import com.mekong.sales.client.WorkshopSummarySnapshot;
 import com.mekong.sales.dto.request.CancelPreDeliveryAccessoryRequest;
 import com.mekong.sales.dto.request.CreatePreDeliveryAccessoryRequest;
@@ -197,8 +198,7 @@ class PreDeliveryAccessoryServiceTest {
 
         when(workshopClient.putRequest(eq(req.getId()), any(), any()))
                 .thenThrow(new PreDeliveryAccessoryException(503, "WORKSHOP_SERVICE_UNAVAILABLE"))
-                .thenAnswer(inv -> summary(req.getId(), contractId, 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED",
-                        false, null, null, null, null, null));
+                .thenAnswer(inv -> ack(req.getId(), contractId, 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED"));
 
         assertCode(() -> service.submit(req.getId(), "idem-1"), 503, "WORKSHOP_SERVICE_UNAVAILABLE");
         UUID firstOpId = storedOp[0].getId();
@@ -209,7 +209,150 @@ class PreDeliveryAccessoryServiceTest {
         assertThat(retried.controlState()).isEqualTo("SUBMITTED");
         assertThat(retried.requestVersion()).isEqualTo(1);
         assertThat(retried.submitOperationId()).isEqualTo(firstOpId);
+        assertThat(retried.lastEventSequence()).isZero();
+        assertThat(retried.workshopConfirmation()).isNull();
+        assertThat(retried.sourcedPricing()).isNull();
+        assertThat(retried.qcStatus()).isNull();
+        assertThat(retried.handoverGateSatisfied()).isFalse();
+        assertThat(req.getLastSummarySnapshot()).isNull();
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUCCEEDED);
+        assertThat(storedOp[0].getResponseSnapshot()).isNotNull();
         verify(workshopClient, times(2)).putRequest(eq(req.getId()), eq(firstOpId), any());
+    }
+
+    @Test
+    void submitAckDoesNotOpenGateOrSynthesizeSummaryEvenWhenAckCarriesSequenceOrStatus() {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        String hash = PreDeliveryWorkItemsHasher.hash(req.getId(), 1, contractId, VIN,
+                List.of(new PreDeliveryWorkItemsHasher.WorkItemHashInput(item.getId(), "ACC-01", 1, true)));
+        ReflectionTestUtils.setField(req, "workItemsHash", hash);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+
+        final PreDeliveryAccessoryOperation[] storedOp = new PreDeliveryAccessoryOperation[1];
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(any(), any(), any())).thenReturn(Optional.empty());
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            storedOp[0] = inv.getArgument(0);
+            return storedOp[0];
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedOp[0]));
+
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenReturn(ack(req.getId(), contractId, 1, hash, 9L, "CONFIRMED", "COMPLETED"));
+
+        var res = service.submit(req.getId(), "idem-ack-only");
+        assertThat(res.controlState()).isEqualTo("SUBMITTED");
+        assertThat(res.lastEventSequence()).isZero();
+        assertThat(res.workshopConfirmation()).isNull();
+        assertThat(res.workshopExecutionStatus()).isNull();
+        assertThat(res.handoverGateSatisfied()).isFalse();
+        assertThat(req.getLastSummarySnapshot()).isNull();
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUCCEEDED);
+    }
+
+    @Test
+    void submitAcceptsMinimalAckWithoutContractIdOrVin() {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        String hash = PreDeliveryWorkItemsHasher.hash(req.getId(), 1, contractId, VIN,
+                List.of(new PreDeliveryWorkItemsHasher.WorkItemHashInput(item.getId(), "ACC-01", 1, true)));
+        ReflectionTestUtils.setField(req, "workItemsHash", hash);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+
+        final PreDeliveryAccessoryOperation[] storedOp = new PreDeliveryAccessoryOperation[1];
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(any(), any(), any())).thenReturn(Optional.empty());
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            storedOp[0] = inv.getArgument(0);
+            return storedOp[0];
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedOp[0]));
+
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenReturn(new WorkshopSubmitAck(
+                        req.getId(), 1, hash, null, null, null,
+                        "PENDING_CONFIRMATION", "RECEIVED", OffsetDateTime.now(ZoneOffset.UTC)));
+
+        var res = service.submit(req.getId(), "idem-minimal-ack");
+        assertThat(res.controlState()).isEqualTo("SUBMITTED");
+        assertThat(res.handoverGateSatisfied()).isFalse();
+        assertThat(req.getLastSummarySnapshot()).isNull();
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUCCEEDED);
+    }
+
+    @Test
+    void submitRejectsNullMalformedAndMismatchedAckCommitsOutcomeBeforeThrowAndAllowsSync() {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        String hash = PreDeliveryWorkItemsHasher.hash(req.getId(), 1, contractId, VIN,
+                List.of(new PreDeliveryWorkItemsHasher.WorkItemHashInput(item.getId(), "ACC-01", 1, true)));
+        ReflectionTestUtils.setField(req, "workItemsHash", hash);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+
+        final PreDeliveryAccessoryOperation[] storedOp = new PreDeliveryAccessoryOperation[1];
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(any(), any(), any())).thenReturn(Optional.empty());
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            storedOp[0] = inv.getArgument(0);
+            return storedOp[0];
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedOp[0]));
+
+        // 1. Null ACK -> TX1 + TX2 both commit before exception is thrown; never rollback
+        when(workshopClient.putRequest(eq(req.getId()), any(), any())).thenReturn(null);
+        assertCode(() -> service.submit(req.getId(), "idem-null"), 502, "WORKSHOP_INVALID_ACK");
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL);
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMIT_PENDING);
+        verify(txManager, times(2)).commit(any());
+        verify(txManager, never()).rollback(any());
+
+        // 2. Malformed ACK (blank workItemsHash)
+        ReflectionTestUtils.setField(req, "controlState", PreDeliveryControlState.DRAFT);
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenReturn(ack(req.getId(), contractId, 1, "   ", 1L, "PENDING_CONFIRMATION", "RECEIVED"));
+        assertCode(() -> service.submit(req.getId(), "idem-malformed"), 502, "WORKSHOP_INVALID_ACK");
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL);
+
+        // 3. Optional vin provided but blank -> 502 invalid ACK
+        ReflectionTestUtils.setField(req, "controlState", PreDeliveryControlState.DRAFT);
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenReturn(new WorkshopSubmitAck(
+                        req.getId(), 1, hash, contractId, "   ", 1L,
+                        "PENDING_CONFIRMATION", "RECEIVED", OffsetDateTime.now(ZoneOffset.UTC)));
+        assertCode(() -> service.submit(req.getId(), "idem-blank-vin"), 502, "WORKSHOP_INVALID_ACK");
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL);
+
+        // 4. Optional contractId provided but wrong -> 409 mismatch
+        ReflectionTestUtils.setField(req, "controlState", PreDeliveryControlState.DRAFT);
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenReturn(ack(req.getId(), UUID.randomUUID(), 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED"));
+        assertCode(() -> service.submit(req.getId(), "idem-wrong-contract"), 409, "WORKSHOP_ACK_MISMATCH");
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL);
+
+        // 5. Optional vin provided but wrong -> 409 mismatch
+        ReflectionTestUtils.setField(req, "controlState", PreDeliveryControlState.DRAFT);
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenReturn(new WorkshopSubmitAck(
+                        req.getId(), 1, hash, contractId, "MR0BA8CD4N0099999", 1L,
+                        "PENDING_CONFIRMATION", "RECEIVED", OffsetDateTime.now(ZoneOffset.UTC)));
+        assertCode(() -> service.submit(req.getId(), "idem-wrong-vin"), 409, "WORKSHOP_ACK_MISMATCH");
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL);
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMIT_PENDING);
+        verify(txManager, never()).rollback(any());
+
+        // 6. sync() still reconciles SUBMIT_PENDING after failed ACK
+        when(workshopClient.getSummary(req.getId())).thenReturn(summary(
+                req.getId(), contractId, 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED",
+                false, null, null, null, null, null));
+        var synced = service.sync(req.getId());
+        assertThat(synced.controlState()).isEqualTo("SUBMITTED");
     }
 
     @Test
@@ -234,13 +377,52 @@ class PreDeliveryAccessoryServiceTest {
 
         when(workshopClient.putRequest(eq(req.getId()), any(), any())).thenAnswer(inv -> {
             req.markCancelledLocal("Huy trong luc cho ACK");
-            return summary(req.getId(), contractId, 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED",
-                    false, null, null, null, null, null);
+            return ack(req.getId(), contractId, 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED");
         });
 
         var result = service.submit(req.getId(), "idem-late");
         assertThat(result.controlState()).isEqualTo("CANCELLED");
         assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUPERSEDED);
+    }
+
+    @Test
+    void lateSubmitAckDoesNotResurrectCancelPendingAndLateErrorDoesNotDowngradeTerminalOp() {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        String hash = PreDeliveryWorkItemsHasher.hash(req.getId(), 1, contractId, VIN,
+                List.of(new PreDeliveryWorkItemsHasher.WorkItemHashInput(item.getId(), "ACC-01", 1, true)));
+        ReflectionTestUtils.setField(req, "workItemsHash", hash);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+
+        final PreDeliveryAccessoryOperation[] storedOp = new PreDeliveryAccessoryOperation[1];
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(any(), any(), any())).thenReturn(Optional.empty());
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            storedOp[0] = inv.getArgument(0);
+            return storedOp[0];
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedOp[0]));
+
+        UUID cancelOpId = UUID.randomUUID();
+        when(workshopClient.putRequest(eq(req.getId()), any(), any())).thenAnswer(inv -> {
+            req.markCancelPending(cancelOpId);
+            return ack(req.getId(), contractId, 1, hash, 1L, "PENDING_CONFIRMATION", "RECEIVED");
+        });
+
+        var result = service.submit(req.getId(), "idem-late-pending");
+        assertThat(result.controlState()).isEqualTo("CANCEL_PENDING");
+        assertThat(result.cancelOperationId()).isEqualTo(cancelOpId);
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUPERSEDED);
+
+        // Late error after operation already reached SUPERSEDED or SUCCEEDED must not downgrade status
+        ReflectionTestUtils.invokeMethod(service, "markRetryableFailure", storedOp[0].getId(), 503, "LATE_TIMEOUT");
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUPERSEDED);
+
+        storedOp[0].markSucceeded(200, null);
+        ReflectionTestUtils.invokeMethod(service, "markTerminalFailure", storedOp[0].getId(), 400, "LATE_400", null);
+        assertThat(storedOp[0].getStatus()).isEqualTo(PreDeliveryOperationStatus.SUCCEEDED);
     }
 
     @Test
@@ -584,6 +766,26 @@ class PreDeliveryAccessoryServiceTest {
         req.setAgreementMetadata(MAPPER.readTree("{\"signed\":true}"));
         req.setItems(List.of(item));
         return req;
+    }
+
+    private static WorkshopSubmitAck ack(
+            UUID salesRequestId,
+            UUID contractId,
+            int requestVersion,
+            String workItemsHash,
+            Long eventSequence,
+            String confirmationStatus,
+            String executionStatus) {
+        return new WorkshopSubmitAck(
+                salesRequestId,
+                requestVersion,
+                workItemsHash,
+                contractId,
+                VIN,
+                eventSequence,
+                confirmationStatus,
+                executionStatus,
+                OffsetDateTime.now(ZoneOffset.UTC));
     }
 
     private static WorkshopSummarySnapshot summary(

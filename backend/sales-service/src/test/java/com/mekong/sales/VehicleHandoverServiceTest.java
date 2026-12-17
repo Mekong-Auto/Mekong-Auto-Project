@@ -266,12 +266,19 @@ class VehicleHandoverServiceTest {
         ReflectionTestUtils.setField(req, "workshopExecutionStatus", "COMPLETED");
         ReflectionTestUtils.setField(req, "mandatoryItemsCompleted", true);
         ReflectionTestUtils.setField(req, "qcStatus", "PASSED");
+        ReflectionTestUtils.setField(req, "jobCardId", UUID.randomUUID());
         ReflectionTestUtils.setField(req, "qcInspectionId", UUID.randomUUID());
         ReflectionTestUtils.setField(req, "qcInspectedAt", OffsetDateTime.now());
         ReflectionTestUtils.setField(req, "verifiedVersion", 1);
         ReflectionTestUtils.setField(req, "verifiedWorkItemsHash", "sha256:mismatch");
 
         assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORIES_NOT_READY");
+
+        // Missing jobCardId even when QC and hash match -> must still block
+        ReflectionTestUtils.setField(req, "verifiedWorkItemsHash", "sha256:abc");
+        ReflectionTestUtils.setField(req, "jobCardId", null);
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORIES_NOT_READY");
+
         verify(reservations, never()).lockById(any());
     }
 
@@ -365,6 +372,7 @@ class VehicleHandoverServiceTest {
         ReflectionTestUtils.setField(req, "workshopExecutionStatus", "COMPLETED");
         ReflectionTestUtils.setField(req, "mandatoryItemsCompleted", true);
         ReflectionTestUtils.setField(req, "qcStatus", "PASSED");
+        ReflectionTestUtils.setField(req, "jobCardId", UUID.randomUUID());
         ReflectionTestUtils.setField(req, "qcInspectionId", UUID.randomUUID());
         ReflectionTestUtils.setField(req, "qcInspectedAt", OffsetDateTime.now());
         ReflectionTestUtils.setField(req, "verifiedVersion", 1);
@@ -396,6 +404,7 @@ class VehicleHandoverServiceTest {
         ReflectionTestUtils.setField(req, "workshopExecutionStatus", "COMPLETED");
         ReflectionTestUtils.setField(req, "mandatoryItemsCompleted", true);
         ReflectionTestUtils.setField(req, "qcStatus", "PASSED");
+        ReflectionTestUtils.setField(req, "jobCardId", UUID.randomUUID());
         ReflectionTestUtils.setField(req, "qcInspectionId", UUID.randomUUID());
         ReflectionTestUtils.setField(req, "qcInspectedAt", OffsetDateTime.now());
         ReflectionTestUtils.setField(req, "verifiedVersion", 1);

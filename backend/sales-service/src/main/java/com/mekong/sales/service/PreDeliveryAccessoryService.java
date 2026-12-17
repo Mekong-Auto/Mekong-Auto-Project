@@ -9,6 +9,7 @@ import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.client.WorkshopCancelAccessoryPayload;
 import com.mekong.sales.client.WorkshopPreDeliveryClient;
 import com.mekong.sales.client.WorkshopPutAccessoryPayload;
+import com.mekong.sales.client.WorkshopSubmitAck;
 import com.mekong.sales.client.WorkshopSummarySnapshot;
 import com.mekong.sales.dto.request.CancelPreDeliveryAccessoryRequest;
 import com.mekong.sales.dto.request.CreatePreDeliveryAccessoryRequest;
@@ -255,9 +256,9 @@ public class PreDeliveryAccessoryService {
             throw new PreDeliveryAccessoryException(503, "WORKSHOP_SERVICE_UNAVAILABLE");
         }
 
-        WorkshopSummarySnapshot summary;
+        WorkshopSubmitAck ack;
         try {
-            summary = client.putRequest(salesRequestId, plan.operationId(), plan.payload());
+            ack = client.putRequest(salesRequestId, plan.operationId(), plan.payload());
         } catch (PreDeliveryAccessoryException ex) {
             if (ex.getStatus() >= 500 || ex.getStatus() == 401 || ex.getStatus() == 408) {
                 tx.executeWithoutResult(status -> markRetryableFailure(
@@ -273,7 +274,11 @@ public class PreDeliveryAccessoryService {
             throw new PreDeliveryAccessoryException(503, "WORKSHOP_SERVICE_UNAVAILABLE");
         }
 
-        return tx.execute(status -> applySubmitAck(salesRequestId, plan.operationId(), summary));
+        SubmitAckOutcome outcome = tx.execute(status -> applySubmitAck(salesRequestId, plan.operationId(), ack));
+        if (outcome.failure() != null) {
+            throw outcome.failure();
+        }
+        return outcome.response();
     }
 
     public PreDeliveryAccessoryResponse sync(UUID salesRequestId) {
@@ -472,10 +477,10 @@ public class PreDeliveryAccessoryService {
         return new SubmitDispatchPlan(operationId, payload, null);
     }
 
-    private PreDeliveryAccessoryResponse applySubmitAck(
+    private SubmitAckOutcome applySubmitAck(
             UUID salesRequestId,
             UUID operationId,
-            WorkshopSummarySnapshot summary) {
+            WorkshopSubmitAck ack) {
         UUID contractId = requests.findById(salesRequestId)
                 .map(PreDeliveryAccessoryRequest::getContractId)
                 .orElseThrow(() -> new PreDeliveryAccessoryException(404, "PRE_DELIVERY_ACCESSORY_NOT_FOUND"));
@@ -495,20 +500,45 @@ public class PreDeliveryAccessoryService {
         if (req.getControlState() == PreDeliveryControlState.CANCEL_PENDING
                 || req.getControlState() == PreDeliveryControlState.CANCELLED
                 || req.getRequestVersion() != op.getRequestVersion()) {
-            op.markSuperseded(200, summary);
+            op.markSuperseded(200, ack == null ? null : canonicalNode(ack));
             operations.saveAndFlush(op);
-            return toResponse(req, currentItems);
+            return new SubmitAckOutcome(toResponse(req, currentItems), null);
         }
 
-        if (summary != null) {
-            validateAndApplySummary(req, summary);
+        PreDeliveryAccessoryException ackError = validateSubmitAck(req, ack);
+        if (ackError != null) {
+            // Persist terminal ACK failure and commit TX2 before throwing to caller;
+            // keep SUBMIT_PENDING so sync() can reconcile if Workshop already accepted the request.
+            op.markTerminalFailure(ackError.getStatus(), ackError.getCode(), ack == null ? null : canonicalNode(ack));
+            operations.saveAndFlush(op);
+            return new SubmitAckOutcome(null, ackError);
         }
+
         req.markSubmitted();
-        op.markSucceeded(200, summary);
+        op.markSucceeded(200, canonicalNode(ack));
         operations.saveAndFlush(op);
         PreDeliveryAccessoryRequest saved = requests.saveAndFlush(req);
         entityManager.refresh(saved);
-        return toResponse(saved, currentItems);
+        return new SubmitAckOutcome(toResponse(saved, currentItems), null);
+    }
+
+    private static PreDeliveryAccessoryException validateSubmitAck(
+            PreDeliveryAccessoryRequest req,
+            WorkshopSubmitAck ack) {
+        if (ack == null
+                || ack.salesRequestId() == null
+                || ack.workItemsHash() == null || ack.workItemsHash().isBlank()
+                || (ack.vin() != null && ack.vin().isBlank())) {
+            return new PreDeliveryAccessoryException(502, "WORKSHOP_INVALID_ACK");
+        }
+        if (!Objects.equals(req.getId(), ack.salesRequestId())
+                || ack.requestVersion() != req.getRequestVersion()
+                || !Objects.equals(req.getWorkItemsHash(), ack.workItemsHash())
+                || (ack.contractId() != null && !Objects.equals(req.getContractId(), ack.contractId()))
+                || (ack.vin() != null && !Objects.equals(req.getVin(), ack.vin()))) {
+            return new PreDeliveryAccessoryException(409, "WORKSHOP_ACK_MISMATCH");
+        }
+        return null;
     }
 
     private PreDeliveryAccessoryResponse validateSyncEligible(UUID salesRequestId, CurrentActor actor) {
@@ -694,7 +724,7 @@ public class PreDeliveryAccessoryService {
 
         if (req.getControlState() == PreDeliveryControlState.CANCELLED) {
             if (op.getStatus() != PreDeliveryOperationStatus.SUCCEEDED) {
-                op.markSuperseded(200, summary);
+                op.markSuperseded(200, summary == null ? null : canonicalNode(summary));
                 operations.saveAndFlush(op);
             }
             return toResponse(req, currentItems);
@@ -707,7 +737,7 @@ public class PreDeliveryAccessoryService {
                 validateAndApplySummary(req, summary);
             }
         }
-        op.markSucceeded(200, summary);
+        op.markSucceeded(200, summary == null ? null : canonicalNode(summary));
         operations.saveAndFlush(op);
         PreDeliveryAccessoryRequest saved = requests.saveAndFlush(req);
         entityManager.refresh(saved);
@@ -802,7 +832,7 @@ public class PreDeliveryAccessoryService {
                     || op.getStatus() == PreDeliveryOperationStatus.SUPERSEDED) {
                 return;
             }
-            op.markTerminalFailure(httpStatus, errorCode, snapshot);
+            op.markTerminalFailure(httpStatus, errorCode, snapshot == null ? null : canonicalNode(snapshot));
             operations.saveAndFlush(op);
         });
     }
@@ -1056,6 +1086,11 @@ public class PreDeliveryAccessoryService {
             UUID operationId,
             WorkshopPutAccessoryPayload payload,
             PreDeliveryAccessoryResponse alreadyCompletedResponse) {
+    }
+
+    private record SubmitAckOutcome(
+            PreDeliveryAccessoryResponse response,
+            PreDeliveryAccessoryException failure) {
     }
 
     private record CancelDispatchPlan(

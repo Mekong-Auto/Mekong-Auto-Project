@@ -7,7 +7,7 @@ import java.util.UUID;
  * Implementations must run outside DB transactions and return unavailable when not configured.
  */
 public interface WorkshopPreDeliveryClient {
-    WorkshopSummarySnapshot putRequest(UUID salesRequestId, UUID operationId, WorkshopPutAccessoryPayload payload);
+    WorkshopSubmitAck putRequest(UUID salesRequestId, UUID operationId, WorkshopPutAccessoryPayload payload);
 
     WorkshopSummarySnapshot getSummary(UUID salesRequestId);
 

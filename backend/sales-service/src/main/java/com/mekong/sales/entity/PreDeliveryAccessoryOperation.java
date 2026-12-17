@@ -1,7 +1,6 @@
 package com.mekong.sales.entity;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.mekong.sales.client.WorkshopSummarySnapshot;
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -48,7 +47,7 @@ public class PreDeliveryAccessoryOperation implements Persistable<UUID> {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "response_snapshot", columnDefinition = "jsonb")
-    private WorkshopSummarySnapshot responseSnapshot;
+    private JsonNode responseSnapshot;
 
     @Column(name = "created_by", nullable = false, updatable = false)
     private UUID createdBy;
@@ -108,12 +107,12 @@ public class PreDeliveryAccessoryOperation implements Persistable<UUID> {
     public PreDeliveryOperationStatus getStatus() { return status; }
     public Integer getHttpStatus() { return httpStatus; }
     public String getErrorCode() { return errorCode; }
-    public WorkshopSummarySnapshot getResponseSnapshot() { return responseSnapshot; }
+    public JsonNode getResponseSnapshot() { return responseSnapshot; }
     public UUID getCreatedBy() { return createdBy; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
 
-    public void markSucceeded(int httpStatus, WorkshopSummarySnapshot snapshot) {
+    public void markSucceeded(int httpStatus, JsonNode snapshot) {
         this.status = PreDeliveryOperationStatus.SUCCEEDED;
         this.httpStatus = httpStatus;
         this.errorCode = null;
@@ -126,14 +125,14 @@ public class PreDeliveryAccessoryOperation implements Persistable<UUID> {
         this.errorCode = errorCode;
     }
 
-    public void markTerminalFailure(Integer httpStatus, String errorCode, WorkshopSummarySnapshot snapshot) {
+    public void markTerminalFailure(Integer httpStatus, String errorCode, JsonNode snapshot) {
         this.status = PreDeliveryOperationStatus.FAILED_TERMINAL;
         this.httpStatus = httpStatus;
         this.errorCode = errorCode;
         this.responseSnapshot = snapshot;
     }
 
-    public void markSuperseded(int httpStatus, WorkshopSummarySnapshot snapshot) {
+    public void markSuperseded(int httpStatus, JsonNode snapshot) {
         this.status = PreDeliveryOperationStatus.SUPERSEDED;
         this.httpStatus = httpStatus;
         this.responseSnapshot = snapshot;

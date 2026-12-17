@@ -347,7 +347,7 @@ public class PreDeliveryAccessoryRequest implements Persistable<UUID> {
         if (!"PASSED".equalsIgnoreCase(qcStatus)) {
             return false;
         }
-        if (qcInspectionId == null || qcInspectedAt == null) {
+        if (jobCardId == null || qcInspectionId == null || qcInspectedAt == null) {
             return false;
         }
         if (verifiedVersion == null || verifiedVersion != requestVersion) {

@@ -9,7 +9,7 @@ import java.util.UUID;
  */
 public final class UnavailableWorkshopPreDeliveryClient implements WorkshopPreDeliveryClient {
     @Override
-    public WorkshopSummarySnapshot putRequest(
+    public WorkshopSubmitAck putRequest(
             UUID salesRequestId,
             UUID operationId,
             WorkshopPutAccessoryPayload payload) {
