@@ -1021,3 +1021,72 @@ test('KTV updates technician notes with notes-only payload and Advisor sends DRA
   assert.equal(sentQuote.sentAt, '2026-12-16T10:00:00+07:00');
   assert.equal(sentQuote.totalInspectionFee, 250000);
 });
+
+test('Workshop technician maps enriched BE-16-06 task list fields, skips redundant vehicle lookups, and preserves fields across PATCH', async () => {
+  const localTechId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  const enrichedCardId = '11111111-1111-4111-8111-111111111201';
+  const taskId = '22222222-2222-4222-8222-222222222201';
+  const enrichedVin = 'RL4BZ3CDX00000036';
+  const enrichedRow = {
+    id: taskId,
+    jobCardId: enrichedCardId,
+    technicianId: localTechId,
+    bayId: 4,
+    bayNumber: 'BAY-04',
+    taskName: 'Bảo dưỡng phanh 20.000 km',
+    operationCode: 'PM-20K',
+    standardLaborHours: 1.5,
+    hourlyRate: 350000,
+    status: 'DISPATCHED',
+    vehicleModel: 'Toyota Corolla Cross 1.8HEV',
+    licensePlate: '51A-888.99',
+    vin: enrichedVin,
+    jobCardNumber: 'JC-2026-0888',
+    customerName: 'Nguyễn Minh Quân',
+  };
+  let vehicleLookups = 0;
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', ({ method, url }) => {
+    if (url === '/services/job-cards/technician-tasks') return [enrichedRow];
+    if (url === `/services/job-cards/${enrichedCardId}`) {
+      return { id: enrichedCardId, jobCardNumber: 'JC-2026-0888', vin: enrichedVin, status: 'IN_PROGRESS', intakeOdometer: 20150, fuelLevel: 'THREE_QUARTERS', intakePhotos: [] };
+    }
+    if (url.startsWith('/services/vehicles/')) {
+      vehicleLookups += 1;
+      return { vin: enrichedVin, licensePlate: 'SHOULD-NOT-CALL' };
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${enrichedCardId}/tasks/${taskId}/status`) {
+      // PATCH response intentionally omits enriched fields (raw JobTask payload)
+      return { id: taskId, jobCardId: enrichedCardId, technicianId: localTechId, taskName: enrichedRow.taskName, standardLaborHours: 1.5, hourlyRate: 350000, status: 'IN_PROGRESS', startedAt: '2026-12-17T09:15:00' };
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${enrichedCardId}/tasks/${taskId}`) {
+      return { id: taskId, jobCardId: enrichedCardId, technicianId: localTechId, taskName: enrichedRow.taskName, standardLaborHours: 1.5, hourlyRate: 350000, status: 'IN_PROGRESS', notes: 'Đã vệ sinh cụm phanh' };
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [summary] = await tech.getTechnicianTasks();
+  assert.equal(summary.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(summary.license_plate, '51A-888.99');
+  assert.equal(summary.vin, enrichedVin);
+  assert.equal(summary.job_card_number, 'JC-2026-0888');
+  assert.equal(summary.customer_name, 'Nguyễn Minh Quân');
+
+  const [detailed] = await tech.getTaskDetails([summary]);
+  assert.equal(vehicleLookups, 0);
+  assert.equal(detailed.license_plate, '51A-888.99');
+  assert.equal(detailed.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(detailed.customer_name, 'Nguyễn Minh Quân');
+  assert.equal(detailed.mileage_at_intake, 20150);
+
+  const started = await tech.updateTaskStatus(detailed, 'IN_PROGRESS');
+  assert.equal(started.license_plate, '51A-888.99');
+  assert.equal(started.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(started.job_card_number, 'JC-2026-0888');
+  assert.equal(started.customer_name, 'Nguyễn Minh Quân');
+
+  const noted = await tech.updateTaskNotes(started, 'Đã vệ sinh cụm phanh');
+  assert.equal(noted.notes, 'Đã vệ sinh cụm phanh');
+  assert.equal(noted.license_plate, '51A-888.99');
+  assert.equal(noted.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+});

@@ -22,6 +22,8 @@ export type TechnicianJobTask = JobTask & {
   mileage_at_intake?: number;
   fuel_level?: string;
   job_card_status?: string;
+  vehicle_model?: string;
+  customer_name?: string;
 };
 
 /**

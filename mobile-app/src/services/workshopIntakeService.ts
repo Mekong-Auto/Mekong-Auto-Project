@@ -147,6 +147,11 @@ export type WorkshopJobTask = {
   status: JobTaskStatus;
   startedAt?: string | null;
   finishedAt?: string | null;
+  vehicleModel?: string | null;
+  licensePlate?: string | null;
+  vin?: string | null;
+  jobCardNumber?: string | null;
+  customerName?: string | null;
 };
 
 const taskStatuses: readonly JobTaskStatus[] = [

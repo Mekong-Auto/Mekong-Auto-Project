@@ -503,6 +503,8 @@ function TechnicianWorkScreen() {
           task.task_name,
           bayLabel(task),
           task.license_plate ?? '',
+          task.vehicle_model ?? '',
+          task.customer_name ?? '',
           task.vin ?? '',
           task.job_card_number ?? '',
           task.operation_code ?? '',
@@ -694,6 +696,11 @@ function TechnicianWorkScreen() {
 
         <View style={styles.vehicleRow}>
           <Text accessibilityRole="header" style={styles.taskHeading}>{task.task_name}</Text>
+          {(task.vehicle_model || task.customer_name) && (
+            <Text style={styles.vehicleMetaLine} numberOfLines={1}>
+              {[task.vehicle_model, task.customer_name].filter(Boolean).join(' · ')}
+            </Text>
+          )}
           {!task.license_plate && <Text style={styles.plateText}>Chưa cấp biển số</Text>}
         </View>
 
@@ -1012,7 +1019,7 @@ function TechnicianWorkScreen() {
         <Ionicons name="search-outline" size={18} color={COLORS.muted} accessible={false} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Tìm khoang (BAY), biển số, mã phiếu, hạng mục..."
+          placeholder="Tìm khoang (BAY), biển số, dòng xe, mã phiếu, VIN..."
           placeholderTextColor={COLORS.placeholder}
           value={searchQuery}
           onChangeText={(value) => {
@@ -1413,6 +1420,12 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     letterSpacing: -0.45,
     color: COLORS.ink,
+  },
+  vehicleMetaLine: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.peacockDark,
+    marginTop: 4,
   },
   plateText: {
     fontFamily: FONTS.semibold,
