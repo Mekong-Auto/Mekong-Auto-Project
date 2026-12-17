@@ -14,6 +14,7 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -148,6 +149,36 @@ class ServiceQuotationServiceTest {
                 jobCardId, BigDecimal.ONE, BigDecimal.ONE);
 
         assertEquals(new BigDecimal("2.00"), quotation.getGrandTotal());
+    }
+
+    @Test
+    void customerCannotReadDraftQuotationButStaffVisibilityIsUnchanged() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        ServiceQuotation draft = new ServiceQuotation();
+        draft.setId(UUID.randomUUID());
+        draft.setJobCardId(jobCardId);
+        draft.setStatus("DRAFT");
+        ServiceQuotation sent = new ServiceQuotation();
+        sent.setId(UUID.randomUUID());
+        sent.setJobCardId(jobCardId);
+        sent.setStatus("SENT_TO_CUSTOMER");
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setCustomerId(customerId);
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(card));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(draft, sent));
+        when(quotationRepository.findById(draft.getId())).thenReturn(Optional.of(draft));
+        when(quotationRepository.findById(sent.getId())).thenReturn(Optional.of(sent));
+
+        assertEquals(List.of(sent), service.getByJobCard(jobCardId, customerId));
+        assertEquals(List.of(draft, sent), service.getByJobCard(jobCardId, null));
+        assertEquals(sent, service.getById(sent.getId(), customerId));
+        assertEquals(draft, service.getById(draft.getId(), null));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.getById(draft.getId(), customerId));
+        assertEquals("QUOTATION_NOT_FOUND", exception.getCode());
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
     }
 
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {

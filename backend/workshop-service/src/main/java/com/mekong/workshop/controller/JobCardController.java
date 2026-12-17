@@ -11,6 +11,7 @@ import com.mekong.workshop.dto.JobCardFromReceptionRequest;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
 import com.mekong.workshop.dto.JobCardDispatchResponse;
 import com.mekong.workshop.dto.JobCardUpdateRequest;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
@@ -21,6 +22,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -84,6 +86,16 @@ public class JobCardController {
             @Valid @RequestBody JobCardDispatchRequest request,
             Authentication authentication) {
         return jobCardService.dispatch(id, request, authentication.getName());
+    }
+
+    @PatchMapping("/{id}/inspection-selection")
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','FOREMAN_QC')")
+    public JobCardResponse updateInspectionSelection(
+            @PathVariable(name = "id") UUID id,
+            @Valid @RequestBody InspectionSelectionRequest request,
+            Authentication authentication) {
+        return jobCardResponseMapper.toResponse(
+                jobCardService.updateInspectionSelection(id, request, authentication.getName()));
     }
 
     @GetMapping("/technician-tasks")

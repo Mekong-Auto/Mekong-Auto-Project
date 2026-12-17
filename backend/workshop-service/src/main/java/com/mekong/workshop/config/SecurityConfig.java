@@ -65,6 +65,23 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/services/pre-delivery-accessories/*")
+                                .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/pre-delivery-accessories/*")
+                                .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "SERVICE_ADVISOR",
+                                        "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",
+                                        "MANAGER", "GM", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/services/pre-delivery-accessories/*/cancel")
+                                .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/services/pre-delivery-accessories/*/evaluate-pricing",
+                                "/api/v1/services/pre-delivery-accessories/*/confirm",
+                                "/api/v1/services/pre-delivery-accessories/*/request-revision",
+                                "/api/v1/services/pre-delivery-accessories/*/reject",
+                                "/api/v1/services/pre-delivery-accessories/*/sync-execution")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
+                                        "GENERAL_MANAGER", "MANAGER", "GM", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/admin/service-bays/*/active")
                                 .hasAnyRole("FOREMAN_QC", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER")
@@ -233,6 +250,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/dispatch")
                                 .hasAnyRole("FOREMAN_QC", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/api/v1/services/job-cards/*/inspection-selection")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/checkout").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/handover", "/api/v1/services/job-cards/*/complete")
                                 .hasRole("SERVICE_ADVISOR")
@@ -260,10 +280,13 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.PATCH,
-                                "/api/v1/services/job-cards/*/inspection-reports/*/items/*",
-                                "/api/v1/services/job-cards/*/inspection-reports/*/foreman-accept")
+                                "/api/v1/services/job-cards/*/inspection-reports/*/items/*")
                                 .hasAnyRole("TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
                                         "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/api/v1/services/job-cards/*/inspection-reports/*/foreman-accept")
+                                .hasAnyRole("FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",
+                                        "MANAGER", "GM")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-photos")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-images")
@@ -283,6 +306,10 @@ public class SecurityConfig {
                                         "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",
                                         "SERVICE_MANAGER")
 
+                        .requestMatchers("/api/v1/services/**", "/api/v1/job-cards/**")
+                                .hasAnyRole("USER", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
+                                        "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST",
+                                        "MANAGER", "GM", "SERVICE_MANAGER")
                         .anyRequest().authenticated());
         if (!production) {
             http.httpBasic(Customizer.withDefaults());
@@ -326,7 +353,7 @@ public class SecurityConfig {
                 }
                 if (Set.of("USER", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "ADMIN",
                         "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST", "MANAGER", "GM",
-                        "SERVICE_MANAGER")
+                        "SERVICE_MANAGER", "CAR_SALES_STAFF", "SALES_MANAGER")
                         .contains(normalized)) {
                     authorities.add(new SimpleGrantedAuthority("ROLE_" + normalized));
                 }
@@ -375,7 +402,8 @@ public class SecurityConfig {
         }
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
+        configuration.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "Accept", "Origin", "Idempotency-Key"));
         configuration.setExposedHeaders(List.of("X-Total-Count", "X-Page", "X-Page-Size", "X-Total-Pages"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

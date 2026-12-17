@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardListResponse;
 import com.mekong.workshop.entity.CustomerVehicle;
@@ -48,7 +49,7 @@ class JobCardResponseMapperTest {
     private final MinioStorageService minioStorageService = mock(MinioStorageService.class);
     private final JobCardResponseMapper mapper = new JobCardResponseMapper(
             taskRepository, customerVehicleRepository, bayRepository, personnelRepository, historyRepository,
-            quotationRepository, intakePhotoRepository, minioStorageService);
+            quotationRepository, intakePhotoRepository, minioStorageService, new ObjectMapper());
 
     @Test
     void mapsPromisedTimeBayPersonnelNamesAndStatusHistory() {
@@ -88,6 +89,28 @@ class JobCardResponseMapperTest {
         assertEquals("INTAKE", response.statusHistory().get(0).status());
         assertEquals(promisedAt.minusHours(1).atOffset(VIETNAM_OFFSET), response.statusHistory().get(0).changedAt());
         assertEquals("advisor", response.statusHistory().get(0).changedBy());
+    }
+
+    @Test
+    void mapsInspectionSystemsForDetailAndListAndDefaultsMissingSelectionsToEmptyLists() {
+        JobCard card = new JobCard();
+        card.setId(UUID.randomUUID());
+        card.setVin("RL4BZ3CDX00000001");
+        card.setServiceAdvisorId(UUID.randomUUID());
+        card.setInspectionSystemCodes("[\"ENGINE\",\"BRAKES\"]");
+
+        JobCardResponse detail = mapper.toResponse(card);
+        JobCardListResponse listed = mapper.toListResponses(
+                new PageImpl<>(List.of(card), PageRequest.of(0, 10), 1)).getContent().get(0);
+
+        assertEquals(List.of("ENGINE", "BRAKES"), detail.inspectionSystemCodes());
+        assertEquals(List.of("ENGINE", "BRAKES"), listed.inspectionSystemCodes());
+
+        card.setInspectionSystemCodes(null);
+        assertEquals(List.of(), mapper.toResponse(card).inspectionSystemCodes());
+        assertEquals(List.of(), mapper.toListResponses(
+                new PageImpl<>(List.of(card), PageRequest.of(0, 10), 1))
+                .getContent().get(0).inspectionSystemCodes());
     }
 
     @Test

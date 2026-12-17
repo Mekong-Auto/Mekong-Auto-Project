@@ -3,6 +3,7 @@ package com.mekong.workshop.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.ReceptionCheckInRequest;
 import com.mekong.workshop.dto.ReceptionCancelRequest;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.dto.ReceptionItemApprovalRequest;
 import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionWalkInRequest;
@@ -157,6 +158,51 @@ class ReceptionServiceTest {
         assertEquals("advisor.user", reception.getDiagnosedBy());
         assertTrue(reception.getDiagnosedAt() != null);
         verify(receptionRepository).save(reception);
+    }
+
+    @Test
+    void emptyInspectionSelectionClearsExistingPackageAndSystems() {
+        Reception reception = reception("CHECKING");
+        reception.setInspectionPackageCode("BASIC");
+        reception.setInspectionSystemCodes("[\"ENGINE\"]");
+        when(receptionRepository.findByIdForUpdate(reception.getId())).thenReturn(Optional.of(reception));
+
+        var response = service.updateInspectionSelection(
+                reception.getId(), new InspectionSelectionRequest(null, List.of()),
+                staffAuthentication("SERVICE_ADVISOR"));
+
+        assertEquals(null, reception.getInspectionPackageCode());
+        assertEquals("[]", reception.getInspectionSystemCodes());
+        assertEquals(null, response.inspectionPackageCode());
+        assertEquals(List.of(), response.inspectionSystemCodes());
+        verify(receptionRepository).save(reception);
+    }
+
+    @Test
+    void halfEmptyInspectionSelectionIsRejectedWithSelectionRequiredCode() {
+        Reception packageWithoutSystems = reception("CHECKING");
+        Reception systemsWithoutPackage = reception("WAITING");
+        when(receptionRepository.findByIdForUpdate(packageWithoutSystems.getId()))
+                .thenReturn(Optional.of(packageWithoutSystems));
+        when(receptionRepository.findByIdForUpdate(systemsWithoutPackage.getId()))
+                .thenReturn(Optional.of(systemsWithoutPackage));
+
+        BusinessException packageException = assertThrows(BusinessException.class,
+                () -> service.updateInspectionSelection(
+                        packageWithoutSystems.getId(),
+                        new InspectionSelectionRequest("BASIC", List.of()),
+                        staffAuthentication("SERVICE_ADVISOR")));
+        BusinessException systemsException = assertThrows(BusinessException.class,
+                () -> service.updateInspectionSelection(
+                        systemsWithoutPackage.getId(),
+                        new InspectionSelectionRequest(null, List.of("ENGINE")),
+                        staffAuthentication("SERVICE_ADVISOR")));
+
+        assertEquals("INSPECTION_SELECTION_REQUIRED", packageException.getCode());
+        assertEquals(HttpStatus.BAD_REQUEST, packageException.getStatus());
+        assertEquals("INSPECTION_SELECTION_REQUIRED", systemsException.getCode());
+        assertEquals(HttpStatus.BAD_REQUEST, systemsException.getStatus());
+        verify(receptionRepository, never()).save(any(Reception.class));
     }
 
     @Test
