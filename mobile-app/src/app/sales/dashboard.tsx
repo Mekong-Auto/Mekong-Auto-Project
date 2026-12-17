@@ -15,7 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeIn, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
@@ -48,6 +48,7 @@ import {
   AnimatedDockTabs,
   FloatingDock,
   SlidingSegmentControl,
+  useCollapsibleDockScroll,
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory';
@@ -185,17 +186,13 @@ function SalesWorkScreen() {
   const reducedMotion = useReducedMotion();
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
   const {
     spacerHeight,
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollY.set(event.contentOffset.y);
-    },
-  });
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
   const [activeTab, setActiveTab] = useState<SalesTab>('LEADS');
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<ReturnType<typeof salesService.getDemoSalesHistory>>({
@@ -257,10 +254,15 @@ function SalesWorkScreen() {
   const testDriveCar = inventory.find((car) => car.status === 'TEST_DRIVE');
 
   const scrollToTop = () => {
+    resetDock();
     requestAnimationFrame(() => {
       scrollRef.current?.scrollTo({ y: 0, animated: true });
     });
   };
+
+  useEffect(() => {
+    resetDock();
+  }, [activeTab, showHistory, resetDock]);
 
   const cancelVinSelection = useCallback(() => {
     vinSelectionRequest.current++;
@@ -1198,7 +1200,12 @@ function SalesWorkScreen() {
       />
 
       {activeTab === 'CUSTOMERS' ? (
-        <SalesCustomerDirectory scrollY={scrollY} canopyHeight={canopyHeight} onScroll={onScroll} />
+        <SalesCustomerDirectory
+          scrollY={scrollY}
+          canopyHeight={canopyHeight}
+          dockSlackBridge={dockSlackBridge}
+          onScroll={onScroll}
+        />
       ) : loading ? (
         <ScrollView
           style={{ flex: 1 }}
@@ -1235,6 +1242,7 @@ function SalesWorkScreen() {
           onRefresh={onRefresh}
           formatMoney={formatMoney}
           canopyHeight={canopyHeight}
+          dockSlackBridge={dockSlackBridge}
           onScroll={onScroll}
         />
       ) : (
@@ -1885,7 +1893,7 @@ function SalesWorkScreen() {
         </Animated.ScrollView>
       )}
 
-      <FloatingDock>
+      <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs tabs={SALES_TABS} activeId={activeTab} onSelect={handleSwitchTab} />
       </FloatingDock>
 

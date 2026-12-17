@@ -26,7 +26,7 @@ import {
 } from '../theme/tokens';
 import type { Lead, VehicleInventoryItem, VehicleInventoryStatus } from '../types/database';
 import type { SalesQuotationRecord } from '../services/salesService';
-import { useDockBottomInset } from './AutomotiveSurface';
+import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
@@ -89,6 +89,7 @@ export interface SalesInventoryListProps {
   onRefresh: () => void;
   formatMoney: (value: number) => string;
   canopyHeight?: SharedValue<number>;
+  dockSlackBridge?: DockScrollSlackBridge;
   onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
 }
 
@@ -112,11 +113,15 @@ export function SalesInventoryList({
   onRefresh,
   formatMoney,
   canopyHeight,
+  dockSlackBridge,
   onScroll,
 }: SalesInventoryListProps) {
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
   const dockBottomInset = useDockBottomInset();
-  const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(canopyHeight);
+  const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(
+    canopyHeight,
+    dockSlackBridge,
+  );
 
   const renderItem = useCallback(
     ({ item: car, index }: { item: VehicleInventoryItem; index: number }) => {

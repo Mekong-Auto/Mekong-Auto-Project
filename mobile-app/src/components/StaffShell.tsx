@@ -14,6 +14,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 import { hapticLight } from '../utils/haptics';
+import type { DockScrollSlackBridge } from './AutomotiveSurface';
 
 const logoLight = require('../../assets/images/brand/logo-lockup.webp');
 const logoDark = require('../../assets/images/brand/logo-lockup-dark.webp');
@@ -180,7 +181,10 @@ export function StaffHeader({
  * Guarantees that any scrollable screen has enough bottom slack to scroll completely past
  * StaffOverview so the header finishes collapsing cleanly (never stuck half-collapsed at the bottom).
  */
-export function useCanopyScrollSlack(canopyHeight?: SharedValue<number>) {
+export function useCanopyScrollSlack(
+  canopyHeight?: SharedValue<number>,
+  dockBridge?: DockScrollSlackBridge,
+) {
   const [spacerHeight, setSpacerHeight] = useState(0);
   const spacerRef = useRef(0);
   const viewportRef = useRef(0);
@@ -192,17 +196,21 @@ export function useCanopyScrollSlack(canopyHeight?: SharedValue<number>) {
     const totalContent = contentRef.current;
     if (viewport <= 0 || totalContent <= 0) return;
     const naturalContent = Math.max(0, totalContent - spacerRef.current);
-    const naturalMaxScroll = naturalContent - viewport;
+    const naturalMaxScroll = Math.max(0, naturalContent - viewport);
     const minFullCollapseScroll = Math.max(120, canopyPxRef.current) + 24;
     const next =
       naturalMaxScroll > 4 && naturalMaxScroll < minFullCollapseScroll
         ? Math.ceil(minFullCollapseScroll - naturalMaxScroll)
         : 0;
+    if (dockBridge) {
+      dockBridge.spacerHeightSv.set(next);
+      dockBridge.onNaturalMaxScrollChange(naturalMaxScroll);
+    }
     if (Math.abs(next - spacerRef.current) > 2) {
       spacerRef.current = next;
       setSpacerHeight(next);
     }
-  }, []);
+  }, [dockBridge]);
 
   const onScrollViewLayout = useCallback(
     (event: LayoutChangeEvent) => {

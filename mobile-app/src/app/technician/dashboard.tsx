@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import Reanimated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Reanimated, { useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
@@ -46,6 +46,7 @@ import {
   FloatingDock,
   LicensePlateBadge,
   SlidingSegmentControl,
+  useCollapsibleDockScroll,
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
@@ -120,17 +121,13 @@ function TechnicianWorkScreen() {
   const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
   const {
     spacerHeight,
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollY.set(event.contentOffset.y);
-    },
-  });
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
   const latestTaskRequest = useRef(0);
   const statusUpdateLock = useRef(false);
 
@@ -612,9 +609,14 @@ function TechnicianWorkScreen() {
 
   const displayedTasks = visibleTasks;
 
+  useEffect(() => {
+    resetDock();
+  }, [techTab, taskPage, resetDock]);
+
   const switchTechTab = (next: 'ACTIVE' | 'HISTORY') => {
     hapticSelection();
     scrollY.set(0);
+    resetDock();
     setTechTab(next);
     setTaskPage(0);
     if (next === 'HISTORY') changeFilter('FINISHED');
@@ -1211,7 +1213,7 @@ function TechnicianWorkScreen() {
         />
       )}
 
-      <FloatingDock>
+      <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs
           tabs={[
             { id: 'ACTIVE', label: 'Khoang xưởng', icon: 'construct-outline' },

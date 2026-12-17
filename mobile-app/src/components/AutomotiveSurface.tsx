@@ -29,6 +29,7 @@ import Animated, {
   Easing,
   Extrapolation,
   interpolate,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -54,6 +55,13 @@ import { hapticLight, hapticSelection } from '../utils/haptics';
 
 const DOCK_BAR_PAD = 5;
 const SEGMENT_PAD = 4;
+const DOCK_HIDE_MIN_SCROLLABLE = 96;
+const DOCK_SHOW_SPRING = { duration: 340, dampingRatio: 0.88 } as const;
+
+export interface DockScrollSlackBridge {
+  readonly spacerHeightSv: SharedValue<number>;
+  readonly onNaturalMaxScrollChange: (naturalMaxScroll: number) => void;
+}
 
 // Viscous molten-glass Liquid Glass spring dynamics (inspired by Edoardo Lunardi's Liquid Glass Tab Bar)
 // Weighted, dense trailing follow + composed low-overshoot settle (ζ ≈ 0.66–0.77, zero jittery jelly wobble)
@@ -226,19 +234,168 @@ export function LicensePlateBadge({
 }
 
 /**
+ * UI-thread scroll handler that synchronizes `scrollY` (for header collapse) and drives
+ * smooth auto-hide of `FloatingDock` when scrolling down long content, while returning
+ * immediately on upward scroll and staying stationary on short / non-scrollable screens.
+ */
+export function useCollapsibleDockScroll(scrollY: SharedValue<number>) {
+  const reducedMotion = useReducedMotion();
+  const dockHidden = useSharedValue(0);
+  const dockSpacerHeight = useSharedValue(0);
+  const prevY = useSharedValue(0);
+  const scrollAccum = useSharedValue(0);
+  const isHiddenTarget = useSharedValue(0);
+
+  const showDock = useCallback(() => {
+    scrollAccum.set(0);
+    isHiddenTarget.set(0);
+    dockHidden.set(withSpring(0, DOCK_SHOW_SPRING));
+  }, [dockHidden, isHiddenTarget, scrollAccum]);
+
+  const resetDock = useCallback(() => {
+    prevY.set(0);
+    scrollAccum.set(0);
+    dockSpacerHeight.set(0);
+    isHiddenTarget.set(0);
+    dockHidden.set(withSpring(0, DOCK_SHOW_SPRING));
+  }, [dockHidden, dockSpacerHeight, isHiddenTarget, prevY, scrollAccum]);
+
+  const onNaturalMaxScrollChange = useCallback(
+    (naturalMaxScroll: number) => {
+      if (naturalMaxScroll < DOCK_HIDE_MIN_SCROLLABLE) {
+        showDock();
+      }
+    },
+    [showDock],
+  );
+
+  const dockSlackBridge = useMemo<DockScrollSlackBridge>(
+    () => ({
+      spacerHeightSv: dockSpacerHeight,
+      onNaturalMaxScrollChange,
+    }),
+    [dockSpacerHeight, onNaturalMaxScrollChange],
+  );
+
+  const onScroll = useAnimatedScrollHandler(
+    {
+      onScroll: (event) => {
+        const y = event.contentOffset.y;
+        scrollY.set(y);
+        if (reducedMotion) return;
+
+        const contentH = event.contentSize.height;
+        const viewportH = event.layoutMeasurement.height;
+        const maxScroll = Math.max(0, contentH - viewportH);
+        const realMaxScroll = Math.max(0, maxScroll - dockSpacerHeight.get());
+
+        // Short / non-scrollable page: keep the dock stationary and visible
+        if (realMaxScroll < DOCK_HIDE_MIN_SCROLLABLE) {
+          scrollAccum.set(0);
+          prevY.set(Math.max(0, y));
+          if (isHiddenTarget.get() !== 0) {
+            isHiddenTarget.set(0);
+            dockHidden.set(withSpring(0, DOCK_SHOW_SPRING));
+          }
+          return;
+        }
+
+        // Clamp within [0, maxScroll] so iOS top pull-to-refresh and bottom rubber-band bounce
+        // never falsely hide or pop the dock back up at the ends.
+        const clampedY = Math.min(Math.max(y, 0), maxScroll);
+        const dy = clampedY - prevY.get();
+        prevY.set(clampedY);
+
+        if (clampedY <= 24) {
+          scrollAccum.set(0);
+          if (isHiddenTarget.get() !== 0) {
+            isHiddenTarget.set(0);
+            dockHidden.set(withSpring(0, DOCK_SHOW_SPRING));
+          }
+          return;
+        }
+
+        if (Math.abs(dy) < 0.5) return;
+
+        if (dy > 0) {
+          const nextAccum = scrollAccum.get() < 0 ? dy : scrollAccum.get() + dy;
+          scrollAccum.set(nextAccum);
+          if (clampedY > 44 && nextAccum >= 18 && isHiddenTarget.get() !== 1) {
+            isHiddenTarget.set(1);
+            dockHidden.set(
+              withTiming(1, {
+                duration: 240,
+                easing: Easing.bezier(0.23, 1, 0.32, 1),
+              }),
+            );
+          }
+        } else {
+          const nextAccum = scrollAccum.get() > 0 ? dy : scrollAccum.get() + dy;
+          scrollAccum.set(nextAccum);
+          if (nextAccum <= -10 && isHiddenTarget.get() !== 0) {
+            isHiddenTarget.set(0);
+            dockHidden.set(withSpring(0, DOCK_SHOW_SPRING));
+          }
+        }
+      },
+    },
+    [reducedMotion],
+  );
+
+  return {
+    dockHidden,
+    dockSlackBridge,
+    onScroll,
+    showDock,
+    resetDock,
+  };
+}
+
+/**
  * Floating Light Crystal Liquid Glass Dock anchored as an overlay at the bottom of the screen
  * so cards and media glide visibly underneath the translucent glass capsule.
+ * When `hiddenProgress` is supplied, glides smoothly down off the bottom edge on downward scroll
+ * and springs right back up on upward scroll.
  */
-export function FloatingDock({ children }: PropsWithChildren) {
+export function FloatingDock({
+  children,
+  hiddenProgress,
+}: PropsWithChildren<{
+  hiddenProgress?: SharedValue<number>;
+}>) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+  const bottomPad = Math.max(insets.bottom, 12) + 4;
+  // Move cleanly past the dock height + bottom safe area so hidden controls sit completely off-screen
+  const hideOffset = bottomPad + 104;
+
+  const dockSlideStyle = useAnimatedStyle(() => {
+    if (!hiddenProgress || reducedMotion) {
+      return {
+        opacity: 1,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      };
+    }
+    const p = Math.max(0, Math.min(1, hiddenProgress.get()));
+    const translateY = p * hideOffset;
+    const scale = interpolate(p, [0, 1], [1, 0.94], Extrapolation.CLAMP);
+    // Keep alpha >= 0.04 on native iOS 26 UIGlassEffect while fully off-screen so glass never tears down
+    const minOpacity = CAN_USE_NATIVE_LIQUID_GLASS ? 0.04 : 0;
+    const opacity = interpolate(p, [0, 0.45, 1], [1, 0.86, minOpacity], Extrapolation.CLAMP);
+    return {
+      opacity,
+      transform: [{ translateY }, { scale }],
+    };
+  }, [hiddenProgress, hideOffset, reducedMotion]);
+
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.dockFrame, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
+      style={[styles.dockFrame, { paddingBottom: bottomPad }]}
     >
-      <View pointerEvents="box-none" style={styles.dockInner}>
+      <Animated.View pointerEvents="box-none" style={[styles.dockInner, dockSlideStyle]}>
         {children}
-      </View>
+      </Animated.View>
     </View>
   );
 }

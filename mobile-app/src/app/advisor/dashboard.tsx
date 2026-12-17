@@ -1,5 +1,5 @@
 // src/app/advisor/dashboard.tsx
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import Animated, { FadeIn, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
@@ -50,6 +50,7 @@ import {
   AnimatedDockTabs,
   FloatingDock,
   LicensePlateBadge,
+  useCollapsibleDockScroll,
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
@@ -142,17 +143,13 @@ export default function ServiceAdvisorIntakeScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
   const {
     spacerHeight,
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollY.set(event.contentOffset.y);
-    },
-  });
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
   const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
   const [missingVin, setMissingVin] = useState<string | null>(null);
   const [creatingVehicle, setCreatingVehicle] = useState(false);
@@ -209,9 +206,14 @@ export default function ServiceAdvisorIntakeScreen() {
     );
   };
 
+  useEffect(() => {
+    resetDock();
+  }, [advisorTab, savedCardsPage, resetDock]);
+
   const switchAdvisorTab = (next: 'LOOKUP' | 'INTAKE' | 'SAVED') => {
     hapticSelection();
     scrollY.set(0);
+    resetDock();
     setAdvisorTab(next);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
@@ -1760,7 +1762,7 @@ export default function ServiceAdvisorIntakeScreen() {
         {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
       </Animated.ScrollView>
 
-      <FloatingDock>
+      <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs
           tabs={[
             { id: 'LOOKUP', label: 'Tra VIN', icon: 'scan-outline' },

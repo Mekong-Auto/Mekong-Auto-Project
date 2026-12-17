@@ -7,7 +7,7 @@ import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-n
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
-import { useDockBottomInset } from './AutomotiveSurface';
+import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { SkeletonBox } from './MotionPrimitives';
 import { PaginationBar } from './PaginationBar';
 import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
@@ -162,10 +162,12 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
 export function SalesCustomerDirectory({
   scrollY,
   canopyHeight,
+  dockSlackBridge,
   onScroll,
 }: {
   scrollY?: SharedValue<number>;
   canopyHeight?: SharedValue<number>;
+  dockSlackBridge?: DockScrollSlackBridge;
   onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
 } = {}) {
   const [input, setInput] = useState('');
@@ -178,7 +180,7 @@ export function SalesCustomerDirectory({
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
 
   function search(text: string) {
     Keyboard.dismiss();
