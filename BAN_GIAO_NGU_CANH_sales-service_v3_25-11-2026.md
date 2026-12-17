@@ -1,5 +1,21 @@
 # BÀN GIAO NGỮ CẢNH – sales-service (Mekong Auto 3S)
 
+## B2 phụ kiện đã push để bàn giao — 17/12/2026
+
+Theo lệnh người dùng, `ac1974e` đã push lên nhánh `origin/feature/sales-pre-delivery-accessory-installation`, nền dd6c848.15 file code/test/docs Sales đúng hash đã609/609 PASS task-357; không chạy lại suite vì code không đổi. Ba tài liệu ngữ cảnh đóng gói riêng sau commit code, không evidence/credential/log.
+
+ACK official JSON/envelope còn chờ Workshop; adapter opt-in mặc định unavailable. Chưa PostgreSQL037/durability/concurrency hoặc runtime Workshop/Parts/Identity/Docker/CI/deploy, chưa merge develop. Nhánh nguồn deliveries giữ riêng; các ghi B2 chưa commit/push phía dưới là lịch sử.
+
+## Task hiện hành: tiếp tục phụ kiện B2, chỉ Sales
+
+**B2 phụ kiện PASS unit/mock HTTP/security:** task-357 JDK21.0.10 kết thúc2026-12-17T12:11:42+07:00:609/609,0failure/error/skipped; Leader kiểm log/9hash và XML theo class thực chạy. Hai XML deliveries cũ21 tests trong target không thuộc nhánh này nên không cộng vào609. Evidence SHA256 `2748DBF547D866C3D81B0F82DCF59293A9BE7FF8CD9FFDA0BC4DE300C2DD378C`, đường dẫn xem PROGRESS.md. Chưa commit/push B2, ACK wire chính thức còn chờ Workshop, DB/migration037/durability/concurrency và runtime liên service chưa nghiệm thu. Các NOT READY task-327 bên dưới là lịch sử.
+
+**Review task-327:** B2 có source nhưng Maven605 tests/1failure/60errors/0skipped, chưa đạt. Leader đọc log/hash15 file đúng báo cáo. Agent2 sửa constructor binding properties và test timeout HttpServer; Agent1 sửa optional ACK field và failure state commit (throw sau commit, không rollback mất outcome). ACK còn DTO đề xuất chưa mẫu wire chính thức; không runtime/DB/commit/push. Các ghi chưa có code B2 phía dưới là lịch sử trước lượt review này.
+
+Theo lệnh người dùng đã quay về `feature/sales-pre-delivery-accessory-installation` HEAD dd6c848, sạch trước ghi ngữ cảnh. Nhánh nguồn1c45195 không merge vào đây. Hai contract Downloads Workshop–Sales/Workshop–Parts ngày17/12 là đầu vào: adapter Sales PUT ACK-only, GET aggregate, POST cancel, operation UUID qua Idempotency-Key. Workshop tự vật tư/giá/ETA/PO/Parts; Sales chỉ nhận giá tổng hợp và kết quả cuối, giữ gate.
+
+Leader giao prompt qua người dùng: Agent2 DTO ACK/port trước rồi HTTP adapter/config/docs/test, Agent1 service/ACK/gate/nghiệp vụ và test, Agent3 review/Maven JDK21. ACK exact JSON/envelope cần Workshop xác nhận mẫu; không suy thành snapshot hoặc fake success. Mặc định unavailable, opt-in Bearer phiên hiện tại, timeout/redirect guard; không token lưu DB/dev fallback. Baseline598 PASS B1, chưa test B2 phụ kiện. Chưa DB/migration/runtime/commit/push/merge hoặc sửa Workshop/Parts; source kế hoạch tracked, các mô tả tạm dừng ở dưới là lịch sử.
+
 ## Mốc code đã push — 17/12/2026
 
 Nhánh `feature/sales-pre-delivery-accessory-installation`, commit code `acf37ad` đã push lên origin theo lệnh người dùng, nền develop `03bdb1c`. B1 độc lập gồm request/version/operation, API/security và gate; 598/598 unit/mock/security PASS theo task-204. Không đổi source sau lần kiểm này. Tài liệu kế hoạch và ba tài liệu ngữ cảnh được cập nhật/đóng gói riêng sau code.

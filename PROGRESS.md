@@ -1,5 +1,26 @@
 # Mekong Auto 3S — Tiến độ Sales
 
+## B2 phụ kiện đã commit/push — 17/12/2026
+
+- Theo lệnh người dùng, code B2 `ac1974e` đã push lên `origin/feature/sales-pre-delivery-accessory-installation`, nền dd6c848;15 file/1177 dòng thêm/66 dòng bỏ. Bao gồm HTTP adapter opt-in, ACK riêng, Idempotency-Key/Bearer, config/test/docs và ACK transaction/gate JobCard.
+- Đã đối chiếu15 hash khớp task-357 đã609/609 unit/mock HTTP/security PASS. Không thay source hoặc chạy lại suite sau test; ngữ cảnh đóng gói riêng sau code. Không stage log/dump/credential hoặc nhánh deliveries.
+- ACK wire vẫn chờ Workshop xác nhận. Chưa DB/migration037/runtime/consumer liên service/CI mới hoặc merge develop. Adapter vẫn mặc định unavailable, không tự bật deployment. Các ghi B2 uncommitted phía dưới là lịch sử trước push.
+
+## Quay lại phụ kiện — triển khai adapter B2 theo contract ngày17/12
+
+**Leader chốt B2 PASS unit/mock HTTP/security — task-357:** Nhánh phụ kiện nền dd6c848, JDK21.0.10 Maven kết thúc2026-12-17T12:11:42+07:00,609/609,0failures/errors/skipped,BUILD SUCCESS sau01:40. Leader đọc log, kiểm9 hash cuối và code ACK commit-then-throw/optional fields đúng báo cáo. Surefire còn2 XML deliveries21 tests của nhánh nguồn; chỉ tính các class Running trong task-357 được609, không nhầm630. Test binding context và timeout isolation đã đạt.
+
+- Evidence ngoài repo `C:\Users\pc\.gemini\antigravity\brain\a4cce744-5fc3-4fb8-a5ab-5c93cbdf28f4\.system_generated\tasks\task-357.log`,SHA256 `2748DBF547D866C3D81B0F82DCF59293A9BE7FF8CD9FFDA0BC4DE300C2DD378C`.
+- Chưa commit/push adapter B2. ACK JSON/envelope vẫn là mẫu đề xuất cần Workshop xác nhận; chưa SQL/migration037/commit durability/concurrency PostgreSQL và Workshop/Parts/Identity/Docker thật. Không suy mock HTTP PASS thành nối thật hoặc hai DB đã commit. Các lỗi task-327 phía dưới là lịch sử đã sửa; không chạy thêm suite khi source không đổi.
+
+**Review code B2 task-327:** Source ACK/port/adapter/config/service/gate/test/docs đã có; JDK21.0.10 Maven tại11:53:41+07:00 ngày17/12 chạy605 test, 1 failure, 60 errors, 0 skipped. Leader kiểm log/hash15 file đều khớp.60 errors do ConfigurationProperties record có constructor phụ không chỉ định constructor binding;1 failure timeout handler đơn luồng làm case malformed cũng timeout. Agent2 sửa properties binding + HttpServer test isolation. Leader bổ sung Agent1: optional contractId/vin không được ép bắt buộc khi chưa có xác nhận wire, và mark failure trong validateSubmitAck rồi throw cùng TX2 sẽ rollback trạng thái; phải commit kết quả trước khi trả lỗi, không coi mock in-memory là DB durability. B2 NOT READY, chưa schema/DB/runtime/Workshop thật; mẫu ACK exact/envelope còn chờ xác nhận. Baseline598 không là kết quả code B2 mới.
+
+- Đã chuyển về `feature/sales-pre-delivery-accessory-installation` tại dd6c848, working tree sạch trước cập nhật. B1 baseline598/598 PASS; nhánh nguồn API đã push tới1c45195 vẫn tách riêng, không dùng619 test bên đó thay test phụ kiện.
+- Leader đọc cả contract Workshop–Sales và Workshop–Parts. Sales chỉ làm HTTP tới3 route Workshop: PUT ACK-only, GET aggregate, POST cancel; gửi operation UUID qua Idempotency-Key, Bearer phiên người dùng. Workshop tự gọi Parts API jobCardId hiện có, catalog/retailPrice snapshot/PO/ETA/release/issue; Sales không triển khai hoặc kiểm giả thành công những việc đó.
+- Giao qua người dùng: Agent2 chốt DTO ACK/port trước, Agent1 sửa orchestration/service/gate/tests, Agent2 adapter/config/HTTP tests/docs, Agent3 review/Maven sau dừng sửa. ACK exact JSON/envelope chưa có mẫu trong contract: ghi giả định nội bộ và câu hỏi cụ thể cần Workshop xác nhận, không parse ACK thành snapshot eventSequence0/null giả. GET/cancel vẫn aggregate; không đổi hasher/payload đã đóng băng.
+- Mặc định adapter unavailable, opt-in config an toàn/timeout hữu hạn; token chỉ lấy phiên JWT/Bearer hiện tại, không ghi/log/lưu token, không redirect credentials. Pending/retry/late ACK/cancel/version phải giữ đúng; gate phải có JobCard/QC reference, lắp đủ/QC đúng version/hash và tiền/PDI. Không tự mở policy kho A/B, miễn nghĩa vụ hoặc gọi Parts.
+- Chưa có code B2 phụ kiện trong lượt Leader, chưa DB/runtime/migration/commit/push/merge develop. Migration037 giữ nguồn cũ đề xuất. Các ghi chú tạm dừng/chưa có contract phía dưới là lịch sử trước lệnh tiếp tục.
+
 ## Đã push Sales B1 — 17/12/2026
 
 - Người dùng giao Leader commit/push rồi cập nhật kế hoạch. Code B1 đã push ở `acf37ad` lên `origin/feature/sales-pre-delivery-accessory-installation`, từ develop `03bdb1c`; 53 file code/test/migration đề xuất. Hash code chính vẫn khớp bản task-204 đã PASS 598/598.
