@@ -57,8 +57,12 @@ class SalesFeatureGateIntegrationTest {
     @MockitoBean CustomerProgressService customerProgress;
     @MockitoBean SalesAnalyticsRepository salesAnalyticsRepository;
     @MockitoBean ContractRepository contractRepository;
+    @MockitoBean ContractItemRepository contractItems;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
+    @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean VehicleClient vehicleClient;
     @Test
     void bankLoanFeatureDisabledReturns503() throws Exception {

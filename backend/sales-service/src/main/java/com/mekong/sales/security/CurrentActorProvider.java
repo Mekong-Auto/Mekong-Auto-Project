@@ -18,7 +18,7 @@ public class CurrentActorProvider {
         return new CurrentActor(CurrentActor.parseUserId(authentication.getName()),
                 authentication.getAuthorities().stream().map(a -> a.getAuthority())
                         .filter(a -> a.startsWith("ROLE_"))
-                        .map(a -> a.substring(5)).filter(CurrentActor.ALLOWED_ROLES::contains)
+                        .map(a -> a.substring(5)).filter(CurrentActor.ALL_RECOGNIZED_ROLES::contains)
                         .collect(Collectors.toUnmodifiableSet()));
     }
 }

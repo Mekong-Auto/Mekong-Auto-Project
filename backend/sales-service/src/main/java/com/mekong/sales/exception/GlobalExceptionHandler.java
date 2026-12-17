@@ -57,6 +57,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handover(HandoverException exception, HttpServletRequest request) {
         return response(exception.getStatus(), exception.getCode(), exception.getMessage(), Map.of(), request);
     }
+    @ExceptionHandler(PreDeliveryAccessoryException.class)
+    public ResponseEntity<ApiErrorResponse> preDeliveryAccessory(PreDeliveryAccessoryException exception,
+            HttpServletRequest request) {
+        return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);
+    }
     @ExceptionHandler(QuotationException.class)
     public ResponseEntity<ApiErrorResponse> quotation(QuotationException exception, HttpServletRequest request) {
         return response(exception.getStatus(), exception.getCode(), exception.getMessage(), exception.getDetails(), request);

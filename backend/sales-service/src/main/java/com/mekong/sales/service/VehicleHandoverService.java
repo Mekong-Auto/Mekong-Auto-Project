@@ -10,8 +10,11 @@ import com.mekong.sales.dto.response.PaginationMeta;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.exception.HandoverException;
 import com.mekong.sales.exception.TestDriveException;
+import com.mekong.sales.repository.ContractItemRepository;
 import com.mekong.sales.repository.ContractRepository;
 import com.mekong.sales.repository.CustomerRepository;
+import com.mekong.sales.repository.PreDeliveryAccessoryItemRepository;
+import com.mekong.sales.repository.PreDeliveryAccessoryRequestRepository;
 import com.mekong.sales.repository.VehicleHandoverRepository;
 import com.mekong.sales.repository.VinReservationRepository;
 import com.mekong.sales.security.CurrentActor;
@@ -22,7 +25,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
@@ -35,7 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class VehicleHandoverService {
     private final ContractRepository contracts;
+    private final ContractItemRepository contractItems;
     private final VehicleHandoverRepository handovers;
+    private final PreDeliveryAccessoryRequestRepository accessoryRequests;
+    private final PreDeliveryAccessoryItemRepository accessoryItems;
     private final VinReservationRepository reservations;
     private final CustomerRepository customers;
     private final CurrentActorProvider actors;
@@ -43,11 +52,16 @@ public class VehicleHandoverService {
     private final EntityManager entityManager;
     private final Clock clock;
 
-    public VehicleHandoverService(ContractRepository contracts, VehicleHandoverRepository handovers,
-            VinReservationRepository reservations, CustomerRepository customers, CurrentActorProvider actors,
+    public VehicleHandoverService(ContractRepository contracts, ContractItemRepository contractItems,
+            VehicleHandoverRepository handovers, PreDeliveryAccessoryRequestRepository accessoryRequests,
+            PreDeliveryAccessoryItemRepository accessoryItems, VinReservationRepository reservations,
+            CustomerRepository customers, CurrentActorProvider actors,
             ObjectProvider<VehicleClient> vehicleClient, EntityManager entityManager, Clock clock) {
         this.contracts = contracts;
+        this.contractItems = contractItems;
         this.handovers = handovers;
+        this.accessoryRequests = accessoryRequests;
+        this.accessoryItems = accessoryItems;
         this.reservations = reservations;
         this.customers = customers;
         this.actors = actors;
@@ -123,6 +137,8 @@ public class VehicleHandoverService {
         if (row.getStatus() == HandoverStatus.COMPLETED) return HandoverResponse.from(row, false);
         requirePaid(contract);
         row.details().validateForCompletion();
+        // Lock order: contract -> handover -> accessory_request -> reservation.
+        requireAccessoriesReady(contract);
         var reservation = lockReservation(contract);
         requirePdi(contract.getVin());
 
@@ -196,6 +212,74 @@ public class VehicleHandoverService {
         }
         if (pdi == null || pdi.isBlank()) throw new HandoverException(422, "HANDOVER_PDI_DATA_MISSING");
         if (!"PASSED".equals(pdi)) throw new HandoverException(422, "HANDOVER_PDI_NOT_PASSED");
+    }
+
+    private void requireAccessoriesReady(SalesContract contract) {
+        var requestsForContract = accessoryRequests.lockAllByContractId(contract.getId());
+        var active = requestsForContract.stream()
+                .filter(request -> request.getControlState() != PreDeliveryControlState.CANCELLED)
+                .findFirst();
+        if (active.isPresent()) {
+            var activeReq = active.get();
+            if (!activeReq.isHandoverGateSatisfied()) {
+                throw new HandoverException(422, "HANDOVER_ACCESSORIES_NOT_READY");
+            }
+            var priorCancelled = requestsForContract.stream()
+                    .filter(request -> request.getControlState() == PreDeliveryControlState.CANCELLED)
+                    .toList();
+            if (!priorCancelled.isEmpty() || activeReq.getRequestVersion() > 1) {
+                requireActiveCoversPriorMandatoryObligations(activeReq, priorCancelled);
+            }
+            return;
+        }
+        var cancelledIds = requestsForContract.stream()
+                .map(PreDeliveryAccessoryRequest::getId)
+                .toList();
+        boolean hadMandatoryRequestItems = !cancelledIds.isEmpty()
+                && accessoryItems.existsBySalesRequestIdInAndMandatoryBeforeHandoverTrue(cancelledIds);
+        boolean hasContractAccessoryItem = contractItems.findByContractIdOrderByIdAsc(contract.getId()).stream()
+                .anyMatch(item -> item.getItemType() == ContractItemType.ACCESSORY);
+        if (hadMandatoryRequestItems || hasContractAccessoryItem) {
+            throw new HandoverException(422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+        }
+    }
+
+    private void requireActiveCoversPriorMandatoryObligations(
+            PreDeliveryAccessoryRequest activeReq,
+            List<PreDeliveryAccessoryRequest> priorCancelled) {
+        var requestIds = new ArrayList<UUID>(priorCancelled.size() + 1);
+        requestIds.add(activeReq.getId());
+        priorCancelled.forEach(r -> requestIds.add(r.getId()));
+
+        var allItems = accessoryItems.findBySalesRequestIdIn(requestIds);
+        Map<String, Integer> activeMandatoryQty = new HashMap<>();
+        Map<UUID, Map<Integer, Map<String, Integer>>> priorMandatoryByReqVersion = new HashMap<>();
+
+        for (var item : allItems) {
+            if (!item.isMandatoryBeforeHandover()) {
+                continue;
+            }
+            String partKey = item.getPartNumber().strip().toUpperCase(Locale.ROOT);
+            if (activeReq.getId().equals(item.getSalesRequestId())
+                    && item.getRequestVersion() == activeReq.getRequestVersion()) {
+                activeMandatoryQty.merge(partKey, item.getQuantityRequested(), Integer::sum);
+            } else {
+                priorMandatoryByReqVersion
+                        .computeIfAbsent(item.getSalesRequestId(), id -> new HashMap<>())
+                        .computeIfAbsent(item.getRequestVersion(), v -> new HashMap<>())
+                        .merge(partKey, item.getQuantityRequested(), Integer::sum);
+            }
+        }
+
+        for (var versionMap : priorMandatoryByReqVersion.values()) {
+            for (var requiredByPart : versionMap.values()) {
+                for (var entry : requiredByPart.entrySet()) {
+                    if (activeMandatoryQty.getOrDefault(entry.getKey(), 0) < entry.getValue()) {
+                        throw new HandoverException(422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+                    }
+                }
+            }
+        }
     }
 
     private static void requirePaid(SalesContract contract) {
