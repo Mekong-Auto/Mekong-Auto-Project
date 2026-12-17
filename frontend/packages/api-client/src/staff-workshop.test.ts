@@ -10,11 +10,16 @@ vi.mock('./http-client', () => ({ staffWorkshopHttp: http }));
 
 import {
   assignStaffJobTask,
+  cancelStaffPreDeliveryAccessory,
   checkoutStaffJobCard,
+  confirmStaffPreDeliveryAccessory,
   createStaffAppointment,
   createStaffJobCardFromReception,
   dispatchStaffJobCard,
+  evaluateStaffPreDeliveryPricing,
   getStaffJobCardInvoice,
+  getStaffPreDeliveryAccessory,
+  getStaffSalesDeliverySyncStatus,
   getStaffServiceBays,
   handoverStaffJobCard,
   listStaffInspectionGroups,
@@ -23,7 +28,14 @@ import {
   listStaffTechnicians,
   listStaffTechnicianTasksPage,
   quoteStaffInspectionPackage,
+  reconcileStaffSalesDeliveries,
+  rejectStaffPreDeliveryAccessory,
+  requestRevisionStaffPreDeliveryAccessory,
   setStaffServiceBayActive,
+  syncStaffPreDeliveryExecution,
+  syncStaffSalesDeliveryOne,
+  syncStaffSalesDeliveries,
+  updateStaffJobCardInspectionSelection,
   updateStaffReceptionInspectionSelection,
   updateStaffReceptionPreliminaryDiagnosis,
   updateStaffWarrantyClaimStatus,
@@ -279,5 +291,72 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
     expect(http.patch).toHaveBeenCalledWith('/warranty-claims/7/status', null, {
       params: { status: 'APPROVED' },
     });
+  });
+
+  it('updateStaffJobCardInspectionSelection gọi PATCH inspection-selection nguyên tử và cho phép xoá chọn Reception', async () => {
+    http.patch.mockResolvedValue({ data: { id: 'job-1', inspectionSystemCodes: ['BRAKE'] } });
+
+    const updated = await updateStaffJobCardInspectionSelection('job-1', {
+      inspectionPackageCode: 'TOPIC',
+      systemCodes: ['BRAKE'],
+    });
+    expect(http.patch).toHaveBeenLastCalledWith('/job-cards/job-1/inspection-selection', {
+      inspectionPackageCode: 'TOPIC',
+      systemCodes: ['BRAKE'],
+    });
+    expect(updated.inspectionSystemCodes).toEqual(['BRAKE']);
+
+    await updateStaffReceptionInspectionSelection('rec-1', { inspectionPackageCode: null, systemCodes: [] });
+    expect(http.patch).toHaveBeenLastCalledWith('/receptions/rec-1/inspection-selection', {
+      inspectionPackageCode: null,
+      systemCodes: [],
+    });
+  });
+
+  it('gọi đúng endpoint sales-delivery sync và pre-delivery accessories', async () => {
+    http.get.mockResolvedValue({ data: {} });
+    http.post.mockResolvedValue({ data: {} });
+
+    await getStaffSalesDeliverySyncStatus();
+    expect(http.get).toHaveBeenLastCalledWith('/integrations/sales-deliveries/status');
+    await syncStaffSalesDeliveries();
+    expect(http.post).toHaveBeenLastCalledWith('/integrations/sales-deliveries/sync');
+    await reconcileStaffSalesDeliveries();
+    expect(http.post).toHaveBeenLastCalledWith('/integrations/sales-deliveries/reconcile');
+    await syncStaffSalesDeliveryOne('handover-1');
+    expect(http.post).toHaveBeenLastCalledWith('/integrations/sales-deliveries/handover-1/sync');
+
+    await getStaffPreDeliveryAccessory('req-1');
+    expect(http.get).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1');
+    await evaluateStaffPreDeliveryPricing('req-1');
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/evaluate-pricing');
+    await confirmStaffPreDeliveryAccessory('req-1', { jobCardId: 'job-1', advisorNotes: 'OK' });
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/confirm', {
+      jobCardId: 'job-1',
+      advisorNotes: 'OK',
+    });
+    await requestRevisionStaffPreDeliveryAccessory('req-1', { reason: 'Thiếu mô tả' });
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/request-revision', {
+      reason: 'Thiếu mô tả',
+    });
+    await rejectStaffPreDeliveryAccessory('req-1', { reason: 'Không khả thi', advisorNotes: 'Model khác' });
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/reject', {
+      reason: 'Không khả thi',
+      advisorNotes: 'Model khác',
+    });
+    await syncStaffPreDeliveryExecution('req-1', 'job-1');
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/sync-execution', {
+      jobCardId: 'job-1',
+    });
+    await cancelStaffPreDeliveryAccessory(
+      'req-1',
+      { requestVersion: 3, reason: 'Khách đổi ý' },
+      '00000000-0000-4000-8000-000000000001',
+    );
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/pre-delivery-accessories/req-1/cancel',
+      { requestVersion: 3, reason: 'Khách đổi ý' },
+      { headers: { 'Idempotency-Key': '00000000-0000-4000-8000-000000000001' } },
+    );
   });
 });

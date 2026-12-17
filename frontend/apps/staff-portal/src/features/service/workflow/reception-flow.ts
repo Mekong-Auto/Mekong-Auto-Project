@@ -12,12 +12,11 @@ import { branchTasksOf, isZeroCostTask, type VerifyBranch } from './warranty-rec
 /**
  * Luồng "sau tiếp nhận → trước khi giao quản đốc" của cố vấn dịch vụ.
  *
- * BE hiện chưa có trường `requestMode` / `promisedAt` (ghi được) / trạng thái `INSPECTING`
- * và KTV chưa có endpoint ghi kết quả kiểm tra. Vì vậy FE tổ chức luồng bằng:
- *  - hạng mục `DIAGNOSIS` để mở việc kiểm tra cho xưởng;
- *  - khối marker `[WORKSHOP-FLOW]` trong `job_cards.initial_symptoms` để mang
- *    `requestMode`, `promisedAt`, ghi chú bàn giao (tạm thời, đã ghi trong tài liệu BE);
- *  - ghi chú của hạng mục `DIAGNOSIS` để mang kết quả kiểm tra về cố vấn.
+ * BE đã có trạng thái `INSPECTING` và báo cáo kiểm tra structured; FE vẫn giữ:
+ *  - hạng mục `DIAGNOSIS` cho tương thích luồng cũ và hiển thị tiến độ;
+ *  - khối marker `[WORKSHOP-FLOW]` trong `job_cards.initial_symptoms` cho phần BE chưa có
+ *    field structured (lựa chọn sửa, ủy quyền, override phí, hoãn sửa);
+ *  - ghi chú hạng mục `DIAGNOSIS` như fallback cho Job Card legacy không có gói kiểm tra.
  *
  * Khi BE bổ sung field thật, chỉ cần thay phần encode/parse marker, phần còn lại giữ nguyên.
  */
@@ -496,7 +495,7 @@ export function encodeDiagnosisBrief(input: {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tiến trình hiển thị (gồm bước kiểm tra ảo khi BE chưa có INSPECTING) */
+/* Tiến trình hiển thị */
 /* ------------------------------------------------------------------ */
 
 export type FlowStageId =

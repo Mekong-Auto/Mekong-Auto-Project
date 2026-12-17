@@ -69,12 +69,38 @@ export interface InspectionFlowCardProps {
   tasks: StaffJobTask[];
   meta: FlowMeta;
   disabled?: boolean;
+  /** Vai trò người xem để fallback khi báo cáo chưa tải được (không truyền = giữ tương thích cũ). */
+  viewerRoles?: string[];
   onReload: () => void;
   onNotify?: (message: string) => void;
   onPatchMeta: (patch: Partial<FlowMeta>) => Promise<void>;
   onCompleteInspection: () => Promise<void>;
   onOpenQuotation: () => void;
 }
+
+const ROLE_UPDATE_ITEMS = [
+  'TECHNICIAN',
+  'FOREMAN_QC',
+  'SERVICE_ADVISOR',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+];
+const ROLE_FOREMAN_ACCEPT = ['FOREMAN_QC', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER', 'MANAGER', 'GM'];
+const ROLE_GENERATE_REPAIR = [
+  'FOREMAN_QC',
+  'SERVICE_ADVISOR',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+];
+const ROLE_CHECKOUT = ['SERVICE_ADVISOR', 'FOREMAN_QC'];
+
+const normalizeRole = (role: string) => role.replace(/^ROLE_/i, '').toUpperCase();
 
 const RESULT_STATUSES: InspectionResultStatus[] = ['NOT_CHECKED', 'PASS', 'NEEDS_WORK'];
 const CHOICE_STATUSES: RepairChoiceStatus[] = ['PENDING', 'APPROVED', 'REJECTED', 'DEFERRED'];
@@ -253,11 +279,34 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
   const whatIfRepair = inspectionFeeQuote(pkg, 'REPAIR', groups.length);
   const resolution = meta.resolution ?? 'PENDING';
   const tasksCreated = Boolean(tasksCreatedAt);
-  const reportAccepted = Boolean(report?.foremanAcceptedAt || report?.status === 'ACCEPTED');
-  const foremanAccepted = Boolean(meta.foremanAccepted || reportAccepted);
-  const foremanAcceptedAt = report?.foremanAcceptedAt ?? meta.foremanAcceptedAt;
+  const roleCan = (allowedRoles: string[]) => {
+    if (!props.viewerRoles) return true;
+    const roles = new Set(props.viewerRoles.map(normalizeRole));
+    return allowedRoles.some((role) => roles.has(role));
+  };
+  const reportAccepted = report ? Boolean(report.foremanAcceptedAt || report.status === 'ACCEPTED') : false;
+  // Báo cáo BE là nguồn sự thật khi đã tải được; marker chỉ dùng cho bản ghi cũ chưa có báo cáo.
+  const foremanAccepted = report ? reportAccepted : Boolean(meta.foremanAccepted);
+  const foremanAcceptedAt = report ? report.foremanAcceptedAt : meta.foremanAcceptedAt;
   const flowClosed = Boolean(disabled) || status === 'INSPECTION_COMPLETED';
-  const resultsLocked = flowClosed || resolution !== 'PENDING' || foremanAccepted;
+  const canUpdateItems =
+    typeof report?.canUpdateItems === 'boolean'
+      ? report.canUpdateItems
+      : !flowClosed && roleCan(ROLE_UPDATE_ITEMS);
+  const canForemanAccept =
+    typeof report?.canForemanAccept === 'boolean'
+      ? report.canForemanAccept
+      : !flowClosed && roleCan(ROLE_FOREMAN_ACCEPT);
+  const canGenerateRepairTasks =
+    typeof report?.canGenerateRepairTasks === 'boolean'
+      ? report.canGenerateRepairTasks
+      : !flowClosed && roleCan(ROLE_GENERATE_REPAIR);
+  const canCheckout =
+    typeof report?.canCheckout === 'boolean' ? report.canCheckout : !flowClosed && roleCan(ROLE_CHECKOUT);
+  const reportItemsEmpty = Boolean(report) && (report?.items.length ?? 0) === 0;
+  const reportHasUnchecked = Boolean(report) && (report?.items ?? []).some((item) => reportStatusOf(item.status) === 'NOT_CHECKED');
+  const reportIncomplete = reportItemsEmpty || reportHasUnchecked;
+  const resultsLocked = flowClosed || resolution !== 'PENDING' || foremanAccepted || !canUpdateItems;
   const decisionsLocked = flowClosed || resolution !== 'PENDING' || tasksCreated;
   const enteredFee = Number(feeInput.replace(/[^\d]/g, ''));
   const feeOverridden =
@@ -351,7 +400,10 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
 
   const saveResultsMutation = useMutation({
     mutationFn: async () => {
+      if (!canUpdateItems) throw new Error('Bạn không có quyền cập nhật kết quả kiểm tra hoặc kết quả đã bị khoá.');
       if (progress.checked === 0) throw new Error('Chưa nhập kết quả nào — đánh dấu ít nhất một hạng mục.');
+      // BE mới cho KTV cập nhật báo cáo nhưng PATCH notes task vẫn chỉ mở cho cố vấn/quản đốc.
+      const syncTaskNotes = !report || !props.viewerRoles || roleCan(['FOREMAN_QC', 'SERVICE_ADVISOR']);
       let saved = 0;
       for (const group of groups) {
         const groupRows = group.items.map(
@@ -370,18 +422,20 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
               note: meta.advisorNote,
             });
         const notes = [brief.trim(), block].filter(Boolean).join('\n\n');
-        if (task) {
-          await updateStaffJobCardTask(jobCardId, task.id, { notes });
-        } else {
-          await createStaffJobTask(jobCardId, {
-            taskName: `Kiểm tra · ${group.name}`.slice(0, 128),
-            standardLaborHours: 0,
-            hourlyRate: 0,
-            taskType: 'DIAGNOSIS',
-            approvalStatus: 'NOT_REQUIRED',
-            sourceType: 'ADVISOR_ADDED',
-            notes,
-          });
+        if (syncTaskNotes) {
+          if (task) {
+            await updateStaffJobCardTask(jobCardId, task.id, { notes });
+          } else {
+            await createStaffJobTask(jobCardId, {
+              taskName: `Kiểm tra · ${group.name}`.slice(0, 128),
+              standardLaborHours: 0,
+              hourlyRate: 0,
+              taskType: 'DIAGNOSIS',
+              approvalStatus: 'NOT_REQUIRED',
+              sourceType: 'ADVISOR_ADDED',
+              notes,
+            });
+          }
         }
         if (report) {
           for (const item of group.items) {
@@ -414,7 +468,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
           .map((row) => ({ ...row, groupCode: OUT_OF_SCOPE_GROUP_CODE })),
       );
       const otherTask = groupTask.get(OUT_OF_SCOPE_GROUP_CODE);
-      if (extraBlock) {
+      if (extraBlock && syncTaskNotes) {
         const notes = `${OUT_OF_SCOPE_BRIEF}\n\n${extraBlock}`;
         if (otherTask) {
           await updateStaffJobCardTask(jobCardId, otherTask.id, { notes });
@@ -447,6 +501,9 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
 
   const createRepairMutation = useMutation({
     mutationFn: async () => {
+      if (!canGenerateRepairTasks) {
+        throw new Error('Bạn không có quyền tạo hạng mục sửa từ kết quả kiểm tra.');
+      }
       if (!foremanAccepted) throw new Error('Quản đốc cần nghiệm thu kết quả trước khi tạo hạng mục sửa.');
       if (tasksCreated) throw new Error('Đã tạo hạng mục sửa từ kết quả kiểm tra.');
       if (approvedFindings.length === 0) {
@@ -514,6 +571,12 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
   const completeInspectionMutation = useMutation({
     mutationFn: async (input: { resolution: 'INSPECTION_ONLY' | 'REPAIR'; deferred?: boolean }) => {
       if (!foremanAccepted) throw new Error('Quản đốc cần nghiệm thu kết quả trước khi chốt với khách.');
+      if (reportIncomplete) {
+        throw new Error('Còn hạng mục kiểm tra chưa có kết quả — cập nhật đủ trước khi chốt.');
+      }
+      if (input.resolution === 'INSPECTION_ONLY' && !canCheckout) {
+        throw new Error('Bạn không có quyền hoàn tất kiểm tra.');
+      }
       if (input.resolution === 'REPAIR' && approvedFindings.length === 0) {
         throw new Error('Chưa có hạng mục khách đồng ý sửa — không thể chốt đồng ý sửa.');
       }
@@ -556,12 +619,19 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
 
   const acceptMutation = useMutation({
     mutationFn: async () => {
+      if (!canForemanAccept) {
+        throw new Error('Bạn không có quyền nghiệm thu báo cáo kiểm tra.');
+      }
       if (report) {
+        if (reportIncomplete) {
+          throw new Error('Còn hạng mục kiểm tra chưa có kết quả — cập nhật đủ trước khi nghiệm thu.');
+        }
+        if (typeof report.canForemanAccept !== 'boolean' && !resultsSaved && !reportAccepted) {
+          throw new Error('Lưu kết quả kiểm tra trước khi quản đốc nghiệm thu.');
+        }
         const accepted = await foremanAcceptStaffInspectionReport(jobCardId, report.id);
-        await props.onPatchMeta({
-          foremanAccepted: true,
-          foremanAcceptedAt: accepted.foremanAcceptedAt ?? new Date().toISOString(),
-        });
+        // BE tự chuyển task DIAGNOSIS đang làm sang FINISHED và trả capability mới.
+        queryClient.setQueryData(['staff-inspection-report', jobCardId, pkg.code, systemKey], accepted);
         return;
       }
       await props.onPatchMeta({
@@ -572,6 +642,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
     onSuccess: async () => {
       setError('');
       await queryClient.invalidateQueries({ queryKey: ['staff-inspection-report', jobCardId] });
+      await queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', jobCardId] });
       onReload();
     },
     onError: (err) => {
@@ -897,6 +968,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
             disabled={
               decisionsLocked ||
               !foremanAccepted ||
+              !canGenerateRepairTasks ||
               approvedFindings.length === 0 ||
               tasksCreated ||
               createRepairMutation.isPending
@@ -935,19 +1007,36 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={disabled || !resultsSaved || acceptMutation.isPending}
+                disabled={
+                  disabled ||
+                  !canForemanAccept ||
+                  !resultsSaved ||
+                  reportIncomplete ||
+                  acceptMutation.isPending
+                }
                 onClick={() => acceptMutation.mutate()}
               >
                 <ShieldCheck size={12} /> {acceptMutation.isPending ? 'Đang ghi…' : 'Nghiệm thu kết quả'}
               </Button>
             )}
           </div>
-          {!foremanAccepted && progress.checked > 0 && !resultsSaved ? (
+          {!foremanAccepted && reportIncomplete ? (
+            <p className="mt-1.5 text-[10.5px] font-semibold text-amber-700">
+              Còn {(report?.items ?? []).filter((item) => reportStatusOf(item.status) === 'NOT_CHECKED').length || (report?.items.length === 0 ? 1 : 0)} hạng mục chưa
+              kiểm tra — cập nhật đủ trước khi quản đốc nghiệm thu.
+            </p>
+          ) : null}
+          {!foremanAccepted && !canForemanAccept ? (
+            <p className="mt-1.5 text-[10.5px] font-semibold text-amber-700">
+              Vai trò hiện tại không được nghiệm thu báo cáo kiểm tra (chỉ quản đốc/quản lý).
+            </p>
+          ) : null}
+          {!foremanAccepted && !reportIncomplete && progress.checked > 0 && !resultsSaved ? (
             <p className="mt-1.5 text-[10.5px] font-semibold text-amber-700">
               Lưu kết quả kiểm tra trước khi quản đốc nghiệm thu.
             </p>
           ) : null}
-          {!foremanAccepted && resultsSaved ? (
+          {!foremanAccepted && resultsSaved && !reportIncomplete ? (
             <p className="mt-1.5 text-[10.5px] font-semibold text-amber-700">
               Cần nghiệm thu trước khi hỏi khách chốt phương án.
             </p>
@@ -992,6 +1081,8 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                   flowClosed ||
                   resolution !== 'PENDING' ||
                   !foremanAccepted ||
+                  !canCheckout ||
+                  reportIncomplete ||
                   progress.checked === 0 ||
                   approvedFindings.length > 0 ||
                   completeInspectionMutation.isPending
@@ -1023,6 +1114,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                   flowClosed ||
                   resolution !== 'PENDING' ||
                   !foremanAccepted ||
+                  !canGenerateRepairTasks ||
                   approvedFindings.length === 0 ||
                   !tasksCreated ||
                   completeInspectionMutation.isPending
@@ -1058,6 +1150,8 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                   flowClosed ||
                   resolution !== 'PENDING' ||
                   !foremanAccepted ||
+                  !canCheckout ||
+                  reportIncomplete ||
                   progress.checked === 0 ||
                   approvedFindings.length > 0 ||
                   completeInspectionMutation.isPending

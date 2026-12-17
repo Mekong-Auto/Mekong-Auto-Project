@@ -30,19 +30,42 @@ import { PaginationBar, useClientPagination } from '../../shared/components/pagi
 import { DatePicker } from '../../shared/components/date-picker';
 import { cn } from '@mekong/ui';
 
-type Filter = 'ALL' | 'SUBMITTED' | 'OPEN' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+type Filter = 'ALL' | 'SUBMITTED' | 'OPEN' | 'PENDING_APPROVAL' | 'APPROVED' | 'PAID' | 'REJECTED' | 'CLOSED';
 
-const FLOW = ['SUBMITTED', 'OPEN', 'PENDING_APPROVAL', 'APPROVED'];
+const FLOW = ['SUBMITTED', 'OPEN', 'PENDING_APPROVAL', 'APPROVED', 'PAID', 'CLOSED'];
+
+const normalizeRole = (role: string) => role.replace(/^ROLE_/i, '').toUpperCase();
+
+const UPDATE_ROLES = [
+  'SERVICE_ADVISOR',
+  'WARRANTY_SPECIALIST',
+  'SERVICE_MANAGER',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+];
+
+/** Duyệt/từ chối/chi trả/đóng hồ sơ: không gồm SERVICE_ADVISOR. */
+const DECISION_ROLES = [
+  'WARRANTY_SPECIALIST',
+  'SERVICE_MANAGER',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+];
 
 const EMPTY_FORM = { vin: '', customerName: '', issue: '' };
 
 export function WarrantyClaimsPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const canApproveClaim =
-    user?.roles.some((role) =>
-      ['WARRANTY_SPECIALIST', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
-    ) ?? false;
+  const roleSet = new Set((user?.roles ?? []).map(normalizeRole));
+  const canUpdateClaim = UPDATE_ROLES.some((role) => roleSet.has(role));
+  const canApproveClaim = DECISION_ROLES.some((role) => roleSet.has(role));
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
   const [fromDay, setFromDay] = useState('');
@@ -132,6 +155,7 @@ export function WarrantyClaimsPage() {
   const submitted = claims.filter((row) => row.status === 'SUBMITTED').length;
   const inProgress = claims.filter((row) => row.status === 'OPEN' || row.status === 'PENDING_APPROVAL').length;
   const approved = claims.filter((row) => row.status === 'APPROVED').length;
+  const paid = claims.filter((row) => row.status === 'PAID').length;
   const rejectedOrClosed = claims.filter(
     (row) => row.status === 'REJECTED' || row.status === 'COMPLETED' || row.status === 'CLOSED' || row.status === 'CANCELLED',
   ).length;
@@ -166,11 +190,12 @@ export function WarrantyClaimsPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
           { label: 'Chờ xử lý', value: submitted, hint: 'Hồ sơ mới lập' },
           { label: 'Đang xử lý', value: inProgress, hint: 'Đang mở / chờ duyệt' },
-          { label: 'Được bảo hành', value: approved, hint: 'Hãng đã duyệt' },
+          { label: 'Được bảo hành', value: approved, hint: 'Hãng đã duyệt, chờ chi trả' },
+          { label: 'Đã chi trả', value: paid, hint: 'Hãng đã chi trả' },
           { label: 'Từ chối / đã đóng', value: rejectedOrClosed, hint: 'Từ chối, hoàn tất hoặc hủy' },
         ].map((item) => (
           <Card key={item.label} className="p-4">
@@ -221,7 +246,9 @@ export function WarrantyClaimsPage() {
               { id: 'OPEN', label: 'Đang xử lý' },
               { id: 'PENDING_APPROVAL', label: 'Chờ duyệt' },
               { id: 'APPROVED', label: 'Đã duyệt' },
+              { id: 'PAID', label: 'Đã chi trả' },
               { id: 'REJECTED', label: 'Từ chối' },
+              { id: 'CLOSED', label: 'Đã đóng' },
             ]}
           />
         </div>
@@ -305,7 +332,7 @@ export function WarrantyClaimsPage() {
         footer={
           selected ? (
             <div className="flex flex-wrap justify-end gap-2">
-              {selected.status === 'SUBMITTED' ? (
+              {canUpdateClaim && selected.status === 'SUBMITTED' ? (
                 <Button
                   variant="outline"
                   disabled={statusMutation.isPending}
@@ -314,7 +341,7 @@ export function WarrantyClaimsPage() {
                   Nhận xử lý
                 </Button>
               ) : null}
-              {selected.status === 'SUBMITTED' || selected.status === 'OPEN' ? (
+              {canUpdateClaim && (selected.status === 'SUBMITTED' || selected.status === 'OPEN') ? (
                 <Button
                   variant="outline"
                   disabled={statusMutation.isPending}
@@ -341,9 +368,24 @@ export function WarrantyClaimsPage() {
                   </Button>
                 </>
               ) : null}
-              {selected.status !== 'SUBMITTED' &&
-              selected.status !== 'OPEN' &&
-              selected.status !== 'PENDING_APPROVAL' ? (
+              {canApproveClaim && selected.status === 'APPROVED' ? (
+                <Button disabled={statusMutation.isPending} onClick={() => updateStatus(selected, 'PAID')}>
+                  <CheckCircle2 size={14} /> Xác nhận hãng đã chi trả
+                </Button>
+              ) : null}
+              {canApproveClaim && selected.status === 'PAID' ? (
+                <Button disabled={statusMutation.isPending} onClick={() => updateStatus(selected, 'CLOSED')}>
+                  <CheckCircle2 size={14} /> Đóng hồ sơ
+                </Button>
+              ) : null}
+              {['SUBMITTED', 'OPEN', 'PENDING_APPROVAL', 'APPROVED', 'PAID'].includes(selected.status) &&
+              !canApproveClaim &&
+              !(canUpdateClaim && (selected.status === 'SUBMITTED' || selected.status === 'OPEN')) ? (
+                <p className="text-[11px] font-semibold text-muted">
+                  Chỉ chuyên viên/quản lý bảo hành được duyệt, xác nhận chi trả hoặc đóng hồ sơ.
+                </p>
+              ) : null}
+              {['REJECTED', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(selected.status) ? (
                 <p className="text-[11px] font-semibold text-muted">Hồ sơ đã ở trạng thái cuối, không còn thao tác chuyển trạng thái.</p>
               ) : null}
             </div>
@@ -469,7 +511,7 @@ export function WarrantyClaimsPage() {
       </Modal>
 
       <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; xử lý theo luồng SUBMITTED → OPEN → PENDING_APPROVAL → APPROVED/REJECTED. Từ chối bắt buộc nhập lý do.
+        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; xử lý theo luồng SUBMITTED → OPEN → PENDING_APPROVAL → APPROVED/REJECTED → PAID → CLOSED. Từ chối bắt buộc nhập lý do; duyệt/chi trả/đóng chỉ chuyên viên hoặc quản lý bảo hành.
       </p>
     </div>
   );

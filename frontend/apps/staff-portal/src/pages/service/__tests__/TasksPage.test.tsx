@@ -56,6 +56,9 @@ function task(id: string, overrides: Partial<StaffJobTask> = {}): StaffJobTask {
     approvalStatus: 'NOT_REQUIRED',
     technicianName: 'KTV A',
     bayNumber: 'BAY-6',
+    jobCardNumber: 'JC-T-01',
+    vin: 'VIN0000000000001',
+    vehicleModel: 'CX-5',
     ...overrides,
   };
 }
@@ -81,10 +84,15 @@ beforeEach(() => {
   api.listStaffTechnicianTasksPage.mockReset().mockImplementation(async (params: { page?: number }) =>
     page(
       params.page === 1
-        ? [task('task-page-2', { jobCardId: 'job-2', taskName: 'Cân chỉnh thước lái' })]
+        ? [task('task-page-2', { jobCardId: 'job-2', taskName: 'Cân chỉnh thước lái', jobCardNumber: 'JC-T-02' })]
         : [
-            task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu' }),
-            task('task-2', { jobCardId: 'job-2', taskName: 'Kiểm tra phanh', status: 'IN_PROGRESS' }),
+            task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu', jobCardNumber: 'JC-T-01' }),
+            task('task-2', {
+              jobCardId: 'job-2',
+              taskName: 'Kiểm tra phanh',
+              status: 'IN_PROGRESS',
+              jobCardNumber: 'JC-T-02',
+            }),
           ],
       params.page ?? 0,
     ),
@@ -111,6 +119,9 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
       includeFinished: true,
     });
     expect((await screen.findAllByText(/CX-5/)).length).toBe(2);
+    expect(screen.getAllByText(/JC-T-01/).length).toBeGreaterThan(0);
+    // BE đã enrichment Job Card/VIN/model vào task DTO: FE không gọi danh sách Job Card N+1.
+    expect(api.listStaffJobCards).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Trang sau/i }));
     expect(await screen.findByText('Trang 2/3 · 120 hạng mục')).toBeTruthy();

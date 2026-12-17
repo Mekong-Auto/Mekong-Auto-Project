@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Pause, Play, RefreshCw } from 'lucide-react';
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Pause, Play, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import {
   describeWorkshopError,
   getStaffJobCard,
-  listStaffJobCards,
   listStaffTechnicianTasksPage,
   updateStaffJobTaskStatus,
   type StaffJobCard,
@@ -15,7 +14,6 @@ import {
 } from '@mekong/api-client';
 import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { DatePicker } from '../../shared/components/date-picker';
-import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
 import { cn } from '@mekong/ui';
@@ -64,16 +62,7 @@ export function TasksPage() {
     queryFn: () => listStaffTechnicianTasksPage(taskParams),
     refetchInterval: 30_000,
   });
-  const jobsQuery = useQuery({
-    queryKey: ['staff-job-cards', 'task-reference'],
-    queryFn: () => listStaffJobCards({ page: 0, size: 200 }),
-    staleTime: 30_000,
-  });
 
-  const jobById = useMemo(
-    () => new Map((jobsQuery.data ?? []).map((job) => [job.id, job])),
-    [jobsQuery.data],
-  );
   const tasks = tasksQuery.data?.data ?? [];
   const meta = tasksQuery.data?.meta;
   const rows = useMemo(
@@ -82,15 +71,15 @@ export function TasksPage() {
         .filter((task) => {
           const allowed = IN_FILTER[filter];
           const matchStatus = allowed === null || allowed.includes(task.status);
-          const job = jobById.get(task.jobCardId);
-          const text = `${task.taskName} ${task.technicianName ?? ''} ${task.bayNumber ?? ''} ${job?.jobCardNumber ?? ''} ${job?.vin ?? ''}`.toLowerCase();
+          const text =
+            `${task.taskName} ${task.technicianName ?? ''} ${task.bayNumber ?? ''} ${task.jobCardNumber ?? ''} ${task.vin ?? ''} ${task.vehicleModel ?? ''} ${task.licensePlate ?? ''} ${task.customerName ?? ''}`.toLowerCase();
           return matchStatus && text.includes(search.toLowerCase());
         })
         .sort((a, b) => {
           const order: Record<string, number> = { IN_PROGRESS: 0, PAUSED: 1, DISPATCHED: 2, PENDING: 3, FINISHED: 4 };
           return (order[a.status] ?? 9) - (order[b.status] ?? 9);
         }),
-    [tasks, filter, search, jobById],
+    [tasks, filter, search],
   );
 
   const notify = (message: string) => {
@@ -123,9 +112,6 @@ export function TasksPage() {
       try {
         const freshJob = await getStaffJobCard(updatedTask.jobCardId);
         queryClient.setQueryData<StaffJobCard>(['staff-job-card', updatedTask.jobCardId], freshJob);
-        queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'task-reference'], (current) =>
-          current ? current.map((job) => (job.id === freshJob.id ? freshJob : job)) : current,
-        );
       } catch {
         void queryClient.invalidateQueries({ queryKey: ['staff-job-card', updatedTask.jobCardId] });
       }
@@ -292,7 +278,6 @@ export function TasksPage() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((task) => {
-            const job = jobById.get(task.jobCardId);
             const pending = pendingTaskIds.has(task.id);
             return (
               <Card key={task.id} className="flex flex-col p-4">
@@ -303,23 +288,19 @@ export function TasksPage() {
                       to={`/staff/service/job-cards/${task.jobCardId}`}
                       className="mt-0.5 block text-[11px] font-semibold text-brand-600 hover:underline"
                     >
-                      {job?.jobCardNumber ?? task.jobCardId.slice(0, 8)} · {job?.vin ?? '—'}
+                      {task.jobCardNumber ?? task.jobCardId.slice(0, 8)} · {task.vin ?? '—'}
                     </Link>
                   </div>
                   <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
                 </div>
 
                 <p className="mt-1 text-[11px] text-muted">
-                  {job?.vehicleModel ?? 'Xe'}
+                  {task.vehicleModel ?? 'Xe'}
+                  {task.licensePlate ? ` · ${task.licensePlate}` : ''}
+                  {task.customerName ? ` · ${task.customerName}` : ''}
                   {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.technicianName ?? 'Chưa gán KTV'} ·{' '}
                   {task.standardLaborHours} giờ
                 </p>
-
-                {job?.promisedAt ? (
-                  <div className="mt-3 flex items-center gap-1.5 text-[10.5px] text-muted">
-                    <Clock3 size={11} /> Hứa trả {formatDateTime(job.promisedAt)}
-                  </div>
-                ) : null}
 
                 <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
                   {!canExecute ? (

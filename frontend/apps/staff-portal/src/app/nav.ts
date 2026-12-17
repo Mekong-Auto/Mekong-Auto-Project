@@ -36,6 +36,8 @@ export interface NavItem {
   permission?: Permission;
   roles?: string[];
   hint?: string;
+  /** Các route con vẫn thuộc mục menu này (ví dụ trang hồ sơ mở từ trong trang chính). */
+  activePaths?: string[];
 }
 
 export interface NavGroup {
@@ -103,6 +105,32 @@ export const NAV: NavGroup[] = [
         path: '/staff/service/warranty',
         icon: BadgeCheck,
         roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'],
+        activePaths: ['/staff/service/warranty-claims'],
+      },
+      {
+        id: 'sales-delivery-sync',
+        label: 'Đồng bộ giao xe',
+        path: '/staff/service/sales-delivery-sync',
+        icon: ArrowLeftRight,
+        roles: ['SERVICE_ADVISOR', 'FOREMAN_QC', 'SERVICE_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER', 'MANAGER', 'GM'],
+      },
+      {
+        id: 'pre-delivery-accessories',
+        label: 'Phụ kiện trước giao xe',
+        path: '/staff/service/pre-delivery-accessories',
+        icon: PackageCheck,
+        roles: [
+          'CAR_SALES_STAFF',
+          'SALES_MANAGER',
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'GENERAL_MANAGER',
+          'MANAGER',
+          'GM',
+          'SERVICE_MANAGER',
+        ],
       },
     ],
   },

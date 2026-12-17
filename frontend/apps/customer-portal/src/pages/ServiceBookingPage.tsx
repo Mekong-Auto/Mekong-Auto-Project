@@ -7,6 +7,8 @@ import {
   ArrowRight,
   CarFront,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Settings2,
@@ -90,6 +92,8 @@ const serviceTypes: Array<{
     apiType: 'GENERAL_REPAIR',
   },
 ];
+
+const GARAGE_PAGE_SIZE = 12;
 
 const requestModes: Array<{
   id: 'inspection' | 'repair-request';
@@ -236,6 +240,7 @@ export function ServiceBookingPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [slotStatus, setSlotStatus] = useState<Record<string, SlotStatus | undefined>>({});
   const [checkingSlots, setCheckingSlots] = useState(false);
+  const [garagePage, setGaragePage] = useState(0);
 
   const service = useMemo(
     () => serviceTypes.find((item) => item.id === serviceType) ?? serviceTypes[0],
@@ -255,6 +260,19 @@ export function ServiceBookingPage() {
     () => (myVehicles.data ?? []).filter((vehicle) => isSupportedVehicleModel(vehicle.model)),
     [myVehicles.data],
   );
+  const garagePageCount = Math.max(1, Math.ceil(supportedGarageVehicles.length / GARAGE_PAGE_SIZE));
+  const safeGaragePage = Math.min(garagePage, garagePageCount - 1);
+  const visibleGarageVehicles = supportedGarageVehicles.slice(
+    safeGaragePage * GARAGE_PAGE_SIZE,
+    safeGaragePage * GARAGE_PAGE_SIZE + GARAGE_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    const index = supportedGarageVehicles.findIndex(
+      (vehicle) => vehicle.vin === normalizeVin(vin),
+    );
+    if (index >= 0) setGaragePage(Math.floor(index / GARAGE_PAGE_SIZE));
+  }, [vin, supportedGarageVehicles]);
 
   const mutation = useMutation({ mutationFn: createServiceBooking });
 
@@ -645,39 +663,72 @@ export function ServiceBookingPage() {
 
                       {supportedGarageVehicles.length ? (
                         <div className="rounded-2xl bg-mist p-3">
-                          <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
-                            <CarFront size={12} />
-                            Chọn nhanh xe trong garage
-                          </p>
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            {supportedGarageVehicles.map((vehicle) => {
-                              const active = normalizeVin(vin) === vehicle.vin;
-                              const name = [vehicle.brand, vehicle.model, vehicle.variant]
-                                .filter(Boolean)
-                                .join(' ');
-                              return (
-                                <button
-                                  key={vehicle.vin}
-                                  type="button"
-                                  onClick={() => {
-                                    setVin(vehicle.vin);
-                                    if (vehicle.licensePlate) setPlate(vehicle.licensePlate);
-                                    setErrors((current) => ({ ...current, vin: '' }));
-                                  }}
-                                  className={cn(
-                                    'rounded-xl border bg-white px-3 py-2 text-left transition-colors',
-                                    active ? 'border-ink' : 'border-line hover:border-ink/30',
-                                  )}
-                                >
-                                  <span className="block font-mono text-[11.5px] font-bold text-ink">
-                                    {vehicle.vin}
-                                  </span>
-                                  <span className="block text-[10.5px] text-muted">
-                                    {[name, vehicle.licensePlate].filter(Boolean).join(' · ') || 'Xe của tôi'}
-                                  </span>
-                                </button>
-                              );
-                            })}
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
+                              <CarFront size={12} />
+                              Chọn nhanh xe trong garage
+                            </p>
+                            {garagePageCount > 1 ? (
+                              <span className="text-[10.5px] font-semibold text-muted tabular-nums">
+                                Trang {safeGaragePage + 1}/{garagePageCount}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mt-2 flex items-center gap-2">
+                            <button
+                              type="button"
+                              aria-label="Trang xe trước"
+                              onClick={() => setGaragePage((current) => Math.max(0, current - 1))}
+                              disabled={safeGaragePage === 0}
+                              className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink disabled:opacity-30"
+                            >
+                              <ChevronLeft size={18} />
+                            </button>
+                            <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:grid-cols-3">
+                              {visibleGarageVehicles.map((vehicle) => {
+                                const active = normalizeVin(vin) === vehicle.vin;
+                                const name = [vehicle.brand, vehicle.model, vehicle.variant]
+                                  .filter(Boolean)
+                                  .join(' ');
+                                return (
+                                  <button
+                                    key={vehicle.vin}
+                                    type="button"
+                                    onClick={() => {
+                                      setVin(vehicle.vin);
+                                      if (vehicle.licensePlate) setPlate(vehicle.licensePlate);
+                                      setErrors((current) => ({ ...current, vin: '' }));
+                                    }}
+                                    className={cn(
+                                      'min-w-0 rounded-xl border bg-white px-3 py-2 text-left transition-colors',
+                                      active ? 'border-ink' : 'border-line hover:border-ink/30',
+                                    )}
+                                    title={`${vehicle.vin} · ${[name, vehicle.licensePlate]
+                                      .filter(Boolean)
+                                      .join(' · ')}`}
+                                  >
+                                    <span className="block truncate font-mono text-[11.5px] font-bold text-ink">
+                                      {vehicle.vin}
+                                    </span>
+                                    <span className="block truncate text-[10.5px] text-muted">
+                                      {[name, vehicle.licensePlate].filter(Boolean).join(' · ') ||
+                                        'Xe của tôi'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Trang xe tiếp theo"
+                              onClick={() =>
+                                setGaragePage((current) => Math.min(garagePageCount - 1, current + 1))
+                              }
+                              disabled={safeGaragePage >= garagePageCount - 1}
+                              className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink disabled:opacity-30"
+                            >
+                              <ChevronRight size={18} />
+                            </button>
                           </div>
                         </div>
                       ) : null}
@@ -883,15 +934,20 @@ export function ServiceBookingPage() {
               </div>
 
               <div className="mt-5 border-t border-line pt-5">
-                <div className="flex items-end justify-between">
-                  <span className="text-[12px] text-muted">
+                <div className="flex items-end justify-between gap-3">
+                  <span className="shrink-0 text-[12px] text-muted">
                     {estimate > 0
                       ? showsInspectionPackage
                         ? 'Phí kiểm tra dự kiến'
                         : 'Chi phí dự kiến'
                       : 'Chi phí'}
                   </span>
-                  <span className="text-xl font-extrabold text-ink tabular-nums">
+                  <span
+                    className={cn(
+                      'text-right font-extrabold text-ink tabular-nums',
+                      estimate > 0 ? 'text-xl whitespace-nowrap' : 'text-[13px] leading-snug',
+                    )}
+                  >
                     {estimate > 0 ? formatVND(estimate) : 'Báo giá sau kiểm tra'}
                   </span>
                 </div>
@@ -902,18 +958,24 @@ export function ServiceBookingPage() {
                 </p>
               </div>
 
-              <div className="mt-5 flex items-center gap-2 rounded-2xl bg-mist p-3">
+              <div className="mt-5 flex flex-col items-start gap-1.5 rounded-2xl bg-mist p-3">
                 {isCheckRequest && requestMode === 'inspection' ? (
                   <>
-                    <Badge tone="warning">Phí kiểm tra</Badge>
-                    <span className="text-[11.5px] text-muted">
+                    <Badge tone="warning" className="shrink-0 whitespace-nowrap">
+                      Phí kiểm tra
+                    </Badge>
+                    <span className="text-[11.5px] leading-[1.45] text-muted">
                       Chỉ thu phí kiểm tra, báo lỗi và báo giá — không sửa xe
                     </span>
                   </>
                 ) : (
                   <>
-                    <Badge tone="success">Miễn phí</Badge>
-                    <span className="text-[11.5px] text-muted">Rửa xe và kiểm tra 20 hạng mục</span>
+                    <Badge tone="success" className="shrink-0 whitespace-nowrap">
+                      Miễn phí
+                    </Badge>
+                    <span className="text-[11.5px] leading-[1.45] text-muted">
+                      Rửa xe và kiểm tra 20 hạng mục
+                    </span>
                   </>
                 )}
               </div>

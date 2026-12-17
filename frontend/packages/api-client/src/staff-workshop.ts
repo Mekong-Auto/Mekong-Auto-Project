@@ -143,6 +143,7 @@ export interface StaffJobCard {
   handedOffBy?: string | null;
   resolution?: string | null;
   inspectionPackageCode?: string | null;
+  inspectionSystemCodes?: string[] | null;
   inspectionFeeQuoted?: number | null;
   inspectionFeePayable?: number | null;
   inspectionFeeCollectedAt?: string | null;
@@ -189,6 +190,11 @@ export interface StaffJobTask {
   /** CUSTOMER | WARRANTY | RECALL - hạng mục bảo hành/triệu hồi luôn 0đ. */
   billingParty?: 'CUSTOMER' | 'WARRANTY' | 'RECALL' | string | null;
   approvalOrigin?: string | null;
+  vehicleModel?: string | null;
+  licensePlate?: string | null;
+  vin?: string | null;
+  jobCardNumber?: string | null;
+  customerName?: string | null;
 }
 
 export interface StaffQuotationPart {
@@ -606,6 +612,26 @@ export async function listStaffJobCardsPage(
   return { data: response.data, meta: readPaginationMeta(response.headers, response.data.length) };
 }
 
+export interface UpdateStaffJobCardInspectionSelectionPayload {
+  inspectionPackageCode: string;
+  systemCodes: string[];
+}
+
+/**
+ * Đổi gói/hệ thống kiểm tra nguyên tử (BE tự huỷ/mở lại task DIAGNOSIS, reset báo cáo, tính lại phí).
+ * Chỉ SERVICE_ADVISOR/FOREMAN_QC; Job Card INTAKE/INSPECTING; 409 INSPECTION_PACKAGE_LOCKED khi đã khoá.
+ */
+export async function updateStaffJobCardInspectionSelection(
+  jobCardId: string,
+  payload: UpdateStaffJobCardInspectionSelectionPayload,
+): Promise<StaffJobCard> {
+  const { data } = await staffWorkshopHttp.patch<StaffJobCard>(
+    `/job-cards/${jobCardId}/inspection-selection`,
+    payload,
+  );
+  return data;
+}
+
 /** BE chỉ cho chuyển theo cạnh INTAKE → QUOTED → CUSTOMER_APPROVED → … (xem JobCardService). */
 export async function updateStaffJobCardStatus(jobCardId: string, status: string): Promise<StaffJobCard> {
   const { data } = await staffWorkshopHttp.patch<StaffJobCard>(`/job-cards/${jobCardId}/status`, null, {
@@ -655,6 +681,13 @@ export interface StaffInspectionReport {
   foremanAcceptedBy?: string | null;
   foremanAcceptedAt?: string | null;
   items: StaffInspectionReportItem[];
+  /** Cờ năng lực BE tính theo vai trò + phân công thực tế; ưu tiên hơn suy đoán từ role. */
+  editable?: boolean;
+  technicianAssigned?: boolean;
+  canUpdateItems?: boolean;
+  canForemanAccept?: boolean;
+  canGenerateRepairTasks?: boolean;
+  canCheckout?: boolean;
 }
 
 /** Lấy hoặc tạo mới báo cáo kiểm tra DRAFT theo gói/hệ thống đã lưu trên Job Card. */
@@ -1351,7 +1384,8 @@ export async function updateStaffReceptionPreliminaryDiagnosis(
 }
 
 export interface StaffReceptionInspectionSelectionPayload {
-  inspectionPackageCode: string;
+  /** `null` kèm `systemCodes: []` để xoá lựa chọn (BE cho phép từ commit mới). */
+  inspectionPackageCode: string | null;
   systemCodes?: string[];
 }
 
@@ -1871,6 +1905,208 @@ export async function quoteStaffInspectionPackage(
   const { data } = await staffWorkshopHttp.post<StaffInspectionPackageQuote>(
     `/inspection-packages/${encodeURIComponent(packageCode)}/quote`,
     payload,
+  );
+  return data;
+}
+
+/** Đồng bộ bàn giao từ Sales (workshop-service gọi Sales service). Cờ WORKSHOP_SALES_SYNC_ENABLED mặc định tắt. */
+export interface StaffSalesDeliverySyncRun {
+  runMode?: string | null;
+  fetched?: number | null;
+  synced?: number | null;
+  updated?: number | null;
+  skipped?: number | null;
+  conflicts?: number | null;
+  checkpointUpdatedAt?: string | null;
+  checkpointHandoverId?: string | null;
+}
+
+export interface StaffSalesDeliverySyncStatus {
+  syncKey?: string | null;
+  lastCheckpointUpdatedAt?: string | null;
+  lastCheckpointHandoverId?: string | null;
+  lastPollAt?: string | null;
+  lastFullReconcileAt?: string | null;
+  lastErrorCode?: string | null;
+  lastErrorMessage?: string | null;
+  lastErrorAt?: string | null;
+  lastRunMode?: string | null;
+  lastRunFetched?: number | null;
+  lastRunSynced?: number | null;
+  lastRunUpdated?: number | null;
+  lastRunSkipped?: number | null;
+  lastRunConflicts?: number | null;
+  updatedAt?: string | null;
+  countsByStatus?: Record<string, number> | null;
+}
+
+export async function getStaffSalesDeliverySyncStatus(): Promise<StaffSalesDeliverySyncStatus> {
+  const { data } = await staffWorkshopHttp.get<StaffSalesDeliverySyncStatus>(
+    '/integrations/sales-deliveries/status',
+  );
+  return data;
+}
+
+/** Chỉ SERVICE_ADVISOR/FOREMAN_QC; 409 SALES_SYNC_ALREADY_RUNNING nếu đang chạy, 503 SALES_SYNC_DISABLED nếu tắt cờ. */
+export async function syncStaffSalesDeliveries(): Promise<StaffSalesDeliverySyncRun> {
+  const { data } = await staffWorkshopHttp.post<StaffSalesDeliverySyncRun>(
+    '/integrations/sales-deliveries/sync',
+  );
+  return data;
+}
+
+export async function reconcileStaffSalesDeliveries(): Promise<StaffSalesDeliverySyncRun> {
+  const { data } = await staffWorkshopHttp.post<StaffSalesDeliverySyncRun>(
+    '/integrations/sales-deliveries/reconcile',
+  );
+  return data;
+}
+
+export async function syncStaffSalesDeliveryOne(handoverId: string): Promise<StaffSalesDeliverySyncRun> {
+  const { data } = await staffWorkshopHttp.post<StaffSalesDeliverySyncRun>(
+    `/integrations/sales-deliveries/${encodeURIComponent(handoverId)}/sync`,
+  );
+  return data;
+}
+
+export interface StaffPreDeliveryAccessoryConfirmation {
+  status?: string | null;
+  confirmedBy?: string | null;
+  confirmedAt?: string | null;
+  estimatedStartAt?: string | null;
+  estimatedCompletionAt?: string | null;
+  reason?: string | null;
+  advisorNotes?: string | null;
+}
+
+export interface StaffPreDeliveryAccessoryPricing {
+  source?: string | null;
+  pricingReference?: string | null;
+  currency?: string | null;
+  partsTotalAmount?: number | null;
+  laborTotalAmount?: number | null;
+  estimatedTotalAmount?: number | null;
+  validUntil?: string | null;
+  note?: string | null;
+}
+
+export interface StaffPreDeliveryAccessoryCancellation {
+  cancelOperationId?: string | null;
+  outcome?: string | null;
+  reason?: string | null;
+}
+
+export interface StaffPreDeliveryAccessorySnapshot {
+  salesRequestId: string;
+  requestVersion: number;
+  contractId?: string | null;
+  vin?: string | null;
+  eventSequence?: number | null;
+  workItemsHash?: string | null;
+  confirmation?: StaffPreDeliveryAccessoryConfirmation | null;
+  sourcedPricing?: StaffPreDeliveryAccessoryPricing | null;
+  executionStatus?: string | null;
+  mandatoryItemsCompleted?: boolean | null;
+  qcStatus?: string | null;
+  jobCardId?: string | null;
+  qcInspectionId?: string | null;
+  verifiedVersion?: number | null;
+  verifiedWorkItemsHash?: string | null;
+  completedAt?: string | null;
+  qcInspectedAt?: string | null;
+  cancellation?: StaffPreDeliveryAccessoryCancellation | null;
+}
+
+export interface StaffPreDeliveryAccessoryConfirmPayload {
+  jobCardId?: string;
+  estimatedStartAt?: string;
+  estimatedCompletionAt?: string;
+  reason?: string;
+  advisorNotes?: string;
+}
+
+export interface StaffPreDeliveryAccessoryDecisionPayload {
+  reason: string;
+  advisorNotes?: string;
+}
+
+export interface StaffPreDeliveryAccessoryCancelPayload {
+  requestVersion: number;
+  reason?: string;
+}
+
+/** BE chưa có endpoint danh sách và snapshot chưa trả items; tra theo UUID salesRequestId. */
+export async function getStaffPreDeliveryAccessory(
+  salesRequestId: string,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.get<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}`,
+  );
+  return data;
+}
+
+export async function evaluateStaffPreDeliveryPricing(
+  salesRequestId: string,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/evaluate-pricing`,
+  );
+  return data;
+}
+
+export async function confirmStaffPreDeliveryAccessory(
+  salesRequestId: string,
+  payload: StaffPreDeliveryAccessoryConfirmPayload = {},
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/confirm`,
+    payload,
+  );
+  return data;
+}
+
+export async function requestRevisionStaffPreDeliveryAccessory(
+  salesRequestId: string,
+  payload: StaffPreDeliveryAccessoryDecisionPayload,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/request-revision`,
+    payload,
+  );
+  return data;
+}
+
+export async function rejectStaffPreDeliveryAccessory(
+  salesRequestId: string,
+  payload: StaffPreDeliveryAccessoryDecisionPayload,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/reject`,
+    payload,
+  );
+  return data;
+}
+
+export async function syncStaffPreDeliveryExecution(
+  salesRequestId: string,
+  jobCardId: string,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/sync-execution`,
+    { jobCardId },
+  );
+  return data;
+}
+
+export async function cancelStaffPreDeliveryAccessory(
+  salesRequestId: string,
+  payload: StaffPreDeliveryAccessoryCancelPayload,
+  idempotencyKey: string,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/cancel`,
+    payload,
+    { headers: { 'Idempotency-Key': idempotencyKey } },
   );
   return data;
 }

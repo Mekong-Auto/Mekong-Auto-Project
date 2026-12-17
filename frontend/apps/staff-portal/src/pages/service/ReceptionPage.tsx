@@ -368,15 +368,26 @@ function addonApprovalLabel(item: StaffReceptionItem, packageReception: boolean)
   return 'Đã huỷ';
 }
 
+function hasPreliminaryDiagnosisRecord(reception: StaffReception | null | undefined): boolean {
+  if (!reception) return false;
+  return Boolean(
+    reception.diagnosedAt ||
+      reception.preliminarySymptoms ||
+      reception.preliminaryFindings ||
+      reception.preliminaryChecks?.length,
+  );
+}
+
 function receptionInspectionSelection(reception: StaffReception | null | undefined): InspectionSelection {
   const parsed = parseInspectionSelection(reception?.checkInNote);
   if (!reception) return parsed;
+  // BE trả trường cấu trúc (kể cả null sau khi xoá); chỉ fallback note nếu API cũ hoàn toàn không có trường.
+  if (reception.inspectionPackageCode === undefined) return parsed;
   const packageCode = reception.inspectionPackageCode?.trim().toUpperCase();
-  if (!packageCode) return parsed;
   return {
     ...parsed,
-    isInspection: true,
-    packageCode,
+    isInspection: Boolean(packageCode),
+    packageCode: packageCode || undefined,
     systems: (reception.inspectionSystemCodes ?? []).map((code) => code.trim().toUpperCase()).filter(Boolean),
   };
 }
@@ -403,8 +414,12 @@ function reconstructHandoverSheet(
   meta: FlowMeta,
   catalog: InspectionCatalog,
 ): HandoverSheetData {
+  const hasStructuredPrediag = hasPreliminaryDiagnosisRecord(reception);
+  const hasPrediagValues = Boolean(
+    reception.preliminarySymptoms || reception.preliminaryFindings || reception.preliminaryChecks?.length,
+  );
   const pkg = inspectionPackageOf(
-    meta.inspectionPackage ?? reception.inspectionPackageCode,
+    reception.inspectionPackageCode ?? meta.inspectionPackage,
     catalog,
   );
   const safetyNote = reception.safetyNote?.trim() || null;
@@ -434,26 +449,27 @@ function reconstructHandoverSheet(
           discountNote: describeInspectionDiscount(pkg.repairDiscount),
           groupNames: inspectionGroupsFor(
             pkg,
-            meta.inspectionSystems ?? reception.inspectionSystemCodes ?? [],
+            reception.inspectionSystemCodes?.length
+              ? reception.inspectionSystemCodes
+              : (meta.inspectionSystems ?? reception.inspectionSystemCodes ?? []),
             catalog,
           ).map((group) => group.name),
           fee: card.inspectionFeePayable ?? meta.inspectionFee ?? pkg.price,
         }
       : null,
-    prediagnosis:
-      reception.preliminarySymptoms || reception.preliminaryFindings || reception.preliminaryChecks?.length
+    prediagnosis: hasPrediagValues
+      ? {
+          symptoms: reception.preliminarySymptoms ?? '',
+          checks: reception.preliminaryChecks ?? [],
+          findings: reception.preliminaryFindings ?? '',
+        }
+      : !hasStructuredPrediag && (meta.prediagSymptoms || meta.prediagFindings || meta.prediagChecks?.length)
         ? {
-            symptoms: reception.preliminarySymptoms ?? '',
-            checks: reception.preliminaryChecks ?? [],
-            findings: reception.preliminaryFindings ?? '',
+            symptoms: meta.prediagSymptoms ?? '',
+            checks: meta.prediagChecks ?? [],
+            findings: meta.prediagFindings ?? '',
           }
-        : meta.prediagSymptoms || meta.prediagFindings || meta.prediagChecks?.length
-          ? {
-              symptoms: meta.prediagSymptoms ?? '',
-              checks: meta.prediagChecks ?? [],
-              findings: meta.prediagFindings ?? '',
-            }
-          : null,
+        : null,
     verification: meta.verifyBranch
       ? {
           branchLabel: VERIFY_BRANCH_LABEL[meta.verifyBranch],
@@ -1021,8 +1037,11 @@ export function ReceptionPage() {
     setHandoverSheetOpen(false);
     setReceiveForm(EMPTY_RECEIVE);
     const notedSymptoms = reception ? receptionInspectionSelection(reception).body : '';
+    const structuredPrediag = hasPreliminaryDiagnosisRecord(reception);
     setPrediag({
-      symptoms: reception?.preliminarySymptoms?.trim() || notedSymptoms,
+      symptoms: structuredPrediag
+        ? (reception?.preliminarySymptoms?.trim() ?? '')
+        : reception?.preliminarySymptoms?.trim() || notedSymptoms,
       checks: reception?.preliminaryChecks ?? [],
       findings: reception?.preliminaryFindings?.trim() ?? '',
     });
@@ -1218,6 +1237,15 @@ export function ReceptionPage() {
         });
         applyReception(next);
       }
+    } else if (
+      !packageCode &&
+      (Boolean(next.inspectionPackageCode?.trim()) || (next.inspectionSystemCodes?.length ?? 0) > 0)
+    ) {
+      next = await updateStaffReceptionInspectionSelection(receptionId, {
+        inspectionPackageCode: null,
+        systemCodes: [],
+      });
+      applyReception(next);
     }
     const symptoms = prediag.symptoms.trim();
     const findings = prediag.findings.trim();
@@ -1226,10 +1254,10 @@ export function ReceptionPage() {
       symptoms !== (next.preliminarySymptoms ?? '').trim() ||
       findings !== (next.preliminaryFindings ?? '').trim() ||
       checks.join('|') !== (next.preliminaryChecks ?? []).join('|');
-    if ((symptoms || findings || checks.length > 0) && diagnosisChanged) {
+    if (diagnosisChanged && (hasPreliminaryDiagnosisRecord(next) || symptoms || findings || checks.length > 0)) {
       next = await updateStaffReceptionPreliminaryDiagnosis(receptionId, {
-        ...(symptoms ? { symptoms } : {}),
-        ...(findings ? { findings } : {}),
+        symptoms,
+        findings,
         checks,
       });
       applyReception(next);

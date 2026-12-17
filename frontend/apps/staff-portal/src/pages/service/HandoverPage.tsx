@@ -16,7 +16,7 @@ import {
   type StaffJobCard,
   type StaffJobTask,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, PageHeader, Segmented } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
@@ -295,17 +295,32 @@ export function HandoverPage() {
             sub={`${listTotal} lệnh · trạng thái thật từ workshop-service`}
           />
           <div className="border-b border-line px-3 py-2.5">
-            <Segmented
-              value={statusFilter}
-              onChange={(value) => {
-                setStatusFilter(value);
-                setPage(1);
-              }}
-              items={VISIBLE_STATUSES.map((status) => ({
-                id: status,
-                label: statusOf(status).label,
-              }))}
-            />
+            <div
+              role="group"
+              aria-label="Lọc trạng thái"
+              className="grid grid-cols-2 gap-1 rounded-2xl bg-mist p-1"
+            >
+              {VISIBLE_STATUSES.map((status) => {
+                const active = statusFilter === status;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setStatusFilter(status);
+                      setPage(1);
+                    }}
+                    className={cn(
+                      'h-8 rounded-xl px-2 text-[11.5px] font-bold whitespace-nowrap transition-colors',
+                      active ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink',
+                    )}
+                  >
+                    {statusOf(status).label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <div className="flex max-h-[560px] flex-col gap-1.5 overflow-y-auto p-2">
             {jobsQuery.isPending && !selected ? (
@@ -367,6 +382,7 @@ export function HandoverPage() {
               setPage(1);
             }}
             itemLabel="lệnh"
+            compact
           />
         </Card>
 

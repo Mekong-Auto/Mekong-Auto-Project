@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, MapPin, X } from 'lucide-react';
 import { getRoleLabel, useAuth } from '@mekong/auth';
 import { NAV } from '../app/nav';
@@ -9,6 +9,7 @@ import { cn, Avatar } from '@mekong/ui';
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [sidebarMode] = useSidebarMode();
 
@@ -93,27 +94,28 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
               )}
 
               {!isCollapsed &&
-                group.items.map((item) => (
-                  <NavLink
-                    key={item.id}
-                    to={item.path}
-                    end={item.path === '/staff'}
-                    onClick={onClose}
-                    className={({ isActive }) =>
-                      cn(
+                group.items.map((item) => {
+                  const exact = item.path === '/staff';
+                  const active =
+                    pathname === item.path ||
+                    (!exact && pathname.startsWith(`${item.path}/`)) ||
+                    Boolean(item.activePaths?.includes(pathname));
+                  return (
+                    <Link
+                      key={item.id}
+                      to={item.path}
+                      onClick={onClose}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
                         'sidebar-link mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-bold transition-colors',
-                        isActive && 'shadow-sm',
-                      )
-                    }
-                  >
-                    {() => (
-                      <>
-                        <item.icon size={15} />
-                        <span className="truncate">{item.label}</span>
-                      </>
-                    )}
-                  </NavLink>
-                ))}
+                        active && 'shadow-sm',
+                      )}
+                    >
+                      <item.icon size={15} />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
             </div>
           );
         })}

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { LeadAssignee, TestDriveResponse, TestDriveStatus } from '../../features/sales/types';
 import { TestDriveManagerDashboard } from './TestDriveManagerDashboard';
@@ -32,7 +32,15 @@ function statText(label: string): string {
   return card?.textContent ?? '';
 }
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-16T09:00:00+07:00'));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('TestDriveManagerDashboard', () => {
   it('summarizes live appointment statuses, upcoming schedules, and missing feedback', () => {

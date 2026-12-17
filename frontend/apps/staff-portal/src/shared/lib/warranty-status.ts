@@ -6,6 +6,7 @@ const WARRANTY_STATUS: Record<string, { label: string; tone: Tone }> = {
   OPEN: { label: 'Đang xử lý', tone: 'warn' },
   PENDING_APPROVAL: { label: 'Chờ duyệt', tone: 'warn' },
   APPROVED: { label: 'Được duyệt', tone: 'success' },
+  PAID: { label: 'Hãng đã chi trả', tone: 'success' },
   REJECTED: { label: 'Từ chối', tone: 'danger' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CLOSED: { label: 'Đã đóng', tone: 'neutral' },

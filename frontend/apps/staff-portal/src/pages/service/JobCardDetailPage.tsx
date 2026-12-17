@@ -46,9 +46,9 @@ import {
   listStaffWarrantyClaims,
   sendStaffQuotation,
   updateStaffJobCard,
+  updateStaffJobCardInspectionSelection,
   updateStaffJobCardStatus,
   updateStaffJobCardTask,
-  updateStaffJobTaskStatus,
   type StaffFuelLevel,
   type StaffJobTask,
   type StaffQuotation,
@@ -76,12 +76,8 @@ import { SearchableSelect, type PickerOption } from '../../features/service/comp
 import { DatePicker } from '../../shared/components/date-picker';
 import {
   activeInspectionPackages,
-  inspectionFeeQuote,
-  inspectionGroupBrief,
   inspectionGroupsFor,
   inspectionPackageOf,
-  parseInspectionGroupTag,
-  parseInspectionResults,
   parseInspectionSelection,
 } from '../../features/service/workflow/inspection';
 import { useInspectionCatalog } from '../../features/service/workflow/useInspectionCatalog';
@@ -194,9 +190,6 @@ export function JobCardDetailPage() {
   const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
   const canUpdate = user?.permissions.includes('JOB_CARD_UPDATE') ?? false;
   const canHandover = user?.permissions.includes('HANDOVER_MANAGE') ?? false;
-  // BE chỉ cho SERVICE_ADVISOR/FOREMAN_QC PATCH notes hạng mục (SecurityConfig) — KTV chưa ghi được checklist.
-  const canRecordInspection =
-    user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
   const canViewCsat = user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState<StaffQuotation | null>(null);
@@ -898,23 +891,7 @@ export function JobCardDetailPage() {
 
   const completeInspection = async () => {
     try {
-      const diagnosisTasks = (tasksQuery.data ?? []).filter(
-        (task) => isDiagnosisTask(task) && task.status !== 'CANCELLED',
-      );
-      if (diagnosisTasks.length === 0) {
-        throw new Error('Chưa có hạng mục kiểm tra để hoàn tất.');
-      }
-      const missingNotes = diagnosisTasks.find((task) => !(task.notes ?? '').trim());
-      if (missingNotes) {
-        throw new Error('Cần lưu kết quả kiểm tra cho tất cả hạng mục chẩn đoán trước khi hoàn tất.');
-      }
-      for (const task of diagnosisTasks) {
-        if (task.status === 'FINISHED') continue;
-        if (task.status === 'PENDING' || task.status === 'DISPATCHED' || task.status === 'PAUSED') {
-          await updateStaffJobTaskStatus(id, task.id, 'IN_PROGRESS');
-        }
-        await updateStaffJobTaskStatus(id, task.id, 'FINISHED');
-      }
+      // BE tự kiểm tra báo cáo đã nghiệm thu/đủ hạng mục, phí và hạng mục sửa trước khi cho checkout.
       await checkoutStaffJobCard(id);
       await queryClient.invalidateQueries({ queryKey: ['staff-job-card', id] });
       await queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
@@ -927,8 +904,7 @@ export function JobCardDetailPage() {
     }
   };
 
-  // Đổi gói tại quầy sau khi đã bàn giao nhưng chưa phát sinh việc kiểm tra:
-  // huỷ việc cũ còn chờ, cập nhật gói/hệ thống và mở lại việc theo gói mới.
+  // Đổi gói kiểm tra nguyên tử qua BE: tự huỷ/mở lại việc chẩn đoán, reset báo cáo và tính lại phí.
   const changeInspectionPackageMutation = useMutation({
     mutationFn: async () => {
       const current = jobQuery.data;
@@ -938,75 +914,51 @@ export function JobCardDetailPage() {
       const nextGroups = inspectionGroupsFor(nextPkg, packageDraft.systems, inspectionCatalog);
       if (nextGroups.length === 0) throw new Error('Chọn ít nhất một hệ thống cần kiểm tra.');
 
-      const tagged = (tasksQuery.data ?? []).filter(
-        (task) => isDiagnosisTask(task) && parseInspectionGroupTag(task.notes),
-      );
-      if (tagged.some((task) => parseInspectionResults(task.notes).results.length > 0)) {
-        throw new Error('Đã có kết quả kiểm tra — không đổi gói được; ghi nhận phần thêm như phát sinh.');
-      }
-      const started = tagged.find((task) => !['PENDING', 'CANCELLED'].includes(task.status));
-      if (started) {
-        throw new Error('Việc kiểm tra đã bắt đầu — không đổi gói được; ghi nhận phần thêm như phát sinh.');
-      }
-
-      const parsed = parseFlowMeta(current.initialSymptoms);
-      const updated = await updateStaffJobCard(id, {
-        initialSymptoms: encodeFlowMeta(current.initialSymptoms, {
-          ...parsed.meta,
-          inspectionPackage: nextPkg.code,
-          inspectionSystems: nextGroups.map((group) => group.code),
-          inspectionFee: inspectionFeeQuote(nextPkg, 'PENDING', nextGroups.length).payable,
-          resolution: 'PENDING',
-          resolutionAt: undefined,
-          foremanAccepted: false,
-          foremanAcceptedAt: undefined,
-          repairChoices: undefined,
-          repairTasksAt: undefined,
-          deferredRepair: undefined,
-          resolutionNote: undefined,
-          feeOverrideReason: undefined,
-        }),
+      const updated = await updateStaffJobCardInspectionSelection(id, {
+        inspectionPackageCode: nextPkg.code,
+        systemCodes: nextGroups.map((group) => group.code),
       });
 
-      for (const task of tagged) {
-        if (task.status === 'PENDING') {
-          await cancelStaffJobCardTask(id, task.id, 'Đổi gói kiểm tra tại quầy');
-        }
-      }
-
-      const symptoms = parseInspectionSelection(current.initialSymptoms).body;
-      for (const group of nextGroups) {
-        await createStaffJobTask(id, {
-          taskName: `Kiểm tra · ${group.name}`.slice(0, 128),
-          standardLaborHours: 0,
-          hourlyRate: 0,
-          taskType: 'DIAGNOSIS',
-          approvalStatus: 'NOT_REQUIRED',
-          sourceType: 'ADVISOR_ADDED',
-          notes: inspectionGroupBrief({
-            packageName: nextPkg.name,
-            group,
-            deepScan: nextPkg.deepScan,
-            symptoms,
-            note: parsed.meta.advisorNote,
+      // Dọn marker cũ của các trường chưa có cột BE để không hiển thị dữ liệu gói trước.
+      let finalCard = updated;
+      try {
+        const parsed = parseFlowMeta(updated.initialSymptoms);
+        finalCard = await updateStaffJobCard(id, {
+          initialSymptoms: encodeFlowMeta(updated.initialSymptoms, {
+            ...parsed.meta,
+            inspectionPackage: undefined,
+            inspectionSystems: undefined,
+            inspectionFee: undefined,
+            foremanAccepted: false,
+            foremanAcceptedAt: undefined,
+            repairChoices: undefined,
+            repairTasksAt: undefined,
+            deferredRepair: undefined,
+            resolutionNote: undefined,
+            feeOverrideReason: undefined,
           }),
         });
+      } catch {
+        // Đổi gói đã thành công ở BE; lỗi dọn marker không được báo đổi gói thất bại.
       }
-      return { updated, name: nextPkg.name, count: nextGroups.length };
+      return {
+        updated: finalCard,
+        name: nextPkg.name,
+        count: updated.inspectionSystemCodes?.length ?? nextGroups.length,
+      };
     },
     onSuccess: ({ updated, name, count }) => {
       queryClient.setQueryData(['staff-job-card', id], updated);
       void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
       void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-inspection-report', id] });
       setPackageChangeOpen(false);
       setPackageChangeError('');
       notify(`Đã đổi sang gói ${name} — mở lại ${count} việc kiểm tra cho xưởng.`);
     },
     onError: (error) => {
-      setPackageChangeError(
-        error instanceof Error ? error.message : 'Không đổi được gói kiểm tra.',
-      );
+      setPackageChangeError(jobCardErrorMessage(error, 'Không đổi được gói kiểm tra.'));
     },
   });
 
@@ -1144,34 +1096,42 @@ export function JobCardDetailPage() {
     inspectionFromNote.packageCode ||
     '';
   const inspectionSystems =
-    flowMeta.inspectionSystems ??
-    receptionDetail?.inspectionSystemCodes ??
-    inspectionFromNote.systems;
+    job.inspectionSystemCodes?.length
+      ? job.inspectionSystemCodes
+      : receptionDetail?.inspectionSystemCodes?.length
+        ? receptionDetail.inspectionSystemCodes
+        : flowMeta.inspectionSystems?.length
+          ? flowMeta.inspectionSystems
+          : inspectionFromNote.systems;
   const inspectionPkg = inspectionPackageOf(inspectionPackageCode, inspectionCatalog);
   const effectiveResolution = (job.resolution as FlowMeta['resolution']) ?? flowMeta.resolution;
   const inspectionOnly = effectiveResolution === 'INSPECTION_ONLY';
-  const prediagSymptoms = receptionDetail?.preliminarySymptoms || flowMeta.prediagSymptoms || '';
-  const prediagFindings = receptionDetail?.preliminaryFindings || flowMeta.prediagFindings || '';
-  const prediagChecks =
-    receptionDetail?.preliminaryChecks?.length
-      ? receptionDetail.preliminaryChecks
-      : (flowMeta.prediagChecks ?? []);
+  const receptionHasPrediagRecord = Boolean(
+    receptionDetail &&
+      (receptionDetail.diagnosedAt ||
+        receptionDetail.preliminarySymptoms ||
+        receptionDetail.preliminaryFindings ||
+        receptionDetail.preliminaryChecks?.length),
+  );
+  const prediagSymptoms = receptionHasPrediagRecord
+    ? (receptionDetail?.preliminarySymptoms ?? '')
+    : (flowMeta.prediagSymptoms ?? '');
+  const prediagFindings = receptionHasPrediagRecord
+    ? (receptionDetail?.preliminaryFindings ?? '')
+    : (flowMeta.prediagFindings ?? '');
+  const prediagChecks = receptionHasPrediagRecord
+    ? (receptionDetail?.preliminaryChecks ?? [])
+    : (flowMeta.prediagChecks ?? []);
   const effectiveFlowMeta: FlowMeta = {
     ...flowMeta,
     ...(effectiveResolution ? { resolution: effectiveResolution } : {}),
     ...(job.inspectionPackageCode ? { inspectionPackage: job.inspectionPackageCode } : {}),
     ...(job.inspectionFeePayable != null ? { inspectionFee: job.inspectionFeePayable } : {}),
   };
-  const inspectionTasks = tasks.filter((task) => isDiagnosisTask(task) && parseInspectionGroupTag(task.notes));
-  const hasInspectionResults = inspectionTasks.some(
-    (task) => parseInspectionResults(task.notes).results.length > 0,
-  );
   const canChangeInspectionPackage =
     editable &&
     Boolean(inspectionPkg) &&
-    job.status === 'INTAKE' &&
-    !hasInspectionResults &&
-    !flowMeta.foremanAccepted &&
+    (job.status === 'INTAKE' || job.status === 'INSPECTING') &&
     (effectiveResolution ?? 'PENDING') === 'PENDING';
   const packageDraftPkg = inspectionPackageOf(packageDraft.packageCode, inspectionCatalog);
   const packageDraftSystemsRequired = packageDraftPkg?.systemSelection === 'CHOOSE_MULTIPLE';
@@ -1787,15 +1747,6 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('INSPECTING') && inspectionPkg ? (
-            !canRecordInspection ? (
-              <p className="min-w-0 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800 xl:col-span-2">
-                Tài khoản KTV chưa có quyền ghi kết quả kiểm tra — BE hiện chỉ mở cho cố vấn/quản đốc. KTV đọc kết quả
-                cho quản đốc nhập; quyền ghi cho KTV đã nằm trong yêu cầu BE.
-              </p>
-            ) : null
-          ) : null}
-
-          {showStage('INSPECTING') && inspectionPkg ? (
             <div className="min-w-0 xl:col-span-2">
             <InspectionFlowCard
               jobCardId={id}
@@ -1804,7 +1755,8 @@ export function JobCardDetailPage() {
               systems={inspectionSystems}
               tasks={tasks}
               meta={effectiveFlowMeta}
-              disabled={!editable || !canRecordInspection}
+              disabled={!editable}
+              viewerRoles={user?.roles}
               onReload={() => {
                 void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
                 refreshJobCard();
@@ -2890,8 +2842,8 @@ export function JobCardDetailPage() {
       >
         <div className="grid gap-3">
           <p className="rounded-lg bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
-            Chỉ đổi được khi chưa có kết quả kiểm tra. Việc kiểm tra cũ còn chờ sẽ được huỷ và mở lại theo gói mới;
-            nếu xưởng đã bắt đầu kiểm tra, ghi nhận phần thêm như phát sinh thay vì đổi gói.
+            Đổi gói sẽ huỷ/mở lại việc kiểm tra chẩn đoán chưa bắt đầu, đặt lại báo cáo kiểm tra và tính lại phí theo
+            gói mới. Không đổi được nếu báo cáo đã được nghiệm thu hoặc đã có hạng mục sửa chữa bắt đầu/chờ thực hiện.
           </p>
           <Field label="Gói kiểm tra" required>
             <Select

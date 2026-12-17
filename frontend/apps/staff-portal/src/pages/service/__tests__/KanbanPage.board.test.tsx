@@ -155,4 +155,47 @@ describe('KanbanPage — bảng vận hành thu gọn Hoàn tất', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tất cả' }));
     await waitFor(() => expect(screen.getByText('JC-LATER')).toBeTruthy());
   });
+
+  it('tìm kiếm và lọc Gấp riêng trong từng cột', async () => {
+    api.listStaffJobCards.mockResolvedValue([
+      job({
+        id: 'col-a',
+        jobCardNumber: 'JC-COL-A',
+        vin: 'RL4BZ3CDX00000001',
+        status: 'INTAKE',
+        promisedAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      }),
+      job({
+        id: 'col-b',
+        jobCardNumber: 'JC-COL-B',
+        vin: 'RL4BZ3CDX00000002',
+        status: 'INTAKE',
+        promisedAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
+      }),
+    ]);
+
+    renderPage();
+    expect(await screen.findByText('JC-COL-A')).toBeTruthy();
+    expect(screen.getByText('JC-COL-B')).toBeTruthy();
+
+    const searchInput = screen.getByLabelText('Tìm trong cột Cố vấn xử lý');
+    fireEvent.change(searchInput, { target: { value: '00000002' } });
+    expect(screen.queryByText('JC-COL-A')).toBeNull();
+    expect(screen.getByText('JC-COL-B')).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: 'khong-ton-tai' } });
+    expect(screen.queryByText('JC-COL-A')).toBeNull();
+    expect(screen.queryByText('JC-COL-B')).toBeNull();
+    expect(screen.getByText('Không có thẻ khớp trong cột này.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    expect(screen.getByText('JC-COL-A')).toBeTruthy();
+    expect(screen.getByText('JC-COL-B')).toBeTruthy();
+
+    const urgentButton = screen.getByRole('button', { name: 'Chỉ thẻ Gấp trong cột Cố vấn xử lý' });
+    fireEvent.click(urgentButton);
+    expect(urgentButton.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('JC-COL-A')).toBeTruthy();
+    expect(screen.queryByText('JC-COL-B')).toBeNull();
+  });
 });
