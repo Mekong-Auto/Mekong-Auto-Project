@@ -10,10 +10,10 @@ DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1
-        FROM pg_constraint
-        WHERE conrelid = 'public.job_cards'::regclass
-          AND conname = 'job_cards_status_check'
-          AND pg_get_constraintdef(oid) LIKE '%INSPECTING%'
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'job_cards'
+          AND column_name = 'resolution'
     ) THEN
         ALTER TABLE public.job_cards
             DROP CONSTRAINT IF EXISTS job_cards_status_check;
