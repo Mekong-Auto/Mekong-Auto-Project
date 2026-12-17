@@ -1,5 +1,11 @@
 # Mekong Auto 3S — Tiến độ Sales
 
+## Merge develop mới nhất vào phụ kiện — 17/12/2026
+
+- Người dùng giao fetch/merge develop, commit/push lại nhánh phụ kiện. `origin/develop` mới nhất đã lấy là `93ac57f2f7c86dfc7aace32028b44f5f8934df85`; nền nhánh `82d6dfc`. Merge không xung đột, 100 file upstream (Workshop/AI/devops/migration), không đổi Sales/common-library/backend pom.
+- Maven JDK21.0.10 sau merge: `mvn -B -pl sales-service -am test`, 609 tests, 0 failures/errors/skipped, BUILD SUCCESS lúc `2026-12-17T12:47:56+07:00`, thời gian01:57. Log ngoài repo `%TEMP%\mekong-sales-accessory-develop-20261217-124553\maven-sales-test.log`, SHA256 `B25AAA09FCE96F89E66B109722C459122D4703A0AC9F41CF926ED97F4BBDFB83`.
+- Không chạy suite Workshop/AI, không DB/migration/runtime hoặc E2E liên service; giữ nội dung upstream, không sửa hộ module khác. Chỉ merge develop vào feature, không merge ngược feature vào develop. Các trạng thái chưa có code Workshop/chưa merge develop bên dưới là lịch sử trước merge; không suy nguồn mới đã runtime PASS.
+
 ## B2 phụ kiện đã commit/push — 17/12/2026
 
 - Theo lệnh người dùng, code B2 `ac1974e` đã push lên `origin/feature/sales-pre-delivery-accessory-installation`, nền dd6c848;15 file/1177 dòng thêm/66 dòng bỏ. Bao gồm HTTP adapter opt-in, ACK riêng, Idempotency-Key/Bearer, config/test/docs và ACK transaction/gate JobCard.

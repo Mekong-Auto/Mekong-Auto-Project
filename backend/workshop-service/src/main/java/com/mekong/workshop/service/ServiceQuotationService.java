@@ -154,13 +154,22 @@ public class ServiceQuotationService {
 
     public List<ServiceQuotation> getByJobCard(UUID jobCardId, UUID customerId) {
         validateCustomerOwnership(jobCardId, customerId);
-        return quotationRepository.findByJobCardId(jobCardId);
+        List<ServiceQuotation> quotations = quotationRepository.findByJobCardId(jobCardId);
+        if (customerId == null) {
+            return quotations;
+        }
+        return quotations.stream()
+                .filter(quotation -> !"DRAFT".equals(quotation.getStatus()))
+                .toList();
     }
 
     public ServiceQuotation getById(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
+        if (customerId != null && "DRAFT".equals(quotation.getStatus())) {
+            throw quotationNotFound();
+        }
         return quotation;
     }
 
@@ -615,8 +624,13 @@ public class ServiceQuotationService {
         }
         List<JobTask> diagnosis = jobTaskRepository.findByJobCardId(jobCardId).stream()
                 .filter(task -> "DIAGNOSIS".equals(task.getTaskType()))
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .toList();
-        if (diagnosis.isEmpty() || diagnosis.stream().anyMatch(task ->
+        if (diagnosis.isEmpty()) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_DIAGNOSIS_TASKS_EMPTY",
+                    "Không còn task chẩn đoán đang hoạt động.");
+        }
+        if (diagnosis.stream().anyMatch(task ->
                 !"FINISHED".equals(task.getStatus()) || task.getNotes() == null || task.getNotes().isBlank())) {
             throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
                     "Cần hoàn tất và ghi kết quả các task chẩn đoán trước khi gửi báo giá.");

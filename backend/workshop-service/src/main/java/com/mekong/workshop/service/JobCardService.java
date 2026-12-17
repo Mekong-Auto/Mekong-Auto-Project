@@ -51,6 +51,7 @@ import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.dto.InspectionPackageQuoteRequest;
 import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.entity.InspectionGroup;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
@@ -109,6 +110,8 @@ public class JobCardService {
     private WarrantyClaimRepository warrantyClaimRepository;
     private WarrantyPolicyRepository warrantyPolicyRepository;
     private com.mekong.workshop.repository.InspectionReportRepository inspectionReportRepository;
+    private com.mekong.workshop.repository.InspectionReportItemRepository inspectionReportItemRepository;
+    private InspectionReportService inspectionReportService;
     private FinancePaymentVerifier financePaymentVerifier;
 
     public JobCardService(JobCardRepository jobCardRepository,
@@ -154,6 +157,17 @@ public class JobCardService {
     public void setInspectionReportRepository(
             com.mekong.workshop.repository.InspectionReportRepository repository) {
         this.inspectionReportRepository = repository;
+    }
+
+    @Autowired
+    public void setInspectionReportItemRepository(
+            com.mekong.workshop.repository.InspectionReportItemRepository repository) {
+        this.inspectionReportItemRepository = repository;
+    }
+
+    @Autowired
+    public void setInspectionReportService(InspectionReportService service) {
+        this.inspectionReportService = service;
     }
 
     @Autowired
@@ -832,6 +846,7 @@ public class JobCardService {
         } else if ("GENERAL_REPAIR".equals(serviceType)
                 && jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
                         .noneMatch(task -> "DIAGNOSIS".equals(task.getTaskType())
+                                && !"CANCELLED".equals(task.getStatus())
                                 && "NOT_REQUIRED".equals(task.getApprovalStatus()))) {
             createGeneralRepairDiagnosisTask(jobCard, reception, changedBy);
             hasTask = true;
@@ -1083,6 +1098,102 @@ public class JobCardService {
         jobCard.setInspectionSystemCodes(writeJson(systems));
         jobCard.setInspectionFeeQuoted(quote.base().add(quote.extra()));
         jobCard.setInspectionFeePayable(quote.payable());
+    }
+
+    @Transactional
+    public JobCard updateInspectionSelection(UUID jobCardId, InspectionSelectionRequest request,
+                                             String changedBy) {
+        if (inspectionCatalogService == null || inspectionReportService == null
+                || inspectionReportRepository == null) {
+            throw new IllegalStateException("Inspection selection dependencies are not configured");
+        }
+        JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (!Set.of("INTAKE", "INSPECTING").contains(card.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Chỉ có thể đổi gói kiểm tra khi Job Card đang tiếp nhận hoặc kiểm tra.");
+        }
+        if (request == null || request.inspectionPackageCode() == null
+                || request.inspectionPackageCode().isBlank()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INSPECTION_SELECTION_REQUIRED",
+                    "Cần chọn gói và hệ thống kiểm tra.");
+        }
+        List<String> systems = request.systemCodes() == null ? List.of()
+                : request.systemCodes().stream()
+                        .map(code -> code == null ? null : code.trim().toUpperCase(java.util.Locale.ROOT))
+                        .toList();
+        if ("GENERAL".equalsIgnoreCase(request.inspectionPackageCode().trim()) && systems.isEmpty()) {
+            systems = inspectionCatalogService.listGroups().stream().map(InspectionGroup::getCode).toList();
+        }
+        String resolution = card.getResolution() == null ? "PENDING" : card.getResolution();
+        InspectionPackageQuoteResponse quote = inspectionCatalogService.quote(
+                request.inspectionPackageCode(), new InspectionPackageQuoteRequest(systems, resolution));
+        List<String> normalizedSystems = systems.stream()
+                .map(code -> code == null ? null : code.trim().toUpperCase(java.util.Locale.ROOT))
+                .toList();
+        InspectionSelection current = inspectionSelection(
+                card.getInspectionPackageCode(), card.getInspectionSystemCodes());
+        InspectionSelection requested = new InspectionSelection(quote.packageCode(), normalizedSystems);
+        if (current != null && requested.packageCode().equals(current.packageCode())
+                && new HashSet<>(requested.systemCodes()).equals(new HashSet<>(current.systemCodes()))) {
+            return card;
+        }
+
+        List<JobTask> tasks = jobTaskRepository.findByJobCardIdForUpdate(jobCardId);
+        boolean repairStarted = tasks.stream()
+                .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
+                .anyMatch(task -> Set.of("IN_PROGRESS", "FINISHED").contains(task.getStatus()));
+        boolean reportAccepted = inspectionReportRepository != null
+                && inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
+                        .map(report -> "ACCEPTED".equals(report.getStatus())).orElse(false);
+        if (repairStarted || reportAccepted) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_PACKAGE_LOCKED",
+                    "Không thể đổi gói sau khi sửa chữa bắt đầu hoặc báo cáo đã được nghiệm thu.");
+        }
+
+        inspectionReportService.resetForPackageSelection(card, quote.packageCode(), normalizedSystems);
+        card.setInspectionPackageCode(quote.packageCode());
+        card.setInspectionSystemCodes(writeJson(normalizedSystems));
+        card.setInspectionFeeQuoted(quote.base().add(quote.extra()));
+        card.setInspectionFeePayable(quote.payable());
+        card.setInspectionFeeCollectedAt(null);
+        for (JobTask task : tasks) {
+            if ("DIAGNOSIS".equals(task.getTaskType())
+                    && Set.of("PENDING", "DISPATCHED").contains(task.getStatus())) {
+                task.setStatus("CANCELLED");
+                task.setBayId(null);
+                task.setTechnicianId(null);
+            }
+        }
+        jobTaskRepository.saveAll(tasks);
+        Map<String, InspectionGroup> groups = inspectionCatalogService.listGroups().stream()
+                .collect(java.util.stream.Collectors.toMap(InspectionGroup::getCode, group -> group));
+        for (String code : normalizedSystems) {
+            InspectionGroup group = groups.get(code);
+            if (group == null) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "INSPECTION_SYSTEM_INVALID",
+                        "Gói kiểm tra có hệ thống không tồn tại hoặc đã ngừng hoạt động.");
+            }
+            JobTask task = new JobTask();
+            task.setJobCardId(jobCardId);
+            task.setTaskName("Kiểm tra hệ thống: " + group.getName());
+            task.setStandardLaborHours(java.math.BigDecimal.ZERO);
+            task.setHourlyRate(java.math.BigDecimal.ZERO);
+            task.setStatus("PENDING");
+            task.setTaskType("DIAGNOSIS");
+            task.setApprovalStatus("NOT_REQUIRED");
+            task.setApprovalOrigin("IN_PACKAGE");
+            task.setSourceType("INSPECTION_PACKAGE");
+            task.setNotes("[NHÓM:" + group.getCode() + "]");
+            task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
+            jobTaskRepository.save(task);
+        }
+        jobCardRepository.save(card);
+        recordChange(card, null, "INSPECTION_SELECTION_UPDATED", "inspection_package_code",
+                current == null ? null : current.packageCode(), quote.packageCode(),
+                "Đổi gói và hệ thống kiểm tra.", changedBy);
+        return card;
     }
 
     private String writeJson(List<String> value) {
@@ -1520,9 +1631,7 @@ public class JobCardService {
                         || "GENERAL_REPAIR".equals(jobCard.getServiceType())
                         || jobCard.getInspectionPackageCode() != null)) {
             boolean resultReady = jobCard.getInspectionPackageCode() != null
-                    ? inspectionReportRepository != null
-                        && inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCard.getId())
-                                .map(report -> "ACCEPTED".equals(report.getStatus())).orElse(false)
+                    ? hasAcceptedCompleteInspectionReport(jobCard.getId())
                     : hasInspectionResult(jobCard.getId());
             if (!resultReady) {
                 throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
@@ -1598,6 +1707,11 @@ public class JobCardService {
 
     @Transactional
     public String advanceStatusFromTaskProgress(UUID id, String changedBy) {
+        return advanceStatusFromTaskProgress(id, changedBy, null);
+    }
+
+    @Transactional
+    public String advanceStatusFromTaskProgress(UUID id, String changedBy, String taskType) {
         JobCard card = jobCardRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy phiếu sửa chữa."));
@@ -1609,7 +1723,16 @@ public class JobCardService {
         }
 
         String nextStatus = null;
-        if (activeTasks.stream().allMatch(task -> "FINISHED".equals(task.getStatus()))
+        boolean inspectionFlow = card.getInspectionPackageCode() != null
+                || "INSPECTION_ONLY".equals(card.getResolution());
+        if (inspectionFlow && "DIAGNOSIS".equals(taskType)
+                && "INTAKE".equals(card.getStatus())
+                && activeTasks.stream().anyMatch(task -> "DIAGNOSIS".equals(task.getTaskType())
+                        && "IN_PROGRESS".equals(task.getStatus()))) {
+            nextStatus = "INSPECTING";
+        } else if (activeTasks.stream().allMatch(task -> "FINISHED".equals(task.getStatus()))
+                && (!inspectionFlow
+                    || activeTasks.stream().anyMatch(task -> !"DIAGNOSIS".equals(task.getTaskType())))
                 && Set.of("INTAKE", "CUSTOMER_APPROVED", "IN_PROGRESS").contains(card.getStatus())) {
             nextStatus = "QC_PENDING";
         } else if (activeTasks.stream().anyMatch(task -> "IN_PROGRESS".equals(task.getStatus()))
@@ -2054,7 +2177,7 @@ public class JobCardService {
                 throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                         "Chỉ có thể quyết toán phí kiểm tra khi Job Card đang INSPECTING.");
             }
-            validateInspectionResult(jobCard.getId());
+            validateInspectionResult(jobCard);
             if (jobCard.getInspectionFeePayable() == null) {
                 throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_FEE_REQUIRED",
                         "Job Card chưa có snapshot phí kiểm tra.");
@@ -2248,9 +2371,31 @@ public class JobCardService {
     private boolean hasInspectionResult(UUID jobCardId) {
         List<JobTask> diagnosisTasks = jobTaskRepository.findByJobCardId(jobCardId).stream()
                 .filter(task -> "DIAGNOSIS".equals(task.getTaskType()))
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .toList();
-        return !diagnosisTasks.isEmpty() && diagnosisTasks.stream().allMatch(task ->
+        if (diagnosisTasks.isEmpty()) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_DIAGNOSIS_TASKS_EMPTY",
+                    "Không còn task chẩn đoán đang hoạt động.");
+        }
+        return diagnosisTasks.stream().allMatch(task ->
                 "FINISHED".equals(task.getStatus()) && task.getNotes() != null && !task.getNotes().isBlank());
+    }
+
+    private boolean hasAcceptedCompleteInspectionReport(UUID jobCardId) {
+        if (inspectionReportItemRepository == null) {
+            return false;
+        }
+        com.mekong.workshop.entity.InspectionReport report = findAcceptedInspectionReport(jobCardId);
+        return report != null && inspectionReportItemRepository
+                .findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(report.getId()).stream()
+                .noneMatch(item -> "NOT_CHECKED".equals(item.getStatus()));
+    }
+
+    private com.mekong.workshop.entity.InspectionReport findAcceptedInspectionReport(UUID jobCardId) {
+        return inspectionReportRepository == null ? null : inspectionReportRepository
+                .findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
+                .filter(candidate -> "ACCEPTED".equals(candidate.getStatus()))
+                .orElse(null);
     }
 
     private void validateInspectionResult(UUID jobCardId) {
@@ -2260,13 +2405,33 @@ public class JobCardService {
         }
     }
 
+    private void validateInspectionResult(JobCard jobCard) {
+        if (jobCard.getInspectionPackageCode() != null) {
+            com.mekong.workshop.entity.InspectionReport report =
+                    findAcceptedInspectionReport(jobCard.getId());
+            if (report == null) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPORT_NOT_ACCEPTED",
+                        "Cần có báo cáo kiểm tra được Quản đốc nghiệm thu trước khi tiếp tục.");
+            }
+            if (inspectionReportItemRepository == null
+                    || inspectionReportItemRepository
+                            .findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(report.getId())
+                            .stream().anyMatch(item -> "NOT_CHECKED".equals(item.getStatus()))) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPORT_INCOMPLETE",
+                        "Báo cáo kiểm tra còn hạng mục chưa kiểm tra.");
+            }
+            return;
+        }
+        validateInspectionResult(jobCard.getId());
+    }
+
     private void validateInspectionCompletion(JobCard jobCard) {
         if (!"INSPECTION_ONLY".equals(jobCard.getResolution())
                 || jobCard.getInspectionFeeCollectedAt() == null) {
             throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_FEE_NOT_COLLECTED",
                     "Chỉ hoàn tất kiểm tra khi resolution là INSPECTION_ONLY và phí đã được thu.");
         }
-        validateInspectionResult(jobCard.getId());
+        validateInspectionResult(jobCard);
         boolean openRepairTask = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
                 .anyMatch(task -> !"DIAGNOSIS".equals(task.getTaskType())
                         && !Set.of("CANCELLED", "FINISHED").contains(task.getStatus())

@@ -18,7 +18,13 @@ import com.mekong.workshop.entity.MaintenancePackage;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.entity.WarrantyClaim;
+import com.mekong.workshop.entity.InspectionReport;
+import com.mekong.workshop.entity.InspectionReportItem;
+import com.mekong.workshop.entity.InspectionGroup;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
 import com.mekong.workshop.repository.ServiceBayRepository;
@@ -39,6 +45,8 @@ import com.mekong.workshop.repository.MaintenancePackageRepository;
 import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.WarrantyClaimRepository;
+import com.mekong.workshop.repository.InspectionReportRepository;
+import com.mekong.workshop.repository.InspectionReportItemRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,6 +77,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
@@ -114,6 +123,18 @@ class JobCardServiceTest {
     private WarrantyClaimRepository warrantyClaimRepository;
 
     @Mock
+    private InspectionReportRepository inspectionReportRepository;
+
+    @Mock
+    private InspectionReportItemRepository inspectionReportItemRepository;
+
+    @Mock
+    private InspectionReportService inspectionReportService;
+
+    @org.mockito.Spy
+    private ObjectMapper objectMapper = new ObjectMapper();
+
+    @Mock
     private FinancePaymentVerifier financePaymentVerifier;
 
     @Mock
@@ -157,6 +178,9 @@ class JobCardServiceTest {
         jobCardService.setServiceBayRepository(serviceBayRepository);
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
         jobCardService.setWarrantyClaimRepository(warrantyClaimRepository);
+        jobCardService.setInspectionReportRepository(inspectionReportRepository);
+        jobCardService.setInspectionReportItemRepository(inspectionReportItemRepository);
+        jobCardService.setInspectionReportService(inspectionReportService);
         jobCardService.setFinancePaymentVerifier(financePaymentVerifier);
         jobCardService.setServiceCatalogDependencies(maintenancePackageRepository,
                 maintenancePackageOperationRepository, serviceOperationRepository, inspectionCatalogService);
@@ -1135,12 +1159,16 @@ class JobCardServiceTest {
         UUID jobCardId = UUID.randomUUID();
         JobCard card = jobCard(jobCardId, "INTAKE");
         card.setServiceType("GENERAL_REPAIR");
+        JobTask cancelledDiagnosis = new JobTask();
+        cancelledDiagnosis.setTaskType("DIAGNOSIS");
+        cancelledDiagnosis.setStatus("CANCELLED");
+        cancelledDiagnosis.setNotes("Old cancelled result");
         JobTask diagnosis = new JobTask();
         diagnosis.setTaskType("DIAGNOSIS");
         diagnosis.setStatus("PENDING");
         diagnosis.setNotes(null);
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
-        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(diagnosis));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(cancelledDiagnosis, diagnosis));
         when(jobCardRepository.save(card)).thenReturn(card);
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -1154,6 +1182,26 @@ class JobCardServiceTest {
 
         assertEquals("QUOTED", card.getStatus());
         verify(jobCardRepository).save(card);
+    }
+
+    @Test
+    void generalRepairWithOnlyCancelledDiagnosisCannotBeQuoted() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "INTAKE");
+        card.setServiceType("GENERAL_REPAIR");
+        JobTask cancelledDiagnosis = new JobTask();
+        cancelledDiagnosis.setTaskType("DIAGNOSIS");
+        cancelledDiagnosis.setStatus("CANCELLED");
+        cancelledDiagnosis.setNotes("Completed before cancellation");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(cancelledDiagnosis));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateStatus(jobCardId, "QUOTED", "advisor"));
+
+        assertEquals("INSPECTION_DIAGNOSIS_TASKS_EMPTY", exception.getCode());
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        verify(jobCardRepository, never()).save(card);
     }
 
     @Test
@@ -1235,6 +1283,31 @@ class JobCardServiceTest {
         verify(statusHistoryRepository).save(org.mockito.ArgumentMatchers.argThat(
                 history -> "QC_PENDING".equals(history.getStatus())));
         verify(messagingTemplate).convertAndSend(
+                eq("/topic/service-progress"), any(com.mekong.workshop.dto.ServiceProgressEvent.class));
+    }
+
+    @Test
+    void inspectionDiagnosisStartsInspectingAndNeverAutoAdvancesToQcPending() {
+        UUID cardId = UUID.randomUUID();
+        JobCard card = jobCard(cardId, "INTAKE");
+        card.setInspectionPackageCode("GENERAL");
+        JobTask diagnosis = new JobTask();
+        diagnosis.setJobCardId(cardId);
+        diagnosis.setTaskType("DIAGNOSIS");
+        diagnosis.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+        when(jobCardRepository.save(card)).thenReturn(card);
+        when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(diagnosis));
+
+        assertEquals("INSPECTING",
+                jobCardService.advanceStatusFromTaskProgress(cardId, "tech", "DIAGNOSIS"));
+        assertEquals("INSPECTING", card.getStatus());
+
+        diagnosis.setStatus("FINISHED");
+        assertEquals("INSPECTING",
+                jobCardService.advanceStatusFromTaskProgress(cardId, "tech", "DIAGNOSIS"));
+        verify(jobCardRepository, times(1)).save(card);
+        verify(messagingTemplate, never()).convertAndSend(
                 eq("/topic/service-progress"), any(com.mekong.workshop.dto.ServiceProgressEvent.class));
     }
 
@@ -1676,12 +1749,16 @@ class JobCardServiceTest {
         JobCard jobCard = jobCard(jobCardId, "INSPECTING");
         jobCard.setResolution("INSPECTION_ONLY");
         jobCard.setInspectionFeePayable(new java.math.BigDecimal("300000.00"));
+        JobTask cancelledDiagnosis = new JobTask();
+        cancelledDiagnosis.setTaskType("DIAGNOSIS");
+        cancelledDiagnosis.setStatus("CANCELLED");
+        cancelledDiagnosis.setNotes("Old result");
         JobTask diagnosis = new JobTask();
         diagnosis.setTaskType("DIAGNOSIS");
         diagnosis.setStatus("FINISHED");
         diagnosis.setNotes("Đã kiểm tra 9 hệ thống");
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
-        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(diagnosis));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(cancelledDiagnosis, diagnosis));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
 
         InvoiceDTO invoice = jobCardService.checkout(jobCardId);
@@ -1689,6 +1766,247 @@ class JobCardServiceTest {
         assertEquals("INSPECTION_COMPLETED", jobCard.getStatus());
         assertTrue(jobCard.getInspectionFeeCollectedAt() != null);
         assertEquals(new java.math.BigDecimal("300000.00"), invoice.totalAmount());
+        verify(jobCardRepository).save(jobCard);
+    }
+
+    @Test
+    void inspectionOnlyCheckoutRejectsWhenAllDiagnosisTasksAreCancelled() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INSPECTING");
+        jobCard.setResolution("INSPECTION_ONLY");
+        jobCard.setInspectionFeePayable(new BigDecimal("300000.00"));
+        JobTask cancelledDiagnosis = new JobTask();
+        cancelledDiagnosis.setTaskType("DIAGNOSIS");
+        cancelledDiagnosis.setStatus("CANCELLED");
+        cancelledDiagnosis.setNotes("Completed before cancellation");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(cancelledDiagnosis));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.checkout(jobCardId));
+
+        assertEquals("INSPECTION_DIAGNOSIS_TASKS_EMPTY", exception.getCode());
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        verify(jobCardRepository, never()).save(jobCard);
+    }
+
+    @Test
+    void packageInspectionCheckoutUsesAcceptedCompleteReportInsteadOfDiagnosisNotes() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "INSPECTING");
+        card.setResolution("INSPECTION_ONLY");
+        card.setInspectionPackageCode("GENERAL");
+        card.setInspectionFeePayable(new BigDecimal("300000.00"));
+        InspectionReport report = new InspectionReport();
+        report.setId(UUID.randomUUID());
+        report.setJobCardId(jobCardId);
+        report.setStatus("ACCEPTED");
+        InspectionReportItem checked = new InspectionReportItem();
+        checked.setStatus("PASS");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(Optional.of(report));
+        when(inspectionReportItemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(
+                report.getId())).thenReturn(List.of(checked));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        InvoiceDTO invoice = jobCardService.checkout(jobCardId);
+
+        assertEquals(new BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals("INSPECTION_COMPLETED", card.getStatus());
+        verify(jobCardRepository).save(card);
+    }
+
+    @Test
+    void packageInspectionCheckoutRejectsAcceptedReportWithUncheckedItems() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "INSPECTING");
+        card.setResolution("INSPECTION_ONLY");
+        card.setInspectionPackageCode("GENERAL");
+        card.setInspectionFeePayable(new BigDecimal("300000.00"));
+        InspectionReport report = new InspectionReport();
+        report.setId(UUID.randomUUID());
+        report.setJobCardId(jobCardId);
+        report.setStatus("ACCEPTED");
+        InspectionReportItem unchecked = new InspectionReportItem();
+        unchecked.setStatus("NOT_CHECKED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(Optional.of(report));
+        when(inspectionReportItemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(
+                report.getId())).thenReturn(List.of(unchecked));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.checkout(jobCardId));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("INSPECTION_REPORT_INCOMPLETE", exception.getCode());
+        verify(jobCardRepository, never()).save(card);
+    }
+
+    @Test
+    void inspectionCompletedTransitionUsesCompleteAcceptedPackageReport() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "INSPECTING");
+        card.setResolution("INSPECTION_ONLY");
+        card.setInspectionPackageCode("GENERAL");
+        card.setInspectionFeeCollectedAt(LocalDateTime.now());
+        InspectionReport report = new InspectionReport();
+        report.setId(UUID.randomUUID());
+        report.setStatus("ACCEPTED");
+        InspectionReportItem checked = new InspectionReportItem();
+        checked.setStatus("PASS");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(Optional.of(report));
+        when(inspectionReportItemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(
+                report.getId())).thenReturn(List.of(checked));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        assertEquals("INSPECTION_COMPLETED",
+                jobCardService.updateStatus(jobCardId, "INSPECTION_COMPLETED", "advisor").getStatus());
+        verify(jobCardRepository).save(card);
+    }
+
+    @Test
+    void inspectionPackageSwitchUpdatesFeesTasksAndIsIdempotent() {
+        UUID cardId = UUID.randomUUID();
+        JobCard card = jobCard(cardId, "INSPECTING");
+        card.setInspectionPackageCode("BASIC");
+        card.setInspectionSystemCodes("[\"BRAKE\"]");
+        JobTask oldDiagnosis = new JobTask();
+        oldDiagnosis.setTaskType("DIAGNOSIS");
+        oldDiagnosis.setStatus("PENDING");
+        oldDiagnosis.setBayId((short) 2);
+        InspectionGroup engine = new InspectionGroup();
+        engine.setCode("ENGINE");
+        engine.setName("Động cơ");
+        engine.setActive(true);
+        var quote = new InspectionPackageQuoteResponse("GENERAL", 1,
+                new BigDecimal("300000.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("300000.00"), "policy");
+        when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardIdForUpdate(cardId)).thenReturn(List.of(oldDiagnosis));
+        when(inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(cardId))
+                .thenReturn(Optional.empty());
+        when(inspectionCatalogService.quote(eq("GENERAL"), any()))
+                .thenReturn(quote);
+        when(inspectionCatalogService.listGroups()).thenReturn(List.of(engine));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        InspectionSelectionRequest request = new InspectionSelectionRequest("GENERAL", List.of("ENGINE"));
+        jobCardService.updateInspectionSelection(cardId, request, "advisor");
+        jobCardService.updateInspectionSelection(cardId, request, "advisor");
+
+        assertEquals("GENERAL", card.getInspectionPackageCode());
+        assertEquals("[\"ENGINE\"]", card.getInspectionSystemCodes());
+        assertEquals(new BigDecimal("300000.00"), card.getInspectionFeePayable());
+        assertEquals("CANCELLED", oldDiagnosis.getStatus());
+        verify(inspectionReportService, times(1))
+                .resetForPackageSelection(card, "GENERAL", List.of("ENGINE"));
+        verify(jobTaskRepository, times(1)).save(any(JobTask.class));
+        verify(jobCardRepository, times(1)).save(card);
+    }
+
+    @Test
+    void inspectionPackageSwitchRejectsLockedOrStartedWorkAndDoesNotMutateCard() {
+        UUID cardId = UUID.randomUUID();
+        JobCard card = jobCard(cardId, "INTAKE");
+        card.setInspectionPackageCode("BASIC");
+        card.setInspectionSystemCodes("[\"BRAKE\"]");
+        JobTask startedRepair = new JobTask();
+        startedRepair.setTaskType("REPAIR");
+        startedRepair.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardIdForUpdate(cardId)).thenReturn(List.of(startedRepair));
+        when(inspectionCatalogService.quote(eq("GENERAL"), any()))
+                .thenReturn(new InspectionPackageQuoteResponse("GENERAL", 1,
+                        BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, "policy"));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateInspectionSelection(
+                        cardId, new InspectionSelectionRequest("GENERAL", List.of("ENGINE")), "advisor"));
+
+        assertEquals("INSPECTION_PACKAGE_LOCKED", exception.getCode());
+        assertEquals("BASIC", card.getInspectionPackageCode());
+        verify(jobCardRepository, never()).save(card);
+        verify(inspectionReportService, never()).resetForPackageSelection(any(), anyString(), anyList());
+    }
+
+    @Test
+    void inspectionPackageSwitchRejectsAcceptedReport() {
+        UUID cardId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        JobCard card = jobCard(cardId, "INSPECTING");
+        card.setInspectionPackageCode("BASIC");
+        card.setInspectionSystemCodes("[\"BRAKE\"]");
+        InspectionReport accepted = new InspectionReport();
+        accepted.setId(reportId);
+        accepted.setStatus("ACCEPTED");
+        when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+        when(inspectionCatalogService.quote(eq("GENERAL"), any()))
+                .thenReturn(new InspectionPackageQuoteResponse("GENERAL", 1,
+                        BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, "policy"));
+        when(jobTaskRepository.findByJobCardIdForUpdate(cardId)).thenReturn(List.of());
+        when(inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(cardId))
+                .thenReturn(Optional.of(accepted));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateInspectionSelection(
+                        cardId, new InspectionSelectionRequest("GENERAL", List.of("ENGINE")), "advisor"));
+
+        assertEquals("INSPECTION_PACKAGE_LOCKED", exception.getCode());
+        verify(inspectionReportService, never()).resetForPackageSelection(any(), anyString(), anyList());
+        verify(jobCardRepository, never()).save(card);
+    }
+
+    @Test
+    void inspectionPackageSwitchFailureBeforeMutationLeavesCardUnchanged() {
+        UUID cardId = UUID.randomUUID();
+        JobCard card = jobCard(cardId, "INTAKE");
+        card.setInspectionPackageCode("BASIC");
+        card.setInspectionSystemCodes("[\"BRAKE\"]");
+        when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardIdForUpdate(cardId)).thenReturn(List.of());
+        when(inspectionCatalogService.quote(eq("GENERAL"), any()))
+                .thenReturn(new InspectionPackageQuoteResponse("GENERAL", 1,
+                        BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, "policy"));
+        doThrow(new BusinessException(HttpStatus.CONFLICT, "INSPECTION_PACKAGE_LOCKED", "locked"))
+                .when(inspectionReportService)
+                .resetForPackageSelection(card, "GENERAL", List.of("ENGINE"));
+
+        assertThrows(BusinessException.class, () -> jobCardService.updateInspectionSelection(
+                cardId, new InspectionSelectionRequest("GENERAL", List.of("ENGINE")), "advisor"));
+
+        assertEquals("BASIC", card.getInspectionPackageCode());
+        assertEquals("[\"BRAKE\"]", card.getInspectionSystemCodes());
+        verify(jobCardRepository, never()).save(card);
+        verify(jobTaskRepository, never()).save(any(JobTask.class));
+    }
+
+    @Test
+    void inspectionCompletionUsesActiveFinishedDiagnosisTasks() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard jobCard = jobCard(jobCardId, "INSPECTING");
+        jobCard.setResolution("INSPECTION_ONLY");
+        jobCard.setInspectionFeeCollectedAt(LocalDateTime.now());
+        JobTask cancelledDiagnosis = new JobTask();
+        cancelledDiagnosis.setTaskType("DIAGNOSIS");
+        cancelledDiagnosis.setStatus("CANCELLED");
+        cancelledDiagnosis.setNotes("Old result");
+        JobTask diagnosis = new JobTask();
+        diagnosis.setTaskType("DIAGNOSIS");
+        diagnosis.setStatus("FINISHED");
+        diagnosis.setNotes("Current inspection result");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(cancelledDiagnosis, diagnosis));
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobCardService.updateStatus(jobCardId, "INSPECTION_COMPLETED", "advisor");
+
+        assertEquals("INSPECTION_COMPLETED", jobCard.getStatus());
         verify(jobCardRepository).save(jobCard);
     }
 

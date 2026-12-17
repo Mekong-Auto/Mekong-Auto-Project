@@ -1,12 +1,35 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-MODEL_PATH = BASE_DIR / "models" / "lead_scoring_random_forest_pipeline.joblib"
-MODEL_VERSION = "rf-balanced-v1"
-HOT_THRESHOLD = 0.70
-WARM_THRESHOLD = 0.40
+
+
+def _model_path() -> Path:
+    configured = os.getenv("MODEL_PATH")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return BASE_DIR / "models" / "lead_scoring_random_forest_pipeline.joblib"
+
+
+def _threshold(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise RuntimeError(f"Invalid {name} threshold: {raw}")
+    if not 0.0 <= value <= 1.0:
+        raise RuntimeError(f"{name} must be between 0 and 1")
+    return value
+
+
+MODEL_PATH = _model_path()
+MODEL_VERSION = os.getenv("MODEL_VERSION", "rf-balanced-v1")
+HOT_THRESHOLD = _threshold("HOT_THRESHOLD", 0.70)
+WARM_THRESHOLD = _threshold("WARM_THRESHOLD", 0.40)
 
 
 def level_from_probability(probability: float) -> str:

@@ -134,11 +134,97 @@ Response mẫu trả về:
 - Khi chỉnh sửa schema nghiệp vụ, chỉ update dữ liệu hoặc feature dựa trên các field thật có sẵn trong `03_sales.sql`; không tự ý thêm cột mới vào bảng Sales.
 - Tài liệu này được duy trì để phản ánh trạng thái thực tế của AI service sau khi chuẩn hóa lại dataset và API.
 
+## 10. Tuần 9 — Kiểm thử, Docker và ổn định triển khai
 
-### Tiêu chí nghiệm thu cuối tuần
-- Model được train và lưu thành pipeline duy nhất bằng `joblib`.
-- API có endpoint `POST /api/ai/lead-score` và trả về `probability`, `level`, `model_version`.
-- Input sai bị reject bằng HTTP 400/422.
-- Chạy local độc lập trên dữ liệu mẫu mà không cần PostgreSQL hoặc ASP.NET.
-- Unit test cơ bản cho health check, request hợp lệ và request không hợp lệ chạy thành công.
-- Dữ liệu mock được dùng như công cụ kiểm thử, nhưng chưa tuyên bố hiệu quả thực tế trên dữ liệu thật.
+### Kiểm thử
+
+Chạy toàn bộ bộ test:
+
+```bash
+python -m pip check
+python -m compileall -q app src tests
+python -m pytest -q
+```
+
+Bộ test Week 9 bao gồm:
+
+- request hợp lệ và score trong khoảng `0–1`
+- level theo threshold `HOT_THRESHOLD`/`WARM_THRESHOLD`
+- payload rỗng hoặc thiếu field
+- sai kiểu dữ liệu
+- `NaN`/`Infinity`
+- category không tồn tại
+- model file không tải được
+- liveness/readiness
+- tiền tố dữ liệu huấn luyện và inference dùng cùng pipeline
+
+### Docker
+
+Build và chạy AI service riêng:
+
+```bash
+docker build -t mekong-ai-service ./ai-service
+docker run --rm -p 8000:8000 --name mekong-ai-service mekong-ai-service
+```
+
+Hoặc chạy trong Compose nhóm:
+
+```bash
+docker compose -f devops/docker/docker-compose.yml up -d --build ai-service
+```
+
+Endpoints:
+
+- `GET /health/live`
+- `GET /health/ready`
+- `POST /api/ai/lead-score`
+- `GET /docs`
+
+### Biến môi trường
+
+- `PORT`: cổng uvicorn, mặc định `8000`
+- `MODEL_PATH`: đường dẫn model trong container
+- `MODEL_VERSION`: phiên bản model
+- `HOT_THRESHOLD`: ngưỡng HOT, mặc định `0.70`
+- `WARM_THRESHOLD`: ngưỡng WARM, mặc định `0.40`
+- `LOG_LEVEL`: mức log, mặc định `INFO`
+
+### Tích hợp ASP.NET Core
+
+Backend gọi endpoint:
+
+```text
+POST /api/ai/lead-score
+Content-Type: application/json
+```
+
+Khuyến nghị timeout:
+
+- Connect timeout: `2 giây`
+- Read timeout: `5 giây`
+- Retry tối đa: `1 lần`, chỉ retry khi timeout/5xx và là request an toàn
+
+Fallback khi AI lỗi:
+
+- Không ghi sai score hoặc temperature
+- Ghi rõ AI unavailable trong log
+- Trả lead response với giá trị mặc định nghiệp vụ hiện có hoặc đánh dấu cần xử lý thủ công
+
+### Hiệu năng cơ bản
+
+Chỉ ghi nhận kết quả đo trong môi trường local. Không dùng kết quả này để tuyên bố hiệu năng production.
+
+### Checklist nghiệm thu
+
+- [ ] `python -m pytest -q` đạt trạng thái pass
+- [ ] Score nằm trong `0–1`
+- [ ] Level khớp threshold cấu hình
+- [ ] Payload sai type/thiếu field/category lạ bị reject
+- [ ] Model missing trả lỗi rõ ràng
+- [ ] `/health/live` trả `UP`
+- [ ] `/health/ready` chỉ trả READY sau khi model load
+- [ ] Docker image build thành công
+- [ ] Container non-root và healthcheck hoạt động
+- [ ] API Gateway route tới AI hoạt động
+- [ ] ASP.NET Core timeout/fallback đã ghi log
+- [ ] Không thay đổi schema Sales trong phạm vi AI

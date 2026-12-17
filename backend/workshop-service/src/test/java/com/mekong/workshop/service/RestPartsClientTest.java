@@ -7,11 +7,16 @@ import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsBackorderItemRequest;
 import com.mekong.workshop.dto.PartsBackorderRequest;
 import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsBackorderCancelRequest;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -24,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -111,6 +117,80 @@ class RestPartsClientTest {
 
         assertEquals(1, response.size());
         assertEquals("IN_TRANSIT", response.get(0).orderStatus());
+        server.verify();
+    }
+
+    @Test
+    void forwardsAuthorizationAndUsesPartsBackorderCancelContract() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID poId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/backorders/" + poId + "/cancel"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer workshop-user-token"))
+                .andExpect(content().json("""
+                        {"cancelReason":"Job card cancelled","cancelledBy":"00000000-0000-0000-0000-000000000123"}
+                        """))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":{"poId":"%s","poNumber":"PO-001","orderStatus":"CANCELLED",
+                                "expectedDeliveryDate":"2026-12-01","createdBy":null,
+                                "createdAt":"2026-11-01T10:00:00","cancelledAt":"2026-11-02T10:00:00",
+                                "cancelReason":"Job card cancelled","targetJobCardId":null,
+                                "totalItems":1,"totalQuantityOrdered":2,"totalQuantityReceived":0,"items":[]}}
+                                """.formatted(poId)));
+        MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+        servletRequest.addHeader("Authorization", "Bearer workshop-user-token");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servletRequest));
+        try {
+            RestPartsClient client = new RestPartsClient(builder.build(),
+                    new ObjectMapper().findAndRegisterModules());
+            var response = client.cancelBackorder(poId, new PartsBackorderCancelRequest(
+                    "Job card cancelled", UUID.fromString("00000000-0000-0000-0000-000000000123")));
+
+            assertEquals(poId, response.poId());
+            assertEquals("CANCELLED", response.orderStatus());
+            assertEquals("Job card cancelled", response.cancelReason());
+            assertEquals(java.time.LocalDateTime.of(2026, 11, 2, 10, 0), response.cancelledAt());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+        server.verify();
+    }
+
+    @Test
+    void releasesBackorderHoldsUsingPartsRequestAndResponseFields() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId
+                        + "/backorder-holds/release"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(headerDoesNotExist("Authorization"))
+                .andExpect(content().json("""
+                        {"requestId":"%s","holdId":null,"partId":null,"quantity":null,
+                         "reason":"JOB_CARD_CANCELLED","notes":"Cancelled"}
+                        """.formatted(requestId)))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":{"jobCardId":"%s","status":"RELEASED","totalQuantityReleased":2,
+                                "releasedAt":"2026-11-02T10:00:00","reason":"JOB_CARD_CANCELLED",
+                                "notes":"Cancelled","items":[{"holdId":"00000000-0000-0000-0000-000000000234",
+                                "partId":"00000000-0000-0000-0000-000000000345","partNumber":"PT-000001",
+                                "quantityReleased":2,"remainingHeldQuantity":0,"status":"RELEASED"}]}}
+                                """.formatted(jobCardId)));
+
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper().findAndRegisterModules());
+        var response = client.releaseBackorderHolds(jobCardId, new PartsBackorderHoldReleaseRequest(
+                requestId, null, null, null, "JOB_CARD_CANCELLED", "Cancelled"));
+
+        assertEquals(jobCardId, response.jobCardId());
+        assertEquals(2, response.totalQuantityReleased());
+        assertEquals("PT-000001", response.items().get(0).partNumber());
+        assertEquals("RELEASED", response.items().get(0).status());
         server.verify();
     }
 

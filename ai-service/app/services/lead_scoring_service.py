@@ -28,12 +28,37 @@ class LeadScoringService:
         "MODEL-A": 1,
         "MODEL A": 1,
         "A": 1,
+        "COROLLA-CROSS": 1,
         "MODEL-B": 2,
         "MODEL B": 2,
         "B": 2,
+        "COROLLA-ALTIS": 2,
         "MODEL-C": 3,
         "MODEL C": 3,
         "C": 3,
+        "HILUX": 3,
+        "MODEL-D": 4,
+        "MODEL D": 4,
+        "D": 4,
+        "CAMRY": 4,
+        "MODEL-E": 5,
+        "MODEL E": 5,
+        "E": 5,
+        "VIOS": 5,
+        "MODEL-F": 6,
+        "MODEL F": 6,
+        "F": 6,
+        "FORTUNER": 6,
+        "MODEL-G": 7,
+        "MODEL G": 7,
+        "G": 7,
+        "INNOVA-CROSS": 7,
+        "INNOVA CROSS": 7,
+        "MODEL-H": 8,
+        "MODEL H": 8,
+        "H": 8,
+        "VELOZ-CROSS": 8,
+        "VELOZ CROSS": 8,
     }
 
     LEAD_STATUS_ALIASES = {
@@ -55,6 +80,8 @@ class LeadScoringService:
         "LOW": "COLD",
         "COLD": "COLD",
     }
+
+    SUPPORTED_MODEL_IDS = {1, 2, 3, 4, 5, 6, 7, 8}
 
     def __init__(self, model_path: str | None = None) -> None:
         self.model_path = model_path or str(MODEL_PATH)
@@ -131,6 +158,15 @@ class LeadScoringService:
             if value is None or str(value).strip() == "":
                 raise ValueError(f"{field_name} is required")
             normalized = self._normalize_category(field_name, value)
+            if field_name == "interested_model_id":
+                try:
+                    numeric_model_id = int(normalized)
+                except (TypeError, ValueError):
+                    numeric_model_id = None
+                if numeric_model_id not in self.SUPPORTED_MODEL_IDS:
+                    raise ValueError(
+                        f"Unknown category '{value}' for interested_model_id. Allowed: 1, 2, 3, 4, 5, 6, 7, 8"
+                    )
             allowed = self._allowed_categories().get(field_name)
             if allowed is not None:
                 allowed_set = {str(item).upper() for item in allowed}

@@ -1,5 +1,8 @@
 package com.mekong.workshop.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.JobCardListResponse;
 import com.mekong.workshop.dto.JobCardChangeLogDTO;
@@ -50,6 +53,7 @@ public class JobCardResponseMapper {
     private final ServiceQuotationRepository quotationRepository;
     private final JobCardIntakePhotoRepository intakePhotoRepository;
     private final MinioStorageService minioStorageService;
+    private final ObjectMapper objectMapper;
     private WarrantyPolicySummaryService warrantyPolicySummaryService;
 
     public JobCardResponseMapper(JobTaskRepository jobTaskRepository,
@@ -59,7 +63,8 @@ public class JobCardResponseMapper {
                                  JobCardStatusHistoryRepository statusHistoryRepository,
                                  ServiceQuotationRepository quotationRepository,
                                  JobCardIntakePhotoRepository intakePhotoRepository,
-                                 MinioStorageService minioStorageService) {
+                                 MinioStorageService minioStorageService,
+                                 ObjectMapper objectMapper) {
         this.jobTaskRepository = jobTaskRepository;
         this.customerVehicleRepository = customerVehicleRepository;
         this.serviceBayRepository = serviceBayRepository;
@@ -68,6 +73,7 @@ public class JobCardResponseMapper {
         this.quotationRepository = quotationRepository;
         this.intakePhotoRepository = intakePhotoRepository;
         this.minioStorageService = minioStorageService;
+        this.objectMapper = objectMapper;
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -157,6 +163,7 @@ public class JobCardResponseMapper {
                     jobCard.getLeadTechnicianId(), jobCard.getHelperTechnicianId(),
                     toVietnamOffset(jobCard.getHandedOffAt()), jobCard.getHandedOffBy(),
                     jobCard.getResolution(), jobCard.getInspectionPackageCode(),
+                    readInspectionSystemCodes(jobCard.getInspectionSystemCodes()),
                     jobCard.getInspectionFeeQuoted(), jobCard.getInspectionFeePayable(),
                     toVietnamOffset(jobCard.getInspectionFeeCollectedAt()), jobCard.getBillingMode(),
                     jobCard.getRecallCampaignId(), jobCard.getRecallCampaignVinId(),
@@ -240,7 +247,8 @@ public class JobCardResponseMapper {
                     card.getCancelledReason(), advisor == null ? null : advisor.getPhone(),
                     card.getPrimaryBayId(), card.getLeadTechnicianId(), card.getHelperTechnicianId(),
                     toVietnamOffset(card.getHandedOffAt()), card.getHandedOffBy(), card.getResolution(),
-                    card.getInspectionPackageCode(), card.getInspectionFeeQuoted(), card.getInspectionFeePayable(),
+                    card.getInspectionPackageCode(), readInspectionSystemCodes(card.getInspectionSystemCodes()),
+                    card.getInspectionFeeQuoted(), card.getInspectionFeePayable(),
                     toVietnamOffset(card.getInspectionFeeCollectedAt()), card.getBillingMode(),
                     card.getRecallCampaignId(), card.getRecallCampaignVinId(), card.getWarrantyClaimId(),
                     card.getVin() == null ? null : policiesByVin.get(card.getVin()));
@@ -248,10 +256,23 @@ public class JobCardResponseMapper {
         return new PageImpl<>(responses, jobCards.getPageable(), jobCards.getTotalElements());
     }
 
+    private List<String> readInspectionSystemCodes(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<String> codes = objectMapper.readValue(json, new TypeReference<>() { });
+            return codes == null ? List.of() : codes;
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Stored inspection system codes are invalid JSON", exception);
+        }
+    }
+
     public List<JobCardChangeLogDTO> toChangeLogResponses(List<JobCardChangeLog> changeLogs) {
         if (changeLogs == null || changeLogs.isEmpty()) {
             return List.of();
         }
+
         List<UUID> taskIds = changeLogs.stream().map(JobCardChangeLog::getJobTaskId)
                 .filter(Objects::nonNull).distinct().toList();
         Map<UUID, JobTask> tasksById = taskIds.isEmpty() ? Map.of()

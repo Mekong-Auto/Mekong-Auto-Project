@@ -1,5 +1,11 @@
 # BÀN GIAO NGỮ CẢNH – sales-service (Mekong Auto 3S)
 
+## Đồng bộ develop vào phụ kiện theo lệnh — 17/12/2026
+
+Leader đã fetch và merge develop `93ac57f2f7c86dfc7aace32028b44f5f8934df85` vào nhánh phụ kiện nền `82d6dfc`, không xung đột và không đổi source Sales/common-library/pom. Giữ các thay đổi Workshop/AI/devops nguyên bản upstream. Maven JDK21 sau merge đạt609/609,0failure/error/skipped, BUILD SUCCESS tại `2026-12-17T12:47:56+07:00`; log ngoài repo xem PROGRESS.md, SHA256 `B25AAA09FCE96F89E66B109722C459122D4703A0AC9F41CF926ED97F4BBDFB83`.
+
+Commit/push lần này chỉ đưa develop vào feature; chưa merge feature vào develop. Không DB/migration/runtime hoặc suite Workshop/AI/E2E mới. Code Workshop hiện diện trong nền không phải nghiệm thu ACK/wire thật; các mô tả chưa merge develop/chưa có source upstream dưới đây là lịch sử.
+
 ## B2 phụ kiện đã push để bàn giao — 17/12/2026
 
 Theo lệnh người dùng, `ac1974e` đã push lên nhánh `origin/feature/sales-pre-delivery-accessory-installation`, nền dd6c848.15 file code/test/docs Sales đúng hash đã609/609 PASS task-357; không chạy lại suite vì code không đổi. Ba tài liệu ngữ cảnh đóng gói riêng sau commit code, không evidence/credential/log.
