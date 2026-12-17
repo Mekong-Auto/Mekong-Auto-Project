@@ -10,6 +10,7 @@ import com.mekong.workshop.dto.PartsBackorderCancelResponse;
 import com.mekong.workshop.dto.PartsBackorderHoldReleaseRequest;
 import com.mekong.workshop.dto.PartsBackorderHoldReleaseResponse;
 import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsJobCardItemResponse;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
@@ -105,6 +106,16 @@ public class RestPartsClient implements PartsClient {
             return objectMapper.treeToValue(data, PartsCatalogItemDTO.class);
         } catch (JsonProcessingException exception) {
             throw invalidResponse("catalog lookup", exception);
+        }
+    }
+
+    @Override
+    public List<PartsJobCardItemResponse> getJobCardParts(UUID jobCardId) {
+        JsonNode data = getForData("/api/v1/parts/job-cards/{jobCardId}", jobCardId);
+        try {
+            return Arrays.asList(objectMapper.treeToValue(data, PartsJobCardItemResponse[].class));
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse("job-card parts", exception);
         }
     }
 

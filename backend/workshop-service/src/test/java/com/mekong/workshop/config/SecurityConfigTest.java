@@ -125,6 +125,23 @@ class SecurityConfigTest {
     }
 
     @Test
+    void jwtMapsSalesIntegrationRolesWithoutGrantingWorkshopRoles() {
+        JwtAuthenticationConverter converter = new SecurityConfig()
+                .workshopJwtAuthenticationConverter("roles");
+        Jwt jwt = Jwt.withTokenValue("token")
+                .header("alg", "none")
+                .subject("sales-user")
+                .claim("roles", java.util.List.of("CAR_SALES_STAFF", "SALES_MANAGER"))
+                .build();
+
+        var authorities = converter.convert(jwt).getAuthorities();
+
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_CAR_SALES_STAFF")));
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_SALES_MANAGER")));
+        assertTrue(authorities.stream().noneMatch(a -> a.getAuthority().equals("ROLE_SERVICE_ADVISOR")));
+    }
+
+    @Test
     void productionProfileFailsFastWithoutJwtConfiguration() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");
