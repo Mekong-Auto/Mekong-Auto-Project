@@ -1765,7 +1765,7 @@ export default function ServiceAdvisorIntakeScreen() {
           tabs={[
             { id: 'LOOKUP', label: 'Tra VIN', icon: 'scan-outline' },
             { id: 'INTAKE', label: 'Tiếp nhận', icon: 'clipboard-outline' },
-            { id: 'SAVED', label: 'Phiếu đã lưu', icon: 'document-text-outline' },
+            { id: 'SAVED', label: 'Phiếu lưu', icon: 'document-text-outline' },
           ] as const}
           activeId={advisorTab}
           onSelect={switchAdvisorTab}

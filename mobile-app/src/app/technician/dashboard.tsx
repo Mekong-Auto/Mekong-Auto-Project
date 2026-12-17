@@ -1215,7 +1215,7 @@ function TechnicianWorkScreen() {
         <AnimatedDockTabs
           tabs={[
             { id: 'ACTIVE', label: 'Khoang xưởng', icon: 'construct-outline' },
-            { id: 'HISTORY', label: 'Đã hoàn thành', icon: 'checkmark-done-outline' },
+            { id: 'HISTORY', label: 'Hoàn thành', icon: 'checkmark-done-outline' },
           ] as const}
           activeId={techTab}
           onSelect={switchTechTab}

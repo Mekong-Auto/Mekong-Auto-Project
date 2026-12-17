@@ -75,10 +75,10 @@ const normalizeViText = (input?: string): string => {
 };
 
 const SALES_TABS = [
-  { id: 'LEADS', label: 'Lead & Lái thử', icon: 'people-outline' },
+  { id: 'LEADS', label: 'Lái thử', icon: 'people-outline' },
   { id: 'CUSTOMERS', label: 'Khách hàng', icon: 'person-outline' },
   { id: 'INVENTORY', label: 'Kho VIN', icon: 'car-outline' },
-  { id: 'QUOTE', label: 'Báo giá nhanh', icon: 'document-text-outline' },
+  { id: 'QUOTE', label: 'Báo giá', icon: 'document-text-outline' },
 ] as const;
 
 const formatLeadStatusVi = (status: LeadStatus): string => {
