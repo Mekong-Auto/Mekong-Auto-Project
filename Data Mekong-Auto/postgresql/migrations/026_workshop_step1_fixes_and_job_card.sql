@@ -145,16 +145,31 @@ ALTER TABLE public.job_tasks
 
 ALTER TABLE public.job_tasks
     DROP CONSTRAINT IF EXISTS ck_job_tasks_task_type,
-    DROP CONSTRAINT IF EXISTS ck_job_tasks_approval_status,
-    DROP CONSTRAINT IF EXISTS ck_job_tasks_source_type;
+    DROP CONSTRAINT IF EXISTS ck_job_tasks_approval_status;
 
 ALTER TABLE public.job_tasks
     ADD CONSTRAINT ck_job_tasks_task_type
         CHECK (task_type IN ('MAINTENANCE', 'REPAIR', 'DIAGNOSIS', 'RECALL')),
     ADD CONSTRAINT ck_job_tasks_approval_status
-        CHECK (approval_status IN ('NOT_REQUIRED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED')),
-    ADD CONSTRAINT ck_job_tasks_source_type
-        CHECK (source_type IN ('RECEPTION_REQUEST', 'DIAGNOSIS_FINDING', 'ADVISOR_ADDED'));
+        CHECK (approval_status IN ('NOT_REQUIRED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED'));
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'public.job_tasks'::regclass
+          AND conname = 'ck_job_tasks_source_type'
+          AND pg_get_constraintdef(oid) LIKE '%INSPECTION_PACKAGE%'
+    ) THEN
+        ALTER TABLE public.job_tasks
+            DROP CONSTRAINT IF EXISTS ck_job_tasks_source_type;
+
+        ALTER TABLE public.job_tasks
+            ADD CONSTRAINT ck_job_tasks_source_type
+                CHECK (source_type IN ('RECEPTION_REQUEST', 'DIAGNOSIS_FINDING', 'ADVISOR_ADDED'));
+    END IF;
+END $$;
 
 DO $$
 BEGIN
