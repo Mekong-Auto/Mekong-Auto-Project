@@ -23,6 +23,13 @@ workshop:
     base-url: ${OEM_MOCK_URL:http://localhost:3001}
   parts:
     base-url: ${PARTS_SERVICE_URL:http://localhost:8085}
+  sales:
+    base-url: ${SALES_SERVICE_URL:http://localhost:8082}
+    sync:
+      enabled: ${WORKSHOP_SALES_SYNC_ENABLED:false}
+      lookback-minutes: ${WORKSHOP_SALES_SYNC_LOOKBACK_MINUTES:60}
+      page-size: ${WORKSHOP_SALES_SYNC_PAGE_SIZE:50}
+      default-brand: ${WORKSHOP_SALES_SYNC_DEFAULT_BRAND:Toyota}
   storage:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MINIO_ACCESS_KEY:minioadmin}

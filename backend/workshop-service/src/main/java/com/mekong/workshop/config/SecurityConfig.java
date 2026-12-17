@@ -65,6 +65,14 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/services/integrations/sales-deliveries/sync",
+                                "/api/v1/services/integrations/sales-deliveries/reconcile",
+                                "/api/v1/services/integrations/sales-deliveries/*/sync")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/integrations/sales-deliveries/status")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "SERVICE_MANAGER", "ADMIN",
+                                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/services/pre-delivery-accessories/*")
                                 .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/pre-delivery-accessories/*")
