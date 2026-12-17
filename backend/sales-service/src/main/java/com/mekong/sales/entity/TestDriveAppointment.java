@@ -16,7 +16,7 @@ public class TestDriveAppointment {
     private UUID leadId;
     @Column(name = "customer_id", nullable = true, updatable = false)
     private UUID customerId;
-    @Column(name = "sales_staff_id", nullable = false, updatable = false)
+    @Column(name = "sales_staff_id", nullable = false)
     private UUID salesStaffId;
     @Column(name = "vehicle_inventory_id", nullable = false, length = 17)
     private String vin;

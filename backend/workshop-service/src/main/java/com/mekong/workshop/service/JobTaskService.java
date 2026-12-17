@@ -9,12 +9,14 @@ import com.mekong.workshop.dto.JobTaskUpdateRequest;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardChangeLog;
 import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
 import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
@@ -89,6 +91,7 @@ public class JobTaskService {
 
     private final JobTaskRepository jobTaskRepository;
     private final JobCardRepository jobCardRepository;
+    private final CustomerVehicleRepository customerVehicleRepository;
     private final JobCardChangeLogRepository changeLogRepository;
     private final ServiceQuotationRepository quotationRepository;
     private final ServiceBayRepository serviceBayRepository;
@@ -102,6 +105,7 @@ public class JobTaskService {
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           JobCardRepository jobCardRepository,
+                          CustomerVehicleRepository customerVehicleRepository,
                           JobCardChangeLogRepository changeLogRepository,
                           ServiceQuotationRepository quotationRepository,
                           ServiceBayRepository serviceBayRepository,
@@ -110,6 +114,7 @@ public class JobTaskService {
                           SimpMessagingTemplate messagingTemplate) {
         this.jobTaskRepository = jobTaskRepository;
         this.jobCardRepository = jobCardRepository;
+        this.customerVehicleRepository = customerVehicleRepository;
         this.changeLogRepository = changeLogRepository;
         this.quotationRepository = quotationRepository;
         this.serviceBayRepository = serviceBayRepository;
@@ -381,8 +386,25 @@ public class JobTaskService {
         List<JobTask> enrichedTasks = enrich(tasks.getContent());
         Map<UUID, JobTask> enrichedById = enrichedTasks.stream()
                 .collect(Collectors.toMap(JobTask::getId, task -> task));
+        Set<UUID> jobCardIds = tasks.getContent().stream()
+                .map(JobTask::getJobCardId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<UUID, JobCard> cardsById = jobCardIds.isEmpty() ? Map.of()
+                : jobCardRepository.findAllById(jobCardIds).stream()
+                        .collect(Collectors.toMap(JobCard::getId, card -> card));
+        List<String> vins = cardsById.values().stream()
+                .map(JobCard::getVin)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<String, CustomerVehicle> vehiclesByVin = vins.isEmpty() ? Map.of()
+                : customerVehicleRepository.findByVinIn(vins).stream()
+                        .collect(Collectors.toMap(CustomerVehicle::getVin, vehicle -> vehicle));
         List<TechnicianTaskListResponse> responses = tasks.getContent().stream().map(task -> {
             JobTask enriched = enrichedById.get(task.getId());
+            JobCard card = cardsById.get(task.getJobCardId());
+            CustomerVehicle vehicle = card == null ? null : vehiclesByVin.get(card.getVin());
             return new TechnicianTaskListResponse(
                     task.getId(), task.getJobCardId(), task.getBayId(), task.getTechnicianId(),
                     task.getTaskName(), task.getOperationCode(), task.getStandardLaborHours(),
@@ -390,7 +412,12 @@ public class JobTaskService {
                     task.getSourceType(), task.getSourceRequestItemId(), task.getNotes(),
                     task.getStartedAt(), task.getFinishedAt(),
                     enriched == null ? null : enriched.getTechnicianName(),
-                    enriched == null ? null : enriched.getBayNumber());
+                    enriched == null ? null : enriched.getBayNumber(),
+                    vehicle == null ? null : vehicle.getBrand() + " " + vehicle.getModel(),
+                    vehicle == null ? null : vehicle.getLicensePlate(),
+                    card == null ? null : card.getVin(),
+                    card == null ? null : card.getJobCardNumber(),
+                    vehicle == null ? null : vehicle.getCustomerName());
         }).toList();
         return new PageImpl<>(responses, tasks.getPageable(), tasks.getTotalElements());
     }
@@ -514,7 +541,8 @@ public class JobTaskService {
                 if (jobCardService == null) {
                     throw new IllegalStateException("JobCardService is required for task-driven status transitions");
                 }
-                jobCardService.advanceStatusFromTaskProgress(task.getJobCardId(), changedBy);
+                jobCardService.advanceStatusFromTaskProgress(
+                        task.getJobCardId(), changedBy, task.getTaskType());
             }
             return task;
         }
@@ -547,7 +575,8 @@ public class JobTaskService {
             if (jobCardService == null) {
                 throw new IllegalStateException("JobCardService is required for task-driven status transitions");
             }
-            jobCardStatus = jobCardService.advanceStatusFromTaskProgress(saved.getJobCardId(), changedBy);
+            jobCardStatus = jobCardService.advanceStatusFromTaskProgress(
+                    saved.getJobCardId(), changedBy, saved.getTaskType());
         }
         publishTaskEvent("TASK_STATUS_UPDATED", saved, changedBy, jobCardStatus);
         return saved;

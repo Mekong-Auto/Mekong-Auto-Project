@@ -13,5 +13,9 @@ public record InspectionReportDTO(
         LocalDateTime submittedAt,
         UUID foremanAcceptedBy,
         LocalDateTime foremanAcceptedAt,
-        List<InspectionReportItemDTO> items) {
+        List<InspectionReportItemDTO> items,
+        boolean canUpdateItems,
+        boolean canForemanAccept,
+        boolean canGenerateRepairTasks,
+        boolean canCheckout) {
 }

@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
 
-function loadAxiosModule(adapter) {
+function loadAxiosModule(adapter, env = {}) {
   const filename = join(__dirname, '../src/services/axiosClient.ts');
   const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -14,21 +14,25 @@ function loadAxiosModule(adapter) {
   const exports = {};
   runInNewContext(outputText, {
     exports,
-    process: { env: {} },
+    process: { env },
+    URL,
+    __DEV__: true,
+    setTimeout: (callback) => callback(),
     require: (name) => {
       if (name === 'react-native') return { Platform: { OS: 'web' } };
       if (name === 'expo-secure-store') return {};
       assert.equal(name, 'axios');
-      return { create: (config) => axios.create({ ...config, adapter }) };
+      return { create: (config) => axios.create({ ...config, adapter }), isAxiosError: axios.isAxiosError };
     },
   }, { filename });
   return exports;
 }
 
-function loadSales({
+function loadSalesModule({
   mock = false,
   get = () => assert.fail('Unexpected GET'),
   post = () => assert.fail('Unexpected POST'),
+  patch = () => assert.fail('Unexpected PATCH'),
   storage = new Map(),
   platform = 'web',
   fileSystem = {},
@@ -36,7 +40,7 @@ function loadSales({
   formData = FormData,
   client,
 } = {}) {
-  const axiosClient = client ?? { get, post };
+  const axiosClient = client ?? { get, post, patch };
   function load(relativePath) {
     const filename = join(__dirname, '../src', relativePath);
     const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -69,7 +73,11 @@ function loadSales({
     }, { filename });
     return exports;
   }
-  return load('services/salesService.ts').salesService;
+  return load('services/salesService.ts');
+}
+
+function loadSales(options = {}) {
+  return loadSalesModule(options).salesService;
 }
 
 const leadId = '11111111-1111-1111-1111-111111111111';
@@ -92,6 +100,110 @@ const quoteDraft = {
   insurance_estimated: 12000000, total_amount: 867000000,
   requires_manager_approval: true, approval_status: 'PENDING',
 };
+
+test('signs in through Identity with the selected staff role, refreshes once and revokes on logout', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const calls = [];
+  const tokens = (accessToken, refreshToken, expiresIn) => ({
+    data: { accessToken, refreshToken, expiresIn, tokenType: 'Bearer', user: { id: staffId, roles: ['CAR_SALES_STAFF'] } },
+  });
+  const { axiosClient, identitySession } = loadAxiosModule(async (config) => {
+    const body = config.data && JSON.parse(config.data);
+    calls.push(config.url);
+    let data;
+    if (config.url.endsWith('/login')) {
+      assert.equal(config.url, env.EXPO_PUBLIC_API_BASE_URL + '/auth/internal/login');
+      assert.deepEqual(body, { identifier: 'Sales.Staff', password: 'test password ', rememberMe: false });
+      data = tokens('access-one', 'refresh-one', 2);
+    } else if (config.url.endsWith('/refresh')) {
+      assert.deepEqual(body, { refreshToken: 'refresh-one' });
+      data = tokens('access-two', 'refresh-two', 3600);
+    } else if (config.url.endsWith('/logout')) {
+      assert.deepEqual(body, { refreshToken: 'refresh-two' });
+      assert.equal(config.headers.Authorization, 'Bearer access-two');
+    } else {
+      assert.equal(config.headers.Authorization, 'Bearer access-two');
+    }
+    return { config, status: 200, data };
+  }, env);
+  assert.equal(await identitySession.signIn(' Sales.Staff ', 'test password ', ['CAR_SALES_STAFF']), 'CAR_SALES_STAFF');
+  assert.equal(identitySession.userId('CAR_SALES_STAFF'), staffId);
+  await Promise.all([axiosClient.get('/sales/leads'), axiosClient.get('/sales/customers')]);
+  assert.equal(calls.filter((url) => url.endsWith('/refresh')).length, 1);
+  await identitySession.signOut();
+  assert.equal(identitySession.userId('CAR_SALES_STAFF'), undefined);
+  assert.ok(calls.at(-1).endsWith('/logout'));
+});
+
+test('rejects a mismatched Identity role or insecure Identity URL without opening a session', async () => {
+  const { identitySession } = loadAxiosModule(async (config) => {
+    assert.ok(config.url.endsWith('/login') || config.url.endsWith('/logout'));
+    return { config, status: 200, data: { data: {
+      accessToken: 'access', refreshToken: 'refresh', expiresIn: 3600, tokenType: 'Bearer',
+      user: { id: staffId, roles: ['TECHNICIAN'] },
+    } } };
+  });
+  await assert.rejects(identitySession.signIn('tech', 'test', ['CAR_SALES_STAFF']), /vai trò/);
+  assert.equal(identitySession.userId('TECHNICIAN'), undefined);
+  const insecure = loadAxiosModule(() => assert.fail('Credentials left the device'), {
+    EXPO_PUBLIC_IDENTITY_SERVICE_URL: 'http://192.168.1.3:8080/api/v1',
+  });
+  await assert.rejects(insecure.identitySession.signIn('sales', 'test', ['CAR_SALES_STAFF']), /HTTPS/);
+});
+
+test('auto-enables Identity Bearer JWT for Workshop in live mode without requiring a separate flag (ENV-MOB-01)', async () => {
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'false' }).USE_IDENTITY_WORKSHOP, true);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'false', EXPO_PUBLIC_USE_IDENTITY_WORKSHOP: '' }).USE_IDENTITY_WORKSHOP, true);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'false', EXPO_PUBLIC_USE_IDENTITY_WORKSHOP: 'false' }).USE_IDENTITY_WORKSHOP, false);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'true' }).USE_IDENTITY_WORKSHOP, false);
+  assert.equal(loadAxiosModule(async () => ({}), { EXPO_PUBLIC_USE_MOCK_API: 'true', EXPO_PUBLIC_USE_IDENTITY_WORKSHOP: 'true' }).USE_IDENTITY_WORKSHOP, true);
+
+  const { identitySession } = loadAxiosModule(async (config) => ({
+    config, status: 200,
+    data: { data: {
+      accessToken: 'jwt-advisor', refreshToken: 'refresh-advisor', expiresIn: 3600, tokenType: 'Bearer',
+      user: { id: staffId, roles: ['ROLE_SERVICE_ADVISOR'] },
+    } },
+  }), { EXPO_PUBLIC_USE_MOCK_API: 'false', EXPO_PUBLIC_API_BASE_URL: 'https://api.mekongauto3s.id.vn/api/v1' });
+
+  assert.equal(await identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']), 'SERVICE_ADVISOR');
+  assert.equal(await identitySession.accessToken('SERVICE_ADVISOR'), 'jwt-advisor');
+});
+
+test('lists active promotions and uses the amounts and snapshot returned by Sales on a draft', async () => {
+  const quoteId = '44444444-4444-4444-4444-444444444444';
+  const promotion = { id: licenseId, promotionCode: 'DEC-01', promotionName: 'Ưu đãi tháng 12',
+    discountType: 'AMOUNT', discountValue: 30000000 };
+  const draft = {
+    id: quoteId, quotationCode: 'QT-01', leadId, variantId: 12, salesStaffId: staffId,
+    basePrice: 800000000, discountAmount: 0, totalAmount: 800000000, approvalStatus: 'DRAFT',
+  };
+  const sales = loadSales({
+    get: async (url, { params }) => {
+      assert.equal(url, '/sales/promotions');
+      assert.deepEqual({ ...params }, { activeOnly: true, page: 2, pageSize: 20 });
+      return { data: { data: [promotion], meta: { page: 2, totalPages: 3 } } };
+    },
+    post: async (url, payload) => {
+      if (url.endsWith('/apply-promotion')) {
+        assert.equal(url, `/sales/quotations/${quoteId}/apply-promotion`);
+        assert.deepEqual({ ...payload }, { promotionId: licenseId });
+        return { data: { data: { ...draft, discountAmount: 30000000, totalAmount: 770000000,
+          promotionId: licenseId, promotionCodeSnapshot: 'DEC-01' } } };
+      }
+      assert.equal(url, `/sales/quotations/${quoteId}/remove-promotion`);
+      assert.equal(payload, undefined);
+      return { data: { data: draft } };
+    },
+  });
+  const page = await sales.getActivePromotions(2);
+  assert.equal(page.items[0].promotionCode, 'DEC-01');
+  assert.equal(page.totalPages, 3);
+  const applied = await sales.changeQuotationPromotion(quoteId, licenseId);
+  assert.equal(applied.promotion_code, 'DEC-01');
+  assert.equal(applied.total_amount, 770000000);
+  assert.equal((await sales.changeQuotationPromotion(quoteId, null)).total_amount, 800000000);
+});
 
 test('reads customer pages and detail using Sales endpoints and keeps identity fields out of screen data', async () => {
   const fixture = {
@@ -337,14 +449,15 @@ test('native history only opens records whose writes finished', async () => {
   ]);
 });
 
-test('reads the paged lead envelope and keeps unscored leads unclassified', async () => {
+test('reads lead codes alongside UUIDs and keeps unscored leads unclassified', async () => {
   const sales = loadSales({ get: async (url, { params }) => {
     assert.equal(url, '/sales/leads');
     assert.equal(params.sort, 'aiScore,desc');
     return { data: { data: [
-      { id: leadId, customer: null, score: null, temperature: null, status: 'NEW', source: 'WEB_PORTAL' },
+      { id: leadId, leadCode: null, customer: null, score: null, temperature: null, status: 'NEW', source: 'WEB_PORTAL' },
       {
-        id: 'lead-scored', customerId, customer: { id: customerId, fullName: 'Khách A', phone: '0900000000' },
+        id: 'lead-scored', leadCode: 'LEAD-2026-0101', customerId,
+        customer: { id: customerId, fullName: 'Khách A', phone: '0900000000' },
         score: 85, temperature: 'HOT', status: 'CONTACTED', source: 'REFERRAL',
       },
     ], meta: { page: 1, pageSize: 20, total: 2, totalPages: 1 } } };
@@ -352,6 +465,7 @@ test('reads the paged lead envelope and keeps unscored leads unclassified', asyn
   const [scored, unscored] = await sales.getAssignedLeads();
   assert.equal(scored.ai_score, 85);
   assert.equal(scored.lead_id, 'lead-scored');
+  assert.equal(scored.lead_code, 'LEAD-2026-0101');
   assert.equal(scored.lead_status, 'CONTACTED');
   assert.equal(scored.ai_classification, 'HOT');
   assert.equal(scored.customer_id, customerId);
@@ -359,6 +473,7 @@ test('reads the paged lead envelope and keeps unscored leads unclassified', asyn
   assert.equal(scored.customer_phone, '0900000000');
   assert.equal(scored.source, 'REFERRAL');
   assert.equal(unscored.lead_id, leadId);
+  assert.equal(unscored.lead_code, undefined);
   assert.equal(unscored.ai_score, null);
   assert.equal(unscored.ai_classification, null);
 });
@@ -542,4 +657,288 @@ test('looks up an incoming VIN from fresh inventory for the same variant', async
   assert.equal((await sales.findIncomingVinAlternative(vin, 12, exclude))?.vin, alternateVin);
   assert.equal(await sales.findIncomingVinAlternative(vin, 12, [...exclude, alternateVin]), undefined);
   assert.equal(requests, 2);
+});
+
+test('supports MHF Toyota VINs for Innova Cross and Fortuner CBU reservations and incoming lookup', async () => {
+  const mhfVin = 'MHFAB3CDX00000011';
+  const mhfAlt = 'MHFAB3CDX00000012';
+  const quotationId = '44444444-4444-4444-4444-444444444444';
+  const expiresAt = '2096-03-01T09:00:00+07:00';
+  const sales = loadSales({
+    get: async (url) => {
+      assert.equal(url, '/vehicles/inventory');
+      return { data: [
+        { vin: mhfVin, variant_id: 25, status: 'IN_WAREHOUSE' },
+        { vin: mhfAlt, variant_id: 25, status: 'INCOMING' },
+      ] };
+    },
+    post: async (url, body) => {
+      assert.equal(url, '/sales/vin-reservations');
+      assert.equal(body.vin, mhfVin);
+      return { data: { data: { ...body, id: 'res-mhf', salesStaffId: staffId, status: 'PENDING_DEPOSIT', expiresAt } } };
+    },
+  });
+  const quote = {
+    quotation_id: quotationId, lead_id: leadId, variant_id: 25, sales_staff_id: staffId,
+    base_price: 810000000, discount_amount: 0, registration_fee_estimated: 0, insurance_estimated: 0,
+    total_amount: 810000000, requires_manager_approval: false, approval_status: 'APPROVED',
+    created_at: '2026-12-08T08:00:00+07:00',
+  };
+  const reserved = await sales.reserveVinWithQuotation(mhfVin, quote, 'STOCK_HOLD');
+  assert.equal(reserved.vin, mhfVin);
+  const alt = await sales.findIncomingVinAlternative(mhfVin, 25, []);
+  assert.equal(alt?.vin, mhfAlt);
+});
+
+test('maps AI scoring metadata, standalone lead contacts, 8 Toyota models and optional test-drive customerId', async () => {
+  const appointmentDate = '2026-12-09T10:30:00+07:00';
+  const sales = loadSales({
+    get: async (url) => {
+      if (url === '/sales/leads') {
+        return { data: { data: [
+          {
+            id: 'lead-unsupported', leadCode: 'LEAD-2026-0201', customerId: null, customer: null,
+            contactFullName: 'Trần Minh Khôi', contactPhone: '0909111222', contactEmail: 'khoi@example.test',
+            interestedModelId: 6, source: 'SHOWROOM', status: 'NEW',
+            score: 0, temperature: 'COLD', aiScoringStatus: 'UNSUPPORTED_INPUT', aiModelVersion: null, aiScoredAt: null,
+          },
+          {
+            id: 'lead-scored-ai', leadCode: 'LEAD-2026-0202', customerId,
+            customer: { id: customerId, fullName: 'Nguyễn Thị Lan', phone: '0912333444' },
+            interestedModelId: 7, source: 'WEBSITE', status: 'CONTACTED',
+            score: 82.5, temperature: 'HOT', aiScoringStatus: 'SCORED',
+            aiModelVersion: 'rf-balanced-v1', aiScoredAt: '2026-12-08T09:00:00+07:00',
+          },
+        ] } };
+      }
+      assert.equal(url, '/sales/test-drives');
+      return { data: { data: [{
+        id: 'td-standalone', leadId: 'lead-unsupported', customerId: null, customer: null,
+        salesStaffId: staffId, vin: 'MHFAB3CDX00000011', appointmentDate,
+        status: 'SCHEDULED', licenseImageUrl: appointmentDraft.license_image_url,
+      }] } };
+    },
+  });
+
+  const [scored, standalone] = await sales.getAssignedLeads();
+  assert.equal(scored.lead_id, 'lead-scored-ai');
+  assert.equal(scored.ai_score, 82.5);
+  assert.equal(scored.ai_classification, 'HOT');
+  assert.equal(scored.ai_scoring_status, 'SCORED');
+  assert.equal(scored.ai_model_version, 'rf-balanced-v1');
+  assert.equal(scored.interested_model_name, 'Toyota Innova Cross');
+  assert.equal(scored.is_converted_customer, true);
+
+  assert.equal(standalone.lead_id, 'lead-unsupported');
+  assert.equal(standalone.customer_name, 'Trần Minh Khôi');
+  assert.equal(standalone.customer_phone, '0909111222');
+  assert.equal(standalone.contact_email, 'khoi@example.test');
+  assert.equal(standalone.is_converted_customer, false);
+  assert.equal(standalone.interested_model_name, 'Toyota Fortuner');
+  assert.equal(standalone.ai_score, null);
+  assert.equal(standalone.ai_classification, null);
+  assert.equal(standalone.ai_scoring_status, 'UNSUPPORTED_INPUT');
+
+  const [drive] = await sales.getRecentTestDrives();
+  assert.equal(drive.customer_id, null);
+  assert.equal(drive.customer_name, 'Khách hàng');
+});
+
+test('creates a showroom Lead with strict payload, reads AI scoring result, and updates test-drive status and feedback', async () => {
+  const driveId = '66666666-6666-4666-8666-666666666666';
+  const appointmentDate = '2026-12-10T09:00:00+07:00';
+  const calls = [];
+  const sales = loadSales({
+    post: async (url, body) => {
+      calls.push(['POST', url, body]);
+      assert.equal(url, '/sales/leads');
+      assert.deepEqual({ ...body }, {
+        contactFullName: 'Lê Minh Quân',
+        contactPhone: '0909888777',
+        contactEmail: 'quan@example.test',
+        interestedModelId: 1,
+        source: 'SHOWROOM_DIRECT',
+        budgetMin: 800000000,
+        budgetMax: 950000000,
+      });
+      return { data: { data: {
+        id: leadId, leadCode: 'LEAD-2026-0301', customerId: null, customer: null,
+        contactFullName: body.contactFullName, contactPhone: body.contactPhone, contactEmail: body.contactEmail,
+        interestedModelId: 1, source: 'SHOWROOM_DIRECT', status: 'NEW',
+        score: 88.4, temperature: 'HOT', aiScoringStatus: 'SCORED',
+        aiModelVersion: 'rf-balanced-v1', aiScoredAt: '2026-12-09T08:00:00+07:00',
+      } } };
+    },
+    patch: async (url, body) => {
+      calls.push(['PATCH', url, body]);
+      if (url.endsWith('/status')) {
+        assert.equal(url, `/sales/test-drives/${driveId}/status`);
+        assert.deepEqual({ ...body }, { status: 'COMPLETED' });
+        return { data: { data: {
+          id: driveId, leadId, customerId: null, salesStaffId: staffId, vin, appointmentDate,
+          status: 'COMPLETED', licenseImageUrl: appointmentDraft.license_image_url,
+        } } };
+      }
+      assert.equal(url, `/sales/test-drives/${driveId}/feedback`);
+      assert.deepEqual({ ...body }, { feedbackNotes: 'Khách hài lòng cảm giác lái' });
+      return { data: { data: {
+        id: driveId, leadId, customerId: null, salesStaffId: staffId, vin, appointmentDate,
+        status: 'COMPLETED', feedbackNotes: body.feedbackNotes, licenseImageUrl: appointmentDraft.license_image_url,
+      } } };
+    },
+  });
+
+  await assert.rejects(sales.createLead({
+    contactFullName: 'A', contactPhone: '123', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
+  }), /9–15/);
+  await assert.rejects(sales.createLead({
+    contactFullName: 'A', contactPhone: '0909888777', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
+    budgetMin: 900000000, budgetMax: 700000000,
+  }), /Ngân sách tối đa/);
+
+  const created = await sales.createLead({
+    contactFullName: ' Lê Minh Quân ',
+    contactPhone: '0909888777',
+    contactEmail: 'quan@example.test',
+    interestedModelId: 1,
+    source: 'SHOWROOM_DIRECT',
+    budgetMin: 800000000,
+    budgetMax: 950000000,
+  });
+  assert.equal(created.lead_code, 'LEAD-2026-0301');
+  assert.equal(created.ai_score, 88.4);
+  assert.equal(created.ai_classification, 'HOT');
+  assert.equal(created.interested_model_name, 'Toyota Corolla Cross');
+
+  const completed = await sales.updateTestDriveStatus(driveId, 'COMPLETED');
+  assert.equal(completed.status, 'COMPLETED');
+  const withFeedback = await sales.updateTestDriveFeedback(driveId, ' Khách hài lòng cảm giác lái ');
+  assert.equal(withFeedback.feedback_notes, 'Khách hài lòng cảm giác lái');
+  assert.equal(calls.length, 3);
+
+  // Verify demo mode createLead + test drive status/feedback persistence
+  const demo = loadSales({ mock: true });
+  const demoLead = await demo.createLead({
+    contactFullName: 'Khách Demo Mới', contactPhone: '0911222333', interestedModelId: 6,
+    source: 'SHOWROOM_DIRECT', budgetMin: 1000000000,
+  });
+  assert.equal(demoLead.ai_scoring_status, 'UNSUPPORTED_INPUT');
+  assert.equal(demoLead.ai_score, null);
+  const demoDrive = await demo.createTestDrive({ ...appointmentDraft, lead_id: demoLead.lead_id });
+  await assert.rejects(demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Chưa xong'), /hoàn thành/i);
+  await demo.updateTestDriveStatus(demoDrive.appointment_id, 'COMPLETED');
+  await demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Rất tốt');
+  assert.equal(demo.getDemoSalesHistory().testDrives.find((d) => d.appointment_id === demoDrive.appointment_id)?.feedback_notes, 'Rất tốt');
+});
+
+test('maps Sales P26 test-drive vehicle info and reads appointment license image via P26 endpoint', async () => {
+  const driveId = '77777777-7777-4777-8777-777777777777';
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer;
+  const requestedUrls = [];
+  const sales = loadSales({
+    baseUrl: 'https://sales.example.test/api/v1',
+    get: async (url) => {
+      requestedUrls.push(url);
+      if (url === 'https://sales.example.test/api/v1/sales/test-drives') {
+        return {
+          data: {
+            data: [{
+              id: driveId,
+              leadId,
+              customerId: null,
+              salesStaffId: staffId,
+              vin: 'MHFAB3GS00000112A',
+              appointmentDate: '2026-12-16T14:00:00+07:00',
+              status: 'SCHEDULED',
+              licenseImageUrl: `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`,
+              modelId: 6,
+              modelName: 'Toyota Fortuner',
+              variantId: 21,
+              variantName: '2.8L Legender 4x4 AT',
+            }],
+          },
+        };
+      }
+      if (url === `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`) {
+        return { data: pngBytes, headers: { 'content-type': 'image/png' } };
+      }
+      assert.fail(`Unexpected GET ${url}`);
+    },
+  });
+
+  const [drive] = await sales.getRecentTestDrives();
+  assert.equal(drive.model_id, 6);
+  assert.equal(drive.model_name, 'Toyota Fortuner');
+  assert.equal(drive.variant_id, 21);
+  assert.equal(drive.variant_name, '2.8L Legender 4x4 AT');
+  assert.equal(drive.has_license_image, true);
+
+  await assert.rejects(sales.getAppointmentLicenseImage('not-a-uuid'), /không hợp lệ/i);
+  const dataUrl = await sales.getAppointmentLicenseImage(driveId);
+  assert.ok(dataUrl.startsWith('data:image/png;base64,'));
+  assert.deepEqual(requestedUrls, [
+    'https://sales.example.test/api/v1/sales/test-drives',
+    `https://sales.example.test/api/v1/sales/test-drives/${driveId}/license-image`,
+  ]);
+});
+
+test('loads Sales vehicle catalog models and variants and deduplicates repeated model prefixes', async () => {
+  const { salesService: sales, formatVehicleDisplayName } = loadSalesModule({
+    baseUrl: 'https://sales.example.test/api/v1',
+    get: async (url) => {
+      if (url === 'https://sales.example.test/api/v1/sales/vehicle-catalog/models') {
+        return {
+          data: {
+            data: [
+              { id: 3, modelCode: 'HILUX', modelName: 'Toyota Hilux', segment: 'PICKUP', manufacturer: 'TMT' },
+              { id: 1, modelCode: 'COROLLA-CROSS', modelName: 'Toyota Corolla Cross', segment: 'SUV', manufacturer: 'TMT' },
+            ],
+          },
+        };
+      }
+      if (url === 'https://sales.example.test/api/v1/sales/vehicle-catalog/models/1/variants') {
+        return {
+          data: {
+            data: [
+              { id: 4, modelId: 1, name: 'Corolla Cross 1.8G (2023) - Bạc', price: 755000000 },
+              { id: 1, modelId: 1, name: 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai', price: 873000000 },
+            ],
+          },
+        };
+      }
+      if (url === 'https://sales.example.test/api/v1/sales/vehicle-catalog/models/3/variants') {
+        return {
+          data: {
+            data: [
+              { id: 9, modelId: 3, name: 'Hilux 2.8G 4x4 AT Adventure - Đỏ', price: 999000000 },
+            ],
+          },
+        };
+      }
+      assert.fail(`Unexpected GET ${url}`);
+    },
+  });
+
+  const catalog = await sales.getVehicleCatalog();
+  assert.deepEqual(Array.from(catalog.models, (m) => m.id), [1, 3]);
+  assert.deepEqual(Array.from(catalog.variants, (v) => v.variant_id), [1, 4, 9]);
+  assert.equal(catalog.variants[0].model_name, 'Toyota Corolla Cross');
+  assert.equal(catalog.variants[0].listed_price, 873000000);
+  assert.equal(catalog.variants[0].color, 'Trắng Ngọc Trai');
+  assert.equal(catalog.variants[2].color, 'Đỏ');
+
+  assert.equal(
+    formatVehicleDisplayName('Toyota Corolla Cross', 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai'),
+    'Toyota Corolla Cross · 1.8HEV Hybrid (2026) - Trắng Ngọc Trai',
+  );
+  assert.equal(
+    formatVehicleDisplayName('Toyota Fortuner', '2.8L Legender 4x4 AT'),
+    'Toyota Fortuner · 2.8L Legender 4x4 AT',
+  );
+  assert.equal(
+    formatVehicleDisplayName('Toyota Camry', 'Toyota Camry 2.5Q'),
+    'Toyota Camry · 2.5Q',
+  );
+  assert.equal(formatVehicleDisplayName(null, 'Chỉ phiên bản'), 'Chỉ phiên bản');
+  assert.equal(formatVehicleDisplayName('', ''), '');
 });

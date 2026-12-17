@@ -39,6 +39,7 @@ public record JobCardListResponse(
         UUID handedOffBy,
         String resolution,
         String inspectionPackageCode,
+        List<String> inspectionSystemCodes,
         BigDecimal inspectionFeeQuoted,
         BigDecimal inspectionFeePayable,
         OffsetDateTime inspectionFeeCollectedAt,

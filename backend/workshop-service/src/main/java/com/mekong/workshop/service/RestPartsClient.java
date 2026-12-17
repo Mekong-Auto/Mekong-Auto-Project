@@ -5,13 +5,23 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.PartsBackorderRequest;
 import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsBackorderCancelRequest;
+import com.mekong.workshop.dto.PartsBackorderCancelResponse;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseRequest;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseResponse;
 import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsJobCardItemResponse;
 import com.mekong.workshop.dto.PartsIssueRequest;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -76,6 +86,20 @@ public class RestPartsClient implements PartsClient {
     }
 
     @Override
+    public PartsBackorderCancelResponse cancelBackorder(
+            UUID poId, PartsBackorderCancelRequest request) {
+        return postForData("/api/v1/parts/backorders/{poId}/cancel", request,
+                PartsBackorderCancelResponse.class, poId);
+    }
+
+    @Override
+    public PartsBackorderHoldReleaseResponse releaseBackorderHolds(
+            UUID jobCardId, PartsBackorderHoldReleaseRequest request) {
+        return postForData("/api/v1/parts/job-cards/{jobCardId}/backorder-holds/release", request,
+                PartsBackorderHoldReleaseResponse.class, jobCardId);
+    }
+
+    @Override
     public PartsCatalogItemDTO getPartCatalogItem(String partNumber) {
         JsonNode data = getForData("/api/v1/parts/code/{partNumber}", partNumber, "catalog lookup");
         try {
@@ -85,13 +109,22 @@ public class RestPartsClient implements PartsClient {
         }
     }
 
+    @Override
+    public List<PartsJobCardItemResponse> getJobCardParts(UUID jobCardId) {
+        JsonNode data = getForData("/api/v1/parts/job-cards/{jobCardId}", jobCardId);
+        try {
+            return Arrays.asList(objectMapper.treeToValue(data, PartsJobCardItemResponse[].class));
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse("job-card parts", exception);
+        }
+    }
+
     private void post(UUID jobCardId, String operation, Object body) {
         try {
-            restClient.post()
-                    .uri("/api/v1/parts/job-cards/{jobCardId}/{operation}", jobCardId, operation)
-                    .body(body)
-                    .retrieve()
-                    .toBodilessEntity();
+            RestClient.RequestBodySpec request = restClient.post()
+                    .uri("/api/v1/parts/job-cards/{jobCardId}/{operation}", jobCardId, operation);
+            addAuthorization(request);
+            request.body(body).retrieve().toBodilessEntity();
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().value() == HttpStatus.CONFLICT.value()
                     || (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()
@@ -107,13 +140,14 @@ public class RestPartsClient implements PartsClient {
         }
     }
 
-    private <T> T postForData(String uri, Object body, Class<T> responseType, UUID pathId) {
+    private <T> T postForData(String uri, Object body, Class<T> responseType, Object pathId) {
         try {
-            JsonNode root = restClient.post()
-                    .uri(uri, pathId)
-                    .body(body)
-                    .retrieve()
-                    .body(JsonNode.class);
+            RestClient.RequestBodySpec request = restClient.post().uri(uri, pathId);
+            addAuthorization(request);
+            if (body != null) {
+                request.body(body);
+            }
+            JsonNode root = request.retrieve().body(JsonNode.class);
             return objectMapper.treeToValue(dataNode(root), responseType);
         } catch (RestClientResponseException exception) {
             throw mapHttpException(exception, "backorder");
@@ -130,15 +164,25 @@ public class RestPartsClient implements PartsClient {
 
     private JsonNode getForData(String uri, Object pathId, String operation) {
         try {
-            JsonNode root = restClient.get()
-                    .uri(uri, pathId)
-                    .retrieve()
-                    .body(JsonNode.class);
+            RestClient.RequestHeadersSpec<?> request = restClient.get().uri(uri, pathId);
+            addAuthorization(request);
+            JsonNode root = request.retrieve().body(JsonNode.class);
             return dataNode(root);
         } catch (RestClientResponseException exception) {
             throw mapHttpException(exception, operation);
         } catch (ResourceAccessException exception) {
             throw unavailable(exception);
+        }
+    }
+
+    private void addAuthorization(RestClient.RequestHeadersSpec<?> request) {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
+            return;
+        }
+        String authorization = servletAttributes.getRequest().getHeader(HttpHeaders.AUTHORIZATION);
+        if (StringUtils.hasText(authorization)) {
+            request.header(HttpHeaders.AUTHORIZATION, authorization);
         }
     }
 

@@ -422,7 +422,11 @@ else
 fi
 
 echo "=== [5/7] Starting containers with IMAGE_TAG=${NEW_TAG} ==="
-"${COMPOSE_RUN_CMD[@]}" up -d --no-build --remove-orphans
+if ! "${COMPOSE_RUN_CMD[@]}" up -d --no-build --remove-orphans; then
+  echo "=== Diagnostic: last 80 lines of mekong-database-init logs ===" >&2
+  docker logs --tail 80 mekong-database-init 2>&1 || true
+  exit 1
+fi
 
 if [[ "$SHOULD_RUN_DB_INIT" -eq 1 && ! -f "$SQL_CHECKSUM_FILE" ]] || [[ "$SHOULD_RUN_DB_INIT" -eq 1 && "$NEW_SQL_CHECKSUM" != "$(tr -d '\r\n' < "$SQL_CHECKSUM_FILE" 2>/dev/null || true)" ]]; then
   printf '%s\n' "$NEW_SQL_CHECKSUM" > "$SQL_CHECKSUM_FILE"

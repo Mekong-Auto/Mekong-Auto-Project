@@ -17,6 +17,7 @@ import {
  * (ảnh vết trầy xước intake_images, số ODO và mức nhiên liệu lúc vào xưởng)
  */
 export type TechnicianJobTask = JobTask & {
+  operation_code?: string;
   intake_images?: string[];
   mileage_at_intake?: number;
   fuel_level?: string;
@@ -168,9 +169,9 @@ let MOCK_TECH_TASKS: TechnicianJobTask[] = [
 
 export const workshopService = {
   // 1. Tra cứu hồ sơ xe theo VIN: GET /api/v1/vehicles/{vin} (SV04)
-  async getVehicleByVin(vin: string): Promise<CustomerVehicle> {
+  async getVehicleByVin(vin: string, demo = USE_MOCK_API): Promise<CustomerVehicle> {
     const cleanVin = vin.trim().toUpperCase();
-    if (USE_MOCK_API) {
+    if (demo) {
       await new Promise((r) => setTimeout(r, 380));
       const found = MOCK_VEHICLES[cleanVin];
       if (!found) {
@@ -193,9 +194,9 @@ export const workshopService = {
   },
 
   // 2. Kiểm tra cảnh báo triệu hồi: GET /api/v1/services/recalls/check/{vin} (SV04)
-  async checkRecallByVin(vin: string): Promise<RecallAlert | null> {
+  async checkRecallByVin(vin: string, demo = USE_MOCK_API): Promise<RecallAlert | null> {
     const cleanVin = vin.trim().toUpperCase();
-    if (USE_MOCK_API) {
+    if (demo) {
       await new Promise((r) => setTimeout(r, 300));
       return MOCK_RECALLS[cleanVin] || null;
     }
@@ -206,9 +207,10 @@ export const workshopService = {
 
   // 3. Gửi phiếu tiếp nhận xe (Lập Job Card): POST /api/v1/services/reception (SV04)
   async createReception(
-    payload: ReceptionPayload
+    payload: ReceptionPayload,
+    demo = USE_MOCK_API,
   ): Promise<{ job_card_number: string }> {
-    if (USE_MOCK_API) {
+    if (demo) {
       await new Promise((r) => setTimeout(r, 550));
       const randomNum = Math.floor(1000 + Math.random() * 9000);
       const jobCardNumber = `JC-2026-${randomNum}`;
@@ -266,8 +268,8 @@ export const workshopService = {
   },
 
   // 4. Lấy danh sách công việc của Kỹ thuật viên tại khoang xưởng
-  async getTechnicianTasks(): Promise<TechnicianJobTask[]> {
-    if (USE_MOCK_API) {
+  async getTechnicianTasks(demo = USE_MOCK_API): Promise<TechnicianJobTask[]> {
+    if (demo) {
       await new Promise((r) => setTimeout(r, 320));
       return [...MOCK_TECH_TASKS];
     }
@@ -293,12 +295,13 @@ export const workshopService = {
   async updateTaskStatus(
     taskId: string,
     jobCardId: string,
-    newStatus: JobTaskStatus
+    newStatus: JobTaskStatus,
+    demo = USE_MOCK_API,
   ): Promise<TechnicianJobTask> {
     const nowIso = new Date().toISOString();
     const nowTime = formatTimeDisplay(nowIso);
 
-    if (USE_MOCK_API) {
+    if (demo) {
       await new Promise((r) => setTimeout(r, 380));
       MOCK_TECH_TASKS = MOCK_TECH_TASKS.map((t) => {
         if (t.task_id === taskId) {
