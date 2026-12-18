@@ -117,7 +117,7 @@ function PreviewDialog({
   onClose,
 }: {
   candidate: ContractCandidate;
-  customer: Awaited<ReturnType<typeof getContractLead>>;
+  customer: CustomerResponse;
   paymentMethod: SalesContractPaymentMethod;
   onClose: () => void;
 }) {
@@ -149,9 +149,11 @@ function PreviewDialog({
           <div className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Khách hàng</p>
-              <p className="mt-1 text-[13px] font-bold text-ink">{customerName(customer)}</p>
-              <p className="mt-1 text-[11px] text-muted">{customerPhone(customer)}</p>
-              {customer.contactAddress ? <p className="mt-1 text-[11px] text-muted">{customer.contactAddress}</p> : null}
+              <p className="mt-1 text-[13px] font-bold text-ink">{customer.fullName}</p>
+              <p className="mt-1 text-[11px] text-muted">{customer.phone}</p>
+              {customer.email ? <p className="mt-1 text-[11px] text-muted">{customer.email}</p> : null}
+              {customer.address ? <p className="mt-1 text-[11px] text-muted">{customer.address}</p> : null}
+              <p className="mt-1 text-[10px] text-muted">CCCD: {maskedIdentity(customer.identityNumber)}</p>
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Xe & báo giá</p>
@@ -501,34 +503,146 @@ export function CreateContractPage() {
           </Section>
 
           <Section title="02 · Thông tin khách hàng" icon={<UserRound size={17} />}>
-            {!selectedCandidate ? (
+            {!selectedQuotation ? (
               <p className="text-[12px] text-muted">Chọn báo giá và VIN để tải hồ sơ khách từ CRM.</p>
             ) : leadQuery.isPending ? (
-              <p role="status" className="text-[12px] text-muted">Đang tải hồ sơ khách hàng…</p>
+              <p role="status" className="text-[12px] text-muted">Đang tải Lead và hồ sơ khách hàng…</p>
             ) : leadQuery.isError ? (
               <p role="alert" className="text-[12px] text-red-700">{contractErrorMessage(leadQuery.error)}</p>
             ) : lead ? (
               <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Họ tên</p>
-                    <p className="mt-1 text-[13px] font-bold text-ink">{customerName(lead)}</p>
+                {customerQuery.isPending && lead.customerId ? (
+                  <p role="status" className="mb-3 text-[11px] text-muted">Đang tải hồ sơ CRM…</p>
+                ) : null}
+                {customerQuery.isError ? (
+                  <p role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+                    Không tải được hồ sơ chi tiết CRM. Các trường hợp đồng vẫn lấy từ hồ sơ khách liên kết với Lead.
+                  </p>
+                ) : null}
+                {customer ? (
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã khách hàng CRM</p>
+                      <p className="mt-1 font-mono text-[11px] font-bold text-ink">{customer.id}</p>
+                    </div>
+                    {canWrite && !editingCustomer ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setCustomerDraft({
+                            fullName: customer.fullName,
+                            phone: customer.phone,
+                            email: customer.email,
+                            identityNumber: customer.identityNumber,
+                            address: customer.address,
+                          });
+                          setEditingCustomer(true);
+                        }}
+                      >
+                        <Pencil size={13} /> Sửa hồ sơ CRM
+                      </Button>
+                    ) : null}
                   </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Điện thoại</p>
-                    <p className="mt-1 text-[13px] font-bold text-ink">{customerPhone(lead)}</p>
+                ) : null}
+                {editingCustomer && customerDraft ? (
+                  <div className="space-y-3">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-brand-700">Thông tin cá nhân</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-[10px] font-bold text-ink">
+                        Họ và tên
+                        <input
+                          required
+                          value={customerDraft.fullName}
+                          onChange={(event) => setCustomerDraft({ ...customerDraft, fullName: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label className="text-[10px] font-bold text-ink">
+                        Số điện thoại
+                        <input
+                          required
+                          value={customerDraft.phone}
+                          onChange={(event) => setCustomerDraft({ ...customerDraft, phone: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label className="text-[10px] font-bold text-ink">
+                        Email
+                        <input
+                          type="email"
+                          value={customerDraft.email ?? ''}
+                          onChange={(event) => setCustomerDraft({ ...customerDraft, email: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                      <label className="text-[10px] font-bold text-ink">
+                        CCCD / giấy tờ tùy thân
+                        <input
+                          value={customerDraft.identityNumber ?? ''}
+                          onChange={(event) => setCustomerDraft({ ...customerDraft, identityNumber: event.target.value })}
+                          className={fieldClass}
+                        />
+                      </label>
+                    </div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-brand-700">Thông tin bên mua</p>
+                    <label className="block text-[10px] font-bold text-ink">
+                      Địa chỉ liên hệ
+                      <textarea
+                        rows={2}
+                        value={customerDraft.address ?? ''}
+                        onChange={(event) => setCustomerDraft({ ...customerDraft, address: event.target.value })}
+                        className="mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-[12px] text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={updateCustomerMutation.isPending || !customerDraft.fullName.trim() || !customerDraft.phone.trim()}
+                        onClick={() => updateCustomerMutation.mutate()}
+                      >
+                        <Save size={13} /> {updateCustomerMutation.isPending ? 'Đang lưu CRM…' : 'Lưu hồ sơ CRM'}
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setEditingCustomer(false)}>
+                        Hủy chỉnh sửa
+                      </Button>
+                    </div>
                   </div>
-                  <div className="sm:col-span-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa chỉ</p>
-                    <p className="mt-1 text-[12px] text-ink">{lead.contactAddress || 'Chưa có dữ liệu trong hồ sơ CRM'}</p>
+                ) : customer ? (
+                  <div className="space-y-4">
+                    <div>
+                      <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wide text-brand-700">Thông tin cá nhân</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <CustomerField label="Họ và tên" value={customer.fullName} />
+                        <CustomerField label="Số điện thoại" value={customer.phone} />
+                        <CustomerField label="Email" value={customer.email ?? ''} />
+                        <CustomerField label="CCCD / giấy tờ tùy thân" value={maskedIdentity(customer.identityNumber)} />
+                      </div>
+                    </div>
+                    <div>
+                      <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wide text-brand-700">Thông tin bên mua</p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <CustomerField label="Địa chỉ" value={customer.address ?? ''} />
+                        <CustomerField label="Loại khách hàng" value="CRM hiện chưa lưu cá nhân / doanh nghiệp" />
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-muted">CCCD được che một phần để hạn chế lộ dữ liệu cá nhân.</p>
                   </div>
-                </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <CustomerField label="Họ và tên" value={customerName(lead)} />
+                    <CustomerField label="Số điện thoại" value={customerPhone(lead)} />
+                    <CustomerField label="Địa chỉ" value={lead.contactAddress ?? ''} />
+                  </div>
+                )}
                 {!canCreateForLead(lead) ? (
                   <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-5 text-amber-900">
                     Lead cần được chuyển thành hồ sơ khách hàng, phân công nhân viên và chưa ở trạng thái thắng/thua trước khi tạo hợp đồng.
                   </p>
                 ) : (
-                  <p className="mt-3 text-[10.5px] text-emerald-700">Thông tin được lấy trực tiếp từ hồ sơ CRM, không nhập lại.</p>
+                  <p className="mt-3 text-[10.5px] text-emerald-700">Hồ sơ được lấy từ CRM theo khách hàng liên kết với báo giá.</p>
                 )}
               </>
             ) : null}
@@ -542,9 +656,9 @@ export function CreateContractPage() {
                 {[
                   ['Giá xe', amount(selectedCandidate.quotation.basePrice)],
                   ['Phụ kiện', amount(selectedCandidate.quotation.accessoriesAmount)],
-                  ['Chiết khấu', -amount(selectedCandidate.quotation.discountAmount)],
-                  ['Bảo hiểm dự kiến', amount(selectedCandidate.quotation.insuranceEstimated)],
-                  ['Lệ phí đăng ký dự kiến', amount(selectedCandidate.quotation.registrationFeeEstimated)],
+                  ['Chiết khấu được duyệt', -Math.max(0, amount(selectedCandidate.quotation.discountAmount) - amount(selectedCandidate.quotation.promotionDiscountAmount ?? 0))],
+                  ['Khuyến mãi được duyệt', -amount(selectedCandidate.quotation.promotionDiscountAmount ?? 0)],
+                  ['Bảo hiểm trong báo giá', amount(selectedCandidate.quotation.insuranceEstimated)],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="flex justify-between gap-4 text-[12px]">
                     <span className="text-muted">{label}</span>
@@ -552,13 +666,17 @@ export function CreateContractPage() {
                   </div>
                 ))}
                 <div className="flex justify-between gap-4 border-t border-line pt-3">
-                  <span className="text-[13px] font-extrabold text-ink">Tổng theo báo giá</span>
+                  <span className="text-[13px] font-extrabold text-ink">Tổng giá trị hợp đồng</span>
                   <span className="text-[15px] font-black tabular-nums text-brand-700">
-                    {formatVND(amount(selectedCandidate.quotation.totalAmount))}
+                    {formatVND(contractValue(selectedCandidate.quotation))}
                   </span>
                 </div>
+                <div className="flex justify-between gap-4 text-[11px] text-muted">
+                  <span>Phí đăng ký xe dự kiến (ngoài hợp đồng)</span>
+                  <span className="tabular-nums">{formatVND(amount(selectedCandidate.quotation.registrationFeeEstimated))}</span>
+                </div>
                 <p className="text-[10.5px] leading-5 text-muted">
-                  Tổng tiền trên hợp đồng được hệ thống chụp từ báo giá; không thể nhập đè hoặc sửa khoản chiết khấu tại đây.
+                  Đặt cọc không được cộng thêm lần nữa. Phí đăng ký xe hộ được quản lý ở hồ sơ riêng, không tính vào giá trị hợp đồng. Giá/chiết khấu chỉ thay đổi qua báo giá và phê duyệt.
                 </p>
               </div>
             )}
@@ -586,8 +704,24 @@ export function CreateContractPage() {
                 </p>
               </div>
             </div>
-            <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[10.5px] leading-5 text-muted">
-              API hiện tại chỉ lưu phương thức thanh toán dự kiến và thời điểm ký. Ngày giao xe, điều khoản pháp lý, lịch trả góp và gửi ký điện tử chưa được hỗ trợ; các mục này không được giả lập hoặc ghi thành dữ liệu hợp đồng.
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-dashed border-line p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Ngày giao xe dự kiến</p>
+                <p className="mt-1 text-[11px] text-muted">Chưa có trường lưu trong API hợp đồng</p>
+              </div>
+              <div className="rounded-xl border border-dashed border-line p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa điểm giao xe</p>
+                <p className="mt-1 text-[11px] text-muted">Chưa có cấu hình địa điểm giao xe</p>
+              </div>
+            </div>
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10.5px] leading-5 text-amber-900">
+              <p className="font-bold">Mẫu hợp đồng & bên bán</p>
+              <p className="mt-1">
+                Hệ thống chưa có mẫu pháp lý đã duyệt hoặc cấu hình pháp nhân đại lý/người đại diện. Không dùng bản xem trước màn hình làm hợp đồng pháp lý.
+              </p>
+            </div>
+            <p className="mt-3 text-[10.5px] leading-5 text-muted">
+              API hiện chỉ lưu phương thức dự kiến (tiền mặt/chuyển khoản/vay/khác); lịch thanh toán nhiều đợt, ngày giao xe và điều khoản mẫu chưa được hỗ trợ. Không tự tạo lịch hoặc điều khoản mặc định.
             </p>
           </Section>
         </div>
@@ -601,7 +735,7 @@ export function CreateContractPage() {
             <div className="space-y-3 p-4">
               <div className="flex justify-between gap-3 text-[11px]">
                 <span className="text-muted">Khách hàng</span>
-                <span className="text-right font-bold text-ink">{lead ? customerName(lead) : 'Chưa chọn'}</span>
+                <span className="text-right font-bold text-ink">{customer?.fullName ?? (lead ? customerName(lead) : 'Chưa chọn')}</span>
               </div>
               <div className="flex justify-between gap-3 text-[11px]">
                 <span className="text-muted">VIN</span>
@@ -614,10 +748,10 @@ export function CreateContractPage() {
               <div className="border-t border-line pt-3">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Tổng giá trị</p>
                 <p className="mt-1 text-[22px] font-black tracking-tight tabular-nums text-brand-700">
-                  {selectedCandidate ? formatVND(amount(selectedCandidate.quotation.totalAmount)) : '—'}
+                  {selectedCandidate ? formatVND(contractValue(selectedCandidate.quotation)) : '—'}
                 </p>
               </div>
-              {selectedCandidate && lead ? (
+              {selectedCandidate && customer ? (
                 <Button type="button" variant="ghost" className="w-full" onClick={() => setPreviewOpen(true)}>
                   <Eye size={15} /> Xem trước dữ liệu
                 </Button>
@@ -626,8 +760,8 @@ export function CreateContractPage() {
                 <FileCheck2 size={15} />
                 {createMutation.isPending ? 'Đang tạo…' : 'Lưu hợp đồng nháp'}
               </Button>
-              <p className="text-center text-[10px] leading-4 text-muted">
-                Khi lưu, API sẽ tạo hợp đồng nháp và gắn VIN với báo giá đã duyệt.
+                  <p className="text-center text-[10px] leading-4 text-muted">
+                    Khi lưu, API xác thực báo giá/VIN lần cuối và tạo hợp đồng nháp.
               </p>
             </div>
           </Card>
@@ -638,10 +772,10 @@ export function CreateContractPage() {
         </aside>
       </form>
 
-      {previewOpen && selectedCandidate && lead ? (
+      {previewOpen && selectedCandidate && customer ? (
         <PreviewDialog
           candidate={selectedCandidate}
-          customer={lead}
+          customer={customer}
           paymentMethod={paymentMethod}
           onClose={() => setPreviewOpen(false)}
         />
