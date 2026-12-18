@@ -50,6 +50,7 @@ import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.util.QuotationLineEligibility;
+import com.mekong.workshop.util.VehicleModelCodes;
 import com.mekong.workshop.dto.InspectionPackageQuoteRequest;
 import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
 import com.mekong.workshop.dto.InspectionSelectionRequest;
@@ -65,6 +66,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -76,8 +78,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class JobCardService {
@@ -86,6 +90,7 @@ public class JobCardService {
             "IN_PROGRESS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING");
     private static final int LIST_RECENT_DAYS = 30;
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final Pattern COMBINING_DIACRITICAL_MARKS = Pattern.compile("\\p{M}+");
 
     private final JobCardRepository jobCardRepository;
     private final AppointmentRepository appointmentRepository;
@@ -814,6 +819,9 @@ public class JobCardService {
             JobCard jobCard, Reception reception, String serviceType, String changedBy,
             List<ServiceRequestItem> requestItems) {
         boolean hasTask = false;
+        String vehicleModel = null;
+        boolean vehicleModelLoaded = false;
+        List<ServiceOperation> catalogOperations = null;
         for (ServiceRequestItem item : requestItems) {
             if ("CANCELLED".equals(item.getApprovalStatus()) || "REJECTED".equals(item.getApprovalStatus())) {
                 continue;
@@ -826,7 +834,20 @@ public class JobCardService {
                 createTasksFromMaintenancePackage(jobCard, reception, item, changedBy);
                 hasTask = true;
             } else {
-                JobTask task = createReceptionTask(jobCard, reception, item, serviceType);
+                String normalizedItemType = normalizeValue(item.getItemType());
+                if ("OPERATION".equals(normalizedItemType)
+                        || "REPAIR".equals(normalizedItemType)
+                        || "DIAGNOSTIC".equals(normalizedItemType)) {
+                    if (!vehicleModelLoaded) {
+                        vehicleModel = resolveVehicleModel(reception.getVin());
+                        vehicleModelLoaded = true;
+                    }
+                    if (catalogOperations == null) {
+                        catalogOperations = loadActiveCatalogOperations(vehicleModel);
+                    }
+                }
+                JobTask task = createReceptionTask(
+                        jobCard, reception, item, serviceType, vehicleModel, catalogOperations);
                 JobTask savedTask = jobTaskRepository.save(task);
                 if ("INSPECTION_FEE".equalsIgnoreCase(savedTask.getOperationCode())) {
                     java.math.BigDecimal fee = savedTask.getStandardLaborHours()
@@ -873,10 +894,12 @@ public class JobCardService {
     }
 
     private JobTask createReceptionTask(
-            JobCard jobCard, Reception reception, ServiceRequestItem item, String serviceType) {
+            JobCard jobCard, Reception reception, ServiceRequestItem item, String serviceType,
+            String vehicleModel, List<ServiceOperation> catalogOperations) {
         JobTask task = new JobTask();
         task.setJobCardId(jobCard.getId());
-        task.setTaskName(item.getNameSnapshot().substring(0, Math.min(128, item.getNameSnapshot().length())));
+        String nameSnapshot = item.getNameSnapshot() == null ? "" : item.getNameSnapshot();
+        task.setTaskName(nameSnapshot.substring(0, Math.min(128, nameSnapshot.length())));
         task.setOperationCode(null);
         task.setStandardLaborHours(java.math.BigDecimal.ZERO);
         task.setHourlyRate(java.math.BigDecimal.ZERO);
@@ -891,8 +914,12 @@ public class JobCardService {
         task.setSourceRequestItemId(item.getId());
         task.setNotes(item.getDescription() == null ? item.getDiagnosisNote() : item.getDescription());
         task.setBillingParty(billingPartyForJobCard(jobCard));
-        if ("OPERATION".equals(item.getItemType()) && item.getItemCode() != null) {
-            applyOperationPricing(task, item.getItemCode());
+        String normalizedItemType = normalizeValue(item.getItemType());
+        if ("OPERATION".equals(normalizedItemType) && hasText(item.getItemCode())) {
+            applyOperationPricing(task, item.getItemCode(), vehicleModel, catalogOperations);
+        } else if ("REPAIR".equals(normalizedItemType) || "DIAGNOSTIC".equals(normalizedItemType)) {
+            resolveReceptionCatalogOperation(item, vehicleModel, catalogOperations)
+                    .ifPresent(operation -> applyMatchedOperationPricing(task, operation, false));
         }
         if ("INSPECTION_FEE".equalsIgnoreCase(item.getItemCode())) {
             task.setTaskType("DIAGNOSIS");
@@ -956,19 +983,150 @@ public class JobCardService {
         }
     }
 
-    private void applyOperationPricing(JobTask task, String operationCode) {
+    private void applyOperationPricing(
+            JobTask task, String operationCode, String vehicleModel, List<ServiceOperation> catalogOperations) {
         if (serviceOperationRepository == null) {
             throw new IllegalStateException("Service operation dependency is not configured");
         }
-        ServiceOperation operation = serviceOperationRepository
-                .findByOperationCodeAndActiveTrue(operationCode.trim().toUpperCase(java.util.Locale.ROOT))
+        ServiceOperation operation = findOperationByCode(operationCode, vehicleModel, catalogOperations)
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "SERVICE_OPERATION_NOT_FOUND",
                         "Không tìm thấy thao tác dịch vụ đang hoạt động để định giá task."));
-        task.setTaskName(operation.getName());
+        applyMatchedOperationPricing(task, operation, true);
+    }
+
+    private Optional<ServiceOperation> resolveReceptionCatalogOperation(
+            ServiceRequestItem item, String vehicleModel, List<ServiceOperation> catalogOperations) {
+        if (serviceOperationRepository == null || item == null) {
+            return Optional.empty();
+        }
+        if (hasText(item.getItemCode())) {
+            return findOperationByCode(item.getItemCode(), vehicleModel, catalogOperations);
+        }
+        return findUniqueOperationByName(item.getNameSnapshot(), vehicleModel, catalogOperations);
+    }
+
+    private Optional<ServiceOperation> findOperationByCode(
+            String operationCode, String vehicleModel, List<ServiceOperation> catalogOperations) {
+        if (serviceOperationRepository == null || !hasText(operationCode)) {
+            return Optional.empty();
+        }
+        String normalizedCode = operationCode.trim().toUpperCase(java.util.Locale.ROOT);
+        if (catalogOperations != null && !catalogOperations.isEmpty()) {
+            List<ServiceOperation> codeMatches = catalogOperations.stream()
+                    .filter(operation -> operation != null
+                            && operation.isActive()
+                            && operation.getOperationCode() != null
+                            && normalizedCode.equalsIgnoreCase(operation.getOperationCode().trim()))
+                    .toList();
+            Optional<ServiceOperation> matched = selectSingleModelPreferredOperation(codeMatches, vehicleModel);
+            if (matched.isPresent()) {
+                return matched;
+            }
+        }
+        return serviceOperationRepository.findByOperationCodeAndActiveTrue(normalizedCode)
+                .filter(operation -> isOperationApplicableToModel(operation, vehicleModel));
+    }
+
+    private Optional<ServiceOperation> findUniqueOperationByName(
+            String nameSnapshot, String vehicleModel, List<ServiceOperation> catalogOperations) {
+        String normalizedTarget = normalizeOperationName(nameSnapshot);
+        if (normalizedTarget == null || catalogOperations == null || catalogOperations.isEmpty()) {
+            return Optional.empty();
+        }
+        List<ServiceOperation> exactMatches = catalogOperations.stream()
+                .filter(operation -> operation != null
+                        && operation.isActive()
+                        && normalizedTarget.equals(normalizeOperationName(operation.getName())))
+                .toList();
+        return selectSingleModelPreferredOperation(exactMatches, vehicleModel);
+    }
+
+    private Optional<ServiceOperation> selectSingleModelPreferredOperation(
+            List<ServiceOperation> matches, String vehicleModel) {
+        if (matches == null || matches.isEmpty()) {
+            return Optional.empty();
+        }
+        if (vehicleModel != null) {
+            List<ServiceOperation> modelMatches = matches.stream()
+                    .filter(operation -> vehicleModel.equals(VehicleModelCodes.normalize(operation.getModel())))
+                    .toList();
+            if (modelMatches.size() == 1) {
+                return Optional.of(modelMatches.get(0));
+            }
+            if (modelMatches.size() > 1) {
+                return Optional.empty();
+            }
+        }
+        List<ServiceOperation> genericMatches = matches.stream()
+                .filter(operation -> VehicleModelCodes.normalize(operation.getModel()) == null)
+                .toList();
+        return genericMatches.size() == 1 ? Optional.of(genericMatches.get(0)) : Optional.empty();
+    }
+
+    private boolean isOperationApplicableToModel(ServiceOperation operation, String vehicleModel) {
+        if (operation == null || !operation.isActive()) {
+            return false;
+        }
+        String operationModel = VehicleModelCodes.normalize(operation.getModel());
+        return operationModel == null || (vehicleModel != null && operationModel.equals(vehicleModel));
+    }
+
+    private void applyMatchedOperationPricing(
+            JobTask task, ServiceOperation operation, boolean overwriteTaskName) {
+        if (overwriteTaskName || !hasText(task.getTaskName())) {
+            task.setTaskName(operation.getName());
+        }
         task.setOperationCode(operation.getOperationCode());
         task.setStandardLaborHours(operation.getStandardLaborHours());
         task.setHourlyRate(operation.getDefaultHourlyRate());
+    }
+
+    private List<ServiceOperation> loadActiveCatalogOperations(String vehicleModel) {
+        if (serviceOperationRepository == null) {
+            return List.of();
+        }
+        List<ServiceOperation> operations = vehicleModel == null
+                ? serviceOperationRepository.findActiveGenericOperations()
+                : serviceOperationRepository.findActiveOperationsForModel(vehicleModel);
+        return operations == null ? List.of() : operations;
+    }
+
+    private String resolveVehicleModel(String vin) {
+        if (customerVehicleRepository == null || !hasText(vin)) {
+            return null;
+        }
+        return customerVehicleRepository.findById(vin)
+                .map(vehicle -> {
+                    String normalizedCode = VehicleModelCodes.normalize(vehicle.getModelCode());
+                    if (normalizedCode != null) {
+                        return normalizedCode;
+                    }
+                    return hasText(vehicle.getModel())
+                            ? VehicleModelCodes.normalize(vehicle.getModel().trim().replaceAll("\\s+", "-"))
+                            : null;
+                })
+                .orElse(null);
+    }
+
+    static String normalizeOperationName(String value) {
+        if (value == null) {
+            return null;
+        }
+        String collapsed = value.trim().replaceAll("\\s+", " ");
+        if (collapsed.isEmpty()) {
+            return null;
+        }
+        String decomposed = Normalizer.normalize(collapsed, Normalizer.Form.NFD);
+        String withoutDiacritics = COMBINING_DIACRITICAL_MARKS.matcher(decomposed).replaceAll("");
+        return withoutDiacritics
+                .replace('đ', 'd')
+                .replace('Đ', 'D')
+                .toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private String billingPartyForJobCard(JobCard jobCard) {

@@ -868,11 +868,134 @@ class JobCardServiceTest {
         assertEquals("IN_PACKAGE", task.getApprovalOrigin());
     }
 
+    @Test
+    void createFromReceptionResolvesRepairItemWithItemCodePreferringVehicleModel() {
+        ServiceOperation generic = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        ServiceOperation viosSpecific = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", "VIOS", "1.20", "400000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(generic, viosSpecific));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", "  front_brake_pad_replacement ", "Thay má phanh trước", null, "VIOS");
+
+        assertEquals("FRONT_BRAKE_PAD_REPLACEMENT", task.getOperationCode());
+        assertEquals("Thay má phanh trước", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("1.20"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("400000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesDiagnosticItemWithItemCodeFallingBackToGenericModel() {
+        ServiceOperation generic = serviceOperation(
+                "BRAKE_INSPECTION", "Kiểm tra hệ thống phanh", null, "0.50", "350000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("CAMRY"))
+                .thenReturn(List.of(generic));
+
+        JobTask task = createReceptionTask(
+                "DIAGNOSTIC", "BRAKE_INSPECTION", "Kiểm tra phanh phát tiếng kêu", null, "CAMRY");
+
+        assertEquals("BRAKE_INSPECTION", task.getOperationCode());
+        assertEquals("Kiểm tra phanh phát tiếng kêu", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("0.50"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesRepairItemWithoutItemCodeForCabinAirFilterByNormalizedName() {
+        ServiceOperation cabinFilter = serviceOperation(
+                "CABIN_AIR_FILTER_REPLACEMENT", "Thay lọc gió điều hoà", null, "0.30", "350000.00");
+        ServiceOperation brakePad = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(cabinFilter, brakePad));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", null, "  Thay   lọc gió   điều hòa  ", null, "VIOS");
+
+        assertEquals("CABIN_AIR_FILTER_REPLACEMENT", task.getOperationCode());
+        assertEquals("  Thay   lọc gió   điều hòa  ", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("0.30"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesRepairItemWithBlankItemCodeForFrontBrakePadByNormalizedName() {
+        ServiceOperation cabinFilter = serviceOperation(
+                "CABIN_AIR_FILTER_REPLACEMENT", "Thay lọc gió điều hoà", null, "0.30", "350000.00");
+        ServiceOperation brakePad = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        when(serviceOperationRepository.findActiveGenericOperations())
+                .thenReturn(List.of(cabinFilter, brakePad));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", "   ", "THAY  MA  PHANH  TRUOC", null, null);
+
+        assertEquals("FRONT_BRAKE_PAD_REPLACEMENT", task.getOperationCode());
+        assertEquals(new java.math.BigDecimal("1.00"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionPrefersUniqueModelSpecificMatchByNameOverGeneric() {
+        ServiceOperation generic = serviceOperation(
+                "AC_INSPECTION", "Kiểm tra hệ thống điều hòa", null, "0.30", "350000.00");
+        ServiceOperation vios = serviceOperation(
+                "VIOS_AIR_CONDITIONING_INSPECTION", "Kiểm tra hệ thống điều hoà", "VIOS", "0.40", "380000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(generic, vios));
+
+        JobTask task = createReceptionTask(
+                "DIAGNOSTIC", null, "Kiểm tra hệ thống điều hòa", null, "VIOS");
+
+        assertEquals("VIOS_AIR_CONDITIONING_INSPECTION", task.getOperationCode());
+        assertEquals(new java.math.BigDecimal("0.40"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("380000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionKeepsZeroPricingWhenNameHasNoExactMatch() {
+        ServiceOperation brakePad = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(brakePad));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", null, "Thay má phanh", null, "VIOS");
+
+        assertNull(task.getOperationCode());
+        assertEquals(java.math.BigDecimal.ZERO, task.getStandardLaborHours());
+        assertEquals(java.math.BigDecimal.ZERO, task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionKeepsZeroPricingWhenNameMatchesMultipleOperationsAmbiguously() {
+        ServiceOperation first = serviceOperation(
+                "BRAKE_INSPECTION_A", "Kiểm tra hệ thống phanh", null, "0.50", "350000.00");
+        ServiceOperation second = serviceOperation(
+                "BRAKE_INSPECTION_B", "Kiểm   tra hệ thống phanh", null, "0.70", "380000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(first, second));
+
+        JobTask task = createReceptionTask(
+                "DIAGNOSTIC", null, "Kiem tra he thong phanh", null, "VIOS");
+
+        assertNull(task.getOperationCode());
+        assertEquals(java.math.BigDecimal.ZERO, task.getStandardLaborHours());
+        assertEquals(java.math.BigDecimal.ZERO, task.getHourlyRate());
+    }
+
     private JobTask createReceptionTask(String itemType, String itemCode) {
         return createReceptionTask(itemType, itemCode, null);
     }
 
     private JobTask createReceptionTask(String itemType, String itemCode, String approvalOrigin) {
+        return createReceptionTask(itemType, itemCode, "Reception item test", approvalOrigin, null);
+    }
+
+    private JobTask createReceptionTask(
+            String itemType, String itemCode, String nameSnapshot, String approvalOrigin, String vehicleModelCode) {
         UUID receptionId = UUID.randomUUID();
         Reception reception = new Reception();
         reception.setId(receptionId);
@@ -888,11 +1011,18 @@ class JobCardServiceTest {
         appointment.setServiceType("PERIODIC_MAINTENANCE");
         when(appointmentRepository.findById(appointmentId)).thenReturn(Optional.of(appointment));
 
+        if (vehicleModelCode != null) {
+            com.mekong.workshop.entity.CustomerVehicle vehicle = new com.mekong.workshop.entity.CustomerVehicle();
+            vehicle.setVin(reception.getVin());
+            vehicle.setModelCode(vehicleModelCode);
+            when(customerVehicleRepository.findById(reception.getVin())).thenReturn(Optional.of(vehicle));
+        }
+
         ServiceRequestItem item = new ServiceRequestItem();
         item.setId(UUID.randomUUID());
         item.setItemType(itemType);
         item.setItemCode(itemCode);
-        item.setNameSnapshot("Reception item test");
+        item.setNameSnapshot(nameSnapshot);
         item.setApprovalStatus("ACCEPTED");
         item.setApprovalOrigin(approvalOrigin);
 
@@ -922,6 +1052,19 @@ class JobCardServiceTest {
         operation.setName("Thay dầu động cơ");
         operation.setStandardLaborHours(new java.math.BigDecimal("0.50"));
         operation.setDefaultHourlyRate(new java.math.BigDecimal("350000.00"));
+        return operation;
+    }
+
+    private ServiceOperation serviceOperation(
+            String code, String name, String model, String hours, String rate) {
+        ServiceOperation operation = new ServiceOperation();
+        operation.setId(UUID.randomUUID());
+        operation.setOperationCode(code);
+        operation.setName(name);
+        operation.setModel(model);
+        operation.setStandardLaborHours(new java.math.BigDecimal(hours));
+        operation.setDefaultHourlyRate(new java.math.BigDecimal(rate));
+        operation.setActive(true);
         return operation;
     }
 
