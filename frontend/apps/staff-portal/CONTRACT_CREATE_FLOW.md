@@ -7,8 +7,8 @@
 | 1 | Khách đến showroom, Sale tiếp nhận và tư vấn | Kinh doanh → Khách hàng tiềm năng (`/staff/sales/leads`) | Lead có API tạo/xem/cập nhật; bước tiếp nhận tại showroom vẫn do Sale thao tác. |
 | 2 | Tạo Lead nếu là khách mới; tìm hồ sơ Customer nếu khách cũ | Khách hàng tiềm năng (`/staff/sales/leads`) hoặc Khách hàng (`/staff/sales/customers`) | Có API chuyển Lead thành Customer, tìm hồ sơ trùng hoặc tạo hồ sơ mới; Customer được gắn vào Lead. |
 | 3 | Lập báo giá: xe/phiên bản, phụ kiện, giá và ưu đãi | Báo giá (`/staff/sales/quotes`, `/staff/sales/quotes/new`) | Tạo báo giá qua API theo Lead, phiên bản và tổng các khoản giá. Màu xe và chi tiết từng phụ kiện chưa được gửi/lưu trong payload hiện tại. |
-| 4 | Trưởng phòng duyệt báo giá khi chiết khấu vượt quyền Sale | Báo giá (`/staff/sales/quotes`) | Backend có submit/approve/reject; trang Báo giá gọi API thật. Riêng trang `/staff/sales/approvals` hiện dùng dữ liệu mẫu, không phải hàng chờ API. |
-| 5 | Chọn xe cụ thể còn trong kho và giữ VIN cho khách | Giữ VIN (`/staff/sales/vin-holds`) | Backend có API tạo giữ VIN và kiểm tra quote/xe/trùng VIN, nhưng FE chưa gọi API tạo; trang Giữ VIN và nút “Giữ VIN mới” hiện là mock. Đây là điểm đứt chính của luồng FE. |
+| 4 | Trưởng phòng duyệt báo giá khi chiết khấu vượt quyền Sale | Báo giá (`/staff/sales/quotes`) hoặc Hàng chờ duyệt (`/staff/sales/approvals`) | Cả hai trang tải báo giá từ Sales API; hàng chờ chỉ hiện trạng thái `PENDING` và gọi API duyệt/từ chối. Backend là nguồn áp dụng hạn mức. |
+| 5 | Chọn xe cụ thể còn trong kho và giữ VIN cho khách | Giữ VIN (`/staff/sales/vin-holds`) hoặc Hàng chờ duyệt (`/staff/sales/approvals`) | Trang giữ VIN tải danh sách thật, tạo/hủy phiếu qua API. Backend xác thực báo giá, Lead, trạng thái xe, phiên bản và VIN trùng. Hàng chờ quản lý chỉ thao tác với phiếu còn hiệu lực; không gia hạn phiếu đã hết hạn. |
 | 6 | Tạo hợp đồng từ khách, báo giá đã duyệt và VIN giữ hợp lệ | Hợp đồng mua bán (`/staff/sales/contracts/new`) | Đã nối API thật nếu phiếu giữ VIN tồn tại: form lọc khách → báo giá duyệt → VIN giữ; backend kiểm tra lại rồi tạo hợp đồng nháp. |
 | 7 | Người có thẩm quyền kiểm tra và duyệt hợp đồng | Hàng chờ hợp đồng trong Admin Portal → Quản lý Kinh doanh | Có luồng duyệt/yêu cầu chỉnh sửa cho `SALES_MANAGER`. |
 | 8 | Sale in hợp đồng, khách và đại diện đại lý ký tay | Chi tiết hợp đồng (`/staff/sales/contracts/:contractId`) | Có bản in tóm tắt dữ liệu; chưa có mẫu hợp đồng pháp lý được đại lý phê duyệt. |
@@ -17,6 +17,13 @@
 | 11 | PDI, hoàn thiện hồ sơ và bàn giao xe | Kho xe `/staff/vehicle/vins`; menu hiện có `/staff/vehicle/pdi`, `/staff/service/handover` | Trang kho xe có giao diện PDI mẫu; hai đường dẫn PDI riêng và bàn giao chưa có route hoạt động trong Staff Router. |
 
 **Nguyên tắc xuyên suốt:** báo giá phải được duyệt trước khi hợp đồng tạo từ báo giá đó; VIN phải được giữ hợp lệ và khớp báo giá. Thanh toán/trả góp là phân hệ tiếp theo, không thay thế trạng thái duyệt hoặc ký hợp đồng. PDI và bàn giao chỉ hoàn tất sau khi các bộ phận liên quan xác nhận.
+
+## Kết nối API báo giá và giữ VIN
+
+- Hàng chờ duyệt dùng `GET /api/v1/sales/quotations` và các thao tác `POST .../{id}/approve` / `POST .../{id}/reject`; yêu cầu quyền trưởng phòng. Giao diện không tự đặt ngưỡng chiết khấu.
+- Danh sách giữ VIN dùng `GET /api/v1/sales/vin-reservations`; tạo mới dùng `POST` với Lead, báo giá đã duyệt, VIN và `STOCK_HOLD`. Hủy dùng `POST .../{id}/cancel`; gia hạn 60 phút dùng `POST .../{id}/extend` và chỉ dành cho trưởng phòng.
+- Backend kiểm tra VIN có sẵn trong kho, khớp phiên bản báo giá và chưa được giữ/gắn hợp đồng. API hiện chưa cung cấp danh sách VIN còn trống; do đó FE yêu cầu Sale nhập VIN 17 ký tự, sau đó để backend xác thực. Không có dữ liệu VIN mẫu hoặc kết quả giả ở giao diện.
+- Xác nhận tiền cọc không nằm trong thao tác tạo phiếu giữ VIN; UI chỉ thể hiện trạng thái chờ cọc và không giả lập xác nhận thanh toán.
 
 ## Luồng tạo hợp đồng trên FE
 
@@ -71,3 +78,4 @@ Staff Portal Nginx gửi `no-cache` cho trang SPA và chỉ bật cache dài h�
 - 18/12/2026: Mở rộng trang tạo hợp đồng thành 7 nhóm thông tin; build Staff Portal, lint và kiểm thử dịch vụ hợp đồng thành công.
 - 18/12/2026: Đổi thứ tự chọn thành khách hàng → báo giá đã duyệt của khách → VIN đang giữ; điều kiện kiểm tra báo giá, Lead và VIN vẫn giữ nguyên.
 - 18/12/2026: Xác định cổng `5174` đang chạy bằng container Docker dùng bundle tĩnh cũ; rebuild/recreate `mekong-staff-portal`, đặt header chống cache cho SPA entry và xác nhận route tạo hợp đồng trả HTTP 200 với bundle mới.
+- 20/12/2026: Nối hàng chờ duyệt báo giá và phiếu giữ VIN với Sales API; thay dữ liệu mock bằng trạng thái thật, thêm tạo/hủy phiếu và xử lý gia hạn có kiểm soát quyền.
