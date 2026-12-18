@@ -50,7 +50,7 @@ export async function getParts(params: PartQueryParams = {}): Promise<PartsPageR
         err.message.includes('Load failed')
       ) {
         throw new Error(
-          `Không thể kết nối đến máy chủ phụ tùng (${API_BASE}). Vui lòng đảm bảo backend parts-service (cổng 8085) đang hoạt động.`,
+          `Không thể kết nối đến máy chủ phụ tùng (${API_BASE}). Vui lòng thử lại sau ít phút.`,
         );
       }
       throw err;
@@ -281,7 +281,7 @@ async function requestCustomerOrders<T>(
         err.message.includes('Load failed'))
     ) {
       throw new Error(
-        `Không thể kết nối đến máy chủ phụ tùng (${CUSTOMER_ORDERS_BASE}). Vui lòng kiểm tra backend parts-service (cổng 8085).`,
+        `Không thể kết nối đến máy chủ phụ tùng (${CUSTOMER_ORDERS_BASE}). Vui lòng thử lại sau ít phút.`,
       );
     }
     throw err;

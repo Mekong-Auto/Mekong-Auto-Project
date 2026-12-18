@@ -1,6 +1,7 @@
 package com.mekong.sales.service;
 
 import com.mekong.sales.client.VehicleClient;
+import com.mekong.sales.client.VehicleInventoryInfo;
 import com.mekong.sales.client.VehicleInfo;
 import com.mekong.sales.config.VinReservationProperties;
 import com.mekong.sales.dto.request.CreateVinReservationRequest;
@@ -8,6 +9,7 @@ import com.mekong.sales.dto.request.VinReservationListRequest;
 import com.mekong.sales.dto.response.ApiResponse;
 import com.mekong.sales.dto.response.PaginationMeta;
 import com.mekong.sales.dto.response.VinReservationResponse;
+import com.mekong.sales.dto.response.VinInventoryResponse;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.exception.LeadNotFoundException;
 import com.mekong.sales.exception.TestDriveException;
@@ -23,8 +25,10 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.security.access.AccessDeniedException;
@@ -108,8 +112,10 @@ public class VinReservationService {
             throw new VinReservationException(409, "QUOTATION_ALREADY_HAS_ACTIVE_RESERVATION");
         }
         if (reservations.existsByVinAndStatusIn(vin, ACTIVE)) throw new VinReservationException(409, "VIN_ALREADY_RESERVED");
-        return save(new VinReservation(vin, lead.getLeadId(), quotation.getId(), quotation.getSalesStaffId(),
-                request.getHoldType(), t0.plusMinutes(properties.holdMinutes())));
+        VinReservation reservation = new VinReservation(vin, lead.getLeadId(), quotation.getId(),
+                quotation.getSalesStaffId(), request.getHoldType(), t0.plusMinutes(properties.holdMinutes()));
+        reservation.setNote(request.getNote());
+        return save(reservation);
     }
 
     @Transactional(readOnly = true)
@@ -128,6 +134,38 @@ public class VinReservationService {
         var page = reservations.findAll(VinReservationSpecifications.filter(request, owner, now()), request.pageable());
         return new ApiResponse<>(page.getContent().stream().map(mapper::response).toList(), null,
                 new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<VinInventoryResponse> inventory() {
+        VehicleClient client = vehicleClient.getIfAvailable();
+        if (client == null) throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        List<VehicleInventoryInfo> inventory = client.listInventory();
+        if (inventory.isEmpty()) return List.of();
+
+        List<String> vins = inventory.stream().map(VehicleInventoryInfo::vin).toList();
+        OffsetDateTime timestamp = now();
+        Set<String> heldVins = reservations.findAllByVinInAndStatusIn(vins, ACTIVE).stream()
+                .filter(reservation -> reservation.getStatus() == VinReservationStatus.LOCKED
+                        || reservation.getExpiresAt().isAfter(timestamp))
+                .map(VinReservation::getVin)
+                .collect(Collectors.toSet());
+        Set<String> contractedVins = contracts
+                .findAllByVinInAndContractStatusNot(vins, ContractStatus.CANCELLED).stream()
+                .map(SalesContract::getVin)
+                .collect(Collectors.toSet());
+
+        return inventory.stream().map(vehicle -> {
+            boolean held = heldVins.contains(vehicle.vin());
+            boolean contracted = contractedVins.contains(vehicle.vin());
+            boolean canReserveStockHold = !held && !contracted
+                    && ("IN_WAREHOUSE".equals(vehicle.status()) || "DISPLAY".equals(vehicle.status()));
+            boolean canReservePreOrder = !held && !contracted && "INCOMING".equals(vehicle.status());
+            return new VinInventoryResponse(vehicle.vin(), vehicle.modelId(), vehicle.modelName(),
+                    vehicle.variantId(), vehicle.variantName(), vehicle.color(), vehicle.status(),
+                    vehicle.pdiStatus(), vehicle.location(), held, contracted,
+                    canReserveStockHold, canReservePreOrder);
+        }).toList();
     }
 
     public VinReservationResponse extend(UUID id, int minutes) {
@@ -171,7 +209,9 @@ public class VinReservationService {
         VehicleClient client = vehicleClient.getIfAvailable();
         if (client == null) throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
         try {
-            return client.findByVin(vin).orElseThrow(() -> new VinReservationException(404, "VEHICLE_NOT_FOUND"));
+            return client.findByVin(vin)
+                    .filter(vehicle -> vin.equals(vehicle.vin()))
+                    .orElseThrow(() -> new VinReservationException(404, "VEHICLE_NOT_FOUND"));
         } catch (TestDriveException failure) {
             if (!"VEHICLE_SERVICE_UNAVAILABLE".equals(failure.getCode())) throw failure;
             throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");

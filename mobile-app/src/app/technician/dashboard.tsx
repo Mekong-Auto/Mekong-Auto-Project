@@ -1,11 +1,16 @@
 // src/app/technician/dashboard.tsx
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  FlatList,
   Image,
+  KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   TouchableOpacity,
   ScrollView,
@@ -14,6 +19,8 @@ import {
   Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Reanimated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
@@ -31,17 +38,42 @@ import {
   ServiceProgressEvent,
   USE_MOCK_SOCKET,
 } from '../../services/socketService';
-import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
-import { StaffHeader, StaffOverview } from '../../components/StaffShell';
-import { AutomotiveBackdrop } from '../../components/AutomotiveSurface';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
+import {
+  AutomotiveBackdrop,
+  AnimatedDockTabs,
+  FloatingDock,
+  LicensePlateBadge,
+  SlidingSegmentControl,
+  useDockBottomInset,
+} from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
+import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
+import { TodaySummaryBar } from '../../components/TodaySummaryBar';
+import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { EmptyStateCard } from '../../components/EmptyStateCard';
+import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptics';
 import { useRefresh } from '../../hooks/useRefresh';
 
-import { fuelLabel } from '../../utils/workshopDisplay';
+import {
+  fuelLabel,
+  getTechnicianTaskBlockReason,
+  taskApprovalLabel,
+} from '../../utils/workshopDisplay';
 
 type FilterType = 'ALL' | 'WAITING' | 'IN_PROGRESS' | 'FINISHED';
 const useNativeWorkshopSocket = USE_WORKSHOP_TECH_API && !USE_MOCK_SOCKET && Platform.OS !== 'web';
+const WORKSHOP_TASKS_PER_PAGE = 12;
+const isWaiting = (status: JobTaskStatus) => status === 'DISPATCHED' || status === 'PENDING';
+const isWorking = (status: JobTaskStatus) => status === 'IN_PROGRESS' || status === 'PAUSED';
+const isDone = (status: JobTaskStatus) => status === 'FINISHED';
+const isClosedOrCancelled = (status: JobTaskStatus) => status === 'FINISHED' || status === 'CANCELLED';
+const EDITABLE_NOTE_CARD_STATUSES = new Set(['INTAKE', 'INSPECTING', 'IN_PROGRESS']);
+const canEditTaskNotes = (task: TechnicianJobTask) =>
+  task.status !== 'CANCELLED' &&
+  (!task.job_card_status || EDITABLE_NOTE_CARD_STATUSES.has(task.job_card_status));
 
 const formatDurationClock = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -60,6 +92,15 @@ function bayLabel(task: TechnicianJobTask): string {
   return task.bay_number ?? (task.bay_id == null ? 'Chưa xếp khoang' : `BAY-${task.bay_id}`);
 }
 
+function normalizeTechSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
 function TechnicianWorkScreen() {
   const router = useRouter();
   const { showModal } = useLuxuryModal();
@@ -68,6 +109,28 @@ function TechnicianWorkScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [taskPage, setTaskPage] = useState(0);
+  const [pageDetails, setPageDetails] = useState<{
+    summaries: TechnicianJobTask[];
+    details: TechnicianJobTask[];
+  }>();
+  const [techTab, setTechTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
+  const dockBottomInset = useDockBottomInset();
+  const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
+  const scrollY = useSharedValue(0);
+  const canopyHeight = useSharedValue(216);
+  const {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  } = useCanopyScrollSlack(canopyHeight);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.set(event.contentOffset.y);
+    },
+  });
   const latestTaskRequest = useRef(0);
   const statusUpdateLock = useRef(false);
 
@@ -79,6 +142,9 @@ function TechnicianWorkScreen() {
   const [viewerIndex, setViewerIndex] = useState<number>(0);
   const [viewerVisible, setViewerVisible] = useState<boolean>(false);
   const [viewerTitle, setViewerTitle] = useState<string>('');
+  const [notesTask, setNotesTask] = useState<TechnicianJobTask | null>(null);
+  const [notesDraft, setNotesDraft] = useState<string>('');
+  const [savingNotes, setSavingNotes] = useState<boolean>(false);
 
   // State kết nối WebSocket & hiệu ứng Realtime
   const [socketState, setSocketState] =
@@ -96,6 +162,61 @@ function TechnicianWorkScreen() {
     }, 1000);
     return () => clearInterval(interval);
   }, []);
+
+  const openNotesModal = (task: TechnicianJobTask) => {
+    hapticSelection();
+    setNotesTask(task);
+    setNotesDraft(task.notes ?? '');
+  };
+
+  const closeNotesModal = () => {
+    if (savingNotes) return;
+    setNotesTask(null);
+    setNotesDraft('');
+  };
+
+  const handleSaveTaskNotes = async () => {
+    if (!notesTask || savingNotes) return;
+    const cleanNotes = notesDraft.trim();
+    if (cleanNotes.length > 4000) {
+      showModal({
+        type: 'error',
+        title: 'Ghi chú quá dài',
+        message: 'Ghi chú kỹ thuật tối đa 4.000 ký tự.',
+      });
+      return;
+    }
+    setSavingNotes(true);
+    try {
+      const updated = USE_WORKSHOP_TECH_API
+        ? await workshopTechnicianService.updateTaskNotes(notesTask, cleanNotes)
+        : { ...notesTask, notes: cleanNotes || null };
+      setTasks((prev) =>
+        prev.map((item) => (item.task_id === updated.task_id ? { ...item, ...updated } : item)),
+      );
+      setPageDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              details: prev.details.map((item) =>
+                item.task_id === updated.task_id ? { ...item, ...updated } : item,
+              ),
+            }
+          : prev,
+      );
+      hapticSuccess();
+      setNotesTask(null);
+      setNotesDraft('');
+    } catch (error) {
+      showModal({
+        type: 'error',
+        title: 'Không lưu được ghi chú kỹ thuật',
+        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+      });
+    } finally {
+      setSavingNotes(false);
+    }
+  };
 
   const openIntakeImageViewer = (
     images: string[],
@@ -160,8 +281,8 @@ function TechnicianWorkScreen() {
     async (initialLoad: boolean, notifyError = true) => {
       const requestNumber = ++latestTaskRequest.current;
       try {
-        const data = await (USE_WORKSHOP_TECH_API ? workshopTechnicianService : workshopService)
-          .getTechnicianTasks();
+        const data = await (USE_WORKSHOP_TECH_API
+          ? workshopTechnicianService.getTechnicianTasks() : workshopService.getTechnicianTasks(true));
         if (requestNumber === latestTaskRequest.current) {
           setTasks(data);
           setLoadError(null);
@@ -216,7 +337,7 @@ function TechnicianWorkScreen() {
         socketService.disconnect();
       };
     }
-    void socketService.connect();
+    socketService.connectDemo();
 
     const unsubState = socketService.onConnectionStateChange((nextState) => {
       setSocketState(nextState);
@@ -255,7 +376,7 @@ function TechnicianWorkScreen() {
     try {
       const updated = USE_WORKSHOP_TECH_API
         ? await workshopTechnicianService.updateTaskStatus(task, nextStatus)
-        : await workshopService.updateTaskStatus(task.task_id, task.job_card_id, nextStatus);
+        : await workshopService.updateTaskStatus(task.task_id, task.job_card_id, nextStatus, true);
       if (USE_WORKSHOP_TECH_API) {
         latestTaskRequest.current++;
         setTasks((current) => current.map((row) => row.task_id === updated.task_id ? updated : row));
@@ -348,8 +469,9 @@ function TechnicianWorkScreen() {
         {
           label: 'Đăng xuất',
           variant: 'danger',
-          onPress: () => {
-            workshopTechnicianService.signOut();
+          onPress: async () => {
+            socketService.disconnect();
+            await workshopTechnicianService.signOut();
             router.replace('/?step=login' as Href);
           },
         },
@@ -357,49 +479,107 @@ function TechnicianWorkScreen() {
     });
   };
 
-  const isWaiting = (s: JobTaskStatus) => s === 'DISPATCHED' || s === 'PENDING';
-  const isWorking = (s: JobTaskStatus) => s === 'IN_PROGRESS' || s === 'PAUSED';
-  const isDone = (s: JobTaskStatus) => s === 'FINISHED';
-
   const countWaiting = tasks.filter((t) => isWaiting(t.status)).length;
   const countInProgress = tasks.filter((t) => isWorking(t.status)).length;
   const countFinished = tasks.filter((t) => isDone(t.status)).length;
+  const countActive = tasks.filter((t) => !isClosedOrCancelled(t.status)).length;
+  const normalizedSearch = normalizeTechSearch(searchQuery);
 
-  const filteredTasks = tasks.filter((t) => {
-    if (filter === 'WAITING') return isWaiting(t.status);
-    if (filter === 'IN_PROGRESS') return isWorking(t.status);
-    if (filter === 'FINISHED') return isDone(t.status);
-    return true;
-  });
+  const filteredTasks = useMemo(() => {
+    let base: TechnicianJobTask[];
+    if (techTab === 'HISTORY' || filter === 'FINISHED') {
+      base = tasks.filter((task) => isDone(task.status));
+    } else if (filter === 'WAITING') {
+      base = tasks.filter((task) => isWaiting(task.status));
+    } else if (filter === 'IN_PROGRESS') {
+      base = tasks.filter((task) => isWorking(task.status));
+    } else {
+      base = tasks.filter((task) => !isClosedOrCancelled(task.status));
+    }
+    if (!normalizedSearch) return base;
+    return base.filter((task) => {
+      const haystack = normalizeTechSearch(
+        [
+          task.task_name,
+          bayLabel(task),
+          task.license_plate ?? '',
+          task.vin ?? '',
+          task.job_card_number ?? '',
+          task.operation_code ?? '',
+        ].join(' '),
+      );
+      return haystack.includes(normalizedSearch);
+    });
+  }, [filter, normalizedSearch, tasks, techTab]);
+
+  const pageCount = Math.max(1, Math.ceil(filteredTasks.length / WORKSHOP_TASKS_PER_PAGE));
+  const currentPage = Math.min(taskPage, pageCount - 1);
+  const pageTasks = useMemo(() => {
+    if (!USE_WORKSHOP_TECH_API) return filteredTasks;
+    const start = currentPage * WORKSHOP_TASKS_PER_PAGE;
+    return filteredTasks.slice(start, start + WORKSHOP_TASKS_PER_PAGE);
+  }, [currentPage, filteredTasks]);
+
+  useEffect(() => {
+    if (!USE_WORKSHOP_TECH_API || pageTasks.length === 0) return;
+    let active = true;
+    void workshopTechnicianService.getTaskDetails(pageTasks)
+      .then((details) => { if (active) setPageDetails({ summaries: pageTasks, details }); })
+      .catch(() => {
+        if (active) setPageDetails({ summaries: pageTasks, details: pageTasks });
+      });
+    return () => { active = false; };
+  }, [pageTasks]);
+
+  const visibleTasks = pageDetails?.summaries === pageTasks ? pageDetails.details : pageTasks;
+  const changeFilter = (value: FilterType) => {
+    setFilter(value);
+    setTaskPage(0);
+  };
+  const changePage = (value: number) => {
+    setTaskPage(value);
+    scrollView.current?.scrollToOffset({ offset: 0, animated: false });
+  };
 
   const renderStatusBadge = (status: JobTaskStatus) => {
     switch (status) {
       case 'IN_PROGRESS':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.brandBlueSoft }]}>
-            <Text style={[styles.badgeText, { color: COLORS.brand600 }]}>
+          <View style={[styles.badge, styles.badgeInProgress]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.peacock }]} />
+            <Text style={[styles.badgeText, { color: COLORS.peacockDark }]}>
               Đang sửa chữa
             </Text>
           </View>
         );
       case 'PAUSED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.warningSoft }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.warningBright }]} />
             <Text style={[styles.badgeText, { color: COLORS.warning }]}>Tạm dừng</Text>
           </View>
         );
       case 'FINISHED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.successSoft }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.successSoft, borderColor: COLORS.successBg }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.success }]} />
             <Text style={[styles.badgeText, { color: COLORS.success }]}>
               {USE_WORKSHOP_TECH_API ? 'Đã xong' : 'Đã xong · Chờ QC'}
             </Text>
           </View>
         );
+      case 'CANCELLED':
+        return (
+          <View style={[styles.badge, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.error }]} />
+            <Text style={[styles.badgeText, { color: COLORS.error }]}>Đã hủy</Text>
+          </View>
+        );
       default:
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.mist }]}>
-            <Text style={[styles.badgeText, { color: COLORS.muted }]}>
+          <View style={[styles.badge, { backgroundColor: COLORS.mist2, borderColor: COLORS.line }]}>
+            <View style={[styles.badgeDot, { backgroundColor: COLORS.muted }]} />
+            <Text style={[styles.badgeText, { color: COLORS.ink }]}>
               Chờ nhận việc
             </Text>
           </View>
@@ -408,25 +588,486 @@ function TechnicianWorkScreen() {
   };
 
   const filterTabs: { key: FilterType; label: string; count: number }[] = [
-    { key: 'ALL', label: 'Tất cả', count: tasks.length },
+    { key: 'ALL', label: 'Đang mở', count: countActive },
     { key: 'WAITING', label: 'Chờ làm', count: countWaiting },
     { key: 'IN_PROGRESS', label: 'Đang sửa', count: countInProgress },
-    { key: 'FINISHED', label: 'Đã xong', count: countFinished },
   ];
 
-  const demoSocketLabel = socketState === 'CONNECTED' ? 'Demo · Đã kết nối'
-    : socketState === 'MOCK_READY' ? 'Demo · Sẵn sàng' : 'Demo · Đang kết nối';
+  const demoSocketLabel = socketState === 'CONNECTED' ? 'Trực tuyến'
+    : socketState === 'MOCK_READY' ? 'Sẵn sàng' : 'Đang kết nối';
   const workshopSocketLabel = useNativeWorkshopSocket && socketState === 'CONNECTED'
     ? 'Đang nhận cập nhật'
     : 'Workshop';
   const socketLabel = USE_WORKSHOP_TECH_API ? workshopSocketLabel : demoSocketLabel;
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <AutomotiveBackdrop />
-      <StaffHeader onLogout={handleConfirmLogout} disabled={updatingId !== null} />
+  const totalLaborHours = useMemo(
+    () =>
+      tasks
+        .filter((t) => !isClosedOrCancelled(t.status))
+        .reduce((acc, t) => acc + (t.standard_labor_hours ?? 0), 0),
+    [tasks],
+  );
 
-      {/* TOAST THÔNG BÁO KHI CÓ LỆNH MỚI ĐẨY VỀ QUA WEBSOCKET */}
+  const displayedTasks = visibleTasks;
+
+  const switchTechTab = (next: 'ACTIVE' | 'HISTORY') => {
+    hapticSelection();
+    scrollY.set(0);
+    setTechTab(next);
+    setTaskPage(0);
+    if (next === 'HISTORY') changeFilter('FINISHED');
+    else changeFilter('ALL');
+    scrollView.current?.scrollToOffset({ offset: 0, animated: false });
+  };
+
+  const showDevDispatchDemo = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && !USE_WORKSHOP_TECH_API);
+
+  const renderTaskCard = ({ item: task, index }: { item: TechnicianJobTask; index: number }) => {
+    const isUpdating = updatingId === task.task_id;
+    const isHighlighted = highlightedTaskId === task.task_id;
+    const CardWrapper = isHighlighted ? Animated.View : View;
+    const intakeImages = task.intake_images ?? [];
+    const maxSeconds = Math.max(task.standard_labor_hours * 3600, 1);
+    const progressRatio = Math.min((elapsedSeconds / maxSeconds) * 100, 95);
+    const blockReason = USE_WORKSHOP_TECH_API ? getTechnicianTaskBlockReason(task) : null;
+    const showApprovalTag =
+      task.approval_status && task.approval_status !== 'NOT_REQUIRED';
+
+    return (
+      <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
+      <CardWrapper
+        style={[
+          styles.taskCard,
+          SHADOWS.card,
+          task.status === 'IN_PROGRESS' && styles.taskCardActive,
+          isHighlighted && styles.taskCardHighlighted,
+          isHighlighted && { transform: [{ scale: newCardAnim }] },
+        ]}
+      >
+        <View style={styles.cardTopRow}>
+          <View style={styles.bayIdentityGroup}>
+            <View style={styles.bayTag}>
+              <Text style={styles.bayTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                {bayLabel(task)}
+              </Text>
+            </View>
+            {!!task.license_plate && <LicensePlateBadge plate={task.license_plate} compact />}
+          </View>
+          {renderStatusBadge(task.status)}
+        </View>
+
+        {(task.task_type === 'RECALL' || showApprovalTag) && (
+          <View style={styles.taskMetaTagRow}>
+            {task.task_type === 'RECALL' && (
+              <View style={[styles.taskMetaPill, { backgroundColor: COLORS.warningSoft }]}>
+                <Ionicons name="warning-outline" size={13} color={COLORS.warning} accessible={false} />
+                <Text style={[styles.taskMetaPillText, { color: COLORS.warning }]}>Triệu hồi hãng</Text>
+              </View>
+            )}
+            {showApprovalTag && (
+              <View
+                style={[
+                  styles.taskMetaPill,
+                  task.approval_status === 'APPROVED'
+                    ? { backgroundColor: COLORS.successSoft }
+                    : task.approval_status === 'REJECTED'
+                    ? { backgroundColor: COLORS.errorSoft }
+                    : { backgroundColor: COLORS.warningSoft },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.taskMetaPillText,
+                    task.approval_status === 'APPROVED'
+                      ? { color: COLORS.success }
+                      : task.approval_status === 'REJECTED'
+                      ? { color: COLORS.error }
+                      : { color: COLORS.warning },
+                  ]}
+                >
+                  {taskApprovalLabel(task.approval_status)}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        <View style={styles.vehicleRow}>
+          <Text accessibilityRole="header" style={styles.taskHeading}>{task.task_name}</Text>
+          {!task.license_plate && <Text style={styles.plateText}>Chưa cấp biển số</Text>}
+        </View>
+
+        <View style={styles.workOrderGrid}>
+          <View style={styles.workOrderCell}>
+            <Text style={styles.workOrderLabel}>MÃ PHIẾU</Text>
+            <Text selectable style={styles.workOrderValue} numberOfLines={1}>
+              {task.job_card_number ?? task.job_card_id}
+            </Text>
+          </View>
+          <View style={styles.workOrderDivider} />
+          <View style={styles.workOrderCellCompact}>
+            <Text style={styles.workOrderLabel}>ĐỊNH MỨC</Text>
+            <Text style={styles.workOrderValue}>
+              {task.standard_labor_hours?.toLocaleString('vi-VN') ?? '—'} giờ
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.vinTelemetryBar}>
+          <Text selectable style={styles.vinTelemetryText} numberOfLines={1}>
+            VIN · {task.vin ?? 'Đang cập nhật'}
+          </Text>
+          {task.operation_code && (
+            <Text selectable style={styles.opCodeText} numberOfLines={1}>
+              {task.operation_code}
+            </Text>
+          )}
+        </View>
+
+        {!USE_WORKSHOP_TECH_API && (task.status === 'IN_PROGRESS' || task.status === 'PAUSED') && (
+          <View style={styles.liveClockBox}>
+            <View style={styles.liveClockTop}>
+              <View style={styles.liveClockLeft}>
+                <Ionicons
+                  name="stopwatch-outline"
+                  size={15}
+                  color={task.status === 'PAUSED' ? COLORS.warning : COLORS.peacock}
+                  accessible={false}
+                />
+                <Text style={styles.liveClockTitle}>
+                  {task.status === 'PAUSED' ? 'ĐÃ TẠM DỪNG' : 'ĐANG THỰC HIỆN'}
+                </Text>
+              </View>
+              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: COLORS.warning }]}>
+                {formatDurationClock(elapsedSeconds)} / {task.standard_labor_hours}h
+              </Text>
+            </View>
+            <View style={styles.liveClockTrack}>
+              {task.status === 'PAUSED' ? (
+                <View
+                  style={[
+                    styles.liveClockFill,
+                    {
+                      width: `${Math.max(progressRatio, 18)}%`,
+                      backgroundColor: COLORS.warningBright,
+                    },
+                  ]}
+                />
+              ) : (
+                <View style={[styles.liveClockFill, { width: `${Math.max(progressRatio, 18)}%`, overflow: 'hidden' }]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 200 6" preserveAspectRatio="none">
+                    <Defs>
+                      <LinearGradient id={`techProg-${task.task_id}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                        <Stop offset="0%" stopColor={COLORS.peacock} />
+                        <Stop offset="100%" stopColor={COLORS.seaGlass} />
+                      </LinearGradient>
+                    </Defs>
+                    <Rect x="0" y="0" width="200" height="6" fill={`url(#techProg-${task.task_id})`} />
+                  </Svg>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+
+        {(task.mileage_at_intake !== undefined || task.fuel_level) && (
+          <View style={styles.intakeMetaRow}>
+            {task.mileage_at_intake !== undefined && (
+              <View style={styles.intakeMetaChip}>
+                <Ionicons name="speedometer-outline" size={14} color={COLORS.ink} accessible={false} />
+                <Text style={styles.intakeMetaText}>
+                  ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
+                </Text>
+              </View>
+            )}
+            {task.fuel_level && (
+              <View style={styles.intakeMetaChip}>
+                <Ionicons name="water-outline" size={14} color={COLORS.ink} accessible={false} />
+                <Text style={styles.intakeMetaText}>
+                  Nhiên liệu · {fuelLabel(task.fuel_level)}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        {intakeImages.length > 0 && (
+          <View style={styles.intakeGalleryBox}>
+            <View style={styles.intakeGalleryHeader}>
+              <View style={styles.intakeGalleryLeft}>
+                <Ionicons name="images-outline" size={14} color={COLORS.ink} accessible={false} />
+                <Text style={styles.intakeGalleryTitle}>
+                  Ảnh tiếp nhận ({intakeImages.length})
+                </Text>
+              </View>
+              <Text style={styles.intakeGalleryHint}>Chạm để phóng to</Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.intakeThumbRow}
+            >
+              {intakeImages.map((uri, idx) => (
+                <TouchableOpacity
+                  key={`${task.task_id}-img-${idx}`}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xem ảnh tiếp nhận ${idx + 1} của ${intakeImages.length}`}
+                  style={styles.intakeThumbWrap}
+                  onPress={() => openIntakeImageViewer(intakeImages, idx, task)}
+                >
+                  <Image source={{ uri }} style={styles.intakeThumb} />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {(task.notes || canEditTaskNotes(task)) && (
+          <View style={styles.techNotesBox}>
+            <View style={styles.techNotesHeader}>
+              <View style={styles.techNotesLabelRow}>
+                <Ionicons name="document-text-outline" size={14} color={COLORS.peacockDark} accessible={false} />
+                <Text style={styles.techNotesLabel}>Ghi chú kỹ thuật</Text>
+              </View>
+              {canEditTaskNotes(task) && (
+                <TouchableOpacity
+                  style={styles.techNotesBtn}
+                  onPress={() => openNotesModal(task)}
+                  accessibilityRole="button"
+                  accessibilityLabel={task.notes ? 'Chỉnh sửa ghi chú kỹ thuật' : 'Thêm ghi chú kỹ thuật'}
+                >
+                  <Ionicons name="create-outline" size={14} color={COLORS.peacock} accessible={false} />
+                  <Text style={styles.techNotesBtnText}>
+                    {task.notes ? 'Sửa ghi chú' : 'Ghi kết quả'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {task.notes ? (
+              <Text style={styles.techNotesBody}>{task.notes}</Text>
+            ) : (
+              <Text style={styles.techNotesPlaceholder}>
+                Chưa có kết quả kiểm tra hoặc ghi chú sửa chữa.
+              </Text>
+            )}
+          </View>
+        )}
+
+        <View style={styles.timeRow}>
+          <Text style={styles.timeText}>
+            Bắt đầu: <Text style={styles.timeBold}>{task.started_at || '--:--'}</Text>
+          </Text>
+          <Text style={styles.timeText}>
+            Kết thúc: <Text style={styles.timeBold}>{task.finished_at || '--:--'}</Text>
+          </Text>
+        </View>
+
+        {isUpdating ? (
+          <ActivityIndicator color={COLORS.ink} style={{ marginTop: 12 }} />
+        ) : blockReason && task.status !== 'FINISHED' ? (
+          <View style={styles.taskBlockedNotice} accessibilityLiveRegion="polite">
+            <Ionicons name="lock-closed-outline" size={15} color={COLORS.warning} accessible={false} />
+            <Text style={styles.taskBlockedText}>{blockReason}</Text>
+          </View>
+        ) : (
+          <View style={styles.actionRow}>
+            {(task.status === 'DISPATCHED' ||
+              task.status === 'PENDING' ||
+              task.status === 'PAUSED') && (
+              <MotionPressable
+                haptic="medium"
+                style={{ flex: 1 }}
+                contentStyle={styles.startBtn}
+                accessibilityRole="button"
+                onPress={() => {
+                  hapticMedium();
+                  void handleStatusChange(task, 'IN_PROGRESS');
+                }}
+              >
+                <Ionicons name="play" size={14} color={COLORS.white} accessible={false} />
+                <Text style={styles.startBtnText}>
+                  {task.status === 'PAUSED' ? 'Tiếp tục sửa chữa' : 'Bắt đầu thực hiện'}
+                </Text>
+              </MotionPressable>
+            )}
+
+            {task.status === 'IN_PROGRESS' && (
+              <>
+                <MotionPressable
+                  haptic="light"
+                  style={{ flex: 1 }}
+                  contentStyle={styles.pauseBtn}
+                  accessibilityRole="button"
+                  onPress={() => void handleStatusChange(task, 'PAUSED')}
+                >
+                  <Text style={styles.pauseBtnText}>Tạm dừng</Text>
+                </MotionPressable>
+                <MotionPressable
+                  haptic="medium"
+                  style={{ flex: 1.5 }}
+                  contentStyle={styles.finishBtn}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticSuccess();
+                    void handleStatusChange(task, 'FINISHED');
+                  }}
+                >
+                  <Ionicons name="checkmark" size={15} color={COLORS.white} accessible={false} />
+                  <Text style={styles.finishBtnText}>
+                    {USE_WORKSHOP_TECH_API ? 'Hoàn thành hạng mục' : 'Hoàn thành · Chuyển QC'}
+                  </Text>
+                </MotionPressable>
+              </>
+            )}
+          </View>
+        )}
+      </CardWrapper>
+      </StaggeredEntrance>
+    );
+  };
+
+  const listHeader = (
+    <View>
+      <StaffOverview
+        title={techTab === 'ACTIVE' ? 'Việc được giao' : 'Lịch sử hoàn thành'}
+        context="Kỹ thuật viên"
+        status={socketLabel}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+        onHeightMeasured={onCanopyHeightMeasured}
+        action={
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Tải lại"
+            accessibilityState={{ busy: refreshing, disabled: refreshing }}
+            disabled={refreshing}
+            style={styles.canopyReloadBtn}
+            onPress={() => {
+              hapticSelection();
+              onRefresh();
+            }}
+          >
+            <Ionicons name="refresh-outline" size={16} color={COLORS.peacockDark} accessible={false} />
+            <Text style={styles.canopyReloadText}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
+          </TouchableOpacity>
+        }
+      >
+        <TodaySummaryBar
+          heading="Hôm nay tại khoang xưởng"
+          metrics={[
+            {
+              id: 'tech-waiting',
+              label: 'Chờ nhận',
+              value: countWaiting,
+              icon: 'time-outline',
+              tone: 'warning',
+              active: techTab === 'ACTIVE' && filter === 'WAITING',
+              onPress: () => {
+                setTechTab('ACTIVE');
+                changeFilter(filter === 'WAITING' ? 'ALL' : 'WAITING');
+              },
+            },
+            {
+              id: 'tech-progress',
+              label: 'Đang sửa',
+              value: countInProgress,
+              icon: 'construct-outline',
+              tone: 'brand',
+              active: techTab === 'ACTIVE' && filter === 'IN_PROGRESS',
+              onPress: () => {
+                setTechTab('ACTIVE');
+                changeFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS');
+              },
+            },
+            {
+              id: 'tech-hours',
+              label: 'Giờ định mức',
+              value: `${totalLaborHours.toLocaleString('vi-VN')}h`,
+              icon: 'speedometer-outline',
+              tone: 'success',
+            },
+          ]}
+        />
+      </StaffOverview>
+
+      {showDevDispatchDemo && techTab === 'ACTIVE' && (
+        <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={handleSimulateRealtimeDispatch}>
+          <Ionicons name="add-circle-outline" size={17} color={COLORS.brand700} accessible={false} />
+          <Text style={styles.actionLabel}>Thêm lệnh việc mẫu</Text>
+        </TouchableOpacity>
+      )}
+
+      {techTab === 'ACTIVE' && (
+        <SlidingSegmentControl
+          options={filterTabs}
+          activeKey={filter === 'FINISHED' ? 'ALL' : filter}
+          onSelect={(nextKey) => changeFilter(filter === nextKey && nextKey !== 'ALL' ? 'ALL' : nextKey)}
+          style={styles.filterSegment}
+        />
+      )}
+
+      <View style={styles.searchBarWrap}>
+        <Ionicons name="search-outline" size={18} color={COLORS.muted} accessible={false} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Tìm khoang (BAY), biển số, mã phiếu, hạng mục..."
+          placeholderTextColor={COLORS.placeholder}
+          value={searchQuery}
+          onChangeText={(value) => {
+            setSearchQuery(value);
+            setTaskPage(0);
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          accessibilityLabel="Tìm công việc theo khoang, biển số hoặc mã phiếu"
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Xóa từ khóa tìm kiếm"
+            onPress={() => {
+              hapticSelection();
+              setSearchQuery('');
+              setTaskPage(0);
+            }}
+            style={styles.searchClearBtn}
+          >
+            <Ionicons name="close-circle" size={19} color={COLORS.muted} accessible={false} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {loadError && (
+        <View style={styles.loadNotice} accessibilityLiveRegion="polite">
+          <Text style={styles.emptyTitle}>Chưa cập nhật được công việc</Text>
+          <Text style={styles.noticeText}>{loadError}</Text>
+          {tasks.length > 0 && <Text style={styles.noticeText}>Đang hiển thị danh sách đã tải trước đó.</Text>}
+          <TouchableOpacity accessibilityRole="button" disabled={refreshing} style={styles.textAction} onPress={onRefresh}>
+            <Text style={styles.actionLabel}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+
+  const techTitle = techTab === 'ACTIVE' ? 'Việc được giao' : 'Lịch sử hoàn thành';
+  const techCompactSubtitle = `${countWaiting} chờ · ${countInProgress} đang sửa · ${totalLaborHours.toLocaleString('vi-VN')}h`;
+
+  return (
+    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+      <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
+      <StaffHeader
+        onLogout={handleConfirmLogout}
+        disabled={updatingId !== null}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+        compactTitle={techTitle}
+        compactSubtitle={techCompactSubtitle}
+      />
+
       {realtimeToast && (
         <Animated.View
           style={[
@@ -446,317 +1087,133 @@ function TechnicianWorkScreen() {
           ]}
         >
           <View style={styles.toastIconWrap}>
-            <Ionicons name="flash" size={14} color={COLORS.white} />
+            <Ionicons name="flash" size={14} color={COLORS.white} accessible={false} />
           </View>
           <Text style={styles.toastText}>{realtimeToast}</Text>
         </Animated.View>
       )}
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={[COLORS.brand600, COLORS.ink]}
-            tintColor={COLORS.brand600}
-            title="Đang làm mới tiến độ 25 khoang xưởng..."
-            titleColor={COLORS.muted}
-          />
-        }
-      >
-        <StaffOverview
-          title="Việc được giao"
-          context="Kỹ thuật viên"
-          status={socketLabel}
-          action={
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Tải lại"
-              accessibilityState={{ busy: refreshing, disabled: refreshing }}
-              disabled={refreshing} style={styles.textAction} onPress={onRefresh}>
-              <Ionicons name="refresh-outline" size={17} color={COLORS.brand700} />
-              <Text style={styles.actionLabel}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
-            </TouchableOpacity>
+      {loading ? (
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <StaffOverview title="Việc được giao" context="Kỹ thuật viên" status={socketLabel} />
+          <DashboardSkeletonList variant="task" count={3} />
+        </ScrollView>
+      ) : (
+        <Reanimated.FlatList
+          ref={scrollView}
+          data={displayedTasks}
+          keyExtractor={(item) => item.task_id}
+          renderItem={renderTaskCard}
+          ListHeaderComponent={listHeader}
+          onLayout={onScrollViewLayout}
+          onContentSizeChange={onContentSizeChange}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            loadError ? undefined : (
+              <EmptyStateCard
+                illustration="workshop"
+                title={
+                  normalizedSearch
+                    ? 'Không tìm thấy công việc phù hợp'
+                    : techTab === 'HISTORY'
+                    ? 'Chưa có hạng mục đã hoàn thành'
+                    : countActive > 0
+                    ? 'Không có việc ở trạng thái này'
+                    : 'Tất cả khoang đã gọn việc'
+                }
+                description={
+                  normalizedSearch
+                    ? `Không có hạng mục nào khớp "${searchQuery.trim()}". Thử xóa bộ lọc hoặc tìm theo biển số khác.`
+                    : techTab === 'HISTORY'
+                    ? 'Các hạng mục hoàn tất sửa chữa trong ca sẽ xuất hiện tại đây.'
+                    : countActive > 0
+                    ? 'Chuyển sang mục Đang mở để xem toàn bộ việc chưa hoàn tất.'
+                    : countFinished > 0
+                    ? `Bạn đã hoàn thành ${countFinished.toLocaleString('vi-VN')} hạng mục. Mở tab Đã hoàn thành để tra lịch sử.`
+                    : 'Khi Quản đốc phân công hạng mục vào khoang, công việc sẽ hiển thị ngay.'
+                }
+                actionLabel={
+                  normalizedSearch
+                    ? 'Xóa từ khóa'
+                    : techTab === 'HISTORY'
+                    ? 'Về khoang xưởng'
+                    : countActive > 0
+                    ? 'Xem việc đang mở'
+                    : countFinished > 0
+                    ? 'Xem lịch sử hoàn thành'
+                    : undefined
+                }
+                actionIcon={
+                  normalizedSearch
+                    ? 'close-circle-outline'
+                    : techTab === 'HISTORY'
+                    ? 'construct-outline'
+                    : countActive > 0
+                    ? 'list-outline'
+                    : 'checkmark-done-outline'
+                }
+                onAction={
+                  normalizedSearch
+                    ? () => {
+                        setSearchQuery('');
+                        setTaskPage(0);
+                      }
+                    : techTab === 'HISTORY'
+                    ? () => switchTechTab('ACTIVE')
+                    : countActive > 0
+                    ? () => changeFilter('ALL')
+                    : countFinished > 0
+                    ? () => switchTechTab('HISTORY')
+                    : undefined
+                }
+              />
+            )
+          }
+          ListFooterComponent={
+            (USE_WORKSHOP_TECH_API && pageCount > 1) || spacerHeight > 0 ? (
+              <View>
+                {USE_WORKSHOP_TECH_API && pageCount > 1 && (
+                  <WorkshopTaskPager currentPage={currentPage} pageCount={pageCount} onChangePage={changePage} />
+                )}
+                {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
+              </View>
+            ) : undefined
+          }
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={8}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[COLORS.peacock]}
+              progressBackgroundColor={COLORS.white}
+              tintColor={COLORS.peacock}
+              title="Đang làm mới tiến độ 25 khoang xưởng..."
+              titleColor={COLORS.muted}
+            />
           }
         />
-        {!USE_WORKSHOP_TECH_API && (
-          <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={handleSimulateRealtimeDispatch}>
-            <Ionicons name="add-circle-outline" size={17} color={COLORS.brand700} />
-            <Text style={styles.actionLabel}>Giả lập giao việc</Text>
-          </TouchableOpacity>
-        )}
-        <View accessibilityRole="tablist" style={styles.filterRow}>
-          {filterTabs.map((tab) => (
-            <TouchableOpacity
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityLabel={`${tab.label}, ${tab.count} hạng mục`}
-              accessibilityState={{ selected: tab.key === filter }}
-              style={[styles.filterTab, filter === tab.key && styles.filterTabActive]}
-              onPress={() => setFilter(filter === tab.key ? 'ALL' : tab.key)}
-            >
-              <Text style={[styles.filterCount, filter === tab.key && styles.filterTabTextActive]}>{tab.count}</Text>
-              <Text
-                style={[
-                  styles.filterTabText,
-                  filter === tab.key && styles.filterTabTextActive,
-                ]}
-              >
-                {tab.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      )}
 
-        {/* DANH SÁCH LỆNH SỬA CHỮA TẠI KHOANG */}
-        {loadError && (
-          <View style={styles.loadNotice} accessibilityLiveRegion="polite">
-            <Text style={styles.emptyTitle}>Chưa cập nhật được công việc</Text>
-            <Text style={styles.noticeText}>{loadError}</Text>
-            {tasks.length > 0 && <Text style={styles.noticeText}>Đang hiển thị danh sách đã tải trước đó.</Text>}
-            <TouchableOpacity accessibilityRole="button" disabled={refreshing} style={styles.textAction} onPress={onRefresh}>
-              <Text style={styles.actionLabel}>Thử lại</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        {loading ? (
-          <ActivityIndicator
-            accessibilityLabel="Đang tải công việc"
-            size="large"
-            color={COLORS.brand600}
-            style={{ marginTop: 40 }}
-          />
-        ) : filteredTasks.length === 0 ? (
-          loadError ? null : (
-            <View style={styles.emptyBox}>
-              <Ionicons name="clipboard-outline" size={26} color={COLORS.muted} />
-              <Text style={styles.emptyTitle}>{tasks.length ? 'Chưa có việc ở trạng thái này' : 'Chưa có việc được giao'}</Text>
-              <Text style={styles.emptyText}>{tasks.length
-                ? 'Chọn tất cả để xem những hạng mục còn lại.'
-                : 'Khi Quản đốc giao hạng mục cho bạn, hạng mục sẽ xuất hiện tại đây.'}</Text>
-              {tasks.length > 0 && (
-                <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={() => setFilter('ALL')}>
-                  <Text style={styles.actionLabel}>Xem tất cả</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )
-        ) : (
-          filteredTasks.map((task) => {
-            const isUpdating = updatingId === task.task_id;
-            const isHighlighted = highlightedTaskId === task.task_id;
-            const CardWrapper = isHighlighted ? Animated.View : View;
-            const intakeImages = task.intake_images ?? [];
-            const maxSeconds = Math.max(task.standard_labor_hours * 3600, 1);
-            const progressRatio = Math.min((elapsedSeconds / maxSeconds) * 100, 95);
-
-            return (
-              <CardWrapper
-                key={task.task_id}
-                style={[
-                  styles.taskCard,
-                  SHADOWS.card,
-                  isHighlighted && styles.taskCardHighlighted,
-                  isHighlighted && { transform: [{ scale: newCardAnim }] },
-                ]}
-              >
-                <View style={styles.cardTopRow}>
-                  <View style={styles.bayTag}>
-                    <Ionicons name="build-outline" size={12} color={COLORS.white} />
-                    <Text style={styles.bayTagText}>
-                      {bayLabel(task)}
-                    </Text>
-                  </View>
-                  {renderStatusBadge(task.status)}
-                </View>
-
-                <View style={styles.vehicleRow}>
-                  <Text accessibilityRole="header" style={styles.taskHeading}>{task.task_name}</Text>
-                  <Text style={styles.plateText}>{task.license_plate ?? 'Chưa cấp biển'}</Text>
-                  <Text selectable style={styles.vinSubText}>VIN · {task.vin ?? 'Đang cập nhật'}</Text>
-                  <Text selectable style={styles.vinSubText}>Phiếu · {task.job_card_number ?? task.job_card_id}</Text>
-                  <Text style={styles.vinSubText}>Định mức · {task.standard_labor_hours?.toLocaleString('vi-VN') ?? '—'} giờ</Text>
-                </View>
-
-                {/* ĐỒNG HỒ BẤM GIỜ SỬA CHỮA TRỰC TIẾP (LIVE LABOR CLOCK - SHOPMONKEY STYLE) */}
-                {!USE_WORKSHOP_TECH_API && (task.status === 'IN_PROGRESS' || task.status === 'PAUSED') && (
-                  <View style={styles.liveClockBox}>
-                    <View style={styles.liveClockTop}>
-                      <View style={styles.liveClockLeft}>
-                        <Ionicons
-                          name="stopwatch-outline"
-                          size={15}
-                          color={
-                            task.status === 'PAUSED'
-                              ? COLORS.warning
-                              : COLORS.brand600
-                          }
-                        />
-                        <Text style={styles.liveClockTitle}>
-                          {task.status === 'PAUSED'
-                            ? 'Đã tạm dừng bấm giờ'
-                            : 'Thời gian thực hiện:'}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          styles.liveClockValue,
-                          task.status === 'PAUSED' && { color: COLORS.warning },
-                        ]}
-                      >
-                        {formatDurationClock(elapsedSeconds)} / {task.standard_labor_hours}h
-                      </Text>
-                    </View>
-                    <View style={styles.liveClockTrack}>
-                      <View
-                        style={[
-                          styles.liveClockFill,
-                          {
-                            width: `${Math.max(progressRatio, 18)}%`,
-                            backgroundColor:
-                              task.status === 'PAUSED'
-                                ? COLORS.warningBright
-                                : COLORS.brand600,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                )}
-
-                {/* THÔNG SỐ ODO & MỨC NHIÊN LIỆU LÚC TIẾP NHẬN */}
-                {(task.mileage_at_intake !== undefined || task.fuel_level) && (
-                  <View style={styles.intakeMetaRow}>
-                    {task.mileage_at_intake !== undefined && (
-                      <View style={styles.intakeMetaChip}>
-                        <Ionicons
-                          name="speedometer-outline"
-                          size={13}
-                          color={COLORS.brand600}
-                        />
-                        <Text style={styles.intakeMetaText}>
-                          ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
-                        </Text>
-                      </View>
-                    )}
-                    {task.fuel_level && (
-                      <View style={styles.intakeMetaChip}>
-                        <Ionicons
-                          name="water-outline"
-                          size={13}
-                          color={COLORS.brand600}
-                        />
-                        <Text style={styles.intakeMetaText}>
-                          Nhiên liệu · {fuelLabel(task.fuel_level)}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                )}
-
-                {/* HÌNH ẢNH HIỆN TRẠNG XE TỪ CỐ VẤN DỊCH VỤ */}
-                {intakeImages.length > 0 && (
-                  <View style={styles.intakeGalleryBox}>
-                    <View style={styles.intakeGalleryHeader}>
-                      <View style={styles.intakeGalleryLeft}>
-                        <Ionicons
-                          name="images-outline"
-                          size={14}
-                          color={COLORS.brand600}
-                        />
-                        <Text style={styles.intakeGalleryTitle}>
-                          Ảnh tiếp nhận ({intakeImages.length})
-                        </Text>
-                      </View>
-                      <Text style={styles.intakeGalleryHint}>
-                        Chạm để phóng to
-                      </Text>
-                    </View>
-
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.intakeThumbRow}
-                    >
-                      {intakeImages.map((uri, idx) => (
-                        <TouchableOpacity
-                          key={`${task.task_id}-img-${idx}`}
-                          activeOpacity={0.85}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Xem ảnh tiếp nhận ${idx + 1} của ${intakeImages.length}`}
-                          style={styles.intakeThumbWrap}
-                          onPress={() =>
-                            openIntakeImageViewer(intakeImages, idx, task)
-                          }
-                        >
-                          <Image source={{ uri }} style={styles.intakeThumb} />
-
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  </View>
-                )}
-
-                <View style={styles.timeRow}>
-                  <Text style={styles.timeText}>
-                    Bắt đầu:{' '}
-                    <Text style={styles.timeBold}>{task.started_at || '--:--'}</Text>
-                  </Text>
-                  <Text style={styles.timeText}>
-                    Kết thúc:{' '}
-                    <Text style={styles.timeBold}>{task.finished_at || '--:--'}</Text>
-                  </Text>
-                </View>
-
-                {isUpdating ? (
-                  <ActivityIndicator
-                    color={COLORS.brand600}
-                    style={{ marginTop: 12 }}
-                  />
-                ) : (
-                  <View style={styles.actionRow}>
-                    {(task.status === 'DISPATCHED' ||
-                      task.status === 'PENDING' ||
-                      task.status === 'PAUSED') && (
-                      <TouchableOpacity
-                        accessibilityRole="button" style={styles.startBtn}
-                        onPress={() => handleStatusChange(task, 'IN_PROGRESS')}
-                      >
-                        <Ionicons name="play" size={14} color={COLORS.white} />
-                        <Text style={styles.startBtnText}>
-                          {task.status === 'PAUSED'
-                            ? 'Tiếp tục sửa chữa'
-                            : 'Bắt đầu thực hiện'}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-
-                    {task.status === 'IN_PROGRESS' && (
-                      <>
-                        <TouchableOpacity
-                          accessibilityRole="button" style={styles.pauseBtn}
-                          onPress={() => handleStatusChange(task, 'PAUSED')}
-                        >
-                          <Text style={styles.pauseBtnText}>Tạm dừng</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          accessibilityRole="button" style={styles.finishBtn}
-                          onPress={() => handleStatusChange(task, 'FINISHED')}
-                        >
-                          <Ionicons name="checkmark" size={15} color={COLORS.white} />
-                          <Text style={styles.finishBtnText}>
-                            {USE_WORKSHOP_TECH_API ? 'Hoàn thành hạng mục' : 'Hoàn thành (Chuyển QC)'}
-                          </Text>
-                        </TouchableOpacity>
-                      </>
-                    )}
-                  </View>
-                )}
-              </CardWrapper>
-            );
-          })
-        )}
-      </ScrollView>
+      <FloatingDock>
+        <AnimatedDockTabs
+          tabs={[
+            { id: 'ACTIVE', label: 'Khoang xưởng', icon: 'construct-outline' },
+            { id: 'HISTORY', label: 'Đã hoàn thành', icon: 'checkmark-done-outline' },
+          ] as const}
+          activeId={techTab}
+          onSelect={switchTechTab}
+        />
+      </FloatingDock>
 
       <ImageViewer
         visible={viewerVisible}
@@ -765,6 +1222,79 @@ function TechnicianWorkScreen() {
         title={viewerTitle}
         onClose={() => setViewerVisible(false)}
       />
+
+      <Modal
+        visible={Boolean(notesTask)}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNotesModal}
+      >
+        <KeyboardAvoidingView
+          style={styles.notesBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeNotesModal} accessibilityLabel="Đóng hộp ghi chú" />
+          <View style={styles.notesModalCard} accessibilityViewIsModal>
+            <View style={styles.notesModalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.notesModalTitle}>Ghi chú kỹ thuật</Text>
+                {!!notesTask && (
+                  <Text style={styles.notesModalSub} numberOfLines={1}>
+                    {notesTask.task_name}
+                  </Text>
+                )}
+              </View>
+              <TouchableOpacity
+                style={styles.notesCloseBtn}
+                onPress={closeNotesModal}
+                disabled={savingNotes}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
+                <Ionicons name="close" size={20} color={COLORS.ink} />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={styles.notesInput}
+              multiline
+              maxLength={4000}
+              textAlignVertical="top"
+              placeholder="Nhập kết quả kiểm tra, tình trạng linh kiện hoặc lưu ý bàn giao QC…"
+              placeholderTextColor={COLORS.placeholder}
+              value={notesDraft}
+              onChangeText={setNotesDraft}
+              editable={!savingNotes}
+              accessibilityLabel="Nội dung ghi chú kỹ thuật"
+            />
+            <Text style={styles.notesCounter}>{notesDraft.trim().length}/4.000 ký tự</Text>
+
+            <View style={styles.notesModalActions}>
+              <TouchableOpacity
+                style={styles.notesCancelBtn}
+                onPress={closeNotesModal}
+                disabled={savingNotes}
+                accessibilityRole="button"
+              >
+                <Text style={styles.notesCancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.notesSaveBtn, savingNotes && { opacity: 0.6 }]}
+                onPress={() => void handleSaveTaskNotes()}
+                disabled={savingNotes}
+                accessibilityRole="button"
+                accessibilityState={{ busy: savingNotes, disabled: savingNotes }}
+              >
+                {savingNotes ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.notesSaveText}>Lưu ghi chú</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -775,7 +1305,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.ink,
+    backgroundColor: COLORS.peacock,
     marginHorizontal: SPACING.lg,
     marginTop: SPACING.sm,
     paddingHorizontal: 14,
@@ -786,7 +1316,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: COLORS.brand600,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -800,75 +1330,172 @@ const styles = StyleSheet.create({
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
   textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   actionLabel: { fontFamily: FONTS.bold, color: COLORS.brand700, fontSize: 13 },
-  filterRow: {
-    flexDirection: 'row', backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.lg,
-    borderWidth: 1, borderColor: AUTOMOTIVE.border, padding: SPACING.xs, gap: SPACING.xs,
-    marginBottom: SPACING.lg,
+  filterSegment: {
+    marginBottom: SPACING.md,
   },
-  filterTab: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 2, alignItems: 'center',
-    justifyContent: 'center', borderRadius: RADIUS.md },
-  filterTabActive: { backgroundColor: AUTOMOTIVE.active },
-  filterCount: { fontFamily: FONTS.bold, fontSize: 17, color: COLORS.navy, textAlign: 'center' },
-  filterTabText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted, textAlign: 'center' },
-  filterTabTextActive: { color: COLORS.brand700, fontFamily: FONTS.bold },
 
   taskCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceGlass,
     borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: COLORS.surfaceGlassBorder,
+  },
+  taskCardActive: {
+    borderColor: COLORS.seaGlass,
+    borderWidth: 1.5,
   },
   taskCardHighlighted: {
-    borderColor: COLORS.brand600,
+    borderColor: COLORS.peacock,
     borderWidth: 2,
   },
   cardTopRow: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 6,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.md,
   },
-  bayTag: {
+  bayIdentityGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: AUTOMOTIVE.midnight,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
+    flexWrap: 'wrap',
+    gap: 8,
+    flexShrink: 1,
+  },
+  bayTag: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlass,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
   bayTagText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 12,
-  },
-  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.pill },
-  badgeText: {
     fontFamily: FONTS.extraBold,
-    fontSize: 10,
-    letterSpacing: 0.4,
+    color: COLORS.peacockDark,
+    fontSize: 12,
+    letterSpacing: 0.5,
+    fontVariant: ['tabular-nums'],
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  badgeInProgress: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  badgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.2,
   },
 
-  vehicleRow: { gap: 4, paddingBottom: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  taskHeading: { fontFamily: FONTS.extraBold, fontSize: 22, lineHeight: 29, color: AUTOMOTIVE.midnight },
-  plateText: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.text, marginTop: 4 },
-  vinSubText: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19, color: COLORS.muted },
+  vehicleRow: {
+    paddingBottom: SPACING.md,
+  },
+  taskHeading: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.45,
+    color: COLORS.ink,
+  },
+  plateText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.muted,
+    marginTop: 4,
+  },
+  workOrderGrid: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: COLORS.line,
+  },
+  workOrderCell: {
+    flex: 1.4,
+    minWidth: 0,
+    gap: 2,
+  },
+  workOrderCellCompact: {
+    flex: 0.8,
+    minWidth: 0,
+    gap: 2,
+  },
+  workOrderDivider: {
+    width: 1,
+    backgroundColor: COLORS.line,
+    marginHorizontal: SPACING.md,
+  },
+  workOrderLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    color: COLORS.muted,
+  },
+  workOrderValue: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+  },
+  vinTelemetryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
+  },
+  vinTelemetryText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    letterSpacing: 0.35,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.muted,
+  },
+  opCodeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
+    backgroundColor: COLORS.mist2,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
 
   liveClockBox: {
     marginTop: SPACING.md,
-    padding: 12,
-    backgroundColor: COLORS.brand50,
+    padding: 13,
+    backgroundColor: COLORS.seaGlassSoft,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: COLORS.brand200,
+    borderColor: COLORS.seaGlassBorder,
   },
   liveClockTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 9,
   },
   liveClockLeft: {
     flexDirection: 'row',
@@ -878,16 +1505,18 @@ const styles = StyleSheet.create({
   liveClockTitle: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.text,
+    letterSpacing: 0.6,
+    color: COLORS.muted,
   },
   liveClockValue: {
     fontFamily: FONTS.extraBold,
-    fontSize: 13,
-    color: COLORS.brand600,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.ink,
   },
   liveClockTrack: {
     height: 6,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.mist2,
     borderRadius: RADIUS.pill,
     overflow: 'hidden',
   },
@@ -915,7 +1544,7 @@ const styles = StyleSheet.create({
   },
   intakeMetaText: {
     fontFamily: FONTS.bold,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.text,
   },
 
@@ -945,7 +1574,7 @@ const styles = StyleSheet.create({
   },
   intakeGalleryHint: {
     fontFamily: FONTS.regular,
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.muted,
   },
   intakeThumbRow: {
@@ -964,6 +1593,152 @@ const styles = StyleSheet.create({
   intakeThumb: {
     width: '100%',
     height: '100%',
+  },
+
+  techNotesBox: {
+    marginTop: SPACING.md,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+    gap: 6,
+  },
+  techNotesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  techNotesLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  techNotesLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacockDark,
+  },
+  techNotesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlass,
+  },
+  techNotesBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacock,
+  },
+  techNotesBody: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.ink,
+  },
+  techNotesPlaceholder: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.muted,
+  },
+  notesBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.backdrop,
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.lg,
+  },
+  notesModalCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.modal,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    ...SHADOWS.modal,
+  },
+  notesModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  notesModalTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 18,
+    color: COLORS.ink,
+  },
+  notesModalSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: COLORS.muted,
+    marginTop: 2,
+  },
+  notesCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesInput: {
+    minHeight: 112,
+    maxHeight: 200,
+    backgroundColor: COLORS.inputBg,
+    borderWidth: 1.25,
+    borderColor: COLORS.borderInput,
+    borderRadius: RADIUS.md,
+    padding: 12,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.ink,
+  },
+  notesCounter: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: COLORS.muted,
+    textAlign: 'right',
+    marginTop: -6,
+  },
+  notesModalActions: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  notesCancelBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesCancelText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.ink3,
+  },
+  notesSaveBtn: {
+    flex: 1.4,
+    minHeight: 46,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.peacock,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesSaveText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.white,
   },
   timeRow: {
     flexDirection: 'row', flexWrap: 'wrap', gap: 6,
@@ -1021,16 +1796,136 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  emptyBox: { padding: SPACING.xxl, alignItems: 'center', gap: 10, backgroundColor: COLORS.white,
-    borderRadius: RADIUS.card, borderColor: COLORS.line, borderWidth: 1 },
+  emptyBox: { padding: SPACING.xxl, alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceGlass,
+    borderRadius: RADIUS.card, borderColor: COLORS.surfaceGlassBorder, borderWidth: 1 },
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 17, lineHeight: 24, color: COLORS.navy },
-  loadNotice: { padding: SPACING.lg, marginBottom: SPACING.md, gap: 6, backgroundColor: COLORS.warningSoft,
-    borderRadius: RADIUS.md, borderLeftWidth: 3, borderLeftColor: COLORS.warning },
+  loadNotice: {
+    padding: SPACING.lg,
+    marginBottom: SPACING.md,
+    gap: 6,
+    backgroundColor: COLORS.warningSoft,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.warningBg,
+  },
+  searchBarWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surfaceGlass,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceGlassBorder,
+    paddingLeft: SPACING.md,
+    paddingRight: SPACING.xs,
+    minHeight: 48,
+    marginBottom: SPACING.md,
+    ...SHADOWS.card,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.medium,
+    fontSize: 13.5,
+    color: COLORS.ink,
+    paddingVertical: 10,
+  },
+  searchClearBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   noticeText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20, color: COLORS.muted },
   emptyText: {
     fontFamily: FONTS.regular,
     color: COLORS.muted,
     fontSize: 14,
     textAlign: 'center',
+  },
+  taskMetaTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: SPACING.sm,
+  },
+  taskMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  taskMetaPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+  techTabBar: {
+    flexDirection: 'row',
+    paddingHorizontal: SPACING.xs,
+    paddingVertical: SPACING.xs,
+  },
+  techTabItem: {
+    flex: 1,
+    minHeight: 58,
+    gap: 3,
+    paddingVertical: SPACING.xs,
+    paddingHorizontal: 2,
+    alignItems: 'center',
+  },
+  techTabIcon: {
+    minWidth: 44,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADIUS.pill,
+  },
+  techTabIconActive: {
+    backgroundColor: AUTOMOTIVE.midnight,
+  },
+  techTabText: {
+    textAlign: 'center',
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: AUTOMOTIVE.steel,
+  },
+  techTabTextActive: {
+    color: AUTOMOTIVE.midnight,
+    fontFamily: FONTS.bold,
+  },
+  canopyReloadBtn: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+  },
+  canopyReloadText: {
+    fontFamily: FONTS.bold,
+    color: COLORS.peacockDark,
+    fontSize: 12,
+  },
+  taskBlockedNotice: {
+    marginTop: 12,
+    padding: SPACING.sm,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.warningSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  taskBlockedText: {
+    flex: 1,
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.warning,
   },
 });

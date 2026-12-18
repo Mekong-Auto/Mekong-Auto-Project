@@ -4,3 +4,6 @@ d7a1fdfcb4c578053f15bc2d060d5b01308dfe96:postman/collections/MekongAuto_Auth_Gat
 
 # 2) Removed Nov-28 local staging mock JWT (kid=mekong-staging-rs256-2026), already replaced by runtime login:
 1992094f96d369c8e69bd7921938628468b55aca:devops/k6/tc_conc_01_hold_vin.js:generic-api-key:41
+
+# 3) Verified prose-only Cashier description: role and reservation/contract field names, no credential.
+c64b9f17fb2eb836feec64aed22530b494ea3d07:SALES_BACKEND_LUONG_NGHIEP_VU_CHI_TIET.md:generic-api-key:1017

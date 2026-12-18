@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.dto.GenerateQuotationRequest;
@@ -11,6 +12,8 @@ import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
+import com.mekong.workshop.repository.WorkshopPersonnelRepository;
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import org.springframework.stereotype.Service;
@@ -18,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -30,6 +34,8 @@ import java.util.Comparator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.exception.InvalidRequestException;
+import com.mekong.workshop.util.QuotationLineEligibility;
 
 @Service
 public class ServiceQuotationService {
@@ -41,38 +47,57 @@ public class ServiceQuotationService {
     private final ObjectMapper objectMapper;
     private final PartsClient partsClient;
     private final JobCardStatusHistoryRepository statusHistoryRepository;
+    private final WorkshopPersonnelRepository personnelRepository;
+    private final IdentityCustomerClient identityCustomerClient;
+    private com.mekong.workshop.repository.InspectionReportRepository inspectionReportRepository;
+    private com.mekong.workshop.repository.InspectionReportItemRepository inspectionReportItemRepository;
 
     public ServiceQuotationService(ServiceQuotationRepository quotationRepository,
                                    JobTaskRepository jobTaskRepository,
                                    JobCardRepository jobCardRepository,
                                    ObjectMapper objectMapper,
                                    PartsClient partsClient,
-                                   JobCardStatusHistoryRepository statusHistoryRepository) {
+                                   JobCardStatusHistoryRepository statusHistoryRepository,
+                                   WorkshopPersonnelRepository personnelRepository,
+                                   IdentityCustomerClient identityCustomerClient) {
         this.quotationRepository = quotationRepository;
         this.jobTaskRepository = jobTaskRepository;
         this.jobCardRepository = jobCardRepository;
         this.objectMapper = objectMapper;
         this.partsClient = partsClient;
         this.statusHistoryRepository = statusHistoryRepository;
+        this.personnelRepository = personnelRepository;
+        this.identityCustomerClient = identityCustomerClient;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setInspectionReportRepositories(
+            com.mekong.workshop.repository.InspectionReportRepository reports,
+            com.mekong.workshop.repository.InspectionReportItemRepository items) {
+        this.inspectionReportRepository = reports;
+        this.inspectionReportItemRepository = items;
     }
 
 
     @Transactional
     public ServiceQuotation generate(UUID jobCardId, BigDecimal partsCost, BigDecimal taxRate) {
-        lockJobCardForQuotation(jobCardId);
+        validateQuotationInputs(partsCost, taxRate);
+        BigDecimal safePartsCost = partsCost == null ? BigDecimal.ZERO : partsCost;
+        BigDecimal safeTaxRate = taxRate == null ? BigDecimal.ZERO : taxRate;
+        com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
-                .filter(task -> !"CANCELLED".equals(task.getStatus())
-                        && !"REJECTED".equals(task.getApprovalStatus()))
+                .filter(QuotationLineEligibility::isEligibleTask)
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal inspectionFee = jobCard.getInspectionFeePayable() == null
+                ? BigDecimal.ZERO : jobCard.getInspectionFeePayable().setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal safePartsCost = partsCost == null ? BigDecimal.ZERO : partsCost;
-        BigDecimal safeTaxRate = taxRate == null ? BigDecimal.ZERO : taxRate;
-        BigDecimal taxAmount = laborCost.add(safePartsCost).multiply(safeTaxRate)
+        BigDecimal taxableSubtotal = laborCost.add(safePartsCost).add(inspectionFee);
+        BigDecimal taxAmount = taxableSubtotal.multiply(safeTaxRate)
                 .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal grandTotal = laborCost.add(safePartsCost).add(taxAmount)
+        BigDecimal grandTotal = taxableSubtotal.add(taxAmount)
                 .setScale(2, RoundingMode.HALF_UP);
 
         List<ServiceQuotation> previous = quotationRepository.findByJobCardId(jobCardId);
@@ -83,13 +108,16 @@ public class ServiceQuotationService {
             legacyApproved.setStatus("DRAFT");
             legacyApproved.setCurrent(true);
             legacyApproved.setCustomerApprovedAt(null);
+            legacyApproved.setApprovedBy(null);
+            legacyApproved.setApprovalChannel(null);
+            legacyApproved.setApprovedAt(null);
             legacyApproved.setRejectionReason(null);
             legacyApproved.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
             return quotationRepository.save(legacyApproved);
         }
         previous.forEach(existing -> existing.setCurrent(false));
         if (!previous.isEmpty()) {
-            quotationRepository.saveAll(previous);
+            quotationRepository.saveAllAndFlush(previous);
         }
         ServiceQuotation quotation = new ServiceQuotation();
         int nextVersion = previous.stream()
@@ -102,6 +130,7 @@ public class ServiceQuotationService {
         quotation.setJobCardId(jobCardId);
         quotation.setTotalLaborCost(laborCost);
         quotation.setTotalPartsCost(safePartsCost.setScale(2, RoundingMode.HALF_UP));
+        quotation.setTotalInspectionFee(inspectionFee);
         quotation.setTaxAmount(taxAmount);
         quotation.setGrandTotal(grandTotal);
         quotation.setPartsItems("[]");
@@ -110,15 +139,35 @@ public class ServiceQuotationService {
         return quotationRepository.save(quotation);
     }
 
+    public void validateQuotationInputs(BigDecimal partsCost, BigDecimal taxRate) {
+        if (partsCost != null && partsCost.signum() < 0) {
+            throw new InvalidRequestException(
+                    "QUOTATION_PARTS_COST_INVALID", "Tổng tiền phụ tùng không được âm.");
+        }
+        if (taxRate != null && (taxRate.signum() < 0 || taxRate.compareTo(BigDecimal.ONE) > 0)) {
+            throw new InvalidRequestException(
+                    "QUOTATION_TAX_RATE_INVALID", "Thuế suất phải nằm trong khoảng từ 0 đến 1.");
+        }
+    }
+
     public List<ServiceQuotation> getByJobCard(UUID jobCardId, UUID customerId) {
         validateCustomerOwnership(jobCardId, customerId);
-        return quotationRepository.findByJobCardId(jobCardId);
+        List<ServiceQuotation> quotations = quotationRepository.findByJobCardId(jobCardId);
+        if (customerId == null) {
+            return quotations;
+        }
+        return quotations.stream()
+                .filter(quotation -> !"DRAFT".equals(quotation.getStatus()))
+                .toList();
     }
 
     public ServiceQuotation getById(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
+        if (customerId != null && "DRAFT".equals(quotation.getStatus())) {
+            throw quotationNotFound();
+        }
         return quotation;
     }
 
@@ -149,7 +198,7 @@ public class ServiceQuotationService {
         String normalizedVin = vin == null || vin.isBlank()
                 ? "%" : "%" + vin.trim().toUpperCase(java.util.Locale.ROOT) + "%";
         return quotationRepository.findStaffSummaries(
-                normalizedStatus != null, normalizedStatus,
+                normalizedStatus != null, normalizedStatus == null ? "" : normalizedStatus,
                 jobCardId != null, jobCardId,
                 normalizedVin,
                 fromTime != null, fromTime,
@@ -157,10 +206,45 @@ public class ServiceQuotationService {
     }
 
     @org.springframework.transaction.annotation.Transactional
-    public ServiceQuotation approve(UUID quotationId, UUID customerId) {
+    public ServiceQuotation approveAsActor(
+            UUID quotationId, Authentication authentication, String authorization) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Không xác định được người duyệt báo giá.");
+        }
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        boolean serviceAdvisor = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_SERVICE_ADVISOR".equals(authority.getAuthority()));
+        if (customerId == null && !serviceAdvisor) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Chỉ khách hàng hoặc Cố vấn dịch vụ được duyệt báo giá.");
+        }
+        UUID approverId = customerId == null ? resolveStaffApproverId(authentication) : customerId;
+        return approve(quotationId, customerId, approverId, customerId == null ? "COUNTER" : "PORTAL",
+                authorization);
+    }
+
+    private UUID resolveStaffApproverId(Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof Jwt)) {
+            try {
+                return UUID.fromString(authentication.getName());
+            } catch (IllegalArgumentException | NullPointerException exception) {
+                // Non-JWT staff principals are resolved by their configured login name below.
+            }
+        }
+        return WorkshopPersonnelIdentity.findActive(
+                        authentication, "SERVICE_ADVISOR", personnelRepository)
+                .map(com.mekong.workshop.entity.WorkshopPersonnel::getId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN,
+                        "QUOTATION_APPROVER_ID_UNRESOLVED",
+                        "Không thể liên kết tài khoản Cố vấn dịch vụ với mã nhân sự."));
+    }
+
+    private ServiceQuotation approve(
+            UUID quotationId, UUID customerId, UUID approvedBy, String approvalChannel, String authorization) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
-        lockJobCardForQuotation(quotation.getJobCardId());
+        com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(quotation.getJobCardId());
         quotation = quotationRepository.findByIdForUpdate(quotationId)
                 .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
@@ -169,14 +253,30 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
                     "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
         }
+        assertCounterMayAct(quotation, customerId == null, authorization);
         List<QuotationPart> quotationParts = readParts(quotation);
         if (quotationParts.isEmpty() && quotation.getTotalPartsCost().signum() > 0) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
                     "Cần có danh sách phụ tùng chi tiết trước khi duyệt báo giá.");
         }
+        LocalDateTime approvedAt = LocalDateTime.now(VIETNAM_ZONE);
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(quotation.getJobCardId());
+        for (JobTask task : tasks) {
+            if ("CUSTOMER".equals(task.getBillingParty())
+                    && "PENDING_APPROVAL".equals(task.getApprovalStatus())) {
+                task.setApprovalStatus("APPROVED");
+                task.setApprovalReason(null);
+                task.setDecidedBy(approvedBy.toString());
+                task.setDecidedAt(approvedAt);
+                task.setDecisionSource("PORTAL".equals(approvalChannel)
+                        ? "CUSTOMER_PORTAL" : "STAFF_ON_BEHALF");
+            }
+        }
+        recalculateQuotationTotals(quotation, tasks);
+        List<QuotationPart> reservableParts = QuotationLineEligibility.eligibleParts(quotationParts, tasks);
         boolean reserved = false;
-        if (!quotationParts.isEmpty()) {
-            List<PartsReservationItemDTO> items = quotationParts.stream()
+        if (!reservableParts.isEmpty()) {
+            List<PartsReservationItemDTO> items = reservableParts.stream()
                     .map(this::toReservationItem)
                     .toList();
             partsClient.reserveParts(quotation.getJobCardId(), new PartsReservationRequest(
@@ -187,13 +287,19 @@ public class ServiceQuotationService {
             reserved = true;
         }
         quotation.setStatus("APPROVED");
-        LocalDateTime approvedAt = LocalDateTime.now(VIETNAM_ZONE);
         quotation.setCustomerApprovedAt(approvedAt);
+        quotation.setApprovedBy(approvedBy);
+        quotation.setApprovalChannel(approvalChannel);
+        quotation.setApprovedAt(approvedAt);
         quotation.setPartsReservedAt(reserved ? approvedAt : null);
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         try {
             markAsCurrent(quotation);
-            return quotationRepository.saveAndFlush(quotation);
+            ServiceQuotation savedQuotation = quotationRepository.saveAndFlush(quotation);
+            jobTaskRepository.saveAll(tasks);
+            transitionJobCard(jobCard, "CUSTOMER_APPROVED",
+                    customerId == null ? approvedBy.toString() : "CUSTOMER");
+            return savedQuotation;
         } catch (RuntimeException exception) {
             if (reserved) {
                 quotation.setPartsReservedAt(null);
@@ -215,18 +321,28 @@ public class ServiceQuotationService {
     public ServiceQuotation send(UUID quotationId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
-        lockJobCardForQuotation(quotation.getJobCardId());
+        com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(quotation.getJobCardId());
         quotation = quotationRepository.findByIdForUpdate(quotationId)
                 .orElseThrow(this::quotationNotFound);
         if (!"DRAFT".equals(quotation.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
                     "Chỉ báo giá ở trạng thái DRAFT mới được gửi cho khách hàng.");
         }
+        boolean requiresDiagnosis = "GENERAL_REPAIR".equals(jobCard.getServiceType())
+                || jobCard.getInspectionPackageCode() != null;
+        if ("INSPECTING".equals(jobCard.getStatus())
+                || (requiresDiagnosis && "INTAKE".equals(jobCard.getStatus()))) {
+            requireInspectionResults(jobCard.getId());
+        }
         quotation.setStatus("SENT_TO_CUSTOMER");
         quotation.setSentAt(LocalDateTime.now(VIETNAM_ZONE));
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         markAsCurrent(quotation);
-        return quotationRepository.save(quotation);
+        ServiceQuotation saved = quotationRepository.save(quotation);
+        if (Set.of("INTAKE", "INSPECTING").contains(jobCard.getStatus())) {
+            transitionJobCard(jobCard, "QUOTED", "SERVICE_ADVISOR");
+        }
+        return saved;
     }
 
     @Transactional
@@ -239,15 +355,17 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_REQUIRED",
                     "Danh sách phụ tùng là bắt buộc.");
         }
+        BigDecimal taxRate = request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate();
+        validateTaxRate(taxRate);
         List<QuotationPart> catalogPricedParts = request.getParts().stream()
-                .map(this::priceFromCatalog)
+                .map(part -> priceFromCatalog(jobCardId, part))
                 .toList();
         BigDecimal partsCost = catalogPricedParts.stream()
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
-        ServiceQuotation quotation = generate(jobCardId, partsCost,
-                request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate());
+        validatePartsCost(partsCost);
+        ServiceQuotation quotation = generate(jobCardId, partsCost, taxRate);
         try {
             quotation.setPartsItems(objectMapper.writeValueAsString(catalogPricedParts));
             return quotationRepository.save(quotation);
@@ -257,12 +375,19 @@ public class ServiceQuotationService {
         }
     }
 
-    private QuotationPart priceFromCatalog(QuotationPart requestedPart) {
+    private QuotationPart priceFromCatalog(UUID jobCardId, QuotationPart requestedPart) {
         if (requestedPart == null || requestedPart.getPartNumber() == null
                 || requestedPart.getPartNumber().isBlank()
                 || requestedPart.getQuantity() == null || requestedPart.getQuantity() <= 0) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
                     "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+        }
+        if (requestedPart.getTaskId() != null) {
+            jobTaskRepository.findById(requestedPart.getTaskId())
+                    .filter(task -> jobCardId.equals(task.getJobCardId()))
+                    .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST,
+                            "QUOTATION_PARTS_INVALID",
+                            "Phụ tùng phải được liên kết với task thuộc phiếu sửa chữa hiện tại."));
         }
         String requestedPartNumber = requestedPart.getPartNumber().trim();
         PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(requestedPartNumber);
@@ -286,6 +411,7 @@ public class ServiceQuotationService {
         pricedPart.setPartName(catalogItem.partName());
         pricedPart.setQuantity(requestedPart.getQuantity());
         pricedPart.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
+        pricedPart.setTaskId(requestedPart.getTaskId());
         return pricedPart;
     }
 
@@ -296,6 +422,20 @@ public class ServiceQuotationService {
                     "Số lượng phụ tùng phải lớn hơn 0 và đơn giá không được âm.");
         }
         return part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity()));
+    }
+
+    private void validatePartsCost(BigDecimal partsCost) {
+        if (partsCost.signum() < 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_COST_INVALID",
+                    "Tổng tiền phụ tùng không được âm.");
+        }
+    }
+
+    private void validateTaxRate(BigDecimal taxRate) {
+        if (taxRate.signum() < 0 || taxRate.compareTo(BigDecimal.ONE) > 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_TAX_RATE_INVALID",
+                    "Thuế suất phải nằm trong khoảng từ 0 đến 1.");
+        }
     }
 
     private ServiceQuotation latestApprovedQuotation(UUID jobCardId) {
@@ -329,10 +469,27 @@ public class ServiceQuotationService {
     }
 
     @Transactional
-    public ServiceQuotation reject(UUID quotationId, String reason, UUID customerId) {
+    public ServiceQuotation rejectAsActor(
+            UUID quotationId, String reason, Authentication authentication, String authorization) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Không xác định được người thực hiện.");
+        }
+        UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
+        boolean serviceAdvisor = authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_SERVICE_ADVISOR".equals(authority.getAuthority()));
+        if (customerId == null && !serviceAdvisor) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "QUOTATION_APPROVAL_FORBIDDEN",
+                    "Chỉ khách hàng hoặc Cố vấn dịch vụ được từ chối báo giá.");
+        }
+        return reject(quotationId, reason, customerId, customerId == null, authorization);
+    }
+
+    private ServiceQuotation reject(
+            UUID quotationId, String reason, UUID customerId, boolean counter, String authorization) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);
-        lockJobCardForQuotation(quotation.getJobCardId());
+        com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(quotation.getJobCardId());
         quotation = quotationRepository.findByIdForUpdate(quotationId)
                 .orElseThrow(this::quotationNotFound);
         validateCustomerOwnership(quotation.getJobCardId(), customerId);
@@ -340,6 +497,9 @@ public class ServiceQuotationService {
                 || ("DRAFT".equals(quotation.getStatus()) && customerId != null)) {
             throw new BusinessException(HttpStatus.CONFLICT, "QUOTATION_INVALID_STATE",
                     "Báo giá vừa thay đổi trạng thái. Vui lòng tải lại báo giá.");
+        }
+        if (counter) {
+            assertCounterMayAct(quotation, true, authorization);
         }
         quotation.setStatus("REJECTED");
         quotation.setRejectionReason(reason == null || reason.isBlank()
@@ -350,7 +510,43 @@ public class ServiceQuotationService {
                 "QUOTATION_REJECTED", LocalDateTime.now(VIETNAM_ZONE),
                 customerId == null ? "system" : customerId.toString()));
         markAsCurrent(quotation);
-        return quotationRepository.save(quotation);
+        ServiceQuotation saved = quotationRepository.save(quotation);
+        LocalDateTime decidedAt = LocalDateTime.now(VIETNAM_ZONE);
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(quotation.getJobCardId());
+        for (JobTask task : tasks) {
+            if ("CUSTOMER".equals(task.getBillingParty())
+                    && "PENDING_APPROVAL".equals(task.getApprovalStatus())) {
+                task.setApprovalStatus("REJECTED");
+                task.setApprovalReason(quotation.getRejectionReason());
+                task.setDecidedBy(customerId == null ? "SERVICE_ADVISOR" : customerId.toString());
+                task.setDecidedAt(decidedAt);
+                task.setDecisionSource(customerId == null ? "STAFF_ON_BEHALF" : "CUSTOMER_PORTAL");
+            }
+        }
+        jobTaskRepository.saveAll(tasks);
+        if ("QUOTED".equals(jobCard.getStatus())) {
+            String reopenStatus = jobCard.getInspectionPackageCode() != null
+                    || "GENERAL_REPAIR".equals(jobCard.getServiceType()) ? "INSPECTING" : "INTAKE";
+            transitionJobCard(jobCard, reopenStatus,
+                    customerId == null ? "SERVICE_ADVISOR" : "CUSTOMER");
+        }
+        return saved;
+    }
+
+    private void assertCounterMayAct(
+            ServiceQuotation quotation, boolean counter, String authorization) {
+        if (!counter || !"SENT_TO_CUSTOMER".equals(quotation.getStatus())) {
+            return;
+        }
+        UUID customerId = jobCardRepository.findById(quotation.getJobCardId())
+                .map(com.mekong.workshop.entity.JobCard::getCustomerId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (identityCustomerClient.hasPortalAccount(customerId, authorization)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "CUSTOMER_ACTION_REQUIRED",
+                    "Khách hàng có tài khoản portal; vui lòng yêu cầu khách duyệt hoặc từ chối trên portal.",
+                    java.util.Map.of("customerId", customerId));
+        }
     }
 
     private void markAsCurrent(ServiceQuotation quotation) {
@@ -383,7 +579,7 @@ public class ServiceQuotationService {
         }
     }
 
-    private void lockJobCardForQuotation(UUID jobCardId) {
+    private com.mekong.workshop.entity.JobCard lockJobCardForQuotation(UUID jobCardId) {
         com.mekong.workshop.entity.JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy phiếu sửa chữa."));
@@ -391,10 +587,102 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Không thể thay đổi báo giá cho Job Card đã đóng hoặc đang thanh toán.");
         }
+        return jobCard;
+    }
+
+    private void transitionJobCard(
+            com.mekong.workshop.entity.JobCard card, String status, String changedBy) {
+        if (status.equals(card.getStatus())) {
+            return;
+        }
+        if ("CUSTOMER_APPROVED".equals(status) && !"QUOTED".equals(card.getStatus())) {
+            return;
+        }
+        if ("QUOTED".equals(status) && !Set.of("INTAKE", "INSPECTING").contains(card.getStatus())) {
+            return;
+        }
+        card.setStatus(status);
+        jobCardRepository.save(card);
+        JobCardStatusHistory history = new JobCardStatusHistory();
+        history.setJobCardId(card.getId());
+        history.setStatus(status);
+        history.setChangedAt(LocalDateTime.now(VIETNAM_ZONE));
+        history.setChangedBy(changedBy);
+        statusHistoryRepository.save(history);
+    }
+
+    private void requireInspectionResults(UUID jobCardId) {
+        com.mekong.workshop.entity.JobCard card = jobCardRepository.findById(jobCardId)
+                .orElseThrow(this::jobCardNotFound);
+        if (card.getInspectionPackageCode() != null) {
+            com.mekong.workshop.entity.InspectionReport report = inspectionReportRepository == null
+                    ? null : inspectionReportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
+                            .filter(item -> "ACCEPTED".equals(item.getStatus())).orElse(null);
+            if (report == null) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPORT_NOT_ACCEPTED",
+                        "Cần có báo cáo kiểm tra được Quản đốc nghiệm thu trước khi gửi báo giá.");
+            }
+            if (inspectionReportItemRepository.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(
+                    report.getId()).stream().anyMatch(item -> "NOT_CHECKED".equals(item.getStatus()))) {
+                throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPORT_INCOMPLETE",
+                        "Báo cáo kiểm tra còn hạng mục chưa kiểm tra.");
+            }
+            return;
+        }
+        List<JobTask> diagnosis = jobTaskRepository.findByJobCardId(jobCardId).stream()
+                .filter(task -> "DIAGNOSIS".equals(task.getTaskType()))
+                .filter(task -> !"CANCELLED".equals(task.getStatus()))
+                .toList();
+        if (diagnosis.isEmpty()) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_DIAGNOSIS_TASKS_EMPTY",
+                    "Không còn task chẩn đoán đang hoạt động.");
+        }
+        if (diagnosis.stream().anyMatch(task ->
+                !"FINISHED".equals(task.getStatus()) || task.getNotes() == null || task.getNotes().isBlank())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_RESULT_REQUIRED",
+                    "Cần hoàn tất và ghi kết quả các task chẩn đoán trước khi gửi báo giá.");
+        }
+    }
+
+    private void recalculateQuotationTotals(ServiceQuotation quotation, List<JobTask> tasks) {
+        BigDecimal previousParts = quotation.getTotalPartsCost() == null
+                ? BigDecimal.ZERO : quotation.getTotalPartsCost();
+        BigDecimal parts = previousParts;
+        List<QuotationPart> quotationParts = readParts(quotation);
+        if (!quotationParts.isEmpty()) {
+            parts = QuotationLineEligibility.eligibleParts(quotationParts, tasks).stream()
+                    .map(this::partTotal)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(2, RoundingMode.HALF_UP);
+        }
+        BigDecimal inspectionFee = quotation.getTotalInspectionFee() == null
+                ? BigDecimal.ZERO : quotation.getTotalInspectionFee();
+        BigDecimal oldSubtotal = (quotation.getTotalLaborCost() == null
+                ? BigDecimal.ZERO : quotation.getTotalLaborCost()).add(previousParts).add(inspectionFee);
+        BigDecimal taxRate = oldSubtotal.signum() == 0 ? new BigDecimal("0.10")
+                : (quotation.getTaxAmount() == null ? BigDecimal.ZERO : quotation.getTaxAmount())
+                        .divide(oldSubtotal, 6, RoundingMode.HALF_UP);
+        BigDecimal labor = tasks.stream()
+                .filter(QuotationLineEligibility::isEligibleTask)
+                .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal tax = labor.add(parts).add(inspectionFee).multiply(taxRate)
+                .setScale(2, RoundingMode.HALF_UP);
+        quotation.setTotalLaborCost(labor);
+        quotation.setTotalPartsCost(parts.setScale(2, RoundingMode.HALF_UP));
+        quotation.setTaxAmount(tax);
+        quotation.setGrandTotal(labor.add(parts).add(inspectionFee).add(tax)
+                .setScale(2, RoundingMode.HALF_UP));
     }
 
     private BusinessException quotationNotFound() {
         return new BusinessException(HttpStatus.NOT_FOUND, "QUOTATION_NOT_FOUND",
                 "Không tìm thấy báo giá.");
+    }
+
+    private BusinessException jobCardNotFound() {
+        return new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                "Không tìm thấy phiếu sửa chữa.");
     }
 }

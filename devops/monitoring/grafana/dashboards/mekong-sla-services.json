@@ -35,7 +35,7 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Endpoints SLA UP (/14)",
+      "title": "Endpoints SLA UP (/17)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -70,11 +70,11 @@
               },
               {
                 "color": "yellow",
-                "value": 12
+                "value": 15
               },
               {
                 "color": "green",
-                "value": 14
+                "value": 17
               }
             ]
           }

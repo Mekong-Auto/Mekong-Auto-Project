@@ -90,7 +90,7 @@ describe('ContractsPage', () => {
     renderPage();
 
     expect(await screen.findByText('HD-2026-001')).toBeDefined();
-    expect(screen.getAllByText('Chờ ký').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Chưa ký').length).toBeGreaterThan(0);
     expect(screen.getByText('Chưa thanh toán')).toBeDefined();
     expect(screen.getByText('Đã thanh toán đủ')).toBeDefined();
 

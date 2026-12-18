@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import {
   ArrowUpRight,
@@ -6,24 +7,22 @@ import {
   CarFront,
   CircleDollarSign,
   ClipboardCheck,
+  Gauge,
   PackageCheck,
-  Users,
   Wrench,
 } from 'lucide-react';
 import {
-  activities,
-  bays,
-  jobCards,
-  leads,
-  parts,
-  quotes,
-  payments,
-  requisitions,
-  vehicles,
-} from '../data/mock';
+  describeWorkshopError,
+  getStaffDashboardSummary,
+  getStaffServiceBays,
+  listStaffJobCards,
+  listStaffMaintenanceReminders,
+  listStaffTechnicianTasks,
+} from '@mekong/api-client';
 import { Badge, Card, CardHead, PageHeader, Progress, StatCard, buttonClass } from '@mekong/ui';
-import { formatCompact, formatDate, relativeTime } from '@mekong/ui';
-import { requiresApproval } from '../features/sales/lib/approval';
+import type { Tone } from '@mekong/ui';
+import { formatDate, formatVND } from '@mekong/ui';
+import { statusOf } from '../shared/lib/status';
 import { cn } from '@mekong/ui';
 
 interface MyTask {
@@ -31,139 +30,124 @@ interface MyTask {
   title: string;
   meta: string;
   to: string;
-  badge?: { label: string; tone: 'neutral' | 'brand' | 'success' | 'warn' | 'danger' | 'dark' };
-}
-
-function tasksForRole(role: string | undefined): { title: string; sub: string; items: MyTask[] } {
-  if (role === 'GENERAL_MANAGER' || role === 'SALES_MANAGER') {
-    return {
-      title: 'Hồ sơ chờ bạn duyệt',
-      sub: 'Chiết khấu vượt hạn mức và VIN giữ quá hạn',
-      items: quotes
-        .filter((quote) => quote.status === 'SENT' && requiresApproval(quote.price, quote.discount))
-        .map((quote) => ({
-          id: quote.id,
-          title: `${quote.customer} · ${quote.model}`,
-          meta: `Chiết khấu ${((quote.discount / quote.price) * 100).toFixed(1)}% · ${quote.owner}`,
-          to: '/staff/sales/approvals',
-          badge: { label: 'Chờ duyệt', tone: 'danger' as const },
-        })),
-    };
-  }
-
-  if (role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER') {
-    return {
-      title: 'Khách cần gọi hôm nay',
-      sub: 'Ưu tiên theo điểm AI và thời gian chờ',
-      items: leads
-        .filter((lead) => lead.temperature === 'HOT')
-        .slice(0, 5)
-        .map((lead) => ({
-          id: lead.id,
-          title: lead.name,
-          meta: `${lead.interest} · ${lead.phone}`,
-          to: '/staff/sales/leads',
-          badge: { label: `Điểm ${lead.score}`, tone: lead.score >= 85 ? 'danger' : 'warn' },
-        })),
-    };
-  }
-
-  if (role === 'TECHNICIAN') {
-    return {
-      title: 'Hạng mục được giao',
-      sub: 'Cập nhật trạng thái ngay tại khoang',
-      items: jobCards
-        .filter((job) => job.tasks.some((task) => task.status === 'IN_PROGRESS'))
-        .slice(0, 5)
-        .map((job) => ({
-          id: job.id,
-          title: job.tasks[0].name,
-          meta: `${job.plate} · ${job.model}${job.bay ? ` · Khoang ${job.bay}` : ''}`,
-          to: '/staff/service/tasks',
-          badge: { label: 'Đang làm', tone: 'warn' },
-        })),
-    };
-  }
-
-  if (role === 'WAREHOUSE_STAFF') {
-    return {
-      title: 'Phiếu chờ xuất kho',
-      sub: 'Yêu cầu vật tư từ xưởng',
-      items: requisitions
-        .filter((item) => item.status === 'PENDING')
-        .map((item) => ({
-          id: item.id,
-          title: `${item.items.length} mã vật tư · ${item.plate}`,
-          meta: `${item.jobId} · ${item.model}`,
-          to: '/staff/parts/requisitions',
-          badge: { label: 'Chờ xuất', tone: 'warn' },
-        })),
-    };
-  }
-
-  if (role === 'VEHICLE_WAREHOUSE') {
-    return {
-      title: 'Xe chờ PDI',
-      sub: 'Kiểm tra trước khi bàn giao kinh doanh',
-      items: vehicles
-        .filter((vehicle) => vehicle.status === 'PDI')
-        .map((vehicle) => ({
-          id: vehicle.vin,
-          title: `${vehicle.model} · ${vehicle.version}`,
-          meta: `${vehicle.color} · ${vehicle.location}`,
-          to: '/staff/vehicle/vins',
-          badge: { label: 'PDI', tone: 'brand' },
-        })),
-    };
-  }
-
-  if (role === 'FINANCE_CASHIER') {
-    return {
-      title: 'Chờ xác nhận thanh toán',
-      sub: 'Cọc xe và quyết toán dịch vụ',
-      items: payments
-        .filter((payment) => payment.status === 'PENDING')
-        .map((payment) => ({
-          id: payment.id,
-          title: `${payment.customer} · ${formatCompact(payment.amount)}`,
-          meta: `${payment.type === 'DEPOSIT' ? 'Cọc xe' : 'Quyết toán'} · ${payment.ref}`,
-          to: '/staff/finance/queue',
-          badge: { label: 'Chờ thu', tone: 'danger' },
-        })),
-    };
-  }
-
-  const qcJobs = jobCards.filter((job) => job.status === 'QC_PENDING');
-  return {
-    title: 'Hàng chờ kiểm định QC',
-    sub: 'Xe đã hoàn tất thi công, chờ nghiệm thu',
-    items: qcJobs.map((job) => ({
-      id: job.id,
-      title: `${job.plate} · ${job.model}`,
-      meta: `Khoang ${job.bay ?? '—'} · ${job.tech ?? 'Chưa gán'}`,
-      to: '/staff/service/qc',
-      badge: { label: 'Chờ QC', tone: 'warn' },
-    })),
-  };
+  badge?: { label: string; tone: Tone };
 }
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const role = user?.roles[0];
-  const tasks = tasksForRole(role);
+  const roles = (user?.roles ?? []).map((item) => (item.startsWith('ROLE_') ? item.slice(5) : item));
+  const role = roles[0];
   const can = (permission: string) => user?.permissions.includes(permission) ?? false;
+  // BE chỉ mở /dashboard/summary cho cố vấn và quản đốc.
+  const canViewSummary = roles.some((item) => item === 'SERVICE_ADVISOR' || item === 'FOREMAN_QC');
 
-  const openJobs = jobCards.filter((job) => !['COMPLETED', 'CLOSED'].includes(job.status));
+  const jobsQuery = useQuery({
+    queryKey: ['staff-job-cards'],
+    queryFn: () => listStaffJobCards(),
+    staleTime: 30_000,
+  });
+  const baysQuery = useQuery({
+    queryKey: ['staff-service-bays'],
+    queryFn: () => getStaffServiceBays(),
+    staleTime: 30_000,
+  });
+  const technicianTasksQuery = useQuery({
+    queryKey: ['staff-technician-tasks'],
+    queryFn: () => listStaffTechnicianTasks(),
+    staleTime: 30_000,
+  });
+  const remindersQuery = useQuery({
+    queryKey: ['staff-maintenance-reminders'],
+    queryFn: () => listStaffMaintenanceReminders(),
+    staleTime: 60_000,
+  });
+  const summaryQuery = useQuery({
+    queryKey: ['staff-dashboard-summary'],
+    queryFn: () => getStaffDashboardSummary(),
+    enabled: canViewSummary,
+    staleTime: 60_000,
+  });
+
+  const jobs = jobsQuery.data ?? [];
+  const bays = [...(baysQuery.data ?? [])].sort((a, b) => a.id - b.id);
+  const loading = jobsQuery.isPending;
+
+  const openJobs = jobs.filter((job) => !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(job.status));
+  const inProgress = jobs.filter((job) => job.status === 'IN_PROGRESS').length;
+  const qcPending = jobs.filter((job) => job.status === 'QC_PENDING').length;
+  const qcPassed = jobs.filter((job) => job.status === 'QC_PASSED').length;
+  const paymentPending = jobs.filter((job) => job.status === 'PAYMENT_PENDING').length;
+  const waitingSettlement = jobs.filter((job) => job.status === 'QC_PASSED' || job.status === 'PAYMENT_PENDING');
+
   const busy = bays.filter((bay) => bay.status === 'BUSY').length;
-  const qc = bays.filter((bay) => bay.status === 'QC').length;
-  const done = bays.filter((bay) => bay.status === 'DONE').length;
-  const free = bays.filter((bay) => bay.status === 'FREE').length;
-  const occupancy = Math.round(((busy + qc) / bays.length) * 100);
-  const hotLeads = leads.filter((lead) => lead.temperature === 'HOT').length;
-  const belowMin = parts.filter((part) => part.stock <= part.min).length;
-  const revenue = payments
-    .filter((payment) => payment.type === 'SETTLEMENT' && payment.status === 'CONFIRMED')
-    .reduce((sum, payment) => sum + payment.amount, 0);
+  const free = bays.filter((bay) => bay.status === 'AVAILABLE').length;
+  const inactive = bays.filter((bay) => bay.status === 'INACTIVE').length;
+  const activeBays = bays.length - inactive;
+  const occupancy = activeBays > 0 ? Math.round((busy / activeBays) * 100) : 0;
+
+  const jobById = new Map(jobs.map((job) => [job.id, job]));
+
+  const tasks = ((): { title: string; sub: string; to: string; items: MyTask[] } => {
+    if (role === 'TECHNICIAN') {
+      const order: Record<string, number> = { IN_PROGRESS: 0, PAUSED: 1, DISPATCHED: 2, PENDING: 3 };
+      return {
+        title: 'Hạng mục được giao',
+        sub: 'Cập nhật trạng thái ngay tại khoang',
+        to: '/staff/service/tasks',
+        items: (technicianTasksQuery.data ?? [])
+          .filter((task) => task.status !== 'FINISHED')
+          .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9))
+          .slice(0, 5)
+          .map((task) => {
+            const job = jobById.get(task.jobCardId);
+            return {
+              id: task.id,
+              title: task.taskName,
+              meta: `${job?.jobCardNumber ?? '—'} · ${job?.vin ?? '—'}${task.bayNumber ? ` · ${task.bayNumber}` : ''}`,
+              to: `/staff/service/job-cards/${task.jobCardId}`,
+              badge: { label: statusOf(task.status).label, tone: statusOf(task.status).tone },
+            };
+          }),
+      };
+    }
+
+    if (role === 'FOREMAN_QC') {
+      return {
+        title: 'Hàng chờ kiểm định QC',
+        sub: 'Xe đã hoàn tất thi công, chờ nghiệm thu',
+        to: '/staff/service/qc',
+        items: jobs
+          .filter((job) => job.status === 'QC_PENDING')
+          .map((job) => ({
+            id: job.id,
+            title: `${job.jobCardNumber} · ${job.vin}`,
+            meta: `${job.bayNumber ?? 'Chưa xếp khoang'} · ${job.technicianNames?.join(', ') ?? 'Chưa gán KTV'}`,
+            to: `/staff/service/job-cards/${job.id}`,
+            badge: { label: 'Chờ QC', tone: 'warn' as const },
+          })),
+      };
+    }
+
+    return {
+      title: 'Xe chờ quyết toán & bàn giao',
+      sub: 'QC đạt → thu tiền → bàn giao → đóng hồ sơ',
+      to: '/staff/service/handover',
+      items: waitingSettlement.map((job) => ({
+        id: job.id,
+        title: `${job.jobCardNumber} · ${job.vin}`,
+        meta: `${job.bayNumber ?? 'Không khoang'} · ${job.technicianNames?.join(', ') ?? 'Chưa gán KTV'}`,
+        to: '/staff/service/handover',
+        badge: { label: statusOf(job.status).label, tone: statusOf(job.status).tone },
+      })),
+    };
+  })();
+
+  const reminderPriority: Record<string, number> = { OVERDUE: 0, DUE_SOON: 1, UPCOMING: 2 };
+  const reminders = [...(remindersQuery.data ?? [])]
+    .sort((a, b) => (reminderPriority[a.status] ?? 9) - (reminderPriority[b.status] ?? 9))
+    .slice(0, 5);
+
+  const queryError = jobsQuery.error ?? baysQuery.error ?? undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -178,7 +162,7 @@ export function DashboardPage() {
                 <CalendarClock size={15} /> Điều phối khoang
               </Link>
             ) : null}
-            {can('JOB_CARD_UPDATE') ? (
+            {can('APPOINTMENT_MANAGE') ? (
               <Link to="/staff/service/reception" className={buttonClass('primary')}>
                 <CarFront size={15} /> Tiếp nhận xe
               </Link>
@@ -187,36 +171,40 @@ export function DashboardPage() {
         }
       />
 
+      {queryError ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] font-semibold text-red-700">
+          {describeWorkshopError(queryError, 'Không tải được dữ liệu xưởng từ workshop-service.')}
+        </div>
+      ) : null}
+
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard
-          label="Doanh thu dịch vụ hôm nay"
-          value={formatCompact(revenue)}
-          delta={{ value: '8,4%' }}
-          hint="so với hôm qua"
-          icon={<CircleDollarSign size={15} />}
+          label="Lệnh sửa chữa đang mở"
+          value={loading ? '—' : openJobs.length}
+          hint={loading ? 'Đang tải…' : `${inProgress} đang thi công · ${qcPending} chờ QC`}
+          icon={<ClipboardCheck size={15} />}
           tone="brand"
         />
         <StatCard
-          label="Lệnh sửa chữa đang mở"
-          value={openJobs.length}
-          hint={`${jobCards.filter((job) => job.status === 'QC_PENDING').length} chờ QC`}
-          icon={<ClipboardCheck size={15} />}
+          label="Chờ kiểm định QC"
+          value={loading ? '—' : qcPending}
+          hint="Xe đã xong thi công"
+          icon={<Wrench size={15} />}
           tone="warn"
         />
         <StatCard
-          label="Lấp đầy khoang"
-          value={`${occupancy}%`}
-          hint={`${busy} thi công · ${free} khoang trống`}
-          delta={{ value: '4,2 điểm' }}
-          icon={<Wrench size={15} />}
-          tone="success"
+          label="Chờ quyết toán"
+          value={loading ? '—' : qcPassed + paymentPending}
+          hint={loading ? 'Đang tải…' : `${qcPassed} QC đạt · ${paymentPending} chờ thu tiền`}
+          icon={<CircleDollarSign size={15} />}
+          tone="danger"
         />
         <StatCard
-          label="Lead nóng"
-          value={hotLeads}
-          hint={`${belowMin} mã phụ tùng dưới định mức`}
-          icon={<Users size={15} />}
-          tone="danger"
+          label="Lấp đầy khoang"
+          value={baysQuery.isPending ? '—' : `${occupancy}%`}
+          hint={baysQuery.isPending ? 'Đang tải…' : `${busy} đang dùng · ${free} khoang trống`}
+          icon={<Gauge size={15} />}
+          tone="success"
         />
       </section>
 
@@ -227,14 +215,16 @@ export function DashboardPage() {
               title={tasks.title}
               sub={tasks.sub}
               action={
-                <Link to="/staff/service/job-cards" className="text-[11px] font-bold text-brand-600 hover:underline">
+                <Link to={tasks.to} className="text-[11px] font-bold text-brand-600 hover:underline">
                   Xem tất cả
                 </Link>
               }
             />
             <div className="divide-y divide-line/70">
               {tasks.items.length === 0 ? (
-                <p className="px-4 py-8 text-center text-[12px] text-muted">Không còn việc nào đang chờ.</p>
+                <p className="px-4 py-8 text-center text-[12px] text-muted">
+                  {loading ? 'Đang tải…' : 'Không còn việc nào đang chờ.'}
+                </p>
               ) : (
                 tasks.items.map((item) => (
                   <Link
@@ -256,8 +246,8 @@ export function DashboardPage() {
 
           <Card>
             <CardHead
-              title="Sơ đồ 25 khoang"
-              sub={`${busy} đang thi công · ${qc} chờ QC · ${done} hoàn tất · ${free} trống`}
+              title={`Sơ đồ ${bays.length || 25} khoang`}
+              sub={`${busy} đang thi công · ${free} trống · ${inactive} tạm ngưng`}
               action={
                 <Link to="/staff/service/kanban" className="text-[11px] font-bold text-brand-600 hover:underline">
                   Mở Kanban
@@ -265,21 +255,22 @@ export function DashboardPage() {
               }
             />
             <div className="grid grid-cols-5 gap-1.5 p-4 sm:grid-cols-10">
-              {bays.map((bay) => (
-                <Link
-                  key={bay.no}
-                  to="/staff/service/kanban"
-                  className={cn(
-                    'grid h-10 place-items-center rounded-lg border text-[10.5px] font-extrabold transition-transform hover:-translate-y-0.5',
-                    bay.status === 'BUSY' && 'border-brand-200 bg-brand-50 text-brand-700',
-                    bay.status === 'QC' && 'border-amber-200 bg-amber-50 text-amber-700',
-                    bay.status === 'DONE' && 'border-emerald-200 bg-emerald-50 text-emerald-700',
-                    bay.status === 'FREE' && 'border-line bg-white text-muted/70',
-                  )}
-                >
-                  {String(bay.no).padStart(2, '0')}
-                </Link>
-              ))}
+              {baysQuery.isPending
+                ? null
+                : bays.map((bay) => (
+                    <Link
+                      key={bay.id}
+                      to="/staff/service/kanban"
+                      className={cn(
+                        'grid h-10 place-items-center rounded-lg border text-[10.5px] font-extrabold transition-transform hover:-translate-y-0.5',
+                        bay.status === 'BUSY' && 'border-brand-200 bg-brand-50 text-brand-700',
+                        bay.status === 'AVAILABLE' && 'border-line bg-white text-muted/70',
+                        bay.status === 'INACTIVE' && 'border-line bg-mist text-muted/40',
+                      )}
+                    >
+                      {bay.bayNumber.replace('BAY-', '')}
+                    </Link>
+                  ))}
             </div>
             <div className="border-t border-line px-4 py-3">
               <Progress value={occupancy} />
@@ -292,22 +283,80 @@ export function DashboardPage() {
 
         <div className="flex flex-col gap-4">
           <Card>
-            <CardHead title="Hoạt động gần đây" sub="Toàn chi nhánh" />
+            <CardHead
+              title="Nhắc bảo dưỡng"
+              sub="Xe sắp đến hạn hoặc quá hạn mốc km"
+              action={
+                <Link to="/staff/service/maintenance" className="text-[11px] font-bold text-brand-600 hover:underline">
+                  Xem tất cả
+                </Link>
+              }
+            />
             <div className="flex flex-col gap-0.5 px-4 py-3">
-              {activities.slice(0, 6).map((activity) => (
-                <div key={activity.id} className="flex gap-2.5 py-2">
-                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-brand-500" />
-                  <div className="min-w-0">
-                    <p className="text-[11.5px] leading-snug text-ink-3">
-                      <span className="font-bold text-ink">{activity.who}</span> · {activity.action}{' '}
-                      <span className="text-muted">{activity.target}</span>
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-muted">{relativeTime(activity.at)}</p>
-                  </div>
-                </div>
-              ))}
+              {remindersQuery.isPending ? (
+                <p className="py-4 text-center text-[11.5px] text-muted">Đang tải…</p>
+              ) : reminders.length === 0 ? (
+                <p className="py-4 text-center text-[11.5px] text-muted">Chưa có xe nào cần nhắc.</p>
+              ) : (
+                reminders.map((reminder) => (
+                  <Link
+                    key={reminder.vin}
+                    to="/staff/service/maintenance"
+                    className="flex items-center justify-between gap-2 py-2 transition-colors hover:bg-mist/40"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[11.5px] font-bold text-ink">
+                        {reminder.customerName ?? `${reminder.model ?? 'Xe'} · ${reminder.licensePlate ?? reminder.vin}`}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10.5px] text-muted">
+                        {reminder.model ?? 'Xe'}
+                        {reminder.licensePlate ? ` · ${reminder.licensePlate}` : ''} · hạn{' '}
+                        {reminder.expectedDate ? formatDate(reminder.expectedDate) : '—'}
+                      </p>
+                    </div>
+                    <Badge tone={statusOf(reminder.status).tone}>{statusOf(reminder.status).label}</Badge>
+                  </Link>
+                ))
+              )}
             </div>
           </Card>
+
+          {canViewSummary ? (
+            <Card>
+              <CardHead title="Hiệu quả dịch vụ" sub="Toàn bộ dữ liệu xưởng" />
+              {summaryQuery.isPending ? (
+                <p className="px-4 py-5 text-center text-[11.5px] text-muted">Đang tải…</p>
+              ) : summaryQuery.isError ? (
+                <p className="px-4 py-5 text-center text-[11.5px] text-red-600">
+                  {describeWorkshopError(summaryQuery.error, 'Không tải được tổng hợp.')}
+                </p>
+              ) : summaryQuery.data ? (
+                <div className="grid grid-cols-2 gap-2 p-4">
+                  <div className="rounded-xl border border-line p-2.5">
+                    <p className="text-[10px] tracking-wide text-muted uppercase">Doanh thu</p>
+                    <p className="mt-0.5 font-extrabold tabular-nums text-ink">
+                      {formatVND(summaryQuery.data.totalRevenue)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-line p-2.5">
+                    <p className="text-[10px] tracking-wide text-muted uppercase">CSAT trung bình</p>
+                    <p className="mt-0.5 font-extrabold tabular-nums text-ink">
+                      {summaryQuery.data.csatCount > 0
+                        ? `${summaryQuery.data.averageCsat.toFixed(1)}/5`
+                        : 'Chưa có'}
+                      <span className="ml-1 text-[10px] font-semibold text-muted">
+                        {summaryQuery.data.csatCount} đánh giá
+                      </span>
+                    </p>
+                  </div>
+                  <div className="col-span-2 flex items-center justify-between rounded-xl border border-line p-2.5 text-[11px]">
+                    <span className="text-muted">Tổng lệnh sửa chữa</span>
+                    <span className="font-extrabold tabular-nums text-ink">{summaryQuery.data.totalJobCards}</span>
+                  </div>
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
 
           <Card>
             <CardHead title="Lối tắt" sub="Theo vai trò của bạn" />
@@ -320,14 +369,14 @@ export function DashboardPage() {
               ]
                 .filter((shortcut) => can(shortcut.permission))
                 .map((shortcut) => (
-                <Link
-                  key={shortcut.to}
-                  to={shortcut.to}
-                  className="flex items-center gap-2 rounded-xl border border-line px-2.5 py-2.5 text-[11.5px] font-bold text-ink transition-colors hover:border-ink/25 hover:bg-mist/60"
-                >
-                  <shortcut.icon size={14} className="text-muted" />
-                  {shortcut.label}
-                </Link>
+                  <Link
+                    key={shortcut.to}
+                    to={shortcut.to}
+                    className="flex items-center gap-2 rounded-xl border border-line px-2.5 py-2.5 text-[11.5px] font-bold text-ink transition-colors hover:border-ink/25 hover:bg-mist/60"
+                  >
+                    <shortcut.icon size={14} className="text-muted" />
+                    {shortcut.label}
+                  </Link>
                 ))}
             </div>
           </Card>
@@ -335,18 +384,20 @@ export function DashboardPage() {
           <div className="rounded-2xl bg-ink p-4 text-white">
             <p className="text-[10px] font-extrabold tracking-[0.16em] text-white/50 uppercase">Nhắc việc</p>
             <p className="mt-1.5 text-[13px] leading-snug font-bold">
-              {jobCards.filter((job) => job.status === 'PAYMENT_PENDING').length} xe đã QC xong nhưng chưa quyết toán.
+              {paymentPending} xe đã QC xong nhưng chưa quyết toán.
             </p>
             <p className="mt-1 text-[11px] text-white/60">Liên hệ thu quỹ để kịp bàn giao trong ngày.</p>
             <Link
-              to="/staff/finance/queue"
+              to="/staff/service/handover"
               className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-extrabold text-ink"
             >
-              Mở hàng chờ <ArrowUpRight size={12} />
+              Mở quyết toán <ArrowUpRight size={12} />
             </Link>
           </div>
         </div>
       </section>
+
+      <p className="text-[10.5px] text-muted">Dữ liệu thật từ workshop-service · tự làm mới mỗi 30 giây.</p>
     </div>
   );
 }

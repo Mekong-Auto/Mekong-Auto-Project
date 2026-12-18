@@ -8,7 +8,7 @@
 #   - Snapshots live devops/{caddy,docker,monitoring} BEFORE syncing stage files
 #   - Normalizes LF & permissions, computes .last_sql_checksum (excl. upgrades/)
 #   - Keeps GHCR token out of CLI args (--ghcr-token-stdin) & logs out in EXIT
-#   - Waits for all 9 app + 3 monitoring containers healthy, auto-heals cAdvisor
+#   - Waits for all 12 app + 3 monitoring containers healthy, auto-heals cAdvisor
 #   - Reloads Caddy, Prometheus, Blackbox Exporter & Grafana provisioning
 #   - Runs smoke-test-linux.sh; on FAIL alerts via Gmail & rolls back configs + tag
 # =============================================================================
@@ -422,7 +422,11 @@ else
 fi
 
 echo "=== [5/7] Starting containers with IMAGE_TAG=${NEW_TAG} ==="
-"${COMPOSE_RUN_CMD[@]}" up -d --no-build --remove-orphans
+if ! "${COMPOSE_RUN_CMD[@]}" up -d --no-build --remove-orphans; then
+  echo "=== Diagnostic: last 80 lines of mekong-database-init logs ===" >&2
+  docker logs --tail 80 mekong-database-init 2>&1 || true
+  exit 1
+fi
 
 if [[ "$SHOULD_RUN_DB_INIT" -eq 1 && ! -f "$SQL_CHECKSUM_FILE" ]] || [[ "$SHOULD_RUN_DB_INIT" -eq 1 && "$NEW_SQL_CHECKSUM" != "$(tr -d '\r\n' < "$SQL_CHECKSUM_FILE" 2>/dev/null || true)" ]]; then
   printf '%s\n' "$NEW_SQL_CHECKSUM" > "$SQL_CHECKSUM_FILE"
@@ -433,8 +437,10 @@ REQUIRED_HEALTHY_CONTAINERS=(
   mekong-api-gateway
   mekong-identity-service
   mekong-sales-service
+  mekong-vehicle-service
   mekong-parts-service
   mekong-workshop-service
+  mekong-finance-service
   mekong-ai-service
   mekong-customer-portal
   mekong-staff-portal
@@ -456,7 +462,7 @@ for i in $(seq 1 48); do
   done
 
   if [[ "${#not_ready[@]}" -eq 0 ]]; then
-    echo "All 10 app + 3 monitoring containers healthy after $((i * 5))s."
+    echo "All 12 app + 3 monitoring containers healthy after $((i * 5))s."
     READY=1
     break
   fi

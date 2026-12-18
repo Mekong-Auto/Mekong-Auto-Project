@@ -22,7 +22,7 @@
 
 - Hàng chờ duyệt dùng `GET /api/v1/sales/quotations` và các thao tác `POST .../{id}/approve` / `POST .../{id}/reject`; yêu cầu quyền trưởng phòng. Giao diện không tự đặt ngưỡng chiết khấu.
 - Danh sách giữ VIN dùng `GET /api/v1/sales/vin-reservations`; tạo mới dùng `POST` với Lead, báo giá đã duyệt, VIN và `STOCK_HOLD`. Hủy dùng `POST .../{id}/cancel`; gia hạn 60 phút dùng `POST .../{id}/extend` và chỉ dành cho trưởng phòng.
-- Backend kiểm tra VIN có sẵn trong kho, khớp phiên bản báo giá và chưa được giữ/gắn hợp đồng. API hiện chưa cung cấp danh sách VIN còn trống; do đó FE yêu cầu Sale nhập VIN 17 ký tự, sau đó để backend xác thực. Không có dữ liệu VIN mẫu hoặc kết quả giả ở giao diện.
+- FE tải xe/VIN từ `GET /api/v1/sales/vin-reservations/inventory` để Sale chọn VIN thực; backend trả trạng thái khả dụng, phiên bản và màu xe. Khi tạo phiếu, backend vẫn kiểm tra báo giá, Lead, trạng thái xe, trùng VIN và hợp đồng hiện có. Hỗ trợ giữ xe có sẵn (`STOCK_HOLD`) và xe đang về (`PRE_ORDER_INCOMING`).
 - Xác nhận tiền cọc không nằm trong thao tác tạo phiếu giữ VIN; UI chỉ thể hiện trạng thái chờ cọc và không giả lập xác nhận thanh toán.
 
 ## Luồng tạo hợp đồng trên FE
@@ -78,4 +78,4 @@ Staff Portal Nginx gửi `no-cache` cho trang SPA và chỉ bật cache dài h�
 - 18/12/2026: Mở rộng trang tạo hợp đồng thành 7 nhóm thông tin; build Staff Portal, lint và kiểm thử dịch vụ hợp đồng thành công.
 - 18/12/2026: Đổi thứ tự chọn thành khách hàng → báo giá đã duyệt của khách → VIN đang giữ; điều kiện kiểm tra báo giá, Lead và VIN vẫn giữ nguyên.
 - 18/12/2026: Xác định cổng `5174` đang chạy bằng container Docker dùng bundle tĩnh cũ; rebuild/recreate `mekong-staff-portal`, đặt header chống cache cho SPA entry và xác nhận route tạo hợp đồng trả HTTP 200 với bundle mới.
-- 18/12/2026: Nối `/staff/sales/approvals` và `/staff/sales/vin-holds` với Sales API; thay dữ liệu mock bằng danh sách thật, thêm duyệt/từ chối báo giá và tạo/hủy/gia hạn phiếu VIN theo quyền. Sale nhập VIN để backend kiểm tra vì API chưa có endpoint liệt kê VIN trống. Build/lint Staff Portal và 3 test dịch vụ VIN đạt; rebuild container, xác nhận `localhost:5174` trả HTTP 200 và container healthy.
+- 18/12/2026: Nối `/staff/sales/approvals` và `/staff/sales/vin-holds` với Sales API; thay dữ liệu mock bằng danh sách thật, thêm duyệt/từ chối báo giá và tạo/hủy/gia hạn phiếu VIN theo quyền. Trang giữ VIN tải tồn kho thật để Sale chọn VIN và loại giữ phù hợp. Build/lint Staff Portal và test liên quan đạt; rebuild container và xác nhận `localhost:5174` trả HTTP 200, container healthy.

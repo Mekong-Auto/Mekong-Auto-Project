@@ -8,9 +8,11 @@ import com.mekong.sales.client.LicenseImageStorage.StoredImageMetadata;
 import com.mekong.sales.dto.response.LicenseImageUploadResponse;
 import com.mekong.sales.entity.Lead;
 import com.mekong.sales.entity.LeadStatus;
+import com.mekong.sales.entity.TestDriveAppointment;
 import com.mekong.sales.exception.LeadNotFoundException;
 import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.repository.LeadRepository;
+import com.mekong.sales.repository.TestDriveRepository;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import com.mekong.sales.service.LicenseImageValidationPolicy.ValidatedLicenseImage;
@@ -35,6 +37,7 @@ public class TestDriveLicenseImageService {
     private static final String IMAGE_PATH_PREFIX = IMAGE_NAMESPACE + "/";
 
     private final LeadRepository leads;
+    private final TestDriveRepository appointments;
     private final CurrentActorProvider actors;
     private final ObjectProvider<LicenseImageStorage> storageProvider;
     private final LicenseImageValidationPolicy validationPolicy;
@@ -46,7 +49,19 @@ public class TestDriveLicenseImageService {
             ObjectProvider<LicenseImageStorage> storageProvider,
             LicenseImageValidationPolicy validationPolicy,
             @Value("${sales.license-storage.public-origin:}") String publicOrigin) {
+        this(leads, null, actors, storageProvider, validationPolicy, publicOrigin);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TestDriveLicenseImageService(
+            LeadRepository leads,
+            TestDriveRepository appointments,
+            CurrentActorProvider actors,
+            ObjectProvider<LicenseImageStorage> storageProvider,
+            LicenseImageValidationPolicy validationPolicy,
+            @Value("${sales.license-storage.public-origin:}") String publicOrigin) {
         this.leads = leads;
+        this.appointments = appointments;
         this.actors = actors;
         this.storageProvider = storageProvider;
         this.validationPolicy = validationPolicy;
@@ -103,20 +118,79 @@ public class TestDriveLicenseImageService {
         }
     }
 
+    public StoredImageContent openAppointmentImage(UUID appointmentId) {
+        CurrentActor actor = actors.current();
+        requireReadRole(actor);
+        if (appointments == null) {
+            throw new TestDriveException(404, "TEST_DRIVE_NOT_FOUND");
+        }
+
+        Optional<TestDriveAppointment> apptOpt = isStaffOnly(actor)
+                ? appointments.findByIdAndSalesStaffId(appointmentId, actor.userId())
+                : appointments.findById(appointmentId);
+        TestDriveAppointment appointment = apptOpt
+                .orElseThrow(() -> new TestDriveException(404, "TEST_DRIVE_NOT_FOUND"));
+
+        ManagedImageRef ref = parseAndValidateManagedUrl(
+                appointment.getLeadId(), appointment.getLicenseImageUrl(), true);
+
+        LicenseImageStorage storage = requireStorage();
+        try {
+            return storage.openRead(ref.leadId(), ref.imageId());
+        } catch (StorageNotFoundException ex) {
+            throw new TestDriveException(404, "TEST_DRIVE_LICENSE_IMAGE_NOT_FOUND");
+        } catch (StorageUnavailableException ex) {
+            throw storageUnavailable();
+        }
+    }
+
     public void verifyManagedImageIfApplicable(UUID leadId, String licenseImageUrl) {
-        if (licenseImageUrl == null || licenseImageUrl.isBlank()) {
+        ManagedImageRef ref = parseAndValidateManagedUrl(leadId, licenseImageUrl, false);
+        if (ref == null) {
             return;
+        }
+
+        LicenseImageStorage storage = requireStorage();
+        StoredImageMetadata metadata;
+        try {
+            metadata = storage.stat(ref.leadId(), ref.imageId());
+        } catch (StorageNotFoundException ex) {
+            throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_NOT_FOUND");
+        } catch (StorageUnavailableException ex) {
+            throw storageUnavailable();
+        }
+
+        if (metadata == null
+                || metadata.sizeBytes() <= 0
+                || (!LicenseImageValidationPolicy.JPEG.equals(metadata.contentType())
+                        && !LicenseImageValidationPolicy.PNG.equals(metadata.contentType()))) {
+            throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_INVALID");
+        }
+    }
+
+    private ManagedImageRef parseAndValidateManagedUrl(UUID leadId, String licenseImageUrl, boolean requireManaged) {
+        if (licenseImageUrl == null || licenseImageUrl.isBlank()) {
+            if (requireManaged) {
+                throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_INVALID");
+            }
+            return null;
         }
         URI uri;
         try {
             uri = URI.create(licenseImageUrl);
         } catch (IllegalArgumentException ex) {
-            return;
+            if (requireManaged) {
+                throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_INVALID");
+            }
+            return null;
         }
 
         String rawPath = uri.getRawPath();
         if (!isManagedNamespace(rawPath)) {
-            return;
+            if (requireManaged) {
+                throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_EXTERNAL_URL_UNSUPPORTED");
+            }
+            return null;
         }
 
         String origin = requireHttpsPublicOrigin();
@@ -150,23 +224,10 @@ public class TestDriveLicenseImageService {
         if (!leadId.equals(urlLeadId)) {
             throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_LEAD_MISMATCH");
         }
+        return new ManagedImageRef(urlLeadId, imageId);
+    }
 
-        LicenseImageStorage storage = requireStorage();
-        StoredImageMetadata metadata;
-        try {
-            metadata = storage.stat(urlLeadId, imageId);
-        } catch (StorageNotFoundException ex) {
-            throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_NOT_FOUND");
-        } catch (StorageUnavailableException ex) {
-            throw storageUnavailable();
-        }
-
-        if (metadata == null
-                || metadata.sizeBytes() <= 0
-                || (!LicenseImageValidationPolicy.JPEG.equals(metadata.contentType())
-                        && !LicenseImageValidationPolicy.PNG.equals(metadata.contentType()))) {
-            throw new TestDriveException(422, "TEST_DRIVE_LICENSE_IMAGE_INVALID");
-        }
+    private record ManagedImageRef(UUID leadId, UUID imageId) {
     }
 
     private LicenseImageStorage requireStorage() {

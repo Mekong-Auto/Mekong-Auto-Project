@@ -16,7 +16,9 @@ on:
       - 'backend/parts-service/Dockerfile'
       - 'backend/sales-service/Dockerfile'
       - 'backend/sales-service/Dockerfile.dockerignore'
+      - 'backend/vehicle-service/Dockerfile'
       - 'backend/workshop-service/Dockerfile'
+      - 'backend/finance-service/Dockerfile'
       - 'frontend/.dockerignore'
       - 'frontend/Dockerfile'
       - 'frontend/package.json'
@@ -43,7 +45,9 @@ on:
       - 'backend/parts-service/Dockerfile'
       - 'backend/sales-service/Dockerfile'
       - 'backend/sales-service/Dockerfile.dockerignore'
+      - 'backend/vehicle-service/Dockerfile'
       - 'backend/workshop-service/Dockerfile'
+      - 'backend/finance-service/Dockerfile'
       - 'frontend/.dockerignore'
       - 'frontend/Dockerfile'
       - 'frontend/package.json'
@@ -169,7 +173,9 @@ jobs:
               pathlib.Path("backend/identity-service/Dockerfile"),
               pathlib.Path("backend/parts-service/Dockerfile"),
               pathlib.Path("backend/sales-service/Dockerfile"),
+              pathlib.Path("backend/vehicle-service/Dockerfile"),
               pathlib.Path("backend/workshop-service/Dockerfile"),
+              pathlib.Path("backend/finance-service/Dockerfile"),
               pathlib.Path("frontend/Dockerfile"),
               pathlib.Path("devops/docker/frontend.server.Dockerfile"),
               pathlib.Path("devops/docker/mobile-web.server.Dockerfile"),

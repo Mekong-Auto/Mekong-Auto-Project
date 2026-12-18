@@ -20,7 +20,9 @@ ALL_SERVICES: tuple[str, ...] = (
     "identity-service",
     "parts-service",
     "sales-service",
+    "vehicle-service",
     "workshop-service",
+    "finance-service",
     "customer-portal",
     "staff-portal",
     "admin-portal",
@@ -32,7 +34,9 @@ JAVA_DOCKER_SERVICES: tuple[str, ...] = (
     "identity-service",
     "parts-service",
     "sales-service",
+    "vehicle-service",
     "workshop-service",
+    "finance-service",
 )
 
 ALL_MAVEN_MODULES: tuple[str, ...] = (
@@ -59,7 +63,9 @@ BACKEND_NON_MAVEN_FILES: frozenset[str] = frozenset(
 ALL_HIBERNATE_SERVICES: tuple[str, ...] = (
     "identity-service",
     "sales-service",
+    "vehicle-service",
     "workshop-service",
+    "finance-service",
 )
 
 DOCKER_CI_DEFINITIONS: dict[str, dict[str, str]] = {
@@ -93,10 +99,22 @@ DOCKER_CI_DEFINITIONS: dict[str, dict[str, str]] = {
         "dockerfile": "./backend/sales-service/Dockerfile",
         "build_args": "",
     },
+    "vehicle-service": {
+        "service": "vehicle-service",
+        "context": "./backend",
+        "dockerfile": "./backend/vehicle-service/Dockerfile",
+        "build_args": "",
+    },
     "workshop-service": {
         "service": "workshop-service",
         "context": "./backend",
         "dockerfile": "./backend/workshop-service/Dockerfile",
+        "build_args": "",
+    },
+    "finance-service": {
+        "service": "finance-service",
+        "context": "./backend",
+        "dockerfile": "./backend/finance-service/Dockerfile",
         "build_args": "",
     },
     "customer-portal": {
@@ -163,10 +181,22 @@ CD_DEFINITIONS: dict[str, dict[str, str]] = {
         "dockerfile": "./backend/sales-service/Dockerfile",
         "build_args": "",
     },
+    "vehicle-service": {
+        "service": "vehicle-service",
+        "context": "./backend",
+        "dockerfile": "./backend/vehicle-service/Dockerfile",
+        "build_args": "",
+    },
     "workshop-service": {
         "service": "workshop-service",
         "context": "./backend",
         "dockerfile": "./backend/workshop-service/Dockerfile",
+        "build_args": "",
+    },
+    "finance-service": {
+        "service": "finance-service",
+        "context": "./backend",
+        "dockerfile": "./backend/finance-service/Dockerfile",
         "build_args": "",
     },
     "customer-portal": {
@@ -235,10 +265,16 @@ CD_DEFINITIONS: dict[str, dict[str, str]] = {
         "dockerfile": "./devops/docker/mobile-web.server.Dockerfile",
         "build_args": "\n".join(
             [
-                "EXPO_PUBLIC_USE_MOCK_API=true",
-                "EXPO_PUBLIC_USE_MOCK_SOCKET=true",
-                "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",
-                "EXPO_PUBLIC_WS_URL=wss://api.mekongauto3s.id.vn/ws/service-progress",
+                "EXPO_PUBLIC_USE_MOCK_API=false",
+                "EXPO_PUBLIC_USE_MOCK_SOCKET=false",
+                "EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API=true",
+                "EXPO_PUBLIC_USE_WORKSHOP_TECH_API=true",
+                "EXPO_PUBLIC_API_BASE_URL=https://app.mekongauto3s.id.vn/api/v1",
+                "EXPO_PUBLIC_WORKSHOP_SERVICE_URL=https://app.mekongauto3s.id.vn/api/v1",
+                "EXPO_PUBLIC_WS_URL=wss://app.mekongauto3s.id.vn/ws/service-progress",
+                "EXPO_PUBLIC_WORKSHOP_ADVISOR_ID=11111111-1111-4111-8111-111111111106",
+                "EXPO_PUBLIC_WORKSHOP_FOREMAN_ID=11111111-1111-4111-8111-111111111107",
+                "EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID=11111111-1111-4111-8111-111111111108",
             ]
         ),
     },
@@ -717,6 +753,18 @@ def evaluate_db_ci(
             picked.add("sales-service")
 
         if (
+            f.startswith("backend/vehicle-service/src/main/")
+            or f == "backend/vehicle-service/pom.xml"
+            or f == "Data Mekong-Auto/postgresql/02_vehicle.sql"
+            or (
+                f.startswith("Data Mekong-Auto/postgresql/migrations/")
+                and "vehicle" in f
+                and "workshop" not in f
+            )
+        ):
+            picked.add("vehicle-service")
+
+        if (
             f.startswith("backend/workshop-service/src/main/")
             or f == "backend/workshop-service/pom.xml"
             or f == "Data Mekong-Auto/postgresql/04_workshop.sql"
@@ -727,6 +775,17 @@ def evaluate_db_ci(
             )
         ):
             picked.add("workshop-service")
+
+        if (
+            f.startswith("backend/finance-service/src/main/")
+            or f == "backend/finance-service/pom.xml"
+            or f == "Data Mekong-Auto/postgresql/06_finance.sql"
+            or (
+                f.startswith("Data Mekong-Auto/postgresql/migrations/")
+                and "finance" in f
+            )
+        ):
+            picked.add("finance-service")
 
     selected = [svc for svc in ALL_HIBERNATE_SERVICES if svc in picked]
     return {"hibernate_services": selected}
@@ -1026,6 +1085,22 @@ class DetectChangedServicesSelfTest(unittest.TestCase):
         )
         self.assertEqual(
             evaluate_db_ci(
+                ["Data Mekong-Auto/postgresql/migrations/039_vehicle_pdi_sync_guard.sql"],
+                "pull_request",
+                True,
+            )["hibernate_services"],
+            ["vehicle-service"],
+        )
+        self.assertEqual(
+            evaluate_db_ci(
+                ["Data Mekong-Auto/postgresql/migrations/029_finance_sales_receipts.sql"],
+                "pull_request",
+                True,
+            )["hibernate_services"],
+            ["sales-service", "finance-service"],
+        )
+        self.assertEqual(
+            evaluate_db_ci(
                 ["devops/docker/database-init.sh"],
                 "pull_request",
                 True,
@@ -1145,7 +1220,11 @@ class DetectChangedServicesSelfTest(unittest.TestCase):
             by_name["admin-portal"]["build_args"],
         )
         self.assertIn(
-            "EXPO_PUBLIC_API_BASE_URL=https://api.mekongauto3s.id.vn/api/v1",
+            "EXPO_PUBLIC_USE_MOCK_API=false",
+            by_name["mobile-web"]["build_args"],
+        )
+        self.assertIn(
+            "EXPO_PUBLIC_API_BASE_URL=https://app.mekongauto3s.id.vn/api/v1",
             by_name["mobile-web"]["build_args"],
         )
 

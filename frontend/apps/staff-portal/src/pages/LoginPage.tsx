@@ -13,6 +13,9 @@ const DEMO_ACCOUNTS = [
   { label: 'Thủ kho xe (PDI)', username: 'vehicle.wh', role: 'VEHICLE_WAREHOUSE' },
   { label: 'Thủ kho phụ tùng', username: 'parts.wh', role: 'WAREHOUSE_STAFF' },
   { label: 'Kế toán / Thủ quỹ', username: 'finance.cashier', role: 'FINANCE_CASHIER' },
+  { label: 'Quản trị hệ thống', username: 'admin.system', role: 'SYSTEM_ADMIN' },
+  { label: 'Tổng giám đốc', username: 'gm.director', role: 'GENERAL_MANAGER' },
+  { label: 'Quản lý bán xe', username: 'sales.manager', role: 'SALES_MANAGER' },
 ];
 
 export function LoginPage() {
@@ -123,7 +126,7 @@ export function LoginPage() {
         <div className="w-full max-w-sm">
           <h2 className="text-2xl font-extrabold text-ink">Đăng nhập nhân sự</h2>
           <p className="mt-1.5 text-[13px] text-muted">
-            Sử dụng tài khoản nội bộ được cấp qua API Gateway (:8080).
+            Sử dụng tài khoản nội bộ được cấp bởi quản trị hệ thống.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">

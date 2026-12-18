@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.client.VehicleInfo;
+import com.mekong.sales.client.WorkshopSummarySnapshot;
 import com.mekong.sales.dto.request.HandoverDetails;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.exception.HandoverException;
@@ -39,7 +40,10 @@ class VehicleHandoverServiceTest {
     private final UUID reservationId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
     private final ContractRepository contracts = mock(ContractRepository.class);
+    private final ContractItemRepository contractItems = mock(ContractItemRepository.class);
     private final VehicleHandoverRepository handovers = mock(VehicleHandoverRepository.class);
+    private final PreDeliveryAccessoryRequestRepository accessoryRequests = mock(PreDeliveryAccessoryRequestRepository.class);
+    private final PreDeliveryAccessoryItemRepository accessoryItems = mock(PreDeliveryAccessoryItemRepository.class);
     private final VinReservationRepository reservations = mock(VinReservationRepository.class);
     private final CustomerRepository customers = mock(CustomerRepository.class);
     private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
@@ -47,7 +51,8 @@ class VehicleHandoverServiceTest {
     private final ObjectProvider<VehicleClient> provider = mock();
     private final EntityManager em = mock(EntityManager.class);
     private final VehicleHandoverService service = new VehicleHandoverService(
-            contracts, handovers, reservations, customers, actors, provider, em, CLOCK);
+            contracts, contractItems, handovers, accessoryRequests, accessoryItems,
+            reservations, customers, actors, provider, em, CLOCK);
     private final VinReservation reservation = new VinReservation(VIN, UUID.randomUUID(), UUID.randomUUID(), owner,
             VinHoldType.STOCK_HOLD, OffsetDateTime.ofInstant(NOW.plusSeconds(60), ZoneOffset.UTC));
     private final SalesContract contract = new SalesContract("HDMB-2026-TEST", reservation, customerId,
@@ -75,6 +80,9 @@ class VehicleHandoverServiceTest {
         when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
         when(provider.getIfAvailable()).thenReturn(client);
         when(handovers.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of());
+        when(accessoryItems.existsBySalesRequestIdInAndMandatoryBeforeHandoverTrue(any())).thenReturn(false);
+        when(contractItems.findByContractIdOrderByIdAsc(contractId)).thenReturn(java.util.List.of());
     }
 
     @ParameterizedTest
@@ -191,10 +199,23 @@ class VehicleHandoverServiceTest {
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
         when(client.findByVin(VIN)).thenReturn(Optional.empty());
         assertCode(() -> service.complete(id), 422, "HANDOVER_PDI_DATA_MISSING");
+        when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo("MR2KUAAG4N0040999", "SOLD", "PASSED", 1, 1)));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_PDI_DATA_MISSING");
         when(client.findByVin(VIN)).thenThrow(TestDriveException.vehicleUnavailable());
+        assertCode(() -> service.complete(id), 503, "VEHICLE_SERVICE_UNAVAILABLE");
+        when(provider.getIfAvailable()).thenReturn(null);
         assertCode(() -> service.complete(id), 503, "VEHICLE_SERVICE_UNAVAILABLE");
         assertThat(contract.isPdiPassedSnapshot()).isFalse();
         verify(handovers, never()).saveAndFlush(any());
+    }
+
+    @Test void completeRejectsUnderpaidContract() {
+        ReflectionTestUtils.setField(contract, "contractStatus", ContractStatus.DEPOSITED);
+        ReflectionTestUtils.setField(contract, "paidAmount", new BigDecimal("500000000.00"));
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_CONTRACT_NOT_FULLY_PAID");
+        verify(handovers, never()).saveAndFlush(any());
+        verifyNoInteractions(client);
     }
 
     @ParameterizedTest
@@ -204,9 +225,10 @@ class VehicleHandoverServiceTest {
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
         when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 1, 1)));
         var response = service.complete(id);
-        var order = inOrder(contracts, handovers, reservations, client, em);
+        var order = inOrder(contracts, handovers, accessoryRequests, reservations, client, em);
         order.verify(contracts).lockById(contractId);
         order.verify(handovers).lockByContractId(contractId);
+        order.verify(accessoryRequests).lockAllByContractId(contractId);
         order.verify(reservations).lockById(reservationId);
         order.verify(client).findByVin(VIN);
         order.verify(contracts).flush();
@@ -240,6 +262,172 @@ class VehicleHandoverServiceTest {
         var completed = service.complete(id);
         assertThat(completed.status()).isEqualTo(HandoverStatus.COMPLETED);
         assertThat(contract.getSignedAt()).isNull();
+    }
+
+    @Test void completeBlockedWhenActiveAccessoryRequestNotReady() {
+        var req = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, "sha256:abc", owner);
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(req));
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORIES_NOT_READY");
+
+        req.markSubmitted();
+        ReflectionTestUtils.setField(req, "workshopConfirmation",
+                new WorkshopSummarySnapshot.ConfirmationSummary("CONFIRMED", UUID.randomUUID(), OffsetDateTime.now(),
+                        null, null, "OK", null));
+        ReflectionTestUtils.setField(req, "workshopExecutionStatus", "COMPLETED");
+        ReflectionTestUtils.setField(req, "mandatoryItemsCompleted", true);
+        ReflectionTestUtils.setField(req, "qcStatus", "PASSED");
+        ReflectionTestUtils.setField(req, "jobCardId", UUID.randomUUID());
+        ReflectionTestUtils.setField(req, "qcInspectionId", UUID.randomUUID());
+        ReflectionTestUtils.setField(req, "qcInspectedAt", OffsetDateTime.now());
+        ReflectionTestUtils.setField(req, "verifiedVersion", 1);
+        ReflectionTestUtils.setField(req, "verifiedWorkItemsHash", "sha256:mismatch");
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORIES_NOT_READY");
+
+        // Missing jobCardId even when QC and hash match -> must still block
+        ReflectionTestUtils.setField(req, "verifiedWorkItemsHash", "sha256:abc");
+        ReflectionTestUtils.setField(req, "jobCardId", null);
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORIES_NOT_READY");
+
+        verify(reservations, never()).lockById(any());
+    }
+
+    @Test void completeBlockedWhenCancelledOrMissingDetailsWithAccessoryContractItem() {
+        var cancelled = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, "sha256:abc", owner);
+        cancelled.markCancelledLocal("Khach huy");
+        var accessoryItem = SalesContractItem.snapshot(
+                contractId, ContractItemType.ACCESSORY, "Tong phu kien theo bao gia",
+                1, new BigDecimal("10000000.00"), BigDecimal.ZERO.setScale(2), new BigDecimal("10000000.00"));
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(cancelled));
+        when(contractItems.findByContractIdOrderByIdAsc(contractId)).thenReturn(java.util.List.of(accessoryItem));
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+        verify(reservations, never()).lockById(any());
+    }
+
+    @Test void completeBlockedWhenCancelledCameraReplacedOnlyByReadyFloorMat() {
+        var cancelled = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, "sha256:cam", owner);
+        cancelled.markCancelledLocal("Huy nhung camera bat buoc");
+        var replacement = readyAccessoryRequest("sha256:mat");
+
+        var camItem = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), cancelled.getId(), 1, "ACC-CAM-01", "Camera 360", 1, true);
+        var matItem = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), replacement.getId(), 1, "ACC-MAT-01", "Tham san", 1, true);
+
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(replacement, cancelled));
+        when(accessoryItems.findBySalesRequestIdIn(any())).thenReturn(java.util.List.of(camItem, matItem));
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+        verify(reservations, never()).lockById(any());
+    }
+
+    @Test void completeBlockedWhenReplacementReducesQuantityOrDropsMandatoryFlag() {
+        var cancelled = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, "sha256:cam2", owner);
+        cancelled.markCancelledLocal("Huy nhung camera x2 bat buoc");
+        var replacement = readyAccessoryRequest("sha256:cam1");
+
+        var priorCam = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), cancelled.getId(), 1, "ACC-CAM-01", "Camera", 2, true);
+        var reducedCam = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), replacement.getId(), 1, "ACC-CAM-01", "Camera", 1, true);
+
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(replacement, cancelled));
+        when(accessoryItems.findBySalesRequestIdIn(any())).thenReturn(java.util.List.of(priorCam, reducedCam));
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+
+        var nonMandatoryCam = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), replacement.getId(), 1, "ACC-CAM-01", "Camera", 2, false);
+        when(accessoryItems.findBySalesRequestIdIn(any())).thenReturn(java.util.List.of(priorCam, nonMandatoryCam));
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+        verify(reservations, never()).lockById(any());
+    }
+
+    @Test void completeSucceedsWhenReplacementRequestCoversPriorMandatoryItemsAndIsReady() {
+        var cancelled = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, "sha256:cam", owner);
+        cancelled.markCancelledLocal("Huy de lap lai");
+        var replacement = readyAccessoryRequest("sha256:cam-mat");
+
+        var priorCam = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), cancelled.getId(), 1, "ACC-CAM-01", "Camera 360", 1, true);
+        var newCam = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), replacement.getId(), 1, "ACC-CAM-01", "Camera 360", 1, true);
+        var newMat = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), replacement.getId(), 1, "ACC-MAT-01", "Tham san", 1, true);
+
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(replacement, cancelled));
+        when(accessoryItems.findBySalesRequestIdIn(any())).thenReturn(java.util.List.of(priorCam, newCam, newMat));
+        when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 1, 1)));
+
+        assertThat(service.complete(id).status()).isEqualTo(HandoverStatus.COMPLETED);
+    }
+
+    private PreDeliveryAccessoryRequest readyAccessoryRequest(String hash) {
+        var req = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, hash, owner);
+        req.markSubmitted();
+        ReflectionTestUtils.setField(req, "workshopConfirmation",
+                new WorkshopSummarySnapshot.ConfirmationSummary("CONFIRMED", UUID.randomUUID(), OffsetDateTime.now(),
+                        null, null, "OK", null));
+        ReflectionTestUtils.setField(req, "workshopExecutionStatus", "COMPLETED");
+        ReflectionTestUtils.setField(req, "mandatoryItemsCompleted", true);
+        ReflectionTestUtils.setField(req, "qcStatus", "PASSED");
+        ReflectionTestUtils.setField(req, "jobCardId", UUID.randomUUID());
+        ReflectionTestUtils.setField(req, "qcInspectionId", UUID.randomUUID());
+        ReflectionTestUtils.setField(req, "qcInspectedAt", OffsetDateTime.now());
+        ReflectionTestUtils.setField(req, "verifiedVersion", 1);
+        ReflectionTestUtils.setField(req, "verifiedWorkItemsHash", hash);
+        return req;
+    }
+
+    @Test void completeBlockedWhenCancelledFreeMandatoryAccessoryRequestExists() {
+        var cancelled = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-FREE-01", null, null, "sha256:free", owner);
+        cancelled.markCancelledLocal("Huy nhung hop dong co phu kien tang kem bat buoc");
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(cancelled));
+        when(contractItems.findByContractIdOrderByIdAsc(contractId)).thenReturn(java.util.List.of());
+        when(accessoryItems.existsBySalesRequestIdInAndMandatoryBeforeHandoverTrue(java.util.List.of(cancelled.getId())))
+                .thenReturn(true);
+
+        assertCode(() -> service.complete(id), 422, "HANDOVER_ACCESSORY_OBLIGATION_UNFULFILLED");
+        verify(reservations, never()).lockById(any());
+    }
+
+    @Test void completeSucceedsWhenAccessoryGateSatisfied() {
+        var req = new PreDeliveryAccessoryRequest(
+                UUID.randomUUID(), contract, 1, 1, null, "AG-001", null, null, "sha256:abc", owner);
+        req.markSubmitted();
+        ReflectionTestUtils.setField(req, "workshopConfirmation",
+                new WorkshopSummarySnapshot.ConfirmationSummary("CONFIRMED", UUID.randomUUID(), OffsetDateTime.now(),
+                        null, null, "OK", null));
+        ReflectionTestUtils.setField(req, "workshopExecutionStatus", "COMPLETED");
+        ReflectionTestUtils.setField(req, "mandatoryItemsCompleted", true);
+        ReflectionTestUtils.setField(req, "qcStatus", "PASSED");
+        ReflectionTestUtils.setField(req, "jobCardId", UUID.randomUUID());
+        ReflectionTestUtils.setField(req, "qcInspectionId", UUID.randomUUID());
+        ReflectionTestUtils.setField(req, "qcInspectedAt", OffsetDateTime.now());
+        ReflectionTestUtils.setField(req, "verifiedVersion", 1);
+        ReflectionTestUtils.setField(req, "verifiedWorkItemsHash", "sha256:abc");
+
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(accessoryRequests.lockAllByContractId(contractId)).thenReturn(java.util.List.of(req));
+        when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 1, 1)));
+
+        assertThat(service.complete(id).status()).isEqualTo(HandoverStatus.COMPLETED);
     }
 
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, int status, String code) {

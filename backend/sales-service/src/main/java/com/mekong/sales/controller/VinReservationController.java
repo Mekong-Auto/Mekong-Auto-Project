@@ -2,6 +2,7 @@ package com.mekong.sales.controller;
 
 import com.mekong.sales.dto.request.*;
 import com.mekong.sales.dto.response.ApiResponse;
+import com.mekong.sales.dto.response.VinInventoryResponse;
 import com.mekong.sales.dto.response.VinReservationResponse;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.service.VinReservationService;
@@ -33,6 +34,12 @@ public class VinReservationController {
     @PreAuthorize(READ)
     public ApiResponse<List<VinReservationResponse>> list(@Valid @ModelAttribute VinReservationListRequest request) {
         return service.list(request);
+    }
+
+    @GetMapping("/inventory")
+    @PreAuthorize(READ)
+    public ApiResponse<List<VinInventoryResponse>> inventory() {
+        return ApiResponse.of(service.inventory());
     }
 
     @GetMapping("/{id}")

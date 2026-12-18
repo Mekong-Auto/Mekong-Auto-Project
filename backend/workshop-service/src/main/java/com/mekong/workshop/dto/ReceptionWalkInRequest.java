@@ -20,5 +20,16 @@ public record ReceptionWalkInRequest(
         Short productionYear,
         Integer currentMileage,
         @Valid @Size(max = 50) List<ReceptionItemCreateRequest> items,
-        @Size(max = 1000) String note) {
+        @Size(max = 1000) String note,
+        @Size(max = 32) String inspectionPackageCode,
+        @Size(max = 20) List<@Size(max = 32) String> systemCodes) {
+
+    public ReceptionWalkInRequest(UUID customerId, String vin, String licensePlate,
+                                  String customerName, String customerPhone, String brand,
+                                  String model, String modelCode, Short productionYear,
+                                  Integer currentMileage, List<ReceptionItemCreateRequest> items,
+                                  String note) {
+        this(customerId, vin, licensePlate, customerName, customerPhone, brand,
+                model, modelCode, productionYear, currentMileage, items, note, null, null);
+    }
 }

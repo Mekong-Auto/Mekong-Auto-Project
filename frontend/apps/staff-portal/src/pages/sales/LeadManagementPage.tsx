@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { LeadAssignmentHistory } from './LeadAssignmentHistory';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Button, Card, PageHeader, SearchInput, StatCard } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { leadAssigneeLabel } from '../../features/sales/lead-assignee-label';
@@ -255,7 +257,7 @@ function AssignmentDialog({
         >
           <label className="block text-[12px] font-bold text-ink">
             Nhân viên phụ trách
-            <select
+            <DropdownSelect
               value={staffId}
               onChange={(event) => setStaffId(event.target.value)}
               disabled={!team.length}
@@ -267,7 +269,7 @@ function AssignmentDialog({
                   {member.name} · {workload[member.id] ?? 0} Lead đang phụ trách
                 </option>
               ))}
-            </select>
+            </DropdownSelect>
           </label>
           {team.length ? (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -817,7 +819,7 @@ export function LeadManagementPage({
                   placeholder="Tìm tên, số điện thoại, mã Lead…"
                   className="w-full sm:max-w-xs"
                 />
-                <select
+                <DropdownSelect
                   aria-label="Lọc nguồn tiếp nhận"
                   value={sourceFilter}
                   onChange={(event) => setSourceFilter(event.target.value as LeadSource | '')}
@@ -829,8 +831,8 @@ export function LeadManagementPage({
                       {SOURCE_LABELS[source]}
                     </option>
                   ))}
-                </select>
-                <select
+                </DropdownSelect>
+                <DropdownSelect
                   aria-label="Lọc mức độ ưu tiên"
                   value={temperatureFilter}
                   onChange={(event) =>
@@ -844,7 +846,7 @@ export function LeadManagementPage({
                       {TEMPERATURE_LABELS[temperature]}
                     </option>
                   ))}
-                </select>
+                </DropdownSelect>
               </div>
               {!demoOnly && leadAssigneesQuery.isError ? (
                 <p className="text-[11px] text-red-700" role="alert">
@@ -1161,7 +1163,7 @@ export function LeadManagementPage({
                     >
                       <label className="block text-[11px] font-bold text-ink">
                         Loại hoạt động
-                        <select
+                        <DropdownSelect
                           value={activityType}
                           onChange={(event) =>
                             setActivityType(event.target.value as LeadActivityType)
@@ -1173,7 +1175,7 @@ export function LeadManagementPage({
                               {ACTIVITY_LABELS[type]}
                             </option>
                           ))}
-                        </select>
+                        </DropdownSelect>
                       </label>
                       <label className="block text-[11px] font-bold text-ink">
                         Nội dung <span className="text-red-600">*</span>
@@ -1188,21 +1190,23 @@ export function LeadManagementPage({
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block text-[11px] font-bold text-ink">
                           Thời gian hoạt động
-                          <input
-                            required
-                            type="datetime-local"
+                          <DatePicker
+                            mode="datetime"
                             value={activityOccurredAt}
-                            onChange={(event) => setActivityOccurredAt(event.target.value)}
-                            className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-[12px]"
+                            onChange={setActivityOccurredAt}
+                            required
+                            ariaLabel="Thời gian hoạt động"
+                            className="mt-1"
                           />
                         </label>
                         <label className="block text-[11px] font-bold text-ink">
                           Hành động tiếp theo
-                          <input
-                            type="datetime-local"
+                          <DatePicker
+                            mode="datetime"
                             value={activityNextActionAt}
-                            onChange={(event) => setActivityNextActionAt(event.target.value)}
-                            className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2 text-[12px]"
+                            onChange={setActivityNextActionAt}
+                            ariaLabel="Hành động tiếp theo"
+                            className="mt-1"
                           />
                         </label>
                       </div>
@@ -1304,7 +1308,7 @@ export function LeadManagementPage({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <DropdownSelect
                 aria-label="Lọc trạng thái Lead đã giao"
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value as LeadStatus | '')}
@@ -1316,8 +1320,8 @@ export function LeadManagementPage({
                     {STATUS_LABELS[status]}
                   </option>
                 ))}
-              </select>
-              <select
+              </DropdownSelect>
+              <DropdownSelect
                 aria-label="Lọc nhân viên phụ trách"
                 value={ownerFilter}
                 onChange={(event) => setOwnerFilter(event.target.value)}
@@ -1329,7 +1333,7 @@ export function LeadManagementPage({
                     {member.name}
                   </option>
                 ))}
-              </select>
+              </DropdownSelect>
               <label className="flex h-10 items-center gap-2 rounded-full border border-line bg-white px-3 text-[12px] font-semibold text-ink">
                 <input
                   type="checkbox"

@@ -38,6 +38,11 @@ services:
     restart: unless-stopped
     ports: !reset []
 
+  vehicle-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-vehicle-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset []
+
   parts-service:
     image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-parts-service:${IMAGE_TAG:-develop}
     restart: unless-stopped
@@ -45,6 +50,11 @@ services:
 
   workshop-service:
     image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-workshop-service:${IMAGE_TAG:-develop}
+    restart: unless-stopped
+    ports: !reset []
+
+  finance-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-finance-service:${IMAGE_TAG:-develop}
     restart: unless-stopped
     ports: !reset []
 

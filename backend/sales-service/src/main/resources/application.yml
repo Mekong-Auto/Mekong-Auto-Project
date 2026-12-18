@@ -85,6 +85,16 @@ sales:
   vehicle:
     dev-jdbc-enabled: false
     dev-jdbc-database: mekong_vehicle
+    http:
+      enabled: ${SALES_VEHICLE_HTTP_ENABLED:false}
+      base-url: ${VEHICLE_SERVICE_BASE_URL:}
+      connect-timeout-ms: ${SALES_VEHICLE_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${SALES_VEHICLE_READ_TIMEOUT_MS:5000}
+  workshop:
+    pre-delivery-enabled: ${SALES_WORKSHOP_PRE_DELIVERY_ENABLED:false}
+    base-url: ${WORKSHOP_SERVICE_BASE_URL:}
+    connect-timeout-ms: ${SALES_WORKSHOP_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${SALES_WORKSHOP_READ_TIMEOUT_MS:5000}
   lead-activity:
     max-future-skew: 5m
   quotation:

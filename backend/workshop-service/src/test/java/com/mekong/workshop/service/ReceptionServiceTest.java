@@ -3,9 +3,11 @@ package com.mekong.workshop.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.ReceptionCheckInRequest;
 import com.mekong.workshop.dto.ReceptionCancelRequest;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.dto.ReceptionItemApprovalRequest;
 import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionWalkInRequest;
+import com.mekong.workshop.dto.ReceptionPreliminaryDiagnosisRequest;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.AppointmentHistory;
 import com.mekong.workshop.entity.CustomerVehicle;
@@ -134,6 +136,73 @@ class ReceptionServiceTest {
         verify(itemRepository).save(diagnostic.capture());
         assertEquals("DIAGNOSTIC", diagnostic.getValue().getItemType());
         assertEquals("PENDING_APPROVAL", diagnostic.getValue().getApprovalStatus());
+    }
+
+    @Test
+    void updatesPreliminaryDiagnosisWhileReceptionIsCheckingOrWaiting() {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("CHECKING");
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+
+        var response = service.updatePreliminaryDiagnosis(
+                receptionId,
+                new ReceptionPreliminaryDiagnosisRequest(
+                        "Phanh phát tiếng", "Má phanh có dấu hiệu mòn", List.of("Phanh", "ABS")),
+                staffAuthentication("SERVICE_ADVISOR"));
+
+        assertEquals("Phanh phát tiếng", response.preliminarySymptoms());
+        assertEquals("Má phanh có dấu hiệu mòn", response.preliminaryFindings());
+        assertEquals(List.of("Phanh", "ABS"), response.preliminaryChecks());
+        assertEquals("advisor.user", reception.getDiagnosedBy());
+        assertTrue(reception.getDiagnosedAt() != null);
+        verify(receptionRepository).save(reception);
+    }
+
+    @Test
+    void emptyInspectionSelectionClearsExistingPackageAndSystems() {
+        Reception reception = reception("CHECKING");
+        reception.setInspectionPackageCode("BASIC");
+        reception.setInspectionSystemCodes("[\"ENGINE\"]");
+        when(receptionRepository.findByIdForUpdate(reception.getId())).thenReturn(Optional.of(reception));
+
+        var response = service.updateInspectionSelection(
+                reception.getId(), new InspectionSelectionRequest(null, List.of()),
+                staffAuthentication("SERVICE_ADVISOR"));
+
+        assertEquals(null, reception.getInspectionPackageCode());
+        assertEquals("[]", reception.getInspectionSystemCodes());
+        assertEquals(null, response.inspectionPackageCode());
+        assertEquals(List.of(), response.inspectionSystemCodes());
+        verify(receptionRepository).save(reception);
+    }
+
+    @Test
+    void halfEmptyInspectionSelectionIsRejectedWithSelectionRequiredCode() {
+        Reception packageWithoutSystems = reception("CHECKING");
+        Reception systemsWithoutPackage = reception("WAITING");
+        when(receptionRepository.findByIdForUpdate(packageWithoutSystems.getId()))
+                .thenReturn(Optional.of(packageWithoutSystems));
+        when(receptionRepository.findByIdForUpdate(systemsWithoutPackage.getId()))
+                .thenReturn(Optional.of(systemsWithoutPackage));
+
+        BusinessException packageException = assertThrows(BusinessException.class,
+                () -> service.updateInspectionSelection(
+                        packageWithoutSystems.getId(),
+                        new InspectionSelectionRequest("BASIC", List.of()),
+                        staffAuthentication("SERVICE_ADVISOR")));
+        BusinessException systemsException = assertThrows(BusinessException.class,
+                () -> service.updateInspectionSelection(
+                        systemsWithoutPackage.getId(),
+                        new InspectionSelectionRequest(null, List.of("ENGINE")),
+                        staffAuthentication("SERVICE_ADVISOR")));
+
+        assertEquals("INSPECTION_SELECTION_REQUIRED", packageException.getCode());
+        assertEquals(HttpStatus.BAD_REQUEST, packageException.getStatus());
+        assertEquals("INSPECTION_SELECTION_REQUIRED", systemsException.getCode());
+        assertEquals(HttpStatus.BAD_REQUEST, systemsException.getStatus());
+        verify(receptionRepository, never()).save(any(Reception.class));
     }
 
     @Test
@@ -379,7 +448,10 @@ class ReceptionServiceTest {
         assertEquals("HALF", result.fuelLevel());
         assertEquals(12000, result.odometerAtReception());
         assertFalse(result.exteriorChecklist().isEmpty());
-        verify(historyRepository).save(any());
+        ArgumentCaptor<ReceptionStatusHistory> historyCaptor =
+                ArgumentCaptor.forClass(ReceptionStatusHistory.class);
+        verify(historyRepository).save(historyCaptor.capture());
+        assertEquals("Khách đã ký xác nhận bàn giao", historyCaptor.getValue().getReason());
     }
 
     @Test

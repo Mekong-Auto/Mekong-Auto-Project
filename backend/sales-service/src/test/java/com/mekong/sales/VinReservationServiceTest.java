@@ -1,6 +1,7 @@
 package com.mekong.sales;
 
 import com.mekong.sales.client.VehicleClient;
+import com.mekong.sales.client.VehicleInventoryInfo;
 import com.mekong.sales.client.VehicleInfo;
 import com.mekong.sales.config.VinReservationProperties;
 import com.mekong.sales.dto.request.CreateVinReservationRequest;
@@ -18,6 +19,8 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -144,6 +147,78 @@ class VinReservationServiceTest {
         when(vehicle.findByVin(VIN)).thenThrow(TestDriveException.vehicleUnavailable());
         assertCode(() -> service.create(request), "VEHICLE_SERVICE_UNAVAILABLE");
         verifyNoInteractions(transactions, locks, expiry, reservations, em);
+    }
+
+    @Test void rejectsVehicleWhenAdapterReturnsDifferentVinOrMissingClientBean() {
+        when(vehicle.findByVin(VIN)).thenReturn(Optional.of(
+                new VehicleInfo("MR2KUAAG4N0040999", "IN_WAREHOUSE", "PASSED", 10, 1)));
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(VinReservationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(404);
+                    assertThat(e.getCode()).isEqualTo("VEHICLE_NOT_FOUND");
+                });
+        verifyNoInteractions(transactions, locks, expiry, reservations, em);
+
+        when(vehicleProvider.getIfAvailable()).thenReturn(null);
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(VinReservationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(503);
+                    assertThat(e.getCode()).isEqualTo("VEHICLE_SERVICE_UNAVAILABLE");
+                });
+        verifyNoInteractions(transactions, locks, expiry, reservations, em);
+    }
+
+    @Test void inventoryEligibilityReflectsActiveReservationsAndContracts() {
+        String stockVin = "MR0BA8CD4N0024201";
+        String incomingVin = "MR0BA8CD4N0024202";
+        String heldVin = "MR0BA8CD4N0024203";
+        String lockedVin = "MR0BA8CD4N0024204";
+        String contractedVin = "MR0BA8CD4N0024205";
+        when(vehicle.listInventory()).thenReturn(List.of(
+                inventoryItem(stockVin, "IN_WAREHOUSE"),
+                inventoryItem(incomingVin, "INCOMING"),
+                inventoryItem(heldVin, "DISPLAY"),
+                inventoryItem(lockedVin, "IN_WAREHOUSE"),
+                inventoryItem(contractedVin, "DISPLAY")));
+        var held = new VinReservation(heldVin, leadId, quoteId, staff,
+                VinHoldType.STOCK_HOLD, appNow.plusMinutes(10));
+        var locked = new VinReservation(lockedVin, leadId, quoteId, staff,
+                VinHoldType.STOCK_HOLD, appNow.minusMinutes(10));
+        locked.confirmDeposit(UUID.randomUUID());
+        var contractedReservation = new VinReservation(contractedVin, leadId, quoteId, staff,
+                VinHoldType.STOCK_HOLD, appNow.plusMinutes(10));
+        var contract = new SalesContract("HD-TEST", contractedReservation, UUID.randomUUID(),
+                ContractPaymentMethod.BANK_TRANSFER, BigDecimal.TEN);
+        when(reservations.findAllByVinInAndStatusIn(anyCollection(), anyCollection()))
+                .thenReturn(List.of(held, locked));
+        when(contracts.findAllByVinInAndContractStatusNot(anyCollection(), eq(ContractStatus.CANCELLED)))
+                .thenReturn(List.of(contract));
+
+        var inventory = service.inventory();
+
+        assertThat(inventory).filteredOn(item -> item.vin().equals(stockVin)).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.canReserveStockHold()).isTrue();
+                    assertThat(item.canReservePreOrder()).isFalse();
+                    assertThat(item.hasActiveReservation()).isFalse();
+                });
+        assertThat(inventory).filteredOn(item -> item.vin().equals(incomingVin)).singleElement()
+                .satisfies(item -> assertThat(item.canReservePreOrder()).isTrue());
+        assertThat(inventory).filteredOn(item -> item.vin().equals(heldVin)).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.hasActiveReservation()).isTrue();
+                    assertThat(item.canReserveStockHold()).isFalse();
+                });
+        assertThat(inventory).filteredOn(item -> item.vin().equals(lockedVin)).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.hasActiveReservation()).isTrue();
+                    assertThat(item.canReserveStockHold()).isFalse();
+                });
+        assertThat(inventory).filteredOn(item -> item.vin().equals(contractedVin)).singleElement()
+                .satisfies(item -> {
+                    assertThat(item.hasContract()).isTrue();
+                    assertThat(item.canReserveStockHold()).isFalse();
+                });
     }
 
     @Test void knownSqlErrorsHaveSeparateCodesAndUnknownConstraintsArePreserved() {
@@ -278,6 +353,11 @@ class VinReservationServiceTest {
 
     private static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String code) {
         assertThatThrownBy(call).isInstanceOfSatisfying(VinReservationException.class, e -> assertThat(e.getCode()).isEqualTo(code));
+    }
+
+    private static VehicleInventoryInfo inventoryItem(String vin, String status) {
+        return new VehicleInventoryInfo(vin, 1, "Toyota Corolla", 10, "1.8G", "Trắng",
+                status, "PASSED", "Kho A");
     }
 
 }
