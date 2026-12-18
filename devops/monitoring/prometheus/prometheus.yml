@@ -86,9 +86,15 @@ scrape_configs:
       - targets: ["http://sales-service:8082/health"]
         labels:
           service: sales-service
+      - targets: ["http://vehicle-service:8083/health"]
+        labels:
+          service: vehicle-service
       - targets: ["http://parts-service:8085/api/v1/parts/health"]
         labels:
           service: parts-service
+      - targets: ["http://finance-service:8086/health"]
+        labels:
+          service: finance-service
       - targets: ["http://ai-service:8000/"]
         labels:
           service: ai-service

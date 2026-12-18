@@ -276,7 +276,7 @@ class JobCardServiceTest {
         when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
         when(jobCardRepository.countActiveJobCardsUsingTechnician(
-                technicianId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+                technicianId, jobCardId, List.of("IN_PROGRESS")))
                 .thenReturn(1L);
 
         BusinessException exception = assertThrows(BusinessException.class,

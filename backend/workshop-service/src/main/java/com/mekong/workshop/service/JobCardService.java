@@ -1912,7 +1912,7 @@ public class JobCardService {
         if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
                     technicianId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId)
                 || jobCardRepository.countActiveJobCardsUsingTechnician(
-                    technicianId, currentJobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
+                    technicianId, currentJobCardId, List.of("IN_PROGRESS")) > 0) {
             throw new BusinessException(HttpStatus.CONFLICT, "TECHNICIAN_BUSY",
                     "Kỹ thuật viên đang được điều phối cho xe khác.");
         }

@@ -170,4 +170,72 @@ class FinanceSecurityWebMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isCleared").value(true));
     }
+
+    @Test
+    void generalManagerCanReadInvoicesAndPaymentStatusButCannotCreateInvoiceOrRecordPayment() throws Exception {
+        UUID invoiceId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        InvoiceResponse sample = new InvoiceResponse(
+                invoiceId, "FIN-20261218-GM000001", InvoiceSourceType.SERVICE_REPAIR.name(), sourceId,
+                null, 1, "SRV-JC-101", UUID.randomUUID(), "VND",
+                new BigDecimal("200000.00"), new BigDecimal("0.10"), new BigDecimal("20000.00"),
+                new BigDecimal("220000.00"), new BigDecimal("100000.00"), new BigDecimal("120000.00"),
+                InvoiceStatus.PARTIALLY_PAID, false, null, null,
+                "inv-gm-1", OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC),
+                List.of(), List.of()
+        );
+        PaymentStatusResponse paymentStatus = new PaymentStatusResponse(
+                invoiceId, "FIN-20261218-GM000001", InvoiceSourceType.SERVICE_REPAIR.name(), sourceId,
+                InvoiceStatus.PARTIALLY_PAID, false, new BigDecimal("220000.00"),
+                new BigDecimal("100000.00"), new BigDecimal("120000.00"), "VND", OffsetDateTime.now(ZoneOffset.UTC)
+        );
+
+        when(invoiceService.getById(eq(invoiceId), any())).thenReturn(sample);
+        when(invoiceService.getBySource(eq(InvoiceSourceType.SERVICE_REPAIR), eq(sourceId), any())).thenReturn(sample);
+        when(invoiceService.getPaymentStatusBySource(eq(InvoiceSourceType.SERVICE_REPAIR), eq(sourceId), any()))
+                .thenReturn(paymentStatus);
+
+        var gmJwt = jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))
+                .authorities(new SimpleGrantedAuthority("ROLE_GENERAL_MANAGER"));
+
+        mockMvc.perform(get("/api/v1/finance/invoices/{id}", invoiceId).with(gmJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoiceId").value(invoiceId.toString()))
+                .andExpect(jsonPath("$.status").value("PARTIALLY_PAID"));
+
+        mockMvc.perform(get("/api/v1/finance/invoices/by-source")
+                        .param("sourceType", "SERVICE_REPAIR")
+                        .param("sourceId", sourceId.toString())
+                        .with(gmJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sourceId").value(sourceId.toString()));
+
+        mockMvc.perform(get("/api/v1/finance/invoices/by-source/payment-status")
+                        .param("sourceType", "SERVICE_REPAIR")
+                        .param("sourceId", sourceId.toString())
+                        .with(gmJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isCleared").value(false))
+                .andExpect(jsonPath("$.remainingAmount").value(120000.00));
+
+        mockMvc.perform(post("/api/v1/finance/invoices")
+                        .header("Idempotency-Key", "gm-create-inv")
+                        .with(gmJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sourceType":"SERVICE_REPAIR","sourceId":"%s"}
+                                """.formatted(sourceId)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        mockMvc.perform(post("/api/v1/finance/invoices/{id}/payments", invoiceId)
+                        .header("Idempotency-Key", "gm-pay-1")
+                        .with(gmJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"paymentPurpose":"%s","amount":120000.00,"currency":"VND","paymentMethod":"%s"}
+                                """.formatted(PaymentPurpose.SERVICE_PAYMENT, PaymentMethod.CASH)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
 }

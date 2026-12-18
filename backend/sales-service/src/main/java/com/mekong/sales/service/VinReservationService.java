@@ -209,7 +209,9 @@ public class VinReservationService {
         VehicleClient client = vehicleClient.getIfAvailable();
         if (client == null) throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");
         try {
-            return client.findByVin(vin).orElseThrow(() -> new VinReservationException(404, "VEHICLE_NOT_FOUND"));
+            return client.findByVin(vin)
+                    .filter(vehicle -> vin.equals(vehicle.vin()))
+                    .orElseThrow(() -> new VinReservationException(404, "VEHICLE_NOT_FOUND"));
         } catch (TestDriveException failure) {
             if (!"VEHICLE_SERVICE_UNAVAILABLE".equals(failure.getCode())) throw failure;
             throw new VinReservationException(503, "VEHICLE_SERVICE_UNAVAILABLE");

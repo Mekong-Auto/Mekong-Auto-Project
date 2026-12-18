@@ -24,9 +24,7 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
             where (
                     (:technicianMode = true
                      and card.handedOffAt is not null
-                     and (task.technicianId = :authenticatedTechnicianId
-                          or card.leadTechnicianId = :authenticatedTechnicianId
-                          or card.helperTechnicianId = :authenticatedTechnicianId))
+                     and task.technicianId = :authenticatedTechnicianId)
                     or (:technicianMode = false
                         and (:filterByRequestedTechnician = false
                              or task.technicianId = :requestedTechnicianId))
