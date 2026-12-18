@@ -28,6 +28,8 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   Extrapolation,
+  FadeIn,
+  FadeOut,
   interpolate,
   useAnimatedStyle,
   useReducedMotion,
@@ -40,7 +42,17 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
-import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, ROLE_THEMES, SHADOWS } from '../theme/tokens';
+import {
+  AUTOMOTIVE,
+  COLORS,
+  FONTS,
+  HIT_SLOP,
+  MOTION,
+  RADIUS,
+  ROLE_THEMES,
+  SHADOWS,
+  type RoleThemePalette,
+} from '../theme/tokens';
 import { BrandIntro } from '../components/BrandIntro';
 import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
@@ -462,9 +474,11 @@ function LiquidGlassRoleTray({
 function AuraLoginBrandReveal({
   reducedMotion,
   compact,
+  theme,
 }: {
   reducedMotion: boolean;
   compact: boolean;
+  theme?: RoleThemePalette;
 }) {
   const targetWordWidth = compact ? 160 : 184;
   const targetWordGap = compact ? 10 : 11;
@@ -523,7 +537,7 @@ function AuraLoginBrandReveal({
     <View style={styles.auraBrandRow} accessible accessibilityLabel="Mekong Auto 3S">
       <Animated.View style={emblemStyle}>
         <Image
-          source={EMBLEM_DARK}
+          source={theme ? EMBLEM_LIGHT : EMBLEM_DARK}
           style={[styles.auraEmblemImg, compact && styles.auraEmblemImgCompact]}
           contentFit="contain"
           accessible={false}
@@ -538,14 +552,22 @@ function AuraLoginBrandReveal({
           ]}
         >
           <Text
-            style={[styles.auraWordWhite, compact && styles.auraWordCompact]}
+            style={[
+              styles.auraWordWhite,
+              compact && styles.auraWordCompact,
+              theme && { color: theme.ink },
+            ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
             Mekong
           </Text>
           <Text
-            style={[styles.auraWordSeaGlass, compact && styles.auraWordCompact]}
+            style={[
+              styles.auraWordSeaGlass,
+              compact && styles.auraWordCompact,
+              theme && { color: theme.primary },
+            ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
@@ -1262,11 +1284,18 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
     );
   }
 
+  const activeLoginTheme = loginRole ? ROLE_THEMES[loginRole.role] : undefined;
+
   return (
     <View style={styles.loginContainer}>
-      <StatusBar barStyle={authOverlayPhase ? 'dark-content' : 'light-content'} />
-      <View style={styles.loginTopMeshWrap}>
-        {/* Bản 1 — Peacock Silk: Deep Peacock #062227 -> Login CTA #005F69 -> Sea-Glass mist */}
+      <StatusBar barStyle={authOverlayPhase || activeLoginTheme ? 'dark-content' : 'light-content'} />
+      <View
+        style={[
+          styles.loginTopMeshWrap,
+          activeLoginTheme && { backgroundColor: activeLoginTheme.bgMid },
+        ]}
+      >
+        {/* Default Peacock Silk backdrop ("màu tổng" khi chưa chọn vai trò) */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
             <Defs>
@@ -1291,6 +1320,39 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           </Svg>
         </View>
 
+        {/* Crossfading role backdrop synced 1:1 with inside dashboard AutomotiveBackdrop */}
+        {activeLoginTheme && (
+          <Animated.View
+            key={activeLoginTheme.key}
+            entering={reducedMotion ? undefined : FadeIn.duration(260)}
+            exiting={reducedMotion ? undefined : FadeOut.duration(180)}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          >
+            <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
+              <Defs>
+                <LinearGradient id={`loginRoleBase-${activeLoginTheme.key}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <Stop offset="0%" stopColor={activeLoginTheme.bgTop} />
+                  <Stop offset="52%" stopColor={activeLoginTheme.bgMid} />
+                  <Stop offset="100%" stopColor={activeLoginTheme.bgBottom} />
+                </LinearGradient>
+                <RadialGradient id={`loginRoleOrbR-${activeLoginTheme.key}`} cx="88%" cy="88%" rx="62%" ry="68%">
+                  <Stop offset="0%" stopColor={activeLoginTheme.glowTop} stopOpacity="0.58" />
+                  <Stop offset="55%" stopColor={activeLoginTheme.glowMid} stopOpacity="0.24" />
+                  <Stop offset="100%" stopColor={activeLoginTheme.bgBottom} stopOpacity="0" />
+                </RadialGradient>
+                <RadialGradient id={`loginRoleOrbL-${activeLoginTheme.key}`} cx="12%" cy="18%" rx="54%" ry="56%">
+                  <Stop offset="0%" stopColor={activeLoginTheme.glowBot} stopOpacity="0.48" />
+                  <Stop offset="100%" stopColor={activeLoginTheme.bgTop} stopOpacity="0" />
+                </RadialGradient>
+              </Defs>
+              <Rect x="0" y="0" width="400" height="280" fill={`url(#loginRoleBase-${activeLoginTheme.key})`} />
+              <Rect x="0" y="0" width="400" height="280" fill={`url(#loginRoleOrbR-${activeLoginTheme.key})`} />
+              <Rect x="0" y="0" width="400" height="280" fill={`url(#loginRoleOrbL-${activeLoginTheme.key})`} />
+            </Svg>
+          </Animated.View>
+        )}
+
         <SafeAreaView
           edges={['top', 'left', 'right']}
           style={[
@@ -1305,14 +1367,26 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               accessibilityRole="button"
               accessibilityLabel="Quay lại màn chào"
               hitSlop={HIT_SLOP}
-              style={({ pressed }) => [styles.backCircleBtn, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [
+                styles.backCircleBtn,
+                activeLoginTheme && {
+                  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+                  borderColor: activeLoginTheme.border,
+                },
+                pressed && { opacity: 0.7 },
+              ]}
               onPress={() => {
                 Keyboard.dismiss();
                 hapticSelection();
                 setStep('welcome');
               }}
             >
-              <Ionicons name="arrow-back" size={20} color={COLORS.white} accessible={false} />
+              <Ionicons
+                name="arrow-back"
+                size={20}
+                color={activeLoginTheme ? activeLoginTheme.ink : COLORS.white}
+                accessible={false}
+              />
             </Pressable>
             <View style={styles.loginHeaderSpacer} />
           </View>
@@ -1324,7 +1398,11 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 : { marginTop: Math.max(18, Math.round(height * 0.025)) },
             ]}
           >
-            <AuraLoginBrandReveal reducedMotion={reducedMotion} compact={compact} />
+            <AuraLoginBrandReveal
+              reducedMotion={reducedMotion}
+              compact={compact}
+              theme={activeLoginTheme}
+            />
           </View>
         </SafeAreaView>
       </View>
@@ -1333,7 +1411,13 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         style={styles.fill}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Animated.View style={[styles.loginSheet, sheetAnimatedStyle]}>
+        <Animated.View
+          style={[
+            styles.loginSheet,
+            activeLoginTheme && { borderTopWidth: 1, borderTopColor: activeLoginTheme.border },
+            sheetAnimatedStyle,
+          ]}
+        >
           <ScrollView
             contentContainerStyle={[
               styles.loginSheetScroll,
@@ -1357,7 +1441,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               <View
                 style={[
                   styles.inputShell,
-                  focusedField === 'username' && styles.inputShellFocused,
+                  focusedField === 'username' && [
+                    styles.inputShellFocused,
+                    activeLoginTheme && { borderColor: activeLoginTheme.primary },
+                  ],
                   Boolean(fieldErrors.username) && styles.inputShellError,
                 ]}
               >
@@ -1369,7 +1456,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     fieldErrors.username
                       ? COLORS.error
                       : focusedField === 'username'
-                      ? COLORS.peacock
+                      ? (activeLoginTheme?.primary ?? COLORS.peacock)
                       : COLORS.muted
                   }
                 />
@@ -1399,7 +1486,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               <View
                 style={[
                   styles.inputShell,
-                  focusedField === 'password' && styles.inputShellFocused,
+                  focusedField === 'password' && [
+                    styles.inputShellFocused,
+                    activeLoginTheme && { borderColor: activeLoginTheme.primary },
+                  ],
                   Boolean(fieldErrors.password) && styles.inputShellError,
                 ]}
               >
@@ -1411,7 +1501,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     fieldErrors.password
                       ? COLORS.error
                       : focusedField === 'password'
-                      ? COLORS.peacock
+                      ? (activeLoginTheme?.primary ?? COLORS.peacock)
                       : COLORS.muted
                   }
                 />
@@ -1469,7 +1559,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     })
                   }
                 >
-                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                  <Text style={[styles.forgotText, activeLoginTheme && { color: activeLoginTheme.primary }]}>Quên mật khẩu?</Text>
                 </TouchableOpacity>
               </View>
 
@@ -1530,7 +1620,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                   })
                 }
               >
-                <Text style={styles.signUpLink}>Liên hệ Quản trị</Text>
+                <Text style={[styles.signUpLink, activeLoginTheme && { color: activeLoginTheme.primary }]}>Liên hệ Quản trị</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
