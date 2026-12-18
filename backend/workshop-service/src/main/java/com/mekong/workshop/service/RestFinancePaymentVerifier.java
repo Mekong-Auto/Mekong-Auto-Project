@@ -5,11 +5,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -23,8 +20,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.UUID;
 
-@Component
-@ConditionalOnProperty(name = "workshop.finance.enabled", havingValue = "true")
 public class RestFinancePaymentVerifier implements FinancePaymentVerifier {
 
     private static final String SOURCE_TYPE = "SERVICE_REPAIR";
@@ -34,7 +29,7 @@ public class RestFinancePaymentVerifier implements FinancePaymentVerifier {
     private final ObjectMapper objectMapper;
 
     public RestFinancePaymentVerifier(
-            @Qualifier("workshopFinanceRestClient") RestClient restClient,
+            RestClient restClient,
             ObjectMapper objectMapper) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;

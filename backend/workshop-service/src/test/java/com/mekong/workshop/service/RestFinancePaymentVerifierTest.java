@@ -1,9 +1,11 @@
 package com.mekong.workshop.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.config.WorkshopFinanceClientConfig;
 import com.mekong.workshop.exception.BusinessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -214,5 +216,42 @@ class RestFinancePaymentVerifierTest {
                 () -> verifier.requirePaid("INV-01", UUID.randomUUID(), new BigDecimal("100000.00")));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatus());
         assertEquals("FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE", exception.getCode());
+    }
+
+    @Test
+    void registersUnavailableVerifierByDefaultAndWhenDisabled() {
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withBean(RestClient.Builder.class, RestClient::builder)
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withUserConfiguration(WorkshopFinanceClientConfig.class);
+
+        runner.run(context -> {
+            assertEquals(1, context.getBeansOfType(FinancePaymentVerifier.class).size());
+            assertEquals(UnavailableFinancePaymentVerifier.class,
+                    context.getBean(FinancePaymentVerifier.class).getClass());
+        });
+
+        runner.withPropertyValues("workshop.finance.enabled=false").run(context -> {
+            assertEquals(1, context.getBeansOfType(FinancePaymentVerifier.class).size());
+            assertEquals(UnavailableFinancePaymentVerifier.class,
+                    context.getBean(FinancePaymentVerifier.class).getClass());
+        });
+    }
+
+    @Test
+    void registersRestVerifierWhenFinanceIntegrationIsEnabled() {
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withBean(RestClient.Builder.class, RestClient::builder)
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withUserConfiguration(WorkshopFinanceClientConfig.class)
+                .withPropertyValues(
+                        "workshop.finance.enabled=true",
+                        "workshop.finance.base-url=http://finance-service:8086");
+
+        runner.run(context -> {
+            assertEquals(1, context.getBeansOfType(FinancePaymentVerifier.class).size());
+            assertEquals(RestFinancePaymentVerifier.class,
+                    context.getBean(FinancePaymentVerifier.class).getClass());
+        });
     }
 }
