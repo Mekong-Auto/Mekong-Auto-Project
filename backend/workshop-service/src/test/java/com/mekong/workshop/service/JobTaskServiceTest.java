@@ -42,6 +42,7 @@ import java.time.LocalDateTime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -978,7 +979,7 @@ class JobTaskServiceTest {
     }
 
     @Test
-    void approvingOneLineItemUpdatesQuotationAndParentStatusAsPartialApproval() {
+    void approvingOneLineItemUpdatesQuotationAndParentStatusAsPartialApproval() throws Exception {
         UUID customerId = UUID.randomUUID();
         UUID secondTaskId = UUID.randomUUID();
         jobCard.setCustomerId(customerId);
@@ -1003,12 +1004,22 @@ class JobTaskServiceTest {
         quotation.setCurrent(true);
         quotation.setStatus("SENT_TO_CUSTOMER");
         quotation.setTotalLaborCost(new BigDecimal("300"));
-        quotation.setTotalPartsCost(BigDecimal.ZERO);
+        quotation.setTotalPartsCost(new BigDecimal("150"));
         quotation.setTotalInspectionFee(BigDecimal.ZERO);
-        quotation.setTaxAmount(new BigDecimal("30"));
+        quotation.setTaxAmount(new BigDecimal("45"));
+        quotation.setGrandTotal(new BigDecimal("495"));
+        quotation.setPartsItems("""
+                [
+                  {"partNumber":"APPROVED-TASK","quantity":1,"unitPrice":50,"taskId":"%s"},
+                  {"partNumber":"PENDING-TASK","quantity":1,"unitPrice":75,"taskId":"%s"},
+                  {"partNumber":"LEGACY","quantity":1,"unitPrice":25,"taskId":null}
+                ]
+                """.formatted(taskId, secondTaskId));
         when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task, secondTask));
         when(jobTaskRepository.save(task)).thenReturn(task);
+        when(jobTaskRepository.findByIdForUpdate(secondTaskId)).thenReturn(Optional.of(secondTask));
+        when(jobTaskRepository.save(secondTask)).thenReturn(secondTask);
         when(quotationRepository.save(quotation)).thenReturn(quotation);
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
         var customer = customerAuthentication(customerId);
@@ -1020,8 +1031,94 @@ class JobTaskServiceTest {
         assertEquals("PENDING_APPROVAL", secondTask.getApprovalStatus());
         assertEquals("PARTIALLY_APPROVED", quotation.getStatus());
         assertEquals(new BigDecimal("100.00"), quotation.getTotalLaborCost());
+        assertEquals(new BigDecimal("75.00"), quotation.getTotalPartsCost());
+        assertEquals(new BigDecimal("17.50"), quotation.getTaxAmount());
+        assertEquals(new BigDecimal("192.50"), quotation.getGrandTotal());
+        assertNull(quotation.getCustomerApprovedAt());
         assertEquals("CUSTOMER_APPROVED", jobCard.getStatus());
+        assertEquals(3, new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(quotation.getPartsItems()).size());
         verify(statusHistoryRepository).save(any());
+
+        jobTaskService.approve(jobCardId, secondTaskId,
+                new com.mekong.workshop.dto.JobTaskApprovalRequest("REJECTED", "Not required"),
+                customer);
+
+        assertEquals("REJECTED", secondTask.getApprovalStatus());
+        assertEquals("PARTIALLY_APPROVED", quotation.getStatus());
+        assertEquals(new BigDecimal("100.00"), quotation.getTotalLaborCost());
+        assertEquals(new BigDecimal("75.00"), quotation.getTotalPartsCost());
+        assertEquals(new BigDecimal("17.50"), quotation.getTaxAmount());
+        assertEquals(new BigDecimal("192.50"), quotation.getGrandTotal());
+        assertEquals(3, new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(quotation.getPartsItems()).size());
+    }
+
+    @Test
+    void approvingFinalTaskLineRemainsPartialUntilFinalQuotationApproval() {
+        UUID customerId = UUID.randomUUID();
+        jobCard.setCustomerId(customerId);
+        jobCard.setStatus("QUOTED");
+        task.setBillingParty("CUSTOMER");
+        task.setApprovalStatus("PENDING_APPROVAL");
+        task.setTaskType("REPAIR");
+        task.setStandardLaborHours(BigDecimal.ONE);
+        task.setHourlyRate(new BigDecimal("100"));
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setJobCardId(jobCardId);
+        quotation.setCurrent(true);
+        quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setTotalLaborCost(new BigDecimal("100"));
+        quotation.setTotalPartsCost(BigDecimal.ZERO);
+        quotation.setTotalInspectionFee(BigDecimal.ZERO);
+        quotation.setTaxAmount(new BigDecimal("10"));
+        quotation.setGrandTotal(new BigDecimal("110"));
+        quotation.setPartsItems("[]");
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task));
+        when(jobTaskRepository.save(task)).thenReturn(task);
+        when(quotationRepository.save(quotation)).thenReturn(quotation);
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobTaskService.approve(jobCardId, taskId,
+                new com.mekong.workshop.dto.JobTaskApprovalRequest("APPROVED", null),
+                customerAuthentication(customerId));
+
+        assertEquals("PARTIALLY_APPROVED", quotation.getStatus());
+        assertNull(quotation.getCustomerApprovedAt());
+        assertNull(quotation.getApprovedAt());
+        assertEquals("CUSTOMER_APPROVED", jobCard.getStatus());
+    }
+
+    @Test
+    void rejectingAllQuotationTasksSetsRejectedAndReopensJobCard() {
+        UUID customerId = UUID.randomUUID();
+        jobCard.setCustomerId(customerId);
+        jobCard.setStatus("QUOTED");
+        task.setBillingParty("CUSTOMER");
+        task.setApprovalStatus("PENDING_APPROVAL");
+        task.setTaskType("REPAIR");
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setJobCardId(jobCardId);
+        quotation.setCurrent(true);
+        quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setTotalLaborCost(BigDecimal.ZERO);
+        quotation.setTotalPartsCost(BigDecimal.ZERO);
+        quotation.setTotalInspectionFee(BigDecimal.ZERO);
+        quotation.setTaxAmount(BigDecimal.ZERO);
+        quotation.setPartsItems("[]");
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task));
+        when(jobTaskRepository.save(task)).thenReturn(task);
+        when(quotationRepository.save(quotation)).thenReturn(quotation);
+        when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
+
+        jobTaskService.approve(jobCardId, taskId,
+                new com.mekong.workshop.dto.JobTaskApprovalRequest("REJECTED", "Customer declined"),
+                customerAuthentication(customerId));
+
+        assertEquals("REJECTED", quotation.getStatus());
+        assertEquals("INTAKE", jobCard.getStatus());
     }
 
     @Test
