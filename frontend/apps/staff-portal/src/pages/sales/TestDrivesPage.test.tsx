@@ -178,6 +178,7 @@ afterEach(() => {
   mockHooks.feedbackMutation.error = null;
   mockHooks.statusMutation.reset.mockClear();
   mockHooks.feedbackMutation.reset.mockClear();
+  mockHooks.patchMutation.mutate.mockReset();
   mockHooks.patchMutation.reset.mockClear();
   mockHooks.uploadMutation.isPending = false;
   mockHooks.uploadMutation.mutate.mockReset();
