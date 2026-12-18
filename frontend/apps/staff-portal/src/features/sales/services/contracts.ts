@@ -102,6 +102,18 @@ export interface VinReservation {
   updatedAt: string;
 }
 
+export interface VinReservationFilters {
+  status?: VinReservationStatus;
+  expired?: boolean;
+}
+
+export interface CreateVinReservationRequest {
+  leadId: string;
+  quotationId: string;
+  vin: string;
+  holdType: 'STOCK_HOLD' | 'PRE_ORDER_INCOMING';
+}
+
 export interface ContractCandidate {
   reservation: VinReservation;
   quotation: QuotationResponse;
@@ -264,16 +276,16 @@ export async function listAllContracts(accessToken: string): Promise<SalesContra
 
 async function listReservationPage(
   accessToken: string,
-  status: Extract<VinReservationStatus, 'PENDING_DEPOSIT' | 'LOCKED'>,
   page: number,
+  filters: VinReservationFilters = {},
 ): Promise<PageResult<VinReservation>> {
   const params = new URLSearchParams({
     page: String(page),
     pageSize: '100',
     sort: 'expiresAt,asc',
-    status,
-    expired: 'false',
   });
+  if (filters.status) params.set('status', filters.status);
+  if (filters.expired !== undefined) params.set('expired', String(filters.expired));
   const payload = await getSalesApi<VinReservation[]>('vin-reservations', accessToken, params);
   return validatePage(payload.data, payload.meta, isReservation, 'giữ VIN');
 }
@@ -282,15 +294,74 @@ async function listActiveReservations(
   accessToken: string,
   status: Extract<VinReservationStatus, 'PENDING_DEPOSIT' | 'LOCKED'>,
 ): Promise<VinReservation[]> {
-  const firstPage = await listReservationPage(accessToken, status, 1);
+  const filters = { status, expired: false };
+  const firstPage = await listReservationPage(accessToken, 1, filters);
   if (firstPage.meta.totalPages <= 1) return firstPage.items;
 
   const otherPages = await Promise.all(
     Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
-      listReservationPage(accessToken, status, index + 2),
+      listReservationPage(accessToken, index + 2, filters),
     ),
   );
   return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
+}
+
+export async function listAllVinReservations(
+  accessToken: string,
+  filters: VinReservationFilters = {},
+): Promise<VinReservation[]> {
+  const firstPage = await listReservationPage(accessToken, 1, filters);
+  if (firstPage.meta.totalPages <= 1) return firstPage.items;
+
+  const otherPages = await Promise.all(
+    Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
+      listReservationPage(accessToken, index + 2, filters),
+    ),
+  );
+  return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
+}
+
+export async function createVinReservation(
+  request: CreateVinReservationRequest,
+  accessToken: string,
+): Promise<VinReservation> {
+  const payload = await postSalesApi<VinReservation>('vin-reservations', accessToken, request);
+  if (!isReservation(payload.data)) {
+    throw new SalesApiError('Sales API trả về thông tin giữ VIN vừa tạo không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function extendVinReservation(
+  reservationId: string,
+  minutes: number,
+  accessToken: string,
+): Promise<VinReservation> {
+  const payload = await postSalesApi<VinReservation>(
+    `vin-reservations/${encodeURIComponent(reservationId)}/extend`,
+    accessToken,
+    { minutes },
+  );
+  if (!isReservation(payload.data)) {
+    throw new SalesApiError('Sales API trả về thông tin gia hạn giữ VIN không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
+export async function cancelVinReservation(
+  reservationId: string,
+  accessToken: string,
+  reason?: string,
+): Promise<VinReservation> {
+  const payload = await postSalesApi<VinReservation>(
+    `vin-reservations/${encodeURIComponent(reservationId)}/cancel`,
+    accessToken,
+    reason ? { reason } : {},
+  );
+  if (!isReservation(payload.data)) {
+    throw new SalesApiError('Sales API trả về thông tin hủy giữ VIN không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
 }
 
 export async function listContractCandidates(accessToken: string): Promise<ContractCandidate[]> {

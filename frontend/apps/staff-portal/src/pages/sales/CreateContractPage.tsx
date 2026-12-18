@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { getCustomer, patchCustomer } from '../../features/sales/services/customers';
+import { listAllLeads } from '../../features/sales/services/leads';
 import {
   contractAmountFromQuotation,
   contractErrorMessage,
@@ -302,6 +303,7 @@ export function CreateContractPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const [customerId, setCustomerId] = useState('');
   const [quotationId, setQuotationId] = useState('');
   const [reservationId, setReservationId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod>('BANK_TRANSFER');
@@ -325,18 +327,64 @@ export function CreateContractPage() {
     },
   });
   const candidates = candidatesQuery.data ?? EMPTY_CANDIDATES;
+  const candidateLeadsQuery = useQuery({
+    queryKey: ['sales', 'contract-candidate-leads', user?.id],
+    enabled: Boolean(accessToken && canWrite && candidates.length > 0),
+    queryFn: () => {
+      if (!accessToken) throw new Error('Phiên đăng nhập không có access token.');
+      return listAllLeads({
+        page: 1,
+        pageSize: 100,
+        q: '',
+        status: '',
+        source: '',
+        priority: '',
+        overdue: false,
+        sort: 'createdAt,desc',
+      }, accessToken);
+    },
+  });
+  const leadsById = useMemo(
+    () => new Map((candidateLeadsQuery.data?.items ?? []).map((candidateLead) => [candidateLead.id, candidateLead])),
+    [candidateLeadsQuery.data?.items],
+  );
+  const customerOptions = useMemo(() => {
+    const options = new Map<string, { id: string; fullName: string; phone: string }>();
+    for (const candidate of candidates) {
+      const candidateLead = leadsById.get(candidate.quotation.leadId);
+      if (!candidateLead || !candidateLead.customerId || !canCreateForLead(candidateLead)) continue;
+      options.set(candidateLead.customerId, {
+        id: candidateLead.customerId,
+        fullName: customerName(candidateLead),
+        phone: customerPhone(candidateLead),
+      });
+    }
+    return [...options.values()].sort((left, right) => left.fullName.localeCompare(right.fullName, 'vi'));
+  }, [candidates, leadsById]);
+  const customerCandidates = useMemo(
+    () => candidates.filter((candidate) => {
+      const candidateLead = leadsById.get(candidate.quotation.leadId);
+      return Boolean(
+        customerId
+        && candidateLead
+        && candidateLead.customerId === customerId
+        && canCreateForLead(candidateLead),
+      );
+    }),
+    [candidates, customerId, leadsById],
+  );
   const quotations = useMemo(() => {
     const unique = new Map(
-      candidates.map(({ quotation }) => [quotation.id, quotation]),
+      customerCandidates.map(({ quotation }) => [quotation.id, quotation]),
     );
     return [...unique.values()].sort(
       (left, right) => new Date(right.approvedAt ?? right.createdAt).getTime() - new Date(left.approvedAt ?? left.createdAt).getTime(),
     );
-  }, [candidates]);
+  }, [customerCandidates]);
   const selectedQuotation = quotations.find((quotation) => quotation.id === quotationId) ?? null;
   const quoteReservations = useMemo(
-    () => candidates.filter((candidate) => candidate.quotation.id === quotationId),
-    [candidates, quotationId],
+    () => customerCandidates.filter((candidate) => candidate.quotation.id === quotationId),
+    [customerCandidates, quotationId],
   );
   const selectedCandidate = useMemo(
     () => quoteReservations.find((candidate) => candidate.reservation.id === reservationId) ?? null,
@@ -345,12 +393,19 @@ export function CreateContractPage() {
   const selectedCandidateDiscount = selectedCandidate
     ? quotationDiscountBreakdown(selectedCandidate.quotation)
     : null;
+  const selectedCustomerLead = useMemo(
+    () => customerCandidates
+      .map((candidate) => leadsById.get(candidate.quotation.leadId))
+      .find((candidateLead) => candidateLead?.customerId === customerId) ?? null,
+    [customerCandidates, customerId, leadsById],
+  );
+  const selectedLeadId = selectedQuotation?.leadId ?? selectedCustomerLead?.id ?? null;
   const leadQuery = useQuery({
-    queryKey: ['sales', 'contract-candidate-lead', selectedQuotation?.leadId],
-    enabled: Boolean(accessToken && selectedQuotation),
+    queryKey: ['sales', 'contract-candidate-lead', selectedLeadId],
+    enabled: Boolean(accessToken && selectedLeadId),
     queryFn: () => {
-      if (!accessToken || !selectedQuotation) throw new Error('Chưa chọn báo giá hợp lệ.');
-      return getContractLead(selectedQuotation.leadId, accessToken);
+      if (!accessToken || !selectedLeadId) throw new Error('Chưa chọn khách hàng hoặc báo giá hợp lệ.');
+      return getContractLead(selectedLeadId, accessToken);
     },
   });
   const lead = leadQuery.data ?? null;
@@ -524,12 +579,48 @@ export function CreateContractPage() {
                 </Link>
               </div>
             ) : (
-              <div className="grid gap-4 md:grid-cols-2">
+              <>
+                {candidateLeadsQuery.isError ? (
+                  <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-[11px] text-red-800">
+                    Không tải được danh sách khách hàng gắn với báo giá/VIN đủ điều kiện: {contractErrorMessage(candidateLeadsQuery.error)}
+                  </div>
+                ) : null}
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <label className="block text-[11px] font-bold text-ink">
-                  Báo giá đã duyệt
+                  1. Chọn khách hàng
+                  <select
+                    required
+                    value={customerId}
+                    disabled={candidateLeadsQuery.isPending || candidateLeadsQuery.isError}
+                    onChange={(event) => {
+                      setCustomerId(event.target.value);
+                      setQuotationId('');
+                      setReservationId('');
+                      setCustomerDraft(null);
+                      setEditingCustomer(false);
+                      createMutation.reset();
+                    }}
+                    className={fieldClass}
+                  >
+                    <option value="">
+                      {candidateLeadsQuery.isPending ? 'Đang tải khách hàng…' : 'Chọn khách có báo giá/VIN hợp lệ…'}
+                    </option>
+                    {customerOptions.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.fullName} · {option.phone}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1.5 block text-[10.5px] font-normal text-muted">
+                    Chỉ liệt kê khách có Lead đủ điều kiện và có VIN đang được giữ theo báo giá đã duyệt.
+                  </span>
+                </label>
+                <label className="block text-[11px] font-bold text-ink">
+                  2. Báo giá đã duyệt của khách
                   <select
                     required
                     value={quotationId}
+                    disabled={!customerId || customerCandidates.length === 0}
                     onChange={(event) => {
                       setQuotationId(event.target.value);
                       setReservationId('');
@@ -547,11 +638,11 @@ export function CreateContractPage() {
                     ))}
                   </select>
                   <span className="mt-1.5 block text-[10.5px] font-normal text-muted">
-                    Chỉ hiển thị báo giá đã duyệt, còn hạn và có VIN đang giữ phù hợp.
+                    Chỉ hiện báo giá đã duyệt, còn hạn và thuộc khách vừa chọn.
                   </span>
                 </label>
                 <label className="block text-[11px] font-bold text-ink">
-                  VIN đang được giữ
+                  3. Chọn xe / VIN đang giữ
                   <select
                     required
                     value={reservationId}
@@ -574,6 +665,7 @@ export function CreateContractPage() {
                   </span>
                 </label>
               </div>
+              </>
             )}
 
             {selectedQuotation ? (
@@ -640,8 +732,8 @@ export function CreateContractPage() {
           </Section>
 
           <Section title="02 · Thông tin bên mua" icon={<UserRound size={17} />}>
-            {!selectedQuotation ? (
-              <p className="text-[12px] text-muted">Chọn báo giá và VIN để tải hồ sơ khách từ CRM.</p>
+            {!customerId ? (
+              <p className="text-[12px] text-muted">Chọn khách hàng ở nhóm 01 để tải hồ sơ CRM.</p>
             ) : leadQuery.isPending ? (
               <p role="status" className="text-[12px] text-muted">Đang tải Lead và hồ sơ khách hàng…</p>
             ) : leadQuery.isError ? (

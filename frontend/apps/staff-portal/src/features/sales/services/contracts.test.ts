@@ -27,7 +27,11 @@ vi.mock('./leads', () => ({
 }));
 
 import {
+  cancelVinReservation,
   contractAmountFromQuotation,
+  createVinReservation,
+  extendVinReservation,
+  listAllVinReservations,
   listContractCandidates,
   quotationDiscountBreakdown,
 } from './contracts';
@@ -134,6 +138,58 @@ describe('contract creation eligibility', () => {
       'vin-reservations',
       'access-token',
       expect.objectContaining({ get: expect.any(Function) }),
+    );
+  });
+
+  it('lists VIN reservations and creates, extends, and cancels holds through Sales API', async () => {
+    const reservation = {
+      id: 'reservation-1',
+      vin: 'VIN123',
+      leadId: 'lead-1',
+      quotationId: 'quote-1',
+      salesStaffId: 'staff-1',
+      depositId: null,
+      status: 'PENDING_DEPOSIT',
+      expiresAt: '2026-12-12T00:00:00Z',
+      createdAt: '2026-12-10T00:00:00Z',
+      updatedAt: '2026-12-10T00:00:00Z',
+    };
+    mocks.getSalesApi.mockResolvedValue(page([reservation]));
+    mocks.postSalesApi.mockResolvedValue({ data: reservation });
+
+    await expect(listAllVinReservations('access-token', { status: 'PENDING_DEPOSIT', expired: false }))
+      .resolves.toEqual([reservation]);
+    expect(mocks.getSalesApi).toHaveBeenCalledWith(
+      'vin-reservations',
+      'access-token',
+      expect.objectContaining({ get: expect.any(Function) }),
+    );
+
+    await expect(createVinReservation({
+      leadId: 'lead-1',
+      quotationId: 'quote-1',
+      vin: 'VIN123',
+      holdType: 'STOCK_HOLD',
+    }, 'access-token')).resolves.toEqual(reservation);
+    expect(mocks.postSalesApi).toHaveBeenLastCalledWith('vin-reservations', 'access-token', {
+      leadId: 'lead-1',
+      quotationId: 'quote-1',
+      vin: 'VIN123',
+      holdType: 'STOCK_HOLD',
+    });
+
+    await extendVinReservation('reservation-1', 60, 'access-token');
+    expect(mocks.postSalesApi).toHaveBeenLastCalledWith(
+      'vin-reservations/reservation-1/extend',
+      'access-token',
+      { minutes: 60 },
+    );
+
+    await cancelVinReservation('reservation-1', 'access-token', 'Khách đổi lựa chọn');
+    expect(mocks.postSalesApi).toHaveBeenLastCalledWith(
+      'vin-reservations/reservation-1/cancel',
+      'access-token',
+      { reason: 'Khách đổi lựa chọn' },
     );
   });
 
