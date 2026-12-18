@@ -170,6 +170,12 @@ public class SecurityConfig {
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/vehicles/*/transfer-ownership")
+                                .hasAnyRole("SERVICE_ADVISOR", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN",
+                                        "GENERAL_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/ownership-history")
+                                .hasAnyRole("SERVICE_ADVISOR", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN",
+                                        "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/customer-vehicles")
                                 .hasAnyRole("SERVICE_ADVISOR", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/service-bays", "/api/v1/services/technicians")

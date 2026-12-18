@@ -1,5 +1,8 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.dto.TransferVehicleOwnershipRequest;
+import com.mekong.workshop.dto.TransferVehicleOwnershipResponse;
+import com.mekong.workshop.dto.VehicleOwnershipHistoryDTO;
 import com.mekong.workshop.dto.VehicleProfileDTO;
 import com.mekong.workshop.dto.VehicleServiceHistoryDTO;
 import com.mekong.workshop.dto.WarrantyPolicyResponseDTO;
@@ -7,11 +10,13 @@ import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceQuotation;
+import com.mekong.workshop.entity.VehicleOwnershipHistory;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
+import com.mekong.workshop.repository.VehicleOwnershipHistoryRepository;
 import com.mekong.workshop.repository.WarrantyPolicyRepository;
 import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.exception.BusinessException;
@@ -20,8 +25,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -30,6 +38,7 @@ import java.util.stream.Collectors;
 public class VehicleService {
 
     private static final List<String> SERVICE_HISTORY_STATUSES = List.of("COMPLETED", "CLOSED");
+    private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CustomerVehicleRepository customerVehicleRepository;
     private final JobCardRepository jobCardRepository;
@@ -37,6 +46,7 @@ public class VehicleService {
     private final JobTaskRepository jobTaskRepository;
     private final MaintenancePackageRepository maintenancePackageRepository;
     private WarrantyPolicyRepository warrantyPolicyRepository;
+    private VehicleOwnershipHistoryRepository ownershipHistoryRepository;
 
     public VehicleService(CustomerVehicleRepository customerVehicleRepository,
                           JobCardRepository jobCardRepository,
@@ -52,6 +62,10 @@ public class VehicleService {
 
     public VehicleProfileDTO getVehicle(String vin, UUID customerId) {
         CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
+        return toVehicleProfile(vehicle);
+    }
+
+    private VehicleProfileDTO toVehicleProfile(CustomerVehicle vehicle) {
         return new VehicleProfileDTO(
                 vehicle.getVin(),
                 vehicle.getBrand(),
@@ -82,6 +96,120 @@ public class VehicleService {
     @org.springframework.beans.factory.annotation.Autowired
     public void setWarrantyPolicyRepository(WarrantyPolicyRepository repository) {
         this.warrantyPolicyRepository = repository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setOwnershipHistoryRepository(VehicleOwnershipHistoryRepository repository) {
+        this.ownershipHistoryRepository = repository;
+    }
+
+    @Transactional
+    public TransferVehicleOwnershipResponse transferOwnership(
+            String vin,
+            TransferVehicleOwnershipRequest request,
+            String transferredBy) {
+        String normalizedVin = normalizeAndValidateVin(vin);
+        if (request == null || request.newCustomerId() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "NEW_CUSTOMER_ID_REQUIRED",
+                    "Thiếu thông tin khách hàng mới (newCustomerId).");
+        }
+        if (ownershipHistoryRepository == null) {
+            throw new IllegalStateException("VehicleOwnershipHistoryRepository is not configured");
+        }
+        CustomerVehicle vehicle = customerVehicleRepository.findByVinForUpdate(normalizedVin)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                        "Không tìm thấy xe trong dữ liệu xưởng."));
+        if (request.newCustomerId().equals(vehicle.getCustomerId())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "SAME_VEHICLE_OWNER",
+                    "Khách hàng mới trùng với chủ sở hữu hiện tại của xe.");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(VIETNAM_ZONE);
+        OffsetDateTime transferredAt = request.effectiveAt() != null ? request.effectiveAt() : now;
+        String newCustomerName = trimToNull(request.newCustomerName());
+        String newCustomerPhone = trimToNull(request.newCustomerPhone());
+        String reason = trimToNull(request.reason());
+        String evidenceRef = trimToNull(request.evidenceRef());
+        String actor = cap(trimToNull(transferredBy) == null ? "system" : trimToNull(transferredBy), 120);
+
+        VehicleOwnershipHistory history = new VehicleOwnershipHistory();
+        history.setId(UUID.randomUUID());
+        history.setVin(vehicle.getVin());
+        history.setFromCustomerId(vehicle.getCustomerId());
+        history.setToCustomerId(request.newCustomerId());
+        history.setFromCustomerName(vehicle.getCustomerName());
+        history.setToCustomerName(newCustomerName);
+        history.setToCustomerPhone(newCustomerPhone);
+        history.setTransferredAt(transferredAt);
+        history.setTransferredBy(actor);
+        history.setReason(reason);
+        history.setEvidenceRef(evidenceRef);
+        history.setCreatedAt(now);
+        VehicleOwnershipHistory savedHistory = ownershipHistoryRepository.save(history);
+
+        vehicle.setCustomerId(request.newCustomerId());
+        vehicle.setCustomerName(newCustomerName);
+        vehicle.setCustomerPhone(newCustomerPhone);
+        CustomerVehicle savedVehicle = customerVehicleRepository.save(vehicle);
+
+        return new TransferVehicleOwnershipResponse(
+                toVehicleProfile(savedVehicle),
+                toHistoryDto(savedHistory));
+    }
+
+    public List<VehicleOwnershipHistoryDTO> getOwnershipHistory(String vin) {
+        String normalizedVin = normalizeAndValidateVin(vin);
+        if (!customerVehicleRepository.existsById(normalizedVin)) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
+                    "Không tìm thấy xe trong dữ liệu xưởng.");
+        }
+        if (ownershipHistoryRepository == null) {
+            return List.of();
+        }
+        return ownershipHistoryRepository.findByVinOrderByTransferredAtDescCreatedAtDesc(normalizedVin)
+                .stream()
+                .map(this::toHistoryDto)
+                .toList();
+    }
+
+    private VehicleOwnershipHistoryDTO toHistoryDto(VehicleOwnershipHistory history) {
+        return new VehicleOwnershipHistoryDTO(
+                history.getId(),
+                history.getVin(),
+                history.getFromCustomerId(),
+                history.getToCustomerId(),
+                history.getFromCustomerName(),
+                history.getToCustomerName(),
+                history.getToCustomerPhone(),
+                history.getTransferredAt(),
+                history.getTransferredBy(),
+                history.getReason(),
+                history.getEvidenceRef(),
+                history.getCreatedAt());
+    }
+
+    private String normalizeAndValidateVin(String vin) {
+        String normalizedVin = vin == null ? "" : vin.trim().toUpperCase(Locale.ROOT);
+        if (!normalizedVin.matches("[A-HJ-NPR-Z0-9]{17}")) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_VIN_FORMAT",
+                    "VIN phải gồm đúng 17 ký tự hợp lệ.");
+        }
+        return normalizedVin;
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private String cap(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 
     public List<VehicleProfileDTO> getMine(UUID customerId) {
