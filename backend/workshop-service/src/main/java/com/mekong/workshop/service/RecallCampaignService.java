@@ -6,13 +6,19 @@ import com.mekong.workshop.entity.RecallCampaignEntity;
 import com.mekong.workshop.entity.RecallCampaignVin;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.dto.RecallAffectedVehicleDTO;
+import com.mekong.workshop.dto.OemRecallCampaign;
+import com.mekong.workshop.dto.RecallCampaignSyncResponse;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.util.OemRecallCampaignValidation;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -22,6 +28,7 @@ public class RecallCampaignService {
     private final RecallCampaignRepository campaignRepository;
     private final RecallCampaignVinRepository vinRepository;
     private CustomerVehicleRepository customerVehicleRepository;
+    private RestClient workshopOemRestClient;
     public RecallCampaignService(RecallCampaignRepository campaignRepository, RecallCampaignVinRepository vinRepository) {
         this.campaignRepository = campaignRepository; this.vinRepository = vinRepository;
     }
@@ -31,7 +38,62 @@ public class RecallCampaignService {
         this.customerVehicleRepository = customerVehicleRepository;
     }
 
+    @Autowired
+    public void setWorkshopOemRestClient(@Qualifier("workshopOemRestClient") RestClient workshopOemRestClient) {
+        this.workshopOemRestClient = workshopOemRestClient;
+    }
+
     public List<RecallCampaignEntity> list() { return campaignRepository.findAll(); }
+
+    @Transactional
+    public RecallCampaignSyncResponse syncOemCampaign() {
+        if (workshopOemRestClient == null) {
+            throw oemUnavailable();
+        }
+        OemRecallCampaign oemCampaign;
+        try {
+            oemCampaign = workshopOemRestClient.get()
+                    .uri("/api/v1/oem/recalls")
+                    .retrieve()
+                    .body(OemRecallCampaign.class);
+        } catch (RestClientException exception) {
+            throw oemUnavailable();
+        }
+        if (!OemRecallCampaignValidation.isValidForSync(oemCampaign)) {
+            throw oemUnavailable();
+        }
+
+        String campaignCode = oemCampaign.campaignId().trim();
+        RecallCampaignEntity campaign = campaignRepository.findByCampaignCodeIgnoreCase(campaignCode)
+                .orElseGet(() -> newRecallCampaign(campaignCode, oemCampaign.campaignName().trim()));
+        campaign.setTitle(oemCampaign.campaignName().trim());
+        campaign.setRequiredPartCode(oemCampaign.requiredPartCode().trim());
+        campaign.setLaborHours(oemCampaign.laborHours());
+        campaign = campaignRepository.save(campaign);
+
+        int vinsAdded = 0;
+        for (String vin : oemCampaign.affectedVins().stream()
+                .filter(Objects::nonNull)
+                .map(OemRecallCampaignValidation::normalizeVin).distinct().toList()) {
+            vinsAdded += vinRepository.insertIfAbsent(campaign.getId(), vin);
+        }
+        return new RecallCampaignSyncResponse(
+                campaign, vinsAdded, vinRepository.countByCampaignId(campaign.getId()));
+    }
+
+    private RecallCampaignEntity newRecallCampaign(String campaignCode, String title) {
+        RecallCampaignEntity campaign = new RecallCampaignEntity();
+        campaign.setCampaignCode(campaignCode);
+        campaign.setTitle(title);
+        campaign.setDefaultTaskName(title);
+        campaign.setStatus("ACTIVE");
+        campaign.setCreatedAt(OffsetDateTime.now());
+        return campaign;
+    }
+
+    private ResponseStatusException oemUnavailable() {
+        return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Unable to retrieve valid OEM recall campaign");
+    }
     @Transactional
     public RecallCampaignEntity create(RecallCampaignRequest request) {
         if (request == null || request.campaignCode() == null || request.title() == null
